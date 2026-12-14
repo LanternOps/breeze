@@ -26,6 +26,7 @@ import { renderCustomerQuotePdf, customerQuotePdfFilename } from '../services/cu
 import { PdfMergeError } from '../services/pdfMerge';
 import { getConvertedInvoicePayment, type ConvertedQuotePayment } from '../services/quotePay';
 import { createInvoicePayLink } from '../services/invoiceCheckout';
+import { bindCheckoutReturnToBrowser, prepareCheckoutReturnBinding } from '../services/checkoutReturnBinding';
 import { InvoiceServiceError } from '../services/invoiceTypes';
 import { CUSTOMER_SAFE_CURRENCY_UNSUPPORTED_MESSAGE } from '../services/stripeCheckoutErrors';
 import { getRedis } from '../services/redis';
@@ -101,7 +102,7 @@ async function loadLiveAssetQuote(claims: { quoteId: string }, orgIds: string[])
   return quote;
 }
 
-// GET /:token — view. Stamps first_viewed_at + sent→viewed. Customer-visible content only.
+// GET /:token — view. Stamps first_viewed_at + sent→viewed (never on HEAD). Customer-visible content only.
 quotesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) => {
   const { token } = c.req.valid('param');
   const resolved = await resolve(c);
@@ -132,7 +133,11 @@ quotesPublicRoutes.get('/:token', zValidator('param', tokenParam), async (c) => 
       // Cosmetic view-stamping only — must never fail the render. Mirrors the
       // authenticated counterpart in portal/quotes.ts. After assembly, so a
       // proposal that failed to render is not recorded as viewed.
-      try { await markQuoteViewed(quote.id, quote.orgId); } catch (err) { console.error('[quotesPublic] quote markViewed failed', { id: quote.id, err }); }
+      // Hono runs this handler for HEAD, which is a link scanner's probe and
+      // not a view (#13926): same response, no stamp.
+      if (c.req.method !== 'HEAD') {
+        try { await markQuoteViewed(quote.id, quote.orgId); } catch (err) { console.error('[quotesPublic] quote markViewed failed', { id: quote.id, err }); }
+      }
       const { theme, pageSize } = doc.branding;
       return { owner: { partnerId: quote.partnerId }, payload: {
         quote: doc.quote, blocks: doc.blocks, lines: doc.lines,
@@ -306,6 +311,13 @@ quotesPublicRoutes.post('/:token/accept', zValidator('param', tokenParam), zVali
   if (resolved.gate.blocked) return c.json(PUBLIC_LINK_ORG_UNAVAILABLE, 410);
   const { claims, orgIds } = resolved;
   try {
+    // The organization bound first: a quote the merge walk does not place in
+    // one of the token's organizations is refused before anything of it is
+    // read. acceptQuote applies the same bound again under its row lock.
+    const [inBound] = orgIds.length === 0 ? [] : await runOutsideDbContext(() => withSystemDbAccessContext(() =>
+      db.select({ id: quotes.id }).from(quotes)
+        .where(and(eq(quotes.id, claims.quoteId), inArray(quotes.orgId, orgIds))).limit(1)));
+    if (!inBound) throw new QuoteServiceError('Quote not found', 404, 'QUOTE_NOT_FOUND');
     // Pre-fetch the contract-block render data BEFORE the accept transaction —
     // symmetry with the portal path. loadContractBlockRenderData resolves the
     // pinned template versions under a system context; acceptQuote's guard
@@ -314,8 +326,10 @@ quotesPublicRoutes.post('/:token/accept', zValidator('param', tokenParam), zVali
       db.select({ id: quoteBlocks.id, blockType: quoteBlocks.blockType, content: quoteBlocks.content })
         .from(quoteBlocks).where(eq(quoteBlocks.quoteId, claims.quoteId)).orderBy(quoteBlocks.sortOrder)));
     const contractRenderData = await loadContractBlockRenderData(blocks, { includeFileData: true });
+    // Bound to the same org set every read route uses: a quote the merge walk
+    // does not place in one of the token's organizations is not accepted.
     const res = await runOutsideDbContext(() => withSystemDbAccessContext(() => acceptQuote({
-      quoteId: claims.quoteId, signerName: body.signerName, signerEmail: body.signerEmail ?? null,
+      quoteId: claims.quoteId, orgIds, signerName: body.signerName, signerEmail: body.signerEmail ?? null,
       ipAddress: getTrustedClientIpOrUndefined(c) ?? null, userAgent: c.req.header('user-agent') ?? null,
       acceptanceTokenJti: claims.jti, actorUserId: null,
       contractRenderData,
@@ -350,6 +364,8 @@ quotesPublicRoutes.post('/:token/accept', zValidator('param', tokenParam), zVali
     // back to invoiceUrl (no Stripe, nothing to pay, autopay, mint failure).
     const checkoutUrl = await resolveAcceptCheckoutUrl(res, invoiceUrl, {
       ip: getTrustedClientIpOrUndefined(c) ?? null, userAgent: c.req.header('user-agent') ?? null,
+      // Only this browser's Checkout return is handed the invoice link.
+      returnBindingHash: bindCheckoutReturnToBrowser(c),
     });
     // #3740: with no durable invoice page to land on, the confirmation page
     // must still make payment the next step rather than a passive "accepted".
@@ -564,11 +580,16 @@ quotesPublicRoutes.post('/:token/pay', zValidator('param', tokenParam), async (c
     // createInvoicePayLink owns every payment guard (org access, PAYABLE,
     // collection in progress / held money, pending revocation, charge-now > 0,
     // Stripe connected) and opens its own short DB contexts — none is held here.
+    // Only this browser's Checkout return is handed the invoice link; the
+    // cookie is sent only with an opened Checkout page.
+    const returnBinding = prepareCheckoutReturnBinding(c);
     const link = await createInvoicePayLink(
       quote.convertedInvoiceId,
       { userId: null, partnerId: null, accessibleOrgIds: [quote.orgId] },
       { ...publicInvoiceCheckoutUrls(), ip: getTrustedClientIpOrUndefined(c) ?? null, userAgent: c.req.header('user-agent') ?? null },
+      { returnBindingHash: returnBinding.hash },
     );
+    returnBinding.setCookie();
     return c.json({ data: { url: link.url } });
   } catch (err) {
     if (err instanceof InvoiceServiceError) {

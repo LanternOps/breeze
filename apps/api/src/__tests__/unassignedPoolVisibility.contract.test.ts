@@ -79,6 +79,7 @@ const QUICK_SUPPORT_SPECIFIC: Record<string, string> = {
   'services/vulnerabilityCorrelation.ts': 'skips ephemeral Quick Support devices during correlation; org lists come from feature resolution',
   'services/unassignedPool/assignParkedDevice.ts': 'assignment refuses both hidden types as a destination',
   'services/unassignedPool/visibility.ts': 'the visibility list itself',
+  'services/unassignedPool/protectedOrg.ts': 'protected org writes: the generic org/site surfaces refuse both Breeze-managed types, each with its own message',
 };
 
 describe('contract: the holding org is hidden wherever Quick Support is', () => {
@@ -162,6 +163,7 @@ const EPHEMERAL_ONLY: Record<string, string> = {
   'services/wisp/serviceChecks.ts': 'reads the newest service check of the one device an already-approved Wisp restart names, org-pinned; it can only refuse a release',
   'services/wisp/serviceVerification.ts': 'grades the service checks of the one device a released Wisp restart named, org-pinned; it never selects a target',
   'services/wisp/wispCredit.ts': 'the same hold-window re-check as serviceVerification.ts, in SQL, for the one device each credited Wisp restart named, org-pinned; it counts credit for a promotion record and never selects a target',
+  'services/wisp/serviceObservation.ts': 'reads the newest service checks of the one device an unattended Wisp restart proposal already names, org-pinned; it can only refuse, never selects a target',
   'services/aiAgents/designEvidence.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
   'services/aiAgents/narrativeContext.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
   'services/aiAgents/patchEvidence.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
@@ -219,8 +221,26 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 89 → 90 (#12956 W03a): services/wisp/wispCredit.ts, the same hold-window
  * re-check in SQL for the devices credited restarts already named
  * (EPHEMERAL_ONLY).
+ * 90 → 91 (#12956 W03b): services/wisp/serviceObservation.ts, the unattended
+ * restart's "recently observed down" read over the one device the proposal
+ * already names (EPHEMERAL_ONLY).
+ * 91 → 92 (#13090): services/monitors/diskRunway/orgSweep.ts, the nightly disk
+ * runway alert sweep's candidate devices (notParkedDeviceCondition() beside the
+ * filter; a parkedFanoutModules entry).
+ * 92 → 93 (#13090 W06): services/storageRunway.ts, the Analytics storage runway
+ * and query_analytics disk answers (notHoldingOrgCondition() beside the filter,
+ * over the organizations join every statement carries).
+ * 93 → 92: the alert sweep (jobs/alertWorker.ts) and the disk runway sweep
+ * (services/monitors/diskRunway/orgSweep.ts) take their ephemeral filter from
+ * services/alertSweepEligibility.ts (alertEligibleDeviceCondition, beside
+ * notParkedDeviceCondition()), which carries it now; two files left, one came in.
+ * 92 → 93: services/deviceIdentityCollisionAlert.ts, the hostname check a
+ * heartbeat rename runs (notParkedDeviceCondition() beside the filter).
+ * 93 → 94 (#13852 W1a): services/deviceListQuery/scope.ts, the device list
+ * scope of POST /devices/query (notParkedDeviceCondition() beside the filter;
+ * a parkedFanoutModules entry).
  */
-const EPHEMERAL_DISCOVERED_FILES = 90;
+const EPHEMERAL_DISCOVERED_FILES = 94;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

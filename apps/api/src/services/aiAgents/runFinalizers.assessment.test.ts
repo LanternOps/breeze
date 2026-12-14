@@ -38,6 +38,7 @@ const concerns = vi.hoisted(() => ({
   },
   upsertConcern: vi.fn(),
   updateConcern: vi.fn(),
+  stampConcernsAssessed: vi.fn(),
   resolveConcern: vi.fn(),
   recordNudge: vi.fn(),
   getConcernForCeiling: vi.fn(),
@@ -72,6 +73,13 @@ const readLiveAssessmentAutonomy = vi.hoisted(() => vi.fn());
 vi.mock('../wisp/assessmentAutonomy', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../wisp/assessmentAutonomy')>()),
   readLiveAssessmentAutonomy,
+}));
+
+// W03b (#12956, D13): the availability predicate, keyed on the run's org.
+const wispActingAvailable = vi.hoisted(() => vi.fn((_orgId: string) => false));
+vi.mock('../../config/env', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../config/env')>()),
+  wispActingAvailable,
 }));
 
 const rollupPartnerPicture = vi.hoisted(() => vi.fn());
@@ -186,11 +194,13 @@ beforeEach(() => {
   state.runStatus = 'running';
   state.admitted = null;
   readLiveAssessmentAutonomy.mockResolvedValue('ask');
+  wispActingAvailable.mockReset().mockReturnValue(false);
   resolveProposalDeviceTarget.mockResolvedValue({ kind: 'none' });
   recordRefusedProposal.mockImplementation(async (input: { ordinal: number }) => ({ id: `refused-${input.ordinal}`, replayed: false }));
   resolveGrantCeiling.mockResolvedValue(ceiling());
   concerns.upsertConcern.mockResolvedValue({ id: C1, created: true });
   concerns.updateConcern.mockResolvedValue(undefined);
+  concerns.stampConcernsAssessed.mockResolvedValue(undefined);
   concerns.resolveConcern.mockResolvedValue(undefined);
   concerns.recordNudge.mockResolvedValue({ nudgeCount: 1, nextEligibleNudgeAt: new Date() });
   concerns.getConcernForCeiling.mockResolvedValue(concern());
@@ -622,6 +632,82 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       expect(createActionIntent.mock.calls[0]![1].wispAssessment.level).toBe('record_only');
     });
 
+    it('W03b: acting not available for the run\'s org holds an act_within_policy grant at ask (rollout_flag), per proposal', async () => {
+      resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: 'act_within_policy', live: 'act_within_policy' } }));
+      admitted('act_within_policy'); live('act_within_policy');
+      // Available everywhere except the run's own org: the key is the run's org.
+      wispActingAvailable.mockImplementation((orgId: string) => orgId !== ORG_ID);
+      await finalize({ proposedActions: [restart(), restart()] });
+      expect(wispActingAvailable).toHaveBeenCalledTimes(2);
+      expect(wispActingAvailable.mock.calls.every(([orgId]) => orgId === ORG_ID)).toBe(true);
+      expect(createActionIntent.mock.calls.map((c) => c[1].wispAssessment))
+        .toEqual([0, 1].map((ordinal) => ({ level: 'ask', reason: 'rollout_flag:ask', ordinal, concernId: null })));
+    });
+
+    // #12956 W03b (D2): with acting available, an Act-within-policy resolution
+    // is recorded at that level (the decision reads it from the row); before
+    // W03b it was clamped to the selectable list and stored as Record only.
+    it('W03b: acting available records an act_within_policy resolution as act_within_policy, a card', async () => {
+      resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: 'act_within_policy', live: 'act_within_policy' } }));
+      admitted('act_within_policy'); live('act_within_policy');
+      wispActingAvailable.mockReturnValue(true);
+      await finalize({ proposedActions: [restart()] });
+      expect(createActionIntent.mock.calls[0]![1].wispAssessment).toEqual({
+        level: 'act_within_policy', reason: 'grant_live:act_within_policy', ordinal: 0, concernId: null,
+      });
+      expect(result.intentIds).toEqual(['intent-1']);
+    });
+
+    it('W03b: a refusal under an act_within_policy resolution records that level', async () => {
+      resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: 'act_within_policy', live: 'act_within_policy' } }));
+      admitted('act_within_policy'); live('act_within_policy');
+      wispActingAvailable.mockReturnValue(true);
+      resolveProposalDeviceTarget.mockResolvedValue({ kind: 'refused', code: 'target_not_in_org' });
+      await finalize({ proposedActions: [restart()] });
+      expect(recordRefusedProposal).toHaveBeenCalledWith(expect.objectContaining({
+        level: 'act_within_policy', levelReason: 'grant_live:act_within_policy',
+      }));
+    });
+
+    describe('W03b (D2): the nudge for a card Wisp may act on', () => {
+      const SENTENCE = 'Wisp proposes restarting Spooler on K. Under your policy Wisp may do it itself; the card will say.';
+      const NUDGE = { concernId: C1, nextStep: 'Call the customer about the printer' };
+      const arm = (level: 'act_within_policy' | 'ask') => {
+        resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: level, live: level } }));
+        admitted(level); live(level);
+        wispActingAvailable.mockReturnValue(true);
+        resolveProposalDeviceTarget.mockResolvedValue({ kind: 'device', deviceId: DEV, displayName: 'K' });
+      };
+
+      it('a nudge carrying a restart card recorded at act_within_policy says Wisp may do it itself', async () => {
+        arm('act_within_policy');
+        await finalize({ proposedActions: [restart({ concernId: C1 })], nudges: [{ ...NUDGE, approvalIntentId: 'intent-1' }] });
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: 'intent-1', body: SENTENCE });
+      });
+
+      it('an Ask card keeps the nudge text unchanged (control)', async () => {
+        arm('ask');
+        await finalize({ proposedActions: [restart({ concernId: C1 })], nudges: [{ ...NUDGE, approvalIntentId: 'intent-1' }] });
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: 'intent-1', body: NUDGE.nextStep });
+      });
+
+      it('another operation at act_within_policy keeps the nudge text unchanged (control)', async () => {
+        arm('act_within_policy');
+        await finalize({
+          proposedActions: [{ toolName: 'manage_services', input: { deviceId: DEV, action: 'stop', serviceName: 'Spooler' }, reason: 'stop it', concernId: C1 }],
+          nudges: [{ ...NUDGE, approvalIntentId: 'intent-1' }],
+        });
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: 'intent-1', body: NUDGE.nextStep });
+      });
+
+      it('a nudge that carries no such card keeps its text (control)', async () => {
+        arm('act_within_policy');
+        await finalize({ proposedActions: [restart({ concernId: C1 })], nudges: [NUDGE] });
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: null, body: NUDGE.nextStep });
+      });
+    });
+
     it('a grant raised mid-run stays at the admitted level', async () => {
       admitted('record_only'); live('ask');
       await finalize({ proposedActions: [restart()] });
@@ -990,17 +1076,16 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       openConcerns: [concern({ id: C1 }), concern({ id: C2 }), concern({ id: '00000000-0000-4000-8000-0000000000c3', orgId: OTHER_ORG })],
     }));
     await finalizeAssessment(ctx, makeResult(calls({ concernsUpdated: [{ concernId: C1, severity: 'high' }] })));
-    expect(concerns.updateConcern.mock.calls.map((c) => c[0])).toEqual([C1, C2]);
-    expect(concerns.updateConcern).toHaveBeenNthCalledWith(1, C1, { severity: 'high', lastAssessedRunId: RUN_ID });
-    expect(concerns.updateConcern).toHaveBeenNthCalledWith(2, C2, { lastAssessedRunId: RUN_ID });
+    expect(concerns.updateConcern.mock.calls).toEqual([[C1, { severity: 'high', lastAssessedRunId: RUN_ID }]]);
+    expect(concerns.stampConcernsAssessed.mock.calls).toEqual([[[C2], RUN_ID]]);
   });
 
-  it('touches last_assessed_run_id on every open concern and calls the rollup best-effort', async () => {
+  it('stamps last_assessed_run_id on every open concern in one call, and calls the rollup best-effort', async () => {
     rollupPartnerPicture.mockRejectedValue(new Error('rollup failed'));
     const ctx = makeCtx(assessmentCtx({ openConcerns: [concern({ id: C1 }), concern({ id: C2 })] }));
     expect(await finalizeAssessment(ctx, makeResult())).toBeNull();
-    expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { lastAssessedRunId: RUN_ID });
-    expect(concerns.updateConcern).toHaveBeenCalledWith(C2, { lastAssessedRunId: RUN_ID });
+    expect(concerns.updateConcern).not.toHaveBeenCalled();
+    expect(concerns.stampConcernsAssessed.mock.calls).toEqual([[[C1, C2], RUN_ID]]);
     expect(rollupPartnerPicture).toHaveBeenCalledWith(GRANT_ID);
   });
 
@@ -1133,7 +1218,8 @@ describe('finalizeAssessment (Wisp W05b)', () => {
 
     it('a tick never writes the note when its gaps are unchanged (no updated_at bump), but still touches the others', async () => {
       await finalizeAssessment(run({ readiness: gaps, openConcerns: [concern({ id: C1 }), note()] }), makeResult());
-      expect(concerns.updateConcern.mock.calls).toEqual([[C1, { lastAssessedRunId: RUN_ID }]]);
+      expect(concerns.updateConcern).not.toHaveBeenCalled();
+      expect(concerns.stampConcernsAssessed.mock.calls).toEqual([[[C1], RUN_ID]]);
       expect(concerns.resolveConcern).not.toHaveBeenCalled();
       expect(concerns.upsertConcern).not.toHaveBeenCalled();
     });
@@ -1235,7 +1321,7 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       const result = makeResult();
       expect(await finalizeAssessment(run({ readiness: allServiceable, openConcerns: [note(), concern({ id: C1 })] }), result))
         .toBe('assessment_partially_applied');
-      expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { lastAssessedRunId: RUN_ID });
+      expect(concerns.stampConcernsAssessed).toHaveBeenCalledWith([C1], RUN_ID);
     });
   });
 });

@@ -47,7 +47,7 @@
  * granted.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { coerceS3EndpointUrl } from '@breeze/shared';
+import { checkpointRestoreRefusal, coerceS3EndpointUrl } from '@breeze/shared';
 import { hasDbAccessContext, runAfterDbContextExit, withDbAccessContext, withSystemDbAccessContext } from '../db';
 import {
   BACKUP_READ_CREDENTIAL_COMMAND_TYPES,
@@ -94,6 +94,8 @@ import {
   type DeliveryRefreshContext,
 } from './commandDeliveryRefusal';
 import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE, effectiveHelperProtocol } from './backupHelperProtocols';
+import { assertHypervStagingDeliverable, loadDeviceBackupWriteProtocol } from './hypervStagingDelivery';
+import { assertHypervCheckpointDeliverable, loadDeviceHypervCheckpointCapability } from './hypervCheckpointDelivery';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE, MIN_BACKUP_READ_PROTOCOL_VERSION } from './backupReadHelperGate';
 import { getCommandTimeoutMs } from './commandTimeouts';
 import { CommandTypes } from './commandTypes';
@@ -157,6 +159,9 @@ export type StorageSnapshotRow = {
   keyLayout: string;
   /** With keyLayout, the snapshot's recorded key root (#7081); see backupKeyLayout.ts. */
   keyPrefix: string | null;
+  coverageKind: string | null;
+  seedPromotedAt: Date | null;
+  seedDroppedAt: Date | null;
   fileIndexStatus: string;
   /** SHA-256 of the manifest bytes the server-built file index was built from. */
   fileIndexManifestSha256: string | null;
@@ -302,6 +307,18 @@ export interface BrokeredReadDeps {
    * has not reported its helper yet, undefined when the device is not found.
    */
   lookupDeviceIntegrityProtocol(deviceId: string): Promise<number | null | undefined>;
+  /**
+   * The device's stored backup write protocol (gates a Hyper-V staging
+   * location on hyperv_restore, #13125 W03): NULL when it has not reported its
+   * helper yet, undefined when the device is not found.
+   */
+  lookupDeviceWriteProtocol(deviceId: string): Promise<number | null | undefined>;
+  /**
+   * The device's stored Hyper-V checkpoint capability (gates a restore of a
+   * hyperv_checkpoint snapshot, #13125 W05a): NULL when not reported yet,
+   * undefined when the device is not found.
+   */
+  lookupDeviceHypervCheckpointCapability(deviceId: string): Promise<number | null | undefined>;
   /** The restore authorization bound to a command id (services/backupRestoreAuthorization.ts), in the delivery path's context. */
   findCommandAuthorization(commandId: string): Promise<StoredRestoreAuthorization | null>;
 }
@@ -375,6 +392,8 @@ export const defaultBrokeredReadDeps: BrokeredReadDeps = {
   inOrgContext: (orgId, fn) => defaultInOrgContext(orgId, fn),
   lookupDeviceOrg: (deviceId) => defaultLookupDeviceOrg(deviceId),
   lookupDeviceIntegrityProtocol: (deviceId) => defaultLookupDeviceIntegrityProtocol(deviceId),
+  lookupDeviceWriteProtocol: (deviceId) => loadDeviceBackupWriteProtocol(deviceId),
+  lookupDeviceHypervCheckpointCapability: (deviceId) => loadDeviceHypervCheckpointCapability(deviceId),
   findCommandAuthorization: (commandId) => defaultFindCommandAuthorization(commandId),
 };
 
@@ -539,6 +558,20 @@ export async function deliverBrokeredReadCommand(
   // from what was queued.
   const { [INTEGRITY_FIELD]: _queuedIntegrity, ...payload } = queuedPayload;
 
+  // A hyperv_restore carrying the policy's Hyper-V staging location needs a
+  // helper that honours it (#13125 W03): one that has not reported waits, one
+  // below write protocol 2 is refused, before anything is resolved or issued.
+  await assertHypervStagingDeliverable(payload, ctx, {
+    loadStoredWriteProtocol: (deviceId) => deps.lookupDeviceWriteProtocol(deviceId),
+    record: (outcome, reason) => deps.recordDispatch(ctx.type, outcome, reason),
+  });
+  // A restore of a hyperv_checkpoint snapshot (#13125 W05a) needs a helper
+  // reporting the checkpoint capability, decided from the carrying beat.
+  await assertHypervCheckpointDeliverable(payload, ctx, {
+    loadStoredCapability: (deviceId) => deps.lookupDeviceHypervCheckpointCapability(deviceId),
+    record: (outcome, reason) => deps.recordDispatch(ctx.type, outcome, reason),
+  });
+
   const gated = isPrivilegedRestoreCommandType(ctx.type) ? await gatePrivilegedRestore(payload, ctx, deps) : null;
 
   if (REF_TYPES.has(ctx.type) && payload.provider === 'local' && !hasInlineDestination(payload)) {
@@ -657,6 +690,13 @@ async function gatePrivilegedRestore(
   }
 
   const snapshot = await findSnapshotForIntegrity(payload, ctx, deps);
+  if (snapshot?.coverageKind === 'seed_checkpoint') {
+    // File restore queues the resolved index paths. An empty list means full.
+    const selective = ctx.type === CommandTypes.BACKUP_RESTORE && Array.isArray(payload.selectedPaths)
+      && payload.selectedPaths.length > 0 && payload.selectedPaths.every(path => typeof path === 'string' && path.trim());
+    const refusal = checkpointRestoreRefusal(snapshot, selective ? 'selective' : 'full');
+    if (refusal) refuseRestore(ctx, deps, refusal.code, refusal.error);
+  }
   const integrity = snapshot ? evaluateRestoreIntegrity(snapshot, snapshot.attestation) : null;
   const decision = decideRestoreGate({ commandType: ctx.type, integrity, targetDeviceId: ctx.deviceId });
   // Hydration already found the stored manifest is not the attested one:

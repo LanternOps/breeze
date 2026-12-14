@@ -34,6 +34,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { configPolicyRoutes } from '../../routes/configurationPolicies';
 import {
   configPolicyAssignments,
+  configPolicyFeatureLinks,
   configurationPolicies,
   deviceGroupMemberships,
   deviceGroups,
@@ -43,7 +44,7 @@ import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } 
 import { loadDesignEvidence } from '../../services/aiAgents/designEvidence';
 import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { createAccessToken } from '../../services/jwt';
-import { listConfigPolicies } from '../../services/configurationPolicy';
+import { listConfigPolicies, resolveEffectiveConfig } from '../../services/configurationPolicy';
 import { keepReadablePolicies, readablePolicyIds } from '../../services/configPolicyReadable';
 import { registerConfigPolicyTools } from '../../services/aiToolsConfigPolicy';
 import type { AiTool } from '../../services/aiTools';
@@ -674,5 +675,45 @@ describe('configuration policy read scoping on real Postgres (#12462 W03a)', () 
     const birchRows = birch.configuration.assignments.filter((a) => a.policyId === S.id).map((a) => a.targetId);
     expect(birchRows.sort()).toEqual([m.partner.id, m.orgB.id, m.siteB.id, m.deviceB.id, m.groupB, ownB.id].sort());
     expect(JSON.stringify(birch)).not.toContain(m.siteA.id);
+  });
+});
+
+describe('effective configuration of an MSP-managed policy on real Postgres', () => {
+  runDb('organization scope reads it display-safe; the resolver the device paths use keeps every value', async () => {
+    const tdb = getTestDb() as any;
+    const m = await seedMatrix();
+    const t = await tokens(m);
+    const app = buildApp();
+    // P7 is MSP-managed and targets organization A; C is Acme's own policy on Acme's device.
+    await tdb.insert(configPolicyFeatureLinks).values({
+      configPolicyId: m.readable.P7, featureType: 'helper',
+      inlineSettings: { enabled: true, command: 'msp-authored text', parameters: ['--msp-only'] },
+    });
+    const [own] = await tdb.insert(configurationPolicies).values({
+      orgId: m.orgA.id, partnerId: null, name: `C own ${randomUUID().slice(0, 6)}`, status: 'active',
+    }).returning({ id: configurationPolicies.id });
+    await tdb.insert(configPolicyFeatureLinks).values({
+      configPolicyId: own.id, featureType: 'warranty', inlineSettings: { command: 'acme-authored text' },
+    });
+    await tdb.insert(configPolicyAssignments).values({ configPolicyId: own.id, level: 'device', targetId: m.deviceA.id, priority: 0 });
+
+    const orgRes = await call(app, t.org, 'GET', `/configuration-policies/effective/${m.deviceA.id}`);
+    expect(orgRes.status).toBe(200);
+    const orgView = await orgRes.json();
+    expect(orgView.features.helper.sourcePolicyId).toBe(m.readable.P7);
+    expect(orgView.features.helper.inlineSettings).toEqual({ enabled: true });
+    expect(orgView.features.warranty.inlineSettings).toEqual({ command: 'acme-authored text' });
+
+    const partnerView = await (await call(app, t.full, 'GET', `/configuration-policies/effective/${m.deviceA.id}`)).json();
+    expect(partnerView.features.helper.inlineSettings).toMatchObject({ command: 'msp-authored text', parameters: ['--msp-only'] });
+
+    // The resolver itself (remote-access policy, session prompt, device-side
+    // consumers) is not projected, whoever asks.
+    const system = principal('system', m.partner.id, m.orgA.id, [m.orgA.id, m.orgB.id]);
+    const raw = await withDbAccessContext(system.ctx, () => resolveEffectiveConfig(m.deviceA.id, system.auth));
+    expect(raw?.features.helper?.inlineSettings).toMatchObject({ command: 'msp-authored text', parameters: ['--msp-only'] });
+    const org = principal('org', m.partner.id, m.orgA.id, [m.orgA.id, m.orgB.id]);
+    const rawForOrg = await withDbAccessContext(org.ctx, () => resolveEffectiveConfig(m.deviceA.id, org.auth));
+    expect(rawForOrg?.features.helper?.inlineSettings).toMatchObject({ command: 'msp-authored text' });
   });
 });

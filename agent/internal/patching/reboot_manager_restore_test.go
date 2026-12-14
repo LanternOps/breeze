@@ -33,6 +33,9 @@ type restoreRig struct {
 	// entries), oldest first. history overrides StartsAfter when set.
 	starts  []agentStart
 	history func(token string) ([]string, bool, error)
+	// auditOff is an agent with its audit log disabled: no start token and
+	// no start history.
+	auditOff bool
 }
 
 type agentStart struct{ token, version string }
@@ -93,7 +96,11 @@ func (g *restoreRig) manager() restoreProc {
 	rm.SetBootID(func() string { return boot })
 	agentID := g.agentID
 	rm.SetEnrollment(func() string { return agentID })
-	rm.SetAgentRun(AgentRun{Version: g.version, StartToken: g.agentStarted(g.version), StartsAfter: g.startsAfter})
+	if g.auditOff {
+		rm.SetAgentRun(AgentRun{Version: g.version})
+	} else {
+		rm.SetAgentRun(AgentRun{Version: g.version, StartToken: g.agentStarted(g.version), StartsAfter: g.startsAfter})
+	}
 	var mu sync.Mutex
 	prompts := []string{}
 	// A prompt nobody answers, recorded so a test can tell a dialog from a
@@ -657,5 +664,43 @@ func assertNothingArmed(t *testing.T, p restoreProc) {
 	}
 	if offs := p.timers.offsets(); len(offs) != 0 {
 		t.Fatalf("timers armed: %v", offs)
+	}
+}
+
+func TestRestoreKeepsTheUserDecisionTheConsoleHasNotAuditedYet(t *testing.T) {
+	g := newRestoreRig(t)
+	a := g.manager()
+	deadline := g.clock.now().Add(4 * time.Hour)
+	if err := a.rm.ScheduleWithOptions(30*time.Minute, deadline, "Patch", "patch_job", allowDeferral(3, 25)); err != nil {
+		t.Fatalf("ScheduleWithOptions: %v", err)
+	}
+	if err := a.rm.UserPostpone(a.rm.currentCampaign(), "native"); err != nil {
+		t.Fatalf("UserPostpone: %v", err)
+	}
+	want := a.rm.State().LastUserAction
+
+	g.clock.advance(20 * time.Second)
+	stopAgent(a)
+	b := g.manager()
+	if !b.rm.RestorePendingReboot() {
+		t.Fatal("not restored")
+	}
+	got := b.rm.State().LastUserAction
+	if want == nil || got == nil || got.Action != UserActionPostponed || got.Renderer != "native" || !got.At.Equal(want.At) {
+		t.Fatalf("LastUserAction after restore = %+v, want %+v", got, want)
+	}
+}
+
+func TestRestoreDropsAnImplausibleUserDecision(t *testing.T) {
+	now := time.Now()
+	for _, a := range []*RebootUserAction{
+		{Action: "x", At: now, Renderer: "native"},
+		{Action: UserActionPostponed, At: now, Renderer: "x"},
+		{Action: UserActionPostponed, Renderer: "native"},
+		{Action: UserActionPostponed, At: now.Add(time.Hour), Renderer: "native"},
+	} {
+		if validUserAction(a, now) != nil {
+			t.Fatalf("accepted %+v", a)
+		}
 	}
 }

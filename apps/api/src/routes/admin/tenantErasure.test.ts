@@ -13,6 +13,14 @@ vi.mock('../../jobs/tenantErasure', () => ({
   enqueueTenantErasure: enqueueMock,
 }));
 
+const { createRequestMock } = vi.hoisted(() => ({
+  createRequestMock: vi.fn(async (_input: unknown) => ({ id: '55555555-5555-4555-8555-555555555555' })),
+}));
+
+vi.mock('../../services/orgJobRequests', () => ({
+  createOrgJobRequest: createRequestMock,
+}));
+
 vi.mock('../../services/auditService', () => ({
   createAuditLog: createAuditLogMock,
   createAuditLogAsync: createAuditLogAsyncMock,
@@ -191,6 +199,42 @@ describe('POST /admin/tenant-erasure', () => {
     );
   });
 
+  it('writes a platform-admin request record before enqueueing, and the job names only that record', async () => {
+    const res = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'Admin@Breeze.test' }),
+    });
+    expect(res.status).toBe(202);
+    expect(createRequestMock).toHaveBeenCalledTimes(1);
+    expect(createRequestMock).toHaveBeenCalledWith({
+      kind: 'tenant_erasure',
+      subjectOrgId: ORG_ID,
+      requestedBy: 'admin-1',
+      basis: 'platform_admin',
+      confirmation: 'admin@breeze.test',
+    });
+    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: ORG_ID,
+      requestId: '55555555-5555-4555-8555-555555555555',
+    }));
+    expect(createRequestMock.mock.invocationCallOrder[0]!).toBeLessThan(enqueueMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('writes no request record when a check refuses (wrong confirmation, legal hold)', async () => {
+    const wrong = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'someone-else@breeze.test' }),
+    });
+    expect(wrong.status).toBe(400);
+    legalHoldMock.mockResolvedValue(true);
+    const held = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: ORG_ID, confirmEmail: 'admin@breeze.test' }),
+    });
+    expect(held.status).toBe(409);
+    expect(createRequestMock).not.toHaveBeenCalled();
+  });
+
   it('returns 409 and does not enqueue while network isolation is unresolved', async () => {
     isolationMock.mockResolvedValue(true);
     const res = await buildApp(platformAdminAuth).request('/admin/tenant-erasure', {
@@ -293,6 +337,7 @@ describe('POST /admin/tenant-erasure', () => {
     expect(body.orgName).toBe('Acme Inc');
     expect(enqueueMock).toHaveBeenCalledWith({
       orgId: ORG_ID,
+      requestId: '55555555-5555-4555-8555-555555555555',
       performedBy: 'admin-1',
       performedByEmail: 'admin@breeze.test',
       source: 'platform_admin',

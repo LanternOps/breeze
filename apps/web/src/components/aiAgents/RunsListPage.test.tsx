@@ -1193,4 +1193,29 @@ describe('RunsListPage stop control', () => {
     await waitFor(() => expect(screen.queryByTestId('runs-list-row-stop-run-1')).not.toBeInTheDocument());
     expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'error')).toBe(false);
   });
+
+  // #13285 — a run that failed before the model answered reviewed nothing.
+  it.each([
+    ['failed', null],
+    ['failed', 'no_action' as const], // a row stored before the API fix
+    ['cancelled', 'no_action' as const],
+  ])('a %s run with stored verdict %s never reads "No action needed"', async (status, verdict) => {
+    mockEndpoints({
+      runs: [{ ...RUN_1, status: status as 'failed', runVerdict: verdict as 'no_action' | null, findingsToReview: 0 }],
+    });
+    render(<RunsListPage />);
+
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    const row = screen.getByTestId('runs-list-row-run-1');
+    expect(within(row).queryByText('No action needed')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Pending')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('runs-list-verdict-run-1')).getByText('No verdict')).toBeInTheDocument();
+  });
+
+  it('still shows "No action needed" for a COMPLETED run (the branch the fix must not touch)', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'completed' as const, runVerdict: 'no_action' as const }] });
+    render(<RunsListPage />);
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
+    expect(within(screen.getByTestId('runs-list-verdict-run-1')).getByText('No action needed')).toBeInTheDocument();
+  });
 });

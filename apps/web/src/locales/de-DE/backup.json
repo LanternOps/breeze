@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Laden...",
     "loadingBackupOverview": "Backup-Übersicht wird geladen...",
-    "alpha": "Alpha",
     "tryAgain": "Versuchen Sie es erneut",
     "activeInstantBoots": "Aktive Sofortstiefel",
     "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden."
@@ -52,6 +51,7 @@
     "policyId": "Richtlinien-ID",
     "featureLinkId": "Feature-Link-ID",
     "errorLog": "Fehlerprotokoll",
+    "warningLabel": "Warnung",
     "errorCount_one": "{{count}} Fehler",
     "errorCount_other": "{{count}} Fehler",
     "failedCount_one": "{{count}} fehlgeschlagen",
@@ -142,6 +142,7 @@
     "verificationActions": "Überprüfungsaktionen",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Führen Sie Prüfungen durch, um die Integrität und Wiederherstellbarkeit von Backups zu überprüfen.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Gerät ist offline. Für die Verifizierung ist ein verbundener Agent erforderlich.",
+    "verificationStartsOnlyWhenOnline": "Die Verifizierung startet nur, wenn das Gerät den Status Online hat. Versuchen Sie es dann erneut.",
     "integrityCheck": "Integritätsprüfung",
     "testRestore": "Testen Sie die Wiederherstellung",
     "refresh": "Aktualisieren",
@@ -160,6 +161,8 @@
     "noBackupConfigured": "Kein Backup konfiguriert",
     "assignABackupPolicyToProtectThisDevice": "Weisen Sie eine Sicherungsrichtlinie zu, um dieses Gerät zu schützen.",
     "lastBackup": "Letzte Sicherung",
+    "lastBackupEnded": "beendet {{time}}",
+    "lastBackupNoneFinished": "Noch kein abgeschlossenes Backup",
     "policyAssigned": "Richtlinie zugewiesen",
     "awaitingFirstBackupRun": "Warten auf den ersten Backup-Lauf",
     "lastSuccess": "Letzter Erfolg:",
@@ -168,7 +171,10 @@
     "starting": "Wird gestartet...",
     "backupStartedForThisDevice": "Backup für dieses Gerät gestartet.",
     "aBackupIsAlreadyRunningForThisDevice": "Für dieses Gerät läuft bereits ein Backup.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Für dieses Gerät ist bereits ein Backup in der Warteschlange oder läuft.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Gerät ist offline. Backups erfordern einen verbundenen Agenten.",
+    "backupsStartOnlyWhenOnline": "Backups starten nur, wenn das Gerät den Status Online hat. Versuchen Sie es dann erneut.",
+    "fullLog": "Vollständiges Protokoll",
     "refresh": "Aktualisieren",
     "jobHistory": "Berufsverlauf",
     "type": "Typ",
@@ -184,6 +190,7 @@
     "lastBackupFailed": "Letzte Sicherung fehlgeschlagen",
     "lastBackupFailedWithCategory": "Letzte Sicherung fehlgeschlagen: {{category}}",
     "lastBackupCompletedWithWarnings": "Letzte Sicherung mit Warnungen abgeschlossen",
+    "warningLabel": "Warnung",
     "lastBackupCompletedWithErrors": "Letzte Sicherung mit Fehlern abgeschlossen",
     "writer": "VSS-Writer",
     "state": "Status",
@@ -208,8 +215,6 @@
     "reason": "Grund:",
     "protectionControls": "Schutzkontrollen",
     "theseActionsApplyOnlyToTheSelectedRestore": "Diese Aktionen gelten nur für den ausgewählten Wiederherstellungspunkt. Der Schutz auf Anwendungsebene wird durch die Breeze-Aufbewahrungsbereinigung erzwungen. Durch das Aufheben des Schutzes kann ein abgelaufener Snapshot sofort zur Löschung freigegeben werden.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Die Aufbewahrungsbereinigung wird derzeit blockiert durch",
-    "forThisRestorePoint": "für diesen Wiederherstellungspunkt.",
     "reason2": "Grund",
     "reasonForApplyingOrReleasingProtection": "Grund für das Anwenden oder Aufheben des Schutzes",
     "immutableForDays": "Unveränderlich für (Tage)",
@@ -232,6 +237,7 @@
       "waiting_for_device": "An das Gerät gesendet, wartet auf den Start",
       "queued_on_device": "Wartet, bis eine andere Sicherung auf diesem Gerät abgeschlossen ist",
       "waiting_for_previous_run": "Wartet auf die Freigabe einer unterbrochenen Sicherung",
+      "checking": "Bereits hochgeladene Daten werden geprüft",
       "resuming": "Unterbrochene Sicherung wird fortgesetzt",
       "scanning": "Dateien werden durchsucht",
       "backing_up": "Wird gesichert"
@@ -240,6 +246,9 @@
       "title": "Laufende Sicherung",
       "processedOfTotal": "{{done}} von {{total}} verarbeitet",
       "processed": "{{done}} verarbeitet",
+      "checked": "{{done}} geprüft",
+      "checkedWithFiles_one": "{{done}} geprüft · {{files}} Datei",
+      "checkedWithFiles_other": "{{done}} geprüft · {{files}} Dateien",
       "lastHeard": "Letzte Meldung des Geräts: {{relative}}",
       "mode": {
         "file": "Dateisicherung",
@@ -290,6 +299,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Es ist ein geschützter Hyper-V-Host vorhanden, für die Erkennung muss der Host jedoch online sein.",
     "hyperVBackup": "Hyper-V-Backup",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Verwalten Sie VMs, Prüfpunkte, Wiederherstellung als VM und Instant-Boot-Vorgänge.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Verwalten Sie VMs, Prüfpunkte und Wiederherstellungen als VM.",
     "discoverHyperVHost": "Entdecken Sie den Hyper-V-Host",
     "selectProtectedHost": "Wählen Sie den geschützten Host aus",
     "noProtectedHyperVHosts": "Keine geschützten Hyper-V-Hosts",
@@ -389,7 +399,7 @@
     "selective": "Selektiv",
     "expiresInHours": "Läuft in Stunden ab",
     "optionalTargetConfigJson": "Optionale Zielkonfiguration JSON",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\": \"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"optional\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Wird auf dem Token für den Wiederherstellungsagenten gespeichert. Lassen Sie das Feld leer, wenn Sie keine Überschreibungen benötigen.",
     "createToken": "Token erstellen",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Das Klartext-Token wird nur einmal zurückgegeben. Kopieren Sie den Befehl daher sofort nach der Erstellung.",
@@ -606,7 +616,8 @@
     "sendAlertWhenSlaIsBreached": "Senden Sie eine Benachrichtigung, wenn SLA verletzt wird",
     "active": "Aktiv",
     "enableSlaMonitoring": "Aktivieren Sie die SLA-Überwachung",
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus."
   },
   "sLADashboard": {
     "loadingSlaData": "SLA-Daten werden geladen...",
@@ -630,7 +641,12 @@
     "device": "Gerät",
     "eventType": "Ereignistyp",
     "detected": "Erkannt",
-    "resolved": "Gelöst"
+    "resolved": "Gelöst",
+    "notMeasured": "Nicht gemessen",
+    "noSlaConfiguredPrompt": "Keine SLA konfiguriert. Fügen Sie eine SLA-Konfiguration hinzu, um die Backup-Compliance zu messen.",
+    "noTargetedConfigsPrompt": "Keine aktive SLA-Konfiguration zielt auf ein Gerät oder eine Gruppe ab, daher wird nichts gemessen.",
+    "unscopedConfigsWarning": "{{count}} SLA-Konfiguration(en) zielen auf keine Geräte oder Gruppen. Sie werden nicht gemessen und fließen nicht in die Compliance ein. Bearbeiten Sie sie, um einen Geltungsbereich festzulegen.",
+    "noTargets": "Keine Ziele"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",
@@ -657,8 +673,6 @@
     "reason": "Grund:",
     "protectionControls": "Schutzkontrollen",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Diese Aktionen gelten nur für den ausgewählten Snapshot. Der Schutz auf Anwendungsebene wird durch die Breeze-Aufbewahrungsbereinigung erzwungen. Durch das Aufheben des Schutzes kann ein abgelaufener Snapshot sofort zur Löschung freigegeben werden.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Die Aufbewahrungsbereinigung wird derzeit blockiert durch",
-    "forThisSnapshot": "für diesen Snapshot.",
     "reason2": "Grund",
     "reasonForApplyingOrReleasingProtection": "Grund für das Anwenden oder Aufheben des Schutzes",
     "applicationImmutabilityDays": "Unveränderlichkeit auf Anwendungsebene (Tage)",
@@ -723,6 +737,7 @@
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
     "vmRestoreWizard": "VM-Wiederherstellungsassistent",
     "restoreABackupAsAHyperVVirtual": "Stellen Sie ein Backup als virtuelle Hyper-V-Maschine oder als Instant Boot wieder her.",
+    "restoreABackupAsAHyperVVirtualMachine": "Stellen Sie ein Backup als virtuelle Hyper-V-Maschine wieder her.",
     "selectBackupSnapshot": "Wählen Sie Backup-Snapshot aus",
     "chooseTheSnapshotToRestoreAsAVirtual": "Wählen Sie den Snapshot aus, der als virtuelle Maschine wiederhergestellt werden soll.",
     "noSnapshotsAvailable": "Keine Snapshots verfügbar.",
@@ -772,7 +787,8 @@
     "rebuildErrorSnapshotNotFound": "Dieser Snapshot existiert nicht mehr. Laden Sie die Seite neu und wählen Sie einen anderen Snapshot.",
     "rebuildErrorHostNotFound": "Der ausgewählte Rebuild-Host existiert nicht mehr. Wählen Sie einen anderen Host.",
     "enterAVmNameToContinue": "Geben Sie einen VM-Namen ein, um fortzufahren.",
-    "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten."
+    "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
+    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot."
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -848,7 +864,8 @@
     "executeErrorInvalidSourceReference": "Start nicht möglich: Eine Wiederherstellungsgruppe verweist auf eine Wiederherstellungsquelle, die keine gültige Kennung ist. Bearbeiten Sie die Gruppe und wählen Sie die Quelle erneut aus.",
     "executeErrorInvalidStepConfig": "Start nicht möglich: Eine Wiederherstellungsgruppe hat eine ungültige Schrittkonfiguration. Bearbeiten Sie die Gruppe und korrigieren Sie ihre Einstellungen.",
     "executeErrorResourceNotFound": "Start nicht möglich: Ein von diesem Plan referenzierter Snapshot existiert nicht mehr. Bearbeiten Sie die betroffene Gruppe und wählen Sie einen aktuellen Snapshot.",
-    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert."
+    "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert.",
+    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",
@@ -1034,6 +1051,14 @@
     "hypervConsistencyLabel": "Konsistenz",
     "hypervConsistencyApp": "Anwendungskonsistent (VSS)",
     "hypervConsistencyCrash": "Absturzkonsistent",
+    "hypervMethodLabel": "Sicherungsmethode",
+    "hypervMethodExport": "Export (kopiert die VM zuerst lokal)",
+    "hypervMethodCheckpoint": "Checkpoint (keine lokale Kopie)",
+    "hypervMethodHelp": "Checkpoint erstellt einen Produktionscheckpoint und lädt die Datenträger der VM von ihrem aktuellen Speicherort hoch. Einige VMs können ihn nicht verwenden (Pass-through- oder freigegebene Datenträger, Hyper-V Replica); diese Sicherungen schlagen mit Angabe des Grundes fehl.",
+    "hypervMethodOffNote": "Die Checkpoint-Methode ist eingestellt, aber der Server hat sie für diese Organisation deaktiviert. Die Einstellung bleibt erhalten, und Hyper-V-Sicherungen verwenden die Exportmethode, bis sie aktiviert wird.",
+    "hypervMethodCheckFailedNote": "Es konnte nicht geprüft werden, ob die Checkpoint-Methode verfügbar ist. Die gespeicherte Einstellung bleibt erhalten; öffnen Sie die Seite erneut, um es noch einmal zu prüfen.",
+    "hypervConsistencyCheckpointNote": "Die Checkpoint-Methode versucht immer zuerst einen anwendungskonsistenten Checkpoint.",
+    "hypervConsistencyExportHelp": "Anwendungskonsistent bringt den Gast über seinen Sicherungs-Integrationsdienst (Volumeschattenkopie unter Windows, hv_vss_daemon unter Linux) in einen konsistenten Ruhezustand und kopiert die VM ohne ihren Arbeitsspeicher. Gelingt das nicht oder ist die VM gespeichert oder angehalten, schlägt die Sicherung mit dem Grund fehl, statt auf ein anderes Verfahren auszuweichen. Absturzkonsistent speichert eine laufende VM für die Kopie und startet sie danach wieder.",
     "hypervExcludeVmsLabel": "VMs ausschließen",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Keine VMs ausgeschlossen.",
@@ -1092,6 +1117,7 @@
       "no_backups": "Keine Sicherungen",
       "completed": "Abgeschlossen",
       "overdue": "Keine aktuelle Sicherung",
+      "firstBackupRunning": "Erste Sicherung läuft",
       "completed_with_errors": "Mit Fehlern abgeschlossen",
       "in_progress": "In Bearbeitung",
       "unsuccessful": "Nicht erfolgreich",
@@ -1136,6 +1162,7 @@
       "history": "Letzte 28 Tage",
       "errors": "Fehler",
       "verifiedBootable": "Startfähigkeit geprüft",
+      "lastTestRestore": "Letzte Testwiederherstellung",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1143,6 +1170,14 @@
       "failed": "Fehlgeschlagen",
       "never_run": "Nie ausgeführt",
       "not_applicable": "k. A."
+    },
+    "testRestore": {
+      "passed": "Bestanden",
+      "failed": "Fehlgeschlagen",
+      "partial": "Teilweise",
+      "pending": "Ausstehend",
+      "running": "Läuft",
+      "never": "Nie"
     },
     "dataSource": {
       "files": "Dateien & Ordner",
@@ -1242,6 +1277,10 @@
       "label": "Speicherproblem",
       "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Testen Sie die Speicherkonfiguration und prüfen Sie deren Anmeldedaten und freien Speicherplatz."
     },
+    "staging_volume_low": {
+      "label": "Staging-Laufwerk fast voll",
+      "hint": "Auf dem Hyper-V-Host war nicht genug Platz für die temporäre Kopie, die er vor dem Hochladen von jeder VM anlegt. Geben Sie auf dem in der Meldung genannten Volume Speicherplatz frei, oder verlegen Sie das Staging auf ein Volume mit mehr Platz (siehe die Dokumentation zur Hyper-V-Sicherung)."
+    },
     "agent": {
       "label": "Agent-Problem",
       "hint": "Die Sicherungskomponente auf dem Gerät wurde unerwartet beendet. Aktualisieren Sie den Agent und führen Sie die Sicherung erneut aus. Wenn das wiederholt auftritt, prüfen Sie die Agent-Protokolle des Geräts."
@@ -1257,6 +1296,10 @@
     "cancelled": {
       "label": "Abgebrochen",
       "hint": "Von einem Benutzer oder von Breeze beendet, bevor die Sicherung abgeschlossen war."
+    },
+    "skipped": {
+      "label": "Übersprungen",
+      "hint": "Eine frühere Sicherung dieser Auswahl lief noch, daher wurde dieser geplante Lauf übersprungen. Es ist nichts fehlgeschlagen."
     },
     "unknown": {
       "label": "Anderer Fehler",
@@ -1285,6 +1328,10 @@
     },
     "helper_stopped": {
       "hint": "Der Sicherungsprozess auf dem Gerät wurde mitten im Lauf beendet, häufig weil das Gerät in den Ruhezustand ging, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv."
+    },
+    "agent_restarted": {
+      "label": "Durch einen Agent-Neustart unterbrochen",
+      "hint": "Der Agent wurde während dieser Sicherung aktualisiert oder neu gestartet, deshalb wurde der Lauf beendet. Mit dem Gerät ist alles in Ordnung. Der nächste Lauf setzt dort fort, wo dieser aufgehört hat."
     },
     "run_cancelled_on_device": {
       "hint": "Der Lauf wurde auf dem Gerät unterbrochen, häufig durch einen Neustart oder ein Herunterfahren."
@@ -1330,5 +1377,12 @@
     "explainer": "Nur neue oder geänderte Dateien werden hochgeladen. Unveränderte Dateien werden aus früheren Sicherungen dieses Geräts am selben Ziel wiederverwendet.",
     "learnMore": "So funktionieren inkrementelle Sicherungen",
     "resumedAt": "Dieser Lauf hat am {{time}} eine unterbrochene Sicherung fortgesetzt."
+  },
+  "retentionBlocked": {
+    "legalHold": "Die Aufbewahrungsbereinigung ist durch die Aufbewahrungssperre dieses Snapshots blockiert.",
+    "policyLegalHold": "Die Aufbewahrungsbereinigung ist durch eine Aufbewahrungssperre in einer Richtlinie blockiert, die für dieses Gerät gilt. Das Aufheben der Sperre nur für diesen Snapshot hebt sie nicht auf.",
+    "immutable": "Die Aufbewahrungsbereinigung ist durch das Unveränderlichkeitsfenster dieses Snapshots blockiert.",
+    "lastRestorePoint": "Die Aufbewahrung behält diesen Snapshot über sein Ablaufdatum hinaus, weil er der letzte Wiederherstellungspunkt für dieses Gerät und diese Konfiguration ist.",
+    "unknown": "Die Aufbewahrungsbereinigung ist für diesen Snapshot derzeit blockiert."
   }
 }

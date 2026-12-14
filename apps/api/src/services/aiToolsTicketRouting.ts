@@ -22,7 +22,7 @@ const json = (v: unknown) => JSON.stringify(v);
 
 const UUID = { type: 'string', description: 'UUID' } as const;
 const STRING_LIST = (description: string) => ({ type: 'array', items: { type: 'string' }, description });
-const SOURCES = ['portal', 'email', 'alert', 'manual', 'api', 'ai'];
+const SOURCES = ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'];
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 
 export function registerTicketRoutingTools(aiTools: Map<string, AiTool>): void {

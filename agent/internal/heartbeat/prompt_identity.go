@@ -26,17 +26,17 @@ import (
 // authenticated API channel, in the background; the last-known logo stays
 // in force until the new one verifies.
 //
-// Request: securityCapabilities.promptIdentityProtocolVersion = 1 asks the
-// server to send the block at all.
+// Request: promptIdentityProtocolVersion = 1 asks for the base block;
+// Support and tray icon each have an independent version-1 capability.
 
 const (
-	promptLogoFetchTimeout = 30 * time.Second
-	// promptLogoRetryAfter spaces out retries of a logo that failed to fetch
+	promptAssetFetchTimeout = 30 * time.Second
+	// promptAssetRetryAfter spaces out retries of an asset that failed to fetch
 	// or verify (the next heartbeat after it retries).
-	promptLogoRetryAfter = 5 * time.Minute
+	promptAssetRetryAfter = 5 * time.Minute
 )
 
-type promptLogoFetchState struct {
+type promptAssetFetchState struct {
 	mu        sync.Mutex
 	inflight  bool
 	failedSha string
@@ -44,8 +44,8 @@ type promptLogoFetchState struct {
 	lastErr   string
 }
 
-// startPromptLogoFetch runs a logo fetch; tests make it synchronous.
-var startPromptLogoFetch = func(f func()) { go f() }
+// startPromptAssetFetch runs a branding asset fetch; tests make it synchronous.
+var startPromptAssetFetch = func(f func()) { go f() }
 
 // osUILocale is the machine's UI language as the agent process sees it
 // (SYSTEM / root), probed once: the prompt host's fallback for a renderer
@@ -56,6 +56,7 @@ var osUILocale = sync.OnceValue(userhelper.ProbeUILocale)
 func (h *Heartbeat) initPromptIdentity(dataDir string) {
 	h.promptIdentity = promptidentity.Open(dataDir, promptidentity.Options{
 		Fetch:         h.fetchPromptLogo,
+		FetchTrayIcon: h.fetchPromptTrayIcon,
 		OnScopeChange: h.purgePromptScope,
 	})
 }
@@ -86,7 +87,7 @@ func (h *Heartbeat) applyPromptIdentity(resp *HeartbeatResponse) {
 		return
 	}
 	block, err := promptidentity.DecodeBlock(resp.PromptIdentity)
-	if err == nil && block != nil {
+	if err == nil {
 		var changed bool
 		changed, _, err = h.promptIdentity.Apply(block)
 		if changed && h.promptHost != nil {
@@ -99,43 +100,53 @@ func (h *Heartbeat) applyPromptIdentity(resp *HeartbeatResponse) {
 		// on it.
 		log.Warn("prompt identity block not applied", "error", err.Error())
 	}
-	h.maybeFetchPromptLogo()
+	h.maybeFetchPromptBranding()
 }
 
-// maybeFetchPromptLogo starts a logo download when the announced sha is not
-// stored yet, at most one at a time, and not again within
-// promptLogoRetryAfter of a failure for the same sha.
-func (h *Heartbeat) maybeFetchPromptLogo() {
-	sha, need := h.promptIdentity.NeedsLogo()
-	if !need {
+// maybeFetchPromptBranding starts independent downloads for the two assets
+// after assignment. Each digest has its own retry delay.
+func (h *Heartbeat) maybeFetchPromptBranding() {
+	if h.isParked() || h.promptIdentity == nil {
 		return
 	}
-	st := &h.promptLogoState
+	if sha, need := h.promptIdentity.NeedsLogo(); need {
+		h.fetchPendingPromptAsset(&h.promptLogoState, sha, h.promptIdentity.FetchLogo, promptidentity.ErrStaleLogo)
+	}
+	if sha, need := h.promptIdentity.NeedsTrayIcon(); need {
+		h.fetchPendingPromptAsset(&h.promptTrayIconState, sha, h.promptIdentity.FetchTrayIcon, promptidentity.ErrStaleTrayIcon)
+	}
+}
+
+func (h *Heartbeat) fetchPendingPromptAsset(st *promptAssetFetchState, sha string, fetch func(context.Context, string) error, stale error) {
 	st.mu.Lock()
-	if st.inflight || (st.failedSha == sha && time.Since(st.failedAt) < promptLogoRetryAfter) {
+	if st.inflight || (st.failedSha == sha && time.Since(st.failedAt) < promptAssetRetryAfter) {
 		st.mu.Unlock()
 		return
 	}
 	st.inflight = true
 	st.mu.Unlock()
 
-	startPromptLogoFetch(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), promptLogoFetchTimeout)
+	startPromptAssetFetch(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), promptAssetFetchTimeout)
 		defer cancel()
-		err := h.promptIdentity.FetchLogo(ctx, sha)
+		err := fetch(ctx, sha)
 		st.mu.Lock()
 		st.inflight = false
-		if err != nil && !errors.Is(err, promptidentity.ErrStaleLogo) {
+		active := err == nil || errors.Is(err, promptidentity.ErrTrayIconMetadataWrite)
+		if active && err != nil {
+			log.Warn("verified tray icon is active; will retry persisting its metadata", "error", err.Error())
+		}
+		if !active && !errors.Is(err, stale) {
 			st.failedSha, st.failedAt = sha, time.Now()
 			if st.lastErr != err.Error() {
 				st.lastErr = err.Error()
-				log.Warn("MSP logo not fetched; keeping the last-known logo", "error", err.Error())
+				log.Warn("keeping the last verified branding asset after download failure", "error", err.Error())
 			}
 		} else {
 			st.failedSha, st.lastErr = "", ""
 		}
 		st.mu.Unlock()
-		if err == nil && h.promptHost != nil {
+		if active && h.promptHost != nil {
 			h.promptHost.IdentityChanged()
 		}
 	})
@@ -146,11 +157,19 @@ func (h *Heartbeat) maybeFetchPromptLogo() {
 // Redirects are not followed and the body is capped one byte past the
 // limit, so the store sees an oversized logo and refuses it.
 func (h *Heartbeat) fetchPromptLogo(ctx context.Context, sha string) ([]byte, error) {
+	return h.fetchPromptAsset(ctx, "logo", sha, promptidentity.MaxLogoBytes)
+}
+
+func (h *Heartbeat) fetchPromptTrayIcon(ctx context.Context, sha string) ([]byte, error) {
+	return h.fetchPromptAsset(ctx, "tray-icon", sha, promptidentity.MaxTrayIconBytes)
+}
+
+func (h *Heartbeat) fetchPromptAsset(ctx context.Context, asset, sha string, maxBytes int64) ([]byte, error) {
 	if h.config == nil || h.config.AgentID == "" {
 		return nil, errors.New("agent is not enrolled")
 	}
-	requestURL, err := h.pamTransportURL(fmt.Sprintf("/api/v1/agents/%s/prompt-identity/logo?sha256=%s",
-		url.PathEscape(h.config.AgentID), url.QueryEscape(sha)))
+	requestURL, err := h.pamTransportURL(fmt.Sprintf("/api/v1/agents/%s/prompt-identity/%s?sha256=%s",
+		url.PathEscape(h.config.AgentID), asset, url.QueryEscape(sha)))
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +188,7 @@ func (h *Heartbeat) fetchPromptLogo(ctx context.Context, sha string) ([]byte, er
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("logo request returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("%s request returned HTTP %d", asset, resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, promptidentity.MaxLogoBytes+1))
+	return io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 }

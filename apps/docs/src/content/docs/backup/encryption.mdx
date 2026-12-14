@@ -1,12 +1,12 @@
 ---
-title: Encryption Key Management
-description: How backup data is actually encrypted at rest today (S3 server-side encryption), and the read-only client-side key list (client-side encryption is not yet available).
+title: Backup Encryption
+description: How backup data is encrypted at rest (S3 server-side encryption) and in transit.
 sidebar:
   order: 11
   label: "Encryption"
 ---
 
-import { Steps, Aside } from '@astrojs/starlight/components';
+import { Steps } from '@astrojs/starlight/components';
 
 Backup data at rest is protected by your storage destination's own encryption, not by a Breeze-managed cipher on the agent. Today that means **S3 server-side encryption (SSE)** — there is no agent-side encryption step, and no client-managed key is currently used to encrypt or decrypt any live backup.
 
@@ -20,25 +20,6 @@ Encryption is a toggle on your [storage configuration](/backup/storage/), and it
 - **SSE-KMS** — set `serverSideEncryption` to `aws:kms` and provide a `kmsKeyId` (or `keyArn`). S3 encrypts objects using your own KMS key.
 
 If you enable encryption on a **Local disk** destination, or on S3 without a recognized `serverSideEncryption` value, Breeze rejects the configuration as unsupported — there is no client-side fallback cipher for those cases.
-
----
-
-## Encryption Keys Page (Read-Only)
-
-Go to **Backup > Device Backup > Encryption** to see the key manager.
-
-<Aside type="caution">
-  Client-side encryption keys are **not available yet**, and this page is **read-only**. Keys here are not used to encrypt, protect, or otherwise affect any actual backup or snapshot — the agent has no encryption capability of its own to apply them to. The page does not offer create, rotate, or deactivate actions; the key model is planned for a future release.
-</Aside>
-
-If any keys already exist for your organization, the list shows them read-only:
-- Key name
-- Key type (AES-256 or RSA-2048)
-- Status (the list shows active keys only)
-- Created date
-- Expiry date (if set)
-
-Backups are encrypted at rest by the storage provider today, where the destination supports it, as described above.
 
 ---
 

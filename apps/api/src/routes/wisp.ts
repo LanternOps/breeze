@@ -2,10 +2,15 @@
  * Wisp W02 — delegation grant routes (Wisp design §4.2; w00 "Routes (final
  * names)" + A29). Mounted at /api/v1/wisp.
  *
- *   GET   /grants/preview?orgId=&grantId=&unattendedReads=true → { scope, ceilingSnapshot, ceilingHash } (w00 A4)
+ *   GET   /grants/preview?orgId=&grantId=&unattendedReads=true&assessmentAutonomy= → { scope, ceilingSnapshot, ceilingHash }
+ *                                     (w00 A4; #12956 W03b: a built level, pinned in the snapshot and its hash;
+ *                                     400 level_not_available when Act within policy is not available. With
+ *                                     grantId the scope is that grant's own; an orgId that differs is 400 scope_mismatch)
  *   POST  /grants                     { orgId, stepUpGrantId } → 201 WispGrantDto
  *   GET   /grants?view=mine|partner   → { grants }
- *   POST  /grants/:id/refresh         { stepUpGrantId, unattendedReads?: true } → WispGrantDto
+ *   POST  /grants/:id/refresh         { stepUpGrantId, unattendedReads?: true, assessmentAutonomy?: built level } → WispGrantDto
+ *                                     (#12956 W03b: the only raise; 400 level_not_available, 409 step_up_unavailable
+ *                                     (2FA off), 409 grant_changed (the grant changed while refreshing))
  *   POST  /grants/:id/revoke          → { success: true }
  *   POST  /grants/:id/pause           → WispGrantDto   (grantor; no step-up — pausing never widens)
  *   POST  /grants/:id/resume          → WispGrantDto | 409 NOT_USER_PAUSED
@@ -29,10 +34,12 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
+  ASSESSMENT_AUTONOMY_BUILT_LEVELS,
   ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
   ENTITLEMENTS,
   WISP_BRIEF_TIMEZONE_MAX,
   type AssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
 } from '@breeze/shared';
 import { wispEnabled } from '../config/env';
 import { runAfterDbContextCommit } from '../db';
@@ -45,6 +52,7 @@ import { PERMISSIONS } from '../services/permissions';
 import { captureException } from '../services/sentry';
 import { grantSettingsBounds } from '../services/wisp/budget';
 import {
+  assessmentAutonomySelectable,
   createGrant,
   GrantLimitReachedError,
   listGrants,
@@ -88,9 +96,16 @@ export type WispGrantDto = {
   summaryRefine: boolean;
   /** #12956: the live assessment autonomy level. */
   assessmentAutonomy: AssessmentAutonomyLevel;
+  /**
+   * #12956 W03b: the levels the grantor may choose now. Record only and Ask
+   * always; Act within policy only while it is available for an org the grant
+   * reaches (`assessmentAutonomySelectable`, the helper the thread payload uses).
+   * Raising to it goes through preview + step-up + refresh; lowering is the settings PATCH.
+   */
+  assessmentAutonomySelectable: BuiltAssessmentAutonomyLevel[];
 };
 
-function toDto(grant: WispGrant): WispGrantDto {
+function toDto(grant: WispGrant, selectable: BuiltAssessmentAutonomyLevel[]): WispGrantDto {
   return {
     id: grant.id,
     partnerId: grant.partnerId,
@@ -107,7 +122,19 @@ function toDto(grant: WispGrant): WispGrantDto {
     unattendedReadsPinned: grant.unattendedReadsPinned === true,
     summaryRefine: grant.summaryRefine === true,
     assessmentAutonomy: grant.assessmentAutonomy,
+    assessmentAutonomySelectable: selectable,
   };
+}
+
+/** Every grant DTO, with the selectable levels read in one go (read at call time). */
+async function toDtos(grants: WispGrant[]): Promise<WispGrantDto[]> {
+  const selectable = await assessmentAutonomySelectable(grants);
+  return grants.map((grant) => toDto(grant, selectable.get(grant.id) ?? [...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS]));
+}
+
+async function dtoOf(grant: WispGrant): Promise<WispGrantDto> {
+  const [dto] = await toDtos([grant]);
+  return dto!;
 }
 
 const uuid = z.string().uuid();
@@ -155,6 +182,14 @@ function errorResponse(c: Context, err: unknown): Response {
       return c.json({ error: err.message, code: err.code.toUpperCase() }, 409);
     case 'settings_out_of_bounds':
       return c.json({ error: err.message, code: 'SETTINGS_OUT_OF_BOUNDS' }, 400);
+    // #12956 W03b (plan D10; wave map C3): raising the assessment autonomy
+    // level. The wire codes are the lowercase values C3 names.
+    case 'level_not_available':
+    case 'scope_mismatch':
+      return c.json({ error: err.message, code: err.code }, 400);
+    case 'step_up_unavailable':
+    case 'grant_changed':
+      return c.json({ error: err.message, code: err.code }, 409);
     // The same bodies as W01's requireEntitlement('wisp'), so mounting that
     // middleware (W04) changes no client contract.
     case 'entitlement_required':
@@ -190,8 +225,19 @@ const createBody = z.object({
   // (saveBrowserTimezone ignores it).
   browserTimezone: z.string().max(WISP_BRIEF_TIMEZONE_MAX).optional(),
 }).strict();
-const refreshBody = z.object({ stepUpGrantId: z.string().min(1).max(200), unattendedReads: z.literal(true).optional() }).strict();
-const previewQuery = z.object({ orgId: uuid.optional(), grantId: uuid.optional(), unattendedReads: z.literal('true').optional() });
+// #12956 W03b: a built level only; the unbuilt ones are a 400 here.
+const builtLevel = z.enum(ASSESSMENT_AUTONOMY_BUILT_LEVELS);
+const refreshBody = z.object({
+  stepUpGrantId: z.string().min(1).max(200),
+  unattendedReads: z.literal(true).optional(),
+  assessmentAutonomy: builtLevel.optional(),
+}).strict();
+const previewQuery = z.object({
+  orgId: uuid.optional(),
+  grantId: uuid.optional(),
+  unattendedReads: z.literal('true').optional(),
+  assessmentAutonomy: builtLevel.optional(),
+});
 const listQuery = z.object({ view: z.enum(['mine', 'partner']).optional() });
 const settingsBody = z
   .strictObject({
@@ -224,13 +270,16 @@ const authOf = (c: Context): AuthContext => c.get('auth') as AuthContext;
 
 wispRoutes.get('/grants/preview', zValidator('query', previewQuery), async (c) => {
   const auth = authOf(c);
-  const { orgId, grantId, unattendedReads } = c.req.valid('query');
+  const { orgId, grantId, unattendedReads, assessmentAutonomy } = c.req.valid('query');
   try {
     const preview = await previewGrantCeiling({
       auth,
-      scope: { partnerId: auth.partnerId!, orgId: orgId ?? null },
+      // A refresh preview (grantId) takes the grant's own scope; an orgId it
+      // names must match it. A create preview without orgId is partner-wide.
+      scope: { partnerId: auth.partnerId!, ...(orgId ? { orgId } : grantId ? {} : { orgId: null }) },
       ...(unattendedReads ? { unattendedReads: true as const } : {}),
       ...(grantId ? { refreshGrantId: grantId } : {}),
+      ...(assessmentAutonomy ? { assessmentAutonomy } : {}),
     });
     return c.json(preview);
   } catch (err) {
@@ -242,7 +291,7 @@ wispRoutes.get('/grants', zValidator('query', listQuery), async (c) => {
   const auth = authOf(c);
   try {
     const grants = await listGrants({ auth, view: c.req.valid('query').view ?? 'mine' });
-    return c.json({ grants: grants.map(toDto) });
+    return c.json({ grants: await toDtos(grants) });
   } catch (err) {
     return errorResponse(c, err);
   }
@@ -261,7 +310,7 @@ wispRoutes.post('/grants', requireMfa(), zValidator('json', createBody), async (
         captureException(err, c, { op: 'wisp.grants.browserTimezone', grantId: grant.id });
       });
     }
-    return c.json(toDto(grant), 201);
+    return c.json(await dtoOf(grant), 201);
   } catch (err) {
     return errorResponse(c, err);
   }
@@ -277,8 +326,9 @@ wispRoutes.post('/grants/:id/refresh', requireMfa(), zValidator('json', refreshB
       grantId,
       stepUpGrantId: body.stepUpGrantId,
       ...(body.unattendedReads ? { unattendedReads: true as const } : {}),
+      ...(body.assessmentAutonomy ? { assessmentAutonomy: body.assessmentAutonomy } : {}),
     });
-    return c.json(toDto(grant));
+    return c.json(await dtoOf(grant));
   } catch (err) {
     return errorResponse(c, err);
   }
@@ -299,7 +349,7 @@ wispRoutes.post('/grants/:id/pause', requireMfa(), async (c) => {
   const grantId = grantIdParam(c);
   if (!grantId) return c.json(NOT_FOUND, 404);
   try {
-    return c.json(toDto(await userPauseGrant({ auth: authOf(c), grantId })));
+    return c.json(await dtoOf(await userPauseGrant({ auth: authOf(c), grantId })));
   } catch (err) {
     return errorResponse(c, err);
   }
@@ -311,7 +361,7 @@ wispRoutes.post('/grants/:id/resume', requireMfa(), async (c) => {
   try {
     const grant = await userResumeGrant({ auth: authOf(c), grantId });
     publishGrantEvent(EVENT_TYPES.WISP_GRANT_RESUMED, grant);
-    return c.json(toDto(grant));
+    return c.json(await dtoOf(grant));
   } catch (err) {
     return errorResponse(c, err);
   }
@@ -327,7 +377,9 @@ wispRoutes.post('/grants/:id/resume', requireMfa(), async (c) => {
 // #12956: `assessmentAutonomy` is the grantor's Record only / Ask first choice.
 // Both selectable levels (Record only, Ask first) are at or below the default
 // pin 'ask', so no step-up; a partner admin
-// gets 403 (their brakes are pause and revoke).
+// gets 403 (their brakes are pause and revoke). W03b: this is how a level is
+// LOWERED (it takes effect at the next decision and the next last check);
+// raising to Act within policy is the refresh, under a step-up.
 wispRoutes.patch('/grants/:id/settings', requireMfa(), zValidator('json', settingsBody), async (c) => {
   const grantId = grantIdParam(c);
   if (!grantId) return c.json(NOT_FOUND, 404);
@@ -338,7 +390,7 @@ wispRoutes.patch('/grants/:id/settings', requireMfa(), zValidator('json', settin
   }
   try {
     const bounds = await grantSettingsBounds(auth.partnerId!);
-    return c.json(toDto(await updateGrantSettings({ auth, grantId, patch, bounds })));
+    return c.json(await dtoOf(await updateGrantSettings({ auth, grantId, patch, bounds })));
   } catch (err) {
     return errorResponse(c, err);
   }

@@ -4,6 +4,7 @@ description: Connect your PSA, import companies, and create alert tickets with C
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 PSA (Professional Services Automation) integrations connect Breeze to the ticketing platform your service desk already runs on. Connections store encrypted credentials, support connection testing and company import, and offer alert ticket creation for ConnectWise Manage.
 
@@ -153,6 +154,8 @@ General bidirectional ticket sync and manual full-sync runs are not available. L
 
 ## Alert tickets
 
+<BetaNote feature="psa_alert_tickets" />
+
 The **Alert tickets** card lives at **Integrations → PSA**, on the bound ConnectWise Manage connection. Settings are **partner-wide; there is no per-organization override**. Managing them requires full-partner access, organization write permission, and MFA.
 
 ### Activate alert tickets
@@ -229,6 +232,6 @@ The most recent connection test failed. Open the connection, run **Test connecti
 
 ## Related
 
-- [Integrations overview](/features/integrations/) — the full Integrations page, including communication, monitoring, accounting, distributor, and network integrations.
+- [Integrations overview](/features/integrations/) — the full Integrations page, including PSA, accounting, distributor, and network integrations.
 - [Ticketing](/features/ticketing/) — Breeze's native ticketing system.
 - [Webhooks](/features/webhooks/) — push real-time event notifications to external systems, including your PSA or messaging tools.

@@ -105,7 +105,7 @@ vi.mock('../../services/commandDelivery', async (importOriginal) => {
   };
 });
 
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, systemDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { getTestDb } from './setup';
 import {
   deriveConcernProposalState,
@@ -675,13 +675,23 @@ describe('Wisp disposition — lock, legacy row, control', () => {
     return { release: async () => { release(); await holder; } };
   }
 
-  runDb('the terminal write waits for the operation lock before its CAS', async () => {
+  runDb('the claim and the terminal write each wait for the operation lock before their CAS', async () => {
     const id = await approvedWispIntent(s);
-    const lock = await holdOperationLock(s.orgId);
+    // #12956 W03b (B10): the claim takes the operation lock before its
+    // approved -> executing CAS, so while the lock is held nothing is claimed or sent.
+    const claimLock = await holdOperationLock(s.orgId);
     let release: Promise<void> | null = null;
     try {
       release = releaseApprovedIntent(id);
-      const cmd = await commandIn(s, 'sent');
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect((await readIntent(id)).status, 'the claim waits on the operation lock').toBe('approved');
+      expect(await commandsFor(s.deviceId)).toEqual([]);
+    } finally {
+      await claimLock.release();
+    }
+    const cmd = await commandIn(s, 'sent');
+    const lock = await holdOperationLock(s.orgId);
+    try {
       await agentResult(s, cmd.id, { status: 'completed', exitCode: 0, stdout: 'restarted' });
       // The command is answered and the tool has returned; the CAS waits on the lock.
       await waitFor(async () => (await commandsFor(s.deviceId))[0]?.status === 'completed', 'the command row completed');
@@ -955,7 +965,7 @@ describe('Wisp disposition — a tool that queues work and does not wait (remedi
     })).toBe('not_checked');
 
     // The trust report: in done AND in indeterminate, never in failed.
-    const report = await sys(() => loadWispTrustReport(s.orgId, 30));
+    const report = await sys(() => loadWispTrustReport(s.orgId, 30, undefined, { access: systemDbAccessContext() }));
     const op = report.operations.find((o) => o.opKey === 'remediate_vulnerability');
     expect(op?.counts).toMatchObject({ proposed: 1, done: 1, indeterminate: 1, failed: 0, notChecked: 1 });
     expect(op?.adverseCount).toBe(0);
@@ -978,5 +988,22 @@ describe('Wisp disposition — a tool that queues work and does not wait (remedi
     const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'indeterminate' });
     expect(row.result).toHaveProperty('error');
     expect(await sys(() => readWispOperationSuspension(s.orgId, 'remediate_vulnerability'))).toEqual([]);
+  }, 60_000);
+
+  // #13017: every finding was skipped before a command row existed.
+  runDb('scheduled nothing: failed / not_dispatched, with no attempt time and no command row', async () => {
+    const call = remediateCall(s.deviceId);
+    const [findingId] = call.input.deviceVulnerabilityIds as string[];
+    h.remediate = async () => ({
+      scheduled: 0, installs: 0, alreadyQueued: [], skipped: [{ id: findingId!, reason: 'patch_not_approved' }],
+    });
+    const id = await approvedWispCall(s, call, 'windows');
+
+    await releaseApprovedIntent(id);
+
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(row.executedAt).toBeNull();
+    expect(row.result).toHaveProperty('error');
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
   }, 60_000);
 });

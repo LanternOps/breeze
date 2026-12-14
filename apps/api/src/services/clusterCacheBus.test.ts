@@ -1,3 +1,4 @@
+import type { RedisOptions } from 'ioredis';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -101,14 +102,14 @@ describe('process default bus (#8144)', () => {
   it('subscribes on its own duplicate() named breeze:cluster-cache', async () => {
     const { getRedis } = await import('./redis');
     const sub = new FakeSubscriber();
-    const duplicate = vi.fn(() => sub);
+    const duplicate = vi.fn((_options: RedisOptions) => sub);
     const shared = getRedis() as unknown as Record<string, unknown>;
     shared.duplicate = duplicate;
     try {
       const { getClusterCacheBus } = await import('./clusterCacheBus');
       const bus = getClusterCacheBus();
       await expect(bus.start()).resolves.toBe('subscribed');
-      expect(duplicate).toHaveBeenCalledWith({ connectionName: 'breeze:cluster-cache' });
+      expect(duplicate).toHaveBeenCalledWith({ connectionName: 'breeze:cluster-cache', commandTimeout: undefined });
       expect(sub.subscribe).toHaveBeenCalledWith(CLUSTER_CACHE_CHANNEL);
       await bus.stop();
     } finally {

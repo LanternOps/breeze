@@ -115,4 +115,20 @@ describe('fetchPolicyPrecedence (#12472)', () => {
     fetchMock.mockResolvedValue(respond(200, { capped: false }));
     await expect(fetchPolicyPrecedence('pol-1')).resolves.toBeNull();
   });
+
+  it('keeps the restriction count and the groups for remote access and containment', () => {
+    expect(parsePrecedence({
+      capped: false,
+      features: {
+        remote_access: { reached: 3, outranked: 0, restricting: 2, restrictingGroups: [{ id: 'g-1', name: 'Kiosks' }, { id: 'g-2', name: null }, { bad: true }] },
+        containment: { reached: 3, outranked: 1, restricting: 'x' },
+      },
+    })).toEqual({
+      capped: false,
+      features: {
+        remote_access: { reached: 3, outranked: 0, restricting: 2, restrictingGroups: [{ id: 'g-1', name: 'Kiosks' }, { id: 'g-2', name: null }] },
+        containment: { reached: 3, outranked: 1 },
+      },
+    });
+  });
 });

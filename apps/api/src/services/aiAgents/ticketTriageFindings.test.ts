@@ -72,7 +72,19 @@ vi.mock('./effectivePolicy', () => ({ resolveEffectiveAgentSystem }));
 const readAiKillState = vi.hoisted(() => vi.fn<() => Promise<{ killed: boolean; epoch: number }>>());
 vi.mock('../aiKillState', () => ({ readAiKillState }));
 
-import { persistTicketTriage, type TicketTriagePersistRunInput } from './ticketTriageFindings';
+// W07 (#4176): the review-mode reply slot.
+const w07 = vi.hoisted(() => ({
+  resolveTicketReplyMode: vi.fn(),
+  insertTicketDraft: vi.fn(),
+  offerReviewReply: vi.fn(),
+  cancelOfferedReplyIntent: vi.fn(),
+}));
+vi.mock('./ticketReplyMode', () => ({ resolveTicketReplyMode: w07.resolveTicketReplyMode }));
+vi.mock('../ticketDraftInsert', () => ({ insertTicketDraft: w07.insertTicketDraft }));
+vi.mock('../ticketReply/offerReviewReply', () => ({ offerReviewReply: w07.offerReviewReply }));
+vi.mock('../ticketReply/cancelOfferedReply', () => ({ cancelOfferedReplyIntent: w07.cancelOfferedReplyIntent }));
+
+import { noteContent, persistTicketTriage, type TicketTriagePersistRunInput } from './ticketTriageFindings';
 import { checkGuardrails } from '../aiGuardrails';
 
 const agentAuth = {
@@ -127,7 +139,7 @@ function ticketRow(overrides: Record<string, unknown> = {}) {
 }
 
 function proposal(overrides: Partial<TicketTriageProposal> = {}): TicketTriageProposal {
-  return { version: 1, summary: 'Printer offline; likely a driver issue.', ...overrides };
+  return { version: 2, summary: 'Printer offline; likely a driver issue.', ...overrides };
 }
 
 /** The autonomous-run snapshot: `mode: 'act'` + `ticketAutonomousWrites: true`. */
@@ -141,6 +153,41 @@ beforeEach(() => {
   createActionIntent.mockResolvedValue({ id: 'intent-x', status: 'pending_approval' });
   resolveEffectiveAgentSystem.mockResolvedValue(null);
   readAiKillState.mockResolvedValue({ killed: false, epoch: 0 });
+  w07.resolveTicketReplyMode.mockResolvedValue({ mode: 'draft', agentId: AGENT_ID, reason: 'mode_draft' });
+});
+
+describe('persistTicketTriage — W07 review-mode reply slot (#4176)', () => {
+  it('review mode: the triage draft-reply slot writes the draft directly and offers it, minting no manage_tickets:draft intent', async () => {
+    w07.resolveTicketReplyMode.mockResolvedValue({ mode: 'review', agentId: AGENT_ID, reason: 'ok' });
+    w07.insertTicketDraft.mockResolvedValue({ id: 'draft-1', superseded: null });
+    w07.offerReviewReply.mockResolvedValue({ offered: true, intentId: 'reply-intent-1', recipient: 'r@example.com', disclosureLine: 'x' });
+    state.selectQueue.push([ticketRow()], []); // the live ticket, then "no reply draft from this run yet"
+
+    const out = await persistTicketTriage(runInput(), proposal({ draftReply: 'Which printer?', draftReplyClass: 'info_request' }), agentAuth);
+
+    expect(w07.insertTicketDraft).toHaveBeenCalledWith({
+      orgId: ORG_ID, ticketId: TICKET_ID, runId: RUN_ID, kind: 'reply', content: 'Which printer?', replyClass: 'info_request',
+    });
+    expect(w07.offerReviewReply).toHaveBeenCalledWith({ draftId: 'draft-1' });
+    expect(createActionIntent.mock.calls.map((c) => c[1].input)).not.toContainEqual(expect.objectContaining({ action: 'draft', kind: 'reply' }));
+    expect(out.intentIds).toContain('reply-intent-1');
+  });
+
+  it('review mode: a redelivered finalize re-offers the run\'s existing draft and writes no second one', async () => {
+    w07.resolveTicketReplyMode.mockResolvedValue({ mode: 'review', agentId: AGENT_ID, reason: 'ok' });
+    w07.offerReviewReply.mockResolvedValue({ offered: true, intentId: 'reply-intent-1', recipient: 'r@example.com', disclosureLine: 'x' });
+    state.selectQueue.push([ticketRow()], [{ id: 'draft-1', state: 'active' }]);
+    await persistTicketTriage(runInput(), proposal({ draftReply: 'Which printer?', draftReplyClass: 'info_request' }), agentAuth);
+    expect(w07.insertTicketDraft).not.toHaveBeenCalled();
+    expect(w07.offerReviewReply).toHaveBeenCalledWith({ draftId: 'draft-1' });
+  });
+
+  it('draft mode: the slot still mints the manage_tickets:draft intent', async () => {
+    state.selectQueue.push([ticketRow()]);
+    await persistTicketTriage(runInput(), proposal({ draftReply: 'Which printer?', draftReplyClass: 'info_request' }), agentAuth);
+    expect(w07.insertTicketDraft).not.toHaveBeenCalled();
+    expect(createActionIntent.mock.calls.map((c) => c[1].input)).toContainEqual(expect.objectContaining({ action: 'draft', kind: 'reply' }));
+  });
 });
 
 describe('persistTicketTriage', () => {
@@ -221,6 +268,27 @@ describe('persistTicketTriage', () => {
       ([, input]) => (input as { input: { kind?: string } }).input.kind === 'resolution_note',
     );
     expect(draftCalls).toHaveLength(0);
+  });
+
+  it('passes the proposal reply class into the draft intent (W01, #12384)', async () => {
+    state.selectQueue.push([ticketRow()]);
+    await persistTicketTriage(runInput(), proposal({ draftReply: 'Which printer?', draftReplyClass: 'info_request' }), agentAuth);
+    const draftCall = createActionIntent.mock.calls.find(
+      ([, input]) => (input as { idempotencyKey: string }).idempotencyKey.endsWith(':draft-reply'),
+    );
+    expect(draftCall).toBeDefined();
+    expect((draftCall![1] as { input: unknown }).input).toEqual({
+      action: 'draft', ticketId: TICKET_ID, kind: 'reply', content: 'Which printer?', replyClass: 'info_request',
+    });
+  });
+
+  it('a draft reply with no class on the proposal goes to the intent as other (W01, #12384)', async () => {
+    state.selectQueue.push([ticketRow()]);
+    await persistTicketTriage(runInput(), proposal({ draftReply: 'Hello' }), agentAuth);
+    const draftCall = createActionIntent.mock.calls.find(
+      ([, input]) => (input as { idempotencyKey: string }).idempotencyKey.endsWith(':draft-reply'),
+    );
+    expect((draftCall![1] as { input: { replyClass?: string } }).input.replyClass).toBe('other');
   });
 
   it('honors the action cap in deterministic slot order — note first (spec §4.4 deliverable)', async () => {
@@ -354,5 +422,15 @@ describe('persistTicketTriage', () => {
     expect(createActionIntent).not.toHaveBeenCalled();
     expect(result.skipped.every((s) => s.reason === 'ticket_not_found')).toBe(true);
     expect(result.skipped).toHaveLength(5);
+  });
+});
+
+describe('noteContent diagnosis line (#4176 W04)', () => {
+  const p = { version: 2 as const, summary: 'Printer offline.', notes: ['Queue stuck.'] };
+  it('appends the fixed line after the notes when present, and nothing otherwise', () => {
+    expect(noteContent(p, 'Device diagnosis started on the linked device.')).toBe(
+      'Printer offline.\n\nNotes:\n- Queue stuck.\n\nDevice diagnosis started on the linked device.');
+    expect(noteContent(p, null)).toBe('Printer offline.\n\nNotes:\n- Queue stuck.');
+    expect(noteContent(p)).toBe('Printer offline.\n\nNotes:\n- Queue stuck.');
   });
 });

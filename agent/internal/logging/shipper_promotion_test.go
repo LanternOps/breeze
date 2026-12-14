@@ -61,7 +61,7 @@ func TestShipperFollowsServerURLPromotion(t *testing.T) {
 		HTTPClient:   primary.Client(),
 	})
 
-	s.shipBatch([]LogEntry{promotionTestEntry()})
+	_ = s.shipBatch([]LogEntry{promotionTestEntry()})
 	if got := primaryHits.Load(); got != 1 {
 		t.Fatalf("before promotion: primary hits = %d, want 1", got)
 	}
@@ -72,7 +72,7 @@ func TestShipperFollowsServerURLPromotion(t *testing.T) {
 	// The primary dies and the heartbeat promotes the backup (#2323).
 	current.Store(backup.URL)
 
-	s.shipBatch([]LogEntry{promotionTestEntry()})
+	_ = s.shipBatch([]LogEntry{promotionTestEntry()})
 
 	if got := backupHits.Load(); got != 1 {
 		t.Fatalf("after promotion: promoted-server hits = %d, want 1 — "+
@@ -142,7 +142,7 @@ func TestShipperUnresolvableURLAbortsRemainingChunks(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s.shipBatch(entries)
+		_ = s.shipBatch(entries)
 	}()
 	wg.Wait()
 

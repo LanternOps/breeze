@@ -65,6 +65,9 @@ type Session struct {
 	// linuxDesktopOrigin is the per-uid endpoint this session was admitted
 	// on (#12117), nil for the shared socket. Set once before registration.
 	linuxDesktopOrigin *linuxDesktopListener
+	// PrincipalTokenProtocolVersion is negotiated at auth for Assist sessions.
+	PrincipalTokenProtocolVersion int
+
 	// ConsentProtocolVersion is the consent prompt exchange this helper
 	// advertised at auth (ipc.ConsentProtocolVersion), 0 for version 1. Set
 	// once at auth by consentProtocolFromAuth, never changed afterwards.
@@ -114,6 +117,11 @@ type Session struct {
 	// broker's backup.mu.
 	backupHelperExited <-chan struct{}
 
+	// backupHelperStopSignalled is set when the backup helper announced, ahead
+	// of its exit, that it is stopping on a shutdown signal (#13804; see
+	// backupHelperStoppingType). Read when its session ends.
+	backupHelperStopSignalled atomic.Bool
+
 	broker      *Broker
 	peerProcess *ownedPeerProcessRef
 
@@ -127,9 +135,10 @@ type Session struct {
 	// prompt protocol, the granted "<kind>@<n>" entries, and the renderer
 	// build version. Read through PromptProtocol / PromptKindAds /
 	// PromptKindVersion / RendererVersion.
-	promptProtocol  int
-	promptKinds     []string
-	rendererVersion string
+	promptIdentityVersion int // branding fields accepted by this renderer
+	promptProtocol        int
+	promptKinds           []string
+	rendererVersion       string
 	// uiLocale is the UI language the helper probed (AuthRequest.UILocale,
 	// sanitized by uiLocaleFromAuth); set once at auth, read through UILocale.
 	uiLocale string
@@ -820,8 +829,6 @@ func expectedResponseType(cmdType string) string {
 		return ipc.TypeCallerVerifyResponse
 	case ipc.TypeMessageShow:
 		return ipc.TypeMessagePresented
-	case ipc.TypeChatOpen, ipc.TypeChatMessage:
-		return ipc.TypeChatPresented
 	default:
 		return ""
 	}

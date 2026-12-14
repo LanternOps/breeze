@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
 import { loginPathWithNext } from '../../lib/authScope';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import TicketQueueList, { queueOptionId } from './TicketQueueList';
 import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
@@ -21,19 +22,19 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePermissions } from '../../lib/permissions';
 import { useQueueKeyboard } from './useQueueKeyboard';
 import { formatRelative, NEUTRAL_CHIP_TEXT, slaState, ticketDisplayNumber, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useUiStore } from '../../stores/uiStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { pushUrl, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { claimSamePageHistory } from '../../lib/samePageHistory';
 import { TICKET_FOCUS_SUBJECT_ID } from './TicketFocusHeader';
-import type { TicketType } from './ticketType';
 import { showBulkOutcomeToast, type BulkResult } from './ticketBulkOutcome';
 import { useFillAvailableHeight } from './useFillAvailableHeight';
 import { useTicketImportAccess } from '../ticketImport/importAccess';
 import {
   DEFAULT_QUEUE_HASH, TABS, hashFor, isLiveTab, isUuid, parseQueueHash, readStoredQueueTab, storeQueueTab, tabQuery,
-  type LiveTab, type QueueHash, type Tab, type TicketSort,
+  type LiveTab, type QueueHash, type Tab,
 } from './ticketsPageHash';
 
 type TFunction = ReturnType<typeof useTranslation>['t'];
@@ -146,7 +147,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // QueueHash). Ticket-type filter (#7900): '' = All. Hash-backed so the
   // Service Desk nav entries (`/tickets#type=<type>`) and bookmarks deep-link in.
   const [queueHash, setQueueHash] = useHashState<QueueHash>(DEFAULT_QUEUE_HASH, parseQueueHash);
-  const { selection: hashFocus, sort, type: typeFilter, showMerged, importedOnly } = queueHash;
+  const { selection: hashFocus, sort, type: typeFilter, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician } = queueHash;
   // The route id stands in for the hash until the first in-page move, which
   // rewrites the URL to the canonical /tickets#<key>.
   const [routeFocus, setRouteFocus] = useState<string | null>(routeTicketId ?? null);
@@ -182,11 +183,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Inbound review queue: only admins can read it, so the tab is hidden unless a
   // probe of the queue endpoint returns 200 (non-admins / org-scoped users 403).
   // `reviewTotal` drives the tab's pending-count badge.
+  const orgScope = useIsOrganizationScope();
   const [reviewAvailable, setReviewAvailable] = useState(false);
   const [reviewTotal, setReviewTotal] = useState(0);
   // After a resolve in focus: the next ticket, offered (never opened for you).
   const [nextOffer, setNextOffer] = useState<{ fromId: string; ticket: TicketSummary } | null>(null);
   const fetchSeq = useRef(0);
+  const readDuringFetch = useRef<Set<string> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
   // This page's own path + query, kept current by writeHash: a popstate that
@@ -198,32 +201,36 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   // 'mine'/'unassigned' tabs already pin the assignee param; the filter select is locked there.
   const assigneeLocked = tab === 'mine' || tab === 'unassigned';
-  const filtersActive = Boolean(priorityFilter || categoryFilter || assigneeFilter || typeFilter || importedOnly);
+  const hashFiltersActive = Boolean(typeFilter || importedOnly || wantsPerson || unreadReplies || waitingForTechnician);
+  const filtersActive = Boolean(priorityFilter || categoryFilter || assigneeFilter || hashFiltersActive);
 
   // Single writer for the hash: state and URL always move together, so focus,
-  // sort, type and the merged toggle never clobber each other. `mergedValue`
-  // defaults to the current toggle so the three-field callers keep it.
+  // sort, type and the merged toggle never clobber each other.
+  // Omitted fields keep their current values, including "Imported only" (#8313)
+  // and "Wants a person" (#13240 W07). A comment anchors only one navigation.
   // `push` adds a history entry (opening a ticket from the board); every other
-  // write replaces the current one. `imported` (#8313) likewise defaults to
-  // the current "Imported only" filter.
-  const writeHash = useCallback((selection: string | null, sortValue: TicketSort, typeValue: TicketType | '', mergedValue: boolean = showMerged, opts?: { push?: boolean; imported?: boolean }) => {
+  // write replaces the current one.
+  const writeHash = useCallback((patch: Partial<QueueHash> & { push?: boolean }) => {
+    const { push, ...changes } = patch;
+    const next = { ...queueHash, selection: focusKey, comment: null, ...changes };
     setRouteFocus(null);
-    const importedValue = opts?.imported ?? importedOnly;
-    setQueueHash({ selection, sort: sortValue, type: typeValue, showMerged: mergedValue, importedOnly: importedValue });
-    const hash = hashFor(selection, sortValue, typeValue || null, mergedValue, importedValue);
+    setQueueHash(next);
+    const hash = hashFor(next);
     // From /tickets/[id] the first move lands on the canonical /tickets URL.
     const url = routeTicketId ? `/tickets${window.location.search}${hash}` : (hash || window.location.pathname + window.location.search);
-    if (opts?.push) pushUrl(url, { [FOCUS_ENTRY_MARK]: true });
+    if (push) pushUrl(url, { [FOCUS_ENTRY_MARK]: true });
     else replaceUrl(url);
     pagePath.current = window.location.pathname + window.location.search;
-  }, [setQueueHash, showMerged, importedOnly, routeTicketId]);
+  }, [setQueueHash, queueHash, focusKey, routeTicketId]);
 
   const clearFilters = useCallback(() => {
     setPriorityFilter('');
     setCategoryFilter('');
     setAssigneeFilter('');
-    if (typeFilter || importedOnly) writeHash(focusKey, sort, '', showMerged, { imported: false });
-  }, [typeFilter, importedOnly, focusKey, sort, showMerged, writeHash]);
+    if (hashFiltersActive) {
+      writeHash({ type: '', importedOnly: false, wantsPerson: false, unreadReplies: false, waitingForTechnician: false });
+    }
+  }, [hashFiltersActive, writeHash]);
 
   // Filter options load once; failures degrade per-select (these are filters, not critical path).
   useEffect(() => {
@@ -272,9 +279,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (showMerged) params.set('showMerged', 'true');
     // #8313: only tickets a migration window imported.
     if (importedOnly) params.set('imported', 'true');
+    // #13240 W07: only tickets whose Breeze Assist request asked for a person.
+    if (wantsPerson) params.set('wantsPerson', 'true');
+    if (unreadReplies) params.set('unreadReplies', 'true');
+    if (waitingForTechnician) params.set('waitingForTechnician', 'true');
     params.set('limit', '100');
     return params.toString();
-  }, [tab, tabReady, debouncedSearch, priorityFilter, categoryFilter, assigneeFilter, typeFilter, sort, showMerged, importedOnly]);
+  }, [tab, tabReady, debouncedSearch, priorityFilter, categoryFilter, assigneeFilter, typeFilter, sort, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician]);
   // The query the rows in `tickets` were fetched for (null until the first load).
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const listIsCurrent = ticketQuery !== null && loadedQuery === ticketQuery;
@@ -282,6 +293,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const fetchTickets = useCallback(async () => {
     if (ticketQuery === null) { setLoading(tab !== 'review' && !tabReady); return; }
     const seq = ++fetchSeq.current;
+    const marked = new Set<string>();
+    readDuringFetch.current = marked;
     setLoading(true);
     setError(undefined);
     try {
@@ -292,13 +305,18 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
       const body = await res.json();
       if (seq !== fetchSeq.current) return;
-      setTickets(body.data ?? []);
+      // Opening a deep link can mark the thread before this older list response lands.
+      const rows: TicketSummary[] = body.data ?? [];
+      setTickets(marked.size ? rows.map(row => marked.has(row.id) ? { ...row, unreadReplies: 0 } : row) : rows);
       setLoadedQuery(ticketQuery);
     } catch (e) {
       if (seq !== fetchSeq.current) return;
       setError(e instanceof Error ? e.message : stableT('ticketsPage.loadFailed'));
     } finally {
-      if (seq === fetchSeq.current) setLoading(false);
+      if (seq === fetchSeq.current) {
+        readDuringFetch.current = null;
+        setLoading(false);
+      }
     }
   }, [ticketQuery, stableT, tab, tabReady]);
 
@@ -331,6 +349,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const patchTicketRow = useCallback((id: string, patch: Partial<TicketSummary>) => {
     setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
+
+  // Page and dock marks can finish together. Apply each before React batches renders.
+  useEffect(() => useTicketSessionStore.subscribe(({ repliesRead }, prev) => {
+    if (!repliesRead || repliesRead === prev.repliesRead) return;
+    readDuringFetch.current?.add(repliesRead.ticketId);
+    patchTicketRow(repliesRead.ticketId, { unreadReplies: 0 });
+  }), [patchTicketRow]);
 
   // #9564: the ticket the user just changed in focus, held so a reconcile that
   // drops it from the current view (resolving from "All open", reassigning out
@@ -384,18 +409,24 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Fetch ticket config once (module-cached). Failure leaves config null, so
   // chips and the bulk-status menu keep using the static core labels.
   useEffect(() => {
+    // /ticket-config is partner-only on the API: an organization-scope token
+    // keeps the null/core-status fallback without a guaranteed 403 (#13578).
+    if (orgScope) return;
     let cancelled = false;
     void fetchTicketConfig().then((c) => {
       if (!cancelled && c) setConfig(c);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [orgScope]);
 
   // Probe the inbound review queue once: a 200 means the caller is an admin who
   // can act on it, so we reveal the tab + seed its badge count. A 403 (non-admin
   // / org-scoped) or any error leaves the tab hidden. This is UX-only gating —
   // the endpoint re-enforces admin access server-side.
   const refreshReviewBadge = useCallback(async () => {
+    // The review queue is partner-only on the API; an organization-scope token
+    // never sees the tab, so do not probe it (#13578).
+    if (orgScope) return;
     try {
       const res = await fetchWithAuth('/ticket-config/email-inbound?page=1&limit=1');
       if (!res.ok) return;
@@ -405,7 +436,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     } catch {
       // Network error — leave the tab hidden rather than risk a broken surface.
     }
-  }, []);
+  }, [orgScope]);
   useEffect(() => { void refreshReviewBadge(); }, [refreshReviewBadge]);
 
   // Selection survives tab switches (POST /tickets/bulk takes raw ids; the bar's
@@ -535,8 +566,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     // From the board, a new (marked) history entry: Back returns to the board
     // instead of leaving /tickets. Inside focus (j/k, the next-ticket offer)
     // it is replaced, mark and all, so Back never walks through every ticket seen.
-    writeHash(ticket.internalNumber ?? ticket.id, sort, typeFilter, showMerged, { push: fromBoard });
-  }, [inFocus, sort, typeFilter, showMerged, writeHash, config, t]);
+    writeHash({ selection: ticket.internalNumber ?? ticket.id, push: fromBoard });
+  }, [inFocus, writeHash, config, t]);
   const openFocus = useCallback((ticket: TicketSummary) => openFocusWith(ticket, 'heading'), [openFocusWith]);
 
   const backToTriage = useCallback(() => {
@@ -549,8 +580,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       window.history.back();
       return;
     }
-    writeHash(null, sort, typeFilter);
-  }, [focusTicketId, sort, typeFilter, writeHash]);
+    writeHash({ selection: null });
+  }, [focusTicketId, writeHash]);
 
   // Back / Forward between the board and a ticket opened from it. Astro's
   // router would take the step for a navigation and, unless the location it
@@ -589,9 +620,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // #8972: after a merge the source is a closed tombstone; follow the survivor
   // (by number when the dialog knew it, else by id).
   const onWorkbenchMerged = useCallback((survivorId: string, survivorNumber: string | null) => {
-    writeHash(survivorNumber ?? survivorId, sort, typeFilter);
+    writeHash({ selection: survivorNumber ?? survivorId });
     scheduleReconcile();
-  }, [sort, typeFilter, writeHash, scheduleReconcile]);
+  }, [writeHash, scheduleReconcile]);
 
   const onWorkbenchDeleted = useCallback((id: string) => {
     setHeldTicket((prev) => (prev?.id === id ? null : prev));
@@ -863,17 +894,23 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               onCategory={setCategoryFilter}
               categories={categories}
               type={typeFilter}
-              onType={(next) => writeHash(focusKey, sort, next)}
+              onType={(next) => writeHash({ type: next })}
               assignees={assignees}
               assignee={assigneeFilter}
               onAssignee={setAssigneeFilter}
               assigneeLocked={assigneeLocked}
               sort={sort}
-              onSort={(next) => writeHash(focusKey, next, typeFilter)}
+              onSort={(next) => writeHash({ sort: next })}
               showMerged={showMerged}
-              onShowMerged={(next) => writeHash(focusKey, sort, typeFilter, next)}
+              onShowMerged={(next) => writeHash({ showMerged: next })}
               importedOnly={importedOnly}
-              onImportedOnly={(next) => writeHash(focusKey, sort, typeFilter, showMerged, { imported: next })}
+              onImportedOnly={(next) => writeHash({ importedOnly: next })}
+              wantsPerson={wantsPerson}
+              onWantsPerson={(next) => writeHash({ wantsPerson: next })}
+              unreadReplies={unreadReplies}
+              onUnreadReplies={(next) => writeHash({ unreadReplies: next })}
+              waitingForTechnician={waitingForTechnician}
+              onWaitingForTechnician={(next) => writeHash({ waitingForTechnician: next })}
               config={config}
             />
           )}
@@ -959,6 +996,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 loading={loading}
                 config={config}
                 onClearFilters={filtersActive ? clearFilters : undefined}
+                onClearUnreadReplies={unreadReplies ? () => writeHash({ unreadReplies: false }) : undefined}
                 bulkSelectedIds={bulkSelectedIds}
                 onToggleSelect={toggleBulkSelect}
                 hostHandlesArrowKeys
@@ -1028,6 +1066,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           <div className="min-h-0 flex-1">
             {focusTicketId ? (
               <TicketWorkbench
+                focusCommentId={queueHash.comment}
                 ticketId={focusTicketId}
                 namesPage
                 resolveToast={resolveToastFor}

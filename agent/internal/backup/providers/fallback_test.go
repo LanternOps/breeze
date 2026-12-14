@@ -133,6 +133,21 @@ func TestFallbackUpload_OnlyGoesToPrimary(t *testing.T) {
 	}
 }
 
+func TestFallbackProvider_PrimaryIsWhereUploadsGo(t *testing.T) {
+	primary := newMockProvider()
+	secondary := newMockProvider()
+	if got := NewFallbackProvider(primary, secondary).Primary(); got != primary {
+		t.Fatalf("Primary() = %v, want the first provider", got)
+	}
+	if got := NewFallbackProvider().Primary(); got != nil {
+		t.Fatalf("Primary() of an empty fallback = %v, want nil", got)
+	}
+	var nilFallback *FallbackProvider
+	if got := nilFallback.Primary(); got != nil {
+		t.Fatalf("Primary() of a nil fallback = %v, want nil", got)
+	}
+}
+
 func TestFallbackDelete_GoesToAll(t *testing.T) {
 	primary := newMockProvider()
 	primary.files["test/file.txt"] = "data"

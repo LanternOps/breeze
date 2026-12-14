@@ -63,6 +63,8 @@ const S2 = 'site-forbidden';
 function automation(overrides: Record<string, unknown> = {}) {
   return {
     id: 'auto-1',
+    enabled: true,
+    retiredAt: null,
     orgId: O1,
     partnerId: null,
     name: 'Group automation',
@@ -99,7 +101,9 @@ function queueAdmissionSelects() {
     });
 }
 
-const groupRow = (id: string, filterFieldsUsed: string[] = [], orgId = O1) => ({ id, orgId, filterFieldsUsed });
+const groupRow = (id: string, orgId = O1) => ({ id, orgId });
+/** The per-org resolver's verdict on a refused group. */
+const refused = (id: string) => ({ id, refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: id });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -117,7 +121,7 @@ beforeEach(() => {
 
 describe('resolveAutomationTargetsDetailed — groups', () => {
   it('reports a partner-owned group as an unusable target without dispatch', async () => {
-    queueSelects([{ id: G1, orgId: null, filterFieldsUsed: [] }]);
+    queueSelects([{ id: G1, orgId: null }]);
     const result = await resolveAutomationTargetsDetailed(automation());
     expect(result.deviceIds).toEqual([]);
     expect(result.problems).toEqual([expect.stringContaining(G1)]);
@@ -127,7 +131,7 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
 
   it('resolves an org-owned group through the per-org resolver', async () => {
     queueSelects([groupRow(G1)]);
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1', 'd2'], warnings: [] });
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1', 'd2'], warnings: [], refusedGroups: [] });
 
     const r = await resolveAutomationTargetsDetailed(automation());
 
@@ -136,8 +140,8 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
   });
 
   it('reports a deleted or foreign group as a problem naming its id', async () => {
-    queueSelects([groupRow(G1), groupRow(G2, [], 'org-2')]);
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [] });
+    queueSelects([groupRow(G1), groupRow(G2, 'org-2')]);
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [], refusedGroups: [] });
 
     const r = await resolveAutomationTargetsDetailed(automation({ conditions: { type: 'groups', groupIds: [G1, G2, GONE] } }));
 
@@ -149,7 +153,7 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
 
   it('treats a valid but empty group as a warning, not a problem', async () => {
     queueSelects([groupRow(G1)]);
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [] });
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [], refusedGroups: [] });
 
     const r = await resolveAutomationTargetsDetailed(automation());
 
@@ -159,8 +163,8 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
   });
 
   it('carries a refused group\'s warning while the allowed group still resolves', async () => {
-    queueSelects([groupRow(G1), groupRow(G2, ['hostname'])]);
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [`Device group ${G2} was excluded`] });
+    queueSelects([groupRow(G1), groupRow(G2)]);
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [`Device group ${G2} was excluded`], refusedGroups: [refused(G2)] });
 
     const r = await resolveAutomationTargetsDetailed(automation({ conditions: { type: 'groups', groupIds: [G1, G2] } }));
 
@@ -168,8 +172,8 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
   });
 
   it('fails when every target group is refused as an execution target', async () => {
-    queueSelects([groupRow(G1, ['hostname'])]);
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [`Device group ${G1} was excluded`] });
+    queueSelects([groupRow(G1)]);
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [`Device group ${G1} was excluded`], refusedGroups: [refused(G1)] });
 
     const r = await resolveAutomationTargetsDetailed(automation());
 
@@ -177,18 +181,23 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
     expect(r.warnings).toEqual([`Device group ${G1} was excluded`]);
   });
 
-  it('fails a stored partner-wide groups target without resolving anything', async () => {
+  it('fails a stored partner-wide target naming an organization group on the owner check, reading nothing else', async () => {
+    // The owner check selects only the partner's own groups: an organization group returns no row.
+    queueSelects([]);
+
     const r = await resolveAutomationTargetsDetailed(automation({ orgId: null, partnerId: 'partner-1' }));
 
     expect(r.deviceIds).toEqual([]);
-    expect(r.problems.join(' ')).toMatch(/not supported on partner-wide/);
-    expect(selectMock).not.toHaveBeenCalled();
+    expect(r.problems).toEqual([expect.stringMatching(/not supported on partner-wide/)]);
+    expect(r.problems[0]).toContain(G1);
+    // The owner check is the only read: no owner orgs, no gate, no memberships.
+    expect(selectMock).toHaveBeenCalledTimes(1);
     expect(resolveWithWarningsMock).not.toHaveBeenCalled();
   });
 
   it('keeps resolveAutomationTargetDeviceIds as a thin wrapper over the device list', async () => {
     queueSelects([groupRow(G1)]);
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [] });
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [], refusedGroups: [] });
 
     await expect(resolveAutomationTargetDeviceIds(automation())).resolves.toEqual(['d1']);
   });
@@ -197,7 +206,7 @@ describe('resolveAutomationTargetsDetailed — groups', () => {
 describe('createAutomationRunRecord — fail-visible group targets', () => {
   it('records a run with a problem as failed, with the reason in its log, and targets nothing', async () => {
     queueSelects([]); // GONE does not exist
-    resolveWithWarningsMock.mockResolvedValue({ deviceIds: [], warnings: [] });
+    resolveWithWarningsMock.mockResolvedValue({ deviceIds: [], warnings: [], refusedGroups: [] });
     queueAdmissionSelects();
 
     const { run, targetDeviceIds } = await createAutomationRunRecord({
@@ -216,7 +225,9 @@ describe('createAutomationRunRecord — fail-visible group targets', () => {
     expect(publishEventMock).not.toHaveBeenCalled();
   });
 
-  it('fails a stored partner-wide groups automation visibly', async () => {
+  it('fails a stored partner-wide groups automation naming an organization group visibly', async () => {
+    // The owner check selects only the partner's own groups: an organization group returns no row.
+    queueSelects([]);
     queueAdmissionSelects();
 
     await createAutomationRunRecord({
@@ -231,7 +242,7 @@ describe('createAutomationRunRecord — fail-visible group targets', () => {
 
   it('writes resolver warnings into the run log of a run that proceeds', async () => {
     queueSelects([groupRow(G1)]);
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [] });
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: [], warnings: [], refusedGroups: [] });
     queueAdmissionSelects();
 
     const { run } = await createAutomationRunRecord({ automation: automation(), triggeredBy: 'manual:user-1' });
@@ -304,7 +315,7 @@ describe('checkAutomationTargetsWithinSiteScope — groups for a site-restricted
       [groupRow(G1)], // detailed resolver's group lookup
       [{ id: 'd1', siteId: S1 }], // site lookup of the resolved set
     );
-    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [] });
+    resolveWithWarningsMock.mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [], refusedGroups: [] });
 
     const r = await checkAutomationTargetsWithinSiteScope(automation(), restricted);
 
@@ -377,8 +388,8 @@ describe('resolveAutomationTargetsDetailed — stored partner-wide devices targe
     // Owner-org lookup for the partner, then the per-org deployment resolver.
     queueSelects([{ id: 'org-a' }, { id: 'org-b' }]);
     resolveWithWarningsMock
-      .mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [] })
-      .mockResolvedValueOnce({ deviceIds: [], warnings: [] });
+      .mockResolvedValueOnce({ deviceIds: ['d1'], warnings: [], refusedGroups: [] })
+      .mockResolvedValueOnce({ deviceIds: [], warnings: [], refusedGroups: [] });
 
     const r = await resolveAutomationTargetsDetailed(automation({
       orgId: null,

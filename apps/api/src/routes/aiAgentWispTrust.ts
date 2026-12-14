@@ -3,8 +3,14 @@
  * `/ai/agents/wisp-trust`: Wisp's trust report, its suspended operations, and
  * a person's acknowledgement of the failures that suspend one.
  *
- *  - `GET /?orgId&window=7|30|90` → `{ data: WispTrustReportResponse }`, read
- *    for the signed-in person (the pilot promotion's `requestRefusal` is theirs)
+ *  - `GET /?orgId&window=7|30|90&grantId` → `{ data: WispTrustReportResponse }`,
+ *    read for the signed-in person (the pilot promotion's `requestRefusal` is
+ *    theirs). W03b: the optional `grantId` selects the grant the pilot's acting
+ *    line describes; it must be a grant of the org's partner that reaches the
+ *    org, else 404 `grant_not_found`
+ *  - `GET /canary?orgId&opKey&grantId&from&to` (W03b, B30) →
+ *    `{ data: WispCanaryReportResponse }`: `from < to`, at most
+ *    `WISP_CANARY_MAX_DAYS` days (else 400), the grant as above (else 404)
  *  - `GET /suspensions?orgId&cursor=<adverseAt>|<intentId>` →
  *    `{ data: WispSuspensionPageDto | { withheld: 'site_restricted' } }`
  *  - `POST /acknowledge` (`WispAcknowledgeRequest`) →
@@ -14,7 +20,7 @@
  * `aiAgentsRoutes` owns `/:id`, which would otherwise take `wisp-trust` as an
  * agent id. Mounted on its own, so it installs `authMiddleware` itself.
  *
- * **Site rule.** Both GETs answer a site-restricted caller
+ * **Site rule.** Every GET answers a site-restricted caller
  * (`auth.allowedSiteIds !== undefined`) `{ withheld: 'site_restricted' }`
  * before anything is read — the same rule as the Impact page's measured band
  * (services/aiAgents/impactMeasured.ts): the report aggregates the whole org
@@ -47,9 +53,12 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
   AI_AGENT_IMPACT_WINDOWS,
+  WISP_ACKNOWLEDGE_KINDS,
   WISP_ACKNOWLEDGE_MAX_ATTEMPTS,
+  WISP_CANARY_MAX_DAYS,
   type AiAgentImpactWindow,
   type WispAcknowledgeResponse,
+  type WispCanaryReportResponse,
   type WispSuspensionPageDto,
   type WispTrustReportResponse,
 } from '@breeze/shared';
@@ -58,6 +67,7 @@ import { auditLogs } from '../db/schema';
 import { zValidator } from '../lib/validation';
 import {
   authMiddleware,
+  dbAccessContextFromAuth,
   requireInteractiveSession,
   requirePermission,
   requireScope,
@@ -80,6 +90,8 @@ import {
   normalizeWispAckReason,
   WISP_ADVERSE_AT_PATTERN,
 } from '../services/wisp/operationSuspension';
+import { loadWispCanaryReport } from '../services/wisp/canaryReport';
+import { WispReportGrantNotFoundError } from '../services/wisp/trustActing';
 import { loadWispSuspensionPage, loadWispTrustReport, parseWispSuspensionCursor } from '../services/wisp/trustReport';
 import { STEP_UP_REQUIRED_BODY } from './preAssignmentShared';
 
@@ -101,7 +113,36 @@ const windowSchema: z.ZodType<AiAgentImpactWindow> = z.preprocess(
 const reportQuerySchema = z.object({
   orgId: z.string().uuid().optional(),
   window: windowSchema,
+  grantId: z.string().uuid().optional(),
 });
+
+const canaryQuerySchema = z.object({
+  orgId: z.string().uuid().optional(),
+  opKey: z.string().min(1).max(200),
+  grantId: z.string().uuid(),
+  from: z.string().datetime({ offset: true }),
+  to: z.string().datetime({ offset: true }),
+});
+
+const CANARY_MAX_MS = WISP_CANARY_MAX_DAYS * 24 * 60 * 60 * 1000;
+
+/** More than three fractional-second digits, of which one past the third is not zero: finer than a millisecond. */
+const SUB_MILLISECOND = /\.\d{3}\d*[1-9]/;
+
+/**
+ * A canary window bound read at ONE precision (milliseconds): the same
+ * instant is validated, filtered on and echoed. A bound finer than a
+ * millisecond is refused (null), never rounded one way for the check and
+ * another for the filter. Trailing zero digits are the same instant and pass.
+ */
+function canaryInstant(text: string): { ms: number; iso: string } | null {
+  if (SUB_MILLISECOND.test(text)) return null;
+  const ms = Date.parse(text);
+  if (!Number.isFinite(ms)) return null;
+  return { ms, iso: new Date(ms).toISOString() };
+}
+
+const GRANT_NOT_FOUND = { error: 'Grant not found', code: 'grant_not_found' } as const;
 
 const suspensionsQuerySchema = z.object({
   orgId: z.string().uuid().optional(),
@@ -119,7 +160,8 @@ const acknowledgeBodySchema = z.object({
   opKey: z.string().min(1).max(200),
   attempts: z.array(z.object({
     intentId: z.string().uuid(),
-    kind: z.enum(['failed', 'did_not_hold']),
+    // W03b (B22): `unconfirmed` too, an attempt Wisp could not confirm.
+    kind: z.enum(WISP_ACKNOWLEDGE_KINDS),
     // The wire text the GET returned, byte for byte (UTC, microseconds).
     adverseAt: z.string().regex(WISP_ADVERSE_AT_PATTERN),
   }).strict()).min(1).max(1000),
@@ -158,10 +200,23 @@ aiAgentWispTrustRoutes.get(
     if ('response' in org) return org.response;
     // The site rule, before anything is read.
     if (isSiteRestricted(auth)) return c.json({ data: WITHHELD satisfies WispTrustReportResponse });
+    // W03b: a selected grant must be one of the org's partner that reaches the
+    // org; checked inside the report's own snapshot (this route is
+    // self-managed: it holds no request transaction while the report reads,
+    // in the reader's own access context).
+    const grantId = query.grantId?.toLowerCase();
     // Whether a promotion can be requested is said for this person (wave map C10).
-    const data: WispTrustReportResponse = await loadWispTrustReport(org.orgId, query.window, undefined, {
-      reader: { userId: auth.user.id },
-    });
+    let data: WispTrustReportResponse;
+    try {
+      data = await loadWispTrustReport(org.orgId, query.window, undefined, {
+        reader: { userId: auth.user.id },
+        access: dbAccessContextFromAuth(auth),
+        ...(grantId !== undefined ? { grantId } : {}),
+      });
+    } catch (err) {
+      if (err instanceof WispReportGrantNotFoundError) return c.json(GRANT_NOT_FOUND, 404);
+      throw err;
+    }
     return c.json({ data });
   },
 );
@@ -184,6 +239,40 @@ aiAgentWispTrustRoutes.get(
       if (!cursor) return c.json({ error: 'Malformed cursor', code: 'invalid_cursor' }, 400);
     }
     const data: WispSuspensionPageDto = await loadWispSuspensionPage(org.orgId, cursor);
+    return c.json({ data });
+  },
+);
+
+aiAgentWispTrustRoutes.get(
+  '/canary',
+  scopes,
+  requireAiRead,
+  zValidator('query', canaryQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+    const org = resolveOrgId(c, auth, query.orgId);
+    if ('response' in org) return org.response;
+    // The site rule, before anything is read: the report aggregates the whole org.
+    if (isSiteRestricted(auth)) return c.json({ data: WITHHELD satisfies WispCanaryReportResponse });
+    const from = canaryInstant(query.from);
+    const to = canaryInstant(query.to);
+    if (!from || !to) {
+      return c.json({ error: 'The window\'s start and end are given to the millisecond at most', code: 'invalid_window' }, 400);
+    }
+    if (!(from.ms < to.ms)) return c.json({ error: 'The window must start before it ends', code: 'invalid_window' }, 400);
+    if (to.ms - from.ms > CANARY_MAX_MS) {
+      return c.json({ error: `The window is at most ${WISP_CANARY_MAX_DAYS} days`, code: 'window_too_long' }, 400);
+    }
+    const grantId = query.grantId.toLowerCase();
+    let data: WispCanaryReportResponse;
+    try {
+      // The grant is checked inside the report's snapshot (this route is self-managed).
+      data = await loadWispCanaryReport({ orgId: org.orgId, opKey: query.opKey, grantId, from: from.iso, to: to.iso, auth });
+    } catch (err) {
+      if (err instanceof WispReportGrantNotFoundError) return c.json(GRANT_NOT_FOUND, 404);
+      throw err;
+    }
     return c.json({ data });
   },
 );
@@ -260,7 +349,7 @@ aiAgentWispTrustRoutes.post(
     let outcome: Outcome;
     try {
       outcome = await withDbTransaction(async (): Promise<Outcome> => {
-        const result = await acknowledgeWispAttempts({
+        const acknowledged = await acknowledgeWispAttempts({
           orgId: body.orgId,
           opKey: body.opKey,
           attempts: body.attempts,
@@ -268,7 +357,10 @@ aiAgentWispTrustRoutes.post(
           reason: body.reason,
         }, db);
         // A refusal wrote nothing; the grant stays unspent.
-        if ('refused' in result) return { refused: result.refused };
+        if ('refused' in acknowledged) return { refused: acknowledged.refused };
+        // `stillSuspended` is the full blocking rule, read by the service in
+        // this transaction under the operation lock it took (held to commit).
+        const result: WispAcknowledgeResponse = acknowledged;
         if (!(await consumeStepUpGrant(grantId, binding))) throw new StepUpGrantRefused();
         const { actorType = 'user', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(c, {
           orgId: body.orgId,

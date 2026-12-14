@@ -56,6 +56,10 @@ type GraphicalSession struct {
 	// Display is the DISPLAY value for an x11 session, or the Wayland socket
 	// name for a wayland one.
 	Display string
+	// XWaylandDisplay is the X11 DISPLAY of a wayland session's XWayland
+	// server, read from the user's systemd manager by List. Toolkits forced to
+	// X11 (the Assist AppImage exports GDK_BACKEND=x11) need it.
+	XWaylandDisplay string
 	// XAuthority is the X11 cookie file, filled in by List rather than by the
 	// parser — logind does not report it. Empty is valid and common: Xlib then
 	// falls back to $HOME/.Xauthority, which is right for a classic session.
@@ -94,7 +98,10 @@ const (
 //     defaulting the other way would silence the prompt on those boxes.
 //   - The UID is unparseable or zero — the entire point of the exec path is
 //     that the dialog does not run with the daemon's privileges.
-//   - An x11 session with no Display — there is nothing to connect to.
+//
+// An x11 session with an empty Display is kept: GDM starts Xorg inside the
+// session, so logind never learns the display. List fills it from the user's
+// systemd manager and drops the session only if it is still empty.
 func ParseLoginctlSessions(showSessionOutput string) []GraphicalSession {
 	var sessions []GraphicalSession
 	for _, block := range splitBlocks(showSessionOutput) {
@@ -168,9 +175,6 @@ func parseBlock(block string) (GraphicalSession, bool) {
 		// WAYLAND_DISPLAY — so the socket name is assumed rather than read.
 		display = defaultWaylandDisplay
 	}
-	if display == "" {
-		return GraphicalSession{}, false
-	}
 
 	return GraphicalSession{
 		ID:       props["Id"],
@@ -229,13 +233,37 @@ func (s GraphicalSession) CommandEnv() []string {
 	if s.ID != "" {
 		env = append(env, "XDG_SESSION_ID="+s.ID)
 	}
-	// Only meaningful for X11. A Wayland client authenticates through the
-	// compositor socket in XDG_RUNTIME_DIR, and a stray XAUTHORITY there is
-	// noise at best.
-	if s.XAuthority != "" && s.Type == TypeX11 {
+	if s.Type == TypeWayland && s.XWaylandDisplay != "" {
+		env = append(env, "DISPLAY="+s.XWaylandDisplay)
+	}
+	// Only meaningful with an X server to talk to. A pure Wayland client
+	// authenticates through the compositor socket, so a stray XAUTHORITY
+	// there is noise at best.
+	if s.XAuthority != "" && (s.Type == TypeX11 || s.XWaylandDisplay != "") {
 		env = append(env, "XAUTHORITY="+s.XAuthority)
 	}
 	return env
+}
+
+// ParseUserManagerEnv reads DISPLAY and XAUTHORITY from the output of
+// `systemctl --user show-environment`. GNOME imports both into the user's
+// systemd manager, including mutter's randomly named XWayland cookie, which no
+// fixed candidate path can match. Values systemd had to quote, a DISPLAY with
+// no colon and a relative XAUTHORITY are ignored.
+func ParseUserManagerEnv(out string) (display, xauthority string) {
+	for line := range strings.SplitSeq(out, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.HasPrefix(value, "$'") || strings.HasPrefix(value, "'") {
+			continue
+		}
+		switch {
+		case key == "DISPLAY" && strings.Contains(value, ":"):
+			display = value
+		case key == "XAUTHORITY" && strings.HasPrefix(value, "/"):
+			xauthority = value
+		}
+	}
+	return display, xauthority
 }
 
 // XAuthorityCandidates lists, in resolution order, where an x11 session's

@@ -81,6 +81,8 @@ function row(overrides: Partial<BackupHealthRow> = {}): BackupHealthRow {
     verifiedBootableAt: null,
     verifiedBootable: null,
     verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: null,
+    lastTestRestoreStatus: null,
     ...overrides,
   } as BackupHealthRow;
 }
@@ -145,6 +147,23 @@ describe('generateBackupStatusReport', () => {
     expect(byDevice.get('A-AX')).toMatchObject({ verifiedBootable: 'passed', verifiedBootableAt: '2026-11-05T03:12:00.000Z', verifiedBootableFailedChecks: '' });
     expect(byDevice.get('B-AX')).toMatchObject({ verifiedBootable: 'failed', verifiedBootableFailedChecks: 'system_boot; check_disk' });
     expect(byDevice.get('C-WKS')).toMatchObject({ verifiedBootable: 'not_applicable', verifiedBootableAt: null, verifiedBootableFailedChecks: '' });
+  });
+
+  it('exports the last test restore time and status on the flat CSV rows', async () => {
+    queueOrgSelect([{ id: ORG_ID, name: 'Acme Legal' }]);
+    vi.mocked(listBackupHealthRows).mockResolvedValueOnce({
+      rows: [
+        row({ key: 'breeze:d1', name: 'A-SRV', lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' }),
+        row({ key: 'breeze:d2', name: 'B-SRV' }),
+      ],
+      nextCursor: null,
+    });
+
+    const result = await generateBackupStatusReport(ORG_ID, {}, authority('unrestricted'));
+
+    const byDevice = new Map((result.rows as Array<Record<string, unknown>>).map((r) => [r.device, r]));
+    expect(byDevice.get('A-SRV')).toMatchObject({ lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' });
+    expect(byDevice.get('B-SRV')).toMatchObject({ lastTestRestoreAt: null, lastTestRestoreStatus: null });
   });
 
   it('buckets statuses using the shared bucketForBackupStatus mapping, folding not_started and unknown into "other"', async () => {

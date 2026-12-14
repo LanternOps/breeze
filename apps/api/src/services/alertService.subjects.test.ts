@@ -33,7 +33,8 @@ vi.mock('./alertCooldown', () => ({
   recordStateTransition: m.transition,
 }));
 
-import { createAlert, checkAutoResolve } from './alertService';
+import { createAlert, checkAutoResolve, resolveAlert } from './alertService';
+import { trackAlertOutboxStaging } from './alertOutboxStaging';
 
 const params = {
   ruleId: '11111111-1111-4111-8111-111111111111',
@@ -83,6 +84,38 @@ it.each([true, false])('stages subject ownership %s without external effects', a
   const query = new PgDialect().sqlToQuery(m.execute.mock.calls[0]![0]);
   expect(query.sql).toContain("COALESCE(subject_key, '')");
   expect(query.sql).toContain('DO NOTHING RETURNING id');
+});
+
+// #13616 — the subject path stages for the worker's drain without the
+// after-commit hand-off, so it must tell the evaluate-device job to drain.
+it('a subject create reports outbox staging', async () => {
+  const created = await trackAlertOutboxStaging(() => createAlert({ ...params, subjectKey: 'disk:3', episodeId: 'episode' }));
+  expect(created).toEqual({ result: 'alert', staged: true });
+  expect(m.staged.context._subjectDispatch).toBeDefined();
+});
+
+it('a subject create that loses its insert reports no staging', async () => {
+  m.execute.mockResolvedValue([]);
+  const deduped = await trackAlertOutboxStaging(() => createAlert({ ...params, subjectKey: 'disk:3', episodeId: 'episode' }));
+  expect(deduped).toEqual({ result: null, staged: false });
+  expect(m.execute).toHaveBeenCalledTimes(1);
+});
+
+it('a deferred subject resolve reports outbox staging; a lost resolve does not', async () => {
+  const resolvedRow = {
+    id: 'alert', ownerKind: 'device', ownerRef: params.deviceId, orgId: params.orgId, deviceId: params.deviceId,
+    ruleId: params.ruleId, subjectKey: 'disk:3', status: 'resolved', triggeredAt: new Date(), resolvedAt: new Date(),
+    resolvedBy: null, resolvedByPrincipalId: null, resolutionReason: 'condition_cleared', context: {},
+  };
+  const casUpdate = (rows: unknown[]) => ({ set: () => ({ where: () => ({ returning: async () => rows }) }) });
+  m.update.mockReturnValueOnce(casUpdate([resolvedRow]));
+  const won = await trackAlertOutboxStaging(() => resolveAlert('alert', 'cleared', undefined, true, 'condition_cleared'));
+  expect(won).toEqual({ result: true, staged: true });
+  expect(m.publish).not.toHaveBeenCalled();
+
+  m.update.mockReturnValueOnce(casUpdate([]));
+  const lost = await trackAlertOutboxStaging(() => resolveAlert('alert', 'cleared', undefined, true, 'condition_cleared'));
+  expect(lost).toEqual({ result: false, staged: false });
 });
 
 it('treats a losing insert as dedupe without publishing or burning cooldown', async () => {

@@ -22,7 +22,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { pgErrorCode } from '../utils/pgErrors';
 import { configPolicyAssignments, contracts, contractLines, deviceGroups, deviceGroupMemberships, groupMembershipLog, organizations, quotes, quoteLines } from '../db/schema';
 
-export type DeviceGroupDeleteCode = 'NOT_FOUND' | 'HAS_CHILDREN' | 'BILLED_BY_CONTRACTS' | 'QUOTED_BY_QUOTES';
+export type DeviceGroupDeleteCode = 'NOT_FOUND' | 'HAS_CHILDREN' | 'BILLED_BY_CONTRACTS' | 'QUOTED_BY_QUOTES' | 'HAS_OTHER_ASSIGNMENTS';
 
 export class DeviceGroupDeleteError extends Error {
   constructor(
@@ -72,9 +72,20 @@ export interface DeleteDeviceGroupResult {
   affectedDeviceIds: string[];
 }
 
+export interface DeleteDeviceGroupOptions {
+  /**
+   * Delete the group only if every policy assignment on it is of one of these
+   * policies. The assignment delete itself is the check (its RETURNING), so an
+   * assignment committed after the caller's own read is still seen; any other
+   * policy's assignment throws HAS_OTHER_ASSIGNMENTS and the delete rolls back.
+   */
+  allowAssignmentsOf?: ReadonlySet<string>;
+}
+
 export async function deleteDeviceGroup(
   groupId: string,
   owner: { orgId: string } | { partnerId: string },
+  options: DeleteDeviceGroupOptions = {},
 ): Promise<DeleteDeviceGroupResult> {
   const remove = () => db.transaction(async (tx) => {
     const [group] = await tx
@@ -125,10 +136,20 @@ export async function deleteDeviceGroup(
       .from(deviceGroupMemberships).where(eq(deviceGroupMemberships.groupId, groupId));
     // Clear polymorphic assignments before group deletion; log rows have a
     // non-cascading group FK. All deletes follow the complete export pre-lock.
-    await tx.delete(configPolicyAssignments).where(and(
+    const assignmentsOnGroup = and(
       eq(configPolicyAssignments.level, 'device_group'),
       eq(configPolicyAssignments.targetId, groupId),
-    ));
+    );
+    const allowed = options.allowAssignmentsOf;
+    if (allowed) {
+      const removed = await tx.delete(configPolicyAssignments).where(assignmentsOnGroup)
+        .returning({ configPolicyId: configPolicyAssignments.configPolicyId });
+      if (removed.some((a) => !allowed.has(a.configPolicyId))) {
+        throw new DeviceGroupDeleteError('HAS_OTHER_ASSIGNMENTS', 'Group carries assignments of other policies');
+      }
+    } else {
+      await tx.delete(configPolicyAssignments).where(assignmentsOnGroup);
+    }
     await tx.delete(groupMembershipLog).where(eq(groupMembershipLog.groupId, groupId));
     await tx.delete(deviceGroupMemberships).where(eq(deviceGroupMemberships.groupId, groupId));
     await tx.delete(deviceGroups).where(eq(deviceGroups.id, groupId));

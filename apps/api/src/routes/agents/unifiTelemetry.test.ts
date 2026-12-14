@@ -339,6 +339,19 @@ describe('agent unifi telemetry routes', () => {
       expect((worker.enqueueUnifiTelemetry as any).mock.calls[0][0]).not.toHaveProperty('topologyV1');
     });
 
+    // #7271: PoE comes from the device-detail window, which only a collector that
+    // sends a topology companion reads, and which rotates across polls. The
+    // server (never the request) tells the worker so a device outside this
+    // poll's window keeps its PoE instead of being nulled.
+    it('stamps poeDetailWindow from the presence of a topology companion, never from the body', async () => {
+      await post({ ...legacy, poeDetailWindow: true });
+      expect((worker.enqueueUnifiTelemetry as any).mock.calls[0][0].poeDetailWindow).toBe(false);
+      await post({ ...legacy, topologyV1: report });
+      expect((worker.enqueueUnifiTelemetry as any).mock.calls[1][0].poeDetailWindow).toBe(true);
+      await post({ ...legacy, topologyV1: { ...report, resources: 'nope' } });
+      expect((worker.enqueueUnifiTelemetry as any).mock.calls[2][0].poeDetailWindow).toBe(true);
+    });
+
     it('rejects a malformed companion in its receipt but still delivers legacy telemetry', async () => {
       const res = await post({ ...legacy, topologyV1: { ...report, resources: 'nope' } });
       expect(res.status).toBe(202);

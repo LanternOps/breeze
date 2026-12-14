@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { backupSelectionSpecs } from './featureConfigResolver';
+import { describe, it, expect, vi } from 'vitest';
+import { backupSelectionSpecs, hypervStagingDirFromSettings } from './featureConfigResolver';
 
 /**
  * #5493: a whole-machine profile is ONE system_image selection with files +
@@ -66,5 +66,77 @@ describe('backupSelectionSpecs — system_image', () => {
 
   it('returns null when nothing is enabled', () => {
     expect(backupSelectionSpecs({ system_image: { enabled: false } })).toBeNull();
+  });
+});
+
+describe('backupSelectionSpecs — Hyper-V staging location (#13128)', () => {
+  it('copies the policy staging location onto the hyperv spec only', () => {
+    const specs = backupSelectionSpecs(
+      { file: { enabled: true, paths: ['C:\\data'] }, hyperv: { enabled: true } },
+      { profileId: 'p1', hypervStagingDir: 'D:\\S' },
+    );
+    const file = specs?.find((s) => s.backupMode === 'file');
+    const hyperv = specs?.find((s) => s.backupMode === 'hyperv');
+    expect(hyperv?.targets).toEqual({
+      consistencyType: 'application',
+      excludeVms: [],
+      method: 'export',
+      crashConsistentFallback: false,
+      stagingDir: 'D:\\S',
+    });
+    expect(file?.targets).not.toHaveProperty('stagingDir');
+  });
+
+  it('omits it when not given', () => {
+    const specs = backupSelectionSpecs({ hyperv: { enabled: true } }, { profileId: 'p1' });
+    expect(specs?.[0]?.targets).not.toHaveProperty('stagingDir');
+  });
+});
+
+describe('backupSelectionSpecs — Hyper-V backup method (#13229)', () => {
+  it('copies method and fallback from the profile hyperv selection', () => {
+    const specs = backupSelectionSpecs({
+      hyperv: { enabled: true, consistencyType: 'crash', method: 'checkpoint', crashConsistentFallback: true },
+    });
+    expect(specs?.[0]?.targets).toEqual({
+      consistencyType: 'crash',
+      excludeVms: [],
+      method: 'checkpoint',
+      crashConsistentFallback: true,
+    });
+  });
+
+  it('defaults to export without the fallback when absent or invalid', () => {
+    expect(backupSelectionSpecs({ hyperv: { enabled: true } })?.[0]?.targets).toMatchObject({
+      method: 'export',
+      crashConsistentFallback: false,
+    });
+    expect(
+      backupSelectionSpecs({ hyperv: { enabled: true, method: 'snapshot', crashConsistentFallback: 'yes' } })?.[0]
+        ?.targets,
+    ).toMatchObject({ method: 'export', crashConsistentFallback: false });
+  });
+});
+
+describe('hypervStagingDirFromSettings (#13128)', () => {
+  it('returns a valid stored value', () => {
+    expect(hypervStagingDirFromSettings({ targets: { stagingDir: 'D:\\S' } })).toBe('D:\\S');
+  });
+
+  it('returns undefined when none is stored', () => {
+    expect(hypervStagingDirFromSettings({ targets: {} })).toBeUndefined();
+    expect(hypervStagingDirFromSettings({ targets: null })).toBeUndefined();
+    expect(hypervStagingDirFromSettings(null)).toBeUndefined();
+    expect(hypervStagingDirFromSettings(undefined)).toBeUndefined();
+  });
+
+  it('drops an invalid stored value with a warning naming the link', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(
+      hypervStagingDirFromSettings({ targets: { stagingDir: '\\\\x\\y' }, featureLinkId: 'link-9' }),
+    ).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('link-9');
+    warn.mockRestore();
   });
 });

@@ -217,6 +217,15 @@ describe('recordRefusedProposal', () => {
     expect(h.otherInserts).toHaveLength(0);
   });
 
+  // #12956 W03b (D2): a refusal under an Act-within-policy resolution records that level, not a lower one.
+  it('records an act_within_policy resolution as such', async () => {
+    await recordRefusedProposal({ ...input, level: 'act_within_policy', levelReason: 'grant_live:act_within_policy' });
+    expect(h.insertCount).toBe(1);
+    expect(h.inserted).toMatchObject({
+      status: 'cancelled', assessmentAutonomy: 'act_within_policy', assessmentAutonomyReason: 'grant_live:act_within_policy',
+    });
+  });
+
   it('stamps every lifecycle column of a closed proposal at insert time', async () => {
     const before = Date.now();
     await recordRefusedProposal(input);
@@ -321,8 +330,7 @@ describe('recordRefusedProposal', () => {
       ['a fractional ordinal', () => ({ ...input, ordinal: 1.5 })],
       ['an unknown refusal code', () => ({ ...input, refusal: 'nope' as Input['refusal'] })],
       ['an unknown level', () => ({ ...input, level: 'max' as Input['level'] })],
-      ['a level that is not selectable (act_within_policy)', () => ({ ...input, level: 'act_within_policy' as Input['level'] })],
-      ['a level that is not selectable (full_auto)', () => ({ ...input, level: 'full_auto' as Input['level'] })],
+      ['a level that is not built (full_auto)', () => ({ ...input, level: 'full_auto' as Input['level'] })],
       ['an over-long level reason', () => ({ ...input, levelReason: 'x'.repeat(201) })],
       ['an empty level reason', () => ({ ...input, levelReason: '' })],
       ['a non-finite tier', () => ({ ...input, tier: Number.NaN })],

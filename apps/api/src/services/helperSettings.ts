@@ -7,15 +7,24 @@
  * when NO link matches does the legacy organizations.settings.helper.enabled
  * flag apply; otherwise defaults (enabled: false).
  */
+import {
+  ASSIST_FIRST_TABS,
+  ASSIST_MAX_CUSTOM_LINKS,
+  assistCustomLinkSchema,
+  type AssistCustomLink,
+  type AssistFirstTab,
+} from '@breeze/shared';
+import { z } from 'zod';
+import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { hierarchyFor } from './deviceHierarchy';
-import { candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
-import { db } from '../db';
+import { policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
+import { candidateGroupIdsForDevice, executionCandidatesWithLink, keepExecutionGroupAssignments } from './executionGatedAssignments';
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   devices,
   organizations,
 } from '../db/schema';
@@ -28,6 +37,7 @@ import {
   type BrandingCandidate,
   type BrandingDecision,
 } from './helperBranding';
+import { portalBase } from './portalUrl';
 
 const LEVEL_PRIORITY: Record<string, number> = {
   device: 5,
@@ -79,6 +89,61 @@ export interface HelperSettings {
   endpointMessaging?: { enabled: boolean; allowUserReply: boolean };
   /** Partner/organization runtime branding decision (Phase 2). Absent = no decision; the Agent keeps its last-known snapshot. */
   branding?: BrandingDecision;
+  /**
+   * Breeze Assist fields (#13240 W02). Always set when a policy decides;
+   * absent on the no-policy fallback and on entries cached before they
+   * existed, which the agent reads as the defaults below.
+   * `assistantEnabled` turns off the assistant feature only, never Assist.
+   */
+  assistantEnabled?: boolean;
+  firstTab?: AssistFirstTab;
+  firstRunNotice?: boolean;
+  customLinks?: AssistCustomLink[];
+}
+
+const ASSIST_DEFAULTS = {
+  assistantEnabled: true,
+  firstTab: 'home' as AssistFirstTab,
+  firstRunNotice: false,
+} as const;
+
+/** Only well-formed https links reach a device, at most ASSIST_MAX_CUSTOM_LINKS. */
+function customLinksFrom(raw: unknown): AssistCustomLink[] {
+  if (!Array.isArray(raw)) return [];
+  const links: AssistCustomLink[] = [];
+  for (const entry of raw) {
+    const parsed = assistCustomLinkSchema.safeParse(entry);
+    if (parsed.success) links.push(parsed.data);
+    if (links.length === ASSIST_MAX_CUSTOM_LINKS) break;
+  }
+  return links;
+}
+
+/**
+ * A cached helper entry (services/devicePolicyCache) is served only in the
+ * resolved shape: the four flags every decision carries, and each optional
+ * field of its own type when present (an entry cached before a field existed
+ * simply lacks it).
+ */
+const cachedHelperSettingsSchema = z.object({
+  enabled: z.boolean(),
+  showOpenPortal: z.boolean(),
+  showDeviceInfo: z.boolean(),
+  showRequestSupport: z.boolean(),
+  portalUrl: z.string().optional(),
+  lifecycleMode: z.enum(['auto', 'always-on', 'on-demand']).optional(),
+  endpointMessaging: z.object({ enabled: z.boolean(), allowUserReply: z.boolean() }).optional(),
+  branding: z.union([
+    z.object({ state: z.literal('set'), scopeId: z.string(), values: z.record(z.string(), z.unknown()) }),
+    z.object({ state: z.literal('cleared') }),
+  ]).optional(),
+  assistantEnabled: z.boolean().optional(),
+  firstTab: z.enum(ASSIST_FIRST_TABS).optional(),
+  firstRunNotice: z.boolean().optional(),
+  customLinks: z.array(assistCustomLinkSchema).optional(),
+});
+function parseCachedHelperSettings(settings: unknown): HelperSettings {
+  return cachedHelperSettingsSchema.parse(settings) as HelperSettings;
 }
 
 const HELPER_DEFAULTS: HelperSettings = {
@@ -130,6 +195,12 @@ export function helperSettingsFromRows(rows: readonly HelperRankRow[]): HelperSe
       enabled: (s.endpointMessaging as { enabled?: unknown } | null | undefined)?.enabled === true,
       allowUserReply: allowUserReplyFrom(s.endpointMessaging),
     },
+    assistantEnabled: typeof s.assistantEnabled === 'boolean' ? s.assistantEnabled : ASSIST_DEFAULTS.assistantEnabled,
+    firstTab: (ASSIST_FIRST_TABS as readonly unknown[]).includes(s.firstTab)
+      ? (s.firstTab as AssistFirstTab)
+      : ASSIST_DEFAULTS.firstTab,
+    firstRunNotice: typeof s.firstRunNotice === 'boolean' ? s.firstRunNotice : ASSIST_DEFAULTS.firstRunNotice,
+    customLinks: customLinksFrom(s.customLinks),
   };
 }
 
@@ -162,7 +233,7 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   // #8142: the heartbeat passes the beat's one-statement policy set.
   const set = policySetFor(deviceId, opts);
   if (set) {
-    const linked = candidatesWithLink(set, 'helper', HELPER_APPLICABILITY);
+    const linked = await executionCandidatesWithLink(set, 'helper', HELPER_APPLICABILITY);
     return attachHelperBranding(
       helperSettingsFromRows(linked.map(({ candidate, link }) => ({
         level: candidate.level,
@@ -195,13 +266,9 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       .where(eq(organizations.id, device.orgId))
       .limit(1);
 
-  // 3. Load device group memberships
-  const groupIds = passed
-    ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+  // 3. Candidate groups: stored and admitted. `helper` is execution-gated: a
+  // group's row applies only where the device executes in the group (kept below).
+  const groupIds = await candidateGroupIdsForDevice(deviceId, passed);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -221,9 +288,10 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   }
 
   // 5. Single query: assignments → active policies → helper feature link (pure JSONB)
-  const rows = await db
+  const candidateRows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
@@ -239,6 +307,7 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       or(...targetConditions),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
+  const rows = await keepExecutionGroupAssignments(deviceId, candidateRows);
 
   return attachHelperBranding(
     helperSettingsFromRows(rows),
@@ -246,6 +315,65 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
     org?.partnerId ?? null,
     device.orgId,
   );
+}
+
+/**
+ * Whether any active helper policy these organizations can be governed by
+ * (their own, or their partner's partner-wide ones) turns endpoint messaging
+ * on. A device's flag comes only from the winning helper link among those
+ * policies (the legacy organization fallback leaves it off), so false means
+ * every device in these organizations resolves it as off, decided in one query
+ * instead of one resolution per device. True is only a superset answer.
+ */
+export async function endpointMessagingMayBeEnabled(orgIds: readonly string[]): Promise<boolean> {
+  const unique = [...new Set(orgIds)];
+  if (unique.length === 0) return false;
+  const orgs = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(inArray(organizations.id, unique));
+  if (orgs.length === 0) return false;
+  const [row] = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .innerJoin(configPolicyEffectiveFeatureLinks, and(
+      eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+      eq(configPolicyEffectiveFeatureLinks.featureType, 'helper'),
+    ))
+    .where(and(
+      eq(configurationPolicies.status, 'active'),
+      or(...orgs.map((org) => policyOwnershipCondition({ orgId: org.id, partnerId: org.partnerId ?? null }))),
+      sql`${configPolicyEffectiveFeatureLinks.inlineSettings} -> 'endpointMessaging' -> 'enabled' = 'true'::jsonb`,
+    ))
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * The customer portal base Assist's "Open Breeze Portal" opens, or undefined.
+ * Without a link the app falls back to the agent's server address (the
+ * technician app). Only https is offered: the app refuses anything else.
+ * Never throws: a portal base that cannot be built leaves the link unset.
+ */
+function assistPortalUrlDefault(): string | undefined {
+  try {
+    const base = portalBase();
+    return new URL(base).protocol === 'https:' ? base : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The helper settings as sent to the agent: a policy-set portalUrl wins;
+ * otherwise the customer portal base. Applied on the way out (after any cache
+ * read), so the device cache and helperSettingsFromRows (#8142) never hold
+ * this env-derived value, and entries cached before it existed still get it.
+ */
+export function withAssistPortalDefault(settings: HelperSettings): HelperSettings {
+  if (settings.portalUrl) return settings;
+  const portalUrl = assistPortalUrlDefault();
+  return portalUrl ? { ...settings, portalUrl } : settings;
 }
 
 const HELPER_CACHE_TTL_SECONDS = 120;
@@ -267,6 +395,8 @@ export interface HelperConfigUpdateOptions extends DevicePolicySetOpts {
    * sets it when its own hierarchy load failed; see PamConfigUpdateOptions).
    */
   skipCacheWrite?: boolean;
+  /** Apply a resolved disable to issuances. Defaults on when publishing settings. */
+  revokeOnDisable?: boolean;
 }
 
 /**
@@ -275,7 +405,7 @@ export interface HelperConfigUpdateOptions extends DevicePolicySetOpts {
  * error.
  */
 export async function readCachedHelperSettings(deviceId: string, orgId: string): Promise<HelperSettings | null> {
-  return readDevicePolicyCache<HelperSettings>('helper', deviceId, orgId);
+  return readDevicePolicyCache('helper', deviceId, orgId, parseCachedHelperSettings);
 }
 
 export async function buildHelperConfigUpdate(
@@ -290,7 +420,7 @@ export async function buildHelperConfigUpdate(
   // and so is a hierarchy for another org than `orgId` (#8257).
   const cacheOrgId = devicePolicyCacheOrg(deviceId, { ...opts, orgId });
   if (!opts?.skipCacheRead) {
-    const cached = await readDevicePolicyCache<HelperSettings>('helper', deviceId, cacheOrgId);
+    const cached = await readDevicePolicyCache('helper', deviceId, cacheOrgId, parseCachedHelperSettings);
     if (cached) return cached;
   }
 
@@ -312,7 +442,20 @@ export async function buildHelperConfigUpdate(
     settings = { ...HELPER_DEFAULTS, enabled: orgEnabled };
   }
 
-  if (!opts?.skipCacheWrite) {
+  if (!settings.enabled && (opts?.revokeOnDisable ?? !opts?.skipCacheWrite)) {
+    // Publishing a disabled config or authorizing a credential applies the policy.
+    // Read-only policy probes can run concurrently in a shared request transaction.
+    await withDbTransaction(async () => {
+      const [locked] = await db.select({ id: devices.id }).from(devices)
+        .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).for('no key update');
+      if (locked) await revokePrincipalTokens(deviceId, { reason: 'assist_disabled' });
+    });
+    if (!opts?.skipCacheWrite) {
+      const disabled = settings;
+      runAfterDbContextCommit('cache-disabled-helper-settings', () =>
+        writeDevicePolicyCache('helper', deviceId, cacheOrgId, disabled, HELPER_CACHE_TTL_SECONDS));
+    }
+  } else if (!opts?.skipCacheWrite) {
     await writeDevicePolicyCache('helper', deviceId, cacheOrgId, settings, HELPER_CACHE_TTL_SECONDS);
   }
 

@@ -47,9 +47,17 @@ vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
 }));
 
+vi.mock('../services/unassignedPool/selectorPredicate', () => ({
+  notParkedDeviceCondition: vi.fn(() => undefined),
+}));
+
+import * as dbModule from '../db';
+import { queueCommandForExecution } from '../services/commandQueue';
+import { captureException } from '../services/sentry';
 import {
   enqueueAuditDriftEvaluation,
   enqueueAuditPolicyCollection,
+  processCollectAuditPolicy,
   shutdownAuditBaselineJobs,
 } from './auditBaselineJobs';
 
@@ -91,5 +99,51 @@ describe('audit baseline queue helpers', () => {
 
     expect(jobId).toBe('existing-job');
     expect(addMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('audit policy collection sweep', () => {
+  it('skips a device whose organization or partner is not active quietly, and still queues the next device', async () => {
+    const rows = [{ id: 'dev-refused' }, { id: 'dev-ok' }];
+    const chain: any = Promise.resolve(rows);
+    chain.from = () => chain;
+    chain.innerJoin = () => chain;
+    chain.where = () => chain;
+    (dbModule.db as any).selectDistinct = vi.fn(() => chain);
+    vi.mocked(queueCommandForExecution).mockImplementation(async (deviceId: string) => (
+      deviceId === 'dev-refused'
+        ? { error: 'Organization or partner is not active', refusal: 'tenant_inactive' }
+        : { command: { id: 'cmd-1' } }
+    ) as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      const result = await processCollectAuditPolicy({ type: 'audit-policy-collection' } as never);
+
+      expect(result).toEqual({ attempted: 2, queued: 1, skipped: 1 });
+      expect(queueCommandForExecution).toHaveBeenCalledTimes(2);
+      expect(warn).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+      expect(debug).toHaveBeenCalledWith(expect.stringContaining('dev-refused'));
+    } finally {
+      warn.mockRestore();
+      debug.mockRestore();
+    }
+  });
+
+  it('still warns for any other skip', async () => {
+    const chain: any = Promise.resolve([{ id: 'dev-gone' }]);
+    chain.from = () => chain;
+    chain.innerJoin = () => chain;
+    chain.where = () => chain;
+    (dbModule.db as any).selectDistinct = vi.fn(() => chain);
+    vi.mocked(queueCommandForExecution).mockResolvedValue({ error: 'Device not found' } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await processCollectAuditPolicy({ type: 'audit-policy-collection' } as never);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('dev-gone'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

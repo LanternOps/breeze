@@ -13,10 +13,13 @@ import { CircuitError, interfaceRoleBodySchema, setInterfaceWanRole } from '../.
 import { requireTopologySiteAccess, TopologyError } from '../../services/topology/access';
 import { resolveCallerPermissions } from '../sitePermissionScope';
 import { requireMfa, type AuthContext } from '../../middleware/auth';
+import { requireFeature } from '../../middleware/requireFeature';
 
 export const topologyInterfaceRoleRoutes = new Hono();
 
-topologyInterfaceRoleRoutes.patch('/interfaces/:id/role', requireMfa(), zValidator('json', interfaceRoleBodySchema), async (c) => {
+// The WAN role belongs to asset circuits (feature maturity registry): 404 unless previewed.
+// Inline, never use('*'): this router shares the /topology prefix with every topology route.
+topologyInterfaceRoleRoutes.patch('/interfaces/:id/role', requireFeature('asset_circuits'), requireMfa(), zValidator('json', interfaceRoleBodySchema), async (c) => {
   try {
     const interfaceId = c.req.param('id')!;
     const [current] = await db

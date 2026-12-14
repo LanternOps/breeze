@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide-react';
 import { FeatureLock } from '@/components/shared/FeatureLock';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { useJwtClaims } from '@/lib/authScope';
 import { useWispServerState } from '@/lib/wispVisibility';
 import WispHomeContent from './WispHomeContent';
@@ -54,7 +55,8 @@ export default function WispHomePage() {
       <div className="mx-auto max-w-7xl space-y-4 p-4">
         <h1 className="flex items-center gap-2 text-lg font-semibold">
           <Sparkles className="h-5 w-5 text-primary" aria-hidden="true" />
-          {t('pages:titles.wisp')}
+          {t('pages:titles.wisp')}{' '}
+          <MaturityBadge feature="wisp" />
         </h1>
         <FeatureLock locked why={t('wisp.locked.server')} upgradeHref={null} testId="wisp-home-server-lock">
           <section className="mx-auto max-w-xl space-y-3 rounded-lg border bg-card p-6 text-center">

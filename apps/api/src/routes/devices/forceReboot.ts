@@ -216,6 +216,7 @@ forceRebootRoutes.post(
     if (!res.ok) {
       if (res.code === 'device_offline') return c.json(DEVICE_OFFLINE_BODY, 409);
       if (res.code === 'device_pending_assignment') return c.json({ error: res.error, code: res.code }, 409);
+      if (res.code === 'tenant_inactive') return c.json({ error: res.error, code: 'TENANT_INACTIVE' }, 409);
       if (res.code === 'device_decommissioned') {
         return c.json({ error: 'Cannot send commands to a decommissioned device' }, 400);
       }

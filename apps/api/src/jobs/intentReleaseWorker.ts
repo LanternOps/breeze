@@ -1,16 +1,22 @@
 import { Job, Worker } from 'bullmq';
+import { ticketReplyHoldErrorCode } from '../services/ticketReply/releaseErrorCode';
 import {
   isWispWatchableOpKey,
   parseSweepTriggerKey,
+  parseWispWithdrawnErrorCode,
+  WISP_NOT_DELIVERED_ERROR_CODE,
   type AiAgentRecipients,
   type WispDispatchDisposition,
 } from '@breeze/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { actionIntents, type ActionIntent, type ActionIntentStatus } from '../db/schema/actionIntents';
 import { aiAgentRuns, aiAgents } from '../db/schema/aiAgents';
 import { approvalRequests } from '../db/schema/approvals';
+import { devices } from '../db/schema/devices';
+import { organizationUsers } from '../db/schema/users';
 import { getBullMQConnection } from '../services/redis';
+import { isToolMaturityHidden, toolMaturityFeature } from '../services/aiToolEnvGates';
 import { captureException } from '../services/sentry';
 import {
   claimTaskLinkedIntentForDispatch,
@@ -55,6 +61,7 @@ import {
 } from '../services/aiAgents/supervisedKeyDemote';
 import { enqueueFixWatchPhase1 } from './fixWatchWorker';
 import { attemptPolicyDecision, PolicyDecisionTransientError } from '../services/actionIntents/policyDecide';
+import { decideWispUnattended } from '../services/wisp/unattendedDecision';
 import { revalidateApprovedIntentForRelease } from '../services/actionIntents/revalidateRelease';
 import {
   callerRefusal,
@@ -997,6 +1004,9 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   'manage_tickets:log_time_entry',
   // deployments.created_by (db/schema/deployments.ts) — tier 3 supervised.
   'manage_deployments:create',
+  // device_groups.created_by (db/schema/devices.ts, #13184 W1a) — tier 3
+  // supervised.
+  'manage_groups:create',
   // patch_jobs.created_by (db/schema/patches.ts) — tier 3 supervised. The
   // prod failure in #6200.
   'manage_patches:install',
@@ -1302,6 +1312,14 @@ type WispRestartClaim =
  */
 async function claimWispServiceRestart(intent: ActionIntent): Promise<WispRestartClaim> {
   return withSystemDbAccessContext(async (): Promise<WispRestartClaim> => {
+    // #12956 W03b (plan B10): the operation lock BEFORE the claim's CAS, so
+    // this transaction takes its locks in the same order as every other Wisp
+    // writer (operation lock, then the intent row). Taking the row first and
+    // the lock second (inside the refusal's `terminalizeIntent`) could
+    // deadlock against the unattended claim, which locks the operation first.
+    await db.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(intent.orgId, wispOpKeyFor(intent))}, 0))`,
+    );
     // #12956 W02 review: verification bounds its window by the claim time and
     // compares it with check rows the DATABASE stamped, so the claim time is
     // the database's clock too, never this worker's (which may drift). Read
@@ -1571,6 +1589,17 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     return;
   }
   let { auth } = revalidation;
+
+  // Feature maturity registry: the tool's feature was hidden after the approval (or the
+  // preview list changed). Refuse terminally before any dispatch path (executeTool, the
+  // headless providers, a tenant executor), never retry, and log why server-side.
+  if (isToolMaturityHidden(intent.actionName)) {
+    console.warn(
+      `[featureMaturity] refused released intent ${intent.id} (${intent.actionName}): ${toolMaturityFeature(intent.actionName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`,
+    );
+    await failIntent(intent, 'tool_unavailable', { details: { actionName: intent.actionName } });
+    return;
+  }
 
   // W5 PR C (#5220, Decision 8): an INVOKED-FLOW intent (a chat Tier-3
   // `flow__<slug>` call) starts a flow run with the APPROVER as its
@@ -2064,6 +2093,50 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     return;
   }
 
+  // #12956 W03b (plan D5 step 8, D7): everything after the tool returned is
+  // the terminal tail, shared with the unattended Wisp delivery and the stale
+  // reaper's accepted-result branch.
+  await completeReleasedIntent(intent, {
+    rawResult,
+    carrier,
+    externalIsError,
+    deviceCommandReport: deviceCommandReport.last,
+    finishReleaseLedgers,
+  });
+}
+
+/**
+ * #12956 W03b (plan D5 step 8, D7): the inputs of the terminal tail. What the
+ * tool returned (`rawResult`, or a secret-bearing `carrier`), the external
+ * executor's own failure flag, the device-command report a Wisp attempt's
+ * handler made, and the ledger closer (a no-op outside MCP/Operator origins).
+ */
+export interface ReleasedToolOutcome {
+  rawResult: string;
+  carrier?: SecretToolResult | null;
+  externalIsError?: boolean | null;
+  deviceCommandReport?: DeviceCommandReport | null;
+  finishReleaseLedgers?: (outcome: OperatorReleaseOutcome) => Promise<void>;
+}
+
+/**
+ * #12956 W03b (plan D5 step 8, D7): the terminal tail of a release, from the
+ * moment the tool returned: cap and seal the result, classify it (a Wisp
+ * attempt from its device-command report), record the task-operation outcome,
+ * move the intent `executing -> completed|failed` (`terminalizeIntent`, which
+ * takes the Wisp operation lock itself), open the fix watch on a completed
+ * Wisp restart, and audit. Called by `releaseApprovedIntent`, by the
+ * unattended Wisp delivery once the device answered, and by the stale reaper
+ * for a bound command with an accepted result. Idempotent: a second caller
+ * loses the terminal compare-and-set and writes nothing on the intent.
+ */
+export async function completeReleasedIntent(intent: ActionIntent, outcome: ReleasedToolOutcome): Promise<void> {
+  const { rawResult } = outcome;
+  const carrier = outcome.carrier ?? null;
+  const externalIsError = outcome.externalIsError ?? null;
+  const deviceCommandReport: { last: DeviceCommandReport | null } = { last: outcome.deviceCommandReport ?? null };
+  const finishReleaseLedgers = outcome.finishReleaseLedgers ?? (async () => {});
+
   // Step 4: cap the result to 64 KiB; oversize -> {truncated:true}, which
   // still counts as a completion, never a failure. A carrier result (secret-
   // bearing Google tool) is sealed HERE via sealToolSecrets rather than
@@ -2131,14 +2204,16 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     // #5205 W04 (#5209): the operation row records the outcome BEFORE the CAS
     // is attempted, so a lost race cannot discard it (baseline §4).
     await persistTaskOperationOutcome(intent, storedResult, true);
+    // W07 (#4176, W00 C9): a held AI reply records its hold code.
+    const returnedErrorCode = ticketReplyHoldErrorCode(intent.actionName, storedResult) ?? 'tool_returned_error';
     const failed = await terminalizeIntent(intent, 'failed', {
       executedAt: returnedErrorExecutedAt(wispDispatch),
-      errorCode: 'tool_returned_error',
+      errorCode: returnedErrorCode,
       result: storedResult,
       wispDispatch,
     });
     if (failed) {
-      auditReleaseFailure(intent, 'tool_returned_error', { returnedError: true });
+      auditReleaseFailure(intent, returnedErrorCode, { returnedError: true });
     } else {
       // Lost the CAS after the tool ran — the side effect happened; surface it.
       // The operation row above already holds the result, so this is now a
@@ -2417,6 +2492,124 @@ function agentOutcomeCopy(intent: { targetSummary: string; status: string }): {
 }
 
 /**
+ * #12956 W03b (plan D11): the outcome copy of a restart Wisp's policy
+ * decided (no person approved it). Says only what is known: "Wisp restarted"
+ * only with the device's own `completed` answer; no codes, no ids. A
+ * person-approved Wisp attempt keeps `agentOutcomeCopy`.
+ */
+function wispUnattendedOutcomeCopy(
+  intent: { status: string; errorCode: string | null; wispDispatch: string | null },
+  service: string,
+  device: string,
+  reasonInWords: (errorCode: string) => string | null,
+): { title: string; message: string; priority: 'normal' | 'high' } {
+  const target = `${service} on ${device}`;
+  if (intent.status === 'cancelled') {
+    const words = intent.errorCode ? reasonInWords(intent.errorCode) : null;
+    return {
+      title: 'Wisp did not restart a service',
+      message: words ? `Wisp did not restart ${target}: ${words}.` : `Wisp did not restart ${target}.`,
+      priority: 'normal',
+    };
+  }
+  if (intent.status === 'failed' && intent.errorCode === WISP_NOT_DELIVERED_ERROR_CODE) {
+    return {
+      title: 'Wisp did not restart a service',
+      message: `Wisp did not restart ${target}: the device could not be reached.`,
+      priority: 'normal',
+    };
+  }
+  if (intent.wispDispatch === 'indeterminate') {
+    return {
+      title: 'Wisp could not confirm a restart',
+      message: 'Wisp could not confirm whether this restart ran. Unattended restarts are paused here until someone reviews it.',
+      priority: 'high',
+    };
+  }
+  if (intent.status === 'completed' && intent.wispDispatch === 'dispatched') {
+    return {
+      title: 'Wisp restarted a service',
+      message: `Wisp restarted ${target}. Checking that it stays running.`,
+      priority: 'normal',
+    };
+  }
+  if (intent.status === 'failed' && intent.wispDispatch === 'dispatched') {
+    return { title: 'Wisp restart failed', message: `Wisp's restart of ${target} failed.`, priority: 'high' };
+  }
+  if (intent.status === 'approved' || intent.status === 'executing') {
+    return { title: 'Wisp is handling a restart', message: 'Handled by Wisp under your policy, in progress.', priority: 'normal' };
+  }
+  return { title: 'Wisp did not restart a service', message: `Wisp did not restart ${target}.`, priority: 'normal' };
+}
+
+type WispOutcomeCopy = { title: string; message: string; priority: 'normal' | 'high' };
+
+/**
+ * The D11 copy for one policy-decided Wisp row: the service as proposed and
+ * the device's name, read here, for each recipient.
+ *
+ * The device is named only while it still belongs to the intent's
+ * organization (wave map C8): a device moved since is another
+ * organization's, and its name there is never sent to this one's
+ * recipients. And it is named only to a recipient who can currently see the
+ * device's site: an organization member whose membership lists sites
+ * (`organization_users.site_ids`) that exclude it gets the same sentence
+ * with "the device". A partner user reaches every site of an organization
+ * their access covers, as everywhere else.
+ */
+async function wispUnattendedCopiesFor(
+  intent: {
+    orgId: string;
+    status: string;
+    errorCode: string | null;
+    wispDispatch: string | null;
+    arguments: unknown;
+    scopeDeviceId: string | null;
+  },
+  userIds: readonly string[],
+): Promise<(userId: string) => WispOutcomeCopy> {
+  const args = (intent.arguments ?? {}) as Record<string, unknown>;
+  const service = typeof args.serviceName === 'string' && args.serviceName.length > 0 ? args.serviceName : 'a service';
+  const { wispWithdrawalReasonInWords } = await import('../services/wisp/unattendedDelivery');
+  const copyNaming = (device: string) => wispUnattendedOutcomeCopy(intent, service, device, (errorCode) => {
+    const reason = parseWispWithdrawnErrorCode(errorCode);
+    return reason ? wispWithdrawalReasonInWords(reason) : null;
+  });
+  const generic = copyNaming('the device');
+  if (!intent.scopeDeviceId || userIds.length === 0) return () => generic;
+
+  const deviceId = intent.scopeDeviceId;
+  const { row, restricted } = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const [device] = await db.select({ hostname: devices.hostname, displayName: devices.displayName, siteId: devices.siteId })
+      .from(devices)
+      .where(and(eq(devices.id, deviceId), eq(devices.orgId, intent.orgId)))
+      .limit(1);
+    if (!device) return { row: undefined, restricted: new Set<string>() };
+    const memberships = await db.select({ userId: organizationUsers.userId, siteIds: organizationUsers.siteIds })
+      .from(organizationUsers)
+      .where(and(eq(organizationUsers.orgId, intent.orgId), inArray(organizationUsers.userId, [...userIds])));
+    const blocked = new Set<string>();
+    for (const membership of memberships) {
+      const allowed = membership.siteIds;
+      if (allowed && !allowed.includes(device.siteId)) blocked.add(membership.userId);
+    }
+    return { row: device, restricted: blocked };
+  }));
+  const name = row?.displayName || row?.hostname;
+  if (!name) return () => generic;
+  const named = copyNaming(name);
+  return (userId) => (restricted.has(userId) ? generic : named);
+}
+
+/** A row Wisp's policy decided (no person approved it): its own claim, copy and notification rules (W03b). */
+function isWispPolicyDecided(row: { decidedVia: string | null; triggerKind: string | null } | null | undefined): boolean {
+  return row?.decidedVia === 'policy' && row.triggerKind === 'wisp_assessment';
+}
+
+/** The statuses of a policy-decided Wisp row that are its final outcome (D11). */
+const WISP_FINAL_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled', 'expired', 'rejected']);
+
+/**
  * The approver's free-text deny reason for an intent, or null when none.
  * Best-effort: it only decorates the notification, so a failed read degrades
  * to the plain copy rather than throwing the job into retries. A refused
@@ -2458,7 +2651,7 @@ async function loadDenyReason(intentId: string): Promise<string | null> {
  */
 async function notifyRequesterOfOutcome(
   intentId: string,
-  eventType: 'intent_approved' | 'intent_rejected' | 'intent_expired' | 'intent_cancelled',
+  eventType: 'intent_approved' | 'intent_rejected' | 'intent_expired' | 'intent_cancelled' | 'intent_completed' | 'intent_failed',
 ): Promise<void> {
   const [intent] = await withSystemDbAccessContext(() =>
     db
@@ -2479,6 +2672,11 @@ async function notifyRequesterOfOutcome(
         riskTier: actionIntents.riskTier,
         correlationId: actionIntents.correlationId,
         partnerId: actionIntents.partnerId,
+        decidedVia: actionIntents.decidedVia,
+        triggerKind: actionIntents.triggerKind,
+        errorCode: actionIntents.errorCode,
+        wispDispatch: actionIntents.wispDispatch,
+        scopeDeviceId: actionIntents.scopeDeviceId,
       })
       .from(actionIntents)
       .where(eq(actionIntents.id, intentId))
@@ -2520,8 +2718,21 @@ async function notifyRequesterOfOutcome(
       { orgId: agent.orgId, partnerId: agent.partnerId, recipients: run.recipients },
       intent.orgId,
     );
-    const { title, message, priority } = agentOutcomeCopy(intent);
+    const wispUnattended = isWispPolicyDecided(intent);
+    const copyFor = wispUnattended
+      ? await wispUnattendedCopiesFor(intent, userIds)
+      : (() => { const copy = agentOutcomeCopy(intent); return () => copy; })();
+    // #12956 W03b (plan D11, B25): a restart Wisp's policy decided gets at
+    // most one in-progress bell (D11's sentence, its own key) and exactly one
+    // final bell keyed by its outcome class. The final bell comes from the
+    // durable terminal event (processIntentReleaseJob), so a worker that dies
+    // after ending the attempt, or an attempt the reaper settles, is still
+    // told, and an in-progress bell never suppresses it.
+    const dedupeClass = wispUnattended && !WISP_FINAL_STATUSES.has(intent.status)
+      ? 'wisp_in_progress'
+      : outcomeNotificationClass(intent.status);
     for (const userId of userIds) {
+      const { title, message, priority } = copyFor(userId);
       // runOutsideDbContext first — a bare system wrapper inside an ambient
       // request context is a passthrough, and this is a cross-user insert.
       await runOutsideDbContext(() =>
@@ -2540,7 +2751,7 @@ async function notifyRequesterOfOutcome(
             // suppressed by the earlier notification's dedupe row, while a
             // mere status advance between two deliveries of the SAME outcome
             // must be. Truth table: outcomeNotificationClass.
-            dedupeKey: `agent-intent-outcome:${intent.id}:${outcomeNotificationClass(intent.status)}`,
+            dedupeKey: `agent-intent-outcome:${intent.id}:${dedupeClass}`,
           })));
     }
     return;
@@ -2664,6 +2875,7 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
   // troubleshooting run is a Wisp specialist) settles a run this misses.
   if (INTENT_FINAL_EVENTS.has(data.eventType)) {
     await settleRunAfterFinalStep(data.intentId);
+    await postTicketWorkResultAfterFinalStep(data.intentId);
   }
 
   if (
@@ -2721,9 +2933,34 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
     // `intent_approved` outbox row `createActionIntent` also wrote for it
     // (see that module's header) — a backstop for the case where that
     // sibling row's own publish is the one that gets stuck.
-    const decidedVia = await loadIntentDecidedVia(data.intentId);
-    if (decidedVia === 'ticket_autonomy') {
+    const route = await loadIntentCreatedRoute(data.intentId);
+    if (route?.decidedVia === 'ticket_autonomy') {
       return releaseAndNotify(data.intentId);
+    }
+    // #12956 W03b (plan D2, D4; wave map C11): the Wisp branch. A Wisp
+    // proposal was created as a person's card; this is the one place its
+    // unattended decision is made, from the committed row (the event carries
+    // only its ids). It runs BEFORE the generic attempt, which then no-ops on
+    // the row's `human_required` state; neither the generic decision nor the
+    // generic release gains a Wisp exemption. A routing read that failed
+    // (`null`) also reaches it: the decision re-reads the row itself and
+    // returns `not_candidate` for anything that is not a Wisp candidate.
+    // Only a transient fault is rethrown (BullMQ retries the job); any other
+    // error is logged and captured, and the job continues as before.
+    if (route === null || route.triggerKind === 'wisp_assessment') {
+      try {
+        await decideWispUnattended(data.intentId);
+      } catch (err) {
+        if (err instanceof PolicyDecisionTransientError) {
+          console.error(
+            `[IntentReleaseWorker] decideWispUnattended transient failure for intent ${data.intentId} — rethrowing for BullMQ retry:`,
+            err,
+          );
+          throw err;
+        }
+        console.error(`[IntentReleaseWorker] decideWispUnattended failed for intent ${data.intentId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
     }
     try {
       await attemptPolicyDecision(data.intentId);
@@ -2741,36 +2978,78 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
     return { released: false };
   }
 
+  // #12956 W03b (plan D11, B25): the final bell of an attempt Wisp's policy
+  // decided comes from its durable terminal event, whichever writer ended it
+  // (the release, the not-sent settlement, the stale reaper). Every other
+  // intent is told from its release, as before. A routing-read fault throws,
+  // so the job is retried (the bell's dedupe key makes the retry safe).
+  if (data.eventType === 'intent_completed' || data.eventType === 'intent_failed') {
+    const terminalRoute = await loadApprovedRoute(data.intentId);
+    if (isWispPolicyDecided(terminalRoute)) await notifyRequesterOfOutcome(data.intentId, data.eventType);
+    return { released: false };
+  }
+
   if (data.eventType !== 'intent_approved') {
     return { released: false };
+  }
+
+  // #12956 W03b (plan D5): an attempt the Wisp unattended decision authorised
+  // (`decided_via = 'policy'` on a `wisp_assessment` row) is delivered by its
+  // own claim, never by the generic release, which gains no Wisp exemption
+  // and keeps refusing such a row. The read throws on a fault (the job is
+  // retried) rather than guessing: a guess of "not Wisp" would hand the row
+  // to the generic release, which would refuse it for good.
+  const approvedRoute = await loadApprovedRoute(data.intentId);
+  if (isWispPolicyDecided(approvedRoute)) {
+    return releaseAndNotify(data.intentId, async (intentId) => {
+      const { deliverWispUnattended } = await import('../services/wisp/unattendedDelivery');
+      await deliverWispUnattended(intentId);
+    });
   }
 
   return releaseAndNotify(data.intentId);
 }
 
+/** The routing read of an `intent_approved` event. Throws on a read fault, so the job is retried. */
+async function loadApprovedRoute(
+  intentId: string,
+): Promise<{ decidedVia: string | null; triggerKind: string | null } | null> {
+  const [row] = await withSystemDbAccessContext(() =>
+    db
+      .select({ id: actionIntents.id, decidedVia: actionIntents.decidedVia, triggerKind: actionIntents.triggerKind })
+      .from(actionIntents)
+      .where(eq(actionIntents.id, intentId))
+      .limit(1),
+  );
+  return row ? { decidedVia: row.decidedVia ?? null, triggerKind: row.triggerKind ?? null } : null;
+}
+
 /**
  * Narrow, defensive read used ONLY to route the `intent_created` recovery
  * branch above — `null` (missing row, or any read fault) falls through to
- * the ordinary `attemptPolicyDecision` call, which is itself a safe no-op
- * for a row it does not recognize as `unattempted`.
+ * the Wisp decision (which re-reads the row and no-ops on anything but a Wisp
+ * candidate) and the ordinary `attemptPolicyDecision` call, which is itself a
+ * safe no-op for a row it does not recognize as `unattempted`.
  *
  * #4464: the SELECT is wrapped rather than left to throw — this runs once
  * per `intent_created` event in a batch, and an unhandled rejection here
  * previously aborted the whole batch instead of degrading just this one
  * event to the existing fail-open path.
  */
-async function loadIntentDecidedVia(intentId: string): Promise<string | null> {
+async function loadIntentCreatedRoute(
+  intentId: string,
+): Promise<{ decidedVia: string | null; triggerKind: string | null } | null> {
   try {
     const [row] = await withSystemDbAccessContext(() =>
       db
-        .select({ decidedVia: actionIntents.decidedVia })
+        .select({ decidedVia: actionIntents.decidedVia, triggerKind: actionIntents.triggerKind })
         .from(actionIntents)
         .where(eq(actionIntents.id, intentId))
         .limit(1),
     );
-    return row?.decidedVia ?? null;
+    return row ? { decidedVia: row.decidedVia ?? null, triggerKind: row.triggerKind ?? null } : null;
   } catch (err) {
-    console.error(`[IntentReleaseWorker] loadIntentDecidedVia failed for intent ${intentId}:`, err);
+    console.error(`[IntentReleaseWorker] loadIntentCreatedRoute failed for intent ${intentId}:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)));
     return null;
   }
@@ -2784,8 +3063,11 @@ async function loadIntentDecidedVia(intentId: string): Promise<string | null> {
  * the same intent (once from each event) is safe — the loser finds the
  * intent already claimed and returns without executing anything twice.
  */
-async function releaseAndNotify(intentId: string): Promise<{ released: boolean }> {
-  await releaseApprovedIntent(intentId);
+async function releaseAndNotify(
+  intentId: string,
+  release: (intentId: string) => Promise<void> = releaseApprovedIntent,
+): Promise<{ released: boolean }> {
+  await release(intentId);
 
   // AFTER the release, and deliberately not allowed to undo it. The release
   // already committed; throwing here would retry the whole job and re-run
@@ -2831,6 +3113,30 @@ async function settleRunAfterFinalStep(intentId: string): Promise<void> {
     console.error(`[IntentReleaseWorker] settling the run of intent ${intentId} failed; the grant reconciler's sweep retries it:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
       op: 'aiAgents.approvalSettlement.release', intentId,
+    });
+  }
+}
+
+/**
+ * AI-run helpdesk loop W04 (#4176): a ticket_work run's result note, once its
+ * last card is final. The final-step outbox event is written with the step's
+ * own state change, so this runs after the step committed; a
+ * no-op for every other intent and while any of the run's cards is open.
+ * Best effort, never allowed to fail the job (the card already settled, and a
+ * retried job would re-run the requester notification): a failure is
+ * reported to Sentry, and the run's finish hook also attempts the note for
+ * cards that settled before the run ended. The note's (run, purpose) key
+ * makes any repeat a no-op. Lazy, like the settle above.
+ */
+async function postTicketWorkResultAfterFinalStep(intentId: string): Promise<void> {
+  try {
+    const { logTicketWorkNoteSkip, postTicketWorkResultNote } = await import('../services/aiAgents/ticketWorkNotes');
+    const post = await runOutsideDbContext(() => postTicketWorkResultNote(intentId));
+    if (post.reason !== 'not_ticket_work') logTicketWorkNoteSkip('result', { intentId }, post);
+  } catch (err) {
+    console.error(`[IntentReleaseWorker] ticket_work result note for intent ${intentId} failed:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+      op: 'aiAgents.ticketWorkNotes.result', intentId,
     });
   }
 }

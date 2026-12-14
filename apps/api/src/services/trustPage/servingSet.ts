@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { runDetachedFromRequest } from '../../db/requestStatementBudget';
 import { organizations, partners, trustPages } from '../../db/schema';
 import { getRedis } from '../redis';
 import { captureException, captureMessage } from '../sentry';
@@ -62,8 +63,12 @@ let rebuildInFlight: Promise<void> | null = null;
 export function scheduleServingSetRebuild(reason: string): void {
   if (rebuildInFlight) return;
   rebuildInFlight = new Promise<void>((resolve) => {
+    // Detached from the request's statement budget too: the rebuild is not
+    // part of the response that noticed the missing set. Its read is system
+    // scope, so this changes no limit today; it is kept so the work stays
+    // independent of the request if the call site ever moves.
     setImmediate(() => {
-      void runOutsideDbContext(async () => {
+      void runDetachedFromRequest(() => runOutsideDbContext(async () => {
         try {
           const redis = getRedis();
           if (!redis) return;
@@ -77,7 +82,7 @@ export function scheduleServingSetRebuild(reason: string): void {
           console.warn('[trustPage] serving-set self-heal failed; the hourly rebuild will retry', { reason }, err);
           captureException(err, undefined, { component: 'trustPage.servingSetSelfHeal' });
         }
-      }).finally(() => { rebuildInFlight = null; resolve(); });
+      })).finally(() => { rebuildInFlight = null; resolve(); });
     });
   });
 }

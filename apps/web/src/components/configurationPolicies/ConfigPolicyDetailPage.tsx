@@ -466,11 +466,11 @@ export default function ConfigPolicyDetailPage({
     () => (currentOrgId ? { id: currentOrgId, name: organizations.find((o) => o.id === currentOrgId)?.name ?? currentOrgId } : null),
     [currentOrgId, organizations],
   );
-  const fetchFeatureLinks = useCallback(async () => {
-    if (!policyId) return;
+  const fetchFeatureLinks = useCallback(async (target = policyId) => {
+    if (!target) return;
     try {
       const response = await fetchWithAuth(
-        `/configuration-policies/${policyId}/features`,
+        `/configuration-policies/${target}/features`,
       );
       if (!response.ok) {
         const errBody = await response.json().catch(() => null);
@@ -556,10 +556,14 @@ export default function ConfigPolicyDetailPage({
       });
       // A feature that failed on the first save is saved now.
       if (link) setFirstSaveFailed((prev) => (prev === featureType ? null : prev));
+      // Creating a Backup link also attaches the built-in backup monitors
+      // server-side (#13261): re-read the links so Monitors is not left Not
+      // set, with its next save POSTing into a 409 (#13380).
+      if (link && featureType === "backup") void fetchFeatureLinks(id);
       // The features in effect may have changed: re-count who wins them.
       reloadPrecedence();
     },
-    [reloadPrecedence],
+    [reloadPrecedence, fetchFeatureLinks, id],
   );
   // Activate needs an applies-to decision while the policy applies nowhere
   // (W03d C3). An unknown summary is not "applies nowhere".

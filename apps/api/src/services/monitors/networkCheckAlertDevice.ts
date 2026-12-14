@@ -31,12 +31,20 @@ export async function resolveNetworkCheckAlertDevice(check: {
   let preferredSiteId: string | null = null;
 
   if (check.assetId) {
+    // The link counts only when the linked device is in the running org: the
+    // FK is single-column, so a link can name a device of another org (for
+    // example one that has since moved), and that device must never carry this
+    // org's network alert.
     const [asset] = await db
       .select({
-        linkedDeviceId: discoveredAssets.linkedDeviceId,
+        linkedDeviceId: devices.id,
         siteId: discoveredAssets.siteId,
       })
       .from(discoveredAssets)
+      .leftJoin(devices, and(
+        eq(devices.id, discoveredAssets.linkedDeviceId),
+        eq(devices.orgId, check.orgId),
+      ))
       .where(and(eq(discoveredAssets.id, check.assetId), eq(discoveredAssets.orgId, check.orgId)))
       .limit(1);
 

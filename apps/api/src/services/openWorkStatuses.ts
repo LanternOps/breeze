@@ -14,10 +14,10 @@ import { INVOICE_STATUSES } from '@breeze/shared';
 export const TICKET_OPEN_STATUSES = ['new', 'open', 'pending', 'on_hold'] as const;
 
 // Every invoice status the billing program still considers "outstanding" —
-// i.e. everything except the two terminal states (paid, void) and the
-// pre-issuance draft state.
+// i.e. everything except the terminal states (paid, void, refunded #3792) and
+// the pre-issuance draft state.
 export const INVOICE_OPEN_STATUSES = INVOICE_STATUSES.filter(
-  (status) => status !== 'draft' && status !== 'paid' && status !== 'void',
+  (status) => status !== 'draft' && status !== 'paid' && status !== 'void' && status !== 'refunded',
 );
 
 /** `$1, $2, …` — a bound-parameter list for use inside `IN (…)`. */

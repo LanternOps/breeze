@@ -374,11 +374,17 @@ export const automationQueueJobDataSchema = z.discriminatedUnion('type', [
     // that arrives without it is SKIPPED rather than executed under a guessed
     // owner (the next scheduler tick re-enqueues it with the id).
     configPolicyId: z.string().min(1).optional(),
-    targetDeviceIds: z.array(z.string().min(1)),
-    triggeredBy: z.string().min(1),
-    // #3189 — the trigger occurrence this run is for, so a replayed job resumes
-    // the run the first attempt admitted instead of admitting a second one.
-    // Optional: jobs enqueued before this field existed simply are not deduped.
+    // The automation_runs row the trigger stage wrote (devices, trigger label
+    // and occurrence recorded on it). The worker acts only on that row.
+    // Optional so jobs queued before the field existed still parse.
+    runId: z.string().uuid().optional(),
+    // Jobs queued by the previous version carry these instead of a runId.
+    // For one release the worker records such a job as a run row first
+    // (occurrence of this automation only, devices that resolve to the policy
+    // now), then acts only on that row; a job that names a runId never has
+    // them read.
+    targetDeviceIds: z.array(z.string().min(1)).optional(),
+    triggeredBy: z.string().min(1).optional(),
     occurrenceKey: z.string().min(1).max(255).optional(),
   }).strict(),
 ]);
@@ -601,7 +607,7 @@ export const scriptReviewQueueJobDataSchema = z.object({
   proposalId: z.string().uuid(),
   orgId: z.string().uuid(),
   attempt: z.number().int().min(0),
-});
+}).strict();
 
 export type FdbEntry = z.infer<typeof fdbEntrySchema>;
 export type MonitorQueueJobData = z.infer<typeof monitorQueueJobDataSchema>;
@@ -621,7 +627,7 @@ export const scriptVerifyQueueJobDataSchema = z.object({
   proposalId: z.string().uuid(),
   executionId: z.string().uuid(),
   attempt: z.number().int().min(1),
-});
+}).strict();
 export type ScriptVerifyQueueJobData = z.infer<typeof scriptVerifyQueueJobDataSchema>;
 // #8313 W4: `ticket-import` queue, one job per slice of a run (spec
 // 2026-10-19 §5.8). Only the slice whose seq equals the run's slice_seq runs.

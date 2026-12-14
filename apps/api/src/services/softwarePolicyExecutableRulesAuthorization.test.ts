@@ -36,6 +36,44 @@ import {
 const EXEC_RULE = [{ name: 'evil.exe', pathGlob: 'C:\\Users\\*\\Downloads\\*' }];
 
 describe('willChangePamGovernedExecutableRules', () => {
+  describe('bringing stored executable rules back into force', () => {
+    it('setting an inactive allowlist with executable rules active requires the gate', () => {
+      expect(willChangePamGovernedExecutableRules(
+        { mode: 'allowlist', executable: EXEC_RULE, isActive: false },
+        { isActive: true },
+      )).toBe(true);
+    });
+
+    it('setting an inactive blocklist with executable rules active requires the gate', () => {
+      expect(willChangePamGovernedExecutableRules(
+        { mode: 'blocklist', executable: EXEC_RULE, isActive: false },
+        { isActive: true },
+      )).toBe(true);
+    });
+
+    it('reactivating a policy with no executable rules, or in audit mode, does not', () => {
+      expect(willChangePamGovernedExecutableRules(
+        { mode: 'allowlist', executable: [], isActive: false },
+        { isActive: true },
+      )).toBe(false);
+      expect(willChangePamGovernedExecutableRules(
+        { mode: 'audit', executable: EXEC_RULE, isActive: false },
+        { isActive: true },
+      )).toBe(false);
+    });
+
+    it('deactivating, or re-saving an already active policy, does not', () => {
+      expect(willChangePamGovernedExecutableRules(
+        { mode: 'allowlist', executable: EXEC_RULE, isActive: true },
+        { isActive: false },
+      )).toBe(false);
+      expect(willChangePamGovernedExecutableRules(
+        { mode: 'allowlist', executable: EXEC_RULE, isActive: true },
+        { isActive: true },
+      )).toBe(false);
+    });
+  });
+
   it('create: allowlist policy with executable rules requires the gate', () => {
     expect(willChangePamGovernedExecutableRules(null, {
       mode: 'allowlist', executable: EXEC_RULE,

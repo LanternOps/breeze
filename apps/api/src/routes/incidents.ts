@@ -14,6 +14,13 @@ import {
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
+import {
+  incidentAccessConditions,
+  incidentActionReachCondition,
+  incidentDeviceReachCondition,
+  incidentReferenceError,
+  scopeIncidentsForCaller,
+} from '../services/incidentAccess';
 import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from '../services/permissions';
 import {
   createIncidentSchema,
@@ -88,6 +95,15 @@ incidentRoutes.post(
       }
     } else if (auth.scope === 'system' && !orgId) {
       return c.json({ error: 'orgId is required for system scope' }, 400);
+    }
+
+    const referenceError = await incidentReferenceError(orgId!, auth, {
+      relatedAlerts: data.relatedAlerts,
+      affectedDevices: data.affectedDevices,
+      assignedTo: data.assignedTo,
+    });
+    if (referenceError) {
+      return c.json({ error: referenceError }, 400);
     }
 
     // EDR-framework promotion (#8166): unlike the legacy Huntress/S1 legs, the
@@ -228,6 +244,10 @@ incidentRoutes.get(
     if (orgFilter.condition) {
       conditions.push(orgFilter.condition);
     }
+    const reach = incidentDeviceReachCondition(auth);
+    if (reach) {
+      conditions.push(reach);
+    }
 
     if (query.status) {
       conditions.push(eq(incidents.status, query.status));
@@ -270,7 +290,8 @@ incidentRoutes.get(
     ]);
 
     return c.json({
-      data: rows,
+      // Each row's device ids and timeline as the caller may see them.
+      data: await scopeIncidentsForCaller(auth, rows),
       pagination: {
         page,
         limit,
@@ -347,12 +368,17 @@ incidentRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
-    const incident = await getIncidentWithOrgCheck(id, auth);
+    const stored = await getIncidentWithOrgCheck(id, auth);
 
-    if (!incident) {
+    if (!stored) {
       return c.json({ error: 'Incident not found' }, 404);
     }
 
+    // A site- or device-restricted caller sees the incident's in-reach device
+    // ids, its timeline with lines about other devices reduced, and the
+    // actions placed on an in-reach device or on none
+    // (services/incidentAccess.ts). Evidence rows name no device.
+    const incident = (await scopeIncidentsForCaller(auth, [stored]))[0]!;
     const [evidence, actions] = await Promise.all([
       db
         .select()
@@ -362,7 +388,11 @@ incidentRoutes.get(
       db
         .select()
         .from(incidentActions)
-        .where(and(eq(incidentActions.incidentId, id), eq(incidentActions.orgId, incident.orgId)))
+        .where(and(
+          eq(incidentActions.incidentId, id),
+          eq(incidentActions.orgId, incident.orgId),
+          incidentActionReachCondition(auth),
+        ))
         .orderBy(desc(incidentActions.executedAt), desc(incidentActions.createdAt)),
     ]);
 
@@ -388,16 +418,10 @@ incidentRoutes.post(
     const data = c.req.valid('json');
 
     const result = await db.transaction(async (tx) => {
-      const conditions: SQL[] = [eq(incidents.id, id)];
-      const orgCondition = auth.orgCondition(incidents.orgId);
-      if (orgCondition) {
-        conditions.push(orgCondition);
-      }
-
       const [incident] = await tx
         .select()
         .from(incidents)
-        .where(and(...conditions))
+        .where(and(...incidentAccessConditions(id, auth)))
         .limit(1);
 
       if (!incident) {
@@ -463,6 +487,8 @@ incidentRoutes.post(
       console.error('[IncidentsRoute] Failed to publish incident.closed event:', error);
     }
 
+    const closed = (await scopeIncidentsForCaller(auth, [updated]))[0];
+
     writeRouteAudit(c, {
       orgId: incident.orgId,
       action: 'incident.close',
@@ -475,7 +501,7 @@ incidentRoutes.post(
       },
     });
 
-    return c.json(updated);
+    return c.json(closed);
   }
 );
 
@@ -487,12 +513,13 @@ incidentRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
-    const incident = await getIncidentWithOrgCheck(id, auth);
+    const stored = await getIncidentWithOrgCheck(id, auth);
 
-    if (!incident) {
+    if (!stored) {
       return c.json({ error: 'Incident not found' }, 404);
     }
 
+    const incident = (await scopeIncidentsForCaller(auth, [stored]))[0]!;
     const [evidence, actions] = await Promise.all([
       db
         .select()
@@ -502,7 +529,11 @@ incidentRoutes.get(
       db
         .select()
         .from(incidentActions)
-        .where(and(eq(incidentActions.incidentId, incident.id), eq(incidentActions.orgId, incident.orgId)))
+        .where(and(
+          eq(incidentActions.incidentId, incident.id),
+          eq(incidentActions.orgId, incident.orgId),
+          incidentActionReachCondition(auth),
+        ))
         .orderBy(desc(incidentActions.executedAt)),
     ]);
 

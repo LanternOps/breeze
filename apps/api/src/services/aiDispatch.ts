@@ -55,6 +55,8 @@ import {
   assertAiRemoteToolsAllowed,
   checkAiRemoteToolsPolicy,
   REMOTE_TOOLS_DISABLED_BY_POLICY,
+  RemoteToolsDisabledByPolicyError,
+  type AiRemoteToolsDecision,
 } from './aiRemoteToolsPolicy';
 import type { AiOriginRef } from '@breeze/shared';
 import { isNetworkIsolationCommand, USE_NETWORK_ISOLATION_ROUTES } from './networkIsolation/bypass';
@@ -241,10 +243,27 @@ export async function aiInsertQueuedCommandInTransaction(
   origin: AiOriginRef,
   tx: CommandQueueTx,
   input: Omit<QueuedCommandInput, 'aiOrigin'>,
+  options: {
+    /**
+     * #12956 W03b (plan B6): a remote-tools decision the caller already
+     * resolved UNCACHED on this same transaction
+     * (`checkAiRemoteToolsPolicyUncached`). When given it is enforced in place
+     * of the cache-backed `assertAiRemoteToolsAllowed` lookup; a refusal still
+     * throws `RemoteToolsDisabledByPolicyError` before any insert. Every other
+     * caller passes nothing and keeps today's check.
+     */
+    remoteToolsDecision?: AiRemoteToolsDecision;
+  } = {},
 ): Promise<QueuedCommand> {
   // Joins the caller's transaction context (the lookup is a plain read); only
   // remote-tools command types reach the database at all.
   if (refuseRawNetworkIsolation(input.type, input.payload)) throw new RawNetworkIsolationCommandError(origin.kind);
-  await assertAiRemoteToolsAllowed(input.deviceId, input.type);
+  if (options.remoteToolsDecision) {
+    if (!options.remoteToolsDecision.allowed) {
+      throw new RemoteToolsDisabledByPolicyError(input.deviceId, input.type, options.remoteToolsDecision.reason);
+    }
+  } else {
+    await assertAiRemoteToolsAllowed(input.deviceId, input.type);
+  }
   return insertQueuedCommandInTransaction(tx, { ...input, aiOrigin: origin });
 }

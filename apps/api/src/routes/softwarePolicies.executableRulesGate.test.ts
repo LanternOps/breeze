@@ -78,6 +78,12 @@ import { softwarePoliciesRoutes } from './softwarePolicies';
 import { EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { db } from '../db';
 
+// A policy lookup result that can be awaited directly or through the PATCH
+// handler's `.for('update')` row lock.
+function lockableRows<T>(rows: T[]) {
+  return Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) });
+}
+
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const POLICY_ID = '22222222-2222-4222-8222-222222222222';
 
@@ -111,7 +117,7 @@ function mockInsertCapturing(captured: { values?: Record<string, unknown> }) {
 
 function mockStoredPolicy(row: Record<string, unknown>) {
   (db.select as any).mockReturnValue({
-    from: () => ({ where: () => ({ limit: () => Promise.resolve([row]) }) }),
+    from: () => ({ where: () => ({ limit: () => lockableRows([row]) }) }),
   });
 }
 
@@ -265,6 +271,72 @@ describe('software policy executable[] rules require pam.manage_policy', () => {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rules: EXECUTABLE_BODY.rules }),
+    });
+
+    expect(res.status).toBe(200);
+  });
+
+  it('PATCH refuses setting an inactive allowlist with executable rules active again without pam.manage_policy', async () => {
+    managePolicyRef.current = false;
+    mockStoredPolicy({
+      id: POLICY_ID, orgId: ORG_ID, isActive: false,
+      mode: 'allowlist', enforceMode: true, remediationOptions: null, rules: EXECUTABLE_BODY.rules,
+    });
+    mockUpdateTransaction();
+
+    const res = await app().request(`/software-policies/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isActive: true }),
+    });
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('PAM_MANAGE_POLICY_REQUIRED');
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  // The stored row is read under a row lock, so the gate judges the policy as
+  // it stands when this write lands: a plain read can return an earlier
+  // version (here: before executable rules were added to the inactive policy).
+  it('PATCH judges reactivation on the policy read under a row lock', async () => {
+    managePolicyRef.current = false;
+    const earlier = {
+      id: POLICY_ID, orgId: ORG_ID, isActive: false,
+      mode: 'allowlist', enforceMode: true, remediationOptions: null, rules: { software: [{ name: 'x' }] },
+    };
+    const current = { ...earlier, rules: EXECUTABLE_BODY.rules };
+    const lockSpy = vi.fn(() => Promise.resolve([current]));
+    (db.select as any).mockReturnValue({
+      from: () => ({
+        where: () => ({
+          limit: () => Object.assign(Promise.resolve([earlier]), { for: lockSpy }),
+        }),
+      }),
+    });
+    mockUpdateTransaction();
+
+    const res = await app().request(`/software-policies/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isActive: true }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(lockSpy).toHaveBeenCalledWith('update');
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('PATCH allows that reactivation for a caller with pam.manage_policy', async () => {
+    mockStoredPolicy({
+      id: POLICY_ID, orgId: ORG_ID, isActive: false,
+      mode: 'allowlist', enforceMode: true, remediationOptions: null, rules: EXECUTABLE_BODY.rules,
+    });
+    mockUpdateTransaction();
+
+    const res = await app().request(`/software-policies/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isActive: true }),
     });
 
     expect(res.status).toBe(200);

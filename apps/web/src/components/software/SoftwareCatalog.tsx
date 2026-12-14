@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   Package,
@@ -39,6 +39,14 @@ import { useDefaultOwnerScope } from "../../hooks/useDefaultOwnerScope";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { replaceUrl } from '../../lib/replaceUrl';
+import { usePermissions } from "../../lib/permissions";
+import { parseDeployHash, takeSelection, type HandoffSelection } from "../../lib/selectionHandoff";
+import type { DeviceListQuery } from "@breeze/shared";
+import { deviceActionFor } from "../devices/list/deviceActions";
+import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
+import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
+import { showToast } from "../shared/Toast";
+import type { MatchingResolution } from "../shared/list/types";
 type SoftwareItem = {
   id: string;
   /** Owning org for an org-scoped (non-built-in) package; unset for partner-scoped built-ins. */
@@ -84,10 +92,17 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  *   (empty) | #catalog     → Catalog tab (default)
  *   #deployments           → Deployments tab: summary cards + deployment list
  *   #deployment=<id>       → Deployments tab: a single deployment's progress
+ *   #deploy=@<nonce>       → consumed on arrival (#13852): the device list's
+ *                            selection, stored by `lib/selectionHandoff.ts`.
+ *                            Ticked ids open the deploy wizard with those
+ *                            devices pre-selected; "all matching" is resolved
+ *                            through /devices/query/targets and confirmed
+ *                            first. The hash is cleared via replaceState and
+ *                            the stored selection deleted.
  *   #deploy=<id>,<id>,...  → consumed on arrival (#2866): opens the deploy
  *                            wizard with those devices pre-selected, then the
- *                            hash is cleared via replaceState so a refresh
- *                            doesn't re-open the wizard.
+ *                            hash is cleared the same way (links written
+ *                            before the reference form; up to 200 ids).
  *   #versions=<catalogId>  → consumed once the catalog has loaded (#6960):
  *                            opens that package on its Versions tab (the
  *                            Security Agents "upload the SentinelOne MSI" deep
@@ -191,6 +206,8 @@ function toSoftwareItem(item: Record<string, unknown>): SoftwareItem {
 export default function SoftwareCatalog() {
   useTranslation("policies");
   useTranslation("policies");
+  const { t: tDevices } = useTranslation("devices");
+  const { can, permissions } = usePermissions();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("all");
@@ -256,27 +273,87 @@ export default function SoftwareCatalog() {
     closeDeployWizard();
     openDeploymentDetail(id);
   };
-  // #2866: consume a #deploy=<id>,<id>,... hash (bulk selection carried over
-  // from the devices pages) — open the wizard with those devices pre-selected,
-  // then clear the hash so a refresh doesn't re-open it.
+  // The registry's Deploy software (#13852): the confirm's label and limits.
+  // The server checks the deploy itself; this page refuses a handed-over
+  // selection up front only once the account's permissions are known and do
+  // not include deploying, so a slow permissions read never drops it.
+  const deployAction = useMemo(
+    () => deviceActionFor("deploy-software", { t: tDevices, can: () => true }),
+    [tDevices],
+  );
+  const deployPermitted =
+    permissions === undefined || deviceActionFor("deploy-software", { t: tDevices, can }) !== null;
+  const openDeployForDevices = (ids: string[]) => {
+    setDeployCatalogId(undefined); // no package preselected — user picks first
+    setDeployDeviceIds(ids);
+    setShowDeployWizard(true);
+  };
+  // An "all matching" selection handed over by the device list, to resolve.
+  const [matchingHandoff, setMatchingHandoff] = useState<Extract<
+    HandoffSelection<DeviceListQuery>,
+    { mode: "matching" }
+  > | null>(null);
+  // Its resolution for deploy-software, waiting for the user's confirm.
+  const [matchingDeploy, setMatchingDeploy] = useState<MatchingResolution | null>(null);
+  // #2866 / #13852: consume a #deploy= hash (a selection carried over from
+  // the devices pages) and clear it so a refresh doesn't re-open the wizard.
   useEffect(() => {
     const consumeDeployHash = () => {
-      const raw = window.location.hash.replace(/^#/, "");
-      if (!raw.startsWith("deploy=")) return;
-      const ids = raw
-        .slice("deploy=".length)
-        .split(",")
-        .filter(Boolean);
+      if (!window.location.hash.replace(/^#/, "").startsWith("deploy=")) return;
+      const target = parseDeployHash(window.location.hash);
       replaceUrl(window.location.pathname + window.location.search);
-      if (ids.length === 0) return;
-      setDeployCatalogId(undefined); // no package preselected — user picks first
-      setDeployDeviceIds(ids);
-      setShowDeployWizard(true);
+      if (!target) return;
+      if (target.kind === "ids") {
+        openDeployForDevices(target.ids);
+        return;
+      }
+      const selection = takeSelection<DeviceListQuery>(target.nonce);
+      if (!selection) {
+        showToast({ type: "warning", message: i18n.t("devices:deviceListV2.deploy.selectionGone") });
+        return;
+      }
+      if (selection.mode === "ids") {
+        if (selection.ids.length > 0) openDeployForDevices(selection.ids);
+        else showToast({ type: "warning", message: i18n.t("devices:deviceListV2.deploy.selectionGone") });
+        return;
+      }
+      setMatchingHandoff(selection);
     };
     consumeDeployHash();
     window.addEventListener("hashchange", consumeDeployHash);
     return () => window.removeEventListener("hashchange", consumeDeployHash);
   }, []);
+  // Resolve a handed-over "all matching" selection on the server, for
+  // deploy-software. A newer hand-off, or leaving the page, drops an older answer.
+  const resolveSeq = useRef(0);
+  useEffect(() => () => {
+    resolveSeq.current += 1;
+  }, []);
+  useEffect(() => {
+    if (!matchingHandoff) return;
+    setMatchingHandoff(null);
+    if (!deployPermitted || !deployAction) {
+      showToast({ type: "error", message: i18n.t("devices:deviceListV2.deploy.unavailable") });
+      return;
+    }
+    const seq = ++resolveSeq.current;
+    void resolveMatchingTargets(matchingHandoff.query, matchingHandoff.excluded, "deploy-software").then(
+      (resolution) => {
+        if (seq === resolveSeq.current) setMatchingDeploy(resolution);
+      },
+      (err: unknown) => {
+        console.error("[software] resolving the device selection for deploy failed", err);
+        if (seq !== resolveSeq.current) return;
+        showToast({
+          type: "error",
+          message:
+            err instanceof Error && err.message
+              ? err.message
+              : i18n.t("devices:deviceListV2.matching.requestFailed"),
+        });
+      },
+    );
+  }, [matchingHandoff, deployPermitted, deployAction]);
   // #6960: consume #versions=<catalogId> once the catalog is loaded — open that
   // package on its Versions tab (an unknown id opens nothing), then clear the
   // hash so a refresh doesn't re-open it.
@@ -1102,6 +1179,19 @@ export default function SoftwareCatalog() {
             />
           </div>
         </Dialog>
+      )}
+      {matchingDeploy && deployAction && (
+        <MatchingConfirmDialog
+          action={deployAction}
+          resolution={matchingDeploy}
+          onClose={() => setMatchingDeploy(null)}
+          onConfirm={() => {
+            const ids = matchingDeploy.eligibleIds;
+            setMatchingDeploy(null);
+            openDeployForDevices(ids);
+          }}
+          testId="software-deploy-matching"
+        />
       )}
     </div>
   );

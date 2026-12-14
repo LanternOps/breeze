@@ -32,6 +32,13 @@ describe('corsPolicy', () => {
     expect(allowed).toContain('mcp-tool-list');
   });
 
+  it('exposes the deprecation headers to cross-origin browser clients', () => {
+    for (const h of ['Deprecation', 'Sunset', 'Link']) {
+      expect(CORS_EXPOSE_HEADERS).toContain(h);
+      expect(CORS_MIDDLEWARE_OPTIONS?.exposeHeaders).toContain(h);
+    }
+  });
+
   it('CORS_EXPOSE_HEADERS includes Mcp-Session-Id and WWW-Authenticate', () => {
     for (const h of ['Content-Length', 'X-Request-Id', 'Mcp-Session-Id', 'WWW-Authenticate']) {
       expect(CORS_EXPOSE_HEADERS).toContain(h);

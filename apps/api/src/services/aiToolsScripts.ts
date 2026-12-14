@@ -31,7 +31,7 @@ import {
   executionStatusEnum,
 } from '../db/schema';
 import { eq, and, desc, gte, sql, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
-import { riskWithinMcpUnattendedCeiling, type ScriptApprovalMethod } from '@breeze/shared';
+import { isCancelledBeforeDelivery, riskWithinMcpUnattendedCeiling, type ScriptApprovalMethod } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { escapeLike } from '../utils/sql';
@@ -1597,6 +1597,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           createdAt: scriptExecutions.createdAt,
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
+          cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         })
         .from(scriptExecutions)
         .innerJoin(devices, eq(devices.id, scriptExecutions.deviceId))
@@ -1607,8 +1608,9 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         .limit(limit + 1);
 
       const hasMore = results.length > limit;
-      const executions = results.slice(0, limit).map((execution) => ({
+      const executions = results.slice(0, limit).map(({ cancelPrevStatus, ...execution }) => ({
         ...execution,
+        ...neverReachedDeviceFields(execution.status, cancelPrevStatus),
         ...(execution.stdout && execution.stdout.length > 16_384
           ? { stdout: execution.stdout.slice(0, 16_384), stdoutTruncated: true }
           : {}),
@@ -1691,6 +1693,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
           createdAt: scriptExecutions.createdAt,
+          cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         })
         .from(scriptExecutions)
         // LEFT, not INNER: a proposal-backed row has no scripts parent.
@@ -1710,7 +1713,8 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: 'Execution not found' });
       }
 
-      const { deviceSiteId: _siteId, stdoutChars: stdoutCharsRaw, stderrChars: stderrCharsRaw, ...result } = execution;
+      const { deviceSiteId: _siteId, stdoutChars: stdoutCharsRaw, stderrChars: stderrCharsRaw, cancelPrevStatus, ...rest } = execution;
+      const result = { ...rest, ...neverReachedDeviceFields(rest.status, cancelPrevStatus) };
       const stdoutChars = Number(stdoutCharsRaw);
       const stderrChars = Number(stderrCharsRaw);
       // Fix 4b: a raw-char cap alone doesn't bound the JSON-escaped cost
@@ -2064,4 +2068,18 @@ function executionStatusCountColumns(): Record<string, SQL<number>> {
       sql<number>`count(*) filter (where ${scriptExecutions.status} = ${status})::int`,
     ]),
   );
+}
+
+/**
+ * #13159 — a run cancelled while still pending/queued never reached the device.
+ * Its startedAt→completedAt span is queue time to cancel time, not a runtime, so
+ * say so explicitly instead of letting a model read it as "ran for 23s".
+ */
+function neverReachedDeviceFields(status: string, cancelPrevStatus: string | null | undefined) {
+  return isCancelledBeforeDelivery(status, cancelPrevStatus)
+    ? {
+        reachedDevice: false,
+        note: 'Cancelled before it reached the device: the script never started. startedAt/completedAt are queue and cancel times, not a runtime; there is no duration or exit code.',
+      }
+    : {};
 }

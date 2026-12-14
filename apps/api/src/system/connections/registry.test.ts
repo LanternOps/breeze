@@ -22,6 +22,12 @@ describe('connection registry shape', () => {
     }
   });
 
+  it('labels the knowledge extension without the Wisp prefix', () => {
+    const entry = CONNECTION_REGISTRY.find((e) => e.id === 'workspace-extension');
+    expect(entry?.label).toBe('Knowledge connector (pgvector)');
+    expect(entry?.vars.map((v) => v.name)).toContain('BREEZE_WISP_CONNECTOR_ENABLED');
+  });
+
   it('lists every env var in at most one entry', () => {
     const names = allVars.map((v) => v.name);
     const dupes = names.filter((name, i) => names.indexOf(name) !== i);
@@ -125,6 +131,7 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'BREEZE_BINARIES_VERSION',
   'BREEZE_SERVER',
   'BREEZE_VERSION',
+  'BREEZE_WISP_ASSESSMENT_ACT_ENABLED',
   'BREEZE_WISP_CONNECTOR_ENABLED',
   'BREEZE_WISP_ENABLED',
   'BREEZE_WISP_EVIDENCE_ENABLED',
@@ -143,6 +150,7 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'EMAIL_DOMAINS_STATIC_ALLOWED',
   'EMAIL_FROM',
   'EMAIL_PROVIDER',
+  'EMAIL_REPLY_TO',
   'EMAIL_SUPPORT_ADDRESS',
   'ENROLLMENT_SECRET_ENFORCEMENT_MODE',
   'FORCE_HTTPS',
@@ -199,6 +207,7 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'PORTAL_BASE_PATH',
   'PORTAL_ENTRA_CLIENT_ID',
   'PORTAL_GOOGLE_CLIENT_ID',
+  'PORTAL_SSR_RELAY_HOSTS',
   'PUBLIC_ACTIVATION_BASE_URL',
   'PUBLIC_API_URL',
   'PUBLIC_APP_URL',
@@ -220,6 +229,7 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'SMTP_FROM',
   'SMTP_HOST',
   'SMTP_PORT',
+  'SMTP_REQUIRE_TLS',
   'SMTP_SECURE',
   'SMTP_TIMEOUT_MS',
   'STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED',

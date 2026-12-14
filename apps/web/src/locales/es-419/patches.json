@@ -570,6 +570,7 @@
     "featureUpdates": {
       "title": "Actualizaciones de funciones de Windows",
       "description": "Si los dispositivos de este anillo reciben versiones de funciones de Windows (por ejemplo, 25H2). Breeze las instala solo mediante las reglas de aprobación de abajo; agregue una anulación de Actualizaciones de funciones para aprobarlas automáticamente.",
+      "windowsOnly": "Esto se aplica a Windows. Las actualizaciones principales de macOS siempre requieren aprobación manual.",
       "modeBlock": "Bloquear",
       "modeAllow": "Permitir la versión más reciente",
       "modePin": "Fijar a una versión",

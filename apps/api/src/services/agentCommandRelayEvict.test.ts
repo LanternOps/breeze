@@ -43,6 +43,7 @@ import {
   __resetRelayRedisFailureLogForTests,
   RELAY_DELIVERY_DEADLINE_MS,
   RELAY_TRANSPORT_DEADLINE_MS,
+  sealRelayAck,
   shutdownAgentCommandRelayQueue,
 } from './agentCommandRelay';
 import { disconnectAgent } from '../routes/agentWs';
@@ -186,7 +187,7 @@ describe('evictAgentSockets (#4142 W2)', () => {
     vi.useFakeTimers({ now: 1_700_000_000_000 });
     leasesFor({ 'agent-1': lease('inst-a') });
     await evictAgentSockets([req('agent-1')], { awaitAck: false });
-    redisMock.get.mockResolvedValue(JSON.stringify({ kind: 'evict', outcomes: { 'agent-1': { status: 'closed', via: 'relay' } } }));
+    redisMock.get.mockImplementation(async (key: string) => sealRelayAck(key.replace('agent-relay-ack:v1:', ''), { kind: 'evict', outcomes: { 'agent-1': { status: 'closed', via: 'relay' } } }));
     await evictAgentSockets([req('agent-1')]);
 
     const [queuedJob, awaitedJob] = addCalls().map((c) => c[1]);
@@ -231,7 +232,7 @@ describe('evictAgentSockets (#4142 W2)', () => {
 
   it('awaits the evict ack and maps each entry; a missing or unreadable entry is indeterminate', async () => {
     leasesFor({ a1: lease('inst-a'), a2: lease('inst-a'), a3: lease('inst-a'), a4: lease('inst-a') });
-    redisMock.get.mockResolvedValue(JSON.stringify({
+    redisMock.get.mockImplementation(async (key: string) => sealRelayAck(key.replace('agent-relay-ack:v1:', ''), {
       kind: 'evict',
       outcomes: {
         a1: { status: 'closed', via: 'relay' },
@@ -250,7 +251,7 @@ describe('evictAgentSockets (#4142 W2)', () => {
 
   it('an old-consumer scalar ack ({status:"offline"}) maps every entry to indeterminate', async () => {
     leasesFor({ a1: lease('inst-old'), a2: lease('inst-old') });
-    redisMock.get.mockResolvedValue(JSON.stringify({ status: 'offline' }));
+    redisMock.get.mockImplementation(async (key: string) => sealRelayAck(key.replace('agent-relay-ack:v1:', ''), { status: 'offline' }));
 
     const out = await evictAgentSockets([req('a1'), req('a2')]);
 
@@ -375,10 +376,11 @@ describe('evictAgentSockets across instances, awaited (#4142 W2)', () => {
   /** Each instance's consumer answers its own jobs; `null` = it never answers. */
   function consumers(answer: Record<string, ((agentIds: string[]) => unknown) | null>) {
     redisMock.get.mockImplementation(async (key: string) => {
-      const job = jobsByRelay.get(key.replace('agent-relay-ack:', ''));
+      const relayId = key.replace('agent-relay-ack:v1:', '');
+      const job = jobsByRelay.get(relayId);
       if (!job) return null;
       const reply = answer[job.targetInstanceId];
-      return reply ? JSON.stringify(reply(job.entries.map((e) => e.agentId))) : null;
+      return reply ? sealRelayAck(relayId, reply(job.entries.map((e) => e.agentId))) : null;
     });
   }
   const evictAck = (status: Record<string, unknown>) => (ids: string[]) =>
@@ -413,9 +415,10 @@ describe('evictAgentSockets across instances, awaited (#4142 W2)', () => {
     redisMock.exists.mockResolvedValue(1);
     // The consumer answers the full job and never the 100-entry tail job.
     redisMock.get.mockImplementation(async (key: string) => {
-      const job = jobsByRelay.get(key.replace('agent-relay-ack:', ''));
+      const relayId = key.replace('agent-relay-ack:v1:', '');
+      const job = jobsByRelay.get(relayId);
       if (!job || job.entries.length !== RELAY_EVICT_MAX_ENTRIES) return null;
-      return JSON.stringify(evictAck({ status: 'closed', via: 'relay' })(job.entries.map((e) => e.agentId)));
+      return sealRelayAck(relayId, evictAck({ status: 'closed', via: 'relay' })(job.entries.map((e) => e.agentId)));
     });
 
     const pending = evictAgentSockets(ids.map((id) => req(id)));

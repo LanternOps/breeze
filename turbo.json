@@ -17,7 +17,9 @@
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      // Read at runtime by the API and by the web server (hidden-feature pages).
+      "passThroughEnv": ["BREEZE_PREVIEW_FEATURES"]
     },
     "lint": {
       "dependsOn": ["^build"]

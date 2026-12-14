@@ -1,3 +1,4 @@
+import { TICKET_REPLY_CLASSES } from '@breeze/shared';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_PROMPT_AUTHORITY_DISCLAIMER,
@@ -569,6 +570,18 @@ describe('buildAgentRunTaskPrompt', () => {
     // render. Prove the requester-identifying fixture value never surfaces.
     const prompt = buildAgentRunTaskPrompt(ticketCtx());
     expect(prompt).not.toContain('Jane Doe');
+  });
+
+  it('renders Requester for an Assist reply', () => {
+    const context = ticketCtx();
+    const prompt = buildAgentRunTaskPrompt({
+      ...context,
+      ticket: { ...context.ticket!, comments: [{
+        authorType: 'assist', content: 'From this computer', createdAt: '2026-08-27T12:00:00.000Z',
+      }] },
+    });
+    expect(prompt).toContain('Requester');
+    expect(prompt).not.toContain('Technician');
   });
 
   it('renders "Technician" for an internal-staff comment', () => {
@@ -1293,6 +1306,13 @@ describe('buildAgentRunSystemPrompt — triage profile (P2-4)', () => {
 });
 
 describe('buildTriageTaskPrompt (P2-4)', () => {
+  it('triage prompt names every reply class and the deviceWork field (W01, #12384)', () => {
+    const prompt = buildTriageTaskPrompt(triageCtx());
+    for (const c of TICKET_REPLY_CLASSES) expect(prompt).toContain(c);
+    expect(prompt).toContain('draftReplyClass');
+    expect(prompt).toContain('deviceWork');
+  });
+
   it('renders the ticket subject, description and comment history', () => {
     const text = buildTriageTaskPrompt(triageCtx());
 
@@ -1678,7 +1698,10 @@ describe('patch profile prompts (AI patch agent W01)', () => {
         focusDeviceId: '00000000-0000-4000-8000-0000000000d1',
       },
     }));
-    expect(task).toContain('Trigger: patch alert [high] "Patch job failed on WS-01');
+    expect(task).toContain('Trigger: patch alert [high]');
+    expect(task).toContain('Alert (data): "Patch job failed on WS-01');
+    expect(task.indexOf('Alert (data):')).toBeGreaterThan(task.indexOf('<untrusted_data source='));
+    expect(task.indexOf('Alert (data):')).toBeLessThan(task.indexOf('</untrusted_data>'));
     expect(task).toContain('focus device: 00000000-0000-4000-8000-0000000000d1');
     expect(task.split('\n').filter((l) => l.startsWith('- forged line'))).toEqual([]);
     expect(task).toContain('Plan for the whole organization');

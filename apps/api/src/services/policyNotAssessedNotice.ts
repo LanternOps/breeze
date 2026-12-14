@@ -123,7 +123,7 @@ async function automationPolicySubject(orgId: string, deviceId: string, policyId
     ownerScope: policy.orgId === null ? 'partner' : 'organization',
     partnerId: policy.partnerId,
     orgName: org?.name ?? 'an organization',
-    link: `/policies/${policy.id}`,
+    link: '/configuration-policies',
     metadata: { policyId: policy.id },
     stillNotAssessed: async () => {
       const [row] = await db

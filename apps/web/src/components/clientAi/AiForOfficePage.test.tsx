@@ -40,6 +40,11 @@ describe('AiForOfficePage', () => {
     grants.current = [{ resource: 'client_ai_templates', action: 'read' }];
   });
 
+  it('the heading carries the ai_for_office Beta badge', () => {
+    render(<AiForOfficePage />);
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(screen.getByTestId('maturity-badge-ai_for_office'));
+  });
+
   it('defaults to the orgs tab', () => {
     render(<AiForOfficePage />);
     expect(screen.getByTestId('stub-orgs')).toBeInTheDocument();

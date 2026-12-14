@@ -142,20 +142,21 @@ export default function TelemetryViewerCard({
                         <td className="px-3 py-2 tabular-nums">
                           {d.numClients ?? "—"}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2" data-testid="unifi-telemetry-poe">
+                          {/* Ports delivering PoE / PoE-capable ports. The controller
+                              reports no delivered power, so no watt figure. */}
                           {Array.isArray(d.poePorts) &&
                           d.poePorts.length > 0
-                            ? `${d.poePorts.filter((p) => p.up).length}/${d.poePorts.length} up · ${formatNumber(
-                                d.poePorts.reduce(
-                                  (sum, p) => sum + (p.poe_power_w ?? 0),
-                                  0,
-                                ),
-                                {
-                                  minimumFractionDigits: 1,
-                                  maximumFractionDigits: 1,
-                                },
-                              )}W`
+                            ? `${d.poePorts.filter((p) => p.poe_state === "UP").length}/${d.poePorts.length} up`
                             : "—"}
+                          {Array.isArray(d.poePorts) && d.poePorts.length > 0 && d.poeObservedAt && (
+                            <span
+                              className="block text-xs text-muted-foreground"
+                              data-testid="unifi-telemetry-poe-as-of"
+                            >
+                              {t("unifiIntegration.asOf")} {formatLastSeen(d.poeObservedAt)}
+                            </span>
+                          )}
                         </td>
                       </tr>
                       <tr data-testid="unifi-telemetry-device-detail">

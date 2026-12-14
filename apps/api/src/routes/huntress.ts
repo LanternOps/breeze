@@ -20,10 +20,7 @@ import {
 } from '../jobs/huntressSync';
 import { extractHuntressWebhookAccountId } from '../services/huntressClient';
 import { verifyHuntressWebhookRequest } from '../services/huntressWebhookSignature';
-import {
-  releaseHuntressWebhookMessage,
-  reserveHuntressWebhookMessage,
-} from '../services/huntressWebhookReplay';
+import { reserveHuntressWebhookMessage } from '../services/huntressWebhookReplay';
 import { getRedis } from '../services/redis';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { rateLimiter } from '../services/rate-limit';
@@ -52,7 +49,7 @@ const HUNTRESS_DISCONNECTED_DURING_SAVE =
 const HUNTRESS_CONNECTED_CONCURRENTLY =
   'Huntress was connected by another request at the same time. Reload to see the saved integration.';
 
-import { isUnassignedPoolOrgType, PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusalForType } from '../services/unassignedPool/protectedOrg';
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   if (typeof dbModule.withSystemDbAccessContext !== 'function') {
     console.error('[huntress] withSystemDbAccessContext is not available — webhook DB queries may fail');
@@ -340,17 +337,17 @@ huntressRoutes.post('/webhook', async (c) => {
   // verified webhook-id before ingesting. Redis unavailable -> 503 so Svix
   // retries, the same fail-closed choice as the Resend receiver.
   const redis = getRedis();
-  let reservationKey: string | null = null;
+  let releaseReservation: (() => Promise<void>) | undefined;
   if (signatureCheck.scheme === 'standard-webhooks') {
     const reservation = await reserveHuntressWebhookMessage(redis, integration.id, signatureCheck.messageId);
     if (reservation.status === 'unavailable') {
-      console.error(`[huntress] Webhook replay guard unavailable; asking Huntress to retry integration=${integration.id}`);
+      if (!redis) console.error(`[huntress] Webhook replay guard unavailable; asking Huntress to retry integration=${integration.id}`);
       return c.json({ error: 'Service Unavailable' }, 503);
     }
     if (reservation.status === 'duplicate') {
       return c.json({ accepted: true, duplicate: true, integrationId: integration.id });
     }
-    reservationKey = reservation.key;
+    releaseReservation = reservation.release;
   }
 
   try {
@@ -373,9 +370,7 @@ huntressRoutes.post('/webhook', async (c) => {
     captureException(error instanceof Error ? error : new Error(String(error)));
     // Ingest is upsert-based, so a retry is safe: release the reservation so
     // Huntress's retry is processed rather than answered as a duplicate.
-    if (redis && reservationKey) {
-      await releaseHuntressWebhookMessage(redis, reservationKey);
-    }
+    await releaseReservation?.();
     return c.json({ error: 'Webhook ingestion failed' }, 500);
   }
 });
@@ -828,10 +823,12 @@ huntressRoutes.post(
       if (!targetOrg || targetOrg.partnerId !== integration.partnerId) {
         return c.json({ error: 'Target organization does not belong to this partner' }, 403);
       }
-      // canAccessOrg is true for system scope; the holding org is never a
-      // mapping target.
-      if (isUnassignedPoolOrgType(targetOrg.type)) {
-        return c.json(PROTECTED_ORG_ERROR, 409);
+      // Neither Breeze-managed org is a mapping target: canAccessOrg is true
+      // for the holding org under system scope, and the Quick Support org is
+      // in every partner member's accessible set.
+      const managedOrg = managedOrgRefusalForType(targetOrg.type);
+      if (managedOrg) {
+        return c.json(managedOrg, 409);
       }
     }
 
@@ -1096,7 +1093,12 @@ huntressRoutes.get(
     if (query.integrationId) conditions.push(eq(huntressIncidents.integrationId, query.integrationId));
     if (query.status) conditions.push(eq(huntressIncidents.status, query.status));
     if (query.severity) conditions.push(eq(huntressIncidents.severity, query.severity));
-    if (query.deviceId) conditions.push(eq(huntressIncidents.deviceId, query.deviceId));
+    if (query.deviceId) {
+      // Only a device still in the incident's org matches: a stored link to a
+      // device that has since moved to another org does not.
+      conditions.push(eq(huntressIncidents.deviceId, query.deviceId));
+      conditions.push(sql`exists (select 1 from ${devices} where ${devices.id} = ${huntressIncidents.deviceId} and ${devices.orgId} = ${huntressIncidents.orgId})`);
+    }
     if (query.search) {
       const pattern = `%${escapeLike(query.search)}%`;
       conditions.push(ilike(huntressIncidents.title, pattern));
@@ -1141,7 +1143,9 @@ huntressRoutes.get(
             id: huntressIncidents.id,
             orgId: huntressIncidents.orgId,
             integrationId: huntressIncidents.integrationId,
-            deviceId: huntressIncidents.deviceId,
+            // The joined device, which is only ever one in the incident's own
+            // org: a link stored before the device left that org reads as none.
+            deviceId: devices.id,
             deviceHostname: devices.hostname,
             huntressIncidentId: huntressIncidents.huntressIncidentId,
             severity: huntressIncidents.severity,
@@ -1157,7 +1161,10 @@ huntressRoutes.get(
             updatedAt: huntressIncidents.updatedAt,
           })
           .from(huntressIncidents)
-          .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+          .leftJoin(devices, and(
+            eq(huntressIncidents.deviceId, devices.id),
+            eq(devices.orgId, huntressIncidents.orgId)
+          ))
           .where(where)
           .orderBy(desc(huntressIncidents.reportedAt), desc(huntressIncidents.createdAt), desc(huntressIncidents.id))
           .limit(limit)

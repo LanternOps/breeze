@@ -7,7 +7,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency } from '@/lib/i18n/format';
 import { formatTimeAgo } from '@/lib/formatTime';
-import { badgeClass, runStatusTone, verdictTone } from './statusBadge';
+import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import type { AiAgentRunListItemDto, AiAgentRunStatus } from '@breeze/shared';
@@ -176,7 +176,11 @@ function statusLabel(t: (key: string) => string, value: AiAgentRunStatus): strin
   }
 }
 
-function verdictLabel(t: (key: string) => string, value: string | null): string {
+function verdictLabel(t: (key: string) => string, value: string | null, status?: string | null): string {
+  // #13285: never tell the reader a run that did not finish reviewed nothing-needed.
+  if (isUnreviewedTerminalStatus(status) && (value === null || value === 'no_action')) {
+    return t('aiAgentsPage.runs.verdicts.none');
+  }
   switch (value) {
     case 'remediated':
       return t('aiAgentsPage.runs.verdicts.remediated');
@@ -316,7 +320,7 @@ function VerdictBadge({ run, t, idPrefix }: { run: AiAgentRunListItemDto; t: TFn
         </span>
       ) : (
         <span className={badgeClass(verdictTone(run.runVerdict ?? ''), { size: 'sm' })}>
-          {verdictLabel(t, run.runVerdict)}
+          {verdictLabel(t, run.runVerdict, run.status)}
         </span>
       )}
     </span>
@@ -329,7 +333,7 @@ function VerdictSecondary({ run, t, idPrefix }: { run: AiAgentRunListItemDto; t:
   if (!findingsOverrideActive(run)) return null;
   return (
     <div data-testid={`${idPrefix}-verdict-secondary-${run.id}`} className="mt-1 text-xs text-muted-foreground">
-      {verdictLabel(t, run.runVerdict)}
+      {verdictLabel(t, run.runVerdict, run.status)}
     </div>
   );
 }

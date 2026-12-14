@@ -1023,6 +1023,11 @@ describe('the one statement and the hold-window reader agree on every candidate 
     const linuxSuffixed = await seedHeldFix(linux, { name: `${unit}-c` });
     await checkRow(linux, linuxSuffixed, 'stopped', 'rec', 900, {}, `${unit}-c.service`);
     add(linuxSuffixed, false);
+    // `<x>.service.service` is the unit `<x>.service`; a stored `<x>.service`
+    // is the different unit `<x>`, whose stopped reading does not count.
+    const linuxDoubled = await seedHeldFix(linux, { name: `${unit}-d.service.service` });
+    await checkRow(linux, linuxDoubled, 'stopped', 'rec', 900, {}, `${unit}-d.service`);
+    add(linuxDoubled, true);
 
     // macOS (exact).
     const macOtherCase = await seedHeldFix(mac);

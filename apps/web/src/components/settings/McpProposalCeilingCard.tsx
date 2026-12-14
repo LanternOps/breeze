@@ -101,7 +101,7 @@ export default function McpProposalCeilingCard({
         <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.mcpCeiling.description')}</p>
       </div>
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="script-mcp-ceiling-error">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-mcp-ceiling-error">
           {error}
         </div>
       )}

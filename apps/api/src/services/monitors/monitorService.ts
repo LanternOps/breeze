@@ -16,8 +16,10 @@ import type { AutomationAction } from '../automationRuntime';
 import { getMonitorKindSpec, MonitorValidationError } from './kinds';
 import { compileMonitorInTx, type CompileOptions, type DbExecutor } from './monitorCompiler';
 import { assertNetworkCheckAssetOwner, NetworkCheckAssetError } from './networkCheckAsset';
+import { presentEndpointTarget } from '../../utils/endpointDisplay';
 import { isPgForeignKeyViolation, pgErrorConstraint } from '../../utils/pgErrors';
 import { validateConditions } from '../alertConditions';
+import { assertChannelsWritable, DeliveryWriteError } from '../delivery/routingRuleWrites';
 import {
   isLegacyRecoveryCondition,
   isValidRearmPair,
@@ -97,11 +99,40 @@ function monitorReadCondition(auth: AuthContext): SQL | undefined {
  * fields from org tokens. Only strips fields on rows the caller cannot write
  * anyway (`assertCanWrite` refuses org scope on a partner-wide row), so this
  * never removes something a caller could otherwise legitimately use.
+ *
+ * The condition keeps what it checks (script id, target, thresholds) but drops
+ * the values an MSP may fill with credentials: script parameters, request
+ * headers, the expected response body, and the user name, password, query
+ * string, fragment and path of a URL target. Every remaining field is optional in
+ * the kind schemas, so the projected condition still compiles (`/test`).
  */
+const PARTNER_WIDE_CONDITION_WITHHELD_KEYS = ['parameters', 'headers', 'expectedBody'] as const;
+
+/**
+ * A URL target is reduced to its origin (scheme, host, port) and a
+ * scheme-less target to its host: an MSP may put a credential in the user
+ * name, password, path, query string or fragment. A bare host is returned as
+ * is (`presentEndpointTarget`, the same reduction endpoint displays use).
+ */
+function withoutTargetCredentials(target: unknown): unknown {
+  if (typeof target !== 'string') return target;
+  return presentEndpointTarget(target).target;
+}
+
+function withoutWithheldConditionKeys<T>(condition: T): T {
+  if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return condition;
+  const copy = { ...(condition as Record<string, unknown>) };
+  for (const key of PARTNER_WIDE_CONDITION_WITHHELD_KEYS) delete copy[key];
+  if ('target' in copy) copy.target = withoutTargetCredentials(copy.target);
+  return copy as T;
+}
+
 export function projectMonitorForCaller<T extends MonitorDefinitionRow>(row: T, auth: AuthContext): T {
   if (row.orgId !== null || auth.scope !== 'organization') return row;
   return {
     ...row,
+    condition: withoutWithheldConditionKeys(row.condition),
+    autoResolveConditions: withoutWithheldConditionKeys(row.autoResolveConditions),
     responses: [],
     recurrenceActions: [],
     deliveryChannelIds: [],
@@ -179,6 +210,28 @@ function resolveOwnerForCreate(input: CreateMonitorDefinitionInput, auth: AuthCo
  * COALESCE(..., false) posture) rather than letting a bad id fall through to
  * the FK's own error shape.
  */
+/**
+ * Delivery channel ids go through the same check routing rules and escalation
+ * steps use (services/delivery/routingRuleWrites.ts): each new id must be a
+ * channel the writer can see and the monitor's owner can use. Ids the monitor
+ * already holds stay valid on an edit.
+ */
+async function assertDeliveryChannelsWritable(
+  channelIds: readonly string[] | null | undefined,
+  owner: MonitorOwner,
+  auth: AuthContext,
+  keep: readonly string[],
+  executor: DbExecutor,
+): Promise<void> {
+  if (!channelIds || channelIds.length === 0) return;
+  try {
+    await assertChannelsWritable(channelIds, { orgId: owner.orgId, partnerId: owner.partnerId }, auth, { keep: [...keep] }, executor);
+  } catch (error) {
+    if (error instanceof DeliveryWriteError) throw new MonitorValidationError(error.message);
+    throw error;
+  }
+}
+
 async function assertEscalationPolicyCompatible(
   escalationPolicyId: string | null,
   owner: MonitorOwner,
@@ -373,15 +426,23 @@ export async function getMonitorDefinition(
   return row ? projectMonitorForCaller(row, auth) : null;
 }
 
+/**
+ * `heldDeliveryChannelIds`: channel ids the definition's source already held
+ * (a conversion carries a legacy rule's own channels), kept valid like the
+ * ids an edited monitor already holds.
+ */
+export type CreateMonitorOptions = CompileOptions & { heldDeliveryChannelIds?: readonly string[] };
+
 export async function createMonitorDefinition(
   input: CreateMonitorDefinitionInput,
   auth: AuthContext,
-  options: CompileOptions = {},
+  options: CreateMonitorOptions = {},
   executor: DbExecutor = db,
 ): Promise<MonitorDefinitionRow> {
   const owner = resolveOwnerForCreate(input, auth);
   assertCanSetPsaBoard(auth, input.psaBoardId, null);
   await assertEscalationPolicyCompatible(input.escalationPolicyId ?? null, owner, executor);
+  await assertDeliveryChannelsWritable(input.deliveryChannelIds, owner, auth, options.heldDeliveryChannelIds ?? [], executor);
   const shape = validateDefinitionShape({
     kind: input.kind,
     condition: input.condition,
@@ -514,6 +575,13 @@ export async function updateMonitorDefinition(
   if (deliveryMode === 'channels' && (deliveryChannelIds?.length ?? 0) === 0) {
     throw new MonitorValidationError('deliveryChannelIds required when deliveryMode is channels');
   }
+  await assertDeliveryChannelsWritable(
+    deliveryChannelIds,
+    { orgId: existing.orgId, partnerId: existing.partnerId },
+    auth,
+    existing.deliveryChannelIds ?? [],
+    executor,
+  );
 
   // The re-arm pair is one setting: moving off after_delay clears the delay, and
   // the MERGED pair is what must satisfy the rule (the schema cannot see the

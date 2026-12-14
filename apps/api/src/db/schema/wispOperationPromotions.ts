@@ -18,7 +18,9 @@ import { organizations } from './orgs';
  *  - the promotion executor inserts, in system scope, an unrevoked row;
  *  - a revoke writes the four `revoked*` columns once, from NULL: outside
  *    system scope only as `operator` naming the signed-in person, in system
- *    scope as `operator` with a person or as `org_merge`;
+ *    scope as `operator` with a person, as `org_merge`, or (W03b,
+ *    `2027-02-02-160400-wisp-operation-promotions-late-failure.sql`) as
+ *    `late_failure` with no person;
  *  - only system scope (tenant erasure) deletes.
  *
  * `agentId`, `promotingIntentId` and the three user ids carry no FK: they are
@@ -49,7 +51,7 @@ export const wispOperationPromotions = pgTable('wisp_operation_promotions', {
   ),
   check(
     'wisp_operation_promotions_revoked_via_chk',
-    sql`${t.revokedVia} IS NULL OR ${t.revokedVia} IN ('operator', 'org_merge')`,
+    sql`${t.revokedVia} IS NULL OR ${t.revokedVia} IN ('operator', 'org_merge', 'late_failure')`,
   ),
   check(
     'wisp_operation_promotions_revoked_reason_chk',
@@ -59,7 +61,8 @@ export const wispOperationPromotions = pgTable('wisp_operation_promotions', {
     'wisp_operation_promotions_revoke_shape_chk',
     sql`(${t.revokedAt} IS NULL AND ${t.revokedByUserId} IS NULL AND ${t.revokedVia} IS NULL AND ${t.revokedReason} IS NULL)
       OR (${t.revokedAt} IS NOT NULL AND ${t.revokedVia} IS NOT NULL AND ${t.revokedReason} IS NOT NULL
-          AND (${t.revokedVia} <> 'operator' OR ${t.revokedByUserId} IS NOT NULL))`,
+          AND (${t.revokedVia} <> 'operator' OR ${t.revokedByUserId} IS NOT NULL)
+          AND (${t.revokedVia} <> 'late_failure' OR ${t.revokedByUserId} IS NULL))`,
   ),
   uniqueIndex('wisp_operation_promotions_one_active_uq')
     .on(t.orgId, t.opKey)

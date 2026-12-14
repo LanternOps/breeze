@@ -123,3 +123,28 @@ func TestNativeRateLimitedNoticeNearItsDeadlineKeepsItsDialog(t *testing.T) {
 	waitUntil(t, func() bool { return fake.shown() == 1 }, "the reboot warning's dialog")
 	waitUntil(t, func() bool { return anyTrue(presentedFor(sink, warning.PromptID)) }, "the warning reported visible")
 }
+
+// #12832: a rate-limited notice that offers an action beyond OK (the macOS
+// permission notice's Open Settings) keeps its dialog, because a
+// notification has no button and the action would be lost until the
+// 4-hour re-send.
+func TestNativeRateLimitedActionableNoticeKeepsItsDialog(t *testing.T) {
+	os := &fakeNoticeOS{toastOK: true}
+	fake := &fakeNativeShow{outcome: make(chan nativeOutcome, 1)}
+	r, sink := newNoticeRenderer(t, os, fake)
+	r.noticeState = nil // macOS
+	show := rateLimitedNotice(t, "notice:tcc:limited")
+	show.Actions = append(show.Actions, ipc.PromptAction{ID: "open_settings", Label: "Open Settings", Role: ipc.PromptRoleNeutral})
+	r.handle(envelopeFor(t, ipc.TypePromptShow, show))
+	waitUntil(t, func() bool { return fake.shown() == 1 }, "the actionable notice's dialog")
+	waitUntil(t, func() bool { return anyTrue(presentedFor(sink, show.PromptID)) }, "the notice reported visible")
+	fake.mu.Lock()
+	m := fake.models[0]
+	fake.mu.Unlock()
+	if _, ok := m.button("open_settings"); !ok {
+		t.Fatalf("Open Settings missing from %+v", m.Buttons)
+	}
+	if _, toasts := os.snapshot(); len(toasts) != 0 {
+		t.Fatalf("toasts = %d, want the dialog only", len(toasts))
+	}
+}

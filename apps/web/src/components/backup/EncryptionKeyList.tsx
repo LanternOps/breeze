@@ -4,7 +4,8 @@ import { cn } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
-import AlphaBadge from '../shared/AlphaBadge';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -28,10 +29,20 @@ const KEY_TYPE_LABELS: Record<string, string> = {
 
 // ── Component ─────────────────────────────────────────────────────
 
+// Client-side encryption is a hidden feature in the feature maturity registry:
+// the list (and its request) mounts only while the server previews it.
+export default function EncryptionKeyList() {
+  return (
+    <FeatureGate feature="backup_client_encryption">
+      <EncryptionKeyListBody />
+    </FeatureGate>
+  );
+}
+
 // Read-only on purpose: nothing consumes these keys yet, and the old page's
 // create, rotate and deactivate requests were malformed against the API
 // (missing key material, wrong HTTP verb), so none are offered.
-export default function EncryptionKeyList() {
+function EncryptionKeyListBody() {
   const { t } = useTranslation('backup');
   const [keys, setKeys] = useState<EncryptionKey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,7 +84,7 @@ export default function EncryptionKeyList() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer={t('encryptionKeyList.unavailableNotice')} />
+      <MaturityBadge feature="backup_client_encryption" variant="banner" disclaimer={t('encryptionKeyList.unavailableNotice')} />
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {error}

@@ -1,5 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { isSelectableAssessmentAutonomyLevel, type AssessmentAutonomyLevel, type SelectableAssessmentAutonomyLevel } from '@breeze/shared';
+import {
+  ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  isSelectableAssessmentAutonomyLevel,
+  type AssessmentAutonomyLevel,
+} from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
@@ -53,8 +57,18 @@ export type WispGrantSettingsControls = {
   /** #12956: the grant's live level; Ask first when the store has none yet. */
   assessmentAutonomy: AssessmentAutonomyLevel;
   assessmentAutonomySaving: boolean;
-  /** Saves a level a person may choose; anything else is refused here and never sent. */
-  setAssessmentAutonomy: (level: SelectableAssessmentAutonomyLevel) => Promise<void>;
+  /**
+   * W03b: the levels the server offers now. A level outside it is shown, never
+   * chosen. `full_auto` is never offered, whatever a server lists.
+   */
+  assessmentAutonomySelectable: readonly AssessmentAutonomyLevel[];
+  /**
+   * Chooses a level. A level the server does not offer, and `full_auto`, is
+   * refused here and never sent. Lowering and the no-step-up levels are the
+   * settings PATCH; raising to `act_within_policy` opens the preview ->
+   * step-up -> refresh flow and sends nothing until the person confirms.
+   */
+  setAssessmentAutonomy: (level: AssessmentAutonomyLevel) => Promise<void>;
 };
 
 export type WispGrantControls = {
@@ -63,7 +77,7 @@ export type WispGrantControls = {
   focusPending: boolean;
   changeFocus: (id: string | null) => Promise<void>;
   /** `enableUnattendedReads`: the same refresh, also turning the switch on (#10973). */
-  openRefresh: (enableUnattendedReads: boolean) => void;
+  openRefresh: (enableUnattendedReads: boolean, raiseLevel?: 'act_within_policy') => void;
   askRevoke: () => void;
   /** Toggles the settings panel, or opens it whatever its state with `force`. */
   openSettings: (force?: boolean) => void;
@@ -111,6 +125,7 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
   const [revoking, setRevoking] = useState(false);
   const [refreshOpen, setRefreshOpen] = useState(false);
   const [refreshEnables, setRefreshEnables] = useState(false);
+  const [refreshRaises, setRefreshRaises] = useState<'act_within_policy' | null>(null);
   const [unattendedReadsSaving, setUnattendedReadsSaving] = useState(false);
   const [summaryRefineSaving, setSummaryRefineSaving] = useState(false);
   const [assessmentAutonomySaving, setAssessmentAutonomySaving] = useState(false);
@@ -184,8 +199,9 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
     }
   };
 
-  const openRefresh = (enableUnattendedReads: boolean) => {
+  const openRefresh = (enableUnattendedReads: boolean, raiseLevel?: 'act_within_policy') => {
     setRefreshEnables(enableUnattendedReads);
+    setRefreshRaises(raiseLevel ?? null);
     setRefreshOpen(true);
   };
 
@@ -233,14 +249,26 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
     }
   };
 
-  // #12956: how far Wisp may act on what its checks find. Both levels built in
-  // this wave are at or below the default pin (Ask first), so either direction
-  // autosaves with no step-up (settings rule 7). The server lets only the
-  // grantor change it; this surface only ever holds the caller's own grant.
+  // #12956: how far Wisp may act on what its checks find. Record only and Ask
+  // first are at or below the default pin, so either direction autosaves with
+  // no step-up (settings rule 7), and lowering from any level is the same
+  // PATCH. Raising to "act within policy" widens what Wisp may do without
+  // asking, so it is the preview -> step-up -> refresh flow (W03b, D10), asked
+  // for here at the moment of the action. The server lets only the grantor
+  // change it; this surface only ever holds the caller's own grant.
   const assessmentAutonomy: AssessmentAutonomyLevel = wisp.assessmentAutonomy ?? 'ask';
-  const setAssessmentAutonomy = async (level: SelectableAssessmentAutonomyLevel) => {
-    // A level not built yet is shown but never submitted, whatever asked for it.
-    if (!isSelectableAssessmentAutonomyLevel(level) || level === assessmentAutonomy || assessmentAutonomySaving) return;
+  const assessmentAutonomySelectable: readonly AssessmentAutonomyLevel[] = (
+    wisp.assessmentAutonomySelectable ?? ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS
+  ).filter((level) => level !== 'full_auto');
+  const setAssessmentAutonomy = async (level: AssessmentAutonomyLevel) => {
+    // A level the server does not offer is shown but never submitted, whatever asked for it.
+    if (level === 'full_auto' || !assessmentAutonomySelectable.includes(level)) return;
+    if (level === assessmentAutonomy || assessmentAutonomySaving) return;
+    if (level === 'act_within_policy') {
+      openRefresh(false, 'act_within_policy');
+      return;
+    }
+    if (!isSelectableAssessmentAutonomyLevel(level)) return;
     setAssessmentAutonomySaving(true);
     const errorFallback = t('wisp.toast.autonomyFailed');
     try {
@@ -319,10 +347,17 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
       <WispGrantStepUpModal
         open={refreshOpen}
         defaultOrgId={wisp.scopeOrgId}
-        refresh={{ grantId: wisp.grantId, orgId: wisp.scopeOrgId, ...(refreshEnables ? { unattendedReads: true as const } : {}) }}
+        refresh={{
+          grantId: wisp.grantId,
+          orgId: wisp.scopeOrgId,
+          ...(refreshEnables ? { unattendedReads: true as const } : {}),
+          ...(refreshRaises ? { assessmentAutonomy: refreshRaises } : {}),
+        }}
         onClose={() => setRefreshOpen(false)}
         onRefreshed={(grant) => {
           if (typeof grant?.unattendedReads === 'boolean') updateWisp({ unattendedReads: grant.unattendedReads });
+          // W03b: the level the server committed. Only a level this build knows, never a guess.
+          if (grant?.assessmentAutonomy === 'act_within_policy') updateWisp({ assessmentAutonomy: 'act_within_policy' });
         }}
         onGranted={(fresh) => {
           setRefreshOpen(false);
@@ -360,6 +395,7 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
       toggleSummaryRefine,
       assessmentAutonomy,
       assessmentAutonomySaving,
+      assessmentAutonomySelectable,
       setAssessmentAutonomy,
     },
     showRefreshHint,

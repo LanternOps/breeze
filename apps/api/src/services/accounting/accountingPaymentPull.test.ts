@@ -742,6 +742,21 @@ it('checks only the increase when replacing an imported payment', async () => {
     });
   });
 
+  it('refuses a payment against a refunded invoice (#3792) and marks the invoice mapping instead', async () => {
+    currentInvoices = [invoiceRow({ status: 'refunded' })];
+
+    const result = await applyAccountingPayment(conn(), LINE, runCtx, REALM_FP);
+
+    expect(result).toMatchObject({ outcome: 'invoice_void', invoiceId: INVOICE_ID, invoicePaymentId: null });
+    expect(stmts.some((s) => s.kind === 'insert')).toBe(false);
+    expect(recomputeMock).not.toHaveBeenCalled();
+    const mappingUpdate = stmts.find((s) => s.kind === 'update' && s.table === 'accounting_entity_mappings')!;
+    expect(mappingUpdate.set).toMatchObject({
+      syncStatus: 'error',
+      lastError: 'Payment pull: Payment received in QuickBooks against a refunded invoice',
+    });
+  });
+
   it('refuses a payment against a voided invoice and marks the invoice mapping instead', async () => {
     currentInvoices = [invoiceRow({ status: 'void' })];
 

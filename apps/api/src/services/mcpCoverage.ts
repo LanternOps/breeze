@@ -233,7 +233,16 @@ export type McpExemptReason =
    * human to look at; an AI tool would only re-emit that data in bulk, past the
    * tool-output limits, without adding a capability. Decided in #11129.
    */
-  | 'staff_ui_render';
+  | 'staff_ui_render'
+  /**
+   * A technician reading the assistant conversation an end user had on their
+   * own computer, behind a Breeze Assist request (#13240 W07, #13247). The text
+   * is the person's own and the assistant's answers to them; each read is
+   * audited against the technician who opened it. An AI tool would carry
+   * end-user-written text into another model's context in bulk and make the
+   * audited, per-ticket human read an unattended one.
+   */
+  | 'human_only_personal_conversation';
 
 export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'accessReviews.ts': { tools: ['manage_access_reviews'] }, // W11 (#6781): list/get/create/decide items; completing a review (revokes members) stays human-only
@@ -253,6 +262,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'admin/deprecations.ts': { exempt: 'platform_admin' },
   'admin/desktopFinalization.ts': { exempt: 'platform_admin' },
   'admin/entitlements.ts': { exempt: 'platform_admin' },
+  'admin/partners.ts': { exempt: 'platform_admin' },
+  'admin/previewFeatures.ts': { exempt: 'platform_admin' },
   'admin/exchangeRates.ts': { exempt: 'platform_admin' },
   'admin/llmProviderCatalog.ts': { exempt: 'platform_admin' },
   'admin/monitorConversion.ts': { exempt: 'platform_admin' },
@@ -303,6 +314,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'agents/state.ts': { exempt: 'agent_transport' },
   'agents/storageSessions.ts': { exempt: 'agent_transport' },
   'agents/token.ts': { exempt: 'agent_transport' },
+  'agents/assistCredentials.ts': { exempt: 'agent_transport' },
   'agents/topologyAdjacency.ts': { exempt: 'agent_transport' },
   'agents/unifiTelemetry.ts': { exempt: 'agent_transport' },
   'agents/uninstallIntent.ts': { exempt: 'agent_transport' },
@@ -317,7 +329,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'ai/scriptProposals.ts': { tools: ['propose_script', 'get_script_proposal'] },
   'aiAttach.ts': { exempt: 'ai_transport', note: 'Chat session transport (#9427): a read-only SSE attach to the caller\'s own running chat turn; a browser surface, not an agent action.' },
   'aiAgentSchedules.ts': { tools: ['list_ai_agent_schedules', 'manage_ai_agent_schedules'] }, // W10 (#6780) read; W16 PR B (#6786): create, update, four-eyes delete. Left human (Decision 3): arming act mode (actMode: true) stays on the AI Agents page
-  'aiAgentWispTrust.ts': { exempt: 'human_only_ai_governance', note: 'Wisp trust report and suspension acknowledgement (#12956 W02): a person reads Wisp\'s record and, on a fresh step-up proof, acknowledges the failures that suspend an operation -- the AI must never clear its own suspension.' },
+  'aiAgentWispTrust.ts': { exempt: 'human_only_ai_governance', note: 'Wisp trust report, canary report (#12956 W03b: the numbers that decide whether Wisp keeps acting unattended) and suspension acknowledgement (#12956 W02): a person reads Wisp\'s record and, on a fresh step-up proof, acknowledges the failures that suspend an operation -- the AI must never judge its own canary or clear its own suspension.' },
   'aiAgents.ts': { tools: ['list_ai_agents', 'list_ai_agent_runs', 'get_ai_agent_run', 'manage_ai_agents'] },
   'aiArtifacts.ts': { tools: ['read_artifact'] },
   'aiModels/assignments.ts': { exempt: 'human_only_ai_governance', note: 'Per-feature model defaults and permitted sets -- the AI must not choose its own model policy.' },
@@ -346,6 +358,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'alerts/routing.ts': { tools: ['manage_delivery'] },
   'alerts/rules.ts': { tools: ['manage_alert_rules'] },
   'analytics.ts': { tools: ['query_analytics', 'get_executive_summary'] },
+  'analyticsStorageRunway.ts': { tools: ['query_analytics'] }, // disk space over time W06 (#13096): the disk capacity answer
   'apiKeys.ts': { exempt: 'identity' },
   'approvals.ts': { exempt: 'human_only_approval', note: 'The human decision gate itself (passkey assertion-challenge, approve/deny/report-suspicious). An AI that could decide approvals defeats four-eyes.' },
   'auditBaselines.ts': { tools: ['manage_audit_baselines'] }, // W11 (#6781): list/create/compliance/device results/apply request; the request decision and /apply stay human-only
@@ -402,6 +415,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'backup/storageCredentials.ts': { exempt: 'human_only_revocation_evidence', note: 'lists storage keys used before brokered backup writes, checks a replaced key, records a user confirmation' },
   'backup/reconcile.ts': { exempt: 'human_only_migration', note: "Adopting orphaned S3 snapshots is a rare operator recovery action with a self-managed DB context. From #6794." },
   'backup/resilienceAuthorization.ts': { exempt: 'internal_plumbing', note: 'Authorization/helper or router composition module; the textual scanner matches context access, not a standalone endpoint.' },
+  'backup/ownOrgRead.ts': { exempt: 'internal_plumbing', note: 'Options for the backup reads\' own-organization read gate (#13578); no endpoint of its own.' },
   'backup/restoreIntegrityGate.ts': { exempt: 'internal_plumbing', note: 'Restore integrity check shared by the restore routes; no endpoint of its own.' },
   'backup/restore.ts': { tools: ['restore_snapshot'] },
   'backup/sla.ts': { tools: ['query_backup_sla', 'get_sla_breaches', 'get_sla_compliance_report', 'configure_backup_sla'] },
@@ -451,6 +465,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'configurationPolicies/crud.ts': { tools: ['manage_configuration_policy', 'list_configuration_policies', 'get_configuration_policy'] },
   'configurationPolicies/featureLinks.ts': { tools: ['manage_policy_feature_link', 'manage_service_monitors'] },
   'configurationPolicies/patchJobs.ts': { tools: ['manage_patches'] },
+  'configurationPolicies/automationRuns.ts': { exempt: 'tool_in_later_wave', note: 'Run history of a policy\'s automations and of one automation item (#13827, feature #13824 A1a), the feed of the policy page\'s run history (A1b); an AI read is not part of feature #13824.' },
   'configurationPolicies/precedence.ts': { exempt: 'tool_in_later_wave', note: "outranked counts per feature for the policy page (#12472); an AI read follows the spec's AI follow-up, tracked on feature #12462" },
   'configurationPolicies/reach.ts': { exempt: 'tool_in_later_wave', note: "reach counts for the policy page and list (#12465); an AI read follows the spec's AI follow-up, tracked on feature #12462" },
   'configurationPolicies/resolution.ts': { tools: ['get_effective_configuration', 'preview_configuration_change', 'configuration_policy_compliance'] },
@@ -482,6 +497,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // #9234: the device-page button for the watchdog restart the AI tool already queues.
   'devices/agentRecovery.ts': { tools: ['trigger_agent_restart'] },
   'devices/aiOrigin.ts': { tools: ['get_device_ai_activity'] }, // W10 (#6780): ai-activity count and ai-origin summary
+  'devices/assistStart.ts': { exempt: 'human_only_personal_conversation', note: 'GET /devices/:id/assist-recipients and POST /devices/:id/assist-requests (#13964): a technician starts a Breeze Assist conversation with a person on a device. Both routes require a human session (an AI agent, flow or API key gets 403) and the POST requires MFA; there is no tool surface.' },
   'devices/alerts.ts': { tools: ['manage_alerts'] },
   'devices/anomalies.ts': { tools: ['manage_device_anomalies'] }, // W07 (#6777): per-row anomalies; anomaly EPISODES (list/get/action) are not exposed yet
   'devices/billing.ts': { tools: ['get_device_billing'] }, // W14 (#6784)
@@ -525,6 +541,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'oemUpdates/fleet.ts': { exempt: 'human_only_oem_updates', note: 'Vendor updates fleet read: counts and the device list behind the Patches tab. Read-only; no AI tool in v1 (#11065 Decision 9).' },
   'devices/moveOrg.ts': { exempt: 'human_only_tenant_restructure', note: 'Cross-tenant device move -- rewrites which tenant owns the device.' },
   'devices/network.ts': { tools: ['list_network_assets'] },
+  'devices/query.ts': { tools: ['query_devices'] }, // #13852 W1a: POST /devices/query is the list UI's paged read; filtered device listing is query_devices
+  'devices/queryTargets.ts': { exempt: 'internal_plumbing', note: "#13852 W3a1: resolves the list UI's 'select all matching' to bulk-action ids; the bulk actions themselves are the tool surface." },
+  'devices/queryExport.ts': { tools: ['query_devices'] }, // #13852 W3a1: the device list as a CSV download; the same filtered listing is query_devices
   'devices/options.ts': { exempt: 'internal_plumbing' },
   'devices/circuits.ts': { exempt: 'internal_plumbing', note: 'Read-only WAN circuits/interfaces of a device for the placement card (W1-D2, #8134): the spec defines no AI/MCP tool for circuits.' },
   'devices/placement.ts': { tools: ['get_device_details'] },
@@ -569,13 +588,17 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'extensionsAdmin.ts': { exempt: 'platform_admin', note: 'Extension runtime administration is platform-admin gated.' },
   'extensionsWeb.ts': { exempt: 'internal_plumbing', note: 'Extension frontend registry and signed static asset delivery.' },
   'externalServices.ts': { exempt: 'breeze_account', note: 'The partner\'s Breeze billing portal and support forward.' },
-  'filters.ts': { tools: ['manage_saved_filters'] },
+  'filters.ts': { tools: ['manage_groups'], note: 'saved filters are device groups (#13117); the CRUD shim retires in W6b' },
   'fixMemory.ts': { tools: ['find_proven_fixes'] },
   'fleetDesign.ts': { tools: ['list_fleet_designs', 'get_fleet_design', 'manage_fleet_designs'] }, // W10 (#6780) reads; W16 PR B (#6786): run, preview, applied, four-eyes apply and rollback, document. Left human: POST /designer/enable creates or enables an autonomous agent (manage_ai_agents territory), and GET /designer is its setup probe
   'fleetFindings.ts': { tools: ['get_fleet_findings', 'manage_fleet_findings'] }, // W12 (#6782): acknowledge / dismiss / reopen; remediate stays UI-only
   'google.ts': { exempt: 'vendor_console_admin' },
   'groups.ts': { tools: ['manage_groups'] },
+  'groupsAdmissions.ts': { exempt: 'tool_in_later_wave', note: 'GET and POST /groups/:id/admissions, mounted by groups.ts: the review list of a reviewed group and a person\'s admit, dismiss and remove (#13832, feature #13824 A3a). The assistant reads the review list through manage_groups in A5 (#13824); admitting, dismissing and removing stay a person\'s, with MFA.' },
+  'groupsExecution.ts': { exempt: 'internal_plumbing', note: 'POST /groups/execution-verdicts, mounted by groups.ts: what an execution feature does with a group, for the web target pickers before a save (#13824 A0a). The assistant reads a group\'s review state through manage_groups in a later wave of that feature.' },
+  'groupsUnconverted.ts': { exempt: 'internal_plumbing', note: 'Handler of GET /groups/unconverted-saved-filters, mounted by groups.ts: a list of saved filters the conversion leaves unconverted, for the web during the saved filter migration (#13184 C10); removed with saved_filters (W6b). Not a router.' },
   'helper/index.ts': { exempt: 'device_helper' },
+  'helper/requests.ts': { exempt: 'device_helper', note: 'Requests belong to the authenticated account on this install.' },
   'huntress.ts': { tools: ['get_huntress_status', 'get_huntress_incidents', 'get_huntress_agents', 'sync_huntress_data'] },
   'incidentActions.ts': { tools: ['execute_containment'] },
   'incidents.ts': { tools: ['list_incidents', 'create_incident', 'execute_containment', 'collect_evidence', 'get_incident_timeline', 'generate_incident_report'] },
@@ -607,6 +630,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'monitorDefinitions.ts': { tools: ['list_monitors', 'get_monitor', 'get_monitor_activity', 'reset_monitor_escalation', 'manage_monitor_definitions'] },
   'monitoring.ts': { tools: ['query_monitors', 'get_service_monitoring_status'] },
   'monitoringAssetMetrics.ts': { tools: ['get_snmp_metrics'] }, // W09 (#6779): bucketed history (action history)
+  'monitoringPrinters.ts': { exempt: 'tool_in_later_wave', note: 'Printer supplies fleet and usage reads (#13018); no AI tool in this step (spec §3).' },
   'monitors.ts': { tools: ['query_monitors', 'manage_monitors'] },
   'networkBaselines.ts': { tools: ['configure_network_baseline'] },
   'networkChanges.ts': { tools: ['get_network_changes', 'acknowledge_network_device'] },
@@ -810,10 +834,15 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'tickets/aiDrafts.ts': { tools: ['manage_tickets'] },
   'tickets/approvals.ts': { exempt: 'human_only_approval', note: 'Customer work approval staff actions (#4617 spec §6.5): recording a customer decision on their behalf, writing off held time, and raising/cancelling/re-asking a request commit or withhold the customer\'s money and are human-only. The one read, GET /tickets/:id/approval-summary, is exposed read-only as get_ticket_approval_status; nothing else here is reachable by an AI tool.' },
   'tickets/approvalSettings.ts': { exempt: 'human_only_approval', note: 'Customer work approval POLICY (partner default + org override, #4617 spec §6.5): AI may read request status, but may not set the policy that decides when a customer must consent to billable work.' },
+  'tickets/assistConversation.ts': { exempt: 'human_only_personal_conversation', note: 'GET /tickets/:id/assist-conversation (#13247): the read-only, audited technician view of the assistant conversation behind an Assist request. The request itself (source, requester line, flags) is readable through manage_tickets get.' },
+  'tickets/replyNotifications.ts': { exempt: 'human_only_personal_conversation', note: 'A technician marks their own ticket reply notifications read.' },
+  'tickets/assistPresence.ts': { exempt: 'human_only_personal_conversation', note: 'A technician joins and leaves a personal Assist conversation from their ticket view.' },
   'tickets/attachments.ts': { tools: ['manage_ticket_attachments'] }, // W06 (#6776): list, read_content (text only), attach_from_artifact, delete; multipart upload stays human
   'tickets/bulk.ts': { tools: ['manage_tickets'] }, // W06 (#6776): bulk_update (assign/status/priority); bulk delete deliberately not exposed
   'tickets/checklist.ts': { tools: ['manage_ticket_checklist', 'manage_tickets'] },
   'tickets/links.ts': { tools: ['manage_tickets'] },
+  'tickets/aiWork.ts': { exempt: 'human_only_verification', note: 'The Diagnose button (#4176 W04): an interactive session only, because a press is a technician\'s attestation of the linked device (it confirms the device, then starts a ticket_work run). No AI tool may start one; the run and its notes are readable through get_ai_agent_run and manage_tickets get. Its two reads (#4176 W05: the ticket\'s runs, one run in the run card\'s shape) serve the ticket page and return the same data get_ai_agent_run and list_ai_agent_runs do.' },
+  'tickets/deviceLink.ts': { exempt: 'human_only_verification', note: 'A technician vouching for the device linked to a ticket (#4176 W03, W00 C5): an interactive session only; the confirmation is what lets an AI work run reach that device, so no AI tool may write it. The provenance itself is readable through manage_tickets get.' },
   'tickets/merge.ts': { tools: ['manage_tickets'] },
   'tickets/emailWebhook.ts': { exempt: 'inbound_integration', note: 'Inbound ticket email delivery callback.' },
   'tickets/export.ts': { gap: '#6808' },
@@ -897,6 +926,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // so the module stays a frozen gap; the entry cannot carry both a tool list and a remainder.
   'unifi/index.ts': { gap: '#6779' },
   'updateRings.ts': { tools: ['manage_update_rings'] },
+  'userListPreferences.ts': { exempt: 'identity', note: "The signed-in user's own list column, page-size and sort preferences." },
   'userRisk.ts': { tools: ['get_fleet_health', 'get_user_risk_scores', 'get_user_risk_detail', 'assign_security_training'] },
   'users.ts': { tools: ['list_users', 'get_user'] }, // W18 (#6789): every user write stays identity (W18-1); /me/* self-service has no tool
   'viewers/download.ts': { exempt: 'internal_plumbing' },

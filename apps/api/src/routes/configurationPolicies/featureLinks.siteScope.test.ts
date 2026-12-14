@@ -45,6 +45,12 @@ vi.mock('../../middleware/auth', () => ({
   requireMfa: vi.fn(() => (_c: any, next: any) => next()),
 }));
 
+// Whether a linked software policy's executable rules are in force (a DB read)
+// is covered in featureLinks.executableRules.test.ts.
+vi.mock('../../services/configPolicyExecutableRules', () => ({
+  softwarePolicyExecutableRulesInForce: vi.fn(async () => false),
+}));
+
 import { featureLinkRoutes } from './featureLinks';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';

@@ -44,6 +44,8 @@ vi.mock('drizzle-orm', () => ({
   gt: vi.fn((...args: unknown[]) => ({ _gt: args })),
   isNull: vi.fn((col: unknown) => ({ _isNull: col })),
   desc: vi.fn((col: unknown) => ({ _desc: col })),
+  sql: vi.fn(() => ({ mapWith: () => ({ _sql: 'count(*) over ()' }) })),
+  getTableColumns: vi.fn((table: Record<string, unknown>) => ({ ...table })),
 }));
 
 import {
@@ -146,11 +148,11 @@ describe('brainDeviceContext', () => {
   describe('getActiveDeviceContext', () => {
     it('returns active entries for a device', async () => {
       const entry = makeContextEntry();
-      mockSelectChain([entry]);
+      mockSelectChain([{ ...entry, matching: 1 }]);
 
       const result = await getActiveDeviceContext('dev-1', makeAuth('org-1'));
 
-      expect(result).toEqual([entry]);
+      expect(result).toEqual({ entries: [entry], olderCount: 0 });
       expect(db.select).toHaveBeenCalled();
     });
 
@@ -159,7 +161,18 @@ describe('brainDeviceContext', () => {
 
       const result = await getActiveDeviceContext('dev-1', makeAuth('org-1'));
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ entries: [], olderCount: 0 });
+    });
+
+    it('reports the matching notes it did not return as olderCount (#11986)', async () => {
+      const rows = Array.from({ length: 100 }, (_, i) => ({ ...makeContextEntry({ id: `ctx-${i}` }), matching: 130 }));
+      mockSelectChain(rows);
+
+      const result = await getActiveDeviceContext('dev-1', makeAuth('org-1'));
+
+      expect(result.entries).toHaveLength(100);
+      expect(result.entries[0]).not.toHaveProperty('matching');
+      expect(result.olderCount).toBe(30);
     });
 
     it('applies org condition for org-scoped auth', async () => {
@@ -191,11 +204,11 @@ describe('brainDeviceContext', () => {
         id: 'ctx-2',
         resolvedAt: new Date('2026-02-21T00:00:00Z'),
       });
-      mockSelectChain([active, resolved]);
+      mockSelectChain([{ ...active, matching: 2 }, { ...resolved, matching: 2 }]);
 
       const result = await getAllDeviceContext('dev-1', makeAuth('org-1'));
 
-      expect(result).toHaveLength(2);
+      expect(result).toEqual({ entries: [active, resolved], olderCount: 0 });
     });
 
     it('applies org condition', async () => {

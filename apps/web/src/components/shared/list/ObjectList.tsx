@@ -1,0 +1,509 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Lock } from 'lucide-react';
+import type { FilterConditionGroup, ListPageSize } from '@breeze/shared';
+import { useOrgScope } from '../../../hooks/useOrgScope';
+import { formatNumber } from '../../../lib/i18n/format';
+import { useAuthStore } from '../../../stores/auth';
+import { showToast } from '../Toast';
+import { BulkBar, gateBulkAction, type BulkGateInput } from './BulkBar';
+import { ColumnChooser } from './ColumnChooser';
+import { ListCards } from './ListCards';
+import { ListPager } from './ListPager';
+import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState } from './ListStates';
+import { ListTable, resolveColumns } from './ListTable';
+import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
+import type { ListSort } from './parts';
+import type { ListColumn, ListContext, ListQueryState, ListSource, MatchingCount, ObjectAction, RowFacts } from './types';
+import { parseListHash, useListHashState, type ListHashOptions } from './useListHashState';
+import { useListData } from './useListData';
+import { useListPreferences } from './useListPreferences';
+import { useListSelection } from './useListSelection';
+import { useRovingRows } from './useRovingRows';
+
+/** What a filter toolbar reads and changes. Every change goes through the list's URL state. */
+export interface ListToolbarApi {
+  filter: FilterConditionGroup | null;
+  setFilter(filter: FilterConditionGroup | null): void;
+  search: string;
+  setSearch(search: string): void;
+  cls: string | null;
+  setClass(cls: string | null): void;
+  groupIds: string[];
+  setGroupIds(groupIds: string[]): void;
+  clearFilters(): void;
+  /** What is selected: ticked row ids, or "all matching" with the rows unticked since. */
+  selection: ListToolbarSelection;
+}
+
+export type ListToolbarSelection =
+  | { mode: 'ids'; rowIds: string[] }
+  | { mode: 'matching'; excluded: string[]; total: number };
+
+export interface ObjectListProps<Row, Q = unknown> {
+  /** Preference key. */
+  listId: string;
+  /** Prefix for the list's hash keys; set when two lists share a page. */
+  hashPrefix?: string;
+  /** Accessible name of the table. */
+  label: string;
+  columns: ListColumn<Row>[];
+  defaultColumns: string[];
+  source: ListSource<Row, Q>;
+  getRowId(row: Row): string;
+  /** The row's name in "Select <name>" and "Actions for <name>". Defaults to the row id. */
+  getRowLabel?(row: Row): string;
+  getRowFacts?(row: Row): RowFacts;
+  isSelectable?(row: Row): true | { reason: string };
+  /** Row and bulk surfaces. */
+  actions?: ObjectAction<Row, Q>[];
+  /** The filter toolbar; a function receives the list's filter state. */
+  toolbar?: ReactNode | ((api: ListToolbarApi) => ReactNode);
+  /** A locked preset filter, shown as a chip the user cannot remove. */
+  presetChip?: { label: string };
+  states?: ListStateOverrides;
+  requiresOrg?: boolean;
+  /**
+   * Draws the page's rows instead of the table (a grid of cards): the same
+   * source, page, states and pager; no row checkboxes.
+   */
+  renderBody?(rows: Row[]): ReactNode;
+  /**
+   * Applied to each row of the page before it is drawn: live changes patched
+   * in place (a status event), so a row changes without the page moving.
+   */
+  liveRow?(row: Row): Row;
+  /** Counts each bulk action's eligible rows for an all-matching selection. */
+  onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
+  /**
+   * The list's state became, or stopped being, a permission denial. The list
+   * then draws only the denial; the page may drop its own actions too.
+   */
+  onForbiddenChange?(forbidden: boolean): void;
+  testId: string;
+}
+
+const DEFAULT_PAGE_SIZE: ListPageSize = 50;
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: string }> | undefined): ReadonlySet<string> {
+  return new Set((permissions ?? []).map((p) => `${p.resource}:${p.action}`));
+}
+
+function sameSort(a: ListSort | null, b: ListSort | null): boolean {
+  return a === b || (a !== null && b !== null && a.key === b.key && a.dir === b.dir);
+}
+
+/** Wildcard-aware, as `lib/permissions.ts`: `*:*`, `devices:*` and `*:execute` each grant `devices:execute`. */
+function permits(grants: ReadonlySet<string>, permission: string): boolean {
+  const [resource, action] = permission.split(':');
+  return grants.has(permission) || grants.has('*:*') || grants.has(`${resource}:*`) || grants.has(`*:${action}`);
+}
+
+/**
+ * The shared list (spec §3): table with sortable headers, column choice,
+ * selection with a bulk bar, a row menu with one inline action, numbered
+ * pages, the five states and the phone card layout, with its state in the URL
+ * hash and its display choices in per-user preferences.
+ */
+export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
+  const {
+    listId,
+    hashPrefix,
+    label,
+    columns,
+    defaultColumns,
+    source,
+    getRowId,
+    getRowFacts,
+    isSelectable,
+    actions = [],
+    toolbar,
+    presetChip,
+    states,
+    requiresOrg = false,
+    onMatchingPreflight,
+    renderBody,
+    liveRow,
+    onForbiddenChange,
+    testId,
+  } = props;
+  const { t } = useTranslation('common');
+  const rowLabel = props.getRowLabel ?? getRowId;
+
+  const hashOptions = useMemo<ListHashOptions>(() => ({ hashPrefix }), [hashPrefix]);
+  const { state: hash, update } = useListHashState(hashOptions);
+  // The hash is adopted in a layout effect after the first render (SSR-safe);
+  // the first request waits for it so it already carries the URL's state.
+  const [hashReady, setHashReady] = useState(false);
+  useIsomorphicLayoutEffect(() => setHashReady(true), []);
+
+  const orgScope = useOrgScope();
+  const permissionList = useAuthStore((s) => s.user?.permissions);
+  const grants = useMemo(() => grantsFrom(permissionList), [permissionList]);
+  const ctx = useMemo<ListContext>(
+    () => ({ scope: orgScope.scope === 'org' ? 'org' : 'all', orgId: orgScope.orgId, permissions: grants }),
+    [orgScope.scope, orgScope.orgId, grants],
+  );
+  const can = useCallback((permission: string) => permits(grants, permission), [grants]);
+
+  const prefs = useListPreferences({
+    listId,
+    columnIds: columns.map((c) => c.id),
+    defaultColumns,
+    lockedColumns: columns.filter((c) => c.locked).map((c) => c.id),
+    defaultPageSize: DEFAULT_PAGE_SIZE,
+  });
+  const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
+  const sort: ListSort | null = hash.sort ?? prefs.preferences.sort ?? null;
+
+  const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
+  const { shown, chooserItems } = useMemo(
+    () => resolveColumns(columns, prefs.preferences.columns.map((c) => c.id), visibleSet, ctx),
+    [columns, prefs.preferences, visibleSet, ctx],
+  );
+  const shownIds = useMemo(() => new Set(shown.map((c) => c.id)), [shown]);
+
+  // A copied link carries the effective page size and sort even where they equal this user's defaults (spec §3.12).
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const inUrl = parseListHash(window.location.hash, hashOptions);
+    const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
+    if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
+    if (inUrl.sort === null && prefs.preferences.sort) patch.sort = prefs.preferences.sort;
+    if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
+  }, [hashOptions, prefs.preferences.pageSize, prefs.preferences.sort, update]);
+
+  const orgRequired = requiresOrg && ctx.scope === 'all';
+  const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
+  const queryState: ListQueryState = {
+    filter: hash.filter,
+    search: hash.search,
+    sort,
+    page: hash.page,
+    pageSize,
+    cls: hash.cls ?? undefined,
+    groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
+    columns: shown.map((c) => c.id),
+  };
+  const data = useListData({ source, state: queryState, columns, scopeKey, enabled: hashReady && !orgRequired });
+  const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
+
+  const userFiltered =
+    (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
+  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey]);
+  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey });
+
+  const bulkActions = useMemo(
+    () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
+    [actions, can],
+  );
+  // `matching: false` actions run on ticked rows only: an all-matching selection neither offers
+  // them nor asks the server to count them (the targets endpoint refuses them).
+  const matchingActions = useMemo(() => bulkActions.filter((a) => a.matching !== false), [bulkActions]);
+  const matchingActionIds = matchingActions.map((a) => a.id).join('\u0000');
+  const hasRowActions = useMemo(() => rowSurfaceActions(actions, can).length > 0, [actions, can]);
+
+  // An all-matching selection asks the server how many rows each bulk action would take.
+  const [preflight, setPreflight] = useState<Record<string, MatchingCount> | 'pending' | 'failed' | null>(null);
+  const matchingKey =
+    selection.selection.mode === 'matching'
+      ? JSON.stringify([selection.selection.query, [...selection.selection.excluded]])
+      : null;
+  const preflightSeq = useRef(0);
+  const preflightInputs = useRef({ onMatchingPreflight, matchingActions });
+  preflightInputs.current = { onMatchingPreflight, matchingActions };
+  useEffect(() => {
+    const seq = ++preflightSeq.current;
+    const inputs = preflightInputs.current;
+    if (
+      matchingKey === null ||
+      !inputs.onMatchingPreflight ||
+      selection.selection.mode !== 'matching' ||
+      inputs.matchingActions.length === 0
+    ) {
+      setPreflight(null);
+      return;
+    }
+    setPreflight('pending');
+    const { query, excluded } = selection.selection;
+    inputs.onMatchingPreflight(inputs.matchingActions, query, [...excluded]).then(
+      (counts) => {
+        if (seq === preflightSeq.current) setPreflight(counts);
+      },
+      (err: unknown) => {
+        if (seq !== preflightSeq.current) return;
+        console.error('[list] counting the matching selection failed', err);
+        // Without counts no bulk action can be checked, so each stays disabled with the reason.
+        setPreflight('failed');
+      },
+    );
+    // The dependencies are deliberately stand-ins: `matchingKey` for the selection's query and
+    // exclusions, `matchingActionIds` for the actions, and only whether a preflight handler exists
+    // (a parent may pass a new array or handler on every render).
+  }, [matchingKey, matchingActionIds, onMatchingPreflight !== undefined]);
+
+  const gateInputFor = (action: ObjectAction<Row, Q>): BulkGateInput<Row> => {
+    if (selection.selection.mode === 'ids') return { mode: 'ids', rows: selection.tickedRows() };
+    let count: MatchingCount | 'pending' | 'unavailable' | null = null;
+    if (preflight === 'pending') count = 'pending';
+    else if (preflight === 'failed') count = 'unavailable';
+    else if (preflight !== null) count = preflight[action.id] ?? 'unavailable';
+    return { mode: 'matching', selected: selection.selectedCount, count };
+  };
+
+  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId) });
+  const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
+
+  // A chosen sort is saved to the preferences only once a page has loaded with
+  // it, so a sort the server refuses never becomes this user's default.
+  // `undefined`: nothing waiting; `null`: the natural order is waiting.
+  const sortToSave = useRef<ListSort | null | undefined>(undefined);
+  const setSort = (key: string) => {
+    const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
+    update({ sort: next });
+    sortToSave.current = next;
+  };
+  const setCardSort = (next: ListSort | null) => {
+    update({ sort: next });
+    sortToSave.current = next;
+  };
+  const shownSort = data.shownState?.sort;
+  useEffect(() => {
+    const waiting = sortToSave.current;
+    if (waiting === undefined || data.loading || data.error || data.shownState === null) return;
+    if (!sameSort(shownSort ?? null, waiting)) return;
+    sortToSave.current = undefined;
+    prefs.setSort(waiting);
+    // `prefs.setSort` is stable; the shown state's sort and the load flags decide.
+  }, [shownSort, data.loading, data.error, data.shownState]);
+
+  // A sort the server refuses (from the URL, the saved preferences or a click)
+  // falls back to the default order, once per refused sort: the URL loses it,
+  // a saved copy is cleared, and the list loads again. A refusal of the query
+  // without a sort is shown as the error.
+  const refusedSorts = useRef(new Set<string>());
+  const savedSort = prefs.preferences.sort ?? null;
+  // The refusal must be of the sort shown now: an error still on screen from
+  // an earlier sort says nothing about one the user has just chosen.
+  const refusedSort = data.error?.refused === 'sort' ? (data.errorState?.sort ?? null) : null;
+  useIsomorphicLayoutEffect(() => {
+    if (sort === null || refusedSort === null || !sameSort(refusedSort, sort)) return;
+    const id = `${sort.key}.${sort.dir}`;
+    if (refusedSorts.current.has(id)) return;
+    refusedSorts.current.add(id);
+    console.warn(`[list] the server refused the sort "${id}" for "${listId}"; showing the default order`);
+    showToast({ type: 'warning', message: t('list.sort.refused') });
+    sortToSave.current = undefined;
+    if (savedSort && sameSort(savedSort, sort)) prefs.setSort(null);
+    update({ sort: null });
+  }, [refusedSort, sort, savedSort, listId, update, t]);
+
+  const resetColumns = () => {
+    prefs.resetColumns();
+    sortToSave.current = undefined;
+    if (hash.sort !== null) update({ sort: null });
+  };
+  const setPageSize = (size: ListPageSize) => {
+    update({ pageSize: size, page: 1 });
+    prefs.setPageSize(size);
+  };
+  const clearFilters = useCallback(() => update({ filter: null, search: '', cls: null, groupIds: [] }), [update]);
+
+  const toolbarApi: ListToolbarApi = {
+    filter: hash.filter,
+    setFilter: (filter) => update({ filter }),
+    search: hash.search,
+    setSearch: (search) => update({ search }),
+    cls: hash.cls,
+    setClass: (cls) => update({ cls }),
+    groupIds: hash.groupIds,
+    setGroupIds: (groupIds) => update({ groupIds }),
+    clearFilters,
+    selection:
+      selection.selection.mode === 'matching'
+        ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
+        : { mode: 'ids', rowIds: [...selection.selection.rows.keys()] },
+  };
+
+  let view: ListViewState | null = null;
+  if (orgRequired) view = { kind: 'orgRequired' };
+  else if (data.error?.kind === 'forbidden') view = { kind: 'forbidden', message: data.error.message || undefined };
+  else if (data.error?.kind === 'timeout') view = { kind: 'timeout', message: data.error.message };
+  else if (data.error) view = { kind: 'error', message: data.error.message };
+  else if (!data.loaded) view = { kind: 'loading' };
+  else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
+    view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
+  }
+
+  // A permission denial is drawn alone (as the pages draw AccessDenied): no
+  // filters, Columns or bulk actions for a list the user cannot read.
+  const forbidden = view?.kind === 'forbidden';
+  const onForbiddenChangeRef = useRef(onForbiddenChange);
+  onForbiddenChangeRef.current = onForbiddenChange;
+  const reportedForbidden = useRef(false);
+  useEffect(() => {
+    if (reportedForbidden.current === forbidden) return;
+    reportedForbidden.current = forbidden;
+    onForbiddenChangeRef.current?.(forbidden);
+  }, [forbidden]);
+
+  const listSelection = {
+    isSelected: selection.isSelected,
+    selectableReason: selection.selectableReason,
+    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: pageRows }),
+    pageState: selection.pageState(pageRows),
+    onTogglePage: () => selection.togglePage(pageRows),
+    rowLabel,
+  };
+
+  // A row with no visible action gets null, so a phone card draws no empty action bar.
+  const renderRowActions = hasRowActions
+    ? (row: Row) =>
+        visibleRowActions(actions, row, can).length === 0 ? null : (
+          <RowActions
+            row={row}
+            rowId={getRowId(row)}
+            rowLabel={rowLabel(row)}
+            actions={actions}
+            permits={can}
+            getRowFacts={getRowFacts}
+            testId={testId}
+          />
+        )
+    : undefined;
+
+  const selectableOnPage = pageRows.filter((row) => selection.selectableReason(row) === null).length;
+  const offerMatching =
+    source.kind === 'server' &&
+    data.query !== null &&
+    selection.selection.mode === 'ids' &&
+    listSelection.pageState === 'all' &&
+    data.total !== null &&
+    data.total > selectableOnPage;
+
+  const selectedLabel =
+    selection.selection.mode === 'matching'
+      ? t('list.selection.announceAllMatching', { formatted: formatNumber(selection.selectedCount) })
+      : t('list.selection.announceSelected', { count: selection.selectedCount, formatted: formatNumber(selection.selectedCount) });
+
+  const runBulk = async (action: ObjectAction<Row, Q>) => {
+    await action.run(selection.targets());
+  };
+
+  return (
+    <section className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
+      <div role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-live`}>
+        {selection.announcement}
+      </div>
+
+      {!forbidden && (
+        <div className="flex flex-wrap items-center gap-2">
+          {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
+          {presetChip && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
+              title={t('list.preset.locked')}
+              data-testid={`${testId}-preset`}
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              {presetChip.label}
+              <span className="sr-only">{t('list.preset.locked')}</span>
+            </span>
+          )}
+          <div className="ml-auto">
+            <ColumnChooser
+              items={chooserItems}
+              visibleIds={visibleSet}
+              onToggle={prefs.toggleColumn}
+              onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
+              onReset={resetColumns}
+              testId={`${testId}-columns`}
+            />
+          </div>
+        </div>
+      )}
+
+      {offerMatching && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
+          {t('list.selection.pageSelected', { count: selectableOnPage, formatted: formatNumber(selectableOnPage) })}
+          <button
+            type="button"
+            className="font-medium text-primary underline-offset-2 hover:underline"
+            onClick={() => data.query !== null && data.total !== null && selection.selectAllMatching(data.query, data.total)}
+            data-testid={`${testId}-select-all-matching`}
+          >
+            {t('list.selection.selectAllMatching', { count: data.total ?? 0, formatted: formatNumber(data.total ?? 0) })}
+          </button>
+        </p>
+      )}
+
+      {selection.selectedCount > 0 && !forbidden && (
+        <BulkBar
+          selectedLabel={selectedLabel}
+          actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
+          gateFor={(action) => gateBulkAction(action, gateInputFor(action))}
+          onRun={runBulk}
+          onClear={selection.clear}
+          unavailable={data.error ? t('list.bulk.unavailable') : null}
+          testId={`${testId}-bulk`}
+        />
+      )}
+
+      {view ? (
+        <ListStates
+          state={view}
+          columnCount={shown.length + 1}
+          overrides={states}
+          onRetry={data.retry}
+          onClearFilters={userFiltered ? clearFilters : undefined}
+          testId={`${testId}-state`}
+        />
+      ) : renderBody ? (
+        renderBody(pageRows)
+      ) : (
+        <ListTable
+          label={label}
+          columns={shown}
+          rows={pageRows}
+          getRowId={getRowId}
+          sort={sort}
+          onSort={setSort}
+          total={data.total}
+          offset={(hash.page - 1) * pageSize}
+          selection={listSelection}
+          renderRowActions={renderRowActions}
+          busy={dimmed}
+          tbodyRef={roving.tbodyRef}
+          onBodyKeyDown={roving.onBodyKeyDown}
+          onBodyFocus={roving.onBodyFocus}
+          cards={
+            <ListCards
+              columns={shown}
+              rows={pageRows}
+              getRowId={getRowId}
+              sort={sort}
+              onSortChange={setCardSort}
+              selection={listSelection}
+              renderRowActions={renderRowActions}
+              testId={`${testId}-cards`}
+            />
+          }
+          testId={`${testId}-table`}
+        />
+      )}
+
+      {data.loaded && !view && (
+        <ListPager
+          page={hash.page}
+          pageSize={pageSize}
+          total={data.total}
+          pageRowCount={pageRows.length}
+          onPageChange={(page) => update({ page })}
+          onPageSizeChange={setPageSize}
+          testId={`${testId}-pager`}
+        />
+      )}
+    </section>
+  );
+}

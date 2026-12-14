@@ -31,6 +31,8 @@ import { searchSettingsCatalog } from '../../lib/settingsSearch';
 import { searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
+import type { FeatureKey } from '@breeze/shared';
+import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
 type SearchCategory = 'devices' | 'scripts' | 'alerts' | 'pages' | 'settings';
 
@@ -113,17 +115,29 @@ const CATEGORY_CONFIG: Record<
 };
 
 // Labels live under common.json `layout.search.actions.<id>` / `<id>Description`.
-const QUICK_ACTIONS: Array<{
+export type QuickAction = {
   key: string;
   id: 'newDevice' | 'runScript' | 'alertRules' | 'keyboardShortcuts';
   href?: string;
   icon: LucideIcon;
-}> = [
+  /** Feature maturity registry key: a hidden key drops the action unless previewed. */
+  feature?: FeatureKey;
+};
+
+export const QUICK_ACTIONS: readonly QuickAction[] = [
   { key: 'action:new-device', id: 'newDevice', href: '/devices', icon: Plus },
   { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal },
   { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell },
   { key: 'action:keyboard-shortcuts', id: 'keyboardShortcuts', icon: Keyboard }
 ];
+
+/** Quick actions minus those of hidden features the server does not preview. */
+export function visibleQuickActions<T extends Pick<QuickAction, 'feature'>>(
+  actions: readonly T[],
+  previewFeatures: readonly string[],
+): T[] {
+  return actions.filter((action) => !action.feature || !isFeatureHiddenForViewer(action.feature, previewFeatures));
+}
 
 // How many recents the empty state shows. The store keeps a few more pages so
 // a typed query can still match something that scrolled off this list.
@@ -316,6 +330,8 @@ export default function CommandPalette() {
   // entry (the nav's own default), and the sidebar loads /config anyway.
   const toolSourcesEnabled = useFeaturesStore((s) => s.features.toolSources);
   const flowsEnabled = useFeaturesStore((s) => s.features.flows);
+  // Hidden features the server previews; a store read like the flags above.
+  const previewFeatures = usePreviewFeatures();
   const { wispEnabled, aiForOfficeEnabled } = usePartnerAiFlags(open);
   const openAiPanel = useAiStore((s) => s.open);
   // #6396: every own-session /ai/* route requires ai_sessions:use — the same
@@ -471,7 +487,7 @@ export default function CommandPalette() {
   );
 
   const quickActionItems = useMemo<CommandItem[]>(() => {
-    const items: CommandItem[] = QUICK_ACTIONS.map((action) => ({
+    const items: CommandItem[] = visibleQuickActions(QUICK_ACTIONS, previewFeatures).map((action) => ({
       key: action.key,
       title: t(/* i18n-dynamic */ `layout.search.actions.${action.id}`),
       description: t(/* i18n-dynamic */ `layout.search.actions.${action.id}Description`),
@@ -504,7 +520,7 @@ export default function CommandPalette() {
       }
     }
     return items;
-  }, [canUseAi, openAiPanel, openShortcutsHelp, t, wispEnabled]);
+  }, [canUseAi, openAiPanel, openShortcutsHelp, t, wispEnabled, previewFeatures]);
 
   // Recents come from the shared store (sidebar shows the same devices). Pages
   // carry their path as the description so two pages with one title (e.g. two
@@ -522,9 +538,10 @@ export default function CommandPalette() {
     [recentDevices]
   );
 
+  // A recent page under a hidden, un-previewed feature is not offered (#13308).
   const recentPageItems = useMemo<CommandItem[]>(
     () =>
-      recentPages.map((page) => ({
+      recentPages.filter((page) => !isHrefHidden(page.path, previewFeatures)).map((page) => ({
         key: `recent-page:${page.path}`,
         // A detail page shows its item's name, with the page kind underneath
         // instead of an id-laden path.
@@ -534,7 +551,7 @@ export default function CommandPalette() {
         icon: Clock,
         kind: 'recent'
       })),
-    [recentPages]
+    [recentPages, previewFeatures]
   );
 
   // Instant local matches while the server round-trip is still in flight.
@@ -577,6 +594,7 @@ export default function CommandPalette() {
       aiForOfficeEnabled,
       wispEnabled,
       serviceManagementMode,
+      previewFeatures,
     };
     const translate = (key: string, fallback: string) => t(/* i18n-dynamic */ key, { defaultValue: fallback }) as string;
     // A screen reachable from both the nav and the settings catalogue (Billing,
@@ -599,7 +617,7 @@ export default function CommandPalette() {
       pageItems: pages.map(toItem('pages')),
       settingsItems: [...catalog, ...tabs].map(toItem('settings'))
     };
-  }, [trimmedQuery, isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, t]);
+  }, [trimmedQuery, isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures, t]);
 
   const resultItemsByCategory = useMemo(() => {
     const grouped = CATEGORY_ORDER.reduce((acc, category) => {

@@ -24,6 +24,9 @@ const h = vi.hoisted(() => {
     hasEntitlement: vi.fn(async () => true),
     getActiveGrantForUser: vi.fn(),
     wideningAvailable: vi.fn(async () => false),
+    /** W03b: the one selection helper both grant serialisers use; per grant id. */
+    assessmentAutonomySelectable: vi.fn(async (grants: Array<{ id: string }>) =>
+      new Map(grants.map((g) => [g.id, ['record_only', 'ask']]))),
     firstLookPostTimes: vi.fn(async (): Promise<{ firstLookAt: string | null; couldntLookAt: string | null }> => ({ firstLookAt: null, couldntLookAt: null })),
     spendSummary: vi.fn(),
     getOrCreateThread: vi.fn(),
@@ -89,6 +92,7 @@ vi.mock('../services/wisp/grants', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/wisp/grants')>()),
   getActiveGrantForUser: h.getActiveGrantForUser,
   wideningAvailable: h.wideningAvailable,
+  assessmentAutonomySelectable: h.assessmentAutonomySelectable,
 }));
 vi.mock('../services/wisp/budget', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/wisp/budget')>()),
@@ -284,6 +288,7 @@ describe('GET /wisp/thread', () => {
         // w00 A32 spend meter — field names are the cross-wave contract.
         spentTodayCents: 42, backgroundCents: 30, chatCents: 12, budgetResetsAt: '2026-10-25T00:00:00.000Z', pausedReason: null, unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false,
         assessmentAutonomy: 'ask',
+        assessmentAutonomySelectable: ['record_only', 'ask'],
       },
       wideningAvailable: widening,
       firstLookState: 'looking',
@@ -300,6 +305,18 @@ describe('GET /wisp/thread', () => {
     h.firstLookPostTimes.mockResolvedValueOnce(times);
     const res = await buildApp().request('/wisp/thread');
     expect((await res.json() as { data: { firstLookState: string } }).data.firstLookState).toBe(state);
+  });
+
+  it('#12956 W03b: GET / carries the levels the shared helper offers for the grant', async () => {
+    const ACT = ['record_only', 'ask', 'act_within_policy'];
+    h.assessmentAutonomySelectable.mockResolvedValueOnce(new Map([[GRANT_ID, ACT]]));
+    h.getActiveGrantForUser.mockResolvedValue(grant({ orgId: ORG }));
+    h.getOrCreateThread.mockResolvedValue(thread());
+    const res = await buildApp().request(`/wisp/thread?orgId=${ORG}`);
+    expect((await res.json() as { data: { grant: Record<string, unknown> } }).data.grant.assessmentAutonomySelectable).toEqual(ACT);
+    expect(h.assessmentAutonomySelectable).toHaveBeenCalledWith([
+      expect.objectContaining({ id: GRANT_ID, partnerId: PARTNER, grantorUserId: USER, orgId: ORG, currentRevisionId: REV }),
+    ]);
   });
 
   it('#12956: the payload carries the grant\'s live assessment autonomy level', async () => {
@@ -693,6 +710,7 @@ describe('GET /wisp/thread/:id (W06 Task 6)', () => {
           pausedReason: null,
           unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false,
           assessmentAutonomy: 'ask',
+          assessmentAutonomySelectable: ['record_only', 'ask'],
         },
         wideningAvailable: false,
         firstLookState: 'looking',
@@ -733,6 +751,18 @@ describe('GET /wisp/thread/:id (W06 Task 6)', () => {
     h.dbResults.push([ownRow({ grantAssessmentAutonomy: 'bogus' })]);
     body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
     expect(body.data.grant).toMatchObject({ assessmentAutonomy: 'record_only' });
+  });
+
+  it('#12956 W03b: GET /:id carries the levels the shared helper offers for the grant (id, org, revision)', async () => {
+    const ACT = ['record_only', 'ask', 'act_within_policy'];
+    h.assessmentAutonomySelectable.mockResolvedValueOnce(new Map([[GRANT_ID, ACT]]));
+    h.dbResults.push([ownRow({ grantAssessmentAutonomy: 'act_within_policy' })]);
+    const body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
+    expect(body.data.grant).toMatchObject({ assessmentAutonomy: 'act_within_policy', assessmentAutonomySelectable: ACT });
+    expect(h.assessmentAutonomySelectable).toHaveBeenCalledWith([
+      // The own-thread read answers only the caller's thread: its grantor is the caller.
+      expect.objectContaining({ id: GRANT_ID, partnerId: PARTNER, grantorUserId: USER, orgId: null, currentRevisionId: REV }),
+    ]);
   });
 
   it('carries pausedReason so a paused thread can say why', async () => {

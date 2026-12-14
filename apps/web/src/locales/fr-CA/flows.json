@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Une tâche toutes organisations cible des groupes",
-        "line": "Les groupes d'appareils appartiennent à une seule organisation; une tâche toutes organisations ne peut donc pas les cibler."
+        "line": "Les flux pour toutes les organisations ne peuvent pas encore cibler des groupes d'appareils, donc cette tâche ne peut pas devenir un flux."
       },
       "run_as_elevated": {
         "title": "S'exécute avec élévation",

@@ -12,6 +12,7 @@ This file holds rules and pointers. **The pointed-to docs are mandatory reading 
 | Writing or renaming a migration | `apps/api/migrations/README.md` |
 | Running a scoped test or a contract/integration suite; deciding which CI job catches what | `docs/agents/testing.md` (conventions: `.claude/skills/breeze-testing/SKILL.md`) |
 | Touching `pages/settings/**` or a `*Settings*` component | `docs/agents/settings.md` |
+| Adding or changing a page, list, table, filter, tab strip or overlay in `apps/web` | `docs/agents/ui-coherence.md` (how it looks: `apps/web/DESIGN.md`) |
 | Merging a PR, or deploying to the EU/US droplets | `docs/agents/merge-and-deploy.md` |
 | Bringing up / tearing down a local Docker stack | `docs/agents/local-stacks.md` (per-worktree: `.claude/skills/worktree-stack/SKILL.md`) |
 | Choosing a model | `docs/agents/model-routing.md` |
@@ -40,13 +41,16 @@ Full contract, the six tenancy shapes, and the cascade/export registration table
 - Every composite FK referencing an `org_id` column is `DEFERRABLE INITIALLY IMMEDIATE` (org merge defers constraints).
 - **A new `org_id` table is not done until it is registered** in `CORE_ORG_CASCADE_DELETE_ORDER`, `orgMergeRegistry.ts`, and `CORE_TENANT_EXPORT_POLICY` — plus the device/ticket lists when it has those columns. RLS coverage does not imply cascade coverage. Code review caught this 0/5 times; contract tests 5/5. Grep, don't judge.
 - **Adding a column** to an org-cascade table needs an export-policy classification; any `json`/`jsonb`/`bytea` column is `excludedOpen`.
-- The org-cascade and export-policy suites fail only under **Integration Tests**, never Test API. A stacked PR (base ≠ main) runs no CI: `gh workflow run CI --ref <branch>`.
+- The org-cascade and export-policy suites fail only under **Integration Tests**, never Test API. A plain sibling-based PR outside a native stack runs no CI and requires `gh workflow run CI --ref <branch>` (see [native stacks](docs/agents/stacked-prs.md)).
 
 ### Partner-Wide First (config/policy tables) — epic #2135
 New config-ish tables (policies, templates, rules, windows, baselines) default to `org_id` XOR `partner_id`; `org_id NOT NULL` needs a stated justification in the PR. Org-first designs have needed painful retrofits every time (#1724, #2126–#2129). The 7-step playbook (migration, write gate `canManagePartnerWidePolicies`, SELECT-only partner read branch, config-policy linkage, worker fan-out by device org's partner, tests + UI, repo-wide `<table>.orgId` sweep) is in `docs/agents/tenancy-rls.md`.
 
 ### File Size Guideline
 Aim for files under ~500 lines, by judgment, not as a hard rule. Declarative files (`aiTools*.ts`, schemas) can run longer. Follow the `aiTools*.ts` pattern: a thin hub file plus per-domain files. Split route files by resource and services by domain. Do not proactively split working files just to meet a count.
+
+### Device lists
+Every device list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`); never draw device rows by hand. `no-new-device-tables.test.ts` enforces it.
 
 ### URL State in Components
 Use `window.location.hash` for transient UI state (selected tab, selected list item) — see `DeviceDetails.tsx`, `OrganizationsPage.tsx`. Not query params.

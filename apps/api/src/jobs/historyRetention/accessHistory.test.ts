@@ -13,7 +13,7 @@ describe('access history targets (#4342 W5)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('exposes five targets in a fixed order with their defaults, report-only', async () => {
+  it('exposes five targets in a fixed order with their defaults, only the read-notification target enforcing', async () => {
     const { ACCESS_HISTORY_TARGETS } = await load();
     expect(ACCESS_HISTORY_TARGETS.map((e) => [e.target.table, e.target.metricName, e.enforceVar, e.knobs.retentionDays, e.maxRetentionDays])).toEqual([
       ['user_notifications', 'user_notification_read_retention', 'USER_NOTIFICATION_READ_RETENTION_ENFORCE', 90, 365],
@@ -24,8 +24,18 @@ describe('access history targets (#4342 W5)', () => {
     ]);
     for (const e of ACCESS_HISTORY_TARGETS) {
       expect(e.target.action).toEqual({ kind: 'delete' });
-      expect(e.knobs).toMatchObject({ batchSize: 1000, maxBatches: 100, enforce: false });
+      expect(e.knobs).toMatchObject({
+        batchSize: 1000,
+        maxBatches: 100,
+        enforce: e.enforceVar === 'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+      });
     }
+  });
+
+  it('USER_NOTIFICATION_READ_RETENTION_ENFORCE=false opts the read-notification target out', async () => {
+    vi.stubEnv('USER_NOTIFICATION_READ_RETENTION_ENFORCE', 'false');
+    const { ACCESS_HISTORY_TARGETS } = await load();
+    expect(ACCESS_HISTORY_TARGETS.some((e) => e.knobs.enforce)).toBe(false);
   });
 
   it('read notifications age by read_at', async () => {

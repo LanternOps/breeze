@@ -77,6 +77,7 @@ const h = vi.hoisted(() => {
   };
 });
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../services/portalSsoOnly', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/portalSsoOnly')>()),
   computeSsoOnlyFlips: (...args: unknown[]) => h.computeFlips(...args),

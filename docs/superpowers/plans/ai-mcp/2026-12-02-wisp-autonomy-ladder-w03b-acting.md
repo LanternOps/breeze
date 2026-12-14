@@ -303,11 +303,11 @@ Wire: `ConcernProposal.attempt: { phase: 'authorized' | 'sent' | 'withdrawn' | '
 
 | File (after `2027-02-02-140200-ai-agent-fix-watches-wisp-proof-idx.sql`) | Contents |
 |---|---|
-| `2027-02-02-150000-action-intents-wisp-unattended.sql` | `lock_timeout 5s`; four columns; CHECKs `NOT VALID` only when absent; `action_intents_wisp_lifecycle_guard()` copied from `2027-02-02-130000-…` plus the column rules and the acknowledgement rule for policy-authorised `indeterminate` attempts |
-| `2027-02-02-150100-validate-action-intents-wisp-unattended-checks.sql` | one `ALTER TABLE` with every `VALIDATE CONSTRAINT` |
-| `2027-02-02-150200-wisp-thread-posts-action-report.sql` | when absent: the widened kind CHECK `NOT VALID` |
-| `2027-02-02-150300-validate-wisp-thread-posts-kind.sql` | `VALIDATE CONSTRAINT` |
-| `2027-02-02-150400-wisp-operation-promotions-late-failure.sql` | `lock_timeout 5s`; `revoked_via` CHECK widened with `late_failure` (small table, validated in place); `wisp_operation_promotions_guard()` copied from `2027-02-02-140000-…` plus `late_failure` in system scope only |
+| `2027-02-02-160000-action-intents-wisp-unattended.sql` | `lock_timeout 5s`; four columns; CHECKs `NOT VALID` only when absent; `action_intents_wisp_lifecycle_guard()` copied from `2027-02-02-130000-…` plus the column rules and the acknowledgement rule for policy-authorised `indeterminate` attempts |
+| `2027-02-02-160100-validate-action-intents-wisp-unattended-checks.sql` | one `ALTER TABLE` with every `VALIDATE CONSTRAINT` |
+| `2027-02-02-160200-wisp-thread-posts-action-report.sql` | when absent: the widened kind CHECK `NOT VALID` |
+| `2027-02-02-160300-validate-wisp-thread-posts-kind.sql` | `VALIDATE CONSTRAINT` |
+| `2027-02-02-160400-wisp-operation-promotions-late-failure.sql` | `lock_timeout 5s`; `revoked_via` CHECK widened with `late_failure` (small table, validated in place); `wisp_operation_promotions_guard()` copied from `2027-02-02-140000-…` plus `late_failure` in system scope only |
 
 An index file only if Task 9 shows a scan.
 

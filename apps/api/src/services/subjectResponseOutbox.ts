@@ -64,6 +64,7 @@ export async function admitSubjectResponse(input: {
       triggeredBy,
       boundDeviceIds: [input.deviceId],
       deferStartedEvent: true,
+      triggerContext: input.triggerContext,
       details: { eventId: input.eventId, eventType: input.eventType, eventTimestamp: input.eventTimestamp },
     });
 

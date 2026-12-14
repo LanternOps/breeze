@@ -76,6 +76,23 @@ export type BackupProviderAlertCondition =
  *   are NOT on this row: a provider success proves none of them.
  */
 export interface BackupHealthRow {
+  /** Absent on older saved reports. A live row without an open series carries null. */
+  seed?: {
+    phase: 'inventorying' | 'seeding' | 'reconciling';
+    hold: 'paused' | 'waiting_for_window' | 'stalled' | 'helper_downgraded' | 'unsupported_destination' | null;
+    holdReason: string | null;
+    filesInventoried: number | null;
+    bytesInventoried: number | null;
+    inventoryComplete: boolean;
+    filesCovered: number | null;
+    bytesCovered: number | null;
+    outstandingFiles: number | null;
+    unknownSubtrees: number | null;
+    liveRoots: number | null;
+    lastCheckpointAt: string | null;
+    stalled: boolean;
+    overdue: boolean;
+  } | null;
   /** `'breeze:<device id>'` | `'provider:<row id>'` — stable across pages. */
   key: string;
   source: 'breeze' | 'provider';
@@ -130,6 +147,15 @@ export interface BackupHealthRow {
   verifiedBootableAt: string | null;
   verifiedBootable: boolean | null;
   verifiedBootableFailedChecks: string[] | null;
+  /**
+   * The device's most recent real (non-simulated) Breeze test restore, as
+   * `coalesce(completed_at, started_at)`, and that run's status
+   * (passed/failed/partial/pending/running). Null for a provider row and for a
+   * device never test-restored. Rows saved in a report before these fields
+   * existed omit both; consumers treat undefined as null.
+   */
+  lastTestRestoreAt: string | null;
+  lastTestRestoreStatus: string | null;
 }
 
 /**

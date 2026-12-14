@@ -28,7 +28,17 @@ describe('checkAgentTunnelResultRateLimit (#11464)', () => {
   });
 
   it('charges the device window, then the org window, both refund-on-reject over 60 s', async () => {
-    expect(await checkAgentTunnelResultRateLimit(redis, input)).toEqual({ allowed: true });
+    rateLimiterMock
+      .mockResolvedValueOnce({ ...allowed(), entries: ['device-entry'] })
+      .mockResolvedValueOnce({ ...allowed(), entries: ['org-entry'] });
+    // What each window was charged, for a later gate's refusal to give back.
+    expect(await checkAgentTunnelResultRateLimit(redis, input)).toEqual({
+      allowed: true,
+      charged: [
+        { key: 'agent_tunnel_result_rate:device:device-1', entries: ['device-entry'] },
+        { key: 'agent_tunnel_result_rate:org:org-1', entries: ['org-entry'] },
+      ],
+    });
     expect(rateLimiterMock.mock.calls).toEqual([
       [redis, 'agent_tunnel_result_rate:device:device-1', AGENT_TUNNEL_RESULT_DEVICE_RATE_LIMIT, 60, 1, { refundOnReject: true }],
       [redis, 'agent_tunnel_result_rate:org:org-1', AGENT_TUNNEL_RESULT_ORG_RATE_LIMIT, 60, 1, { refundOnReject: true }],

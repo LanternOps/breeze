@@ -4,12 +4,15 @@ description: Connect Huntress, SentinelOne and (API only) Bitdefender GravityZon
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 <Aside type="caution">
   The EDR UI — the `/security/edr` fleet page, the Security-tab EDR panel on device pages (including the isolate, release and scan actions and their history), the Security dashboard summary and coverage panel, and the push switch on a connection — is hidden by default. It is surfaced only when the web image is built with the environment variable `PUBLIC_ENABLE_EDR_INTEGRATIONS=true`; the published web image does not set it. This is a **build-time web flag**: the value is baked into the web bundle at image-build time and cannot be toggled at runtime via `.env`. The API sync jobs and all EDR endpoints operate regardless of this flag, and security-agent coverage on the **Software → Policies** compliance view needs no flag (see [Deploy from a configuration policy](#deploy-from-a-configuration-policy)).
 </Aside>
 
 Breeze integrates with leading Endpoint Detection and Response (EDR) platforms to give you a unified view of endpoint security across your managed fleet. Instead of switching between your RMM and EDR consoles, you can view threat data, agent coverage, and incident details directly in Breeze.
+
+<BetaNote feature="edr_framework" detail="This applies to providers that connect through the EDR provider framework." />
 
 Other EDR products (starting with Bitdefender GravityZone) connect through the [EDR provider framework](/features/edr-provider-framework/) instead.
 

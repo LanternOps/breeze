@@ -15,6 +15,13 @@ const ORG_ID_2 = '22222222-2222-2222-2222-222222222222';
 const PARTNER_ID = '33333333-3333-3333-3333-333333333333';
 
 vi.mock('../services', () => ({}));
+// The execution-target judge's verdicts are covered by its own suites; here the
+// gate's answer is given (allow everything unless a test says otherwise).
+vi.mock('../services/executionTargetGating', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/executionTargetGating')>(),
+  resolveExecutionSafeGroupIds: vi.fn(async (groupIds: string[]) => ({ allowedGroupIds: [...groupIds], refusedGroups: [] })),
+}));
+import { resolveExecutionSafeGroupIds } from '../services/executionTargetGating';
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
@@ -80,8 +87,15 @@ vi.mock('../db/schema', () => ({
   },
   devices: {
     id: 'devices.id',
+    orgId: 'devices.orgId',
     hostname: 'hostname',
     displayName: 'displayName'
+  },
+  deviceGroups: {
+    id: 'deviceGroups.id',
+    orgId: 'deviceGroups.orgId',
+    partnerId: 'deviceGroups.partnerId',
+    siteId: 'deviceGroups.siteId'
   }
 }));
 
@@ -144,6 +158,22 @@ const validCreatePayload = {
   rolloutConfig: { type: 'immediate' as const, respectMaintenanceWindows: false }
 };
 
+
+// Scans a captured drizzle condition (SQL chunks carry the raw parameter
+// values) for a value, guarding against cycles in chunk objects.
+function deepIncludes(value: unknown, needle: string, seen = new Set<unknown>()): boolean {
+  if (value === needle) return true;
+  if (typeof value === 'string') return value.includes(needle);
+  if (value && typeof value === 'object') {
+    if (seen.has(value)) return false;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      return value.some((item) => deepIncludes(item, needle, seen));
+    }
+    return Object.values(value).some((item) => deepIncludes(item, needle, seen));
+  }
+  return false;
+}
 
 describe('deployment routes', () => {
   it.each(['POST', 'PUT'])('refuses partner group deployment targets without persisting (%s)', async (method) => {
@@ -274,6 +304,14 @@ describe('deployment routes', () => {
   // ----------------------------------------------------------------
   describe('POST /deployments', () => {
     it('should create a deployment in draft status', async () => {
+      // All listed ids belong to the org, so the shared ownership check in
+      // createDraftDeployment passes (own device row returned) and the insert
+      // runs.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID }])
+        })
+      } as any);
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([makeDeployment()])
@@ -290,6 +328,20 @@ describe('deployment routes', () => {
       const body = await res.json();
       expect(body.data.id).toBe(DEPLOYMENT_ID_1);
       expect(body.data.status).toBe('draft');
+    });
+
+    it('answers 400 FILTER_TOO_LARGE for a filter target of 501 conditions, without persisting', async () => {
+      const filter = { operator: 'AND', conditions: Array.from({ length: 501 }, () => ({ field: 'osType', operator: 'equals', value: 'windows' })) };
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ ...validCreatePayload, targetType: 'filter', targetConfig: { type: 'filter', filter } })
+      });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+      expect(db.insert).not.toHaveBeenCalled();
     });
 
     it('should return 403 when MFA is not satisfied', async () => {
@@ -413,6 +465,215 @@ describe('deployment routes', () => {
 
       expect(res.status).toBe(400);
     });
+
+    // ----------------------------------------------------------------
+    // Target device ownership (shared writer, three write paths)
+    // ----------------------------------------------------------------
+    const FOREIGN_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+    it('refuses a create listing a device id from another org, without persisting', async () => {
+      // The org owns no device with the listed id.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([])
+        })
+      } as any);
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(validCreatePayload)
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [DEVICE_ID]
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('lists a non-existent device id the same way as a foreign one', async () => {
+      // One owned id and one that simply does not exist: only the missing one
+      // is refused, so the caller can tell the two apart.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID }])
+        })
+      } as any);
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          ...validCreatePayload,
+          targetConfig: { type: 'devices', deviceIds: [DEVICE_ID, FOREIGN_DEVICE_ID] }
+        })
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [FOREIGN_DEVICE_ID]
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('checks a partner-scope caller against the orgId they passed', async () => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-456', email: 'partner@example.com', name: 'Partner User' },
+          scope: 'partner',
+          orgId: null,
+          partnerId: PARTNER_ID,
+          accessibleOrgIds: [ORG_ID, ORG_ID_2],
+          canAccessOrg: (orgId: string) => [ORG_ID, ORG_ID_2].includes(orgId)
+        });
+        return next();
+      });
+      // The device belongs to ORG_ID, but the caller targeted ORG_ID_2: the
+      // ownership query runs against the orgId THEY passed, so the id is
+      // foreign for that org and the create is refused. The captured `where`
+      // condition pins the ownership query to ORG_ID_2, not the device's org.
+      const ownershipWhereArgs: unknown[] = [];
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn((...args: unknown[]) => {
+            ownershipWhereArgs.push(...args);
+            return Promise.resolve([]);
+          })
+        })
+      } as any);
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ ...validCreatePayload, orgId: ORG_ID_2 })
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [DEVICE_ID]
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+      // The ownership query filtered on the orgId the caller passed.
+      expect(ownershipWhereArgs).toHaveLength(1);
+      expect(deepIncludes(ownershipWhereArgs[0], ORG_ID_2)).toBe(true);
+      expect(deepIncludes(ownershipWhereArgs[0], ORG_ID)).toBe(false);
+    });
+
+    it('refuses a PUT replacing targetConfig with an outside device id', async () => {
+      // First select: getDeploymentWithAccess. Second: the ownership check.
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([makeDeployment()])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([])
+          })
+        } as any);
+
+      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          targetConfig: { type: 'devices', deviceIds: [FOREIGN_DEVICE_ID] }
+        })
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [FOREIGN_DEVICE_ID]
+      });
+      expect(db.update).not.toHaveBeenCalled();
+    });
   });
 
+  describe('target device ids bound', () => {
+    it('rejects more than 1000 target device ids', async () => {
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          ...validCreatePayload,
+          targetConfig: { type: 'devices', deviceIds: Array.from({ length: 1001 }, () => DEVICE_ID) }
+        })
+      });
+
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+  });
+
+
+  describe('POST /deployments with a groups target (the save rule)', () => {
+    const TARGET_GROUP_1 = 'a0000000-0000-4000-8000-000000000001';
+    const TARGET_GROUP_2 = 'a0000000-0000-4000-8000-000000000002';
+    const groupsPayload = () => ({ ...validCreatePayload, targetType: 'groups', targetConfig: { type: 'groups', groupIds: [TARGET_GROUP_1, TARGET_GROUP_2] } });
+    // The disclosure rule's read of the refused groups and their cause groups (groupRefusalDisclosure.ts).
+    const groupRead = (rows: Array<Record<string, unknown>>) => vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }),
+    } as any);
+    const group2Row = { id: TARGET_GROUP_2, orgId: ORG_ID, partnerId: null, siteId: null };
+
+    it('answers 400 GROUP_TARGET_BROKEN with the reason for a group with a broken definition, writing nothing', async () => {
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [TARGET_GROUP_1],
+        refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: [], reason: 'cycle', causeGroupId: TARGET_GROUP_2 }],
+      });
+      groupRead([group2Row]);
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsPayload()),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'GROUP_TARGET_BROKEN',
+        groupIds: [TARGET_GROUP_2],
+        groups: [{ groupId: TARGET_GROUP_2, reason: 'cycle', causeGroupId: TARGET_GROUP_2 }],
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('saves a group refused only for device-reported fields and answers with the warning', async () => {
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [TARGET_GROUP_1],
+        refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: TARGET_GROUP_2 }],
+      });
+      groupRead([group2Row]);
+      vi.mocked(db.insert).mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment({ targetType: 'groups' })]) }),
+      } as any);
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsPayload()),
+      });
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.data.id).toBe(DEPLOYMENT_ID_1);
+      expect(body.warnings).toEqual([expect.stringContaining('hostname')]);
+    });
+
+    it('carries no warnings key when every group is allowed', async () => {
+      vi.mocked(db.insert).mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment({ targetType: 'groups' })]) }),
+      } as any);
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsPayload()),
+      });
+      expect(res.status).toBe(201);
+      expect((await res.json()).warnings).toBeUndefined();
+    });
+  });
 });

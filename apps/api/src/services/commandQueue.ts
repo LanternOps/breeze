@@ -1,5 +1,6 @@
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, sql } from 'drizzle-orm';
 import {
+  assertInTransaction,
   db,
   getCurrentDbAccessContext,
   runOutsideDbContext,
@@ -33,15 +34,29 @@ import {
 } from './agentEditionCompat';
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
+import {
+  assertNoRestartSuspendKey,
+  payloadCarriesRestartSuspendKey,
+  RESTART_SUSPEND_NOT_ALLOWED_MESSAGE,
+} from './restartSuspendFence';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
-import { backupWriteHelperRefusal } from './backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from './backupWriteHelperGate';
 import {
   assertCommandDeliverable,
   isParkedDeliverableCommandType,
   isParkedDevice,
   PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE,
 } from './unassignedPool/deliveryEligibility';
+import {
+  TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  assertDeviceTenantAcceptsCommand,
+  deviceTenantAcceptsCommand,
+} from './tenantWorkEligibility';
 import { recordCommandDispatch } from './anomalyMetrics';
 // #5128. `dispatchDeviceCommand` imports back from this module; both uses are
 // function-level (neither evaluates the other's exports at module load), so the
@@ -111,6 +126,10 @@ import type { AiOriginRef } from '@breeze/shared';
 import { aiOriginAuditActor, aiOriginColumns } from './aiOriginColumns';
 import { createAuditLogAsync } from './auditService';
 import { markRequestAuditWritten } from './auditRequestTracking';
+import {
+  findDevicesOutsideRequesterScriptAuthority,
+  REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+} from './scriptRequesterAuthority';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 import { reportDeviceCommand } from './deviceCommandReports';
 
@@ -139,6 +158,12 @@ export interface CommandResult {
   durationMs?: number;
   data?: unknown;
   trust?: { capability: 'device_execute'; reason: string };
+  /**
+   * Set when the server refused to create the command because the device's
+   * organization or partner is not active (`isTenantInactiveRefusal`).
+   * Absent on every other result.
+   */
+  refusal?: 'tenant_inactive';
   /**
    * The device_commands row id, attached by executeCommand once a command row
    * exists (success or failure). Lets callers point at the persisted result
@@ -316,6 +341,13 @@ export interface QueueCommandForExecutionResult {
    * `reject` policy — those rows stay on the legacy execution clock.
    */
   deliverBy?: Date | null;
+  /**
+   * Present only for a `deferDelivery` call to a device with a live socket:
+   * claims and pushes the row the call persisted. Run it only after the
+   * caller's transaction commits (`runAfterDbContextCommit`); a rollback must
+   * drop it. Never rejects.
+   */
+  deliver?: () => Promise<unknown>;
 }
 
 export type RearmIdempotentCommandResult =
@@ -460,6 +492,12 @@ const AUDITED_COMMANDS: Set<string> = new Set([
   CommandTypes.REGISTRY_DELETE,
   CommandTypes.REGISTRY_KEY_CREATE,
   CommandTypes.REGISTRY_KEY_DELETE,
+  // Registry reads run on the endpoint under devices:execute and can return
+  // configuration secrets, so every door (route, AI tool, MCP) records which
+  // device, hive and path was read.
+  CommandTypes.REGISTRY_KEYS,
+  CommandTypes.REGISTRY_VALUES,
+  CommandTypes.REGISTRY_GET,
   CommandTypes.FILE_WRITE,
   CommandTypes.FILE_DELETE,
   CommandTypes.FILE_MKDIR,
@@ -765,6 +803,10 @@ export async function queueCommand(
     suppressAiCommandAudit?: boolean;
   } = {}
 ): Promise<QueuedCommand> {
+  // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
+  // is checked first, with the binary-update refusal below.
+  assertNoRestartSuspendKey(payload);
+
   // #4093 — agent-binary updates must not be created here. This insert site
   // cannot set target_role (the row would default to 'agent', which has no
   // handler for these types) and has no device row to evaluate the
@@ -779,6 +821,11 @@ export async function queueCommand(
         `so the artifact-edition gate (#4093) and the watchdog target role are applied.`,
     );
   }
+
+  // A device of a tenant that is not active receives removal and teardown
+  // only. Before trust (nothing about trust is revealed for such a device) and
+  // before any payload is sealed or row written.
+  await assertDeviceTenantAcceptsCommand({ deviceId, commandType: type });
 
   await assertDeviceExecuteAllowed(deviceId, type, userId);
 
@@ -1173,6 +1220,11 @@ export async function queueCommandForExecution(
      * (services/backupRestoreAuthorization.ts).
      */
     commandId?: string;
+    /**
+     * Persist the row through the caller's open transaction but do not push it;
+     * the result carries `deliver` for the caller to run after commit.
+     */
+    deferDelivery?: boolean;
   } = {}
 ): Promise<QueueCommandForExecutionResult> {
   const res = await dispatchDeviceCommand({
@@ -1185,6 +1237,7 @@ export async function queueCommandForExecution(
     ...(options.preferHeartbeat !== undefined ? { preferHeartbeat: options.preferHeartbeat } : {}),
     ...(options.expectedOrgId !== undefined ? { expectedOrgId: options.expectedOrgId } : {}),
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
+    ...(options.deferDelivery ? { deferDelivery: true } : {}),
   });
 
   return toQueueCommandForExecutionResult(res);
@@ -1213,7 +1266,12 @@ function toQueueCommandForExecutionResult(res: DispatchDeviceCommandResult): Que
     // will never run. Report it as the refusal it is, with the reason.
     return { command: res.command, error: cancelledCommandError(res.cancelReason), refusal: 'cancelled' };
   }
-  return { command: res.command, delivery: res.delivery, deliverBy: res.deliverBy };
+  return {
+    command: res.command,
+    delivery: res.delivery,
+    deliverBy: res.deliverBy,
+    ...(res.deliver ? { deliver: res.deliver } : {}),
+  };
 }
 
 export async function queueBackupStopCommand(
@@ -1438,6 +1496,12 @@ async function precheckCommandExecution(
   const targetRole = options.targetRole ?? 'agent';
   const dispatchViaWs = dispatchesViaWs(options);
 
+  // #12321: every executeCommand variant prechecks here, so this is the one
+  // place the second insert lane refuses the server-only BitLocker-suspend key.
+  if (payloadCarriesRestartSuspendKey(payload)) {
+    return { ok: false, result: { status: 'failed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } };
+  }
+
   // 1. Verify device inside the caller's transaction (RLS-protected ONLY when
   // the caller holds a tenant-scoped context — see the header note on #5264
   // and the explicit `expectedOrgId` gate immediately after this SELECT).
@@ -1450,6 +1514,7 @@ async function precheckCommandExecution(
       status: devices.status,
       agentId: devices.agentId,
       orgId: devices.orgId,
+      siteId: devices.siteId,
       hostname: devices.hostname,
       watchdogLastSeen: devices.watchdogLastSeen,
       agentEdition: devices.agentEdition,
@@ -1459,6 +1524,7 @@ async function precheckCommandExecution(
       backupReadProtocolVersion: devices.backupReadProtocolVersion,
       backupWriteProtocolVersion: devices.backupWriteProtocolVersion,
       backupIntegrityProtocolVersion: devices.backupIntegrityProtocolVersion,
+      backupHypervCheckpointProtocolVersion: devices.backupHypervCheckpointProtocolVersion,
     })
     .from(devices)
     .where(eq(devices.id, deviceId))
@@ -1512,6 +1578,26 @@ async function precheckCommandExecution(
     };
   }
 
+  // A device of a tenant that is not active receives removal and teardown
+  // only. After the tenancy gate (a wrong-tenant device answers not-found
+  // first) and before trust.
+  if (!(await deviceTenantAcceptsCommand({ deviceId, commandType: type }))) {
+    return {
+      ok: false,
+      result: { status: 'failed', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE, refusal: 'tenant_inactive' },
+    };
+  }
+
+  // #13624: the executeCommand lane's twin of dispatchDeviceCommand's gate —
+  // a `script` command whose requester the delivery-time check would cancel
+  // for is refused before the row exists (scriptRequesterAuthority.ts).
+  if (type === CommandTypes.SCRIPT && userId) {
+    const outside = await findDevicesOutsideRequesterScriptAuthority(userId, [device]);
+    if (outside.size > 0) {
+      return { ok: false, result: { status: 'failed', error: REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE } };
+    }
+  }
+
   try {
     await assertDeviceExecuteAllowed(deviceId, type, userId);
   } catch (e) {
@@ -1563,7 +1649,9 @@ async function precheckCommandExecution(
   // against the snapshot attestation (services/backupRestoreGate.ts).
   const helperRefusal = backupReadHelperRefusal(type, payload, device.backupReadProtocolVersion)
     ?? backupWriteHelperRefusal(type, payload, device.backupWriteProtocolVersion)
-    ?? restoreIntegrityHelperRefusal(type, device.backupIntegrityProtocolVersion);
+    ?? restoreIntegrityHelperRefusal(type, device.backupIntegrityProtocolVersion)
+    ?? hypervStagingHelperRefusal(type, payload, device.backupWriteProtocolVersion)
+    ?? hypervCheckpointHelperRefusal(type, payload, device.backupHypervCheckpointProtocolVersion);
   if (helperRefusal) {
     return { ok: false, result: { status: 'failed', error: helperRefusal } };
   }
@@ -1645,6 +1733,11 @@ async function insertPreparedCommand(
 ): Promise<typeof deviceCommands.$inferSelect | undefined> {
   const { timeoutMs = 30000, userId } = options;
   const targetRole = options.targetRole ?? 'agent';
+
+  // #12321: the precheck already refuses the BitLocker-suspend key with a clean
+  // result; this is the insert lane's own guard, so no future caller of this
+  // function can write it.
+  assertNoRestartSuspendKey(payload);
 
   // Validate userId for the created_by FK. Shared with queueCommand — see
   // `resolveCommandCreatedBy` for why synthetic-auth ids degrade to NULL and
@@ -2167,9 +2260,10 @@ export type EnqueueWatchdogCommandResult =
        * `trust_denied` — partner trust refused (`trust` is set);
        * `refused` — the device cannot take it now (watchdog not reporting,
        *   parked device, edition gate);
+       * `tenant_inactive` — the device's organization or partner is not active;
        * `insert_failed` — the INSERT returned no row (a server fault).
        */
-      reason: 'not_found' | 'trust_denied' | 'refused' | 'insert_failed';
+      reason: 'not_found' | 'trust_denied' | 'refused' | 'tenant_inactive' | 'insert_failed';
       error: string;
       trust?: CommandResult['trust'];
     };
@@ -2207,6 +2301,9 @@ export async function enqueueWatchdogCommand(
     if (precheck.result.trust) {
       return { status: 'failed', reason: 'trust_denied', error, trust: precheck.result.trust };
     }
+    if (precheck.result.refusal === 'tenant_inactive') {
+      return { status: 'failed', reason: 'tenant_inactive', error };
+    }
     // The precheck's not-found string is shared by a genuine miss and the
     // `expectedOrgId` refusal on purpose (#5264); this module owns it.
     return { status: 'failed', reason: error === 'Device not found' ? 'not_found' : 'refused', error };
@@ -2238,6 +2335,49 @@ export async function getPendingCommands(
     .limit(limit);
 
   return commands as QueuedCommand[];
+}
+
+/**
+ * A claimed command the one-shot delivery never wrote (#12956 W03b, D6):
+ * `sent → cancelled`, with a result that says the server cancelled it before
+ * any write (`cancelledBy: 'server'`, `notWritten: true`). The claim
+ * (`claimPendingCommandForDelivery`) leaves the row `sent`; only that status
+ * is moved, in one statement fenced on it.
+ *
+ * Runs on the caller's AMBIENT context: the caller holds a system transaction
+ * under the operation lock and moves the intent in the same transaction.
+ * Throws without one, before any statement.
+ *
+ * `not_sent_state`: the row is no longer `sent` (an agent result already
+ * arrived, or another writer settled it). Nothing is written; the caller
+ * honours what is there.
+ *
+ * Only services/wisp/unattendedDelivery.ts calls it
+ * (oneShotDelivery.contract.test.ts).
+ */
+export async function cancelUnwrittenCommand(
+  commandId: string,
+  opts: { reason?: string } = {},
+): Promise<'cancelled' | 'not_sent_state'> {
+  assertInTransaction('cancelUnwrittenCommand');
+  const reason = opts.reason ?? 'not_written';
+  const rows = await db
+    .update(deviceCommands)
+    .set({
+      status: 'cancelled',
+      completedAt: sql`clock_timestamp()`,
+      result: {
+        status: 'cancelled',
+        cancelledBy: 'server',
+        notWritten: true,
+        reason,
+        error: cancelledCommandError(reason),
+      },
+      ...terminalPayloadErasureSet(),
+    })
+    .where(and(eq(deviceCommands.id, commandId), eq(deviceCommands.status, 'sent')))
+    .returning({ id: deviceCommands.id });
+  return rows.length > 0 ? 'cancelled' : 'not_sent_state';
 }
 
 /**

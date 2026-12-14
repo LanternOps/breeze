@@ -295,6 +295,16 @@ describe('DiscoveryPage', () => {
     });
   });
 
+  it('only the topology tab carries the topology_map Beta tag', async () => {
+    render(<DiscoveryPage />);
+    const tag = await screen.findByTestId('maturity-badge-topology_map');
+    const topology = tag.closest('button');
+    expect(topology).toHaveAccessibleName('Topology (Beta)');
+    const others = Array.from(topology!.parentElement!.children).filter((el) => el !== topology);
+    expect(others).toHaveLength(5);
+    for (const tab of others) expect(tab.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+  });
+
   it('derives the initial tab from window.location.hash', async () => {
     window.history.pushState({}, '', '/discovery#topology');
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
@@ -320,7 +330,7 @@ describe('DiscoveryPage', () => {
     render(<DiscoveryPage />);
     await screen.findByText('Assets tab');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Topology' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Topology (Beta)' }));
 
     expect(window.location.hash).toBe('#topology');
     expect(await screen.findByText('Topology tab')).toBeInTheDocument();
@@ -502,7 +512,7 @@ describe('DiscoveryPage', () => {
 
       // No tab content is rendered (none of the org-scoped tabs mount).
       expect(screen.queryByText('Assets tab')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Topology' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Topology (Beta)' })).not.toBeInTheDocument();
 
       // Crucially, the page never fires the org-scoped request that would 400.
       expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/discovery/profiles');

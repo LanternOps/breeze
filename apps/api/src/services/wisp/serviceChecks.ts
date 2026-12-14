@@ -164,8 +164,11 @@ type OsType = 'windows' | 'macos' | 'linux';
  *
  *  - `exact`: the one canonical name (`r.name = n.name` is then the plain
  *    equality the exact rule always was).
- *  - `systemd_unit`: the canonical name and the same name with `.service`
- *    (a monitor may be configured with either; both are one unit).
+ *  - `systemd_unit`: the stored spellings whose canonical form (one
+ *    `.service` removed, once, as `wispServiceNamesMatch` removes it) is the
+ *    proposal's: the canonical name plus `.service`, and the canonical name
+ *    itself unless it ends in `.service` (that spelling canonicalises to
+ *    another unit: `foo.service` is the unit `foo`, never `foo.service`).
  *  - `case_insensitive`: a loose index scan over `(device_id, name)` — each
  *    step is `name > previous ORDER BY name LIMIT 1` within the device, one
  *    index probe per distinct name, whatever the row count — and the names
@@ -184,7 +187,9 @@ export function wispMatchedNamesCte(deviceId: string, serviceName: string, rule:
     return sql`wisp_names(name) AS (SELECT CAST(${name} AS varchar))`;
   }
   if (rule === 'systemd_unit') {
-    return sql`wisp_names(name) AS (VALUES (CAST(${name} AS varchar)), (CAST(${`${name}.service`} AS varchar)))`;
+    return name.endsWith('.service')
+      ? sql`wisp_names(name) AS (VALUES (CAST(${`${name}.service`} AS varchar)))`
+      : sql`wisp_names(name) AS (VALUES (CAST(${name} AS varchar)), (CAST(${`${name}.service`} AS varchar)))`;
   }
   return sql`wisp_stored_names(name) AS (
       (SELECT r.name FROM service_process_check_results r

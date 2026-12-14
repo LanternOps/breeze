@@ -70,6 +70,9 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/accounting/:provider/tenants/cancel': 'equivalent check: guard chain: requireAccountingManage (accounting:manage) + partner authority + MFA',
   // routes/actionIntents.ts
   'POST /api/v1/action-intents/:id/reveal-secret': 'equivalent check: Requester-only, else getUserPermissions+userCanDecideApprovals',
+  // routes/agents/assistCredentials.ts
+  'POST /api/v1/agents/:id/assist-credentials': 'device credential: agentAuthMiddleware authenticates the main agent and the handler verifies its current credential under the device lock',
+  'POST /api/v1/agents/:id/assist-credentials/revoke': 'device credential: the current main-agent credential is checked under the device lock and revocation is scoped to that device and issuance',
   // routes/agents/bootPerformance.ts
   'POST /api/v1/agents/:id/boot-performance': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
   // routes/agents/changes.ts
@@ -276,6 +279,11 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'PATCH /api/v1/devices/:id/custom-fields': 'equivalent check: dualAuth with devices:write permission (+MFA) in-route',
   // routes/externalServices.ts
   'POST /api/v1/support': 'own account: emails support as caller; rate limited, no tenant data written',
+  // routes/helper/requests.ts
+  'POST /api/v1/helper/requests': 'device credential: Assist per-person credential and install ownership',
+  'POST /api/v1/helper/requests/:id/attachments': 'device credential: Assist per-person credential and install ownership',
+  'POST /api/v1/helper/requests/:id/read': 'device credential: Assist per-person credential and install ownership',
+  'POST /api/v1/helper/requests/:id/replies': 'device credential: Assist per-person credential and install ownership',
   // routes/helper/index.ts
   'POST /api/v1/helper/chat/sessions': 'device credential: helperAuth device credential',
   'POST /api/v1/helper/chat/sessions/:id/messages': 'device credential: helperAuth device credential',
@@ -416,6 +424,10 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/vnc-exchange/:code': 'device credential: one-time VNC connect code is the credential; rate limited',
   'POST /api/v1/vnc-viewer/upgrade-to-webrtc': 'device credential: Viewer token (requireViewerToken) plus live session authority re-check',
   'POST /api/v1/vnc-viewer/downgrade-to-vnc': 'device credential: Viewer token (requireViewerToken) plus live session authority re-check',
+  // routes/userListPreferences.ts
+  'PATCH /api/v1/users/me/preferences/lists/:listId': "self: writes one list preference on the caller's own row",
+  'DELETE /api/v1/users/me/preferences/lists/:listId': "self: removes one list preference from the caller's own row",
+
   // routes/users.ts
   'PATCH /api/v1/users/me/ticket-push-preferences': 'own account: Caller edits own profile/preferences/avatar only (auth.user.id)',
   'PATCH /api/v1/users/me/email-preferences': 'own account: Caller toggles own email opt-outs only (auth.user.id)',

@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   resolveDestination: vi.fn(),
   dispatch: vi.fn(),
   hasContext: vi.fn(() => true),
+  storedCheckpointCapability: vi.fn(),
 }));
 
 vi.mock('./backupStorageWriteSessions', () => ({
@@ -19,6 +20,10 @@ vi.mock('./backupCommandCredentials', () => ({
 }));
 vi.mock('./backupProviderConfig', () => ({ resolveBackupWriteCommandDestination: m.resolveDestination }));
 vi.mock('./backupMetrics', () => ({ recordBackupWriteDispatch: m.dispatch }));
+vi.mock('./hypervCheckpointDelivery', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./hypervCheckpointDelivery')>()),
+  loadDeviceHypervCheckpointCapability: m.storedCheckpointCapability,
+}));
 vi.mock('../db', () => ({
   hasDbAccessContext: m.hasContext,
   withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
@@ -26,7 +31,11 @@ vi.mock('../db', () => ({
 
 import { backupWriteRefusalMessage, brokerWorkerBackupPayload, deliverBackupWriteCommand } from './backupStorageWriteDelivery';
 import { CommandDeliveryDeferredError, CommandDeliveryRefusedError } from './commandDeliveryRefusal';
-import { BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
+import {
+  BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+} from './backupWriteHelperGate';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const CONFIG = '22222222-2222-4222-8222-222222222222';
@@ -215,6 +224,95 @@ describe('deliverBackupWriteCommand (delivery refresher for mssql_backup / hyper
     });
   });
 
+});
+
+describe('deliverBackupWriteCommand — Hyper-V staging location (#13128)', () => {
+  const HV = { ...CTX, type: 'hyperv_backup' };
+  const { reportedBackupWriteProtocolVersion: _r, ...HV_NO_REPORT } = HV;
+  const staged = (extra: Record<string, unknown> = {}) =>
+    queued({ instance: undefined, database: undefined, vmName: 'vm-a', stagingDir: 'D:\\S', ...extra });
+
+  it.each([['s3', {}], ['local', { provider: 'local' }]])(
+    'refuses delivery of a hyperv_backup with stagingDir to a protocol-1 helper (%s)',
+    async (_name, extra) => {
+      const err = await deliverBackupWriteCommand(staged(extra), HV).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+      expect((err as Error).message).toBe(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+      expect(m.mint).not.toHaveBeenCalled();
+      expect(m.materialize).not.toHaveBeenCalled();
+      expect(m.dispatch).toHaveBeenCalledWith('hyperv_backup', 'refused', 'helper_staging_unsupported');
+    },
+  );
+
+  it('refuses on the stored protocol when this heartbeat carries none', async () => {
+    m.storedWriteProtocol.mockResolvedValue(1);
+    await expect(deliverBackupWriteCommand(staged({ provider: 'local' }), HV_NO_REPORT))
+      .rejects.toThrow(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+  });
+
+  it('defers a staged local backup for a device that has not reported its helper', async () => {
+    m.storedWriteProtocol.mockResolvedValue(null);
+    await expect(deliverBackupWriteCommand(staged({ provider: 'local' }), HV_NO_REPORT))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(m.materialize).not.toHaveBeenCalled();
+  });
+
+  it.each([['s3', {}], ['local', { provider: 'local' }]])('delivers to a protocol-2 helper (%s)', async (_name, extra) => {
+    const out = await deliverBackupWriteCommand(staged(extra), { ...HV, reportedBackupWriteProtocolVersion: 2 });
+    expect(out.stagingDir).toBe('D:\\S');
+  });
+
+  it('delivers to a protocol-1 helper when no staging location is set', async () => {
+    const out = await deliverBackupWriteCommand(staged({ stagingDir: undefined }), HV);
+    expect(out.storageSession).toEqual(ENVELOPE);
+  });
+});
+
+describe('deliverBackupWriteCommand — Hyper-V checkpoint method (#13125 W05a)', () => {
+  const HV = { ...CTX, type: 'hyperv_backup', reportedBackupWriteProtocolVersion: 2 };
+  const checkpoint = (extra: Record<string, unknown> = {}) =>
+    queued({ instance: undefined, database: undefined, vmName: 'vm-a', backupMethod: 'checkpoint', ...extra });
+
+  it.each([['s3', {}], ['local', { provider: 'local' }]])(
+    'refuses delivery of a checkpoint hyperv_backup to a helper reporting 0 (%s)',
+    async (_name, extra) => {
+      const err = await deliverBackupWriteCommand(checkpoint(extra), { ...HV, reportedBackupHypervCheckpointProtocolVersion: 0 })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+      expect((err as Error).message).toBe(HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE);
+      expect(m.mint).not.toHaveBeenCalled();
+      expect(m.materialize).not.toHaveBeenCalled();
+      expect(m.dispatch).toHaveBeenCalledWith('hyperv_backup', 'refused', 'helper_checkpoint_unsupported');
+    },
+  );
+
+  it('defers it when the carrying beat reports null', async () => {
+    await expect(deliverBackupWriteCommand(checkpoint(), { ...HV, reportedBackupHypervCheckpointProtocolVersion: null }))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(m.mint).not.toHaveBeenCalled();
+    expect(m.storedCheckpointCapability).not.toHaveBeenCalled();
+  });
+
+  it('decides on the stored capability, in the reference org, when the beat carries none', async () => {
+    m.storedCheckpointCapability.mockResolvedValue(0);
+    await expect(deliverBackupWriteCommand(checkpoint(), HV)).rejects.toThrow(HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE);
+    expect(m.storedCheckpointCapability).toHaveBeenCalledWith(DEVICE, ORG);
+  });
+
+  it('delivers it to a helper reporting 1', async () => {
+    const out = await deliverBackupWriteCommand(checkpoint(), { ...HV, reportedBackupHypervCheckpointProtocolVersion: 1 });
+    expect(out.backupMethod).toBe('checkpoint');
+    expect(out.storageSession).toEqual(ENVELOPE);
+  });
+
+  it('leaves an export hyperv_backup alone for a helper reporting 0', async () => {
+    const out = await deliverBackupWriteCommand(
+      queued({ instance: undefined, database: undefined, vmName: 'vm-a' }),
+      { ...HV, reportedBackupHypervCheckpointProtocolVersion: 0 },
+    );
+    expect(out.storageSession).toEqual(ENVELOPE);
+    expect(m.storedCheckpointCapability).not.toHaveBeenCalled();
+  });
 });
 
 describe('brokerWorkerBackupPayload (scheduled backups)', () => {

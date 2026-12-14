@@ -199,7 +199,7 @@ describe('pinContact / createContactForTask (inside the admission transaction)',
     expect(lock.params).toEqual([INBOUND_CONTACT_LOCK_NAMESPACE, `${ORG}:new@customer.example`]);
     expect(h.createContact).toHaveBeenCalledWith(
       expect.anything(),
-      { orgId: ORG, email: 'new@customer.example', name: null, roles: [] },
+      { orgId: ORG, email: 'new@customer.example', name: null, roles: [], createdVia: 'ai' },
       { userId: null, destinationSource: 'ai_tool' },
     );
   });
@@ -333,7 +333,7 @@ describe('createNewContactForTask — the refusing sibling for identity_onboardi
     expect(h.matchContactByEmail).toHaveBeenCalledWith(expect.anything(), ORG, 'priya@customer.example');
     expect(h.createContact).toHaveBeenCalledWith(
       expect.anything(),
-      { orgId: ORG, email: 'priya@customer.example', name: 'Priya Raman', title: 'Analyst', siteId: SITE, roles: [] },
+      { orgId: ORG, email: 'priya@customer.example', name: 'Priya Raman', title: 'Analyst', siteId: SITE, roles: [], createdVia: 'ai' },
       { userId: 'user-1', destinationSource: 'ai_tool' },
     );
   });
@@ -387,7 +387,7 @@ describe('createNewContactForTask — the refusing sibling for identity_onboardi
     expect(h.wheres).toHaveLength(0);
     expect(h.createContact).toHaveBeenCalledWith(
       expect.anything(),
-      { orgId: ORG, email: 'priya@customer.example', name: 'Priya Raman', title: null, siteId: null, roles: [] },
+      { orgId: ORG, email: 'priya@customer.example', name: 'Priya Raman', title: null, siteId: null, roles: [], createdVia: 'ai' },
       { userId: null, destinationSource: 'ai_tool' },
     );
   });

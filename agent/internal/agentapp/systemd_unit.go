@@ -27,6 +27,9 @@ import (
 // on an ordinary enrolled Linux agent), so systemd escalated SIGTERM to SIGKILL
 // on routine stops and restarts (#3323). Deployed hosts pick this up on the
 // next agent start via reconcileServiceUnitIfNeeded.
+// The After= ordering on systemd-logind.service came without a bump: the
+// agent asks logind once more if it finds none at start, so deployed hosts
+// need not rewrite their unit for it; new installs and the next bump carry it.
 const currentUnitVersion = 5
 
 const unitVersionPrefix = "# breeze-unit-version:"
@@ -37,7 +40,7 @@ const unitVersionPrefix = "# breeze-unit-version:"
 const linuxUnit = `[Unit]
 Description=Breeze RMM Agent
 Documentation=https://github.com/breeze-rmm/breeze
-After=network-online.target
+After=network-online.target systemd-logind.service
 Wants=network-online.target
 StartLimitIntervalSec=60
 StartLimitBurst=5

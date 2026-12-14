@@ -43,7 +43,7 @@
  * ceiling AND in every per-org term — it could be exercised in any of them.
  */
 import { createHash } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ASSESSMENT_AUTONOMY_LEVELS, toAssessmentAutonomyLevel, type AssessmentAutonomyLevel } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -704,7 +704,16 @@ export const wispCeilingSnapshotSchema = z.object({
 export async function resolveGrantCeiling(
   grantId: string,
   revisionId: string,
-  opts: { allowPaused?: boolean } = {},
+  opts: {
+    allowPaused?: boolean;
+    /**
+     * W03b (#12956, C11): judge `expires_at` by the database clock
+     * (`clock_timestamp()`, in the grant read itself) instead of this
+     * process's clock. The unattended eligibility function sets it, so its
+     * grant term and this ceiling agree whatever the worker's clock says.
+     */
+    databaseTime?: boolean;
+  } = {},
 ): Promise<GrantCeiling> {
   // Deployment switch: with Wisp off nothing runs under a grant, including
   // work admitted before the flag flipped. Runs and releases treat it as a
@@ -720,6 +729,7 @@ export async function resolveGrantCeiling(
           grantorUserId: wispGrants.grantorUserId,
           status: wispGrants.status,
           expiresAt: wispGrants.expiresAt,
+          unexpiredByDatabase: sql<boolean>`(${wispGrants.expiresAt} > clock_timestamp())`,
           unattendedReads: wispGrants.unattendedReads,
           assessmentAutonomy: wispGrants.assessmentAutonomy,
         })
@@ -740,7 +750,10 @@ export async function resolveGrantCeiling(
   }
   const readablePause = opts.allowPaused === true && grant.status === 'paused';
   if (grant.status !== 'active' && !readablePause) throw new GrantInactiveError(grantId, grant.status);
-  if (!(grant.expiresAt instanceof Date) || grant.expiresAt.getTime() <= Date.now()) {
+  const unexpired = opts.databaseTime === true
+    ? grant.unexpiredByDatabase === true
+    : grant.expiresAt instanceof Date && grant.expiresAt.getTime() > Date.now();
+  if (!unexpired) {
     throw new GrantInactiveError(grantId, 'expired');
   }
   const parsed = wispCeilingSnapshotSchema.safeParse(revision.ceilingSnapshot);

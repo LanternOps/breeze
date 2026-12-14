@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import type { z } from 'zod';
 import { toolInputSchemas } from '../aiToolSchemas';
 import { aiTools } from '../aiTools';
@@ -67,6 +68,16 @@ function unclassifiedIdFields(): string[] {
   return out.sort();
 }
 
+// This classification covers every registered tool. Tools owned by a hidden feature (feature
+// maturity registry) leave the catalog until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+beforeAll(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('flow-eligible core tools: id-typed inputs are classified', () => {
   it('the introspection sees the known classified fields (guards against a vacuous scan)', () => {
     const shape = topLevelShape(toolInputSchemas.run_script!);
@@ -81,7 +92,7 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
 
   // Full-control W02 (#6756) added the PSA/billing write tools' ids
   // (manage_tickets, manage_quotes, manage_billing_catalog,
-  // manage_notification_channels, manage_saved_filters, test_webhook): each
+  // manage_notification_channels, test_webhook): each
   // handler re-checks org/partner/site reach at run time (see the
   // aiTools*WritesScope integration suites). Save-time owner checks for them
   // need new FLOW_OWNED_REFERENCE_FIELDS kinds — a follow-up, flows are flag-off.
@@ -391,7 +402,6 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "manage_quotes.lineId",
         "manage_quotes.lineIds",
         "manage_quotes.quoteId",
-        "manage_saved_filters.filterId",
         "manage_security_policies.orgId",
         "manage_security_policies.policyId",
         "manage_security_recommendations.orgId",

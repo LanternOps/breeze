@@ -141,6 +141,13 @@ export const patches = pgTable('patches', {
   detectScript: text('detect_script'),
   metadata: jsonb('metadata'),
   cveIds: text('cve_ids').array(),
+  // The curated third-party catalog entry this row's key names, set from the
+  // key alone (routes/agents/patches.ts, the 2027-02-14-140000 migration).
+  // Only for such a row are the shared title and vendor authoritative; for any
+  // other row each device's own report wins (services/patchReportedAttributes.ts).
+  // FK patches_curated_catalog_id_fk (ON DELETE SET NULL) lives in the migration:
+  // thirdPartyCatalog.ts imports this file.
+  curatedCatalogId: uuid('curated_catalog_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -251,6 +258,23 @@ export const devicePatches = pgTable('device_patches', {
   // A lane only delivers its vendor's updates, so NULL (an Intel driver on a Surface,
   // say) is never left to one. Constrained by device_patches_reported_update_owner_chk.
   reportedUpdateOwner: varchar('reported_update_owner', { length: 16 }),
+  // This device's own report of whether the update needs a restart, and of the
+  // update's description. Per device on purpose: the shared `patches` row is
+  // read by every tenant, so one device's report must not change what another
+  // tenant sees or what another tenant's patch job does. NULL = this device has
+  // not reported a value (older agents, or a row not re-reported since the
+  // column was added); readers then fall back to the shared value. See
+  // services/patchReportedAttributes.ts.
+  reportedRequiresReboot: boolean('reported_requires_reboot'),
+  reportedDescription: text('reported_description'),
+  // This device's own report of what the update is: its title, vendor,
+  // package id (the selector a per-device install sends back to this device
+  // only) and release date (the anchor of this device's deferral window).
+  // Same rule as above: never written to the shared row; NULL = not reported.
+  reportedTitle: varchar('reported_title', { length: 500 }),
+  reportedVendor: varchar('reported_vendor', { length: 255 }),
+  reportedPackageId: varchar('reported_package_id', { length: 256 }),
+  reportedReleaseDate: date('reported_release_date'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -260,7 +284,12 @@ export const devicePatches = pgTable('device_patches', {
   pendingIdx: index('idx_device_patches_pending').on(table.deviceId).where(sql`status = 'pending'`),
   orgInstalledAtIdx: index('device_patches_org_installed_at_idx')
     .on(table.orgId, table.installedAt)
-    .where(sql`${table.status} = 'installed'`)
+    .where(sql`${table.status} = 'installed'`),
+  // The newest category reported for a patch (GET /patches,
+  // catalogEffectivePatchCategorySql).
+  reportedCategoryLatestIdx: index('idx_device_patches_reported_category_latest')
+    .on(table.patchId, table.lastCheckedAt.desc().nullsLast(), table.id.desc())
+    .where(sql`reported_category IS NOT NULL`)
 }));
 
 export const patchJobs = pgTable('patch_jobs', {

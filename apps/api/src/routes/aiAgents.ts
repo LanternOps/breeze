@@ -1,4 +1,5 @@
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
+import { runVerdictSql } from '../services/aiAgents/runVerdict';
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -63,6 +64,7 @@ import { AI_AGENTS_ENV_FLAG_NAME, aiAgentsEnvFlagEnabled } from '../services/aiA
 import { enqueueImpactRollupForOrgs } from '../jobs/aiAgentImpactRollup';
 import { loadImpactSummary } from '../services/aiAgents/impactQuery';
 import { loadMeasuredImpact } from '../services/aiAgents/impactMeasured';
+import { loadHelpdeskImpact } from '../services/aiAgents/impactHelpdesk';
 import { lastCompleteUtcDay, shiftUtcDay } from '../services/aiAgents/impactRollup';
 import {
   ImpactPartnerNotFoundError,
@@ -89,7 +91,7 @@ import {
 import { loadActOpReliability, loadGraduationRows } from '../services/aiAgents/graduationService';
 import { demoteSupervisedKey } from '../services/aiAgents/supervisedKeyDemote';
 import { revokeWispPromotionByOperator, WISP_BASELINE_AGENT_KIND } from '../services/wisp/promotions';
-import { POLICY_DECIDABLE_TIER3 } from '../services/actionIntents/policyDecidable';
+import { listPolicyDecidableKeyEntries } from '../services/actionIntents/policyDecidable';
 import { ActionIntentError, createActionIntent } from '../services/actionIntents/intentService';
 import { computeExposureBudget } from '../services/actionIntents/exposureBudget';
 import { createAndEnqueueAgentRun } from '../services/aiAgents/runService';
@@ -582,11 +584,7 @@ aiAgentsRoutes.get(
  * never be policy-decided; see registryCheck in policyDecide.ts).
  */
 aiAgentsRoutes.get('/policy-decidable-keys', scopes, requireAiRead, async (c) => {
-  return c.json({
-    data: POLICY_DECIDABLE_TIER3
-      .filter((entry) => entry.headlessCompatible)
-      .map((entry) => ({ key: entry.key, toolName: entry.toolName, action: entry.action, note: entry.note })),
-  });
+  return c.json({ data: listPolicyDecidableKeyEntries() });
 });
 
 /**
@@ -1397,7 +1395,7 @@ aiAgentsRoutes.get(
         // full outcome (which is where the SAFE-projection risk lives) has
         // no business leaving Postgres for a row that isn't the one the
         // caller asked to see in detail.
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
         // Same posture, one step further: `runVerdict` alone UNDERSTATES the
         // run (a sweep that found six problems and was allowed to execute
         // none of them still rolls up `no_action`), so the list needs the
@@ -2051,6 +2049,39 @@ aiAgentsRoutes.get(
 );
 
 /**
+ * AI-run helpdesk loop W01 (#4176, #12384) —
+ * `GET /ai/agents/impact/helpdesk?window=7|30|90[&orgId]`.
+ *
+ * How AI reply drafts ended and how many approval cards ticket-linked runs
+ * raised. Same gate and org rules as `/impact/measured`; a site-restricted
+ * caller gets the band omitted (not a 403) inside `loadHelpdeskImpact`.
+ */
+aiAgentsRoutes.get(
+  '/impact/helpdesk',
+  scopes,
+  requireAiRead,
+  zValidator('query', impactMeasuredQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+
+    if (query.orgId !== undefined) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return c.json({ error: 'Access to this organization denied' }, 403);
+      }
+    } else if (auth.scope === 'system') {
+      return c.json({
+        error: 'org_id_required',
+        message: 'A system-scoped impact query must name one organization.',
+      }, 400);
+    }
+
+    const data = await loadHelpdeskImpact(auth, query);
+    return c.json({ data });
+  },
+);
+
+/**
  * `POST /ai/agents/impact/rebuild[?orgId]` — manual refresh. Targets one org
  * (`orgId`, 403 if inaccessible) or every org the caller can reach
  * (`auth.accessibleOrgIds`; `null` means unrestricted system scope, which
@@ -2214,7 +2245,7 @@ aiAgentsRoutes.get(
         status: aiAgentRuns.status,
         triggerKind: aiAgentRuns.triggerKind,
         profile: aiAgentRuns.profile,
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
         // Shares `mapRunListItem` with the org-wide list above, so it shares
         // its wire shape too — including the findings count and the summary
         // excerpt. Counted in Postgres for the same reason: never select the

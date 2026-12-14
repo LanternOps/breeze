@@ -623,7 +623,7 @@ describe('CorrelatedAlertGroups', () => {
   it('marks the correlations tab active on the correlations route', () => {
     render(<AlertsTabStrip currentPath="/alerts/correlations" />);
 
-    expect(screen.getByRole('link', { name: 'Correlations' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Correlations (Beta)' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('labels the correlations tab as disabled when alert correlation is disabled', async () => {
@@ -639,7 +639,7 @@ describe('CorrelatedAlertGroups', () => {
     render(<AlertsTabStrip currentPath="/alerts" />);
 
     expect(await screen.findByText('Correlations disabled')).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('link', { name: 'Correlations' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Correlations (Beta)' })).toBeNull();
   });
 });
 

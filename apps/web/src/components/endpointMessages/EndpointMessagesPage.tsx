@@ -17,6 +17,7 @@ import {
 import EndpointMessageDetailView from './EndpointMessageDetailView';
 import { SeverityBadge, StatusSummary } from './messageBadges';
 import { randomUuid } from '@/lib/randomUuid';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const PAGE_SIZE = 50;
 const RESEND_ERROR_CODES = new Set(['retracted', 'body_purged', 'in_progress', 'idempotency_conflict', 'nothing_to_resend']);
@@ -168,7 +169,10 @@ export default function EndpointMessagesPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t('endpointMessages.history.title')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {t('endpointMessages.history.title')}
+          <MaturityBadge feature="endpoint_messages" className="ml-2 align-middle" />
+        </h1>
         <p className="text-sm text-muted-foreground">{t('endpointMessages.history.description')}</p>
       </div>
 

@@ -32,7 +32,7 @@ import { findForeignSnapshotClaim } from './backupSnapshotOwnership';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import { attestAgentResultSnapshot, attestLateAgentResult, attestedJobIdForSnapshot } from './backupAttestation';
 import { recordBackupAttestation, recordSnapshotFileIndex, recordSnapshotPublishRefused } from './backupMetrics';
-import { stripInlineIndexDropNote } from '@breeze/shared';
+import { isHypervBackupKind, stripInlineIndexDropNote } from '@breeze/shared';
 import {
   SNAPSHOT_ID_RESERVATION_CONSTRAINT,
   allowedSnapshotIdsForJob,
@@ -344,12 +344,13 @@ function getFirstStringValue(
   return null;
 }
 
-function buildSnapshotLabel(
+export function buildSnapshotLabel(
   metadata: Record<string, unknown>,
   timestamp: Date,
 ): string {
   const vmName = getStringValue(metadata, 'vmName');
-  if (metadata.backupKind === 'hyperv_export' && vmName) {
+  // Both Hyper-V kinds (export and checkpoint, #13125 W05a) label the same way.
+  if (isHypervBackupKind(metadata.backupKind) && vmName) {
     return `Hyper-V ${vmName} ${timestamp.toISOString().slice(0, 10)}`;
   }
 

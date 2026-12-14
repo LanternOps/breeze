@@ -67,6 +67,19 @@ export const CONCERN_STATUSES = ['open', 'snoozed', 'resolved', 'dismissed'] as 
 export type ConcernStatus = (typeof CONCERN_STATUSES)[number];
 export const LIVE_CONCERN_STATUSES = ['open', 'snoozed'] as const satisfies readonly ConcernStatus[];
 
+/**
+ * #12946: how many live concerns need the reader, counted by the server over
+ * every visible concern (not the length of a capped list). Open and snoozed;
+ * the children of an open rollup parent count once, as the parent
+ * (`foldedUnderRollup`); Wisp's info-level readiness notes count nowhere
+ * (`isReadinessNote`). `bySeverity` sums to `total`. Carried by
+ * `GET /wisp/concerns` and the home payload.
+ */
+export interface WispNeedsYouCount {
+  total: number;
+  bySeverity: Record<ConcernSeverity, number>;
+}
+
 /** One tap "useful / not useful" on a nudged concern (w00 A34). */
 export const CONCERN_FEEDBACK_VALUES = ['useful', 'not_useful'] as const;
 export type ConcernFeedback = (typeof CONCERN_FEEDBACK_VALUES)[number];

@@ -1,0 +1,14 @@
+-- invoice_stripe_payments.checkout_return_binding_hash: SHA-256 (hex) of the
+-- random value the public Pay request gave the paying browser in an http-only
+-- cookie when it opened this Checkout session. NULL for sessions opened by the
+-- staff or portal Pay, and for every session opened before this column existed
+-- (no backfill: nothing can prove which browser opened them).
+--
+-- Read by POST /invoices/public/settle-return: the return hands back the
+-- invoice's public link only to the browser whose cookie hashes to this value.
+-- Any other return still settles, and lands on "use the link in your email".
+--
+-- Tenancy: no new table and no policy change. invoice_stripe_payments keeps its
+-- existing org policies; the column is classified `excludedSensitive` in
+-- CORE_TENANT_EXPORT_POLICY (verifier material, like the link token hash).
+ALTER TABLE invoice_stripe_payments ADD COLUMN IF NOT EXISTS checkout_return_binding_hash char(64);

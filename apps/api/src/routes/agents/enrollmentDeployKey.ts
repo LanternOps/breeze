@@ -23,7 +23,11 @@
  *   4. the key's optional source CIDRs against the client IP the per-IP limit
  *      used (403 `deploy_key_source_not_allowed`);
  *   5. the per-key and per-partner rate buckets, outside any DB context, fail
- *      closed (429 `deploy_key_rate_limited`);
+ *      closed (429 `deploy_key_rate_limited`); a bucket refusal raises the
+ *      §10.5 rate alert, as a per-key or partner cap refusal in step 9 raises
+ *      the cap alert; an enrollment that brings either count to its cap
+ *      raises it too, after commit (services/deployKeys/alerts.ts, never
+ *      awaited);
  *   6. the eligibility rule (services/deployKeys/eligibility.ts): 403
  *      `deploy_key_enrollment_unavailable`, the detail in the audit row only;
  *   7. the holding org + site, read only (findUnassignedPoolOrg, own context):
@@ -80,6 +84,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { devicePoolAssignmentEvents, devices, partnerDeployKeys } from '../../db/schema';
 import { collectAgentCredentialHashes } from '../../services/agentCredentialHashes';
 import { writeAuditEvent } from '../../services/auditEvents';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
 import { recordAgentEnrollment } from '../../services/anomalyMetrics';
 import { captureException } from '../../services/sentry';
 import { getRedis } from '../../services/redis';
@@ -97,10 +102,11 @@ import {
   type DeployKeyKeyRefusalReason,
 } from '../../services/deployKeys/enrollmentGate';
 import { checkDeployKeyRateBuckets } from '../../services/unassignedPool/enrollmentRateBuckets';
+import { queueDeployKeyAlert } from '../../services/deployKeys/alerts';
 import { isDeployKeyEnrollmentEnabled, preAssignmentPlatformEnabled } from '../../services/unassignedPool/switches';
 import { findUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 import { lockPartnerHoldingArea } from '../../services/unassignedPool/holdingAreaLock';
-import { parkedCertificateLifetimeDays } from '../../services/unassignedPool/limits';
+import { PARKED_DEVICES_PER_PARTNER_MAX, parkedCertificateLifetimeDays } from '../../services/unassignedPool/limits';
 import {
   admitDeployKeyParkedCapacity,
   admitParkedEnrollment,
@@ -110,6 +116,7 @@ import {
 import { disconnectAgentCredentialGeneration, publishAgentCredentialRevocation } from '../agentWs';
 import { buildEnrollmentResponseBody } from './enrollmentResponse';
 import { issueMtlsCertForDevice } from './helpers';
+import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
 import {
   collidingDeviceColumns,
   findAuthenticatedCollider,
@@ -117,9 +124,11 @@ import {
   getProvidedExistingDeviceToken,
   mintEnrollmentCredentials,
   reenrollDeviceSet,
+  withheldReenrollmentRole,
   writeEnrollmentInventory,
   type EnrollBody,
 } from './enrollmentDeviceWrite';
+import { recordWithheldAgentReportedRole } from '../../services/agentReportedDeviceRole';
 
 /** Seconds an agent is told to wait after the device write lost every lock race. */
 const ENROLLMENT_CONTENDED_RETRY_AFTER_SECONDS = 2;
@@ -169,6 +178,14 @@ const keySelection = {
   sourceCidrs: partnerDeployKeys.sourceCidrs,
 };
 
+/** Parked counts right after one enrollment, for the "cap reached" alert. */
+interface CapsAfter {
+  keyParked: number;
+  keyMaxParked: number;
+  /** Null for an in-place re-enrollment, which adds no parked device. */
+  partnerParked: number | null;
+}
+
 export async function enrollWithDeployKey(
   c: Context,
   data: EnrollBody,
@@ -196,12 +213,24 @@ export async function enrollWithDeployKey(
   };
 
   const refuseKey = (reason: DeployKeyKeyRefusalReason, key: ResolvedKey | null) => {
-    deny({
-      orgId: null,
-      reason,
-      message: KEY_REFUSAL_MESSAGE[reason],
-      details: key ? { deployKeyId: key.id, partnerId: key.partnerId } : {},
-    });
+    if (key) {
+      deny({
+        orgId: null,
+        reason,
+        message: KEY_REFUSAL_MESSAGE[reason],
+        details: { deployKeyId: key.id, partnerId: key.partnerId },
+      });
+    } else {
+      // No key, so no partner is known: counted per source and written once
+      // per interval, the way the org-key path records an unknown key.
+      recordAggregatedRefusal(c, {
+        action: 'agent.enroll',
+        reason,
+        resourceType: 'device',
+        errorMessage: KEY_REFUSAL_MESSAGE[reason],
+        sample: { hostname: data.hostname },
+      });
+    }
     return c.json({ error: KEY_REFUSAL_MESSAGE[reason], reason }, 401);
   };
 
@@ -260,6 +289,11 @@ export async function enrollWithDeployKey(
   if (!rate.allowed) {
     deny({ orgId: null, reason: 'deploy_key_rate_limited', message: 'Deploy-key enrollment rate limit exceeded', details: { ...keyRef, bucket: rate.bucket } });
     recordAgentEnrollment('denied', partnerId);
+    // §10.5 anomaly alert (wave D-2). Not for 'unavailable': that is Redis
+    // failing closed, not enrollments above the expected rate.
+    if (rate.bucket === 'key' || rate.bucket === 'partner') {
+      queueDeployKeyAlert({ kind: 'rate_exceeded', partnerId, deployKeyId: key.id, bucket: rate.bucket });
+    }
     c.header('Retry-After', String(rate.retryAfterSeconds));
     return c.json({ error: 'Enrollment rate limit exceeded', reason: 'deploy_key_rate_limited' }, 429);
   }
@@ -286,11 +320,14 @@ export async function enrollWithDeployKey(
     | {
         device: { id: string; siteId: string };
         inPlace: boolean;
+        /** The role report an in-place re-enrollment kept off the row, if any. */
+        withheldRole: { from: string | null; reported: string } | null;
         replacedAgentId?: string;
         replacedCredentialHashes?: string[];
         mtls: Awaited<ReturnType<typeof issueMtlsCertForDevice>>;
         collidingDeviceIds: string[];
         ledgerEventId: string;
+        capsAfter: CapsAfter;
       };
 
   // 9. Collision lookup + device transaction + certificate, one system context.
@@ -334,13 +371,17 @@ export async function enrollWithDeployKey(
     }
     const inPlace = authenticated;
 
-    let written: { device: { id: string; siteId: string; createdAt: Date }; ledgerEventId: string };
+    let written: { device: { id: string; siteId: string; createdAt: Date }; ledgerEventId: string; capsAfter: CapsAfter };
     try {
       written = await retryOnTransientLockError('deploy_key_enrollment', () => db.transaction(async (tx) => {
+        // Counts after this enrollment, read under the holding-area lock, for
+        // the §10.5 "cap reached" alert (sent after commit). An in-place
+        // re-enrollment adds no device to the partner's count.
+        let partnerParkedAfter: number | null = null;
         if (inPlace) {
           await lockPartnerHoldingArea(tx, partnerId);
         } else {
-          await admitParkedEnrollment(tx, { partnerId, holdingOrgId: pool.orgId });
+          partnerParkedAfter = (await admitParkedEnrollment(tx, { partnerId, holdingOrgId: pool.orgId })).parkedCount + 1;
         }
 
         const [locked] = await tx
@@ -368,7 +409,7 @@ export async function enrollWithDeployKey(
         // Per-key parked cap. An in-place re-enrollment adds no parked device,
         // but moves the device's attribution to this key, so it counts unless
         // the device is already this key's.
-        await admitDeployKeyParkedCapacity(tx, {
+        const { parkedByKey } = await admitDeployKeyParkedCapacity(tx, {
           holdingOrgId: pool.orgId,
           deployKeyId: locked.id,
           maxParked: locked.maxParked,
@@ -385,7 +426,7 @@ export async function enrollWithDeployKey(
           // own-device-row-allowlisted: deploy-key-reenroll-matched-parked-row
           [dev] = await tx
             .update(devices)
-            .set(reenrollDeviceSet({ data, credentials, enrollmentIp }))
+            .set(reenrollDeviceSet({ data, credentials, enrollmentIp, existing: inPlace }))
             .where(and(
               eq(devices.id, inPlace.id),
               eq(devices.agentId, inPlace.agentId),
@@ -448,7 +489,11 @@ export async function enrollWithDeployKey(
           .returning({ id: devicePoolAssignmentEvents.id });
         if (!ledger) throw new Error('enrolled ledger row was not written');
 
-        return { device: dev, ledgerEventId: ledger.id };
+        return {
+          device: dev,
+          ledgerEventId: ledger.id,
+          capsAfter: { keyParked: parkedByKey + 1, keyMaxParked: locked.maxParked, partnerParked: partnerParkedAfter },
+        };
       }));
     } catch (err) {
       if (err instanceof DeployKeyEnrollRefusal) {
@@ -459,11 +504,13 @@ export async function enrollWithDeployKey(
       if (err instanceof ParkedCapReachedError) {
         deny({ orgId: pool.orgId, reason: 'parked_cap_reached', message: err.message, details: { ...keyRef, parkedCount: err.parkedCount } });
         recordAgentEnrollment('error', partnerId);
+        queueDeployKeyAlert({ kind: 'partner_parked_cap', partnerId, deployKeyId: key.id, parkedCount: err.parkedCount });
         return c.json({ error: 'The holding area is full; assign or remove waiting devices first', reason: 'parked_cap_reached' }, 409);
       }
       if (err instanceof DeployKeyParkedCapReachedError) {
         deny({ orgId: pool.orgId, reason: 'deploy_key_parked_cap_reached', message: err.message, details: { ...keyRef, parkedCount: err.parkedCount, maxParked: err.maxParked } });
         recordAgentEnrollment('error', partnerId);
+        queueDeployKeyAlert({ kind: 'key_parked_cap', partnerId, deployKeyId: key.id, parkedCount: err.parkedCount, maxParked: err.maxParked });
         return c.json({ error: 'This deploy key already has its maximum of devices waiting for assignment', reason: 'deploy_key_parked_cap_reached' }, 409);
       }
       if (isTransientLockError(err)) {
@@ -482,6 +529,16 @@ export async function enrollWithDeployKey(
       throw err;
     }
 
+    // #13430 — as on the org-key path (enrollment.ts): a fresh row, or an
+    // in-place re-enroll that set status back to `pending`, is evaluated
+    // against its org's dynamic groups now. Enqueue only, never awaited.
+    void requestDeviceGroupReevaluation({
+      deviceId: written.device.id,
+      orgId: pool.orgId,
+      eventType: 'device.created',
+      reason: 'device_enrolled',
+    });
+
     // Spec §10.4 / §13 decision 9: a pool-enrolled certificate lives no
     // longer than the device's parking window (measured from created_at,
     // which an in-place re-enrollment keeps). Parked renewal is refused
@@ -494,15 +551,28 @@ export async function enrollWithDeployKey(
     return {
       device: written.device,
       inPlace: Boolean(inPlace),
+      withheldRole: inPlace ? withheldReenrollmentRole(inPlace, data) : null,
       replacedAgentId: inPlace?.agentId,
       replacedCredentialHashes: inPlace ? collectAgentCredentialHashes(inPlace) : undefined,
       mtls,
       collidingDeviceIds: colliders.map((candidate) => candidate.id),
       ledgerEventId: written.ledgerEventId,
+      capsAfter: written.capsAfter,
     };
   }));
 
   if (outcome instanceof Response) return outcome;
+
+  // §10.5: the enrollment that brings the key to its sub-cap, or the partner
+  // to its cap, alerts (wave D-2). After commit, never awaited, deduplicated
+  // per day with the refusal alerts of the same kind.
+  const { capsAfter } = outcome;
+  if (capsAfter.keyParked >= capsAfter.keyMaxParked) {
+    queueDeployKeyAlert({ kind: 'key_parked_cap', partnerId, deployKeyId: key.id, parkedCount: capsAfter.keyParked, maxParked: capsAfter.keyMaxParked });
+  }
+  if (capsAfter.partnerParked !== null && capsAfter.partnerParked >= PARKED_DEVICES_PER_PARTNER_MAX) {
+    queueDeployKeyAlert({ kind: 'partner_parked_cap', partnerId, deployKeyId: key.id, parkedCount: capsAfter.partnerParked });
+  }
 
   // After commit: sever the replaced install's sockets (in-place only).
   if (outcome.replacedAgentId) {
@@ -526,6 +596,15 @@ export async function enrollWithDeployKey(
   }
 
   recordAgentEnrollment('success', partnerId);
+  // As the org-key path does: the role report the re-enrollment kept off the row.
+  if (outcome.withheldRole) {
+    recordWithheldAgentReportedRole(c, {
+      orgId: pool.orgId,
+      deviceId: outcome.device.id,
+      agentId: credentials.agentId,
+      ...outcome.withheldRole,
+    });
+  }
   writeAuditEvent(c, {
     orgId: pool.orgId,
     actorType: 'agent',

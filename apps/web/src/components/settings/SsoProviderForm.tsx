@@ -10,7 +10,10 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 const createSsoProviderSchema = (t: TFunction) => z.object({
   name: z.string().min(1, t('ssoProviderForm.providerNameIsRequired')),
-  type: z.enum(['oidc', 'saml']),
+  // New providers are created with OpenID Connect only (the API rejects 'saml'
+  // on create), and a provider's type cannot be changed. The page omits `type`
+  // from edit PATCHes, so a legacy SAML row stays editable.
+  type: z.literal('oidc'),
   // Ownership axis (#2183, mirrors software policies #2126): 'partner' = a
   // partner-wide provider used for technician login. Surfaced on create only,
   // for partner-scope users (showOwnerScope); the server derives the partner

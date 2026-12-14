@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { acquireScrollLock } from './scrollLock';
 import { tabbableNodes } from './tabbable';
 import { createPortal } from 'react-dom';
@@ -28,6 +28,12 @@ export interface DrawerProps {
    * keyboard users — the repo's tooltip rule.
    */
   closeDisabledReason?: string;
+  /**
+   * Ref to the title heading. When given, the heading is programmatically
+   * focusable (tabIndex -1, not a tab stop) so a call site can move focus to
+   * it after the body changes underneath the reader.
+   */
+  headingRef?: Ref<HTMLHeadingElement>;
   children: ReactNode;
 }
 
@@ -39,6 +45,7 @@ export function Drawer({
   dataTestId = 'drawer',
   closeDisabled = false,
   closeDisabledReason,
+  headingRef,
   children,
 }: DrawerProps) {
   const { t } = useTranslation('common');
@@ -59,6 +66,10 @@ export function Drawer({
       // detail view always put keyboard focus on "exit" instead of the task.
       // Falls back to the panel itself (not the close button) when the body
       // has nothing focusable.
+      // Runs once per open, and only if nothing has moved focus into the
+      // panel yet: a frame can land after the caller (or the person) already
+      // put focus somewhere deliberate, and must not take it back.
+      if (panelRef.current?.contains(document.activeElement)) return;
       const [first] = tabbableNodes(bodyRef.current);
       (first ?? panelRef.current)?.focus();
     });
@@ -125,7 +136,12 @@ export function Drawer({
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b px-5 py-4">
-          <h2 id={titleId} className="min-w-0 text-base font-semibold">
+          <h2
+            id={titleId}
+            ref={headingRef}
+            tabIndex={headingRef ? -1 : undefined}
+            className="min-w-0 text-base font-semibold focus:outline-hidden"
+          >
             {title}
           </h2>
           {/* aria-disabled, never `disabled`: a `disabled` button drops out of

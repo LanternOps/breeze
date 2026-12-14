@@ -42,12 +42,14 @@ describe('SLAConfigDialog API contract', () => {
   it('creates with the API field names', async () => {
     render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
+    fireEvent.click(await screen.findByLabelText(/h1/));
     const create = screen.getByRole('button', { name: /^create$/i });
     await waitFor(() => expect(create).toBeEnabled());
     fireEvent.click(create);
     await waitFor(() => expect(lastWrite()).toBeDefined());
     const w = lastWrite()!;
     expect(w.method).toBe('POST');
+    expect(w.body.targetDevices).toEqual(['11111111-1111-4111-8111-111111111111']);
     expect(w.body).toMatchObject({ name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, alertOnBreach: true });
     expect(w.body).not.toHaveProperty('rpoMinutes');
     expect(w.body).not.toHaveProperty('rtoMinutes');
@@ -75,5 +77,30 @@ describe('SLAConfigDialog API contract', () => {
       rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: false, alertOnBreach: false,
       targetDevices: ['11111111-1111-4111-8111-111111111111'], targetGroups: [],
     });
+  });
+
+  it('refuses to create with no device or group selected, without calling the API (#12335)', async () => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Empty' } });
+    await screen.findByLabelText(/h1/);
+    const create = screen.getByRole('button', { name: /^create$/i });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    expect(await screen.findByText('Choose at least one device or device group.')).toBeInTheDocument();
+    expect(lastWrite()).toBeUndefined();
+  });
+
+  it('lets a legacy empty-scope row be retuned without sending targets, but refuses clearing a real scope', async () => {
+    const legacy = { id: 'c-9', name: 'Old', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true, targetDevices: [], targetGroups: [] };
+    const { unmount } = render(<SLAConfigDialog config={legacy} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByDisplayValue('30'), { target: { value: '45' } });
+    const update = screen.getByRole('button', { name: /^update$/i });
+    await waitFor(() => expect(update).toBeEnabled());
+    fireEvent.click(update);
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body).toMatchObject({ rpoTargetMinutes: 45 });
+    expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
+    expect(lastWrite()!.body).not.toHaveProperty('targetGroups');
+    unmount();
   });
 });

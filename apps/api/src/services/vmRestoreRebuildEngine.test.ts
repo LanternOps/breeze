@@ -59,6 +59,7 @@ vi.mock('./backupMetrics', () => ({
 }));
 
 import { startRebuildEngineVmRestore, type RebuildEngineVmRestoreInput } from './vmRestoreRebuildEngine';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 
 const input: RebuildEngineVmRestoreInput = {
   orgId: ORG_ID,
@@ -91,6 +92,19 @@ describe('startRebuildEngineVmRestore — host/platform matching (W06d)', () => 
     mocks.select.mockReset();
     mocks.insert.mockReset();
     mocks.update.mockReset();
+  });
+
+  it('refuses a checkpoint with a valid disk layout and positive bare-metal verdict before looking up the host', async () => {
+    mocks.select.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, deviceId: DEVICE_ID, layoutManifest: { platform: 'linux', disks: [] },
+      bareMetalRestorable: true, coverageKind: 'seed_checkpoint',
+    }])).mockReturnValueOnce(hostRow('linux'));
+    mockRowsAndQueue();
+    expect(await startRebuildEngineVmRestore(input)).toMatchObject({
+      ok: false, status: 409, error: 'checkpoint_selective_only',
+    });
+    expect(mocks.select).toHaveBeenCalledTimes(1);
+    expect(mocks.createBareMetalRecovery).not.toHaveBeenCalled();
   });
 
   // R31
@@ -290,5 +304,46 @@ describe('startRebuildEngineVmRestore — snapshot integrity', () => {
     expect(result.ok).toBe(true);
     expect(bindRecovery).toHaveBeenCalledWith(RECOVERY_ID);
     expect(bindRecovery.mock.invocationCallOrder[0]).toBeLessThan(mocks.queueBareMetalRebuild.mock.invocationCallOrder[0]!);
+  });
+});
+
+describe("startRebuildEngineVmRestore — host's organization or partner not active", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.select.mockReset();
+    mocks.insert.mockReset();
+    mocks.update.mockReset();
+  });
+
+  it('carries the refusal out, fails the restore job and cancels the recovery', async () => {
+    mocks.select
+      .mockReturnValueOnce(snapshotRow({ platform: 'linux', disks: [] }))
+      .mockReturnValueOnce(hostRow('linux'));
+    mockRowsAndQueue();
+    const failedJob = chainMock([]);
+    mocks.update.mockReset();
+    mocks.update.mockReturnValueOnce(failedJob);
+    mocks.cancelBareMetalRecovery.mockResolvedValue(undefined);
+    mocks.queueBareMetalRebuild.mockResolvedValue({
+      command: null,
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+
+    const result = await startRebuildEngineVmRestore(input);
+
+    expect(result).toEqual({
+      ok: false,
+      status: 502,
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+    expect(failedJob.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(mocks.recordBackupDispatchFailure).toHaveBeenCalledWith('manual_restore', 'enqueue_failed');
+    expect(mocks.cancelBareMetalRecovery).toHaveBeenCalledWith(expect.objectContaining({
+      recoveryId: RECOVERY_ID,
+      orgId: ORG_ID,
+      reason: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+    }));
   });
 });

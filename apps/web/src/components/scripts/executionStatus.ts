@@ -9,7 +9,7 @@
  * runtime assertion too.
  */
 import { AlertTriangle, Ban, CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
-import type { ExecutionStatus, CancelState } from '@breeze/shared';
+import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } from '@breeze/shared';
 
 type RowEntry = { label: string; color: string; icon: typeof CheckCircle };
 type DetailEntry = { label: string; color: string; bgColor: string; icon: typeof CheckCircle };
@@ -83,7 +83,12 @@ export function resolveExecutionStatusLabel(
 export function resolveExecutionStatusDescription(
   status: ExecutionStatus,
   deviceStatus?: string | null,
+  cancelPrevStatus?: ExecutionStatus | string | null,
 ): string {
+  // #13159 — stopped while still queued: it never reached the device.
+  if (isCancelledBeforeDelivery(status, cancelPrevStatus)) {
+    return 'statusDescription.cancelledBeforeDelivery';
+  }
   if ((status === 'pending' || status === 'queued') && deviceStatus === 'offline') {
     return 'statusDescription.deviceOffline';
   }

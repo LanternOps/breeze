@@ -10,7 +10,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// The group picker reads the signed-in user's partner-wide access; none here.
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -428,6 +429,38 @@ describe('ScriptExecutionModal secret parameters (#3409 PR4c-2)', () => {
 
     await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
     expect(onExecute.mock.calls[0][3]).toBe('user');
+  });
+});
+
+// #13076 — this dialog is the reference behaviour the device script picker was
+// brought in line with: Run as starts from the script's saved context, via the
+// shared `launchRunContextFor`.
+describe('ScriptExecutionModal starts from the saved Run as (#13076)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['user', 'user'],
+    ['system', 'system'],
+    ['elevated', 'system'],
+    [undefined, 'system'],
+  ] as const)('submits a script saved as %s as %s when Run as is untouched', async (saved, expected) => {
+    const onExecute = vi.fn().mockResolvedValue(admittedResult);
+    render(
+      <ScriptExecutionModal
+        script={{ ...baseScript, runAs: saved }}
+        devices={devices}
+        isOpen
+        onClose={vi.fn()}
+        onExecute={onExecute}
+      />
+    );
+
+    await execute();
+
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0][3]).toBe(expected);
   });
 });
 

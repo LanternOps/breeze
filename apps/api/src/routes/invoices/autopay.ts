@@ -73,7 +73,7 @@ invoiceAutopayRoutes.post('/:id/autopay/charge-now',
       const refusal = await requireBillingStepUp(c, { operation: 'autopay_charge_now', resource: { invoiceId },
         resourceDigest: autopayChargeNowResourceDigest({ invoiceId }), grant: body.data.stepUpGrant });
       if (refusal) return refusal;
-      const result = await attemptCollection({ invoiceId, scheduleId, initiatedBy: 'msp_charge_now' });
+      const result = await attemptCollection({ invoiceId, scheduleId, initiatedBy: 'msp_charge_now', initiatedByUserId: actor.userId });
       // outcome tells staff whether a payment was attempted (failed / requires_action)
       // or never started (deferred / refused); reason alone cannot.
       if (result.outcome !== 'created') return c.json({ error: result.reason, code: result.reason, outcome: result.outcome }, 409);

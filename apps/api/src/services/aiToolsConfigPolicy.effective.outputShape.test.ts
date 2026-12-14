@@ -9,14 +9,26 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn() },
 }));
-const { resolveEffectiveConfigMock } = vi.hoisted(() => ({ resolveEffectiveConfigMock: vi.fn() }));
+const { resolveEffectiveConfigMock, previewEffectiveConfigMock } = vi.hoisted(() => ({
+  resolveEffectiveConfigMock: vi.fn(),
+  previewEffectiveConfigMock: vi.fn(),
+}));
 vi.mock('./configurationPolicy', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./configurationPolicy')>()),
   resolveEffectiveConfig: resolveEffectiveConfigMock,
+  previewEffectiveConfig: previewEffectiveConfigMock,
+}));
+
+const { describeAppliedRestrictionsMock } = vi.hoisted(() => ({
+  describeAppliedRestrictionsMock: vi.fn(async (): Promise<Record<string, unknown>> => ({})),
+}));
+vi.mock('./effectiveConfigRestrictions', () => ({
+  describeAppliedRestrictions: describeAppliedRestrictionsMock,
 }));
 
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
+import { db } from '../db';
 import { registerConfigPolicyTools } from './aiToolsConfigPolicy';
 
 const DEVICE_ID = '22222222-2222-4222-8222-222222222222';
@@ -62,8 +74,19 @@ function effective() {
   };
 }
 
+/** Each authoring policy id this caller can read, with its owner (org_id NULL = partner-wide). */
+function policyOwnerRows(rows: Array<{ id: string; orgId: string | null }>) {
+  vi.mocked(db.select).mockImplementation((() => ({
+    from: () => ({ where: () => Promise.resolve(rows) }),
+  })) as never);
+}
+
 describe('get_effective_configuration output shape (#6745)', () => {
-  beforeEach(() => { vi.clearAllMocks(); resolveEffectiveConfigMock.mockResolvedValue(effective()); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveEffectiveConfigMock.mockResolvedValue(effective());
+    policyOwnerRows([{ id: POLICY_ID, orgId: 'org-1' }]);
+  });
 
   it('omits inlineSettings by default, reports which features carry them, and fits the budget', async () => {
     const raw = await tool().handler({ deviceId: DEVICE_ID }, auth());
@@ -135,5 +158,119 @@ describe('get_effective_configuration output shape (#6745)', () => {
     }
     const compact = JSON.parse(await tool().handler({ deviceId: DEVICE_ID }, auth())) as Record<string, any>;
     expect(compact.features.maintenance.effectiveSchedule).toBeUndefined();
+  });
+
+  describe('a remote-access row that applies as a restriction', () => {
+    const RESTRICTION = {
+      featureType: 'remote_access',
+      sourcePolicyId: POLICY_ID,
+      sourcePolicyName: 'Kiosk lock-down',
+      sourceLevel: 'device_group',
+      sourceTargetId: 'grp-1',
+      sourceTargetName: 'Kiosks',
+      appliedSettings: { webrtcDesktop: false, sessionPromptMode: 'consent' },
+    };
+
+    it('names the restricting policy and group on every page, and shows what the device gets with includeSettings', async () => {
+      describeAppliedRestrictionsMock.mockResolvedValue({ remote_access: RESTRICTION });
+
+      const compact = JSON.parse(await tool().handler({ deviceId: DEVICE_ID }, auth())) as Record<string, any>;
+      expect(compact.restrictions.remote_access).toMatchObject({
+        sourcePolicyName: 'Kiosk lock-down',
+        sourceTargetId: 'grp-1',
+        sourceTargetName: 'Kiosks',
+      });
+      expect(compact.restrictions.remote_access.appliedSettings).toBeUndefined();
+      expect(compact.restrictions.remote_access.note).toMatch(/stricter/i);
+
+      const full = JSON.parse(await tool().handler({ deviceId: DEVICE_ID, includeSettings: true, featureType: 'remote_access' }, auth())) as Record<string, any>;
+      expect(full.restrictions.remote_access.appliedSettings).toEqual(RESTRICTION.appliedSettings);
+    });
+
+    it('says on every page when the restricting settings could not be read, and why every remote capability is off', async () => {
+      describeAppliedRestrictionsMock.mockResolvedValue({
+        remote_access: { ...RESTRICTION, appliedSettings: { webrtcDesktop: false, remoteTools: false, restrictionUnreadable: true } },
+      });
+      const compact = JSON.parse(await tool().handler({ deviceId: DEVICE_ID }, auth())) as Record<string, any>;
+      expect(compact.restrictions.remote_access.restrictionUnreadable).toBe(true);
+      expect(compact.restrictions.remote_access.unreadableNote).toMatch(/could not be read/i);
+      expect(compact.restrictions.remote_access.appliedSettings).toBeUndefined();
+
+      describeAppliedRestrictionsMock.mockResolvedValue({ remote_access: RESTRICTION });
+      const readable = JSON.parse(await tool().handler({ deviceId: DEVICE_ID }, auth())) as Record<string, any>;
+      expect(readable.restrictions.remote_access).not.toHaveProperty('restrictionUnreadable');
+      expect(readable.restrictions.remote_access).not.toHaveProperty('unreadableNote');
+    });
+
+    it('narrows restrictions with featureType and omits the key when nothing restricts', async () => {
+      describeAppliedRestrictionsMock.mockResolvedValue({ remote_access: RESTRICTION });
+      const other = JSON.parse(await tool().handler({ deviceId: DEVICE_ID, featureType: 'patch' }, auth())) as Record<string, any>;
+      expect(other.restrictions).toBeUndefined();
+
+      describeAppliedRestrictionsMock.mockResolvedValue({});
+      const none = JSON.parse(await tool().handler({ deviceId: DEVICE_ID }, auth())) as Record<string, any>;
+      expect(none.restrictions).toBeUndefined();
+    });
+  });
+});
+
+describe('effective configuration reads are display-safe for organization scope', () => {
+  const PARTNER_POLICY = '55555555-5555-4555-8555-555555555555';
+  const ORG_POLICY = '66666666-6666-4666-8666-666666666666';
+  const PARENT = '77777777-7777-4777-8777-777777777777';
+  const automation = (settings: unknown) => ({ automations: [{ name: 'Fix', actions: [settings] }] });
+  const feature = (featureType: string, sourcePolicyId: string, inlineSettings: unknown, inheritedFromPolicyId: string | null = null) => ({
+    featureType, featurePolicyId: null, inlineSettings, sourceLevel: 'organization', sourceTargetId: 't',
+    sourcePolicyId, sourcePolicyName: 'P', sourcePriority: 0, inheritedFromPolicyId, inheritedFromPolicyName: null,
+  });
+  const config = () => ({
+    deviceId: DEVICE_ID,
+    features: {
+      automation: feature('automation', PARTNER_POLICY, automation({ type: 'execute_command', command: 'net user svc x /add', shell: 'cmd' })),
+      patch: feature('patch', ORG_POLICY, { command: 'org-owned text', parameters: ['p'] }),
+      backup: feature('backup', ORG_POLICY, { scriptContent: 'inherited text', retention: 7 }, PARENT),
+    },
+    inheritanceChain: [],
+  });
+  const partnerAuth = () => ({ ...auth(), scope: 'partner', orgId: null }) as unknown as AuthContext;
+  const getTool = (name: string) => {
+    const reg = new Map<string, AiTool>();
+    registerConfigPolicyTools(reg);
+    return reg.get(name)!;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveEffectiveConfigMock.mockResolvedValue(config());
+    previewEffectiveConfigMock.mockResolvedValue({ current: config(), proposed: config() });
+    policyOwnerRows([
+      { id: PARTNER_POLICY, orgId: null },
+      { id: ORG_POLICY, orgId: 'org-1' },
+      { id: PARENT, orgId: null },
+    ]);
+  });
+
+  it("get_effective_configuration withholds a partner-wide policy's command text from organization scope", async () => {
+    const out = JSON.parse(await getTool('get_effective_configuration').handler({ deviceId: DEVICE_ID, includeSettings: true }, auth()));
+    const action = out.features.automation.inlineSettings.automations[0].actions[0];
+    expect(action).not.toHaveProperty('command');
+    expect(action).toMatchObject({ type: 'execute_command', shell: 'cmd' });
+    // Inherited from a partner-wide parent: withheld too.
+    expect(out.features.backup.inlineSettings).not.toHaveProperty('scriptContent');
+    expect(out.features.backup.inlineSettings).toMatchObject({ retention: 7 });
+    // The organization's own policy stays in full.
+    expect(out.features.patch.inlineSettings).toMatchObject({ command: 'org-owned text', parameters: ['p'] });
+  });
+
+  it('get_effective_configuration gives a partner-scope reader the settings in full', async () => {
+    const out = JSON.parse(await getTool('get_effective_configuration').handler({ deviceId: DEVICE_ID, includeSettings: true }, partnerAuth()));
+    expect(out.features.automation.inlineSettings.automations[0].actions[0]).toMatchObject({ command: 'net user svc x /add' });
+  });
+
+  it('preview_configuration_change withholds the same values in current and proposed', async () => {
+    const raw = await getTool('preview_configuration_change').handler({ deviceId: DEVICE_ID, add: [] }, auth());
+    expect(raw).not.toContain('net user svc x /add');
+    expect(raw).not.toContain('inherited text');
+    expect(raw).toContain('org-owned text');
   });
 });

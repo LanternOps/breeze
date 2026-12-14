@@ -77,6 +77,10 @@ test('floor file: every entry classifies integration=true on a PR', () => {
     assert.equal(out.code, 'true', path);
   }
 });
+test('a PR changing only the integration pair runner schedules integration-test', () => {
+  const { code, app, integration } = classifyPr(['.github/scripts/run-integration-pair.py']);
+  assert.deepEqual([code, app, integration], ['true', 'true', 'true']);
+});
 test('floor: applied independently of the exclusion rules', () => withPolicies((dir) => {
   writeFileSync(join(dir, 'integration-floor-paths.txt'), 'apps/web/src/floor-probe.ts\n');
   assert.equal(classifyPr(['apps/web/src/floor-probe.ts'], dir).integration, 'true');
@@ -221,7 +225,7 @@ test('classifier: mapped docs name their sorted readers; unmapped docs and code 
   assert.equal(out.code, 'false');
   assert.equal(out.docs, 'true');
   assert.equal(out.path_readers, 'true');
-  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts');
+  assert.equal(out.reader_tests, 'apps/api/src/config/redisEvictionPolicyDocs.test.ts apps/api/src/config/turnPeerRestrictions.test.ts apps/web/src/lib/__tests__/alertingDocs.test.ts apps/web/src/lib/__tests__/maturityDocs.test.ts');
   for (const file of ['docs/guide.md', 'apps/api/src/index.ts']) {
     const other = classify([file]);
     assert.equal(other.path_readers, 'false');

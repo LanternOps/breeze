@@ -440,6 +440,8 @@ describe('device ownership epochs — advance on org change', () => {
       'ai_agent_runs',
       'ai_operator_task_targets',
       'ai_operator_tasks',
+      'ai_unattended_exposure',
+      'backup_seed_series',
       'backup_tree_checkpoints',
       'device_ownership_epoch_closures',
       'device_ownership_epochs',

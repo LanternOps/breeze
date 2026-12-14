@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Job de todas as organizações aponta para grupos",
-        "line": "Grupos de dispositivos pertencem a uma organização, então um job de todas as organizações não pode usá-los como destino."
+        "line": "Fluxos de todas as organizações ainda não podem ter grupos de dispositivos como alvo, então este job não pode se tornar um fluxo."
       },
       "run_as_elevated": {
         "title": "Executa com privilégios elevados",

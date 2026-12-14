@@ -8,7 +8,7 @@
  */
 import type { TicketRoutingRuleRow } from '../../db/schema/ticketRoutingRules';
 
-export type TicketSource = 'portal' | 'email' | 'alert' | 'manual' | 'api' | 'ai';
+export type TicketSource = 'portal' | 'email' | 'alert' | 'manual' | 'api' | 'ai' | 'assist';
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
 
 /** What a ticket is known to be BEFORE routing runs. */

@@ -84,6 +84,7 @@ import {
   type PendingWatchCursor,
 } from '../services/aiAgents/fixWatch';
 import { sweepWispProofs } from '../services/wisp/serviceProof';
+import { reconcileWispActionReports } from '../services/wisp/actionReports';
 import { fixWatchQueueJobDataSchema, type FixWatchQueueJobData } from './queueSchemas';
 
 export const FIX_WATCH_QUEUE = 'fix-watch';
@@ -296,7 +297,13 @@ let recoveryCursor: PendingWatchCursor | null = null;
  *  3. sends the one read-only proof read for Wisp restarts graded `held`
  *     (#12956 W03a, `sweepWispProofs`, gated inside by
  *     BREEZE_WISP_EVIDENCE_ENABLED). It acts on nothing. A worker without
- *     this step simply never reads.
+ *     this step simply never reads;
+ *  4. reports the unattended Wisp attempts that still owe an audit row or an
+ *     after-action post (#12956 W03b, `reconcileWispActionReports`): a
+ *     bounded batch, each attempt in its own transaction, one failure logged
+ *     and the rest continuing. The reconciler is the backstop for the
+ *     immediate reports (the delivery, the claim and the intent reaper call
+ *     `reportWispAttemptNow`) and may race them; reporting is idempotent.
  * Returns step 1's count: how many watches actually got a NEW job, which is a
  * repair count, not a candidate count: healthy watches (the overwhelming
  * majority of any `pending` page) are skipped by `reviveStrandedPhase1`'s
@@ -308,10 +315,10 @@ let recoveryCursor: PendingWatchCursor | null = null;
  * batch identically.
  */
 export async function recoverStrandedFixWatches(): Promise<number> {
-  // Three independent steps: a Redis failure on the pending page must not keep
-  // an overdue Wisp verdict from being rendered or a proof read from being
-  // sent, nor the reverse. The first failure is rethrown after all three
-  // ran, so the job still fails loudly.
+  // Four independent steps: a Redis failure on the pending page must not keep
+  // an overdue Wisp verdict from being rendered, a proof read from being
+  // sent or an attempt from being reported, nor the reverse. The first
+  // failure is rethrown after all four ran, so the job still fails loudly.
   let failure: unknown = null;
   let repaired = 0;
   try {
@@ -326,6 +333,11 @@ export async function recoverStrandedFixWatches(): Promise<number> {
   }
   try {
     await sweepWispProofs(WISP_PROOF_SWEEP_BUDGET);
+  } catch (error) {
+    failure ??= error;
+  }
+  try {
+    await reconcileWispActionReports();
   } catch (error) {
     failure ??= error;
   }

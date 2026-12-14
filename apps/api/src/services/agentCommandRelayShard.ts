@@ -23,14 +23,18 @@
  *     Worker is connected to it. Without this, each crash would leave a BullMQ
  *     event stream and its jobs in a `noeviction` Redis for good.
  *
- * Discovery relies on each queue's `meta` hash: every BullMQ job add writes
- * it, so any queue holding jobs is found. A shard that never received a job
- * holds only the Worker's own expiring keys.
+ * Discovery reads the registry set `agent-relay-queues`: acquiring and each
+ * refresh add the shard's queue name, and a drain that removes the queue takes
+ * it out. Queues from builds that predate the registry (shards, and the
+ * pre-#4134 shared queue) are added by a keyspace SCAN at most once an hour
+ * per process.
  */
 import { getRedis } from './redis';
 import { createInstrumentedQueue } from './bullmqQueue';
 import {
+  agentCommandRelayQueueName,
   isRelayShardLive,
+  LEGACY_AGENT_COMMAND_RELAY_QUEUE,
   logRelayRedisFailure,
   relayQueueOwner,
   relayShardOwnerKey,
@@ -45,10 +49,15 @@ export const RELAY_SHARD_SWEEP_INTERVAL_MS = 5 * 60_000;
 /** Upper bound on acks one drain writes; the rest of the queue is still removed. */
 export const RELAY_DRAIN_MAX_ACKS = 1_000;
 
-// BullMQ's default key prefix. No queue in this codebase sets another one.
-const BULLMQ_PREFIX = 'bull';
-const RELAY_QUEUE_META_PATTERN = `${BULLMQ_PREFIX}:agent-command-relay*:meta`;
+/** Set of relay queue names that may exist in Redis; the sweep reads it. */
+export const RELAY_QUEUE_REGISTRY_KEY = 'agent-relay-queues';
 const SCAN_COUNT = 500;
+
+// A plain SADD, not part of the owner-key scripts: the registry and an owner
+// key live in different Redis Cluster slots, so one script cannot touch both.
+async function registerRelayQueue(instanceId: string): Promise<void> {
+  await getRedis()?.sadd(RELAY_QUEUE_REGISTRY_KEY, agentCommandRelayQueueName(instanceId));
+}
 
 export type RelayShardAcquireResult = 'acquired' | 'held' | 'unavailable';
 
@@ -62,6 +71,10 @@ export async function acquireRelayShard(instanceId: string, token: string): Prom
   const redis = getRedis();
   if (!redis) return 'unavailable';
   try {
+    // Registered before the key is taken, so a crash right after still leaves
+    // the queue findable. A name registered for a shard someone else holds is
+    // harmless: the sweep skips live shards.
+    await registerRelayQueue(instanceId);
     const res = await redis.set(relayShardOwnerKey(instanceId), token, 'PX', RELAY_SHARD_OWNER_TTL_MS, 'NX');
     return res === 'OK' ? 'acquired' : 'held';
   } catch (err) {
@@ -91,9 +104,13 @@ export async function refreshRelayShard(instanceId: string, token: string): Prom
   if (!redis) return 'unavailable';
   try {
     const res = await redis.eval(REFRESH_LUA, 1, relayShardOwnerKey(instanceId), token, String(RELAY_SHARD_OWNER_TTL_MS));
-    if (res === 1) return 'refreshed';
-    if (res === 2) return 'reacquired';
-    return 'lost';
+    if (res !== 1 && res !== 2) return 'lost';
+    // Re-registered on every refresh: Redis may have lost the entry with a
+    // lapsed key, or a sweep that raced the lapse may have removed it.
+    await registerRelayQueue(instanceId).catch((err: unknown) => {
+      logRelayRedisFailure('relay queue registry write', err);
+    });
+    return res === 1 ? 'refreshed' : 'reacquired';
   } catch (err) {
     // Logged here, rate-limited: a refresh that keeps failing lets the key
     // lapse, and the producer then answers `offline` for this shard.
@@ -192,6 +209,11 @@ export async function drainRelayQueue(
       );
     }
     await queue.obliterate({ force: true });
+    // A stale entry only costs the next sweep a no-op drain, so a failure here
+    // does not fail the removal.
+    await getRedis()?.srem(RELAY_QUEUE_REGISTRY_KEY, queueName).catch((err: unknown) => {
+      console.warn(`[AgentRelayShard] queue registry removal for ${queueName} failed:`, err);
+    });
     return { removed: true, acked: pendingAcks.length - failed.length };
   } finally {
     await queue.close().catch((err: unknown) => {
@@ -200,20 +222,58 @@ export async function drainRelayQueue(
   }
 }
 
-/** Names of every relay queue present in Redis: shards and the legacy shared queue. */
+// Hourly, not once: an older build still running mid-rollout keeps creating
+// unregistered shards until it is replaced.
+const RELAY_QUEUE_BACKFILL_INTERVAL_MS = 60 * 60_000;
+let relayQueueBackfilledAt = 0;
+
+/**
+ * Builds that predate the registry never added their queues to it. Find those
+ * from their BullMQ `meta` hash (written by every job add),
+ * under the prefix the queue factory actually uses. Drop this once no
+ * supported upgrade path starts from such a build.
+ */
+async function backfillRelayQueueRegistry(redis: NonNullable<ReturnType<typeof getRedis>>): Promise<void> {
+  // skipMetasUpdate: this handle only supplies the key prefix; it must not
+  // create the legacy queue's meta hash.
+  const handle = createInstrumentedQueue(LEGACY_AGENT_COMMAND_RELAY_QUEUE, { skipMetasUpdate: true });
+  try {
+    const prefixLength = handle.qualifiedName.length - LEGACY_AGENT_COMMAND_RELAY_QUEUE.length;
+    const names = new Set<string>();
+    let cursor = '0';
+    do {
+      const [next, keys] = await redis.scan(cursor, 'MATCH', `${handle.qualifiedName}*:meta`, 'COUNT', SCAN_COUNT);
+      for (const key of keys) {
+        const name = key.slice(prefixLength, -':meta'.length);
+        if (relayQueueOwner(name)) names.add(name);
+      }
+      cursor = next;
+    } while (cursor !== '0');
+    if (names.size > 0) await redis.sadd(RELAY_QUEUE_REGISTRY_KEY, ...names);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/** Test hook: whether the backfill counts as just run. */
+export function __setRelayQueueBackfillDoneForTests(done: boolean): void {
+  relayQueueBackfilledAt = done ? Date.now() : 0;
+}
+
+/** Names of every relay queue that may be present in Redis: shards and the legacy shared queue. */
 export async function listRelayQueueNames(): Promise<string[]> {
   const redis = getRedis();
   if (!redis) return [];
-  const names = new Set<string>();
-  let cursor = '0';
-  do {
-    const [next, keys] = await redis.scan(cursor, 'MATCH', RELAY_QUEUE_META_PATTERN, 'COUNT', SCAN_COUNT);
-    for (const key of keys) {
-      names.add(key.slice(`${BULLMQ_PREFIX}:`.length, -':meta'.length));
+  if (Date.now() - relayQueueBackfilledAt >= RELAY_QUEUE_BACKFILL_INTERVAL_MS) {
+    try {
+      await backfillRelayQueueRegistry(redis);
+      relayQueueBackfilledAt = Date.now();
+    } catch (err) {
+      // Retried next sweep; the registered queues are still swept now.
+      logRelayRedisFailure('relay queue registry backfill', err);
     }
-    cursor = next;
-  } while (cursor !== '0');
-  return [...names];
+  }
+  return redis.smembers(RELAY_QUEUE_REGISTRY_KEY);
 }
 
 export interface RelayShardSweepResult {

@@ -279,6 +279,24 @@ export const actionIntents = pgTable(
     wispAckAt: timestamp('wisp_ack_at', { withTimezone: true }),
     wispAckByUserId: uuid('wisp_ack_by_user_id'),
     wispAckReason: text('wisp_ack_reason'),
+    /**
+     * Wisp autonomy ladder W03b (#12956, wave map C13,
+     * migrations/2027-02-02-160000-action-intents-wisp-unattended.sql): the
+     * unattended decision, claim and report. NULL on every non-Wisp row
+     * (action_intents_wisp_unattended_origin_chk) and at insert; written only
+     * by system scope, enforced by action_intents_wisp_lifecycle_guard():
+     *   - wispUnattendedReason: once, while `pending_approval`. `authorized`
+     *     (same statement: `approved`, decided_via `policy`, a promotion id),
+     *     `person:<reason>` or `sample:<reason>` (status unchanged); ≤ 200.
+     *   - wispDecisionPromotionId: once, only with `authorized`. No FK.
+     *   - wispCommandId: once, in the claim (approved → executing) of a
+     *     policy-authorized attempt. No FK: commands are deleted by retention.
+     *   - wispReported: NULL → attempt → final, or NULL → final.
+     */
+    wispUnattendedReason: text('wisp_unattended_reason'),
+    wispDecisionPromotionId: uuid('wisp_decision_promotion_id'),
+    wispCommandId: uuid('wisp_command_id'),
+    wispReported: text('wisp_reported').$type<'attempt' | 'final'>(),
     // P2-2 typed target scope. `scopeKind` is immutable; `scopeDeviceId` may
     // only tombstone (non-null -> NULL), never retarget — enforced by
     // action_intents_block_content_update() (migrations/2026-09-23-ai-agents-
@@ -611,6 +629,13 @@ export const actionIntents = pgTable(
     wispAdverseIdx: index('action_intents_wisp_adverse_idx')
       .on(table.orgId, table.wispOpKey)
       .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.wispAckAt} IS NULL AND (${table.status} = 'failed' OR ${table.wispVerification} = 'did_not_hold')`),
+    // #12956 W03b (plan D12): built CONCURRENTLY by
+    // migrations/2027-02-02-160500-action-intents-wisp-report-owed-idx.sql.
+    // The unattended-report reconciler's keyset page over policy-authorised
+    // Wisp attempts, keyed on its own ORDER BY expression.
+    wispReportOwedIdx: index('action_intents_wisp_report_owed_idx')
+      .on(sql`(COALESCE(${table.statusChangedAt}, ${table.createdAt}))`, table.id)
+      .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.decidedVia} = 'policy' AND ${table.wispUnattendedReason} = 'authorized'`),
     // P2-4: composite-FK target for ticket_drafts.intent_id
     // (ticketDrafts.ts) — action_intents had no unique(id, org_id) before
     // this (ai_agent_runs already got one, as a named UNIQUE CONSTRAINT, in

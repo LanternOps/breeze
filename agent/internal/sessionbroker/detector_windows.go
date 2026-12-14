@@ -325,6 +325,18 @@ func GetConsoleSessionID() string {
 	return fmt.Sprintf("%d", ret)
 }
 
+// SignInConsoleSessionID is the console session id for BuildSessionInfoItems:
+// the session that may be listed as the sign-in screen when nobody is signed
+// in to it. "" when it is unknown ("0" is both the failure sentinel and the
+// services session, never a console).
+func SignInConsoleSessionID() string {
+	id := GetConsoleSessionID()
+	if id == "0" {
+		return ""
+	}
+	return id
+}
+
 func wtsStateString(state uint32) string {
 	switch state {
 	case 0:

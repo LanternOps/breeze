@@ -53,6 +53,28 @@ describe('reportInvalidStoredSettings (#8585)', () => {
     }));
   });
 
+  it('names what a restriction fell back to instead of the platform defaults', async () => {
+    reportInvalidStoredSettings({ ...base, feature: 'containment', fallback: 'the most isolating settings' });
+    expect(warn).toHaveBeenCalledWith(
+      '[featureConfigResolver] Malformed containment settings; using the most isolating settings',
+      expect.any(Object),
+    );
+    await vi.waitFor(() => expect(audit).toHaveBeenCalledTimes(1));
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      details: expect.objectContaining({ feature: 'containment', fallback: 'the most isolating settings' }),
+    }));
+  });
+
+  it('says platform defaults for a winning row', async () => {
+    reportInvalidStoredSettings(base);
+    expect(warn).toHaveBeenCalledWith(
+      '[featureConfigResolver] Malformed system_protection settings; using platform defaults',
+      expect.any(Object),
+    );
+    await vi.waitFor(() => expect(audit).toHaveBeenCalledTimes(1));
+    expect((audit.mock.calls[0] as any)[0].details).not.toHaveProperty('fallback');
+  });
+
   it('reports again for a different feature or org', async () => {
     reportInvalidStoredSettings(base);
     reportInvalidStoredSettings({ ...base, feature: 'containment', featureLinkId: 'link-2' });

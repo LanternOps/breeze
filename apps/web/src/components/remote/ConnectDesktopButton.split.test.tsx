@@ -20,10 +20,16 @@ vi.mock('../shared/Toast', async () => {
 });
 
 // The RDS session picker fetches the host's sessions; stand it in with a
-// button that picks WTS session 3, so the test can drive onSelect directly.
+// button that picks WTS session 3, so the test can drive onSelect directly,
+// plus one for the sign-in screen choice when the button wires it (#13072).
 vi.mock('./SessionPickerModal', () => ({
-  default: ({ isOpen, onSelect }: { isOpen: boolean; onSelect: (id: number) => void }) =>
-    isOpen ? <button type="button" onClick={() => onSelect(3)}>pick session 3</button> : null,
+  default: ({ isOpen, onSelect, onSelectSignInScreen }: { isOpen: boolean; onSelect: (id: number) => void; onSelectSignInScreen?: () => void }) =>
+    isOpen ? (
+      <>
+        <button type="button" onClick={() => onSelect(3)}>pick session 3</button>
+        {onSelectSignInScreen ? <button type="button" onClick={() => onSelectSignInScreen()}>pick sign-in screen</button> : null}
+      </>
+    ) : null,
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -299,6 +305,39 @@ describe('ConnectDesktopButton — choose a remote tool (#10922)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'pick session 3' }));
 
     await waitFor(() => expect(anchorClicks.some((href) => href.includes('targetSessionId=3'))).toBe(true));
+    expect(launchCalls()).toHaveLength(0);
+  });
+
+  it('on an RDS host, the sign-in screen choice opens the viewer with no target session (#13072)', async () => {
+    routeFetches();
+    renderRdsHost();
+
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Built-in viewer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'pick sign-in screen' }));
+
+    await waitFor(() => expect(anchorClicks.some((href) => href.startsWith('breeze://connect'))).toBe(true));
+    const viewerLinks = anchorClicks.filter((href) => href.startsWith('breeze://connect'));
+    expect(viewerLinks.every((href) => !href.includes('targetSessionId'))).toBe(true);
+    expect(launchCalls()).toHaveLength(0);
+  });
+
+  it('on an RDS host with no third-party tool, the primary click reaches the sign-in screen untargeted (#13072)', async () => {
+    fetchMock.mockImplementation((path: string) => {
+      if (path.startsWith('/devices/')) {
+        return Promise.resolve(res({ desktopAccess: null, hasRemoteAccessLauncher: false, remoteAccessLaunchSkipReason: 'no_provider_configured' }));
+      }
+      if (path === '/remote/sessions') return Promise.resolve(res({ id: 'sess-1' }));
+      if (path.includes('/desktop-connect-code')) return Promise.resolve(res({ code: 'code-1' }));
+      return Promise.resolve(res({ status: 'pending' }));
+    });
+    render(<ConnectDesktopButton deviceId="dev-1" helperLifecycleMode="on-demand" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /connect desktop/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'pick sign-in screen' }));
+
+    await waitFor(() => expect(anchorClicks.some((href) => href.startsWith('breeze://connect'))).toBe(true));
+    const viewerLinks = anchorClicks.filter((href) => href.startsWith('breeze://connect'));
+    expect(viewerLinks.every((href) => !href.includes('targetSessionId'))).toBe(true);
     expect(launchCalls()).toHaveLength(0);
   });
 

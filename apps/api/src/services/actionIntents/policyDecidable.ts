@@ -33,6 +33,7 @@ import {
   TOOL_ACTION_INPUT_KEYS,
 } from '../aiGuardrails';
 import { getToolTier, requiresLiveSession } from '../aiTools';
+import { isToolMaturityHidden } from '../aiToolEnvGates';
 import {
   POLICY_DECIDABLE_TIER3,
   isPolicyDecidableKey,
@@ -129,6 +130,26 @@ export function rejectionReasonFor(entry: PolicyDecidableEntry): string | null {
   return null;
 }
 
+/** The wire projection of one POLICY_DECIDABLE_TIER3 entry (GET /ai-agents/policy-decidable-keys). */
+export interface PolicyDecidableKeyEntryDto {
+  key: string;
+  toolName: string;
+  action: string | null;
+  note: string;
+}
+
+/**
+ * The selectable keys for the `supervisedActionKeys` editor: headless-compatible entries only
+ * (a non-headless entry can never be policy-decided, see registryCheck in policyDecide.ts),
+ * projected to the wire fields. `maxTargetCardinality`/`requiresEffectPin` are review notes,
+ * not client data. A maturity-hidden tool's keys are not listed (no existence oracle).
+ */
+export function listPolicyDecidableKeyEntries(): PolicyDecidableKeyEntryDto[] {
+  return POLICY_DECIDABLE_TIER3
+    .filter((entry) => entry.headlessCompatible && !isToolMaturityHidden(entry.toolName))
+    .map((entry) => ({ key: entry.key, toolName: entry.toolName, action: entry.action, note: entry.note }));
+}
+
 export function validateAuthorizationKeys(
   keys: string[],
 ): { ok: string[]; rejected: RejectedAuthorizationKey[] } {
@@ -137,7 +158,8 @@ export function validateAuthorizationKeys(
 
   for (const key of keys) {
     const entry = BY_KEY.get(key);
-    if (!entry) {
+    // A maturity-hidden tool's key is rejected exactly like an unregistered one (no existence oracle).
+    if (!entry || isToolMaturityHidden(entry.toolName)) {
       rejected.push({ key, reason: 'not registered in POLICY_DECIDABLE_TIER3' });
       continue;
     }

@@ -10,13 +10,13 @@
  * quiet and offer resume.
  */
 import { and, desc, eq, gte, isNotNull, sql } from 'drizzle-orm';
-import type { BriefSection, Concern, WispHomePayload } from '@breeze/shared';
+import { emptyNeedsYouCount, type BriefSection, type Concern, type WispHomePayload } from '@breeze/shared';
 import { db } from '../../db';
 import { userNotifications } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { captureException } from '../sentry';
 import { currentActivity, listActivity } from './activity';
-import { listConcernsForCeiling } from './concerns';
+import { listConcernsForCeiling, needsYouCountForCeiling } from './concerns';
 import { assertWithinCeiling, CeilingViolationError, inSystemContext, type GrantCeiling } from './grantAuthority';
 import { loadBriefSchedule } from './nudgePreferences';
 import { getPartnerSettings } from './partnerSettings';
@@ -28,7 +28,7 @@ export const BRIEF_MAX_AGE_HOURS = 36;
 export const NEEDS_YOU_LIMIT = 50;
 export const HOME_ACTIVITY_LIMIT = 20;
 
-export type HomeSections = Pick<WispHomePayload, 'brief' | 'needsYou' | 'activity' | 'current' | 'links' | 'partner' | 'briefSchedule' | 'firstLookAt' | 'firstLookProgress'>;
+export type HomeSections = Pick<WispHomePayload, 'brief' | 'needsYou' | 'needsYouCount' | 'activity' | 'current' | 'links' | 'partner' | 'briefSchedule' | 'firstLookAt' | 'firstLookProgress'>;
 
 const SEVERITY_RANK: Record<Concern['severity'], number> = { high: 0, medium: 1, low: 2, info: 3 };
 
@@ -126,13 +126,15 @@ export async function buildHomeSections(input: {
   const partner = { enabled: settings.enabled };
   const { firstLookAt } = postTimes;
   if (!ceiling) {
-    return { brief, needsYou: [], activity: { items: [], nextCursor: null }, current: null, links: [], partner, briefSchedule, firstLookAt, firstLookProgress: null };
+    return { brief, needsYou: [], needsYouCount: emptyNeedsYouCount(), activity: { items: [], nextCursor: null }, current: null, links: [], partner, briefSchedule, firstLookAt, firstLookProgress: null };
   }
   // Sequential: each reads through its own context; the links resolve one by one.
   const concerns = await listConcernsForCeiling(ceiling, { status: ['open', 'snoozed'] });
+  // #12946: the same count GET /wisp/concerns returns, so the first render and a reload agree.
+  const needsYouCount = await needsYouCountForCeiling(ceiling);
   const activity = await listActivity(ceiling, { limit: HOME_ACTIVITY_LIMIT, threadId: input.threadId });
   const current = currentWithinCeiling(ceiling, await currentActivity(input.grantId));
   const links = await listWorkingSet({ auth: input.auth, ceiling }, input.threadId, { concerns });
   const progress = await firstLookProgress(ceiling, input.grantCreatedAt, postTimes);
-  return { brief, needsYou: needsYouOrder(concerns), activity, current, links, partner, briefSchedule, firstLookAt, firstLookProgress: progress };
+  return { brief, needsYou: needsYouOrder(concerns), needsYouCount, activity, current, links, partner, briefSchedule, firstLookAt, firstLookProgress: progress };
 }

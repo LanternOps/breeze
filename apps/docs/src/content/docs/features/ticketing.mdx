@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze includes a built-in ticketing system designed for MSP technician workflows. Tickets arrive from the customer portal, from alerts, from technicians creating them by hand, and through the API -- and they all land in one queue. Open **Tickets** from the left sidebar to start working.
 
@@ -28,12 +29,19 @@ Across the top, view tabs slice the queue:
 
 Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
 
+### Finding replies
+
+You can combine these filters or use either one on its own.
+
+- **Unread replies** shows tickets with reply notifications you haven't read. The count on a row updates the next time the list loads. Viewing the thread on the ticket page, in **Ticket reply** or on your phone marks your reply notifications for that ticket as read.
+- **Waiting for technician** shows open tickets where the requester or another participant wrote the latest public message. Internal notes, deleted messages and system activity don't count. Reading the message clears your unread count but leaves the ticket waiting for a public response.
+
 ### Ticket types
 
-Every ticket has a **type**: **Incident**, **Service request**, **Problem**, or **Change**. The type tells your team what kind of work a ticket is, separately from its category.
+Every ticket has a **type**: **Incident**, **Service request**, **Problem**, or **Change request**. The type tells your team what kind of work a ticket is, separately from its category.
 
 - **Defaults.** New tickets are Incidents, whether they come from an alert, the portal, email, the API, the AI assistant, or a technician. Planned work -- tickets created for a service deliverable occurrence or a project task -- starts as a Service request. The **Create ticket** form defaults to Incident and lets you pick another type.
-- **In the queue.** Each row shows a type chip, and the filter bar has a **Filter by type** control. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Changes** -- next to **Tickets**, which shows every type. The type filter is kept in the page URL, so a filtered view can be bookmarked.
+- **In the queue.** Each row shows a type chip, and the filter bar has a **Filter by type** control. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Change Requests** -- next to **Tickets**, which shows every type. The type filter is kept in the page URL, so a filtered view can be bookmarked.
 - **On a ticket.** Users with ticket edit permission change the type from the **Ticket type** selector in the workbench; read-only users see the chip. Changing the type is recorded in the ticket's activity as an internal note. It does not recalculate the SLA or re-run category rules.
 - **In the portal.** Customers see the type as a label next to the ticket number, but cannot choose it: tickets they submit get the default type.
 
@@ -87,6 +95,12 @@ When a ticket is assigned to someone, Breeze emails the new assignee. The email 
 
 For a newly created ticket, the assignment notification is sent on the next notification pass after the ticket is saved, usually about 5 seconds later.
 
+### Reply notifications
+
+When someone replies through Breeze Assist, the portal or email, open the notification bell and select the reply to go straight to the message. The console also shows at most one toast per ticket every 60 seconds. It skips the toast if the ticket is already on the page or in **Ticket reply**. The bell, toast and [phone push](/features/mobile/#ticket-notifications) identify the ticket and, when available, the sender. The message stays in the thread.
+
+Breeze checks the assignee and the technician who was live when the reply arrived. A technician still live on the ticket sees the reply in the thread and gets no separate notification. If nobody eligible covers the ticket, Breeze tries the last staff member who replied publicly. For an unassigned continuation with no staff reply, it can also check the previous ticket. If nobody qualifies, up to 25 ticket managers get a bell notification only, with no phone push.
+
 ### Moving a ticket to another organization
 
 If a ticket landed under the wrong customer, use **Move to another org…** in the ticket header to reassign it to a different organization. Pick the target from the dropdown and click **Move**. The ticket — along with its time entries, parts, and linked alerts — follows to the new organization, and the move is recorded in the activity feed and the audit log.
@@ -119,7 +133,46 @@ After the merge:
 
 A merge cannot be undone. It is refused when the tickets belong to different organizations (move one first), when either ticket has a customer approval request or a budget, when either is tied to a service deliverable or an open migration import, when one is planned work and the other a support ticket, or when the duplicate has AI actions waiting for approval. The preview names the reason before you confirm.
 
+A request sent from Breeze Assist merges only with another request from the same person on the same computer, sent since the computer was last enrolled or moved (see [Requests sent from Breeze Assist](#requests-sent-from-breeze-assist)).
+
 Merging needs ticket edit permission and access to both tickets' sites and devices. The AI assistant can preview and perform a merge through its ticket tool, under the same rules and with approval.
+
+### Requests sent from Breeze Assist
+
+A person can send a request from Breeze Assist on their computer. The ticket's source is **Breeze Assist**, its device is the computer it came from, and it starts at High priority when they said the problem is stopping them from working. A person sends one from the request form, or from the assistant, which can suggest a request that the person then sends (see [Breeze Assist: Requests](/agents/helper/#requests) for what the person sees and what requests need on the server and the device).
+
+- **The requester line.** Under the requester's name the ticket reads, for example, "OS account dlopez on DANA-LT-042, confirmed by the Breeze agent. Not linked to a contact." The Breeze agent on that computer confirmed which signed-in account sent the request. It is the computer's account name, not a contact in Breeze.
+- **Setting the contact.** Pick the contact by hand with the requester editor, as for any ticket. Once a contact is set, "Not linked to a contact" goes away.
+- **Best way to reach them.** If the person typed how to reach them, it appears below the requester line as "Best way to reach them: …". Breeze shows it as typed and does not send anything to it.
+- **Flags.** "Stopping their work" shows below the requester line when the person chose it. "Wants a person" shows on the ticket's queue row and in its header, and the **Wants a person** filter in the queue lists only those tickets.
+- **The assistant conversation.** When the person sent the request from a conversation with the assistant, the requester line offers **View the assistant conversation**. It opens a read-only panel with what the person typed and the assistant's written answers, oldest first, as plain text, up to the moment the request was sent. Tool activity and other internal steps are not shown. Anyone who can open the ticket and has access to the computer's site can open the conversation; the link appears only for them. The panel shows the most recent 500 messages, and a very long message is shortened. Each opening is recorded in the audit log as "Opened the assistant conversation" before the conversation is shown. After a merge or a continued request, the conversation is available from the ticket that carries the request forward: the panel says which ticket it was started on, and lists the request's other conversations under **Other conversations on this request**, each of which opens in the same panel.
+- **Replies.** Public replies appear in the person's Breeze Assist thread, with your public name, and the person is notified that you replied (the notification carries no ticket text). Internal notes do not appear.
+- **Screenshots.** A picture the person attached is with the ticket's attachments, on the comment it came with. Pictures attached to your internal notes are not shown to the person.
+- **A continued conversation.** When the person replies to a closed request, Breeze opens a new ticket for the reply. The closed ticket then shows "This conversation continues on ticket T-…" at the top of its conversation, with a link to the new ticket. Reply there. A merged request shows the same notice when its conversation has moved on to a ticket other than the one it was merged into.
+- **Merging.** A request sent from Breeze Assist merges only with another request from the same person on the same computer, sent since the computer was last enrolled or moved. Merging it with an ordinary ticket, or with a request from another person or computer, is refused in the merge preview. Two requests that received the same reply cannot be merged either; ask the person to send the reply again, or keep the tickets separate.
+
+#### Start chat and keep a reply open
+
+1. Choose **Start chat** from a device's actions. Select the **OS account** that used Breeze Assist on that device within the last 30 days.
+2. Write the first message, review the subject and choose **Send and join**. Breeze creates a ticket assigned to you, opens **Ticket reply** in the dock and tries to join live. The ticket and the dock show “Sam started this request” followed by Sam’s message once.
+3. Work on another console page while you reply. The dock shows one tool at a time, either **Breeze AI**, **Help** or **Ticket reply**. Use **Ticket reply** in the header to return to the conversation.
+
+A ticket you start this way has no first-response target. The usual resolution target still applies. If the live connection fails after the ticket is created, choose **Retry join**.
+
+For an existing open Breeze Assist ticket, choose **Keep reply open** by the composer to take the conversation with you without joining live. The dock shows the last 20 public messages. Select **Show earlier** for 20 more at a time. Use the full ticket for internal notes.
+
+#### Join live
+
+If you can edit an open Breeze Assist ticket, choose **Join live** by the composer. The person sees that you're here now, with your public name when available. Joining adds no comment or activity entry. Moving to another console page keeps you live and carries the conversation into **Ticket reply**.
+
+Only one technician can be live on a ticket, and you can be live on only one ticket at a time across the console and phone.
+
+- If another technician is live, choose **Take over live** and confirm. They leave live and are told.
+- If you're live on the same ticket in another tab or on your phone, choose **Continue live here** to move the session.
+- If you're live on a different ticket, choose **Leave it and join here** to switch.
+- Choose **Leave live** to end your presence. The request stays open and public replies remain in the thread.
+
+While live, the console refreshes the visible thread every 3 seconds and renews your presence every 20 seconds. It releases your presence after the browser tab has been hidden for 25 seconds. If renewals stop, presence expires 45 seconds after the last successful join or renewal.
 
 ### Deleting and Restoring Tickets
 
@@ -130,6 +183,8 @@ A deleted ticket disappears immediately from every list, from stats, from the cu
 Deleting and restoring both require the **ticket management** permission, held by **Partner Admins** and **Org Admins** (technicians and viewers can't delete or restore). Find deleted tickets under the **Archived** tab and click **Restore** on any row to return it to the live queues. Both actions are recorded in the audit log.
 
 ## Replies and Internal Notes
+
+The thread shows who wrote each message. A named requester has a **Requester** label. Other participants appear by name without that label. Technician replies show the technician's name, and approved **AI assistant** replies name the approver. **Breeze Assist**, **Email** or **Portal** beside the time tells you where a message came from. Messages written in the console show the time alone.
 
 The composer at the bottom of every ticket has two modes:
 
@@ -147,6 +202,18 @@ A public technician reply emails the requester a laid-out transactional notice (
 Partners edit this notice, the ticket-received acknowledgement, and the resolved-ticket mail under **Settings → Partner → Email templates**. The same tab also holds quote, invoice, and portal-invite mail. The **View ticket** button always goes to `/portal/tickets/:id` on your portal origin; partners cannot point it somewhere else. Self-hosted: set [`PUBLIC_PORTAL_URL`](/deploy/environment/#server) (or `PUBLIC_APP_URL`) so that button is reachable.
 
 Which path sends the mail is unchanged. A connected Microsoft 365 support mailbox still sends via Graph from that mailbox; otherwise the platform email service (EmailService) sends. `EMAIL_PROVIDER=auto` with no SMTP, Resend, or Mailgun host is a no-op on the EmailService path -- nothing is sent that way. Graph still sends if a mailbox is connected.
+
+### AI reply disclosure
+
+When a technician approves a reply drafted by the helpdesk agent (see [Customer replies](/features/ai-agents/#customer-replies)), the email to the requester is different from a normal reply notice: it ends with a disclosure line so the customer knows an AI assistant wrote it. The line is a fixed prefix, `AI assistant ·`, followed by a sentence your MSP words.
+
+Set the sentence under **Settings → Ticketing → Email → AI reply disclosure**. It is a partner-level setting and applies to every organization you manage.
+
+- 20 to 250 characters.
+- One plain sentence, with no links.
+- Default: "*Your MSP name* uses an AI assistant to answer routine requests. Reply to this message to reach our team."
+
+Replying to the message reaches your technicians, not the assistant. Staff see "AI assistant · approved by *name*" in the ticket feed, and the portal shows the reply as "AI assistant" with "Replies reach your IT team". An AI reply does not count as the first response for SLA purposes.
 
 ### Attachments
 
@@ -222,8 +289,9 @@ You can act on up to 100 tickets at once. Resolving is intentionally excluded fr
 
 ## Creating Tickets
 
-Tickets enter the queue from four directions:
+Tickets enter the queue in several ways:
 
+- **Through Breeze Assist.** A person can send a request from their computer, or a technician can [start one from the device menu](#start-chat-and-keep-a-reply-open).
 - **By a technician.** Click **Create ticket** on the Tickets page, pick the organization, enter a subject and description, and optionally attach a device, category, and priority.
 - **From an alert.** Open any alert and click its **Create ticket** button. The ticket is pre-filled from the alert and linked to it, so the alert shows up in the ticket's properties rail.
 - **From the customer portal.** End-users submit tickets through their [Customer Portal](/features/portal/), and those tickets land directly in the queue for triage.
@@ -264,9 +332,11 @@ How rules are applied:
 
 Use **Test a ticket** on the Routing tab to see which rule a ticket would match, and what it would set, without creating anything.
 
-Partner-wide rules can be created and changed only by staff with access to all of your organizations. Staff with access to some organizations manage those organizations' own rules. Organization users can see the rules that apply to them but can't change them.
+Partner-wide rules can be created and changed only by staff with access to all of your organizations. Staff with access to some organizations manage those organizations' own rules. A partner-wide rule's organization list shows only the organizations you can access, and you can only add those; an organization you can't access keeps its place in the list when you save. While the list includes such an organization, you can't clear it to make the rule apply to every organization. Staff with access to all of your organizations can still clear a list that includes a suspended or churned organization; clearing removes that organization too. Organization users can see the rules that apply to them but can't change them.
 
 ## Email-to-Ticket
+
+<BetaNote feature="email_to_ticket" />
 
 Breeze can turn customer emails into tickets automatically, so your help desk works entirely over email like a full PSA. Configure it under **Settings → Ticketing → Inbound email**.
 
@@ -491,6 +561,10 @@ In an organization's settings, open the **Ticketing** tab to set per-priority SL
 ## Time Tracking & Parts
 
 Breeze lets technicians log time and record parts against any ticket. These records feed the billing summary on the ticket's properties rail and the weekly Timesheet view -- but are **never shown in the customer portal**.
+
+A ticket's time entries and billing summary need the time-entry read permission (`time_entries:read`), as the Timesheet and the billables export do. The billing summary carries the ticket's parts totals too, so those need the same permission; the parts list itself needs only ticket read. A role that can read tickets but not time entries sees the ticket and its parts list, and the **Time & Billing** section tells the user they don't have permission to view time entries. The ticket's customer-approval bar is separate: it shows the budget and the time consumed and held against it to partner staff who can read the ticket.
+
+The built-in **Partner Viewer** role does not include `time_entries:read` on new installations. To let read-only staff see time on tickets, give them a custom role that adds it.
 
 ### Work types
 

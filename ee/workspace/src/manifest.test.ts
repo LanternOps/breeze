@@ -62,7 +62,7 @@ describe('Workspace manifest', () => {
   });
 
   it('declares the page and device slot under the Workspace namespace', () => {
-    expect(manifest.web.pages[0].path).toBe('/extensions/workspace/sources');
+    expect(manifest.web.pages[0].path).toBe('/sources');
     expect(manifest.web.slots[0]).toMatchObject({
       slot: 'device.detail.tabs', contractVersion: 1, element: 'workspace-device-index',
     });
@@ -71,13 +71,13 @@ describe('Workspace manifest', () => {
   it('contributes the dashboard page and its navigation entry', () => {
     expect(manifest.web.pages).toContainEqual({
       id: 'dashboard',
-      path: '/extensions/workspace/dashboard',
+      path: '/dashboard',
       element: 'workspace-dashboard',
     });
     expect(manifest.web.navigation).toContainEqual({
       id: 'dashboard',
       label: 'Knowledge dashboard',
-      path: '/extensions/workspace/dashboard',
+      path: '/dashboard',
       order: 50,
     });
   });

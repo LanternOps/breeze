@@ -14,9 +14,10 @@ export const WISP_TIMELINE_MAX_LIMIT = 100;
  * `wisp_thread_posts_kind_chk` CHECK (migration and Drizzle schema); change
  * all together (pinned by apps/api threadPostKinds.contract.test.ts).
  * `nudge_resolved` (#11427) is the follow-up to a nudge whose concern closed.
+ * `action_report` (W03b): one report per phase of an unattended attempt.
  */
 export const WISP_TIMELINE_POST_KINDS = [
-  'brief', 'nudge', 'digest', 'check_in', 'specialist_result', 'first_look', 'nudge_resolved',
+  'brief', 'nudge', 'digest', 'check_in', 'specialist_result', 'first_look', 'nudge_resolved', 'action_report',
 ] as const;
 export type WispTimelinePostKind = (typeof WISP_TIMELINE_POST_KINDS)[number];
 
@@ -63,6 +64,25 @@ export type WispTimelinePost = {
   orgId: string | null;
   read: boolean | null; // the linked notification's read flag, null when unlinked
   createdAt: string;
+  /**
+   * #12956 W03b: only on an after-action post (`kind = 'action_report'`): who
+   * initiated it and under what, read from the audit row the post was written
+   * with. Never printed as text. `null` when that audit row cannot be read.
+   */
+  provenance?: WispActionReportProvenance | null;
+};
+
+/** Where an after-action post came from (its audit row), for tracing only. */
+export type WispActionReportProvenance = {
+  auditId: string;
+  initiatedBy: 'policy';
+  agentId: string | null;
+  grantId: string | null;
+  grantRevisionId: string | null;
+  runId: string | null;
+  promotionId: string | null;
+  reservationId: string | null;
+  policySnapshotDigest: string | null;
 };
 
 /** One timeline entry, discriminated on `source`. */

@@ -36,6 +36,7 @@ import {
   type PostToolUseCallback,
   type PreToolUseCallback,
 } from './aiAgentSdkTools';
+import { _setAiToolFeatureIndexForTest } from './aiToolEnvGates';
 
 interface CapturedTool {
   name: string;
@@ -68,6 +69,7 @@ function byName<T extends { name: string }>(tools: readonly T[], name: string): 
 const GATE_ENV = [
   'BREEZE_AI_SCRIPT_AUTHORING_ENABLED', 'FLOWS_ENABLED', 'IS_HOSTED', 'BREEZE_AI_AGENTS_ENABLED',
   'BREEZE_WISP_ENABLED', 'M365_ENABLED', 'DELEGANT_BASE_URL', 'GOOGLE_WORKSPACE_ENABLED',
+  'BREEZE_PREVIEW_FEATURES',
 ] as const;
 let savedEnv: Record<string, string | undefined> = {};
 beforeEach(() => { savedEnv = Object.fromEntries(GATE_ENV.map((k) => [k, process.env[k]])); });
@@ -180,6 +182,23 @@ describe('Breeze tool template cache (#11004)', () => {
     expect(declaredNames()).toContain(probe);
     Object.assign(process.env, off);
     expect(declaredNames()).not.toContain(probe);
+  });
+
+  // Feature maturity registry: the template drops a hidden feature's tools, so the preview
+  // list is part of the cache key. Fixture index: no hidden feature owns a tool yet.
+  it('re-declares the surface when BREEZE_PREVIEW_FEATURES flips', () => {
+    _setAiToolFeatureIndexForTest(new Map([['query_devices', 'asset_circuits']]));
+    try {
+      process.env.BREEZE_PREVIEW_FEATURES = '';
+      expect(declaredNames()).not.toContain('query_devices');
+      process.env.BREEZE_PREVIEW_FEATURES = 'asset_circuits';
+      expect(declaredNames()).toContain('query_devices');
+      process.env.BREEZE_PREVIEW_FEATURES = '';
+      expect(declaredNames()).not.toContain('query_devices');
+    } finally {
+      _setAiToolFeatureIndexForTest(null);
+    }
+    expect(declaredNames()).toContain('query_devices');
   });
 
   it('listChatSurfaceToolNames returns a fresh array each call (callers may not mutate the cache)', () => {

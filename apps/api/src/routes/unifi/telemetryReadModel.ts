@@ -25,6 +25,7 @@ type TelemetryRow = {
   wifiClientsObservedAt?: Date | string | null;
   statisticsLastHeartbeatAt?: Date | string | null;
   statisticsNextHeartbeatAt?: Date | string | null;
+  poeObservedAt?: Date | string | null;
 };
 
 export type UnifiTelemetryDeviceReadModel<T extends TelemetryRow> = T & {
@@ -45,6 +46,7 @@ export type UnifiTelemetryDeviceReadModel<T extends TelemetryRow> = T & {
   wifiClientsObservedAt: string | null;
   statisticsLastHeartbeatAt: string | null;
   statisticsNextHeartbeatAt: string | null;
+  poeObservedAt: string | null;
 };
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -98,5 +100,6 @@ export function toUnifiTelemetryDevice<T extends TelemetryRow>(row: T): UnifiTel
     wifiClientsObservedAt: iso(row.wifiClientsObservedAt),
     statisticsLastHeartbeatAt: iso(row.statisticsLastHeartbeatAt),
     statisticsNextHeartbeatAt: iso(row.statisticsNextHeartbeatAt),
+    poeObservedAt: iso(row.poeObservedAt),
   };
 }

@@ -25,11 +25,13 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { slaDefinitionOutOfScope, slaScopeNarrowed, type SlaTargetShape } from '../services/slaSiteScope';
 import { isDeviceInMaintenance } from '../services/maintenanceService';
+import { createExecutionTargetScan } from '../services/executionTargetGating';
 import { METRIC_ANOMALY_V1_SHADOW_VERSION } from '../services/metricAnomalies';
 
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import { resolveAnalyticsDateWindow, resolveAnalyticsOrgScope } from './analyticsQueryScope';
+import { analyticsStorageRunwayRoutes } from './analyticsStorageRunway';
 export const analyticsRoutes = new Hono();
 const requireAnalyticsRead = requirePermission(
   PERMISSIONS.DEVICES_READ.resource,
@@ -457,6 +459,11 @@ const executiveSummarySchema = z.object({
 });
 
 analyticsRoutes.use('*', authMiddleware);
+
+// GET /storage-runway (disk space over time, spec §7.2): mounted after the
+// auth middleware so it inherits authentication; it applies its own scope,
+// permission and site/device restrictions.
+analyticsRoutes.route('/', analyticsStorageRunwayRoutes);
 
 // ============================================
 // ANALYTICS QUERIES
@@ -1946,10 +1953,14 @@ analyticsRoutes.get(
       } else {
         maintenanceWindows = 'applied';
         const inMaintenance = new Set<string>();
+        // One scan for this request: every device is in the definition's org and
+        // each check runs in system scope, so a group read whole for the
+        // device-group gate is read once, not once per device.
+        const scan = createExecutionTargetScan();
         try {
           for (let i = 0; i < targetDevices.length; i += 10) {
             const chunk = targetDevices.slice(i, i + 10);
-            const statuses = await Promise.all(chunk.map((d) => isDeviceInMaintenance(d.id)));
+            const statuses = await Promise.all(chunk.map((d) => isDeviceInMaintenance(d.id, { scan })));
             statuses.forEach((st, idx) => {
               if (st.active) inMaintenance.add(chunk[idx]!.id);
             });

@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           id: { type: 'string', format: 'uuid' },
           automationId: { type: 'string', format: 'uuid' },
           triggeredBy: { type: 'string' },
-          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] },
+          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] },
           devicesTargeted: { type: 'integer' },
           devicesSucceeded: { type: 'integer' },
           devicesFailed: { type: 'integer' },
@@ -909,6 +909,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatRequest: {
         type: 'object',
         properties: {
+          securityCapabilities: {
+            type: 'object',
+            description: 'Partial listing of the protocol versions an agent can advertise on this check-in.',
+            properties: {
+              assistPrincipalProtocolVersion: { type: 'integer', description: 'Advertise version 1 to deliver per-person Assist credentials.' },
+              assistRevisionsProtocolVersion: { type: 'integer', description: 'Advertise version 1 to receive Assist owner revisions.' }
+            }
+          },
           metrics: {
             type: 'object',
             properties: {
@@ -941,6 +949,19 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatResponse: {
         type: 'object',
         properties: {
+          assistRevisions: {
+            type: 'array',
+            maxItems: 64,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                ownerKey: { type: 'string' },
+                revision: { type: 'string', pattern: '^[0-9a-f]{32}$' }
+              },
+              required: ['ownerKey', 'revision']
+            }
+          },
           commands: {
             type: 'array',
             items: {
@@ -953,7 +974,15 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           configUpdate: { type: 'object', nullable: true },
-          upgradeTo: { type: 'string', nullable: true }
+          upgradeTo: { type: 'string', nullable: true },
+          parked: {
+            type: 'boolean',
+            enum: [true],
+            description:
+              'Present (true) only on the minimal beat of a device parked in its partner\'s holding area awaiting assignment; '
+              + 'every agent route outside the parked allow-list answers 403 device_pending_assignment meanwhile. '
+              + 'The full heartbeat never carries it, so a successful beat without it means the device is assigned.'
+          }
         }
       },
 
@@ -1230,7 +1259,16 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
-          '403': { description: 'CSRF validation failed' }
+          '403': { description: 'CSRF validation failed' },
+          '503': {
+            description: 'Service temporarily unavailable. Retry with the same session cookie.',
+            headers: {
+              'Retry-After': {
+                description: 'Seconds to wait before retrying when the session store is unavailable.',
+                schema: { type: 'integer', example: 1 }
+              }
+            }
+          }
         }
       }
     },
@@ -3210,10 +3248,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'listDeployKeys',
         tags: ['Devices'],
         summary: 'List the partner\'s holding-area deploy keys',
-        description: 'Every deploy key of the partner, active and unexpired keys first, then the rest, each group newest first (at most 500 rows; every working key is always included), with its limits, use count, last use and optional source CIDRs. Never returns the key or its hash. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Every deploy key of the partner, active and unexpired keys first, then the rest, each group newest first (at most 500 rows; every working key is always included), with its limits, use count, last use, optional source CIDRs and `parkedCount` (live devices whose latest enrollment used it). The response also carries the resolved `partnerId`, `holdingArea` (`parkedCount`, `parkedCap`), `enrollment` (`switchEnabled`, `eligible`, and the `reason` mint and rotate would be refused with, as on `DEPLOY_KEY_NOT_ELIGIBLE`) and the platform `limits` (`maxTtlDays`, `maxUsage`, `maxParked`, `maxActivePerImage`, `maxActivePerPartner`). Never returns the key or its hash. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         responses: {
-          '200': { description: '{ deployKeys: [...] }' },
+          '200': { description: '{ partnerId, deployKeys: [...], holdingArea, enrollment, limits }' },
           '403': { description: 'Gate refusal' },
         },
       },
@@ -4702,7 +4740,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { $ref: '#/components/parameters/idParam' },
           { $ref: '#/components/parameters/pageParam' },
           { $ref: '#/components/parameters/limitParam' },
-          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] } }
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] } }
         ],
         responses: {
           '200': {
@@ -5671,7 +5709,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'approveQuarantinedDevice',
         tags: ['Agents'],
         summary: 'Approve quarantined device',
-        description: 'Approve a quarantined device. Issues a new mTLS certificate and sets status to online.',
+        description: 'Approve a quarantined device. Sets status to online and asks the device to renew its own mTLS certificate; no certificate or key is returned.',
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' }, description: 'Device UUID' }
         ],
@@ -5684,10 +5722,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   type: 'object',
                   properties: {
                     success: { type: 'boolean', example: true },
-                    mtls: {
-                      nullable: true,
-                      allOf: [{ $ref: '#/components/schemas/MtlsCertificate' }],
-                      description: 'New mTLS certificate if mTLS is enabled, null otherwise'
+                    certificateRenewalRequested: {
+                      type: 'boolean',
+                      example: true,
+                      description: 'The device replaces its certificate through its own renewal'
                     }
                   }
                 }

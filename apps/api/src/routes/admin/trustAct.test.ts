@@ -50,15 +50,18 @@ function queryChain(rows: unknown[]) {
   return chain;
 }
 
-vi.mock('../../db', () => ({
-  db: {
-    select: vi.fn(() => queryChain(mocks.dbQueryResults[mocks.dbSelectCalls++] ?? [])),
-    insert: vi.fn(() => ({ values: vi.fn(() => Promise.resolve()) })),
-  },
-  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
-  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
-  withDbAccessContext: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
-}));
+vi.mock('../../db', () => {
+  const dbMock = {
+    db: {
+      select: vi.fn(() => queryChain(mocks.dbQueryResults[mocks.dbSelectCalls++] ?? [])),
+      insert: vi.fn(() => ({ values: vi.fn(() => Promise.resolve()) })),
+    },
+    runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+    withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+    withDbAccessContext: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 import { Hono } from 'hono';
 import { trustActionAdminRoutes } from './trustAct';

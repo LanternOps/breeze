@@ -33,6 +33,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/observability"
 	"github.com/breeze-rmm/agent/internal/pamactuator"
 	"github.com/breeze-rmm/agent/internal/pamlifetime"
+	"github.com/breeze-rmm/agent/internal/parked"
 	"github.com/breeze-rmm/agent/internal/promptidentity"
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
 	"github.com/breeze-rmm/agent/internal/safemode"
@@ -835,6 +836,18 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 	// stops spamming the API (#401).
 	authMon := authstate.NewMonitor(3)
 
+	// #8318 D-1a: whether this device waits in its partner's holding area for
+	// assignment. The heartbeat owns its transitions; the log shipper, the
+	// WebSocket, the UniFi collector and the workspace index read it and
+	// suspend while parked. Clients built here also note a 403
+	// device_pending_assignment into it.
+	parkedState := parked.New()
+	// The log shipper shares the state from its first request, before the
+	// heartbeat exists to own it (SetParkedState below). Until then a refusal
+	// still logs its one line; only a beat can leave the state, so nothing
+	// needs resuming before the heartbeat takes over.
+	parkedState.SetObserver(heartbeat.LogParkedTransition)
+
 	// Initialize log shipper for centralized diagnostics.
 	//
 	// The shipper's URL is a provider, not a copied string: after a
@@ -851,9 +864,10 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 			AgentID:      cfg.AgentID,
 			AuthToken:    secureToken,
 			AgentVersion: version,
-			HTTPClient:   newShipperHTTPClient(),
+			HTTPClient:   parked.WrapClient(newShipperHTTPClient(), parkedState),
 			MinLevel:     cfg.LogShippingLevel,
 			AuthMonitor:  authMon,
+			Parked:       parkedState,
 			// Restores a set_log_level override across restarts (#7416).
 			LevelOverridePath: config.LogLevelOverridePath(),
 		})
@@ -1003,6 +1017,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 	// Start heartbeat - this implements the main agent run loop
 	hb := heartbeat.NewWithVersion(cfg, version, secureToken, tlsCfg)
 	hb.SetAuthMonitor(authMon)
+	hb.SetParkedState(parkedState)
 	// #8619: a server-signalled watchdog target on a host whose watchdog is
 	// not registered is installed through the bounded, persisted Ensure path
 	// instead of the legacy swap. Never in a support session.
@@ -1063,6 +1078,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		TLSConfig: tlsCfg,
 
 		FirstReconnectWindow: wsReconnectConfig(cfg),
+		Parked:               parkedState,
 	}
 	wsClient := websocket.New(wsConfig, hb.HandleCommand)
 	hb.SetWebSocketClient(wsClient)
@@ -1096,7 +1112,8 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 			// instead of POSTing to the dead one forever (#2423).
 			APIBaseURL: hb.ServerURL,
 			AgentID:    cfg.AgentID,
-			HTTP:       newUnifiAPIClient(secureToken, tlsCfg),
+			HTTP:       parked.WrapClient(newUnifiAPIClient(secureToken, tlsCfg), parkedState),
+			Parked:     parkedState,
 			// Loop failures here are config-fetch / telemetry-upload errors —
 			// operationally significant and, unlike poll errors, never surface
 			// via the ingest worker. Log at Warn so the log shipper (MinLevel
@@ -1119,10 +1136,10 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		// URL provider, not a copied string — see the UniFi collector wiring
 		// above (#2423). The agent ID builds the default base (#12690).
 		workspaceClient := workspaceindex.NewClient(workspaceIndexClientConfig(
-			cfg, hb.ServerURL, secureToken, newUnifiAPIClient(secureToken, tlsCfg), authMon))
+			cfg, hb.ServerURL, secureToken, parked.WrapClient(newUnifiAPIClient(secureToken, tlsCfg), parkedState), authMon))
 		var workspaceIndexCtx context.Context
 		workspaceIndexCtx, workspaceIndexCancel = context.WithCancel(context.Background())
-		workspaceIndexDeps := workspaceindex.Deps{Client: workspaceClient}
+		workspaceIndexDeps := workspaceindex.Deps{Client: workspaceClient, Parked: parkedState}
 		// Device-audit trace for server-driven indexing activation (#2425).
 		// Assign only a non-nil logger: a nil *audit.Logger stored in the
 		// AuditLogger interface is a TYPED nil, which passes `!= nil` and would
@@ -2417,10 +2434,10 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 	// breeze-desktop-helper binary runs the identical logic — it used to have
 	// its own single-shot copy that exited on the first IPC error (#4194).
 	//
-	// The 30s floor is intentionally conservative because most helper
-	// disconnects in production are caused by permanent identity/auth problems
-	// (binary path mismatch, SID lookup failure on headless Windows, etc.),
-	// not transient socket hiccups. See issue #387.
+	// The policy (userhelper.UserHelperReconnectPolicy) keeps a conservative
+	// 30s floor because most helper disconnects that never reach auth are
+	// permanent identity problems (#387), and reconnects fast once after a
+	// healthy connection drops (#12792).
 	// The helper is the same build as the agent: its prompt renderer
 	// version is the agent version (#10190 AuthRequest.rendererVersion).
 	userhelper.SetRendererVersion(version)
@@ -2429,14 +2446,8 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 		return
 	}
 	sup := &userhelper.Supervisor{
-		Name: name,
-		Policy: userhelper.ReconnectPolicy{
-			MinBackoff:      30 * time.Second,
-			MaxBackoff:      5 * time.Minute,
-			StableThreshold: 60 * time.Second,
-			WarnLimit:       3,
-			WarnWindow:      5 * time.Minute,
-		},
+		Name:   name,
+		Policy: userhelper.UserHelperReconnectPolicy(),
 		NewClient: func() userhelper.SupervisedClient {
 			return userhelper.NewWithOptions(socketPath, role, binaryKind, context)
 		},

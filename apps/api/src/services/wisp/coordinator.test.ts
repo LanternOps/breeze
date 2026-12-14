@@ -573,4 +573,16 @@ describe('requestSpecialist gating matrix', () => {
     expect(deriveRequestId('r', 0)).not.toBe(deriveRequestId('r', 1));
     expect(deriveRequestId('r', 0)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
+
+  // #12956 W03b: the v5 code moved to utils/uuid.ts. These request ids are
+  // durable (stored and compared on retries), so the outputs are pinned: the
+  // values were read from this function before the move and agree with an
+  // independent RFC 4122 v5 implementation.
+  it.each([
+    ['11111111-1111-4111-8111-111111111111', 0, '4153a16f-87e1-58f0-ade7-c40ec59f3281'],
+    ['11111111-1111-4111-8111-111111111111', 7, '09ed6c13-da18-5b34-90de-38bc1ff33c5c'],
+    ['r', 0, 'e857f533-2846-5615-a57e-641ef9e452d9'],
+  ])('deriveRequestId(%s, %i) keeps its pinned value', (runId, ordinal, expected) => {
+    expect(deriveRequestId(runId, ordinal)).toBe(expected);
+  });
 });

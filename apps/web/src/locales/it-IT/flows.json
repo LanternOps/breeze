@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Un'attività per tutte le organizzazioni punta a gruppi",
-        "line": "I gruppi di dispositivi appartengono a una sola organizzazione, quindi un'attività per tutte le organizzazioni non può usarli come destinazione."
+        "line": "I flussi per tutte le organizzazioni non possono ancora avere come destinazione gruppi di dispositivi, quindi questa attività non può diventare un flusso."
       },
       "run_as_elevated": {
         "title": "Viene eseguita con privilegi elevati",

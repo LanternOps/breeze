@@ -155,7 +155,13 @@ beforeEach(() => {
   enable2faState.value = true;
   authState.current = authFor();
   vi.mocked(validateStepUpGrant).mockResolvedValue(true);
-  vi.mocked(listDeployKeys).mockResolvedValue({ ok: true, keys: [keyView()] });
+  vi.mocked(listDeployKeys).mockResolvedValue({
+    ok: true,
+    keys: [{ ...keyView(), parkedCount: 2 }],
+    holdingArea: { parkedCount: 3, parkedCap: 50 },
+    enrollment: { switchEnabled: true, eligible: true, reason: null },
+    limits: { maxTtlDays: 365, maxUsage: 1000, maxParked: 20, maxActivePerImage: 2, maxActivePerPartner: 50 },
+  });
   vi.mocked(mintDeployKey).mockResolvedValue({ ok: true, key: keyView(), plaintextKey: PLAINTEXT });
   vi.mocked(rotateDeployKey).mockResolvedValue({
     ok: true,
@@ -241,6 +247,13 @@ describe('GET /pre-assignment/deploy-keys', () => {
     expect(listDeployKeys).toHaveBeenCalledWith({ auth: authState.current, partnerId: PARTNER });
     const body = await res.json();
     expect(body.deployKeys).toHaveLength(1);
+    expect(body.deployKeys[0].parkedCount).toBe(2);
+    expect(body).toMatchObject({
+      partnerId: PARTNER,
+      holdingArea: { parkedCount: 3, parkedCap: 50 },
+      enrollment: { switchEnabled: true, eligible: true, reason: null },
+      limits: { maxTtlDays: 365, maxUsage: 1000, maxParked: 20, maxActivePerImage: 2, maxActivePerPartner: 50 },
+    });
     expect(JSON.stringify(body)).not.toMatch(/keyHash|key_hash/);
   });
 });

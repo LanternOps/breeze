@@ -1,6 +1,8 @@
+import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, useStartChat } from "./startChat/useStartChat";
 import { Fragment, useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { usePermissions } from "../../lib/permissions";
 import { ENABLE_ENDPOINT_MESSAGING } from "../../lib/featureFlags";
+import { useFeatureAvailable } from "../../lib/featureMaturity";
 import { createPortal } from "react-dom";
 import {
   ChevronLeft,
@@ -89,6 +91,7 @@ import {
   getVpnProviderLabel,
   getVpnBadgeClass,
   formatVpnTooltip,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import {
   PAGE_SIZE_OPTIONS,
@@ -993,6 +996,8 @@ export default function DeviceList({
   sortInHash = false,
 }: DeviceListProps) {
   const { t } = useTranslation("devices");
+  // Compare is a hidden feature (device_compare): the bulk item shows only while the server previews it.
+  const { available: compareAvailable } = useFeatureAvailable("device_compare");
   // Tooltip copy follows the reason the server is withholding update offers;
   // edition_unconfirmed and any unrecognized reason keep the edition copy.
   const withheldTooltip = (reason: string | null | undefined): string => {
@@ -1006,6 +1011,8 @@ export default function DeviceList({
     }
   };
   const { can } = usePermissions();
+  const startChat = useStartChat();
+  const canStartChat = useCanStartChat();
   const canSendMessage = ENABLE_ENDPOINT_MESSAGING && can("endpoint_messages", "send"); // UX gate; POST /endpoint-messages requires endpoint_messages.send; #8968: hidden until the build enables messaging
   const canWake = can("devices", "execute"); // UX gate; POST /devices/:id/commands requires devices.execute
   // UX gate; PATCH /devices/:id and POST /devices/bulk/site (#9796) both require devices.write (+ MFA).
@@ -1892,6 +1899,8 @@ export default function DeviceList({
         return t("deviceList.helperInstallIssueTooltip.crashLoop");
       case "unmanagedInstall":
         return t("deviceList.helperInstallIssueTooltip.unmanagedInstall");
+      case "noDesktopSession":
+        return t("deviceList.helperInstallIssueTooltip.noDesktopSession");
       default:
         return t("deviceList.helperInstallIssueTooltip.unknown");
     }
@@ -2648,8 +2657,8 @@ export default function DeviceList({
       header: () =>
         sortHeader(
           "helperVersion",
-          "Helper Version",
-          "Sort by helper version",
+          "Assist version",
+          "Sort by Assist version",
         ),
       cell: (device) => (
         <td
@@ -2968,7 +2977,11 @@ export default function DeviceList({
         const shown = active.slice(0, VPN_CHIP_CAP);
         const overflow = active.length - shown.length;
         const stateLabel = (vpn: (typeof active)[number]) =>
-          vpn.active ? undefined : t("deviceList.vpnDisconnected");
+          vpn.active
+            ? undefined
+            : isVpnTunnelStateUnknown(vpn)
+              ? t("deviceList.vpnClientRunning")
+              : t("deviceList.vpnDisconnected");
         // Full list on the cell title so hover reveals every provider/IP/DNS.
         const fullTitle = active
           .map((vpn) => formatVpnTooltip(vpn, stateLabel(vpn)))
@@ -3111,6 +3124,7 @@ export default function DeviceList({
   // instead of disappearing (#5023 paper cut). Shared by the active and the
   // all-removed branches of the menu.
   const renderCompareItem = () => {
+    if (!compareAvailable) return null;
     // Only agents can be compared, so the cap counts agents, not rows.
     const overCap = selectedAgentCount > COMPARE_MAX_DEVICES;
     const capLabel = t("deviceList.compareMaxDevices", { count: COMPARE_MAX_DEVICES });
@@ -3130,6 +3144,7 @@ export default function DeviceList({
 
   return (
     <div>
+      {startChat.dialog}
       {/* #9035: one bordered card — header strip (count + list controls),
           optional bulk bar, then the table — instead of a free-standing count
           row and a gap above the table. Not overflow-hidden: the Columns and
@@ -3909,6 +3924,15 @@ export default function DeviceList({
                                     <FileCode className="h-4 w-4" />
                                     {t("deviceList.runScript")}{" "}
                                   </button>
+                                  {canStartChat && device.status !== "decommissioned" && (
+                                    <StartChatMenuItem
+                                      gate={startChat.gateFor(device.id)}
+                                      onSelect={() => {
+                                        startChat.open(startChatDeviceFrom(device));
+                                        setRowMenuOpenId(null);
+                                      }}
+                                    />
+                                  )}
                                   {/* Reboot is ALSO a queued command, so it is
                                       gated like Run Script: the API refuses only
                                       decommissioned, and an offline box reboots

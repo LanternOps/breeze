@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => {
   const db: Record<string, any> = {
@@ -8,7 +8,18 @@ vi.mock('../db', () => {
     execute: vi.fn(),
   };
   db.transaction = vi.fn(async (cb: (tx: unknown) => unknown) => cb(db));
-  return { db };
+  // A savepoint in the held request transaction: a throw inside rolls back
+  // what the callback wrote (recorded in savepoint.rolledBack).
+  const savepoint = { rolledBack: 0 };
+  const withDbTransaction = vi.fn(async (fn: () => Promise<unknown>) => {
+    try {
+      return await fn();
+    } catch (err) {
+      savepoint.rolledBack += 1;
+      throw err;
+    }
+  });
+  return { db, withDbTransaction, savepoint };
 });
 
 vi.mock('../db/schema', () => ({
@@ -19,6 +30,11 @@ vi.mock('../db/schema', () => ({
     featurePolicyId: 'cpfl.featurePolicyId',
   },
   configurationPolicies: { orgId: 'cp.orgId', name: 'cp.name', status: 'cp.status' },
+  // Read by the code-in-effect check on the found default config policy.
+  configPolicyEffectiveFeatureLinks: { id: 'cpefl.id', configPolicyId: 'cpefl.configPolicyId', featureType: 'cpefl.featureType' },
+  configPolicyAutomations: { actions: 'cpa.actions', featureLinkId: 'cpa.featureLinkId' },
+  configPolicyComplianceRules: { remediationScriptId: 'cpcr.remediationScriptId', rules: 'cpcr.rules', featureLinkId: 'cpcr.featureLinkId' },
+  scripts: { id: 's.id', orgId: 's.orgId', isSystem: 's.isSystem', deletedAt: 's.deletedAt' },
   devices: {},
   softwareInventory: {},
   softwarePolicies: {
@@ -42,6 +58,38 @@ vi.mock('./softwarePolicyCoverage', () => ({
   checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })),
 }));
 
+const { execRules } = vi.hoisted(() => ({
+  execRules: {
+    brings: vi.fn(async () => false),
+    refusal: vi.fn(async () => null as null | { error: string; code: string }),
+    inForce: vi.fn(async (_id: string) => false),
+  },
+}));
+vi.mock('./configPolicyExecutableRules', () => ({
+  defaultListLinkBringsExecutableRules: execRules.brings,
+  softwarePolicyExecutableRulesInForce: execRules.inForce,
+}));
+vi.mock('./softwarePolicyExecutableRulesAuthorization', () => ({
+  aiCallerPamManagePolicyRefusal: execRules.refusal,
+  EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE: 'MFA is required to change PAM executable allow/deny rules.',
+}));
+const { pamLink } = vi.hoisted(() => ({
+  pamLink: {
+    carries: vi.fn(async (_id: string) => false),
+    // The approving person's authority, as the session resolves it.
+    authority: { value: { scriptsExecute: false, pamManagePolicy: false, mfaSatisfied: true, canAccessOrg: () => true } as Record<string, unknown> },
+  },
+}));
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  policyEffectivelyCarriesPamLink: pamLink.carries,
+}));
+vi.mock('./configPolicyCodeAuthoring', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyCodeAuthoring')>()),
+  codeAuthorityForToolCaller: vi.fn(async () => pamLink.authority.value),
+}));
+
+import * as dbModule from '../db';
 import { db } from '../db';
 import { checkDefaultListPlacement } from './softwarePolicyCoverage';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
@@ -65,6 +113,26 @@ function mockLockedSelect(rows: any[], forSpy: ReturnType<typeof vi.fn>, withLim
   } as any);
 }
 
+/**
+ * The link upsert and the org-level assignment insert. Each resolves when
+ * awaited and, through `.returning()`, yields the rows the write produced:
+ * `link` when the link is new or now names the list, `assignment` when the
+ * assignment was missing. Default: both already in place.
+ */
+function upserts(written: { link?: boolean; assignment?: boolean } = {}) {
+  const result = (rows: unknown[]) => {
+    const p: any = Promise.resolve(undefined);
+    p.returning = vi.fn(() => Promise.resolve(rows));
+    return p;
+  };
+  return {
+    values: () => ({
+      onConflictDoUpdate: vi.fn(() => result(written.link ? [{ id: 'link-1' }] : [])),
+      onConflictDoNothing: vi.fn(() => result(written.assignment ? [{ id: 'assignment-1' }] : [])),
+    }),
+  } as any;
+}
+
 /** Plain awaited select().from().where()[.limit()]. */
 function mockSelect(rows: any[], withLimit: boolean) {
   vi.mocked(db.select).mockReturnValueOnce({
@@ -72,9 +140,23 @@ function mockSelect(rows: any[], withLimit: boolean) {
   } as any);
 }
 
+/** A read nobody queued finds nothing (the code-in-effect check's reads, for a policy that runs no code). */
+function emptyReadsByDefault() {
+  vi.mocked(db.select).mockImplementation(() => {
+    const chain: any = {
+      from: () => chain,
+      where: () => chain,
+      limit: () => Promise.resolve([]),
+      then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve([]).then(res, rej),
+    };
+    return chain;
+  });
+}
+
 describe('softwareInventoryPolicy writes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    emptyReadsByDefault();
   });
 
   it('approve locks the default allowlist row FOR UPDATE inside a transaction', async () => {
@@ -84,9 +166,7 @@ describe('softwareInventoryPolicy writes', () => {
     vi.mocked(db.update).mockReturnValueOnce({ set } as any);
     // ensureDefaultConfigPolicyLink: config policy exists, link + assignment upserts
     mockSelect([{ id: 'cfg-1' }], true);
-    vi.mocked(db.insert).mockReturnValue({
-      values: () => ({ onConflictDoUpdate: () => Promise.resolve(), onConflictDoNothing: () => Promise.resolve() }),
-    } as any);
+    vi.mocked(db.insert).mockReturnValue(upserts());
     const audit = vi.fn();
 
     const result = await approveInventorySoftware({
@@ -98,6 +178,134 @@ describe('softwareInventoryPolicy writes', () => {
     expect(forSpy).toHaveBeenCalledWith('update');
     expect(set).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  it('never links or assigns an existing default-named config policy that runs code', async () => {
+    const forSpy = vi.fn();
+    mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], forSpy);
+    vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
+    mockSelect([{ id: 'cfg-1' }], true); // the named default config policy
+    mockSelect([{ id: 'auto-link', featureType: 'automation' }], false); // what it carries in effect
+    mockSelect([{ actions: [{ type: 'run_script', scriptId: 'script-1' }] }], false);
+    const insert = vi.mocked(db.insert).mockReturnValue(upserts());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(insert).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      // Drop any queued reads this case did not consume, so later cases start clean.
+      for (const fn of [db.select, db.insert, db.update]) vi.mocked(fn).mockReset();
+    }
+  });
+
+  it('never links or assigns an existing default-named config policy that carries a pam link (own or inherited)', async () => {
+    const forSpy = vi.fn();
+    mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], forSpy);
+    vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
+    mockSelect([{ id: 'cfg-1' }], true); // the named default config policy
+    pamLink.carries.mockResolvedValueOnce(true);
+    const insert = vi.mocked(db.insert).mockReturnValue(upserts());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(pamLink.carries).toHaveBeenCalledWith('cfg-1');
+      expect(insert).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      for (const fn of [db.select, db.insert, db.update]) vi.mocked(fn).mockReset();
+    }
+  });
+
+  describe('the default config policy carries a pam link', () => {
+    const NO_PAM = { scriptsExecute: false, pamManagePolicy: false, mfaSatisfied: true, canAccessOrg: () => true };
+    const WITH_PAM = { ...NO_PAM, pamManagePolicy: true };
+
+    /** An existing default list and an existing default-named config policy carrying a pam link. */
+    function arrange() {
+      mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], vi.fn());
+      vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
+      mockSelect([{ id: 'cfg-1' }], true); // the named default config policy
+      mockSelect([], false); // nothing that runs code in effect
+      pamLink.carries.mockResolvedValueOnce(true);
+      return vi.mocked(db.insert).mockReturnValue(upserts());
+    }
+
+    afterEach(() => {
+      pamLink.authority.value = NO_PAM;
+      for (const fn of [db.select, db.insert, db.update]) vi.mocked(fn).mockReset();
+    });
+
+    it('a person with pam.manage_policy and MFA re-links it', async () => {
+      pamLink.authority.value = WITH_PAM;
+      const insert = arrange();
+      const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ success: true, policyId: 'p1' });
+      expect(result.body.defaultConfigPolicyLink).toBeUndefined();
+      expect(insert).toHaveBeenCalledTimes(2); // the link and the org-level assignment
+    });
+
+    it('REST: a person without it gets the entry saved and an answer that says the link was not written, and why', async () => {
+      const insert = arrange();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+        expect(result.status).toBe(200);
+        expect(result.body).toMatchObject({
+          success: true,
+          policyId: 'p1',
+          defaultConfigPolicyLink: { linked: false, code: 'PAM_MANAGE_POLICY_REQUIRED' },
+        });
+        expect(insert).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('REST: without MFA the answer names MFA', async () => {
+      pamLink.authority.value = { ...WITH_PAM, mfaSatisfied: false };
+      arrange();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+        expect(result.body).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, code: 'MFA_REQUIRED' } });
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('AI: the caller is told the entry was saved but not linked, with the refusal code (no retry advice)', async () => {
+      arrange();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, actor: 'ai', audit: vi.fn() });
+        expect(result.status).toBe(403);
+        expect(result.body).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED', policyId: 'p1' });
+        expect(String(result.body.error)).toMatch(/saved/);
+        expect(String(result.body.error)).not.toMatch(/retry/);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  it('REST: any other link failure is reported in the answer too', async () => {
+    mockLockedSelect([], vi.fn());
+    vi.mocked(db.insert).mockReturnValueOnce({
+      values: () => ({ returning: () => Promise.resolve([{ id: 'p-new', name: 'Default Blocklist' }]) }),
+    } as any);
+    vi.mocked(db.select).mockImplementationOnce(() => { throw new Error('link boom'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await denyInventorySoftware({ auth, orgId: ORG, softwareName: 'Bad', actorUserId: USER, audit: vi.fn() });
+      expect(result.status).toBe(201);
+      expect(result.body).toMatchObject({ success: true, policyId: 'p-new', defaultConfigPolicyLink: { linked: false } });
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('stamps actorUserId and the actor kind on the software policy audit', async () => {
@@ -158,9 +366,7 @@ describe('softwareInventoryPolicy writes', () => {
     mockSelect([{ id: 'cfg-1' }], true);
     mockSelect([{ featureType: 'software_policy', featurePolicyId: 'p1' }], false);
     mockSelect([{ id: 'cfg-1' }], true); // ensureDefaultConfigPolicyLink lookup
-    vi.mocked(db.insert).mockReturnValue({
-      values: () => ({ onConflictDoUpdate: () => Promise.resolve(), onConflictDoNothing: () => Promise.resolve() }),
-    } as any);
+    vi.mocked(db.insert).mockReturnValue(upserts());
 
     const result = await approveInventorySoftware({
       auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn(), refuseForeignConfigLink: true,
@@ -194,9 +400,7 @@ describe('softwareInventoryPolicy writes', () => {
       values: () => ({ returning: () => Promise.resolve([{ id: 'p-new', name: 'Default Allowlist' }]) }),
     } as any);
     mockSelect([{ id: 'cfg-1' }], true);
-    vi.mocked(db.insert).mockReturnValue({
-      values: () => ({ onConflictDoUpdate: () => Promise.resolve(), onConflictDoNothing: () => Promise.resolve() }),
-    } as any);
+    vi.mocked(db.insert).mockReturnValue(upserts());
 
     const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Zoom', actorUserId: USER, audit: vi.fn() });
 
@@ -224,5 +428,178 @@ describe('softwareInventoryPolicy writes', () => {
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledTimes(1);
     expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(expect.objectContaining({ actor: 'user', actorId: USER }));
+  });
+});
+
+// Approving or blocking a title re-creates the org's default list link and
+// org-level assignment. When that brings the default list's executable
+// allow/deny rules back into force, the person needs pam.manage_policy.
+describe('inventory approve / deny re-link and executable rules', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    execRules.brings.mockReset().mockResolvedValue(false);
+    execRules.refusal.mockReset().mockResolvedValue(null);
+  });
+
+  it.each([
+    ['approve', approveInventorySoftware, 'allowlist', 'Default Allowlist', 'Default Allowlist Config'],
+    ['deny', denyInventorySoftware, 'blocklist', 'Default Blocklist', 'Default Blocklist Config'],
+  ] as const)('%s is refused before any write when the re-link brings executable rules in force and the person lacks pam.manage_policy', async (_label, write, mode, name, configName) => {
+    execRules.brings.mockResolvedValue(true);
+    execRules.refusal.mockResolvedValue({ error: 'needs pam.manage_policy', code: 'PAM_MANAGE_POLICY_REQUIRED' });
+    const result = await write({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    expect(result).toEqual({ status: 403, body: { error: 'needs pam.manage_policy', code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+    expect(execRules.brings).toHaveBeenCalledWith(ORG, mode, name, configName);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['approve', approveInventorySoftware, 'allowlist', 'Default Allowlist', 'Default Allowlist Config'],
+    ['deny', denyInventorySoftware, 'blocklist', 'Default Blocklist', 'Default Blocklist Config'],
+  ] as const)('%s judges the executable rules again on the locked default list row, before any write', async (_label, write, mode, name, configName) => {
+    // The list carried no executable rules in force when first read; by the
+    // time its row is locked, they are (a concurrent edit committed between).
+    emptyReadsByDefault();
+    const order: string[] = [];
+    const forSpy = vi.fn(async () => {
+      order.push('lock');
+      return [{ id: 'p1', name, rules: { software: [] } }];
+    });
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => ({ for: forSpy }) }) }),
+    } as any);
+    execRules.brings
+      .mockImplementationOnce(async () => { order.push('judge'); return false; })
+      .mockImplementationOnce(async () => { order.push('judge'); return true; });
+    execRules.refusal.mockResolvedValue({ error: 'needs pam.manage_policy', code: 'PAM_MANAGE_POLICY_REQUIRED' });
+    const set = vi.fn().mockReturnValue({ where: () => Promise.resolve() });
+    vi.mocked(db.update).mockReturnValue({ set } as any);
+    vi.mocked(db.insert).mockReturnValue({
+      values: () => ({ onConflictDoUpdate: () => Promise.resolve(), onConflictDoNothing: () => Promise.resolve() }),
+    } as any);
+
+    const result = await write({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+
+    expect(result).toEqual({ status: 403, body: { error: 'needs pam.manage_policy', code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+    expect(order).toEqual(['judge', 'lock', 'judge']);
+    expect(execRules.brings).toHaveBeenLastCalledWith(ORG, mode, name, configName);
+    expect(set).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('a re-link that brings nothing into force never asks for the permission', async () => {
+    mockLockedSelect([], vi.fn());
+    vi.mocked(db.insert).mockReturnValueOnce({
+      values: () => ({ returning: () => Promise.resolve([{ id: 'p-new', name: 'Default Allowlist' }]) }),
+    } as any);
+    mockSelect([{ id: 'cfg-1' }], true);
+    vi.mocked(db.insert).mockReturnValue(upserts());
+    const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    expect(result.status).toBe(201);
+    expect(execRules.refusal).not.toHaveBeenCalled();
+  });
+});
+
+// The check above runs on a read taken before the entry is saved; a concurrent
+// unassign or unlink can land between it and the re-link. The re-link
+// therefore judges what it actually wrote: when the link is new (or now names
+// the list) or the org-level assignment was missing, and the list's
+// executable rules are in force, the person needs pam.manage_policy and MFA,
+// and the re-link is rolled back otherwise.
+describe('the re-link judges what it wrote', () => {
+  const NO_PAM = { scriptsExecute: false, pamManagePolicy: false, mfaSatisfied: true, canAccessOrg: () => true };
+  const WITH_PAM = { ...NO_PAM, pamManagePolicy: true };
+  const savepoint = (dbModule as unknown as { savepoint: { rolledBack: number } }).savepoint;
+
+  /** An existing default list and default config policy; the pre-write check saw the link in place. */
+  function arrange(written: { link?: boolean; assignment?: boolean }, rulesInForce: boolean) {
+    mockLockedSelect([{ id: 'p1', name: 'Default List', rules: { software: [] } }], vi.fn());
+    vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
+    mockSelect([{ id: 'cfg-1' }], true);
+    execRules.inForce.mockResolvedValue(rulesInForce);
+    return vi.mocked(db.insert).mockReturnValue(upserts(written));
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    emptyReadsByDefault();
+    savepoint.rolledBack = 0;
+    execRules.brings.mockReset().mockResolvedValue(false);
+    execRules.refusal.mockReset().mockResolvedValue(null);
+    execRules.inForce.mockReset().mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    pamLink.authority.value = NO_PAM;
+    for (const fn of [db.select, db.insert, db.update]) vi.mocked(fn).mockReset();
+  });
+
+  it.each([
+    ['the org-level assignment was missing', { assignment: true }],
+    ['the link was missing or named another list', { link: true }],
+  ])('REST: refused and rolled back when %s and the rules are in force', async (_label, written) => {
+    arrange(written, true);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(result.body).toMatchObject({
+        success: true,
+        policyId: 'p1',
+        defaultConfigPolicyLink: { linked: false, code: 'PAM_MANAGE_POLICY_REQUIRED' },
+      });
+      expect(savepoint.rolledBack).toBe(1);
+      expect(execRules.inForce).toHaveBeenCalledWith('p1');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('AI deny: the caller is told the entry was saved but not linked, with the refusal code', async () => {
+    arrange({ assignment: true }, true);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await denyInventorySoftware({
+        auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, actor: 'ai', audit: vi.fn(),
+      });
+      expect(result.status).toBe(403);
+      expect(result.body).toMatchObject({ code: 'PAM_MANAGE_POLICY_REQUIRED', policyId: 'p1' });
+      expect(savepoint.rolledBack).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('without MFA the answer names MFA', async () => {
+    pamLink.authority.value = { ...WITH_PAM, mfaSatisfied: false };
+    arrange({ assignment: true }, true);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(result.body).toMatchObject({ defaultConfigPolicyLink: { linked: false, code: 'MFA_REQUIRED' } });
+      expect(savepoint.rolledBack).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a person with pam.manage_policy and MFA re-links it', async () => {
+    pamLink.authority.value = WITH_PAM;
+    arrange({ link: true, assignment: true }, true);
+    const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(savepoint.rolledBack).toBe(0);
+  });
+
+  it('nothing new written, or rules not in force: no permission asked', async () => {
+    arrange({}, true);
+    let result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(execRules.inForce).not.toHaveBeenCalled();
+
+    arrange({ link: true, assignment: true }, false);
+    result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(savepoint.rolledBack).toBe(0);
   });
 });

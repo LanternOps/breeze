@@ -46,6 +46,28 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // The trust report SHOWS the promotion (through readWispPromotion) and
   // hands the reading to nothing that decides an action.
   'services/wisp/trustReport.ts': 'the trust report (display only, through readWispPromotion)',
+  // W03b ("What the canary measures", B30): the canary report SHOWS the
+  // promotion evidence and counts late-failure revocations; display only.
+  // W03b (plan D11, D12): the after-action report finds a late-failure
+  // revocation by its audit action name to tell the person in a follow-up
+  // post; it reads no promotion and allows nothing.
+  'services/wisp/actionReports.ts': 'the after-action report (late-failure audit action name only)',
+  'services/wisp/canaryReport.ts': 'the canary report (display only: promotion evidence, late-failure revocations)',
+  // W03b (C10 acting line): the trust report's acting line names the agent a
+  // promotion is bound to (the baseline agent kind constant); display only.
+  'services/wisp/trustActing.ts': 'the trust report acting line (display only, the baseline agent kind)',
+  // W03b (plan D3a, C11): the one eligibility function reads the promotion's
+  // validity at use (readWispPromotion), at the decision and the last check.
+  // This is the reader that lets a promotion arm unattended work, by design.
+  'services/wisp/unattendedEligibility.ts': 'W03b unattended eligibility (promotion valid at use, through readWispPromotion)',
+  // W03b (plan D7, B24; C12 "Late failure"): the Wisp lane's earning window
+  // starts after the newest late_failure revocation of (org, op). Reads
+  // max(revoked_at) only, never validity, and allows nothing.
+  'services/wisp/wispCredit.ts': 'the earning cutoff (newest late_failure revocation time) and the "granted before the accepted failure" predicate',
+  // W03b (plan D7, B24): the reaper's late-failure pass selects attempts whose
+  // org still has an unrevoked promotion and no late_failure revocation since
+  // the attempt ended, then revokes through promotions.ts. Existence only.
+  'jobs/intentExpiryReaper.ts': 'the late-failure pass (an unrevoked promotion in force when the failure was accepted; revokes through promotions.ts)',
 };
 
 /** Allowed, but not required to match yet (added by a later task of this wave). */

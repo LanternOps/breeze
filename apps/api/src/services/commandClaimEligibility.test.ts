@@ -136,6 +136,13 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     requesterActiveMock.mockResolvedValue([{ active: true }]);
     __resetTypeHoldsForTests();
     __resetEligibilityFaultThrottleForTests();
+    // Power-state and containment rows carry a registered requester re-check in
+    // production (deviceActionCommandRevalidation.ts); these cases are about the
+    // barrier and the other gates, so it passes here.
+    __resetCommandRevalidationsForTests();
+    for (const type of ['reboot', 'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install']) {
+      registerCommandRevalidation(type, async () => null);
+    }
   });
 
   it('#12169: a queued update_agent / update_watchdog above the Mac\'s minimum OS is cancelled at delivery', async () => {
@@ -162,6 +169,31 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     const r = await partitionClaimable(tx(), device, [row({ type: 'update_agent', payload: { version: '9.0.0' } })]);
     expect(r.claimable.map((x) => x.id)).toEqual(['c1']);
     expect(r.cancelled).toEqual([]);
+  });
+
+  // #12321 — a row carrying the BitLocker-suspend key is never handed to an
+  // agent: not a row queued before the write-time fence existed, not one that
+  // reached the table some other way. Checked ahead of the drain and teardown
+  // exemptions, so no command type can carry it past this point.
+  it('#12321: cancels every row whose payload carries suspendBitLocker, the drain and teardown types included', async () => {
+    const r = await partitionClaimable(tx(), device, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true } }),
+      row({ id: 'scheduled', type: 'schedule_reboot', payload: { delayMinutes: 15, suspendBitLocker: false } }),
+      row({ id: 'uninstall', type: 'self_uninstall', payload: { suspendBitLocker: true } }),
+      row({ id: 'teardown', type: 'terminal_stop', payload: { suspendBitLocker: true } }),
+      row({ id: 'cased', type: 'force_reboot', payload: { SuspendBitLocker: true } }),
+      row({ id: 'plain-reboot', type: 'reboot', payload: { delay: 0 } }),
+    ]);
+    expect(r.cancelled).toEqual([
+      { id: 'reboot', reason: 'restart_suspend_not_allowed' },
+      { id: 'scheduled', reason: 'restart_suspend_not_allowed' },
+      { id: 'uninstall', reason: 'restart_suspend_not_allowed' },
+      { id: 'teardown', reason: 'restart_suspend_not_allowed' },
+      { id: 'cased', reason: 'restart_suspend_not_allowed' },
+    ]);
+    expect(r.claimable.map((x) => x.id)).toEqual(['plain-reboot']);
+    // Cancelled inside the claim transaction, never left pending for a later claim.
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled' }));
   });
 
   it('passes an ordinary row through and writes nothing', async () => {

@@ -1,6 +1,7 @@
 import { createAuditLog, createAuditLogAsync, type CreateAuditLogParams, type InitiatedByType } from './auditService';
 import { getTrustedClientIpOrUndefined } from './clientIp';
 import { sanitizeAuditPayload } from './auditPayloadSanitizer';
+import { boundAuditLogFields } from './auditFieldBounds';
 import * as dbModule from '../db';
 
 export const ANONYMOUS_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
@@ -191,7 +192,9 @@ export function buildAuditLogParams(c: RequestLike, event: AuditEventInput): Cre
     ? (sanitizeAuditPayload(details) as Record<string, unknown>)
     : undefined;
 
-  return {
+  // Bounded here too (not only at persist time) because some services insert
+  // this row themselves inside their own transaction.
+  return boundAuditLogFields({
     orgId: event.orgId ?? undefined,
     // Resolved now, not at persist time: a failed write is replayed from the
     // retry queue long after the request (and its auth) is gone.
@@ -209,7 +212,7 @@ export function buildAuditLogParams(c: RequestLike, event: AuditEventInput): Cre
     result: event.result ?? 'success',
     errorMessage: event.errorMessage,
     initiatedBy,
-  };
+  });
 }
 
 /** Fire-and-forget compatibility wrapper for existing audit call sites. */

@@ -48,6 +48,7 @@ const {
   selectMock,
   hasPermMock,
   loadMeasuredImpactMock,
+  loadHelpdeskImpactMock,
   authOkMock,
   mfaOkMock,
   getAgentMock,
@@ -116,6 +117,8 @@ const {
   // the service has its own full unit coverage (impactMeasured.test.ts), so
   // these route tests exercise only routing/auth/validation.
   loadMeasuredImpactMock: vi.fn(),
+  // W01 (#12384): GET /impact/helpdesk; impactHelpdesk.test.ts covers the service.
+  loadHelpdeskImpactMock: vi.fn(),
   enqueueImpactRollupForOrgsMock: vi.fn(),
   saveImpactWeightsMock: vi.fn(),
   resolveImpactPartnerIdMock: vi.fn(),
@@ -351,6 +354,10 @@ vi.mock('../services/aiAgents/impactMeasured', () => ({
   loadMeasuredImpact: loadMeasuredImpactMock,
 }));
 
+vi.mock('../services/aiAgents/impactHelpdesk', () => ({
+  loadHelpdeskImpact: loadHelpdeskImpactMock,
+}));
+
 const { ImpactPartnerUnresolvedError, ImpactPartnerNotFoundError } = vi.hoisted(() => ({
   ImpactPartnerUnresolvedError: class ImpactPartnerUnresolvedError extends Error {
     constructor(message = 'Unable to resolve a single partner for this impact request') {
@@ -424,8 +431,18 @@ const { selectDistinctOnMock, updateMock, withAgentRowLockedMock, recordAgentMut
 vi.mock('../db', () => ({
   db: { select: selectMock, selectDistinctOn: selectDistinctOnMock, update: updateMock },
   runOutsideDbContext: (fn: () => unknown) => fn(),
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: dbCtxMock.withSystemDbAccessContext,
   getCurrentDbAccessContext: () => undefined,
+}));
+
+// The run read returns a pending step's approval row only to a caller who can
+// still decide it; the rule itself has its own suites.
+const isIntentRowLiveAuthorizedMock = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../services/approvals/liveAuthorization', () => ({
+  isIntentRowLiveAuthorized: isIntentRowLiveAuthorizedMock,
+  makeOrgDecideAuthorizer: () => async () => true,
+  makeAgentDecideAuthorizer: () => async () => true,
 }));
 
 const resolveOrgPartnerIdMock = vi.hoisted(() => vi.fn());
@@ -619,6 +636,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hasPermMock.mockReturnValue(true);
   loadMeasuredImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30 });
+  loadHelpdeskImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30, omitted: null });
   authOkMock.mockReturnValue(true);
   mfaOkMock.mockReturnValue(true);
   getAgentMock.mockResolvedValue(agent());
@@ -1217,9 +1235,11 @@ const runDetailResponseSchema = z.object({
       actionName: z.string(),
       approvalScope: z.string(),
       decidedVia: z.string().nullable(),
-      // W2 #11085: the caller's own pending approval row (label + id) for inline approve.
+      // W2 #11085: the caller's own pending approval row (label + id) for inline approve,
+      // and that row's impact text, which the run card shows before Approve.
       actionLabel: z.string().nullable(),
       approvalRequestId: z.string().nullable(),
+      riskSummary: z.string().nullable(),
     }).strict()),
     // Wave 6 PR 3 (#3828, Task 4); reshaped in P2-4 (#4191) onto the
     // `TicketTriageProposal` outcome (@breeze/shared) — no args/toolInput/
@@ -1798,27 +1818,51 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
   });
 
 
-  it('W2 #11085: a pending intent carries the caller\'s own approval row (id + label); others carry nulls; profile is on the DTO', async () => {
+  it('W2 #11085: a pending intent carries the caller\'s own approval row (id, label, impact text); others carry nulls; profile is on the DTO', async () => {
     const PENDING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     const DONE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
     selectMock
       .mockReturnValueOnce(selectChain([runRow({ sessionId: null, profile: 'device_troubleshooting' })]))
       .mockReturnValueOnce(selectChain([
         { id: PENDING, status: 'pending_approval', actionName: 'manage_services', approvalScope: 'supervised', decidedVia: null,
-          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01' },
+          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+          riskSummary: 'Restarts the Print Spooler service on WS-01' },
         // A duplicate join row for the same intent never doubles it.
         { id: PENDING, status: 'pending_approval', actionName: 'manage_services', approvalScope: 'supervised', decidedVia: null,
-          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01' },
+          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+          riskSummary: 'Restarts the Print Spooler service on WS-01' },
         { id: DONE, status: 'completed', actionName: 'set_device_context', approvalScope: 'supervised', decidedVia: 'human',
-          approvalRequestId: null, actionLabel: null },
-      ]));
+          approvalRequestId: null, actionLabel: null, riskSummary: null },
+      ]))
+      // The pending intent as the decide check reads it.
+      .mockReturnValueOnce(selectChain([{ id: PENDING, status: 'pending_approval', approvalScope: 'supervised' }]));
     const res = await buildApp().request(`/ai-agents/runs/${RUN_ID}`);
     expect(res.status).toBe(200);
     const parsed = runDetailResponseSchema.parse(await res.json());
     expect(parsed.data.profile).toBe('device_troubleshooting');
     expect(parsed.data.intents).toEqual([
-      expect.objectContaining({ id: PENDING, approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01' }),
-      expect.objectContaining({ id: DONE, approvalRequestId: null, actionLabel: null }),
+      expect.objectContaining({ id: PENDING, approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+        riskSummary: 'Restarts the Print Spooler service on WS-01' }),
+      expect.objectContaining({ id: DONE, approvalRequestId: null, actionLabel: null, riskSummary: null }),
+    ]);
+  });
+
+  it('a pending intent carries nulls for a caller who can no longer decide its approval row', async () => {
+    const PENDING = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    isIntentRowLiveAuthorizedMock.mockResolvedValueOnce(false);
+    selectMock
+      .mockReturnValueOnce(selectChain([runRow({ sessionId: null, profile: 'device_troubleshooting' })]))
+      .mockReturnValueOnce(selectChain([
+        { id: PENDING, status: 'pending_approval', actionName: 'manage_services', approvalScope: 'supervised', decidedVia: null,
+          approvalRequestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', actionLabel: 'Restart the Print Spooler service on WS-01',
+          riskSummary: 'Restarts the Print Spooler service on WS-01' },
+      ]))
+      .mockReturnValueOnce(selectChain([{ id: PENDING, status: 'pending_approval', approvalScope: 'supervised' }]));
+    const res = await buildApp().request(`/ai-agents/runs/${RUN_ID}`);
+    expect(res.status).toBe(200);
+    const parsed = runDetailResponseSchema.parse(await res.json());
+    expect(parsed.data.intents).toEqual([
+      expect.objectContaining({ id: PENDING, status: 'pending_approval', approvalRequestId: null, actionLabel: null, riskSummary: null }),
     ]);
   });
 
@@ -2617,7 +2661,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
     expect(sqlParams(intentWhere)).toContain(RUN_ID);
     expect(parsed.data.intents).toEqual([{
       id: SWEEP_INTENT_ID, status: 'completed', actionName: 'manage_services:restart',
-      approvalScope: 'supervised', decidedVia: 'policy', actionLabel: null, approvalRequestId: null,
+      approvalScope: 'supervised', decidedVia: 'policy', actionLabel: null, approvalRequestId: null, riskSummary: null,
     }]);
     expect(parsed.data.artifacts).toEqual([]);
     expect(parsed.data.workspace).toBeNull();
@@ -3735,6 +3779,42 @@ describe('GET /ai-agents/impact/measured', () => {
 
     expect(res.status).toBe(403);
     expect(loadMeasuredImpactMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /ai-agents/impact/helpdesk (W01, #12384)', () => {
+  it('returns the helpdesk DTO and resolves this handler, not GET /:id', async () => {
+    const app = buildApp(false, { scope: 'partner', partnerId: PARTNER_ID });
+    const res = await app.request('/ai-agents/impact/helpdesk?window=30');
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ schemaVersion: 1, window: 30 });
+    expect(loadHelpdeskImpactMock).toHaveBeenCalledWith(expect.anything(), { window: 30, orgId: undefined });
+    expect(getAgentMock).not.toHaveBeenCalled();
+  });
+
+  it('400s a system caller with no orgId and 403s an inaccessible orgId', async () => {
+    const system = await buildApp(false, { scope: 'system', partnerId: null }).request('/ai-agents/impact/helpdesk?window=30');
+    expect(system.status).toBe(400);
+    const denied = await buildApp(false, { canAccessOrg: () => false }).request(`/ai-agents/impact/helpdesk?window=30&orgId=${OTHER_ORG_ID}`);
+    expect(denied.status).toBe(403);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an extra query key and an unsupported window (strict schema)', async () => {
+    const extra = await buildApp().request('/ai-agents/impact/helpdesk?window=30&through=2026-01-01');
+    expect(extra.status).toBe(400);
+    const badWindow = await buildApp().request('/ai-agents/impact/helpdesk?window=180');
+    expect(badWindow.status).toBe(400);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+
+  it('403s a caller without ai_agents:read', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => (
+      !(resource === 'ai_agents' && action === 'read')
+    ));
+    const res = await buildApp().request('/ai-agents/impact/helpdesk?window=30');
+    expect(res.status).toBe(403);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
   });
 });
 

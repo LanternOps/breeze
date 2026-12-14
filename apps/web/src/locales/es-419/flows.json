@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "El trabajo de todas las organizaciones apunta a grupos",
-        "line": "Los grupos de dispositivos pertenecen a una organización, así que un trabajo de todas las organizaciones no puede usarlos como destino."
+        "line": "Los flujos de todas las organizaciones aún no pueden apuntar a grupos de dispositivos, por lo que este trabajo no puede convertirse en un flujo."
       },
       "run_as_elevated": {
         "title": "Se ejecuta con privilegios elevados",

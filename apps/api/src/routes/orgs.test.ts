@@ -1,3 +1,4 @@
+import { png } from '../__tests__/helpers/syntheticLogos';
 import { findPartnerOwnedGroupIds } from '../services/deviceGroupOwnership';
 vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/deviceGroupOwnership')>()),
@@ -6,8 +7,11 @@ vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
 const { ensureDefaultProfile } = vi.hoisted(() => ({ ensureDefaultProfile: vi.fn(async () => ({ id: 'default-profile' })) }));
 vi.mock('../services/billingProfileService', () => ({ ensureDefaultProfile }));
 import { deleteSiteOwnedTopologyAlerts, lockSiteForDelete } from '../services/siteOwnedAlerts';
-const { isHoldingOrg } = vi.hoisted(() => ({ isHoldingOrg: vi.fn(async (_orgId: string) => false) }));
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg }));
+const { isHoldingOrg, managedOrgRefusal } = vi.hoisted(() => ({
+  isHoldingOrg: vi.fn(async (_orgId: string) => false),
+  managedOrgRefusal: vi.fn(async (_orgId: string): Promise<{ error: string; code: string } | null> => null),
+}));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg, managedOrgRefusal }));
 import { countMfaPolicyLockouts, lockMfaPolicySettings } from '../services/mfaPolicyActivation';
 vi.mock('../services/mfaPolicyActivation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/mfaPolicyActivation')>()),
@@ -29,6 +33,17 @@ beforeEach(() => {
 });
 
 vi.mock('../services', () => ({}));
+
+// #13578 — the own-organization read gate resolves an organization user's
+// role itself (no organizations:read to probe). `none` simulates no role in the
+// org; `allowedSiteIds` a site-restricted user.
+const ownOrgPermissionsState = vi.hoisted(() => ({ none: false, allowedSiteIds: undefined as string[] | undefined }));
+vi.mock('../services/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/permissions')>()),
+  getUserPermissions: vi.fn(async () => (ownOrgPermissionsState.none
+    ? null
+    : { permissions: [], partnerId: null, orgId: 'org-123', roleId: 'role-org-admin', scope: 'organization', allowedSiteIds: ownOrgPermissionsState.allowedSiteIds })),
+}));
 
 const { isAssignableInboundDefaultUserMock, listAssignableMock, defaultAssigneeSettingsErrorMock } = vi.hoisted(() => ({
   isAssignableInboundDefaultUserMock: vi.fn(),
@@ -152,8 +167,27 @@ vi.mock('../services/tenantLifecycle', () => ({
     agentTokensSuspended: 0,
     enrollmentKeysInvalidated: 0
   }),
+  // The status write runs inside the revocation's transaction, so the double
+  // must RUN the callback it is handed.
+  revokeOrganizationTenantAccessAroundStatusChange: vi.fn(
+    async (_orgId: string, applyStatusChange: () => Promise<unknown>) => {
+      const statusChange = await applyStatusChange();
+      return {
+        statusChange,
+        revocation: statusChange === undefined ? null : {
+          apiKeysRevoked: 0,
+          userSessionsRevoked: 0,
+          oauthGrantsRevoked: 0,
+          oauthRefreshTokensRevoked: 0,
+          agentTokensSuspended: 0,
+          enrollmentKeysInvalidated: 0
+        }
+      };
+    }
+  ),
   restorePartnerTenantAccess: vi.fn().mockResolvedValue({ agentTokensRestored: 0 }),
-  restoreOrganizationTenantAccess: vi.fn().mockResolvedValue({ agentTokensRestored: 0 })
+  restoreOrganizationTenantAccess: vi.fn().mockResolvedValue({ agentTokensRestored: 0 }),
+  closeAgentConnectionsForInactivePartner: vi.fn().mockResolvedValue(undefined)
 }));
 
 // Spread the REAL module so its exported settings-key constants come from the
@@ -177,6 +211,50 @@ vi.mock('../services/tenantOffboarding', async (importOriginal) => ({
     otherCommandsCancelled: 0
   }),
   beginPartnerOffboarding: vi.fn().mockResolvedValue({
+    revocation: {
+      apiKeysRevoked: 0,
+      userSessionsRevoked: 0,
+      oauthGrantsRevoked: 0,
+      oauthRefreshTokensRevoked: 0,
+      agentTokensSuspended: 0,
+      enrollmentKeysInvalidated: 0
+    },
+    devicesTargeted: 0,
+    uninstallsQueued: 0,
+    otherCommandsCancelled: 0
+  }),
+  // Offboarding entry through the routes: revocation, status write, then the
+  // drain stamp and queued uninstalls.
+  revokeOrganizationAccessForOffboarding: vi.fn().mockResolvedValue({
+    apiKeysRevoked: 0,
+    userSessionsRevoked: 0,
+    oauthGrantsRevoked: 0,
+    oauthRefreshTokensRevoked: 0,
+    agentTokensSuspended: 0,
+    enrollmentKeysInvalidated: 0
+  }),
+  revokePartnerAccessForOffboarding: vi.fn().mockResolvedValue({
+    apiKeysRevoked: 0,
+    userSessionsRevoked: 0,
+    oauthGrantsRevoked: 0,
+    oauthRefreshTokensRevoked: 0,
+    agentTokensSuspended: 0,
+    enrollmentKeysInvalidated: 0
+  }),
+  queueOrganizationOffboardingDrain: vi.fn().mockResolvedValue({
+    revocation: {
+      apiKeysRevoked: 0,
+      userSessionsRevoked: 0,
+      oauthGrantsRevoked: 0,
+      oauthRefreshTokensRevoked: 0,
+      agentTokensSuspended: 0,
+      enrollmentKeysInvalidated: 0
+    },
+    devicesTargeted: 0,
+    uninstallsQueued: 0,
+    otherCommandsCancelled: 0
+  }),
+  queuePartnerOffboardingDrain: vi.fn().mockResolvedValue({
     revocation: {
       apiKeysRevoked: 0,
       userSessionsRevoked: 0,
@@ -215,6 +293,21 @@ vi.mock('../services/monitors/builtInMonitors', () => ({
 }));
 // #8053 — org/partner settings writes invalidate the agent heartbeat's per-org
 // caches; the cache itself is covered in hotPathCache.test.ts.
+// The contact mirror helpers run for real unless a test overrides them; the
+// wrappers let a test see when they run and make one refuse.
+vi.mock('../services/contacts/compat', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/contacts/compat')>();
+  return {
+    ...actual,
+    refuseBillingContactAddressChange: vi.fn(actual.refuseBillingContactAddressChange),
+    refuseSiteContactAddressChange: vi.fn(actual.refuseSiteContactAddressChange),
+    syncBillingContactRow: vi.fn(actual.syncBillingContactRow),
+    syncSiteContactRow: vi.fn(actual.syncSiteContactRow),
+    // The org row lock is a FOR NO KEY UPDATE read the db doubles here do not
+    // model; tests assert when it is taken, not the statement.
+    lockOrganizationForProjection: vi.fn(async () => undefined),
+  };
+});
 vi.mock('../services/agentOrgSettingsCache', () => ({
   invalidateAgentOrgSettingsCaches: vi.fn(),
 }));
@@ -274,6 +367,9 @@ vi.mock('../db', () => ({
   // The audit org resolver (#11225) wraps its caught lookup in a savepoint
   // when a request transaction is held; with none here it is a pass-through.
   withDbTransactionIfHeld: vi.fn(async (fn: () => any) => fn()),
+  // A partner reactivation writes a slug change in its own savepoint after
+  // the restore.
+  withDbTransaction: vi.fn(async (fn: () => any) => fn()),
   // PATCH /orgs/organizations/:id calls assertNotLocked, whose partner-axis
   // read now goes through readWithPartnerAxisVisibility (#2822). That helper
   // probes the ambient scope, so the factory must export it — `undefined`
@@ -418,7 +514,8 @@ vi.mock('../middleware/auth', () => ({
     }
     return next();
   }),
-  requireMfa: vi.fn(() => async (_c: any, next: any) => next())
+  requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  requireInteractiveSession: vi.fn(() => async (_c: any, next: any) => next())
 }));
 
 import { eq, inArray, isNull, type SQL } from 'drizzle-orm';
@@ -427,26 +524,33 @@ import { eq, inArray, isNull, type SQL } from 'drizzle-orm';
 // route uses rather than a sentinel that could drift.
 import { psaConnections } from '../db/schema/integrations';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { db, withSystemDbAccessContext } from '../db';
+import { db, withDbTransaction, withSystemDbAccessContext } from '../db';
+import * as contactCompat from '../services/contacts/compat';
+import { ContactRecipientsChangedError } from '../services/contacts/reportRecipientAddress';
 import { organizations, sites } from '../db/schema';
 import { getEnrollmentDefaultsForOrg } from '../services/enrollmentDefaults';
 import { getAiApprovalTimeout } from '../services/aiApprovalTimeout';
 import { authMiddleware } from '../middleware/auth';
+import { getUserPermissions } from '../services/permissions';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { clearPartnerAllowlistCache, readPartnerAllowlist } from '../services/ipAllowlist';
 import { listArchivedOrgs, loadArchivedOrg } from '../services/archivedOrgReads';
 import {
+  closeAgentConnectionsForInactivePartner,
   restoreOrganizationTenantAccess,
   restorePartnerTenantAccess,
   revokeOrganizationTenantAccess,
+  revokeOrganizationTenantAccessAroundStatusChange,
   revokePartnerTenantAccess,
 } from '../services/tenantLifecycle';
 import {
   abortOrganizationOffboarding,
   abortOrganizationOffboardingAroundStatusChange,
   abortPartnerOffboardingAroundStatusChange,
-  beginOrganizationOffboarding,
-  beginPartnerOffboarding,
+  queueOrganizationOffboardingDrain,
+  queuePartnerOffboardingDrain,
+  revokeOrganizationAccessForOffboarding,
+  revokePartnerAccessForOffboarding,
 } from '../services/tenantOffboarding';
 import { captureException } from '../services/sentry';
 import { seedSystemTicketStatuses } from '../services/ticketConfigService';
@@ -532,6 +636,7 @@ describe('org routes', () => {
     permissionMockState.throwStatus = null;
     selectedOrgIds.current = [];
     isHoldingOrg.mockReset().mockResolvedValue(false);
+    managedOrgRefusal.mockReset().mockResolvedValue(null);
     setAuthContext();
     siteDeleteTransaction();
     app = new Hono();
@@ -557,7 +662,13 @@ describe('org routes', () => {
   }));
 
   describe('unassigned-pool holding org is protected', () => {
-    beforeEach(() => { isHoldingOrg.mockReset(); isHoldingOrg.mockResolvedValue(true); });
+    beforeEach(() => {
+      isHoldingOrg.mockReset(); isHoldingOrg.mockResolvedValue(true);
+      managedOrgRefusal.mockReset().mockResolvedValue({
+        error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here',
+        code: 'ORG_PROTECTED',
+      });
+    });
 
     it.each([
       ['PATCH', '/orgs/organizations/pool-1', { name: 'x' }],
@@ -566,12 +677,12 @@ describe('org routes', () => {
       ['PUT', '/orgs/organizations/pool-1', { name: 'x' }],
       ['DELETE', '/orgs/organizations/pool-1', undefined],
       ['POST', '/orgs/sites', { orgId: '11111111-1111-4111-8111-111111111111', name: 'x', timezone: 'UTC' }],
-      ['PATCH', '/orgs/sites/site-1', { name: 'x' }],
-      ['DELETE', '/orgs/sites/site-1', undefined],
+      ['PATCH', '/orgs/sites/55555555-5555-4555-8555-555555555555', { name: 'x' }],
+      ['DELETE', '/orgs/sites/55555555-5555-4555-8555-555555555555', undefined],
     ])('%s %s → 409 ORG_PROTECTED with no write (system scope)', async (method, path, body) => {
       setAuthContext({ scope: 'system', partnerId: null });
       vi.mocked(db.select).mockReturnValue({
-        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'site-1', orgId: 'pool-1', name: 's' }]) }) }),
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', orgId: 'pool-1', name: 's' }]) }) }),
       } as any);
       const res = await app.request(path, {
         method,
@@ -580,6 +691,53 @@ describe('org routes', () => {
       });
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Quick Support org is protected from generic org and site writes', () => {
+    beforeEach(() => {
+      isHoldingOrg.mockReset().mockResolvedValue(false);
+      managedOrgRefusal.mockReset().mockResolvedValue({
+        error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+        code: 'ORG_PROTECTED',
+      });
+    });
+
+    it.each([
+      ['PATCH', '/orgs/organizations/11111111-1111-4111-8111-111111111111', { name: 'x' }],
+      ['PATCH', '/orgs/organizations/11111111-1111-4111-8111-111111111111', { type: 'customer' }],
+      ['PATCH', '/orgs/organizations/11111111-1111-4111-8111-111111111111', { status: 'suspended' }],
+      ['PATCH', '/orgs/organizations/11111111-1111-4111-8111-111111111111', { slug: 'renamed' }],
+      ['PATCH', '/orgs/organizations/11111111-1111-4111-8111-111111111111', { settings: {} }],
+      ['PATCH', '/orgs/organizations/11111111-1111-4111-8111-111111111111', { aiExternalProcessing: true }],
+      ['PUT', '/orgs/organizations/11111111-1111-4111-8111-111111111111', { name: 'x' }],
+      ['DELETE', '/orgs/organizations/11111111-1111-4111-8111-111111111111', undefined],
+      ['POST', '/orgs/sites', { orgId: '11111111-1111-4111-8111-111111111111', name: 'x', timezone: 'UTC' }],
+      ['PATCH', '/orgs/sites/55555555-5555-4555-8555-555555555555', { name: 'x' }],
+      ['DELETE', '/orgs/sites/55555555-5555-4555-8555-555555555555', undefined],
+    ])('%s %s → 409 ORG_PROTECTED with no write (selected-access partner member)', async (method, path, body) => {
+      // A member limited to selected customers always carries the partner's
+      // Quick Support org in its accessible set.
+      setAuthContext({
+        scope: 'partner',
+        partnerOrgAccess: 'selected',
+        accessibleOrgIds: ['11111111-1111-4111-8111-111111111111'],
+        canAccessOrg: (orgId: string) => orgId === '11111111-1111-4111-8111-111111111111',
+      });
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', orgId: '11111111-1111-4111-8111-111111111111', name: 's' }]) }) }),
+      } as any);
+      const res = await app.request(path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED', error: expect.stringContaining('Quick Support') });
+      expect(managedOrgRefusal).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
       expect(db.update).not.toHaveBeenCalled();
       expect(db.insert).not.toHaveBeenCalled();
       expect(db.delete).not.toHaveBeenCalled();
@@ -1230,6 +1388,69 @@ describe('org routes', () => {
       expect(revokePartnerTenantAccess).not.toHaveBeenCalled();
     });
 
+    it('closes the agent connections under a partner set to pending, without revoking or restoring', async () => {
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ id: 'partner-1', name: 'P', status: 'pending', settings: {} }])
+          })
+        })
+      } as any);
+
+      const res = await app.request('/orgs/partners/partner-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'pending' })
+      });
+
+      expect(res.status).toBe(200);
+      expect(closeAgentConnectionsForInactivePartner).toHaveBeenCalledTimes(1);
+      expect(closeAgentConnectionsForInactivePartner).toHaveBeenCalledWith('partner-1');
+      expect(revokePartnerTenantAccess).not.toHaveBeenCalled();
+      expect(restorePartnerTenantAccess).not.toHaveBeenCalled();
+    });
+
+    it.each(['active', 'suspended', 'churned', 'offboarding'] as const)(
+      'a partner set to %s is handled by its own path, not the pending close',
+      async (status) => {
+        vi.mocked(db.update).mockReturnValue({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ id: 'partner-1', name: 'P', status, settings: {} }])
+            })
+          })
+        } as any);
+
+        const res = await app.request('/orgs/partners/partner-1', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status })
+        });
+
+        expect(res.status).toBe(200);
+        expect(closeAgentConnectionsForInactivePartner).not.toHaveBeenCalled();
+      },
+    );
+
+    it('a partner write without a status closes no agent connection', async () => {
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ id: 'partner-1', name: 'Renamed', status: 'active', settings: {} }])
+          })
+        })
+      } as any);
+
+      const res = await app.request('/orgs/partners/partner-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Renamed' })
+      });
+
+      expect(res.status).toBe(200);
+      expect(closeAgentConnectionsForInactivePartner).not.toHaveBeenCalled();
+    });
+
     // #2774 — partner offboarding drains rather than severs.
     it('begins the partner offboarding drain when status is set to offboarding', async () => {
       vi.mocked(db.update).mockReturnValue({
@@ -1247,9 +1468,138 @@ describe('org routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(beginPartnerOffboarding).toHaveBeenCalledWith('partner-1', expect.anything());
+      expect(revokePartnerAccessForOffboarding).toHaveBeenCalledWith('partner-1');
+      expect(queuePartnerOffboardingDrain).toHaveBeenCalledWith('partner-1', expect.anything(), expect.anything());
       expect(revokePartnerTenantAccess).not.toHaveBeenCalled();
       expect(restorePartnerTenantAccess).not.toHaveBeenCalled();
+    });
+
+    function partnerUpdateReturning(rows: unknown[]) {
+      const setSpy = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue(rows)
+        })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+      return setSpy;
+    }
+
+    function patchPartner(body: Record<string, unknown>) {
+      // The slug pre-check finds no other partner holding the slug.
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([])
+          })
+        })
+      } as any);
+      return app.request('/orgs/partners/partner-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    }
+
+    it('enters offboarding as status write, then revocation, then drain queue', async () => {
+      const setSpy = partnerUpdateReturning([{ id: 'partner-1', name: 'P', status: 'offboarding', settings: {} }]);
+
+      const res = await patchPartner({ status: 'offboarding' });
+
+      expect(res.status).toBe(200);
+      const revoked = vi.mocked(revokePartnerAccessForOffboarding).mock.invocationCallOrder[0]!;
+      const written = setSpy.mock.invocationCallOrder[0]!;
+      const queued = vi.mocked(queuePartnerOffboardingDrain).mock.invocationCallOrder[0]!;
+      expect(written).toBeLessThan(revoked);
+      expect(revoked).toBeLessThan(queued);
+    });
+
+    it('revokes nothing and queues no offboarding drain when the status write matches no partner', async () => {
+      partnerUpdateReturning([]);
+
+      const res = await patchPartner({ status: 'offboarding' });
+
+      expect(res.status).toBe(404);
+      expect(revokePartnerAccessForOffboarding).not.toHaveBeenCalled();
+      expect(queuePartnerOffboardingDrain).not.toHaveBeenCalled();
+    });
+
+    it('writes a reactivated partner\'s new slug in its own statement after the restore', async () => {
+      const setSpy = partnerUpdateReturning([{ id: 'partner-1', name: 'P', status: 'active', slug: 'renamed', settings: {} }]);
+
+      const res = await patchPartner({ status: 'active', slug: 'renamed' });
+
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledTimes(2);
+      expect(setSpy.mock.calls[0]![0]).toMatchObject({ status: 'active' });
+      expect(setSpy.mock.calls[0]![0]).not.toHaveProperty('slug');
+      expect(setSpy.mock.calls[1]![0]).toMatchObject({ slug: 'renamed' });
+      expect(setSpy.mock.calls[1]![0]).not.toHaveProperty('status');
+      const restored = vi.mocked(restorePartnerTenantAccess).mock.invocationCallOrder[0]!;
+      expect(restored).toBeLessThan(setSpy.mock.invocationCallOrder[1]!);
+    });
+
+    function partnerUpdateThenSlugFailure(row: unknown, slugError: unknown) {
+      const setSpy = vi.fn()
+        .mockReturnValueOnce({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([row]) })
+        })
+        .mockReturnValueOnce({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockRejectedValue(slugError) })
+        });
+      vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+      return setSpy;
+    }
+
+    it('answers 409, saying the other changes were applied, when a reactivated partner\'s slug was claimed meanwhile', async () => {
+      const setSpy = partnerUpdateThenSlugFailure(
+        { id: 'partner-1', name: 'P', status: 'active', settings: {} },
+        Object.assign(new Error('duplicate key value'), { code: '23505', constraint: 'partners_slug_unique' }),
+      );
+
+      const res = await patchPartner({ status: 'active', slug: 'renamed' });
+
+      expect(res.status).toBe(409);
+      expect(setSpy).toHaveBeenCalledTimes(2);
+      expect(restorePartnerTenantAccess).toHaveBeenCalledWith('partner-1');
+      expect(await res.json()).toMatchObject({
+        error: expect.stringContaining('the other changes were applied'),
+        code: 'CONFLICT',
+      });
+    });
+
+    it('answers 500, saying the other changes were applied, when a reactivated partner\'s slug write fails otherwise', async () => {
+      partnerUpdateThenSlugFailure(
+        { id: 'partner-1', name: 'P', status: 'active', settings: {} },
+        Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+      );
+
+      const res = await patchPartner({ status: 'active', slug: 'renamed' });
+
+      expect(res.status).toBe(500);
+      expect(restorePartnerTenantAccess).toHaveBeenCalledWith('partner-1');
+      expect(await res.json()).toMatchObject({
+        error: expect.stringContaining('the other changes were applied'),
+      });
+    });
+
+    it('answers 409 when the partner left offboarding before its drain could be queued', async () => {
+      partnerUpdateReturning([{ id: 'partner-1', name: 'P', status: 'offboarding', settings: {} }]);
+      vi.mocked(queuePartnerOffboardingDrain).mockResolvedValueOnce(null);
+
+      const res = await patchPartner({ status: 'offboarding' });
+
+      expect(res.status).toBe(409);
+      expect(queuePartnerOffboardingDrain).toHaveBeenCalledWith('partner-1', expect.anything(), expect.anything());
+    });
+
+    it('keeps a slug change in the status write when nothing runs beside the status write', async () => {
+      const setSpy = partnerUpdateReturning([{ id: 'partner-1', name: 'P', status: 'pending', slug: 'renamed', settings: {} }]);
+
+      const res = await patchPartner({ status: 'pending', slug: 'renamed' });
+
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      expect(setSpy.mock.calls[0]![0]).toMatchObject({ status: 'pending', slug: 'renamed' });
     });
 
     it('aborts a partner drain before severing when forced to suspended', async () => {
@@ -1782,6 +2132,30 @@ describe('org routes', () => {
       );
     });
 
+    describe('contact.supportPhone and contact.supportEmail limits', () => {
+      async function patchContact(contact: Record<string, string>) {
+        setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+        const setSpy = vi.fn();
+        vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+        const res = await app.request('/orgs/partners/me', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ settings: { contact } })
+        });
+        return { res, setSpy };
+      }
+
+      it.each([
+        ['a support phone over 50 characters', { supportPhone: '1'.repeat(51) }],
+        ['a support email that is not an email', { supportEmail: 'not-an-email' }],
+        ['a support email over 255 characters', { supportEmail: `${'a'.repeat(250)}@example.test` }],
+      ])('rejects %s with 400 and never writes it', async (_label, contact) => {
+        const { res, setSpy } = await patchContact(contact);
+        expect(res.status).toBe(400);
+        expect(setSpy).not.toHaveBeenCalled();
+      });
+    });
+
     // The three sibling URL fields share the same helper as contact.website but
     // had NO coverage of their own — the suite stayed 213/213 green with all
     // three guards deleted (#3430 review). They are defense-in-depth (egress is
@@ -1896,6 +2270,15 @@ describe('org routes', () => {
       });
     }
 
+    it('preserves support details omitted by an older Company tab and accepts an explicit clear', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ contact: { supportPhone: '123', supportEmail: 'support@example.test' } });
+      const getCaptured = mockUpdateCapture();
+      const res = await patchMe({ settings: { contact: { phone: '456', supportPhone: '' } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.contact).toEqual({ phone: '456', supportPhone: '', supportEmail: 'support@example.test' });
+    });
+
     it('preserves a pre-existing settings.ticketing.inbound.address override (blocker #1)', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({
@@ -1915,6 +2298,53 @@ describe('org routes', () => {
       expect(getCaptured().settings.ticketing.inbound.address).toBe('support@tickets.acme.com');
       expect(getCaptured().settings.ticketing.inbound.enabled).toBe(true);
       expect(getCaptured().settings.ticketing.inbound.autoresponderEnabled).toBe(false);
+    });
+
+    // W07 (#4176): the AI reply disclosure is a sibling of `inbound`.
+    it('aiReplies: an inbound save preserves ticketing.aiReplies', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({
+        ticketing: { inbound: { enabled: true }, aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } },
+      });
+      const getCaptured = mockUpdateCapture();
+      const res = await patchMe({ settings: { ticketing: { inbound: { enabled: false } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Thanks for writing in to the team!', revision: 2 });
+    });
+
+    it('aiReplies: a line change bumps revision server-side; an unchanged line keeps it', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      let getCaptured = mockUpdateCapture();
+      let res = await patchMe({ settings: { ticketing: { aiReplies: { line: 'Our assistant drafts routine answers for us.' } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Our assistant drafts routine answers for us.', revision: 3 });
+
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      getCaptured = mockUpdateCapture();
+      res = await patchMe({ settings: { ticketing: { aiReplies: { line: '  Thanks for writing in to the team!  ' } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: 'Thanks for writing in to the team!', revision: 2 });
+
+      mockCurrentPartnerSelect({ ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 2 } } });
+      getCaptured = mockUpdateCapture();
+      res = await patchMe({ settings: { ticketing: { aiReplies: { line: null } } } });
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.ticketing.aiReplies).toEqual({ line: null, revision: 3 });
+    });
+
+    it('aiReplies: the client cannot send revision, a URL or a newline', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      mockUpdateCapture();
+      for (const aiReplies of [
+        { line: 'Thanks for writing in to the team!', revision: 9 },
+        { line: 'see https://example.com for help today' },
+        { line: 'two\nlines of disclosure text here' },
+      ]) {
+        const res = await patchMe({ settings: { ticketing: { aiReplies } } });
+        expect(res.status).toBe(400);
+      }
     });
 
     it('preserves settings.security.ipAllowlist when only ticketing.inbound is patched (R8)', async () => {
@@ -2640,6 +3070,60 @@ describe('org routes', () => {
       });
     }
 
+    it.each([
+      ['POST', '/orgs/partners', { name: 'Example', slug: 'example' }],
+      ['PATCH', '/orgs/partners/partner-123', {}],
+    ] as const)('validates the tray icon on system partner writes through %s %s', async (method, path, fields) => {
+      setAuthContext({ scope: 'system' });
+      const res = await app.request(path, {
+        method, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...fields, settings: { branding: { trayIconUrl: 'https://example.test/icon.png' } } }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'not_png' });
+    });
+
+    it('returns 400 and a validation code when saving a bad tray icon', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const res = await patchMe({ settings: { branding: { trayIconUrl: 'data:image/png;base64,/9j/' } } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'not_png' });
+      expect(captured()).toBeUndefined();
+    });
+
+    it.each([null, '', undefined])('clears the saved tray icon with %j', async (trayIconUrl) => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      const previous = 'data:image/png;base64,' + Buffer.from(png(64, 64)).toString('base64');
+      mockCurrentPartnerSelect({ branding: { trayIconUrl: previous, primaryColor: '#112233' } });
+      const captured = mockUpdateCapture();
+      const res = await patchMe({ settings: { branding: { trayIconUrl, primaryColor: '#112233' } } });
+      expect(res.status).toBe(200);
+      expect(captured().settings.branding).toEqual({ primaryColor: '#112233' });
+    });
+
+    it('refuses an oversized tray icon on partner save', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const trayIconUrl = 'data:image/png;base64,' + Buffer.from(png(4096, 4096)).toString('base64');
+      const res = await patchMe({ settings: { branding: { trayIconUrl } } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'too_large' });
+      expect(captured()).toBeUndefined();
+    });
+
+    it('stores the validated tray icon in partner branding', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const captured = mockUpdateCapture();
+      const trayIconUrl = 'data:image/png;base64,' + Buffer.from(png(64, 64)).toString('base64');
+      const res = await patchMe({ settings: { branding: { trayIconUrl } } });
+      expect(res.status).toBe(200);
+      expect(captured().settings.branding.trayIconUrl).toBe(trayIconUrl);
+    });
+
     it('stores safe Custom CSS', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({});
@@ -2676,6 +3160,58 @@ describe('org routes', () => {
 
       expect(res.status).toBe(400);
       expect(getCaptured()).toBeUndefined();
+    });
+
+    // #11823: the colour and logo were `z.string()`, so a bad value saved "successfully".
+    it.each([
+      ['primaryColor', 'notacolor'],
+      ['primaryColor', 'red'],
+      ['primaryColor', '#12345'],
+      ['primaryColor', 'url(javascript:alert(1))'],
+      ['secondaryColor', '#gggggg'],
+      ['logoUrl', 'javascript:alert(1)'],
+      ['logoUrl', 'http://insecure.example/logo.png'],
+      ['logoUrl', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='],
+    ])('rejects an invalid branding %s (%s) with 400, a field message and no write (#11823)', async (field, value) => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: { [field]: value } } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json() as { error: string; details: Array<{ path: string[] }> };
+      expect(body.details[0]!.path).toEqual(['settings', 'branding', field]);
+      expect(body.error).toBeTruthy();
+      expect(getCaptured()).toBeUndefined();
+    });
+
+    it('does not reject a legacy stored value that is re-sent unchanged, but still rejects a changed bad one (#11823)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } });
+      const getCaptured = mockUpdateCapture();
+
+      const same = await patchMe({ settings: { branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } } });
+      expect(same.status).toBe(200);
+      expect(getCaptured().settings.branding).toEqual({ primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' });
+
+      const changed = await patchMe({ settings: { branding: { primaryColor: 'blue', logoUrl: 'http://old.example/l.jpg' } } });
+      expect(changed.status).toBe(400);
+      const body = await changed.json() as { details: Array<{ path: string[] }> };
+      expect(body.details.map((d) => d.path.join('.'))).toEqual(['settings.branding.primaryColor']);
+    });
+
+    it('accepts #rgb / #rrggbb colours and an https or PNG data-URI logo (#11823)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: {
+        primaryColor: '#abc', secondaryColor: '#0F766E', logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      } } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.branding).toMatchObject({ primaryColor: '#abc', secondaryColor: '#0F766E' });
     });
 
     it('rejects Custom CSS over the portal size cap with 400', async () => {
@@ -5342,8 +5878,79 @@ describe('org routes', () => {
       });
 
       expect(res.status).toBe(200);
+      // The REST door writes the status, then cuts inside that write's
+      // transaction (writeThenCut); the assistant tool uses the composed one.
       expect(revokeOrganizationTenantAccess).toHaveBeenCalledWith('org-1');
+      expect(revokeOrganizationTenantAccessAroundStatusChange).not.toHaveBeenCalled();
       expect(restoreOrganizationTenantAccess).not.toHaveBeenCalled();
+    });
+
+    it('scopes a suspension status write to the partner caller\'s own accessible orgs', async () => {
+      // canAccessOrg says yes, but the caller's accessible set does not hold
+      // the org: the drain abort then runs the status write in a fresh system
+      // context, so its WHERE must carry the caller's scope itself.
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', accessibleOrgIds: ['org-2'], canAccessOrg: () => true });
+      const whereArgs: unknown[] = [];
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn((cond: unknown) => {
+            whereArgs.push(cond);
+            return { returning: vi.fn().mockResolvedValue([]) };
+          })
+        })
+      } as any);
+
+      const res = await app.request('/orgs/organizations/org-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'suspended' })
+      });
+
+      expect(res.status).toBe(404);
+      expect(whereArgs).toHaveLength(1);
+      // Walk the predicate tree for its leaves.
+      const leaves: unknown[] = [];
+      const seen = new WeakSet<object>();
+      const walk = (node: unknown) => {
+        leaves.push(node);
+        if (!node || typeof node !== 'object' || seen.has(node)) return;
+        seen.add(node);
+        for (const value of Object.values(node)) walk(value);
+      };
+      walk(whereArgs[0]);
+      expect(leaves).toContainEqual({ __inArray: { column: organizations.id, values: ['org-2'] } });
+      // eq(organizations.partnerId, 'partner-123'): the column, then its value.
+      expect(leaves).toContain(organizations.partnerId);
+      expect(leaves).toContain('partner-123');
+    });
+
+    it.each(['suspended', 'churned'])('cuts the credentials of a %s org only once its status write has matched', async (status) => {
+      setAuthContext({ scope: 'system', partnerId: null });
+      const events: string[] = [];
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn(async () => {
+              events.push('status write');
+              return [{ id: 'org-1', name: 'O', status }];
+            })
+          })
+        })
+      } as any);
+      vi.mocked(revokeOrganizationTenantAccess).mockImplementationOnce(async () => {
+        events.push('revocation begins', 'revocation commits');
+        return {} as any;
+      });
+
+      const res = await app.request('/orgs/organizations/org-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+
+      expect(res.status).toBe(200);
+      expect(events).toEqual(['status write', 'revocation begins', 'revocation commits']);
+      expect(revokeOrganizationTenantAccessAroundStatusChange).not.toHaveBeenCalled();
     });
 
     it('restores the agent fleet when an org is reactivated to active', async () => {
@@ -5389,7 +5996,7 @@ describe('org routes', () => {
     });
 
     // #2774 — offboarding is the drain entry: users out via
-    // beginOrganizationOffboarding (agent channel kept), NOT the immediate
+    // the offboarding drain revocation (agent channel kept), NOT the immediate
     // sever of revokeOrganizationTenantAccess.
     it('begins the offboarding drain (not an immediate sever) when status is set to offboarding', async () => {
       setAuthContext({ scope: 'system', partnerId: null });
@@ -5408,9 +6015,72 @@ describe('org routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(beginOrganizationOffboarding).toHaveBeenCalledWith('org-1', expect.anything());
+      expect(revokeOrganizationAccessForOffboarding).toHaveBeenCalledWith('org-1');
+      expect(queueOrganizationOffboardingDrain).toHaveBeenCalledWith('org-1', expect.anything(), expect.anything());
       expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
       expect(restoreOrganizationTenantAccess).not.toHaveBeenCalled();
+    });
+
+    function orgUpdateReturning(rows: unknown[]) {
+      const setSpy = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue(rows)
+        })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+      return setSpy;
+    }
+
+    function patchOrgStatus(status: string) {
+      return app.request('/orgs/organizations/org-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+    }
+
+    it('enters an organization\'s offboarding as status write, then revocation, then drain queue', async () => {
+      setAuthContext({ scope: 'system', partnerId: null });
+      const setSpy = orgUpdateReturning([{ id: 'org-1', name: 'O', status: 'offboarding' }]);
+
+      const res = await patchOrgStatus('offboarding');
+
+      expect(res.status).toBe(200);
+      const revoked = vi.mocked(revokeOrganizationAccessForOffboarding).mock.invocationCallOrder[0]!;
+      const written = setSpy.mock.invocationCallOrder[0]!;
+      const queued = vi.mocked(queueOrganizationOffboardingDrain).mock.invocationCallOrder[0]!;
+      expect(written).toBeLessThan(revoked);
+      expect(revoked).toBeLessThan(queued);
+    });
+
+    it('revokes nothing and queues no offboarding drain when the status write matches no organization', async () => {
+      setAuthContext({ scope: 'system', partnerId: null });
+      orgUpdateReturning([]);
+      // The re-read after the miss finds no organization either.
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([])
+          })
+        })
+      } as any);
+
+      const res = await patchOrgStatus('offboarding');
+
+      expect(res.status).toBe(404);
+      expect(revokeOrganizationAccessForOffboarding).not.toHaveBeenCalled();
+      expect(queueOrganizationOffboardingDrain).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when the organization left offboarding before its drain could be queued', async () => {
+      setAuthContext({ scope: 'system', partnerId: null });
+      orgUpdateReturning([{ id: 'org-1', name: 'O', status: 'offboarding' }]);
+      vi.mocked(queueOrganizationOffboardingDrain).mockResolvedValueOnce(null);
+
+      const res = await patchOrgStatus('offboarding');
+
+      expect(res.status).toBe(409);
+      expect(queueOrganizationOffboardingDrain).toHaveBeenCalledWith('org-1', expect.anything(), expect.anything());
     });
 
     it('aborts a drain before severing when an org is forced to suspended', async () => {
@@ -5540,7 +6210,7 @@ describe('org routes', () => {
         const res = await patchOrg('org-suspended', { status: 'offboarding' });
 
         expect(res.status).toBe(200);
-        expect(beginOrganizationOffboarding).toHaveBeenCalledWith('org-suspended', 'user-123');
+        expect(queueOrganizationOffboardingDrain).toHaveBeenCalledWith('org-suspended', 'user-123', expect.anything());
         // The override WRITE must escape the partner RLS context (which cannot
         // see the suspended org) into its own fresh system-scope transaction —
         // the ownership probe alone is not enough (in production the UPDATE
@@ -5594,7 +6264,8 @@ describe('org routes', () => {
 
         expect(res.status).toBe(404);
         expect(db.update).not.toHaveBeenCalled();
-        expect(beginOrganizationOffboarding).not.toHaveBeenCalled();
+        expect(revokeOrganizationAccessForOffboarding).not.toHaveBeenCalled();
+        expect(queueOrganizationOffboardingDrain).not.toHaveBeenCalled();
       });
 
       it('denies the override when the target org is not actually suspended', async () => {
@@ -5684,7 +6355,7 @@ describe('org routes', () => {
         const res = await patchOrg('org-suspended', { status: 'offboarding' });
 
         expect(res.status).toBe(200);
-        expect(beginOrganizationOffboarding).toHaveBeenCalledWith('org-suspended', 'user-123');
+        expect(queueOrganizationOffboardingDrain).toHaveBeenCalledWith('org-suspended', 'user-123', expect.anything());
         // Same system-context escape pin as the 'all' happy path (probe +
         // update wrapper both before the UPDATE executed).
         const returningOrder = returning.mock.invocationCallOrder[0]!;
@@ -5754,7 +6425,47 @@ describe('org routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(beginOrganizationOffboarding).toHaveBeenCalledWith('org-1', 'admin-1');
+        expect(queueOrganizationOffboardingDrain).toHaveBeenCalledWith('org-1', 'admin-1', expect.anything());
+      });
+
+      it('gives the billing contact check the platform admin\'s resolved permissions', async () => {
+        setAuthContext({
+          scope: 'system',
+          partnerId: null,
+          orgId: null,
+          user: { id: 'admin-1', email: 'admin@example.com', name: 'Admin', isPlatformAdmin: true }
+        });
+        // The real auth middleware sets no `permissions`; only a permission
+        // gate does.
+        const base = vi.mocked(authMiddleware).getMockImplementation()!;
+        vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => base(c, () => {
+          c.set('permissions', undefined);
+          return next();
+        }));
+        const adminPermissions = {
+          permissions: [{ resource: '*', action: '*' }], partnerId: null, orgId: null, roleId: 'platform-admin', scope: 'system',
+        };
+        vi.mocked(getUserPermissions).mockResolvedValueOnce(adminPermissions as any);
+        vi.mocked(contactCompat.refuseBillingContactAddressChange).mockResolvedValue(undefined as any);
+        vi.mocked(contactCompat.syncBillingContactRow).mockResolvedValue(null as any);
+        vi.mocked(db.update).mockReturnValue({
+          set: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              returning: vi.fn().mockResolvedValue([{ id: 'org-1', name: 'O', status: 'active' }])
+            })
+          })
+        } as any);
+
+        const res = await app.request('/orgs/organizations/org-1', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ billingContact: { name: 'Billing', email: 'billing@example.com' } })
+        });
+
+        expect(res.status).toBe(200);
+        expect(getUserPermissions).toHaveBeenCalledWith('admin-1', { partnerId: undefined, orgId: undefined, scope: 'system' });
+        expect(vi.mocked(contactCompat.refuseBillingContactAddressChange).mock.calls[0]?.[3]?.permissions)
+          .toEqual(adminPermissions);
       });
 
       it('does NOT bypass permissions for a system-scope caller without isPlatformAdmin', async () => {
@@ -6265,17 +6976,386 @@ describe('org routes', () => {
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockReturnValue({
               offset: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockResolvedValue([{ id: 'site-1' }])
+                orderBy: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555' }])
               })
             })
           })
         })
       } as any)
-      .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-1', count: 4 }]));
+      .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '55555555-5555-4555-8555-555555555555', count: 4 }]));
   };
 
   // Ruling 26 (I11): a slug or status change can make public trust pages appear or vanish; the serving
   // set (Redis admission filter) is refreshed for the partner after the write commits.
+  describe('a credential cut or contact mirror commits only with the write it follows', () => {
+    // Each withDbTransaction call is one scope; a write and the step after it
+    // belong together when they ran inside the same open scope.
+    let openScopes: number[] = [];
+    let nextScope = 0;
+    const passThrough = async (fn: () => any) => fn();
+    beforeEach(() => {
+      openScopes = [];
+      nextScope = 0;
+      vi.mocked(withDbTransaction).mockImplementation(async (fn: () => any) => {
+        const scope = ++nextScope;
+        openScopes.push(scope);
+        try {
+          return await fn();
+        } finally {
+          openScopes = openScopes.filter((open) => open !== scope);
+        }
+      });
+    });
+    afterEach(() => {
+      vi.mocked(withDbTransaction).mockImplementation(passThrough);
+      vi.mocked(db.select).mockReset().mockImplementation((() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            orderBy: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([])) })),
+            limit: vi.fn(() => Promise.resolve([]))
+          }))
+        }))
+      })) as any);
+      for (const fn of [revokeOrganizationTenantAccess, revokePartnerTenantAccess, revokeOrganizationAccessForOffboarding]) {
+        vi.mocked(fn as any).mockImplementation(async () => ({ ...NO_CUT }));
+      }
+      vi.mocked(contactCompat.syncBillingContactRow).mockImplementation(realCompat.syncBillingContactRow);
+      vi.mocked(contactCompat.refuseBillingContactAddressChange).mockImplementation(realCompat.refuseBillingContactAddressChange);
+      vi.mocked(contactCompat.syncSiteContactRow).mockImplementation(realCompat.syncSiteContactRow);
+      vi.mocked(contactCompat.refuseSiteContactAddressChange).mockImplementation(realCompat.refuseSiteContactAddressChange);
+    });
+
+    const NO_CUT = {
+      apiKeysRevoked: 0, userSessionsRevoked: 0, oauthGrantsRevoked: 0,
+      oauthRefreshTokensRevoked: 0, agentTokensSuspended: 0, enrollmentKeysInvalidated: 0
+    };
+    let realCompat: typeof import('../services/contacts/compat');
+    beforeEach(async () => {
+      realCompat = await vi.importActual<typeof import('../services/contacts/compat')>('../services/contacts/compat');
+    });
+
+    const sharesScope = (a: number[] | undefined, b: number[] | undefined) =>
+      Boolean(a && b && a.some((scope) => b.includes(scope)));
+
+    /** db.update returning `rows`, recording the open scopes at each write. */
+    function updateReturning(rows: unknown[] | (() => Promise<unknown[]>)) {
+      const writes: Array<{ values: Record<string, unknown>; scopes: number[] }> = [];
+      const setSpy = vi.fn((values: Record<string, unknown>) => {
+        writes.push({ values, scopes: [...openScopes] });
+        return {
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn(typeof rows === 'function' ? rows : async () => rows)
+          })
+        };
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setSpy } as any);
+      return { setSpy, writes };
+    }
+
+    function recordScopesOn(fn: unknown) {
+      const seen: number[][] = [];
+      vi.mocked(fn as any).mockImplementation(async () => {
+        seen.push([...openScopes]);
+        return { ...NO_CUT };
+      });
+      return seen;
+    }
+
+    const patchOrg = (body: Record<string, unknown>) => app.request('/orgs/organizations/org-1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    describe('PATCH /orgs/organizations/:id', () => {
+      it('cuts a suspended org\'s credentials after its status write, in the same transaction', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        const cuts = recordScopesOn(revokeOrganizationTenantAccess);
+        const { setSpy, writes } = updateReturning([{ id: 'org-1', name: 'O', status: 'suspended' }]);
+
+        const res = await patchOrg({ status: 'suspended' });
+
+        expect(res.status).toBe(200);
+        expect(revokeOrganizationTenantAccess).toHaveBeenCalledWith('org-1');
+        expect(setSpy.mock.invocationCallOrder[0]!)
+          .toBeLessThan(vi.mocked(revokeOrganizationTenantAccess).mock.invocationCallOrder[0]!);
+        expect(sharesScope(writes[0]?.scopes, cuts[0])).toBe(true);
+      });
+
+      it('cuts no credentials when the suspension matches no organization', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        updateReturning([]);
+
+        const res = await patchOrg({ status: 'suspended' });
+
+        expect(res.status).toBe(404);
+        expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
+      });
+
+      it('cuts no credentials when a suspension loses the slug race', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        vi.mocked(db.select)
+          // the lifecycle status read a status write runs first
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ status: 'active' }]) })
+            })
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ partnerId: 'partner-777' }]) })
+            })
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+            })
+          } as any);
+        const { writes } = updateReturning(async () => {
+          throw Object.assign(new Error('update failed'), {
+            cause: {
+              code: '23505',
+              message: 'duplicate key value violates unique constraint "organizations_partner_slug_uniq"'
+            }
+          });
+        });
+
+        const res = await patchOrg({ status: 'suspended', slug: 'taken-slug' });
+
+        expect(res.status).toBe(409);
+        expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
+        // The failed statement ran in its own savepoint, so the 409 does not
+        // leave the request transaction aborted.
+        expect(writes[0]?.scopes.length).toBeGreaterThan(0);
+      });
+
+      it('cuts no credentials when the billing contact mirror refuses, and the mirror shares the org write\'s transaction', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        vi.mocked(contactCompat.refuseBillingContactAddressChange).mockResolvedValue(undefined as any);
+        const mirrorScopes: number[][] = [];
+        vi.mocked(contactCompat.syncBillingContactRow).mockImplementation(async () => {
+          mirrorScopes.push([...openScopes]);
+          throw new ContactRecipientsChangedError();
+        });
+        const { writes } = updateReturning([{ id: 'org-1', name: 'O', status: 'suspended' }]);
+
+        const res = await patchOrg({
+          status: 'suspended',
+          billingContact: { name: 'Billing', email: 'billing@example.com' }
+        });
+
+        expect(res.status).toBe(409);
+        expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
+        expect(sharesScope(writes[0]?.scopes, mirrorScopes[0])).toBe(true);
+      });
+
+      it('locks the organization row before the billing contact preflight reads report rows', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        vi.mocked(contactCompat.refuseBillingContactAddressChange).mockResolvedValue(undefined as any);
+        vi.mocked(contactCompat.syncBillingContactRow).mockResolvedValue(null as any);
+        updateReturning([{ id: 'org-1', name: 'O', status: 'active' }]);
+
+        const res = await patchOrg({ billingContact: { name: 'Billing', email: 'billing@example.com' } });
+
+        expect(res.status).toBe(200);
+        expect(contactCompat.lockOrganizationForProjection).toHaveBeenCalledWith(db, 'org-1');
+        expect(vi.mocked(contactCompat.lockOrganizationForProjection).mock.invocationCallOrder[0]!)
+          .toBeLessThan(vi.mocked(contactCompat.refuseBillingContactAddressChange).mock.invocationCallOrder[0]!);
+      });
+
+      it('takes no extra organization lock when the request does not touch the billing contact', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        updateReturning([{ id: 'org-1', name: 'O', status: 'active' }]);
+
+        const res = await patchOrg({ name: 'Renamed' });
+
+        expect(res.status).toBe(200);
+        expect(contactCompat.lockOrganizationForProjection).not.toHaveBeenCalled();
+      });
+
+      it('runs no offboarding drain revocation when offboarding entry loses the slug race', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        vi.mocked(db.select)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ status: 'active' }]) })
+            })
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ partnerId: 'partner-777' }]) })
+            })
+          } as any)
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+            })
+          } as any);
+        updateReturning(async () => {
+          throw Object.assign(new Error('update failed'), {
+            cause: {
+              code: '23505',
+              message: 'duplicate key value violates unique constraint "organizations_partner_slug_uniq"'
+            }
+          });
+        });
+
+        const res = await patchOrg({ status: 'offboarding', slug: 'taken-slug' });
+
+        expect(res.status).toBe(409);
+        expect(revokeOrganizationAccessForOffboarding).not.toHaveBeenCalled();
+        expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
+      });
+
+      it('runs no offboarding drain revocation when the billing contact mirror refuses offboarding entry', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        vi.mocked(contactCompat.refuseBillingContactAddressChange).mockResolvedValue(undefined as any);
+        vi.mocked(contactCompat.syncBillingContactRow).mockImplementation(async () => {
+          throw new ContactRecipientsChangedError();
+        });
+        updateReturning([{ id: 'org-1', name: 'O', status: 'offboarding' }]);
+
+        const res = await patchOrg({
+          status: 'offboarding',
+          billingContact: { name: 'Billing', email: 'billing@example.com' }
+        });
+
+        expect(res.status).toBe(409);
+        expect(revokeOrganizationAccessForOffboarding).not.toHaveBeenCalled();
+      });
+
+      it('runs offboarding entry\'s drain revocation after the status write, in the same transaction', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        const cuts = recordScopesOn(revokeOrganizationAccessForOffboarding);
+        const { writes } = updateReturning([{ id: 'org-1', name: 'O', status: 'offboarding' }]);
+
+        const res = await patchOrg({ status: 'offboarding' });
+
+        expect(res.status).toBe(200);
+        expect(sharesScope(writes[0]?.scopes, cuts[0])).toBe(true);
+      });
+    });
+
+    describe('PATCH /orgs/sites/:id', () => {
+      const SITE_ID = '55555555-5555-4555-8555-555555555555';
+      const ORG_ID = '11111111-1111-1111-1111-111111111111';
+
+      it('writes the site row and its contact mirror in one transaction', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG_ID });
+        vi.mocked(db.select).mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ id: SITE_ID, orgId: ORG_ID }])
+            })
+          })
+        } as any);
+        vi.mocked(contactCompat.refuseSiteContactAddressChange).mockResolvedValue(undefined as any);
+        const mirrorScopes: number[][] = [];
+        vi.mocked(contactCompat.syncSiteContactRow).mockImplementation(async () => {
+          mirrorScopes.push([...openScopes]);
+          throw new ContactRecipientsChangedError();
+        });
+        const { writes } = updateReturning([{ id: SITE_ID, name: 'Updated' }]);
+
+        const res = await app.request(`/orgs/sites/${SITE_ID}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contact: { name: 'Ops', email: 'ops@example.com' } })
+        });
+
+        expect(res.status).toBe(409);
+        expect(writes).toHaveLength(1);
+        expect(sharesScope(writes[0]?.scopes, mirrorScopes[0])).toBe(true);
+      });
+    });
+
+    describe('PATCH /orgs/partners/:id', () => {
+      const patchPartner = (body: Record<string, unknown>) => app.request('/orgs/partners/partner-1', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+
+      it('cuts no credentials when the suspension matches no partner', async () => {
+        updateReturning([]);
+
+        const res = await patchPartner({ status: 'suspended' });
+
+        expect(res.status).toBe(404);
+        expect(revokePartnerTenantAccess).not.toHaveBeenCalled();
+      });
+
+      it('cuts a suspended partner\'s credentials after its status write, in the same transaction, and writes a slug change after', async () => {
+        const cuts = recordScopesOn(revokePartnerTenantAccess);
+        const { writes } = updateReturning([{ id: 'partner-1', name: 'P', status: 'suspended', settings: {} }]);
+
+        const res = await patchPartner({ status: 'suspended', slug: 'renamed-partner' });
+
+        expect(res.status).toBe(200);
+        expect(revokePartnerTenantAccess).toHaveBeenCalledWith('partner-1');
+        expect(sharesScope(writes[0]?.scopes, cuts[0])).toBe(true);
+        // The slug is a key column of the partner row: it is not written in
+        // the statement whose row lock is held while the cut runs.
+        expect(writes[0]?.values).not.toHaveProperty('slug');
+        expect(writes[1]?.values).toMatchObject({ slug: 'renamed-partner' });
+        expect(sharesScope(writes[1]?.scopes, cuts[0])).toBe(false);
+      });
+
+      it('runs offboarding entry\'s drain revocation only once the status write matched', async () => {
+        updateReturning([]);
+
+        const res = await patchPartner({ status: 'offboarding' });
+
+        expect(res.status).toBe(404);
+        expect(revokePartnerAccessForOffboarding).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('DELETE /orgs/partners/:id', () => {
+      it('cuts no credentials when no partner is deleted', async () => {
+        updateReturning([]);
+
+        const res = await app.request('/orgs/partners/missing', { method: 'DELETE' });
+
+        expect(res.status).toBe(404);
+        expect(revokePartnerTenantAccess).not.toHaveBeenCalled();
+      });
+
+      it('cuts the partner\'s credentials after the delete is written, in the same transaction', async () => {
+        const cuts = recordScopesOn(revokePartnerTenantAccess);
+        const { writes } = updateReturning([{ id: 'partner-1' }]);
+
+        const res = await app.request('/orgs/partners/partner-1', { method: 'DELETE' });
+
+        expect(res.status).toBe(200);
+        expect(sharesScope(writes[0]?.scopes, cuts[0])).toBe(true);
+      });
+    });
+
+    describe('DELETE /orgs/organizations/:id', () => {
+      it('cuts no credentials when no organization is deleted', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        updateReturning([]);
+
+        const res = await app.request('/orgs/organizations/missing', { method: 'DELETE' });
+
+        expect(res.status).toBe(404);
+        expect(revokeOrganizationTenantAccess).not.toHaveBeenCalled();
+      });
+
+      it('cuts the org\'s credentials after the delete is written, in the same transaction', async () => {
+        setAuthContext({ scope: 'system', partnerId: null });
+        const cuts = recordScopesOn(revokeOrganizationTenantAccess);
+        const { writes } = updateReturning([{ id: 'org-1' }]);
+
+        const res = await app.request('/orgs/organizations/org-1', { method: 'DELETE' });
+
+        expect(res.status).toBe(200);
+        expect(sharesScope(writes[0]?.scopes, cuts[0])).toBe(true);
+      });
+    });
+  });
+
   describe('trust page serving-set refresh on slug/status changes', () => {
     const updateReturning = (row: Record<string, unknown>) => vi.mocked(db.update).mockReturnValue({
       set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([row]) }) }),
@@ -6349,7 +7429,7 @@ describe('org routes', () => {
             where: vi.fn().mockReturnValue({
               limit: vi.fn().mockReturnValue({
                 offset: vi.fn().mockReturnValue({
-                  orderBy: vi.fn().mockResolvedValue([{ id: 'site-1' }])
+                  orderBy: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555' }])
                 })
               })
             })
@@ -6359,7 +7439,7 @@ describe('org routes', () => {
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockImplementation((condition: SQL) => {
               countWhere = condition;
-              return { groupBy: vi.fn().mockResolvedValue([{ siteId: 'site-1', count: 4 }]) };
+              return { groupBy: vi.fn().mockResolvedValue([{ siteId: '55555555-5555-4555-8555-555555555555', count: 4 }]) };
             })
           })
         } as any);
@@ -6385,18 +7465,18 @@ describe('org routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockReturnValue({ offset: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([{ id: 'site-1' }]) }) })
+              limit: vi.fn().mockReturnValue({ offset: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555' }]) }) })
             })
           })
         } as any)
         .mockReturnValueOnce(mockSiteDeviceCounts([]))
-        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-1', count: 2 }]));
+        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '55555555-5555-4555-8555-555555555555', count: 2 }]));
 
       const res = await app.request('/orgs/sites?orgId=11111111-1111-1111-1111-111111111111');
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.data[0]).toMatchObject({ id: 'site-1', deviceCount: 0, removedDeviceCount: 2 });
+      expect(body.data[0]).toMatchObject({ id: '55555555-5555-4555-8555-555555555555', deviceCount: 0, removedDeviceCount: 2 });
     });
 
     it('should return sites with pagination', async () => {
@@ -6412,14 +7492,14 @@ describe('org routes', () => {
             where: vi.fn().mockReturnValue({
               limit: vi.fn().mockReturnValue({
                 offset: vi.fn().mockReturnValue({
-                  orderBy: vi.fn().mockResolvedValue([{ id: 'site-1' }])
+                  orderBy: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555' }])
                 })
               })
             })
           })
         } as any)
         // Per-site device-count query (issue #1790): grouped count over devices.
-        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-1', count: 4 }]));
+        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '55555555-5555-4555-8555-555555555555', count: 4 }]));
 
       const res = await app.request('/orgs/sites?orgId=11111111-1111-1111-1111-111111111111');
 
@@ -6447,13 +7527,13 @@ describe('org routes', () => {
             where: vi.fn().mockReturnValue({
               limit: vi.fn().mockReturnValue({
                 offset: vi.fn().mockReturnValue({
-                  orderBy: vi.fn().mockResolvedValue([{ id: 'site-1' }])
+                  orderBy: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555' }])
                 })
               })
             })
           })
         } as any)
-        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-1', count: 2 }]));
+        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '55555555-5555-4555-8555-555555555555', count: 2 }]));
 
       const res = await app.request('/orgs/sites?orgId=11111111-1111-1111-1111-111111111111');
 
@@ -6700,7 +7780,7 @@ describe('org routes', () => {
       setAuthContext({ scope: 'organization', orgId: '11111111-1111-1111-1111-111111111111' });
       vi.mocked(db.insert).mockReturnValue({
         values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: 'site-1', name: 'HQ' }])
+          returning: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', name: 'HQ' }])
         })
       } as any);
 
@@ -6716,7 +7796,7 @@ describe('org routes', () => {
 
       expect(res.status).toBe(201);
       const body = await res.json();
-      expect(body.id).toBe('site-1');
+      expect(body.id).toBe('55555555-5555-4555-8555-555555555555');
     });
 
     it('should deny access when org scope does not match', async () => {
@@ -6851,7 +7931,7 @@ describe('org routes', () => {
 
   describe('GET /orgs/sites/:id', () => {
     const siteRow = {
-      id: 'site-1',
+      id: '55555555-5555-4555-8555-555555555555',
       name: 'HQ',
       orgId: '11111111-1111-1111-1111-111111111111'
     };
@@ -6863,17 +7943,23 @@ describe('org routes', () => {
       })
     }) as any;
 
+    it('returns 404 for a malformed id without touching the database', async () => {
+      const res = await app.request('/orgs/sites/not-a-uuid');
+      expect(res.status).toBe(404);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
     it('should return a site', async () => {
       setAuthContext({ scope: 'organization', orgId: '11111111-1111-1111-1111-111111111111' });
       vi.mocked(db.select)
         .mockReturnValueOnce(mockSiteLookup())
         .mockReturnValue(mockSiteDeviceCounts([]));
 
-      const res = await app.request('/orgs/sites/site-1');
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555');
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.id).toBe('site-1');
+      expect(body.id).toBe('55555555-5555-4555-8555-555555555555');
     });
 
     // #9792: the dashboard-style "View all devices" link on the site page
@@ -6882,14 +7968,14 @@ describe('org routes', () => {
       setAuthContext({ scope: 'organization', orgId: '11111111-1111-1111-1111-111111111111' });
       vi.mocked(db.select)
         .mockReturnValueOnce(mockSiteLookup())
-        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-1', count: 7 }]))
-        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-1', count: 2 }]));
+        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '55555555-5555-4555-8555-555555555555', count: 7 }]))
+        .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '55555555-5555-4555-8555-555555555555', count: 2 }]));
 
-      const res = await app.request('/orgs/sites/site-1');
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555');
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body).toMatchObject({ id: 'site-1', deviceCount: 7, removedDeviceCount: 2 });
+      expect(body).toMatchObject({ id: '55555555-5555-4555-8555-555555555555', deviceCount: 7, removedDeviceCount: 2 });
     });
 
     it('defaults deviceCount to 0 for a site with no devices', async () => {
@@ -6898,7 +7984,7 @@ describe('org routes', () => {
         .mockReturnValueOnce(mockSiteLookup())
         .mockReturnValue(mockSiteDeviceCounts([]));
 
-      const res = await app.request('/orgs/sites/site-1');
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555');
 
       const body = await res.json();
       expect(body.deviceCount).toBe(0);
@@ -6914,13 +8000,13 @@ describe('org routes', () => {
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockImplementation((condition: SQL) => {
               countWhere = condition;
-              return { groupBy: vi.fn().mockResolvedValue([{ siteId: 'site-1', count: 4 }]) };
+              return { groupBy: vi.fn().mockResolvedValue([{ siteId: '55555555-5555-4555-8555-555555555555', count: 4 }]) };
             })
           })
         } as any)
         .mockReturnValue(mockSiteDeviceCounts([]));
 
-      const res = await app.request('/orgs/sites/site-1');
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555');
 
       expect(res.status).toBe(200);
       const compiled = new PgDialect().sqlToQuery(countWhere as SQL);
@@ -6938,7 +8024,7 @@ describe('org routes', () => {
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/missing');
+      const res = await app.request('/orgs/sites/88888888-8888-4888-8888-888888888888');
 
       expect(res.status).toBe(404);
     });
@@ -6949,22 +8035,32 @@ describe('org routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([{
-              id: 'site-1',
+              id: '55555555-5555-4555-8555-555555555555',
               orgId: '11111111-1111-1111-1111-111111111111'
             }])
           })
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/site-1');
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555');
 
       expect(res.status).toBe(403);
     });
   });
 
   describe('PATCH /orgs/sites/:id', () => {
+    it('returns 404 for a malformed id without touching the database', async () => {
+      const res = await app.request('/orgs/sites/not-a-uuid', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'x' })
+      });
+      expect(res.status).toBe(404);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
     it('should reject empty updates', async () => {
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})
@@ -6982,7 +8078,7 @@ describe('org routes', () => {
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/missing', {
+      const res = await app.request('/orgs/sites/88888888-8888-4888-8888-888888888888', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'Updated' })
@@ -6997,14 +8093,14 @@ describe('org routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([{
-              id: 'site-1',
+              id: '55555555-5555-4555-8555-555555555555',
               orgId: '11111111-1111-1111-1111-111111111111'
             }])
           })
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'Updated' })
@@ -7019,7 +8115,7 @@ describe('org routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([{
-              id: 'site-1',
+              id: '55555555-5555-4555-8555-555555555555',
               orgId: '11111111-1111-1111-1111-111111111111'
             }])
           })
@@ -7028,12 +8124,12 @@ describe('org routes', () => {
       vi.mocked(db.update).mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([{ id: 'site-1', name: 'Updated' }])
+            returning: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', name: 'Updated' }])
           })
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'Updated' })
@@ -7046,7 +8142,7 @@ describe('org routes', () => {
 
     describe('location fields', () => {
       const ORG_ID = '11111111-1111-1111-1111-111111111111';
-      const patchSite = (body: unknown) => app.request('/orgs/sites/site-1', {
+      const patchSite = (body: unknown) => app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -7056,13 +8152,13 @@ describe('org routes', () => {
         vi.mocked(db.select).mockReturnValue({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ id: 'site-1', orgId: ORG_ID }])
+              limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', orgId: ORG_ID }])
             })
           })
         } as any);
         const set = vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([{ id: 'site-1', name: 'S' }])
+            returning: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', name: 'S' }])
           })
         });
         vi.mocked(db.update).mockReturnValue({ set } as any);
@@ -7112,7 +8208,7 @@ describe('org routes', () => {
     });
 
     it('rejects an invalid IANA timezone on update', async () => {
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ timezone: 'Mars/Olympus_Mons' })
@@ -7123,6 +8219,12 @@ describe('org routes', () => {
   });
 
   describe('DELETE /orgs/sites/:id', () => {
+    it('returns 404 for a malformed id without touching the database', async () => {
+      const res = await app.request('/orgs/sites/not-a-uuid', { method: 'DELETE' });
+      expect(res.status).toBe(404);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
     it('should return 404 when site not found', async () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
@@ -7132,7 +8234,7 @@ describe('org routes', () => {
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/missing', {
+      const res = await app.request('/orgs/sites/88888888-8888-4888-8888-888888888888', {
         method: 'DELETE'
       });
 
@@ -7145,14 +8247,14 @@ describe('org routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([{
-              id: 'site-1',
+              id: '55555555-5555-4555-8555-555555555555',
               orgId: '11111111-1111-1111-1111-111111111111'
             }])
           })
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'DELETE'
       });
 
@@ -7165,7 +8267,7 @@ describe('org routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([{
-              id: 'site-1',
+              id: '55555555-5555-4555-8555-555555555555',
               orgId: '11111111-1111-1111-1111-111111111111'
             }])
           })
@@ -7175,7 +8277,7 @@ describe('org routes', () => {
       // delete; route this one through the db mock.
       vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(siteDeleteTxOver(db)));
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'DELETE'
       });
 
@@ -7183,8 +8285,8 @@ describe('org routes', () => {
       const body = await res.json();
       expect(body.success).toBe(true);
       // The site's owned topology alerts are removed first, under its row lock.
-      expect(lockSiteForDelete).toHaveBeenCalledWith(expect.anything(), 'site-1');
-      expect(deleteSiteOwnedTopologyAlerts).toHaveBeenCalledWith(expect.anything(), '11111111-1111-1111-1111-111111111111', 'site-1');
+      expect(lockSiteForDelete).toHaveBeenCalledWith(expect.anything(), '55555555-5555-4555-8555-555555555555');
+      expect(deleteSiteOwnedTopologyAlerts).toHaveBeenCalledWith(expect.anything(), '11111111-1111-1111-1111-111111111111', '55555555-5555-4555-8555-555555555555');
     });
 
     // #7471 — devices.site_id is NO ACTION; removed (decommissioned) rows keep
@@ -7199,7 +8301,7 @@ describe('org routes', () => {
         vi.mocked(db.select).mockReturnValue({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ id: 'site-1', orgId: '11111111-1111-1111-1111-111111111111' }])
+              limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', orgId: '11111111-1111-1111-1111-111111111111' }])
             })
           })
         } as any);
@@ -7211,7 +8313,7 @@ describe('org routes', () => {
           delete: txDelete,
         }));
 
-        const res = await app.request('/orgs/sites/site-1', { method: 'DELETE' });
+        const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', { method: 'DELETE' });
 
         expect(res.status).toBe(409);
         const body = await res.json();
@@ -7236,7 +8338,7 @@ describe('org routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ id: 'site-1', orgId: '11111111-1111-1111-1111-111111111111' }])
+            limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', orgId: '11111111-1111-1111-1111-111111111111' }])
           })
         })
       } as any);
@@ -7246,7 +8348,7 @@ describe('org routes', () => {
         delete: vi.fn(() => ({ where: vi.fn(() => Object.assign(Promise.resolve(), { returning: vi.fn(() => Promise.resolve([])) })) })),
       }));
 
-      const res = await app.request('/orgs/sites/site-1', { method: 'DELETE' });
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', { method: 'DELETE' });
 
       expect(res.status).toBe(200);
     });
@@ -7259,7 +8361,7 @@ describe('org routes', () => {
   // org-axis only for `sites`). F1 — broken access control, intra-org.
   describe('site-scope confinement (allowedSiteIds)', () => {
     const ORG = '11111111-1111-1111-1111-111111111111';
-    // site-y belongs to the same org as the user but is NOT in allowedSiteIds.
+    // 77777777-7777-4777-8777-777777777777 belongs to the same org as the user but is NOT in allowedSiteIds.
     const siblingSiteRow = (id: string) => ({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
@@ -7269,53 +8371,53 @@ describe('org routes', () => {
     });
 
     describe('GET /orgs/sites/:id', () => {
-      it('denies a site-confined user reading a sibling site (site-y) with 403', async () => {
-        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['site-x'] });
-        vi.mocked(db.select).mockReturnValue(siblingSiteRow('site-y') as any);
+      it('denies a site-confined user reading a sibling site (77777777-7777-4777-8777-777777777777) with 403', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['66666666-6666-4666-8666-666666666666'] });
+        vi.mocked(db.select).mockReturnValue(siblingSiteRow('77777777-7777-4777-8777-777777777777') as any);
 
-        const res = await app.request('/orgs/sites/site-y');
+        const res = await app.request('/orgs/sites/77777777-7777-4777-8777-777777777777');
 
         expect(res.status).toBe(403);
       });
 
-      it('allows a site-confined user reading their own site (site-x)', async () => {
-        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['site-x'] });
+      it('allows a site-confined user reading their own site (66666666-6666-4666-8666-666666666666)', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['66666666-6666-4666-8666-666666666666'] });
         vi.mocked(db.select)
-          .mockReturnValueOnce(siblingSiteRow('site-x') as any)
+          .mockReturnValueOnce(siblingSiteRow('66666666-6666-4666-8666-666666666666') as any)
           .mockReturnValue(mockSiteDeviceCounts([]));
 
-        const res = await app.request('/orgs/sites/site-x');
+        const res = await app.request('/orgs/sites/66666666-6666-4666-8666-666666666666');
 
         expect(res.status).toBe(200);
         const body = await res.json();
-        expect(body.id).toBe('site-x');
+        expect(body.id).toBe('66666666-6666-4666-8666-666666666666');
       });
 
       it('allows an unconfined user (allowedSiteIds undefined) to read any sibling site', async () => {
         setAuthContext({ scope: 'organization', orgId: ORG });
         vi.mocked(db.select)
-          .mockReturnValueOnce(siblingSiteRow('site-y') as any)
+          .mockReturnValueOnce(siblingSiteRow('77777777-7777-4777-8777-777777777777') as any)
           .mockReturnValue(mockSiteDeviceCounts([]));
 
-        const res = await app.request('/orgs/sites/site-y');
+        const res = await app.request('/orgs/sites/77777777-7777-4777-8777-777777777777');
 
         expect(res.status).toBe(200);
       });
     });
 
     describe('PATCH /orgs/sites/:id', () => {
-      it('denies a site-confined user renaming a sibling site (site-y) with 403', async () => {
-        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['site-x'] });
-        vi.mocked(db.select).mockReturnValue(siblingSiteRow('site-y') as any);
+      it('denies a site-confined user renaming a sibling site (77777777-7777-4777-8777-777777777777) with 403', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['66666666-6666-4666-8666-666666666666'] });
+        vi.mocked(db.select).mockReturnValue(siblingSiteRow('77777777-7777-4777-8777-777777777777') as any);
         const updateSpy = vi.mocked(db.update).mockReturnValue({
           set: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              returning: vi.fn().mockResolvedValue([{ id: 'site-y', name: 'Pwned' }])
+              returning: vi.fn().mockResolvedValue([{ id: '77777777-7777-4777-8777-777777777777', name: 'Pwned' }])
             })
           })
         } as any);
 
-        const res = await app.request('/orgs/sites/site-y', {
+        const res = await app.request('/orgs/sites/77777777-7777-4777-8777-777777777777', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: 'Pwned' })
@@ -7325,18 +8427,18 @@ describe('org routes', () => {
         expect(updateSpy).not.toHaveBeenCalled();
       });
 
-      it('allows a site-confined user renaming their own site (site-x)', async () => {
-        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['site-x'] });
-        vi.mocked(db.select).mockReturnValue(siblingSiteRow('site-x') as any);
+      it('allows a site-confined user renaming their own site (66666666-6666-4666-8666-666666666666)', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['66666666-6666-4666-8666-666666666666'] });
+        vi.mocked(db.select).mockReturnValue(siblingSiteRow('66666666-6666-4666-8666-666666666666') as any);
         vi.mocked(db.update).mockReturnValue({
           set: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              returning: vi.fn().mockResolvedValue([{ id: 'site-x', name: 'Renamed' }])
+              returning: vi.fn().mockResolvedValue([{ id: '66666666-6666-4666-8666-666666666666', name: 'Renamed' }])
             })
           })
         } as any);
 
-        const res = await app.request('/orgs/sites/site-x', {
+        const res = await app.request('/orgs/sites/66666666-6666-4666-8666-666666666666', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: 'Renamed' })
@@ -7347,16 +8449,16 @@ describe('org routes', () => {
 
       it('allows an unconfined user to rename any sibling site', async () => {
         setAuthContext({ scope: 'organization', orgId: ORG });
-        vi.mocked(db.select).mockReturnValue(siblingSiteRow('site-y') as any);
+        vi.mocked(db.select).mockReturnValue(siblingSiteRow('77777777-7777-4777-8777-777777777777') as any);
         vi.mocked(db.update).mockReturnValue({
           set: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              returning: vi.fn().mockResolvedValue([{ id: 'site-y', name: 'Renamed' }])
+              returning: vi.fn().mockResolvedValue([{ id: '77777777-7777-4777-8777-777777777777', name: 'Renamed' }])
             })
           })
         } as any);
 
-        const res = await app.request('/orgs/sites/site-y', {
+        const res = await app.request('/orgs/sites/77777777-7777-4777-8777-777777777777', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: 'Renamed' })
@@ -7367,42 +8469,42 @@ describe('org routes', () => {
     });
 
     describe('DELETE /orgs/sites/:id', () => {
-      it('denies a site-confined user hard-deleting a sibling site (site-y) with 403', async () => {
-        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['site-x'] });
-        vi.mocked(db.select).mockReturnValue(siblingSiteRow('site-y') as any);
+      it('denies a site-confined user hard-deleting a sibling site (77777777-7777-4777-8777-777777777777) with 403', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['66666666-6666-4666-8666-666666666666'] });
+        vi.mocked(db.select).mockReturnValue(siblingSiteRow('77777777-7777-4777-8777-777777777777') as any);
         const deleteSpy = vi.mocked(db.delete).mockReturnValue({
           where: vi.fn().mockResolvedValue(undefined)
         } as any);
  vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(siteDeleteTxOver(db)));
 
-        const res = await app.request('/orgs/sites/site-y', { method: 'DELETE' });
+        const res = await app.request('/orgs/sites/77777777-7777-4777-8777-777777777777', { method: 'DELETE' });
 
         expect(res.status).toBe(403);
         expect(deleteSpy).not.toHaveBeenCalled();
       });
 
-      it('allows a site-confined user deleting their own site (site-x)', async () => {
-        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['site-x'] });
-        vi.mocked(db.select).mockReturnValue(siblingSiteRow('site-x') as any);
+      it('allows a site-confined user deleting their own site (66666666-6666-4666-8666-666666666666)', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['66666666-6666-4666-8666-666666666666'] });
+        vi.mocked(db.select).mockReturnValue(siblingSiteRow('66666666-6666-4666-8666-666666666666') as any);
         vi.mocked(db.delete).mockReturnValue({
           where: vi.fn().mockResolvedValue(undefined)
         } as any);
         vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(siteDeleteTxOver(db)));
 
-        const res = await app.request('/orgs/sites/site-x', { method: 'DELETE' });
+        const res = await app.request('/orgs/sites/66666666-6666-4666-8666-666666666666', { method: 'DELETE' });
 
         expect(res.status).toBe(200);
       });
 
       it('allows an unconfined user to delete any sibling site', async () => {
         setAuthContext({ scope: 'organization', orgId: ORG });
-        vi.mocked(db.select).mockReturnValue(siblingSiteRow('site-y') as any);
+        vi.mocked(db.select).mockReturnValue(siblingSiteRow('77777777-7777-4777-8777-777777777777') as any);
         vi.mocked(db.delete).mockReturnValue({
           where: vi.fn().mockResolvedValue(undefined)
         } as any);
         vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(siteDeleteTxOver(db)));
 
-        const res = await app.request('/orgs/sites/site-y', { method: 'DELETE' });
+        const res = await app.request('/orgs/sites/77777777-7777-4777-8777-777777777777', { method: 'DELETE' });
 
         expect(res.status).toBe(200);
       });
@@ -7427,11 +8529,11 @@ describe('org routes', () => {
         expect(db.select).not.toHaveBeenCalled();
       });
 
-      it('restricts the list to allowed sites for a confined user (only site-x)', async () => {
-        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['site-x'] });
+      it('restricts the list to allowed sites for a confined user (only 66666666-6666-4666-8666-666666666666)', async () => {
+        setAuthContext({ scope: 'organization', orgId: ORG, allowedSiteIds: ['66666666-6666-4666-8666-666666666666'] });
         // The handler must intersect the org filter with inArray(sites.id,
         // allowedSiteIds); the mocked DB echoes back only what an
-        // allowlist-filtered query would: site-x, never site-y.
+        // allowlist-filtered query would: 66666666-6666-4666-8666-666666666666, never 77777777-7777-4777-8777-777777777777.
         vi.mocked(db.select)
           .mockReturnValueOnce({
             from: vi.fn().mockReturnValue({
@@ -7443,24 +8545,24 @@ describe('org routes', () => {
               where: vi.fn().mockReturnValue({
                 limit: vi.fn().mockReturnValue({
                   offset: vi.fn().mockReturnValue({
-                    orderBy: vi.fn().mockResolvedValue([{ id: 'site-x' }])
+                    orderBy: vi.fn().mockResolvedValue([{ id: '66666666-6666-4666-8666-666666666666' }])
                   })
                 })
               })
             })
           } as any)
-          .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-x', count: 3 }]));
+          .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '66666666-6666-4666-8666-666666666666', count: 3 }]));
 
         const res = await app.request(`/orgs/sites?orgId=${ORG}`);
 
         expect(res.status).toBe(200);
         const body = await res.json();
-        expect(body.data).toEqual([{ id: 'site-x', deviceCount: 3, removedDeviceCount: 0 }]);
-        expect(body.data.map((s: { id: string }) => s.id)).not.toContain('site-y');
+        expect(body.data).toEqual([{ id: '66666666-6666-4666-8666-666666666666', deviceCount: 3, removedDeviceCount: 0 }]);
+        expect(body.data.map((s: { id: string }) => s.id)).not.toContain('77777777-7777-4777-8777-777777777777');
         // Meaningful assertion: the handler must have intersected the query with
         // inArray(sites.id, allowedSiteIds). This fails if the intersection in
-        // orgs.ts is removed (mocked DB would echo site-x regardless otherwise).
-        expect(inArray).toHaveBeenCalledWith(sites.id, ['site-x']);
+        // orgs.ts is removed (mocked DB would echo 66666666-6666-4666-8666-666666666666 regardless otherwise).
+        expect(inArray).toHaveBeenCalledWith(sites.id, ['66666666-6666-4666-8666-666666666666']);
       });
 
       it('does not restrict the list for an unconfined user (allowedSiteIds undefined)', async () => {
@@ -7476,22 +8578,22 @@ describe('org routes', () => {
               where: vi.fn().mockReturnValue({
                 limit: vi.fn().mockReturnValue({
                   offset: vi.fn().mockReturnValue({
-                    orderBy: vi.fn().mockResolvedValue([{ id: 'site-x' }, { id: 'site-y' }])
+                    orderBy: vi.fn().mockResolvedValue([{ id: '66666666-6666-4666-8666-666666666666' }, { id: '77777777-7777-4777-8777-777777777777' }])
                   })
                 })
               })
             })
           } as any)
-          .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: 'site-x', count: 1 }]));
+          .mockReturnValueOnce(mockSiteDeviceCounts([{ siteId: '66666666-6666-4666-8666-666666666666', count: 1 }]));
 
         const res = await app.request(`/orgs/sites?orgId=${ORG}`);
 
         expect(res.status).toBe(200);
         const body = await res.json();
         expect(body.data).toHaveLength(2);
-        // site-x has a device count; site-y (no devices) defaults to 0.
-        expect(body.data.find((s: { id: string }) => s.id === 'site-x').deviceCount).toBe(1);
-        expect(body.data.find((s: { id: string }) => s.id === 'site-y').deviceCount).toBe(0);
+        // 66666666-6666-4666-8666-666666666666 has a device count; 77777777-7777-4777-8777-777777777777 (no devices) defaults to 0.
+        expect(body.data.find((s: { id: string }) => s.id === '66666666-6666-4666-8666-666666666666').deviceCount).toBe(1);
+        expect(body.data.find((s: { id: string }) => s.id === '77777777-7777-4777-8777-777777777777').deviceCount).toBe(0);
       });
 
       it('skips the device-count query when the site page is empty (#1790 guard)', async () => {
@@ -9466,7 +10568,7 @@ describe('org routes', () => {
       setAuthContext({ scope: 'partner' });
       const summary = {
         imported: [{
-          index: 0, organization: 'Acme', organizationId: 'org-1', siteId: 'site-1', siteName: 'HQ',
+          index: 0, organization: 'Acme', organizationId: 'org-1', siteId: '55555555-5555-4555-8555-555555555555', siteName: 'HQ',
           createdOrganization: true, createdLink: true, slug: 'acme',
         }],
         updated: [],
@@ -9924,6 +11026,103 @@ describe('org routes', () => {
     });
   });
 
+  // #13578 — the built-in organization roles do not hold organizations:read.
+  // They may read their OWN organization's effective session timeout and its
+  // name-level row, and nothing more; any other org id keeps today's refusal.
+  describe('organization-scope own-org reads without organizations:read (#13578)', () => {
+    const thenable = (rows: Record<string, unknown>[]) => ({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }) });
+    const queueEffectiveSettingsReads = () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(thenable([{
+          settings: {
+            security: { sessionTimeout: 45, ipAllowlist: ['203.0.113.0/24'], requireMfa: true },
+            notifications: { emailRecipients: ['ops@example.com'] },
+            branding: { primaryColor: '#123456' },
+          },
+          partnerId: 'partner-123',
+        }]) as any)
+        .mockReturnValueOnce(thenable([{ settings: { defaults: { agentUpdatePolicy: 'manual' }, aiBudgets: { monthlyBudgetCents: 5000 } } }]) as any)
+        .mockReturnValueOnce(thenable([]) as any);
+    };
+
+    beforeEach(() => {
+      ownOrgPermissionsState.none = false;
+      ownOrgPermissionsState.allowedSiteIds = undefined;
+      permissionMockState.denied.add('organizations:read');
+      setAuthContext({ scope: 'organization', orgId: 'org-123', partnerId: 'partner-123', accessibleOrgIds: ['org-123'] });
+    });
+
+    it('effective-settings of its own org answers 200 with the session timeout only', async () => {
+      queueEffectiveSettingsReads();
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ effective: { security: { sessionTimeout: 45 } } });
+      expect(getAiApprovalTimeout).not.toHaveBeenCalled();
+    });
+
+    it('effective-settings naming another org is refused exactly as before (403, nothing read)', async () => {
+      const res = await app.request('/orgs/organizations/org-999/effective-settings');
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Permission denied' });
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('a site-restricted organization user gets the same narrow answer', async () => {
+      ownOrgPermissionsState.allowedSiteIds = ['site-1'];
+      queueEffectiveSettingsReads();
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ effective: { security: { sessionTimeout: 45 } } });
+    });
+
+    it('an organization user with no role in the org is refused', async () => {
+      ownOrgPermissionsState.none = true;
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('an organization user that holds organizations:read keeps the full answer', async () => {
+      permissionMockState.denied.clear();
+      queueEffectiveSettingsReads();
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.effective.security.ipAllowlist).toEqual(['203.0.113.0/24']);
+      expect(body.locked).toEqual(expect.any(Array));
+      expect(getAiApprovalTimeout).toHaveBeenCalledWith('org-123');
+    });
+
+    it('a partner user without organizations:read is still refused effective-settings', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', accessibleOrgIds: ['org-123'] });
+      const res = await app.request('/orgs/organizations/org-123/effective-settings');
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('GET /orgs answers its own org only, as a name-level row', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue([{ id: 'org-123', name: 'Own Org', slug: 'own-org', status: 'active' }]),
+          }),
+        }),
+      } as any);
+      const res = await app.request('/orgs');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [{ id: 'org-123', name: 'Own Org', slug: 'own-org', status: 'active' }] });
+      // Projected in SQL, not filtered after the fact: settings, billing and SSO columns are never selected.
+      expect(Object.keys(vi.mocked(db.select).mock.calls[0]![0] as object).sort()).toEqual(['id', 'name', 'slug', 'status']);
+    });
+
+    it('GET /orgs for a partner user without organizations:read is still refused', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123', accessibleOrgIds: ['org-123'] });
+      const res = await app.request('/orgs');
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+  });
+
   // Organization and partner `settings` hold log-forwarding credentials sealed
   // at rest. Responses report that a secret is set (the masked marker) instead
   // of returning the sealed value, and a save that echoes the marker keeps the
@@ -10212,7 +11411,7 @@ describe('org routes', () => {
       const SITE_ORG = '11111111-1111-1111-1111-111111111111';
 
       function siteSelect(settings: Record<string, unknown>) {
-        return limitSelect([{ id: 'site-1', orgId: SITE_ORG, name: 'HQ', settings }]);
+        return limitSelect([{ id: '55555555-5555-4555-8555-555555555555', orgId: SITE_ORG, name: 'HQ', settings }]);
       }
 
       it('GET /orgs/sites/:id masks settings secrets', async () => {
@@ -10221,7 +11420,7 @@ describe('org routes', () => {
           .mockReturnValueOnce(siteSelect({ overrides: { apiKey: 'enc:v1:site-api-key' } }) as any)
           .mockReturnValue(mockSiteDeviceCounts([]));
 
-        const res = await app.request('/orgs/sites/site-1');
+        const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555');
 
         expect(res.status).toBe(200);
         const body = await res.json();
@@ -10237,11 +11436,11 @@ describe('org routes', () => {
         vi.mocked(db.update).mockReturnValue({
           set: vi.fn().mockImplementation((data: any) => {
             written = data.settings;
-            return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'site-1', orgId: SITE_ORG, settings: data.settings }]) }) };
+            return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', orgId: SITE_ORG, settings: data.settings }]) }) };
           })
         } as any);
 
-        const res = await app.request('/orgs/sites/site-1', {
+        const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ settings: { overrides: { apiKey: '********' } } }),

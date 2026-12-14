@@ -1,0 +1,366 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { StorageRunwayResponse } from '@breeze/shared';
+
+import StorageRunway from './StorageRunway';
+// The real serialised `GET /analytics/storage-runway` body, written by the API
+// integration test from a Postgres read. Never edit it by hand.
+import fixtureJson from './__fixtures__/storageRunwayResponse.json';
+
+const fixture = fixtureJson as StorageRunwayResponse;
+const [VOL_1, VOL_2, VOL_3] = fixture.data;
+
+const fetchWithAuth = vi.fn();
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+
+const okJson = (payload: unknown) => ({ ok: true, status: 200, json: () => Promise.resolve(payload) }) as Response;
+const failed = (status: number) => ({ ok: false, status, json: () => Promise.resolve({ error: 'x' }) }) as Response;
+
+function deferred(): { promise: Promise<Response>; resolve: (r: Response) => void } {
+  let resolve!: (r: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const url = (withinDays: string, page = 1) => `/analytics/storage-runway?withinDays=${withinDays}&page=${page}&limit=25`;
+const requestedUrls = () => fetchWithAuth.mock.calls.map((call) => call[0]);
+const rows = () => screen.getAllByTestId('storage-runway-row');
+const rowFor = (volumeId: string) => {
+  const row = rows().find((r) => r.getAttribute('data-volume-id') === volumeId);
+  if (!row) throw new Error(`no row for ${volumeId}`);
+  return row;
+};
+
+async function renderWith(payload: unknown, refreshToken = 0) {
+  fetchWithAuth.mockResolvedValue(okJson(payload));
+  const view = render(<StorageRunway refreshToken={refreshToken} />);
+  await waitFor(() => expect(screen.queryByTestId('storage-runway-loading')).not.toBeInTheDocument());
+  return view;
+}
+
+describe('StorageRunway', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
+    fetchWithAuth.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('requests 90 days on mount and again for each window', async () => {
+    await renderWith(fixture);
+    expect(screen.getByTestId('analytics-storage-runway')).toHaveTextContent('Storage runway');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuth.mock.calls[0][0]).toBe(url('90'));
+    expect(screen.getByTestId('storage-runway-window-90')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('storage-runway-window-30')).toHaveAttribute('aria-pressed', 'false');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('storage-runway-window-30'));
+    await waitFor(() => expect(requestedUrls()).toContain(url('30')));
+    expect(screen.getByTestId('storage-runway-window-30')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('storage-runway-window-90')).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(screen.getByTestId('storage-runway-window-180'));
+    await waitFor(() => expect(requestedUrls()).toContain(url('180')));
+    await user.click(screen.getByTestId('storage-runway-window-all'));
+    await waitFor(() => expect(requestedUrls()).toContain(url('all')));
+    expect(screen.getByTestId('storage-runway-window-all')).toHaveTextContent('All growing');
+    expect(screen.getByTestId('storage-runway-window-all')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('accepts the real API response whole', async () => {
+    await renderWith(fixture);
+    expect(rows().map((r) => r.getAttribute('data-volume-id'))).toEqual(['vol-1', 'vol-2', 'vol-3']);
+    expect(screen.queryByTestId('storage-runway-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('storage-runway-empty')).not.toBeInTheDocument();
+  });
+
+  it('renders a row per volume, linking to the device Storage card', async () => {
+    await renderWith(fixture);
+    const row = within(rowFor(VOL_1.volumeId));
+    const deviceLink = row.getByRole('link', { name: 'SRV-01' });
+    expect(deviceLink).toHaveAttribute('href', '/devices/dev-1#performance/storage');
+    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('Org A');
+    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('D:');
+    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('1.79 TB / 1.8 TB');
+    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('+144.6 GB/mo');
+    expect(rowFor(VOL_2.volumeId)).toHaveTextContent('229.6 GB / 238 GB');
+    expect(rowFor(VOL_3.volumeId)).toHaveTextContent('7.1 TB / 8 TB');
+    expect(rowFor(VOL_3.volumeId)).toHaveTextContent('Org B');
+    expect(rowFor(VOL_3.volumeId)).toHaveTextContent('/volume1');
+  });
+
+  it('prints terabyte sizes and paces with two decimals', async () => {
+    const TiB = 2 ** 40;
+    const big = {
+      ...VOL_1,
+      totalBytes: Math.round(1.819 * TiB),
+      freeBytes: 2 ** 30,
+      paceBytesPerDay: (1.25 * TiB) / 30.4375,
+    };
+    await renderWith({ ...fixture, data: [big] });
+    const row = rowFor(VOL_1.volumeId);
+    expect(row).toHaveTextContent('1.82 TB / 1.82 TB');
+    expect(row).toHaveTextContent('+1.25 TB/mo');
+  });
+
+  it('marks a row that used estimated history', async () => {
+    await renderWith(fixture);
+    const marker = within(rowFor(VOL_2.volumeId)).getByTestId('storage-runway-estimated');
+    expect(marker).toHaveTextContent('Estimated');
+    expect(marker.getAttribute('title')).toMatch(/estimated/i);
+    expect(within(rowFor(VOL_1.volumeId)).queryByTestId('storage-runway-estimated')).not.toBeInTheDocument();
+    expect(within(rowFor(VOL_3.volumeId)).queryByTestId('storage-runway-estimated')).not.toBeInTheDocument();
+  });
+
+  it('projected dates: past, within 90 days, beyond 90 days', async () => {
+    await renderWith(fixture);
+    const past = rowFor(VOL_1.volumeId);
+    expect(past).toHaveTextContent('Dec 1, 2026');
+    expect(past).toHaveTextContent('(due now)');
+    expect(past).not.toHaveTextContent('(in');
+
+    const soon = rowFor(VOL_2.volumeId);
+    expect(soon).toHaveTextContent('Jan 14, 2027 (in 42 days)');
+    expect(soon).not.toHaveTextContent('(due now)');
+
+    const later = rowFor(VOL_3.volumeId);
+    // Month and year only: no day of the month.
+    expect(within(later).getByTestId('storage-runway-projected')).toHaveTextContent(/^Apr 2027$/);
+    expect(later).not.toHaveTextContent('(in');
+    expect(later).not.toHaveTextContent('(due now)');
+  });
+
+  it('says "due now", not "in 0 days", for a volume projected to fill today', async () => {
+    await renderWith({ ...fixture, data: [{ ...VOL_2, projectedFullOn: '2026-12-03' }] });
+    expect(rowFor(VOL_2.volumeId)).toHaveTextContent('Dec 3, 2026 (due now)');
+    expect(rowFor(VOL_2.volumeId)).not.toHaveTextContent('(in');
+  });
+
+  it('says "in 1 day" for a volume projected to fill tomorrow', async () => {
+    await renderWith({ ...fixture, data: [{ ...VOL_2, projectedFullOn: '2026-12-04' }] });
+    expect(rowFor(VOL_2.volumeId)).toHaveTextContent('(in 1 day)');
+  });
+
+  it('shows "as of" on a row computed more than a day ago, and nothing on a fresh row', async () => {
+    await renderWith(fixture);
+    const asOf = within(rowFor(VOL_3.volumeId)).getByTestId('storage-runway-as-of');
+    expect(asOf).toHaveTextContent('as of Nov 28, 2026');
+    expect(within(rowFor(VOL_1.volumeId)).queryByTestId('storage-runway-as-of')).not.toBeInTheDocument();
+    expect(within(rowFor(VOL_2.volumeId)).queryByTestId('storage-runway-as-of')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing extra on a row computed yesterday', async () => {
+    await renderWith({ ...fixture, data: [{ ...VOL_3, computedFor: '2026-12-02' }] });
+    expect(within(rowFor(VOL_3.volumeId)).queryByTestId('storage-runway-as-of')).not.toBeInTheDocument();
+  });
+
+  it('counts days in UTC, not in the browser time zone', async () => {
+    // 00:30 UTC on Dec 4 is still the afternoon of Dec 3 in Los Angeles: the list goes by the UTC day.
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      vi.setSystemTime(new Date('2026-12-04T00:30:00Z'));
+      expect(new Date().getDate()).toBe(3); // the local day really is a day behind
+      await renderWith({
+        ...fixture,
+        data: [
+          { ...VOL_1, projectedFullOn: '2026-12-04', computedFor: '2026-12-03' },
+          { ...VOL_2, projectedFullOn: '2026-12-05', computedFor: '2026-12-02' },
+        ],
+      });
+      expect(rowFor(VOL_1.volumeId)).toHaveTextContent('Dec 4, 2026 (due now)');
+      expect(rowFor(VOL_2.volumeId)).toHaveTextContent('Dec 5, 2026 (in 1 day)');
+      expect(within(rowFor(VOL_1.volumeId)).queryByTestId('storage-runway-as-of')).not.toBeInTheDocument();
+      expect(within(rowFor(VOL_2.volumeId)).getByTestId('storage-runway-as-of')).toHaveTextContent('as of Dec 2, 2026');
+    } finally {
+      process.env.TZ = previousTz;
+    }
+  });
+
+  it('shows the empty state with the gathering count', async () => {
+    const view = await renderWith({ ...fixture, data: [], pagination: { ...fixture.pagination, total: 0 }, gatheringCount: 3 });
+    const empty = screen.getByTestId('storage-runway-empty');
+    expect(empty).toHaveTextContent('No volumes are projected to fill in this window');
+    expect(empty).toHaveTextContent('3 volumes still gathering history');
+    expect(screen.queryByTestId('storage-runway-error')).not.toBeInTheDocument();
+    view.unmount();
+
+    await renderWith({ ...fixture, data: [], pagination: { ...fixture.pagination, total: 0 }, gatheringCount: 1 });
+    expect(screen.getByTestId('storage-runway-empty')).toHaveTextContent('1 volume still gathering history');
+    expect(screen.getByTestId('storage-runway-empty')).not.toHaveTextContent('1 volumes');
+  });
+
+  it('omits the gathering line when no volume is gathering history', async () => {
+    await renderWith({ ...fixture, data: [], pagination: { ...fixture.pagination, total: 0 }, gatheringCount: 0 });
+    expect(screen.getByTestId('storage-runway-empty')).not.toHaveTextContent('gathering');
+  });
+
+  describe('a failed request shows the error, not the empty state', () => {
+    async function expectError() {
+      await screen.findByTestId('storage-runway-error');
+      expect(screen.queryByTestId('storage-runway-empty')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('storage-runway-row')).not.toBeInTheDocument();
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    it('on a 500', async () => {
+      fetchWithAuth.mockResolvedValue(failed(500));
+      render(<StorageRunway refreshToken={0} />);
+      await expectError();
+    });
+
+    it('on a network error', async () => {
+      fetchWithAuth.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<StorageRunway refreshToken={0} />);
+      await expectError();
+    });
+
+    it('on a body with one malformed row', async () => {
+      fetchWithAuth.mockResolvedValue(
+        okJson({ ...fixture, data: [VOL_1, { ...VOL_2, totalBytes: String(VOL_2.totalBytes) }, VOL_3] }),
+      );
+      render(<StorageRunway refreshToken={0} />);
+      await expectError();
+    });
+
+    it.each([
+      ['a row missing computedFor', { ...fixture, data: [{ ...VOL_1, computedFor: undefined }] }],
+      ['a day that is not YYYY-MM-DD', { ...fixture, data: [{ ...VOL_1, projectedFullOn: '2026-12-01T00:00:00Z' }] }],
+      ['a non-finite pace', { ...fixture, data: [{ ...VOL_1, paceBytesPerDay: null }] }],
+      ['a string usesEstimatedHistory', { ...fixture, data: [{ ...VOL_1, usesEstimatedHistory: 'false' }] }],
+      ['a missing gatheringCount', { data: fixture.data, pagination: fixture.pagination }],
+      ['a missing pagination', { data: [], gatheringCount: 0 }],
+      ['an empty body', null],
+    ])('on %s', async (_label, payload) => {
+      fetchWithAuth.mockResolvedValue(okJson(payload));
+      render(<StorageRunway refreshToken={0} />);
+      await expectError();
+    });
+
+    it('and Retry requests again', async () => {
+      fetchWithAuth.mockResolvedValueOnce(failed(500)).mockResolvedValueOnce(okJson(fixture));
+      render(<StorageRunway refreshToken={0} />);
+      await screen.findByTestId('storage-runway-error');
+      await userEvent.setup().click(within(screen.getByTestId('storage-runway-error')).getByRole('button'));
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('pages forward and back', async () => {
+    // 60 volumes: the fixture's rows repeated under distinct ids, 25 a page.
+    const all = Array.from({ length: 60 }, (_, i) => ({ ...fixture.data[i % 3], volumeId: `vol-p${i + 1}` }));
+    const pageOf = (page: number) => ({
+      ...fixture,
+      data: all.slice((page - 1) * 25, page * 25),
+      pagination: { page, limit: 25, total: 60 },
+    });
+    fetchWithAuth.mockImplementation((requested: string) => {
+      const page = Number(new URL(requested, 'http://x').searchParams.get('page'));
+      return Promise.resolve(okJson(pageOf(page)));
+    });
+    render(<StorageRunway refreshToken={0} />);
+    await waitFor(() => expect(rows()).toHaveLength(25));
+    const user = userEvent.setup();
+
+    expect(screen.getByTestId('storage-runway-prev')).toBeDisabled();
+    expect(screen.getByTestId('storage-runway-next')).toBeEnabled();
+    expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('1–25 of 60');
+
+    await user.click(screen.getByTestId('storage-runway-next'));
+    await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('26–50 of 60'));
+    expect(requestedUrls()).toContain(url('90', 2));
+
+    await user.click(screen.getByTestId('storage-runway-next'));
+    await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('51–60 of 60'));
+    expect(rows()).toHaveLength(10);
+    expect(rows()[0]).toHaveAttribute('data-volume-id', 'vol-p51');
+    expect(screen.getByTestId('storage-runway-next')).toBeDisabled();
+    expect(screen.getByTestId('storage-runway-prev')).toBeEnabled();
+
+    await user.click(screen.getByTestId('storage-runway-prev'));
+    await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('26–50 of 60'));
+    await user.click(screen.getByTestId('storage-runway-prev'));
+    await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('1–25 of 60'));
+    expect(requestedUrls().at(-1)).toBe(url('90', 1));
+    expect(screen.getByTestId('storage-runway-prev')).toBeDisabled();
+  });
+
+  it('a later page that comes back empty returns to page 1', async () => {
+    // Page 2 existed when the user clicked Next, but the rows were gone by the time it loaded.
+    fetchWithAuth.mockImplementation((requested: string) => {
+      const page = Number(new URL(requested, 'http://x').searchParams.get('page'));
+      if (page === 1) return Promise.resolve(okJson({ ...fixture, pagination: { page: 1, limit: 25, total: 30 } }));
+      return Promise.resolve(okJson({ ...fixture, data: [], pagination: { page, limit: 25, total: 3 } }));
+    });
+    render(<StorageRunway refreshToken={0} />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await userEvent.setup().click(screen.getByTestId('storage-runway-next'));
+    await waitFor(() => expect(requestedUrls().at(-1)).toBe(url('90', 1)));
+    expect(requestedUrls()).toEqual([url('90', 1), url('90', 2), url('90', 1)]);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+  });
+
+  it('changing the window goes back to page 1', async () => {
+    fetchWithAuth.mockImplementation(() =>
+      Promise.resolve(okJson({ ...fixture, pagination: { page: 1, limit: 25, total: 60 } })),
+    );
+    render(<StorageRunway refreshToken={0} />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('storage-runway-next'));
+    await waitFor(() => expect(requestedUrls()).toContain(url('90', 2)));
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await user.click(screen.getByTestId('storage-runway-window-180'));
+    await waitFor(() => expect(requestedUrls().at(-1)).toBe(url('180', 1)));
+  });
+
+  it('hides paging when everything fits on one page', async () => {
+    await renderWith(fixture);
+    expect(screen.queryByTestId('storage-runway-next')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('storage-runway-prev')).not.toBeInTheDocument();
+  });
+
+  it('refetches when refreshToken changes', async () => {
+    const view = await renderWith(fixture, 0);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    view.rerender(<StorageRunway refreshToken={1} />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(2));
+    expect(fetchWithAuth.mock.calls[1][0]).toBe(url('90'));
+    await waitFor(() => expect(rows()).toHaveLength(3));
+  });
+
+  it('ignores a slow earlier response that lands after a newer one', async () => {
+    const slow = deferred();
+    fetchWithAuth.mockImplementation((requested: string) =>
+      requested.includes('withinDays=90') ? slow.promise : Promise.resolve(okJson({ ...fixture, data: [VOL_3] })),
+    );
+    render(<StorageRunway refreshToken={0} />);
+    await userEvent.setup().click(screen.getByTestId('storage-runway-window-30'));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+
+    slow.resolve(okJson(fixture));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toHaveAttribute('data-volume-id', 'vol-3');
+  });
+
+  it('large values do not wrap', async () => {
+    await renderWith(fixture);
+    for (const id of ['storage-runway-used', 'storage-runway-pace', 'storage-runway-projected']) {
+      const cell = within(rowFor(VOL_1.volumeId)).getByTestId(id);
+      expect(cell).toHaveClass('whitespace-nowrap');
+      expect(cell).toHaveClass('tabular-nums');
+    }
+  });
+});

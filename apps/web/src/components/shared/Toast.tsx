@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { AlertTriangle, CheckCircle, X, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, MessageSquare, X, Undo2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -10,7 +10,7 @@ interface ToastData {
   id: string;
   message: string;
   detail?: string;
-  type: 'success' | 'error' | 'undo' | 'warning';
+  type: 'success' | 'error' | 'undo' | 'warning' | 'info';
   onUndo?: () => void;
   /** One labelled action button (any type); the toast closes after it runs. */
   action?: { label: string; onClick: () => void };
@@ -162,7 +162,9 @@ export default function ToastContainer() {
     // matching rule in styles/globals.css.
     // z-index was never the issue: the toast sat on top of the rail's
     // interactive controls, so the anchor is what has to move.
-    <div className="fixed right-6 z-50 flex flex-col gap-2" style={{ bottom: 'var(--breeze-toast-bottom, 1.5rem)' }} data-testid="toast-container">
+    // z-70 sits above every modal layer (Dialog/Drawer z-50, nested modals
+    // z-60), which portal later and won the z-50 tie, hiding errors (#11821).
+    <div className="fixed right-6 z-70 flex flex-col gap-2" style={{ bottom: 'var(--breeze-toast-bottom, 1.5rem)' }} data-testid="toast-container">
       {toasts.map(toast => {
         const isError = toast.type === 'error';
         const isWarning = toast.type === 'warning';
@@ -187,6 +189,8 @@ export default function ToastContainer() {
               <XCircle className="h-4 w-4 shrink-0" />
             ) : isWarning ? (
               <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+            ) : toast.type === 'info' ? (
+              <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
             ) : (
               <CheckCircle className="h-4 w-4 shrink-0 text-success" />
             )}

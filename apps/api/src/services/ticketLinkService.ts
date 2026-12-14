@@ -373,6 +373,7 @@ export async function addTicketLink(
       {
         ticketId: storedSource,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Linked: ${readable(ticketLinkLabel(linkType, 'outgoing'))} ${tLocked.number}`,
         isPublic: false,
@@ -382,6 +383,7 @@ export async function addTicketLink(
       {
         ticketId: storedTarget,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Linked: ${readable(ticketLinkLabel(linkType, 'incoming'))} ${sLocked.number}`,
         isPublic: false,
@@ -445,6 +447,7 @@ export async function removeTicketLink(ticketId: string, linkId: string, actor: 
       {
         ticketId: row.sourceTicketId,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Unlinked: ${readable(ticketLinkLabel(row.linkType, 'outgoing'))} ${num(row.targetTicketId)}`,
         isPublic: false,
@@ -453,6 +456,7 @@ export async function removeTicketLink(ticketId: string, linkId: string, actor: 
       {
         ticketId: row.targetTicketId,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Unlinked: ${readable(ticketLinkLabel(row.linkType, 'incoming'))} ${num(row.sourceTicketId)}`,
         isPublic: false,

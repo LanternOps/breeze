@@ -8,7 +8,7 @@
 // exercises the real composition. This file mounts the REAL backupRoutes
 // (from ./index) at '/backup', exactly like apps/api/src/routes/backup.test.ts
 // does, to prove the web-facing paths are reachable through the full stack.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -139,6 +139,43 @@ describe('vm restore routes — mounted through the real backupRoutes compositio
     authorizeResilienceResourcesMock.mockResolvedValue({ resources: [] });
     app = new Hono();
     app.route('/backup', backupRoutes);
+    // Instant boot and the Hyper-V engine of restore-as-VM are hidden features; these cases preview them.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  describe('while every backup hidden feature is hidden', () => {
+    beforeEach(() => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    });
+
+    it('the instant-boot routes answer like a missing path', async () => {
+      const post = await app.request('/backup/restore/instant-boot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'Instant VM' }),
+      });
+      const active = await app.request('/backup/restore/instant-boot/active', { headers: { Authorization: 'Bearer token' } });
+      expect(post.status).toBe(404);
+      expect(active.status).toBe(404);
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+
+    // Leak probe: the instant-boot gates are per route and the encryption-key gate covers only
+    // /backup/encryption, so a sibling route on the same router still answers.
+    it('a sibling /backup route still answers (no gate reaches it)', async () => {
+      const res = await app.request('/backup/snapshots', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+    });
+
+    it('the VM restore estimate route still answers (shared with the rebuild engine)', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, size: 1024, hardwareProfile: null, metadata: null }]));
+      const res = await app.request(`/backup/restore/as-vm/estimate/${SNAPSHOT_ID}`, { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+    });
   });
 
   it('reaches the VM restore handler at the path the web calls (not the old double-prefixed path)', async () => {

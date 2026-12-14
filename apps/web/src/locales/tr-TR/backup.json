@@ -2,7 +2,6 @@
   "backupDashboard": {
     "loading": "Yükleniyor...",
     "loadingBackupOverview": "Yedeklemeye genel bakış yükleniyor...",
-    "alpha": "Alfa",
     "tryAgain": "Tekrar deneyin",
     "activeInstantBoots": "Aktif anlık önyüklemeler",
     "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin."
@@ -52,6 +51,7 @@
     "policyId": "Politika Kimliği",
     "featureLinkId": "Özellik Bağlantı Kimliği",
     "errorLog": "Hata Günlüğü",
+    "warningLabel": "Uyarı",
     "errorCount_one": "{{count}} hatası",
     "errorCount_other": "{{count}} hatalar",
     "failedCount_one": "{{count}} başarısız oldu",
@@ -142,6 +142,7 @@
     "verificationActions": "Doğrulama İşlemleri",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Yedeklemenin bütünlüğünü ve kurtarılabilirliğini doğrulamak için kontroller çalıştırın.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Cihaz çevrimdışı. Doğrulama bağlı bir temsilci gerektirir.",
+    "verificationStartsOnlyWhenOnline": "Doğrulama yalnızca cihazın durumu Çevrimiçi olduğunda başlar. O zaman yeniden deneyin.",
     "integrityCheck": "Bütünlük Kontrolü",
     "testRestore": "Geri Yükleme Testi",
     "refresh": "Yenile",
@@ -160,6 +161,8 @@
     "noBackupConfigured": "Yedekleme yapılandırılmadı",
     "assignABackupPolicyToProtectThisDevice": "Bu cihazı korumak için bir yedekleme ilkesi atayın.",
     "lastBackup": "Son yedekleme",
+    "lastBackupEnded": "bitiş {{time}}",
+    "lastBackupNoneFinished": "Henüz tamamlanmış yedekleme yok",
     "policyAssigned": "Politika atandı",
     "awaitingFirstBackupRun": "İlk yedekleme çalıştırması bekleniyor",
     "lastSuccess": "Son başarı:",
@@ -168,7 +171,10 @@
     "starting": "Başlıyor...",
     "backupStartedForThisDevice": "Bu cihaz için yedekleme başlatıldı.",
     "aBackupIsAlreadyRunningForThisDevice": "Bu cihaz için bir yedekleme zaten çalışıyor.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Bu cihaz için zaten kuyrukta bekleyen veya çalışan bir yedekleme var.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Cihaz çevrimdışı. Yedeklemeler bağlı bir aracı gerektirir.",
+    "backupsStartOnlyWhenOnline": "Yedeklemeler yalnızca cihazın durumu Çevrimiçi olduğunda başlar. O zaman yeniden deneyin.",
+    "fullLog": "Tam günlük",
     "refresh": "Yenile",
     "jobHistory": "İş Geçmişi",
     "type": "Tür",
@@ -184,6 +190,7 @@
     "lastBackupFailed": "Son yedekleme başarısız oldu",
     "lastBackupFailedWithCategory": "Son yedekleme başarısız oldu: {{category}}",
     "lastBackupCompletedWithWarnings": "Son yedekleme uyarılarla tamamlandı",
+    "warningLabel": "Uyarı",
     "lastBackupCompletedWithErrors": "Son yedekleme hatalarla tamamlandı",
     "writer": "Yazar",
     "state": "Eyalet",
@@ -208,8 +215,6 @@
     "reason": "Sebep:",
     "protectionControls": "Koruma Kontrolleri",
     "theseActionsApplyOnlyToTheSelectedRestore": "Bu eylemler yalnızca seçilen geri yükleme noktasına uygulanır. Uygulama koruması, Breeze saklama temizliği tarafından uygulanır. Korumanın serbest bırakılması, süresi dolmuş bir anlık görüntünün hemen silinmeye uygun olmasını sağlayabilir.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Saklama temizliği şu anda şu anda engelleniyor:\nBu geri yükleme noktası için ",
-    "forThisRestorePoint": ".",
     "reason2": "Sebep",
     "reasonForApplyingOrReleasingProtection": "Korumayı uygulama veya kaldırma nedeni",
     "immutableForDays": "(gün) süreyle değiştirilemez",
@@ -232,6 +237,7 @@
       "waiting_for_device": "Cihaza gönderildi, başlaması bekleniyor",
       "queued_on_device": "Bu cihazdaki başka bir yedeklemenin bitmesi bekleniyor",
       "waiting_for_previous_run": "Kesintiye uğrayan bir çalıştırmanın serbest bırakılması bekleniyor",
+      "checking": "Zaten yüklenmiş veriler denetleniyor",
       "resuming": "Yarıda kalan bir yedekleme sürdürülüyor",
       "scanning": "Dosyalar taranıyor",
       "backing_up": "Yedekleniyor"
@@ -240,6 +246,9 @@
       "title": "Yedekleme devam ediyor",
       "processedOfTotal": "{{done}} / {{total}} işlendi",
       "processed": "{{done}} işlendi",
+      "checked": "{{done}} denetlendi",
+      "checkedWithFiles_one": "{{done}} denetlendi · {{files}} dosya",
+      "checkedWithFiles_other": "{{done}} denetlendi · {{files}} dosya",
       "lastHeard": "Cihazdan son sinyal: {{relative}}",
       "mode": {
         "file": "Dosya yedeklemesi",
@@ -290,6 +299,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Korumalı bir Hyper-V ana bilgisayarı mevcuttur, ancak keşif, ana bilgisayarın çevrimiçi olmasını gerektirir.",
     "hyperVBackup": "Hyper-V Yedekleme",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "VM'leri, kontrol noktalarını, VM olarak geri yüklemeyi ve anında önyükleme işlemlerini yönetin.",
+    "manageVmsCheckpointsAndRestoreAsVm": "VM'leri, kontrol noktalarını ve VM olarak geri yükleme işlemlerini yönetin.",
     "discoverHyperVHost": "Hyper-V ana bilgisayarını keşfedin",
     "selectProtectedHost": "Korumalı ana makineyi seçin",
     "noProtectedHyperVHosts": "Korumalı Hyper-V ana bilgisayarı yok",
@@ -389,7 +399,7 @@
     "selective": "Seçici",
     "expiresInHours": "Süresi birkaç saat içinde doluyor",
     "optionalTargetConfigJson": "İsteğe bağlı hedef yapılandırması JSON",
-    "targetpathsNotesOptional": "{\"hedefYollar\":[...],\"notlar\":\"isteğe bağlı\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"isteğe bağlı\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Kurtarma aracısı için belirteçte saklanır. Geçersiz kılmaya ihtiyacınız yoksa boş bırakın.",
     "createToken": "Jeton oluştur",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Düz metin belirteci yalnızca bir kez döndürülür; bu nedenle, oluşturulduktan hemen sonra komutu kopyalayın.",
@@ -606,7 +616,8 @@
     "sendAlertWhenSlaIsBreached": "SLA ihlal edildiğinde uyarı gönder",
     "active": "Aktif",
     "enableSlaMonitoring": "SLA izlemeyi etkinleştir",
-    "cancel": "İptal"
+    "cancel": "İptal",
+    "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
   },
   "sLADashboard": {
     "loadingSlaData": "SLA verileri yükleniyor...",
@@ -630,7 +641,12 @@
     "device": "Cihaz",
     "eventType": "Etkinlik Türü",
     "detected": "Algılandı",
-    "resolved": "Çözüldü"
+    "resolved": "Çözüldü",
+    "notMeasured": "Ölçülmedi",
+    "noSlaConfiguredPrompt": "Yapılandırılmış SLA yok. Yedekleme uyumluluğunu ölçmeye başlamak için bir SLA yapılandırması ekleyin.",
+    "noTargetedConfigsPrompt": "Etkin hiçbir SLA yapılandırması bir cihazı veya grubu hedeflemiyor, bu nedenle hiçbir şey ölçülmüyor.",
+    "unscopedConfigsWarning": "{{count}} SLA yapılandırması hiçbir cihazı veya grubu hedeflemiyor. Ölçülmezler ve uyumluluğa dahil edilmezler. Kapsam seçmek için düzenleyin.",
+    "noTargets": "Hedef yok"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Anlık görüntüler yükleniyor...",
@@ -657,8 +673,6 @@
     "reason": "Sebep:",
     "protectionControls": "Koruma Kontrolleri",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Bu eylemler yalnızca seçilen anlık görüntüye uygulanır. Uygulama koruması, Breeze saklama temizliği tarafından uygulanır. Korumanın serbest bırakılması, süresi dolmuş bir anlık görüntünün hemen silinmeye uygun olmasını sağlayabilir.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Saklama temizliği şu anda şu anda engelleniyor:\nBu anlık görüntü için ",
-    "forThisSnapshot": ".",
     "reason2": "Sebep",
     "reasonForApplyingOrReleasingProtection": "Korumayı uygulama veya kaldırma nedeni",
     "applicationImmutabilityDays": "Uygulama değişmezliği günleri",
@@ -723,6 +737,7 @@
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",
     "vmRestoreWizard": "VM Geri Yükleme Sihirbazı",
     "restoreABackupAsAHyperVVirtual": "Bir yedeği Hyper-V sanal makinesi veya anında önyükleme olarak geri yükleyin.",
+    "restoreABackupAsAHyperVVirtualMachine": "Bir yedeği Hyper-V sanal makinesi olarak geri yükleyin.",
     "selectBackupSnapshot": "Yedekleme anlık görüntüsünü seçin",
     "chooseTheSnapshotToRestoreAsAVirtual": "Sanal makine olarak geri yüklenecek anlık görüntüyü seçin.",
     "noSnapshotsAvailable": "Anlık görüntü yok.",
@@ -772,7 +787,8 @@
     "rebuildErrorSnapshotNotFound": "Bu anlık görüntü artık mevcut değil. Sayfayı yenileyin ve başka bir anlık görüntü seçin.",
     "rebuildErrorHostNotFound": "Seçilen yeniden oluşturma ana bilgisayarı artık mevcut değil. Başka bir ana bilgisayar seçin.",
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
-    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin."
+    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
+    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -848,7 +864,8 @@
     "executeErrorInvalidSourceReference": "Başlatılamıyor: bir kurtarma grubu geçersiz tanımlayıcıya sahip bir kurtarma kaynağına başvuruyor. Grubu düzenleyip kaynağını yeniden seçin.",
     "executeErrorInvalidStepConfig": "Başlatılamıyor: bir kurtarma grubunun adım yapılandırması geçersiz. Grubu düzenleyip ayarlarını düzeltin.",
     "executeErrorResourceNotFound": "Başlatılamıyor: bu planın başvurduğu bir anlık görüntü artık mevcut değil. Etkilenen grubu düzenleyip güncel bir anlık görüntü seçin.",
-    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor."
+    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor.",
+    "executeErrorStepTypeUnavailable": "Başlatılamıyor: bu planda adım türü bu sunucuda kullanılamayan bir grup var. O grubun adım türünü değiştirin ve planı yeniden başlatın."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",
@@ -1034,6 +1051,14 @@
     "hypervConsistencyLabel": "Tutarlılık",
     "hypervConsistencyApp": "Uygulamayla Tutarlı (VSS)",
     "hypervConsistencyCrash": "Kilitlenme Tutarlı",
+    "hypervMethodLabel": "Yedekleme yöntemi",
+    "hypervMethodExport": "Dışa aktarma (VM'yi önce yerel olarak kopyalar)",
+    "hypervMethodCheckpoint": "Denetim noktası (yerel kopya yok)",
+    "hypervMethodHelp": "Denetim noktası, bir üretim denetim noktası oluşturur ve VM'nin disklerini bulundukları yerden yükler. Bazı VM'ler bunu kullanamaz (doğrudan erişimli veya paylaşılan diskler, Hyper-V Replica); bu yedeklemeler nedeniyle birlikte başarısız olur.",
+    "hypervMethodOffNote": "Denetim noktası yöntemi seçili, ancak sunucu bu kuruluş için yöntemi kapatmış. Ayar korunur ve Hyper-V yedeklemeleri yöntem açılana kadar dışa aktarma yöntemini kullanır.",
+    "hypervMethodCheckFailedNote": "Denetim noktası yönteminin kullanılabilir olup olmadığı kontrol edilemedi. Kayıtlı ayar korunur; yeniden denetlemek için bu sayfayı tekrar açın.",
+    "hypervConsistencyCheckpointNote": "Denetim noktası yöntemi her zaman önce uygulama tutarlı bir denetim noktası almayı dener.",
+    "hypervConsistencyExportHelp": "Uygulamayla tutarlı, konuğu yedekleme tümleştirme hizmeti (Windows'ta Birim Gölge Kopyası, Linux'ta hv_vss_daemon) aracılığıyla durgun hale getirir ve sanal makineyi belleği olmadan kopyalar. Konuk durgun hale getirilemezse veya sanal makine Kaydedildi ya da Duraklatıldı durumundaysa, yedekleme başka bir moda geçmek yerine nedenini belirterek başarısız olur. Kilitlenme tutarlı, çalışan bir sanal makineyi kopya için kaydeder ve ardından yeniden başlatır.",
     "hypervExcludeVmsLabel": "VM'leri hariç tut",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Hiçbir VM hariç tutulmadı.",
@@ -1092,6 +1117,7 @@
       "no_backups": "Yedek yok",
       "completed": "Tamamlandı",
       "overdue": "Yakın tarihli yedekleme yok",
+      "firstBackupRunning": "İlk yedekleme sürüyor",
       "completed_with_errors": "Hatalarla tamamlandı",
       "in_progress": "İşleniyor",
       "unsuccessful": "Başarısız",
@@ -1136,6 +1162,7 @@
       "history": "Son 28 gün",
       "errors": "Hatalar",
       "verifiedBootable": "Önyükleme doğrulandı",
+      "lastTestRestore": "Son test geri yükleme",
       "agent": "Aracı"
     },
     "verifiedBootable": {
@@ -1143,6 +1170,14 @@
       "failed": "Başarısız",
       "never_run": "Hiç çalıştırılmadı",
       "not_applicable": "Yok"
+    },
+    "testRestore": {
+      "passed": "Başarılı",
+      "failed": "Başarısız",
+      "partial": "Kısmi",
+      "pending": "Beklemede",
+      "running": "Çalışıyor",
+      "never": "Hiç"
     },
     "dataSource": {
       "files": "Dosyalar ve klasörler",
@@ -1242,6 +1277,10 @@
       "label": "Depolama sorunu",
       "hint": "Breeze yedekleme hedefine yazamadı veya yükleme yetkisinin süresi doldu. Depolama yapılandırmasını test edin; kimlik bilgilerini ve boş alanı kontrol edin."
     },
+    "staging_volume_low": {
+      "label": "Hazırlama sürücüsünde yer azaldı",
+      "hint": "Hyper-V ana bilgisayarında, karşıya yüklemeden önce her VM için oluşturduğu geçici kopyaya yer kalmadı. İletide adı geçen birimde yer açın veya hazırlama konumunu daha fazla yeri olan bir birime taşıyın (Hyper-V yedekleme belgelerine bakın)."
+    },
     "agent": {
       "label": "Aracı sorunu",
       "hint": "Cihazdaki yedekleme bileşeni beklenmedik şekilde durdu. Aracıyı güncelleyin ve yedeklemeyi yeniden çalıştırın. Sorun devam ederse cihazın aracı günlüklerini kontrol edin."
@@ -1257,6 +1296,10 @@
     "cancelled": {
       "label": "İptal edildi",
       "hint": "Bitmeden önce bir kullanıcı veya Breeze tarafından durduruldu."
+    },
+    "skipped": {
+      "label": "Atlandı",
+      "hint": "Bu seçimin önceki bir yedeklemesi hâlâ çalışıyordu, bu nedenle bu zamanlanmış çalıştırma atlandı. Hiçbir şey başarısız olmadı."
     },
     "unknown": {
       "label": "Diğer hata",
@@ -1285,6 +1328,10 @@
     },
     "helper_stopped": {
       "hint": "Cihazdaki yedekleme işlemi çalıştırmanın ortasında durduruldu; bu genellikle cihazın uyku moduna geçmesi, yeniden başlaması veya kapanması nedeniyle olur. Yedekleme penceresi boyunca cihazı uyanık ve açık tutun."
+    },
+    "agent_restarted": {
+      "label": "Aracının yeniden başlatılmasıyla kesildi",
+      "hint": "Bu yedekleme çalışırken aracı güncellendi veya yeniden başlatıldı, bu yüzden çalıştırma durdu. Cihazda bir sorun yok. Sonraki çalıştırma, bunun kaldığı yerden devam eder."
     },
     "run_cancelled_on_device": {
       "hint": "Çalıştırma cihazda kesintiye uğradı; bu genellikle yeniden başlatma veya kapatma nedeniyle olur."
@@ -1330,5 +1377,12 @@
     "explainer": "Yalnızca yeni veya değişen dosyalar yüklenir. Değişmeyen dosyalar, bu cihazın aynı hedefe yaptığı önceki yedeklemelerden yeniden kullanılır.",
     "learnMore": "Artımlı yedeklemeler nasıl çalışır",
     "resumedAt": "Bu çalıştırma, kesintiye uğrayan bir yedeklemeyi {{time}} tarihinde sürdürdü."
+  },
+  "retentionBlocked": {
+    "legalHold": "Saklama temizliği bu anlık görüntünün yasal bekletmesi tarafından engelleniyor.",
+    "policyLegalHold": "Saklama temizliği, bu cihaza uygulanan bir politikada ayarlanmış yasal bekletme tarafından engelleniyor. Bekletmeyi yalnızca bu anlık görüntüde kaldırmak onu kaldırmaz.",
+    "immutable": "Saklama temizliği bu anlık görüntünün değişmezlik aralığı tarafından engelleniyor.",
+    "lastRestorePoint": "Saklama, bu cihaz ve yapılandırma için son geri yükleme noktası olduğu için bu anlık görüntüyü süresi dolduktan sonra da tutar.",
+    "unknown": "Saklama temizliği şu anda bu anlık görüntü için engelleniyor."
   }
 }
