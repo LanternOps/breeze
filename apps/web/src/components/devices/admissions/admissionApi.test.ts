@@ -35,6 +35,11 @@ describe('fetchAdmissionPage', () => {
     await expect(fetchAdmissionPage(GROUP)).resolves.toBeNull();
   });
 
+  it('answers null for a partner-wide group, which is reviewed elsewhere', async () => {
+    fetchWithAuth.mockResolvedValueOnce(json(400, { error: 'x', code: 'PARTNER_GROUP_READ_ONLY' }));
+    await expect(fetchAdmissionPage(GROUP)).resolves.toBeNull();
+  });
+
   it('throws on any other failure', async () => {
     fetchWithAuth.mockResolvedValueOnce(json(500, { error: 'boom' }));
     await expect(fetchAdmissionPage(GROUP)).rejects.toThrow();

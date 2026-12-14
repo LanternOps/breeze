@@ -3,7 +3,8 @@
 //
 //  - `GET /groups/:id/admissions?state=&cursor=&limit=`: one page of devices by
 //    admission state, the counts of every state, and the group revision.
-//    A group that is not reviewed answers 409 GROUP_NOT_REVIEWED (null here).
+//    A group that is not reviewed answers 409 GROUP_NOT_REVIEWED and a
+//    partner-wide group 400 PARTNER_GROUP_READ_ONLY (both null here).
 //  - `POST /groups/:id/admissions`: admit, dismiss, remove, undismiss or keep
 //    up to 1,000 devices at the revision the person saw. Each device is
 //    answered per id. A stale revision answers 409 GROUP_REVISION_CHANGED and
@@ -44,7 +45,7 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
   return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
 }
 
-/** One page of the review list, or null when the group is not reviewed. Throws on any other failure. */
+/** One page of the review list, or null when the group has none here (not reviewed, or partner-wide). Throws on any other failure. */
 export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQuery = {}): Promise<GroupAdmissionPage | null> {
   const params = new URLSearchParams();
   if (query.state) params.set('state', query.state);
@@ -53,7 +54,10 @@ export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQu
   const qs = params.toString();
   const response = await fetchWithAuth(`/groups/${encodeURIComponent(groupId)}/admissions${qs ? `?${qs}` : ''}`);
   const body = await readJson(response);
-  if (response.status === 409 && body?.code === 'GROUP_NOT_REVIEWED') return null;
+  // No review list here: the group is not reviewed, or it is partner-wide
+  // (the admission routes answer those read-only).
+  if ((response.status === 409 && body?.code === 'GROUP_NOT_REVIEWED')
+    || (response.status === 400 && body?.code === 'PARTNER_GROUP_READ_ONLY')) return null;
   if (!response.ok || !body || !Array.isArray(body.data) || typeof body.groupRevision !== 'number') {
     const message = typeof body?.error === 'string' ? body.error : `Could not load the review list (${response.status})`;
     throw new Error(message);
