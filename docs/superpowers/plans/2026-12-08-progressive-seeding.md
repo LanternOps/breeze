@@ -2,9 +2,9 @@
 title: Progressive seeding, implementation plan (waves W00 to W08)
 date: 2026-12-08 (v1), 2026-12-12 (v2)
 spec: docs/superpowers/specs/backup/2026-12-08-progressive-seeding-design.md
-status: DRAFT v2 for maintainer review (revised 2026-12-12 to follow design v2)
+status: v2 approved by the maintainer 2026-12-14 (design decisions 7-13 accepted). W00 measured 2026-12-14 and failed its thresholds: W08a, W08b, W08c and a helper memory fix are required and need their own plans; W04b and W02b are held until those are reviewed. Results are on the tracking issue.
 code_facts: v1 read on `025ad665e9`; every v2 code fact was read on `7226600702`
-tracking_issue: TBD
+tracking_issue: LanternOps/breeze#13547
 ---
 
 # Progressive Seeding: Implementation Plan

@@ -1,6 +1,6 @@
 ---
 title: Progressive seeding — a first file backup of any size converges, and is restorable while it runs
-status: v2 DRAFT for maintainer review. v1's direction and six decisions were approved 2026-12-08. v2 revises the model after an independent review of the written design and a week of field evidence (section 11). Not ready for dispatch until reviewed.
+status: v2 approved by the maintainer 2026-12-14, including section 9 decisions 7-13. v1's direction and six decisions were approved 2026-12-08. v2 revised the model after an independent review of the written design and a week of field evidence (section 11).
 date: 2026-12-08 (v1), 2026-12-12 (v2)
 source: issue #13538 (trace in PR #13539), #13541, #13542, #11014, #13809, #13812
 author: Claude (Fable); constraints map by an Opus subagent; independent design opinion (v1) and review of the written design (v2) by Codex gpt-6.2-astra xhigh, read-only; the review's code claims re-checked by a second reader.
