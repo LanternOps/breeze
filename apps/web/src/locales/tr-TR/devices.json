@@ -1,4 +1,34 @@
 {
+  "startChat": {
+    "menuLabel": "Sohbeti başlat",
+    "title": "Sohbeti başlat",
+    "who": "Kiminle",
+    "signedInNow": "Şu anda oturum açık",
+    "sharedAccount": "Bu istek o hesaba aittir.",
+    "openRequests": "Açık istekler",
+    "openTicket": "Bileti aç",
+    "firstMessage": "Mesaj",
+    "subject": "Konu",
+    "explain": "{{name}}, {{device}} cihazında bir bildirim alır ve sohbet Breeze Assist’te istek olarak açılır. Bir bilet oluşturulur ve size atanır.",
+    "explainOffline": "{{device}} çevrimdışı. Cihaz tekrar çevrimiçi olduğunda {{name}} mesajı görecek.",
+    "send": "Gönder ve katıl",
+    "noAccount": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
+    "createTicket": "Bilet oluştur",
+    "sendMessage": "Mesaj gönder",
+    "accountsChanged": "Bu cihazdaki işletim sistemi hesapları değişti. Yeniden bir hesap seçin. Mesajınız korunuyor.",
+    "loadFailed": "Bu cihazdaki hesaplar yüklenemedi.",
+    "retry": "Yeniden dene",
+    "retryJoin": "Katılmayı yeniden dene",
+    "created": "{{number}} oluşturuldu",
+    "reasons": {
+      "requests_off": "Bu kuruluş için istekler kapalı.",
+      "messaging_off": "Bu cihazın yapılandırma ilkesinde mesajlaşma kapalı.",
+      "agent_unsupported": "Bu cihazdaki aracı, istekleri destekleyemeyecek kadar eski.",
+      "no_recipient": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
+      "no_permission": "Sohbet başlatma izniniz yok.",
+      "rate_limited": "Çok fazla sohbet başlatıldı. Bir dakika sonra yeniden deneyin."
+    }
+  },
   "timeSync": {
     "title": "Saat",
     "loading": "Saat durumu yükleniyor…",

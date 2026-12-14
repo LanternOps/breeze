@@ -1,4 +1,34 @@
 {
+  "startChat": {
+    "menuLabel": "Chat starten",
+    "title": "Chat starten",
+    "who": "Mit wem?",
+    "signedInNow": "Derzeit angemeldet",
+    "sharedAccount": "Diese Anfrage gehört zu diesem Konto.",
+    "openRequests": "Offene Anfragen",
+    "openTicket": "Ticket öffnen",
+    "firstMessage": "Nachricht",
+    "subject": "Betreff",
+    "explain": "{{name}} erhält auf {{device}} eine Benachrichtigung. Der Chat wird als Anfrage in Breeze Assist geöffnet. Ein Ticket wird erstellt und Ihnen zugewiesen.",
+    "explainOffline": "{{device}} ist offline. {{name}} sieht die Nachricht, sobald das Gerät wieder online ist.",
+    "send": "Senden und beitreten",
+    "noAccount": "In den letzten 30 Tagen hat niemand Breeze Assist auf diesem Gerät verwendet.",
+    "createTicket": "Ticket erstellen",
+    "sendMessage": "Nachricht senden",
+    "accountsChanged": "Die Betriebssystemkonten auf diesem Gerät haben sich geändert. Wählen Sie erneut ein Konto aus. Ihre Nachricht bleibt erhalten.",
+    "loadFailed": "Die Konten auf diesem Gerät konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "retryJoin": "Erneut beitreten",
+    "created": "{{number}} erstellt",
+    "reasons": {
+      "requests_off": "Anfragen sind für diese Organisation deaktiviert.",
+      "messaging_off": "Die Konfigurationsrichtlinie dieses Geräts deaktiviert den Nachrichtenversand.",
+      "agent_unsupported": "Der Agent auf diesem Gerät ist zu alt, um Anfragen zu unterstützen.",
+      "no_recipient": "In den letzten 30 Tagen hat niemand Breeze Assist auf diesem Gerät verwendet.",
+      "no_permission": "Sie dürfen keinen Chat starten.",
+      "rate_limited": "Zu viele Chats wurden gestartet. Versuchen Sie es in einer Minute erneut."
+    }
+  },
   "timeSync": {
     "title": "Zeit",
     "loading": "Zeitstatus wird geladen…",

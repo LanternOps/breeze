@@ -1,4 +1,34 @@
 {
+  "startChat": {
+    "menuLabel": "Démarrer le chat",
+    "title": "Démarrer le chat",
+    "who": "Avec qui",
+    "signedInNow": "Session active",
+    "sharedAccount": "Cette demande appartient à ce compte.",
+    "openRequests": "Demandes ouvertes",
+    "openTicket": "Ouvrir le ticket",
+    "firstMessage": "Votre message",
+    "subject": "Objet",
+    "explain": "{{name}} reçoit une notification sur {{device}} et le chat s’ouvre sous forme de demande dans Breeze Assist. Un ticket est créé et vous est attribué.",
+    "explainOffline": "{{device}} est hors ligne. {{name}} verra le message dès que l’appareil sera de nouveau en ligne.",
+    "send": "Envoyer et rejoindre le chat",
+    "noAccount": "Personne n’a utilisé Breeze Assist sur cet appareil au cours des 30 derniers jours.",
+    "createTicket": "Créer un ticket",
+    "sendMessage": "Envoyer un message",
+    "accountsChanged": "Les comptes du système d’exploitation de cet appareil ont changé. Sélectionnez à nouveau un compte. Votre message est conservé.",
+    "loadFailed": "Impossible de charger les comptes de cet appareil.",
+    "retry": "Réessayer",
+    "retryJoin": "Réessayer de rejoindre le chat",
+    "created": "Création de {{number}} réussie",
+    "reasons": {
+      "requests_off": "Les demandes sont désactivées pour cette organisation.",
+      "messaging_off": "La messagerie est désactivée dans la stratégie de configuration de cet appareil.",
+      "agent_unsupported": "L’agent de cet appareil est trop ancien pour gérer les demandes.",
+      "no_recipient": "Personne n’a utilisé Breeze Assist sur cet appareil au cours des 30 derniers jours.",
+      "no_permission": "Vous n’avez pas l’autorisation de démarrer un chat.",
+      "rate_limited": "Trop de chats ont été lancés. Réessayez dans une minute."
+    }
+  },
   "timeSync": {
     "title": "Heure",
     "loading": "Chargement de l’état de l’heure…",

@@ -1,4 +1,34 @@
 {
+  "startChat": {
+    "menuLabel": "Start chat",
+    "title": "Start chat",
+    "who": "Who",
+    "signedInNow": "Signed in now",
+    "sharedAccount": "This request belongs to that account.",
+    "openRequests": "Open requests",
+    "openTicket": "Open ticket",
+    "firstMessage": "Message",
+    "subject": "Subject",
+    "explain": "{{name}} gets a notification on {{device}} and this opens as a request in Breeze Assist. A ticket is created and assigned to you.",
+    "explainOffline": "{{device}} is offline. {{name}} will see this when it is next online.",
+    "send": "Send and join",
+    "noAccount": "Nobody has used Breeze Assist on this device in the last 30 days.",
+    "createTicket": "Create ticket",
+    "sendMessage": "Send message",
+    "accountsChanged": "The OS accounts on this device changed. Choose again. Your message is still here.",
+    "loadFailed": "Could not load the accounts on this device.",
+    "retry": "Retry",
+    "retryJoin": "Retry join",
+    "created": "{{number}} created",
+    "reasons": {
+      "requests_off": "Requests are off for this organization.",
+      "messaging_off": "Messaging is off in this device’s configuration policy.",
+      "agent_unsupported": "This device’s agent is too old to support requests.",
+      "no_recipient": "Nobody has used Breeze Assist on this device in the last 30 days.",
+      "no_permission": "You do not have permission to start a chat.",
+      "rate_limited": "Too many chats started. Try again in a minute."
+    }
+  },
   "timeSync": {
     "title": "Time",
     "loading": "Loading time status…",

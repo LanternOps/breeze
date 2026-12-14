@@ -63,6 +63,12 @@
     "button": "Resposta pronta"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats anteriores",
+      "empty": "Não há chats anteriores.",
+      "readOnly": "Os chats anteriores são somente para leitura. Use “Iniciar chat” para começar uma nova conversa.",
+      "ended": "Encerrado"
+    },
     "loading": "Carregando chamados...",
     "loadFailed": "Falha ao carregar chamados.",
     "empty": "Nenhum chamado para este dispositivo.",

@@ -1,4 +1,34 @@
 {
+  "startChat": {
+    "menuLabel": "Iniciar chat",
+    "title": "Iniciar chat",
+    "who": "Com quem",
+    "signedInNow": "Sessão ativa",
+    "sharedAccount": "Esta solicitação pertence a essa conta.",
+    "openRequests": "Solicitações abertas",
+    "openTicket": "Abrir chamado",
+    "firstMessage": "Mensagem",
+    "subject": "Assunto",
+    "explain": "{{name}} recebe uma notificação em {{device}} e o chat é aberto como uma solicitação no Breeze Assist. Um chamado é criado e atribuído a você.",
+    "explainOffline": "{{device}} está offline. {{name}} verá a mensagem quando o dispositivo estiver online novamente.",
+    "send": "Enviar e entrar",
+    "noAccount": "Ninguém usou o Breeze Assist neste dispositivo nos últimos 30 dias.",
+    "createTicket": "Criar chamado",
+    "sendMessage": "Enviar mensagem",
+    "accountsChanged": "As contas do sistema operacional deste dispositivo mudaram. Escolha uma conta novamente. Sua mensagem foi mantida.",
+    "loadFailed": "Não foi possível carregar as contas deste dispositivo.",
+    "retry": "Tentar novamente",
+    "retryJoin": "Tentar entrar novamente",
+    "created": "Chamado {{number}} criado",
+    "reasons": {
+      "requests_off": "As solicitações estão desativadas para esta organização.",
+      "messaging_off": "O envio de mensagens está desativado na política de configuração deste dispositivo.",
+      "agent_unsupported": "O agente deste dispositivo é antigo demais para aceitar solicitações.",
+      "no_recipient": "Ninguém usou o Breeze Assist neste dispositivo nos últimos 30 dias.",
+      "no_permission": "Você não tem permissão para iniciar um chat.",
+      "rate_limited": "Muitos chats foram iniciados. Tente novamente em um minuto."
+    }
+  },
   "timeSync": {
     "title": "Hora",
     "loading": "Carregando o status de hora…",
