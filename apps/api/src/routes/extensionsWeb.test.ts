@@ -11,14 +11,62 @@ vi.mock('../middleware/auth', () => ({
   }),
 }));
 
+// Pass-through spies on the read primitives, so a test can prove a refused
+// asset was never read into memory, and can change a file right after the
+// route has measured it.
+const fsHooks = vi.hoisted(() => ({
+  /** Runs once, right after the route measures the file (by path or by handle). */
+  afterMeasure: null as null | (() => void),
+  /** Bytes read through file handles the route opened. */
+  handleBytesRead: 0,
+}));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const runAfterMeasure = () => {
+    const hook = fsHooks.afterMeasure;
+    fsHooks.afterMeasure = null;
+    hook?.();
+  };
+  return {
+    ...actual,
+    readFile: vi.fn(actual.readFile),
+    stat: vi.fn(async (...args: Parameters<typeof actual.stat>) => {
+      const info = await actual.stat(...args);
+      runAfterMeasure();
+      return info;
+    }),
+    open: vi.fn(async (...args: Parameters<typeof actual.open>) => {
+      const handle = await actual.open(...args);
+      const handleStat = handle.stat.bind(handle);
+      const handleRead = handle.read.bind(handle) as (...a: unknown[]) => Promise<{ bytesRead: number }>;
+      Object.assign(handle, {
+        stat: async (...a: Parameters<typeof handle.stat>) => {
+          const info = await handleStat(...a);
+          runAfterMeasure();
+          return info;
+        },
+        read: async (...a: unknown[]) => {
+          const result = await handleRead(...a);
+          fsHooks.handleBytesRead += result.bytesRead;
+          return result;
+        },
+      });
+      return handle;
+    }),
+  };
+});
+
 import { Hono } from 'hono';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, unlinkSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { appendFileSync, mkdtempSync, mkdirSync, statSync, truncateSync, writeFileSync, symlinkSync, rmSync, unlinkSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionManifestV1 } from '@breeze/extension-sdk';
 import {
   createExtensionsWebRoutes,
+  MAX_EXTENSION_WEB_ASSET_BYTES,
   __resetExtensionAssetServeThrottleForTests,
   type ExtensionsWebDeps,
 } from './extensionsWeb';
@@ -272,8 +320,19 @@ describe('GET /api/v1/extensions/assets/t/:token/:name/:digest/*', () => {
   });
 
   afterEach(() => {
+    fsHooks.afterMeasure = null;
     rmSync(root, { recursive: true, force: true });
   });
+
+  function resetReadSpies(): void {
+    vi.mocked(readFile).mockClear();
+    fsHooks.handleBytesRead = 0;
+  }
+
+  function expectNoAssetBytesRead(): void {
+    expect(vi.mocked(readFile)).not.toHaveBeenCalled();
+    expect(fsHooks.handleBytesRead).toBe(0);
+  }
 
   // ---- the signed-token gate (issue #4164) --------------------------------
   //
@@ -551,6 +610,104 @@ describe('GET /api/v1/extensions/assets/t/:token/:name/:digest/*', () => {
     writeFileSync(join(root, 'web', 'index.js'), 'console.log("tampered")');
 
     const res = await app.request(assetUrl('web/index.js'));
+    expect(res.status).toBe(404);
+  });
+
+  it('refuses an asset that grew on disk after verification, before reading it', async () => {
+    const original = 'console.log("original")';
+    const { app } = harnessWithAsset({ 'web/index.js': { path: 'web/index.js', content: original } });
+    appendFileSync(join(root, 'web', 'index.js'), Buffer.alloc(64 * 1024, 0x61));
+    resetReadSpies();
+
+    const res = await app.request(assetUrl('web/index.js'));
+    expect(res.status).toBe(404);
+    expectNoAssetBytesRead();
+  });
+
+  it('reads only the measured bytes of an asset that grows after it was measured', async () => {
+    const original = 'console.log("original")';
+    const { app } = harnessWithAsset({ 'web/index.js': { path: 'web/index.js', content: original } });
+    const file = join(root, 'web', 'index.js');
+    const growth = Buffer.alloc(64 * 1024, 0x61);
+    fsHooks.afterMeasure = () => appendFileSync(file, growth);
+    resetReadSpies();
+
+    const res = await app.request(assetUrl('web/index.js'));
+
+    expect(fsHooks.afterMeasure).toBeNull(); // the file did grow after the measurement
+    expect(vi.mocked(readFile)).not.toHaveBeenCalled();
+    expect(fsHooks.handleBytesRead).toBe(Buffer.byteLength(original));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(original);
+  });
+
+  it('refuses an asset larger than the serving limit, before reading it', async () => {
+    // A sparse file: the size is real to stat() without writing the bytes.
+    const big = join(root, 'web', 'huge.js');
+    mkdirSync(join(root, 'web'), { recursive: true });
+    writeFileSync(big, '');
+    truncateSync(big, MAX_EXTENSION_WEB_ASSET_BYTES + 1);
+    const { app } = buildHarness({
+      webAssets: {
+        demo: {
+          root,
+          digest: DIGEST,
+          // The inventory agrees with the disk: an oversized asset as shipped.
+          files: new Map([['web/huge.js', { sha256: 'f'.repeat(64), uncompressedSize: MAX_EXTENSION_WEB_ASSET_BYTES + 1 }]]),
+        },
+      },
+    });
+    resetReadSpies();
+
+    const res = await app.request(assetUrl('web/huge.js'));
+    expect(res.status).toBe(404);
+    expectNoAssetBytesRead();
+  });
+
+  it('serves an asset whose size matches its verified inventory entry', async () => {
+    const content = Buffer.alloc(256 * 1024, 0x62);
+    const { app } = harnessWithAsset({ 'web/big.css': { path: 'web/big.css', content } });
+    const res = await app.request(assetUrl('web/big.css'));
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).equals(content)).toBe(true);
+  });
+
+  it('refuses a directory at an inventory path, before reading anything', async () => {
+    const dir = join(root, 'web', 'folder.js');
+    mkdirSync(dir, { recursive: true });
+    const { app } = buildHarness({
+      webAssets: {
+        demo: {
+          root,
+          digest: DIGEST,
+          // The inventory agrees with the directory's size, so only its type differs.
+          files: new Map([['web/folder.js', { sha256: sha256(''), uncompressedSize: statSync(dir).size }]]),
+        },
+      },
+    });
+    resetReadSpies();
+
+    const res = await app.request(assetUrl('web/folder.js'));
+    expect(res.status).toBe(404);
+    expectNoAssetBytesRead();
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses a named pipe at an inventory path without waiting on it', async () => {
+    // Empty, like the inventory entry: a pipe whose size and digest both match
+    // is refused for not being a regular file, and opening it does not block.
+    mkdirSync(join(root, 'web'), { recursive: true });
+    execFileSync('mkfifo', [join(root, 'web', 'pipe.js')]);
+    const { app } = buildHarness({
+      webAssets: {
+        demo: {
+          root,
+          digest: DIGEST,
+          files: new Map([['web/pipe.js', { sha256: sha256(''), uncompressedSize: 0 }]]),
+        },
+      },
+    });
+
+    const res = await app.request(assetUrl('web/pipe.js'));
     expect(res.status).toBe(404);
   });
 

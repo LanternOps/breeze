@@ -45,6 +45,14 @@ describe('dnsSyncJob enqueue job ids', () => {
     expect(getJobMock).toHaveBeenCalledWith(`sync-policy-${POLICY_ID}`);
   });
 
+  it('schedulePolicySync carries only the additions, never a removal list, in the queued job', async () => {
+    await schedulePolicySync(POLICY_ID, { add: ['new.example'], remove: ['gone.example'] });
+    expect(added).toHaveLength(1);
+    const data = added[0]!.data as { operations?: Record<string, unknown> };
+    expect(data.operations).toEqual({ add: ['new.example'] });
+    expect(data.operations).not.toHaveProperty('remove');
+  });
+
   it('scheduleDnsEventSync ids are accepted too', async () => {
     await scheduleDnsEventSync(POLICY_ID);
     await scheduleDnsEventSync();

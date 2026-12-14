@@ -15,6 +15,7 @@
 }
 
 .ws-shot-hint,
+.ws-shot-review,
 .ws-shot-who,
 .ws-shot-note {
   margin: 0;
@@ -84,6 +85,7 @@
 
 .ws-msg-shot:focus-visible,
 .ws-shot-add:focus-visible,
+.ws-shot-capture:focus-visible,
 .ws-shot-viewer button:focus-visible {
   outline: 2px solid var(--ws-accent);
   outline-offset: 2px;

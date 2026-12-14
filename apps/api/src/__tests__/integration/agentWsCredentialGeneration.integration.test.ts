@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { devices } from '../../db/schema';
+import { devices, organizations, partners } from '../../db/schema';
 import {
   isAgentDeviceStillAuthorized,
   publishAgentCredentialRevocation,
@@ -78,10 +78,58 @@ describe('agent websocket credential generation (real PostgreSQL)', () => {
     expect(await isAgentDeviceStillAuthorized(agentId, replacementHash)).toBe('denied');
   });
 
+  describe('tenant status', () => {
+    async function connectedDeviceUnderActiveTenant() {
+      const partner = await createPartner();
+      const org = await createOrganization({ partnerId: partner.id });
+      const site = await createSite({ orgId: org.id });
+      const agentId = `ws-tenant-${randomUUID()}`;
+      const tokenHash = digest(`brz_tenant_${agentId}`);
+      await getTestDb().insert(devices).values({
+        orgId: org.id,
+        siteId: site.id,
+        agentId,
+        agentTokenHash: tokenHash,
+        hostname: agentId,
+        osType: 'linux',
+        osVersion: 'test',
+        architecture: 'amd64',
+        agentVersion: '0.0.0-test',
+        status: 'online',
+      });
+      return { partnerId: partner.id, orgId: org.id, agentId, tokenHash };
+    }
+
+    runDb('reads the tenant as the application role', async () => {
+      const role = await withSystemDbAccessContext(() => db.execute(sql`
+        SELECT current_user AS who, rolsuper, rolbypassrls
+        FROM pg_roles WHERE rolname = current_user
+      `)) as unknown as Array<{ who: string; rolsuper: boolean; rolbypassrls: boolean }>;
+      expect(role[0]).toMatchObject({ who: 'breeze_app', rolsuper: false, rolbypassrls: false });
+    });
+
+    const cases: Array<[string, (t: { partnerId: string; orgId: string }) => Promise<unknown>, 'authorized' | 'denied']> = [
+      ['a pending partner', (t) => getTestDb().update(partners).set({ status: 'pending' }).where(eq(partners.id, t.partnerId)), 'denied'],
+      ['a suspended partner', (t) => getTestDb().update(partners).set({ status: 'suspended' }).where(eq(partners.id, t.partnerId)), 'denied'],
+      ['a suspended organization', (t) => getTestDb().update(organizations).set({ status: 'suspended' }).where(eq(organizations.id, t.orgId)), 'denied'],
+      ['a trial organization', (t) => getTestDb().update(organizations).set({ status: 'trial' }).where(eq(organizations.id, t.orgId)), 'authorized'],
+      ['a soft-deleted organization', (t) => getTestDb().update(organizations).set({ deletedAt: new Date() }).where(eq(organizations.id, t.orgId)), 'denied'],
+    ];
+
+    for (const [label, change, expected] of cases) {
+      runDb(`a connection under ${label} is ${expected}`, async () => {
+        const tenant = await connectedDeviceUnderActiveTenant();
+        expect(await isAgentDeviceStillAuthorized(tenant.agentId, tenant.tokenHash)).toBe('authorized');
+        await change(tenant);
+        expect(await isAgentDeviceStillAuthorized(tenant.agentId, tenant.tokenHash)).toBe(expected);
+      });
+    }
+  });
+
   runDb('broadcasts a hash-targeted revocation through real Redis for peer instances', async () => {
     const redis = getRedis();
     if (!redis) throw new Error('Redis is required for this integration test');
-    const subscriber = redis.duplicate({ connectionName: 'credential-revocation-integration-peer' });
+    const subscriber = redis.duplicate({ connectionName: 'credential-revocation-integration-peer', commandTimeout: undefined });
     const received = new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('revocation broadcast timed out')), 2_000);
       subscriber.on('message', (channel, message) => {

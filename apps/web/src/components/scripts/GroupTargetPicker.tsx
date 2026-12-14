@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, Users } from 'lucide-react';
 
 import { asList } from '@/lib/asList';
-import { executionRefusedFieldsUsed } from '@/lib/executionRefusedFields';
+import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
+import { GroupExecutionNotice } from '../filters/GroupExecutionNotice';
 import { MAX_SCRIPT_RUN_GROUPS } from '@/lib/scriptExecute';
 import { useJwtClaims } from '@/lib/authScope';
 import { AllOrgsBadge } from '../devices/AllOrgsBadge';
@@ -13,7 +14,6 @@ type GroupRow = {
   id: string;
   name: string;
   type: 'static' | 'dynamic';
-  filterFieldsUsed: string[];
   deviceCount: number | null;
   /** A partner-wide group (no owning organization). */
   partnerWide: boolean;
@@ -24,7 +24,12 @@ type MemberRow = { deviceId: string; hostname: string; displayName?: string | nu
 export type GroupSelectionSummary = {
   /** idle: nothing selected. error: at least one member list could not be read. */
   status: 'idle' | 'loading' | 'ready' | 'error';
-  /** Distinct devices across the selected groups (a device in two groups counts once). */
+  /** Every selected group would be skipped, so a run would reach no device. */
+  allSkipped: boolean;
+  /**
+   * Distinct devices across the selected groups a run would use (a device in two
+   * groups counts once).
+   */
   uniqueDevices: number;
   /** Of those, how many run an OS this script supports. */
   compatibleDevices: number;
@@ -53,9 +58,6 @@ function toGroupRow(raw: unknown): GroupRow | null {
     id: row.id,
     name: row.name,
     type: row.type === 'dynamic' ? 'dynamic' : 'static',
-    filterFieldsUsed: Array.isArray(row.filterFieldsUsed)
-      ? row.filterFieldsUsed.filter((f): f is string => typeof f === 'string')
-      : [],
     deviceCount: typeof row.deviceCount === 'number' ? row.deviceCount : null,
     partnerWide: row.ownerScope === 'partner',
   };
@@ -145,17 +147,24 @@ export default function GroupTargetPicker({
 
   const groupNames = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
 
+  // What the server will do with each selected group: a skipped group's devices
+  // are not counted, and a run with only skipped groups is not offered.
+  const verdicts = useGroupExecutionVerdicts(selectedIds);
+  const runningIds = selectedIds.filter((id) => verdicts.verdictFor(id)?.execution.source !== 'refused');
+  const runningKey = runningIds.join(',');
+  const allSkipped = selectedIds.length > 0 && runningIds.length === 0;
+
   const summary = useMemo<GroupSelectionSummary>(() => {
-    const empty = { uniqueDevices: 0, compatibleDevices: 0, offlineCompatible: 0 };
+    const empty = { allSkipped, uniqueDevices: 0, compatibleDevices: 0, offlineCompatible: 0 };
     const labels = new Map<string, string>();
     if (selectedIds.length === 0) {
       return { status: 'idle', ...empty, deviceLabels: labels, groupNames };
     }
-    const loaded = selectedIds.map((id) => members[id]);
+    const loaded = (runningKey ? runningKey.split(',') : []).map((id) => members[id]);
     if (loaded.some((entry) => entry === 'error')) {
       return { status: 'error', ...empty, deviceLabels: labels, groupNames };
     }
-    if (loaded.some((entry) => entry === undefined)) {
+    if (verdicts.pending || loaded.some((entry) => entry === undefined)) {
       return { status: 'loading', ...empty, deviceLabels: labels, groupNames };
     }
     const unique = new Map<string, MemberRow>();
@@ -173,13 +182,14 @@ export default function GroupTargetPicker({
     }
     return {
       status: 'ready',
+      allSkipped,
       uniqueDevices: unique.size,
       compatibleDevices: compatible,
       offlineCompatible: offline,
       deviceLabels: labels,
       groupNames,
     };
-  }, [groupNames, members, scriptOsTypes, selectedIds]);
+  }, [allSkipped, groupNames, members, runningKey, scriptOsTypes, selectedIds, verdicts.pending]);
 
   const onSummaryRef = useRef(onSummaryChange);
   onSummaryRef.current = onSummaryChange;
@@ -188,13 +198,9 @@ export default function GroupTargetPicker({
   }, [summary]);
 
   const toggle = (id: string, checked: boolean) => {
-    if (checked) {
-      // Belt and braces for the disabled checkbox: never select a refused group
-      // or go past the per-run group limit, whatever dispatched the event.
-      const group = groups.find((g) => g.id === id);
-      if (!group || executionRefusedFieldsUsed(group.filterFieldsUsed).length > 0) return;
-      if (selectedIds.length >= MAX_SCRIPT_RUN_GROUPS) return;
-    }
+    // Belt and braces for the disabled checkbox: never go past the per-run group
+    // limit, whatever dispatched the event.
+    if (checked && selectedIds.length >= MAX_SCRIPT_RUN_GROUPS) return;
     const next = new Set(selectedIds);
     if (checked) next.add(id);
     else next.delete(id);
@@ -249,9 +255,7 @@ export default function GroupTargetPicker({
         <div className="max-h-64 space-y-1 overflow-y-auto">
           {visible.map((group) => {
             const checked = selectedIds.includes(group.id);
-            const refusedFields = executionRefusedFieldsUsed(group.filterFieldsUsed);
-            const refused = refusedFields.length > 0;
-            const disabled = !checked && (refused || atGroupLimit);
+            const disabled = !checked && atGroupLimit;
             return (
               <label
                 key={group.id}
@@ -286,11 +290,7 @@ export default function GroupTargetPicker({
                       </span>
                     )}
                   </div>
-                  {refused && (
-                    <p data-testid={`group-refused-${group.id}`} className="mt-1 text-xs text-amber-700 dark:text-amber-500">
-                      {t('scriptExecutionModal.groups.refusedReason', { fields: refusedFields.join(', ') })}
-                    </p>
-                  )}
+                  {checked && <GroupExecutionNotice verdict={verdicts.verdictFor(group.id)} className="mt-1" />}
                 </div>
               </label>
             );

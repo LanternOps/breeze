@@ -310,7 +310,7 @@ func TestHealthSnapshot_TerminalFailureSites(t *testing.T) {
 func TestHealthSnapshot_AuthSkipRecordsNothing(t *testing.T) {
 	s := newHealthTestShipper("http://127.0.0.1:1")
 	s.authMon = skipAll{}
-	s.shipBatch(makeEntries(2))
+	_ = s.shipBatch(makeEntries(2))
 	if snap := s.HealthSnapshot(); snap.LastAttemptOk != nil || !snap.LastAttemptAt.IsZero() {
 		t.Fatalf("auth-skip recorded an attempt: %+v", snap)
 	}

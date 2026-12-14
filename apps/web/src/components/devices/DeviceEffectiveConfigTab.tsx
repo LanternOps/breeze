@@ -36,6 +36,7 @@ import "../../lib/i18n";
 import { configFeatureLabel, configTargetLevelLabel } from "../configurationPolicies/configPolicyLabels";
 import { useJwtClaims } from "../../lib/authScope";
 import EffectiveContainmentSummary from "./EffectiveContainmentSummary";
+import EffectiveRestrictionNotice, { type AppliedRestriction } from "./EffectiveRestrictionNotice";
 import { canOpenPolicy, lostClauses, type PolicyOwners } from "./effectiveConfigPrecedence";
 import { OEM_VENDOR_NAMES } from "./vendorUpdatesApi";
 import type { OemLane } from "@breeze/shared";
@@ -106,6 +107,10 @@ type EffectiveConfiguration = {
   // #12306: who owns each winning and chain policy. Absent from an API a
   // release behind; a policy with no entry is shown without a link.
   policyOwners?: PolicyOwners;
+  // A remote-access or containment policy that applies only as a restriction
+  // (a group matching on details the device reports), with the settings the
+  // device actually gets. Absent from an API a release behind.
+  restrictions?: Partial<Record<AppliedRestriction["featureType"], AppliedRestriction>>;
 };
 
 // ── Constants ────────────────────────────────────────────────────────
@@ -165,6 +170,17 @@ export const ALL_FEATURE_TYPES = Object.keys(EFFECTIVE_FEATURE_META) as FeatureT
 
 
 // ── Helpers ──────────────────────────────────────────────────────────
+
+/**
+ * The containment settings to list on the card: what the device gets when a
+ * restriction narrows the winner, else the winner's own. The view-only
+ * `restrictionUnreadable` flag is dropped so the strict schema still parses.
+ */
+function containmentShown(winner: unknown, restriction: AppliedRestriction | undefined): unknown {
+  if (!restriction) return winner;
+  const { restrictionUnreadable: _flag, ...settings } = restriction.appliedSettings;
+  return settings;
+}
 
 type SettingsSummaryItem = { label: string; value: string };
 
@@ -402,7 +418,8 @@ export default function DeviceEffectiveConfigTab({
         (f) => f.sourceLevel !== "default" || f.featureType === "hardware_monitoring",
       )
     : false;
-  if (!data || !hasRealFeatures) {
+  const hasRestrictions = !!data?.restrictions && Object.keys(data.restrictions).length > 0;
+  if (!data || (!hasRealFeatures && !hasRestrictions)) {
     return (
       <div className="rounded-lg border bg-card p-8 text-center shadow-xs">
         <Layers className="mx-auto h-10 w-10 text-muted-foreground/50" />
@@ -430,7 +447,7 @@ export default function DeviceEffectiveConfigTab({
     );
   }
 
-  const { features, inheritanceChain, policyOwners } = data;
+  const { features, inheritanceChain, policyOwners, restrictions } = data;
   // The Breeze Defaults layer (level 'default') is not a policy and has no page;
   // Hardware Monitoring renders an enforced card from it, so guard on level.
   const canOpen = (policyId: string, level: AssignmentLevel) =>
@@ -447,6 +464,8 @@ export default function DeviceEffectiveConfigTab({
     ) : (
       <span className="font-medium text-foreground">{name}</span>
     );
+  const restrictionPolicy = (r: AppliedRestriction) =>
+    policyName(r.sourcePolicyId, r.sourcePolicyName, r.sourceLevel as AssignmentLevel, "effective-config-restriction-link");
   // The synthetic "Breeze Defaults" layer (level 'default') is excluded from the
   // assigned-policy count AND the inheritance-chain table below — it is not a real
   // assigned policy and has no policy page to link to. Its feature types instead
@@ -493,6 +512,22 @@ export default function DeviceEffectiveConfigTab({
           {t("deviceEffectiveConfigTab.refresh")}{" "}
         </button>
       </div>
+
+      {/* Remote access has no card (its defaults allow everything); when a
+          restricting policy narrows it, say so here. A containment
+          restriction with no winning card is shown the same way. */}
+      {restrictions?.remote_access && (
+        <EffectiveRestrictionNotice
+          restriction={restrictions.remote_access}
+          policy={restrictionPolicy(restrictions.remote_access)}
+        />
+      )}
+      {restrictions?.containment && !enforcedTypes.includes("containment") && (
+        <EffectiveRestrictionNotice
+          restriction={restrictions.containment}
+          policy={restrictionPolicy(restrictions.containment)}
+        />
+      )}
 
       {/* Enforced feature cards — only features a real assigned policy wins. */}
       {enforcedTypes.length > 0 && (
@@ -573,7 +608,15 @@ export default function DeviceEffectiveConfigTab({
                 )}
 
                 {isContainment && (
-                  <EffectiveContainmentSummary inlineSettings={feature.inlineSettings} />
+                  <EffectiveContainmentSummary
+                    inlineSettings={containmentShown(feature.inlineSettings, restrictions?.containment)}
+                  />
+                )}
+                {isContainment && restrictions?.containment && (
+                  <EffectiveRestrictionNotice
+                    restriction={restrictions.containment}
+                    policy={restrictionPolicy(restrictions.containment)}
+                  />
                 )}
 
                 {/* Feature policy reference */}

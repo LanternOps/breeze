@@ -260,6 +260,77 @@ describe('integration compatibility routes', () => {
       expect(text).not.toContain('stored-secret-key');
     });
 
+    it('refuses a masked credential when nothing stored names a URL but the request does', async () => {
+      const save = await app.request('/integrations/monitoring', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ grafana: { enabled: true, apiKey: 'stored-secret-key' } }),
+      });
+      expect(save.status).toBe(200);
+      safeFetchMock.mockResolvedValue(new Response('{}', { status: 200 }));
+
+      const res = await testCall({
+        provider: 'grafana',
+        config: { enabled: true, url: 'https://other-origin.example', apiKey: '********' },
+      });
+      expect(res.status).toBe(400);
+      expect(safeFetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a save that moves the URL to a new origin with a masked credential gives 400 and keeps the stored destination', async () => {
+      const save = await app.request('/integrations/monitoring', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ grafana: { enabled: true, url: 'https://grafana.example.test', apiKey: 'stored-secret-key' } }),
+      });
+      expect(save.status).toBe(200);
+
+      const moved = await app.request('/integrations/monitoring', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ grafana: { enabled: true, url: 'https://other-origin.example', apiKey: '********' } }),
+      });
+      expect(moved.status).toBe(400);
+      expect(await moved.text()).not.toContain('stored-secret-key');
+
+      const get = await app.request('/integrations/monitoring', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+      expect((await get.json()).data.grafana.url).toBe('https://grafana.example.test');
+
+      safeFetchMock.mockResolvedValue(new Response('{}', { status: 200 }));
+      const res = await testCall({
+        provider: 'grafana',
+        config: { enabled: true, url: 'https://other-origin.example', apiKey: '********' },
+      });
+      expect(res.status).toBe(400);
+      expect(safeFetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a save that keeps the URL origin with a masked credential still succeeds and tests with the stored key', async () => {
+      const save = await app.request('/integrations/monitoring', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ grafana: { enabled: true, url: 'https://grafana.example.test', apiKey: 'stored-secret-key' } }),
+      });
+      expect(save.status).toBe(200);
+      const resave = await app.request('/integrations/monitoring', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ grafana: { enabled: false, url: 'https://grafana.example.test/grafana', apiKey: '********' } }),
+      });
+      expect(resave.status).toBe(200);
+
+      safeFetchMock.mockResolvedValue(new Response('{}', { status: 200 }));
+      const res = await testCall({
+        provider: 'grafana',
+        config: { enabled: true, url: 'https://grafana.example.test/grafana', apiKey: '********' },
+      });
+      expect(res.status).toBe(200);
+      expect(safeFetchMock).toHaveBeenCalledWith(
+        'https://grafana.example.test/grafana/api/org',
+        expect.objectContaining({ headers: { Authorization: 'Bearer stored-secret-key' } }),
+      );
+    });
+
     it('allows a URL change when a fresh, unmasked credential is supplied in the same request', async () => {
       const save = await app.request('/integrations/monitoring', {
         method: 'PUT',

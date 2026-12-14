@@ -6,7 +6,8 @@
  *   - the row records that its target was removed and of which kind;
  *   - a pending row expires: no read route offers it, approve and deny answer
  *     with the existing "no longer pending" refusal naming
- *     `reason: 'target_removed'` (an ordinary expiry names none), and the expiry reaper
+ *     `reason: 'target_removed'` (an ordinary expiry names none), so does the
+ *     owner's assertion challenge (#13572), and the expiry reaper
  *     closes it with the same status and audit event as any other expiry;
  *   - a decided row stays in the table but no read route returns it (pending
  *     list, count, Recent, by id, assertion challenge, report-suspicious);
@@ -360,7 +361,12 @@ async function expectHiddenEverywhere(session: Session, approvalId: string): Pro
   expect(await listedIds(session, '/approvals/pending')).not.toContain(approvalId);
   expect(await listedIds(session, '/approvals/pending?view=recent')).not.toContain(approvalId);
   expect((await get(session, `/approvals/${approvalId}`)).status).toBe(404);
-  expect((await post(session, `/approvals/${approvalId}/assertion-challenge`)).status).toBe(404);
+  // The challenge route only looks up the caller's own PENDING row, so a
+  // decided one is a 404 there; a pending one answers like decide (#13572).
+  const state = await rowState(approvalId);
+  const challenge = await post(session, `/approvals/${approvalId}/assertion-challenge`);
+  if (state?.status === 'pending') await expectTargetRemovedRefusal(challenge);
+  else expect(challenge.status).toBe(404);
 }
 
 /** The decide refusal for a row whose target was removed: the expiry 410, naming the reason. */
@@ -397,6 +403,14 @@ describe('an approval row whose target is removed', () => {
     expect(await listedIds(approver, '/approvals/pending')).toContain(approvalId);
 
     await deleteDevice(s.deviceId);
+
+    // #13572: the challenge answers the owner like decide does, and anyone
+    // else with the same 404 as a row that does not exist.
+    await expectTargetRemovedRefusal(await post(approver, `/approvals/${approvalId}/assertion-challenge`));
+    const other = await seedMember(s, s.fullRoleId);
+    const otherChallenge = await post(other, `/approvals/${approvalId}/assertion-challenge`);
+    expect(otherChallenge.status).toBe(404);
+    expect(await otherChallenge.json()).toEqual({ error: 'Not found' });
 
     await expectTargetRemovedRefusal(await post(approver, `/approvals/${approvalId}/approve`));
     expect((await rowState(approvalId))?.status).not.toBe('approved');

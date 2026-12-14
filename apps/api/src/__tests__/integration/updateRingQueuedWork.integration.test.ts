@@ -86,6 +86,8 @@ describe('update ring delete/disable vs queued patch work — real PostgreSQL (#
       patchId: patch.id,
       orgId: env.organization.id,
       status: 'pending',
+      // The device reported the update's title, as every current agent does.
+      reportedTitle: '8909 patch',
     });
     // Partner-wide manual approval (ring_id NULL): admits the patch under any
     // ring of this partner, so the only thing deciding the outcome is the ring.

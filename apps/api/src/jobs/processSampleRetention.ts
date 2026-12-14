@@ -8,24 +8,17 @@
 import { Job, Queue, Worker } from 'bullmq';
 import { sql } from 'drizzle-orm';
 
-import * as dbModule from '../db';
-import { extractRowCount } from '../db/rowCount';
 import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
-
-const { db } = dbModule;
-const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
-  if (typeof dbModule.withSystemDbAccessContext !== 'function') {
-    throw new Error('[ProcessSampleRetention] withSystemDbAccessContext is not available — DB module may not have loaded correctly');
-  }
-  return dbModule.withSystemDbAccessContext(fn);
-};
+import { jobRetentionDays, pruneInCtidBatches, warnOnRetentionBacklog } from './retentionBatch';
 
 const QUEUE_NAME = 'process-sample-retention';
 const BATCH_SIZE = 10000;
+/** Batches per run (10,000,000 rows); a larger backlog drains over later runs. */
+const MAX_BATCHES = 1000;
 const DEFAULT_RETENTION_DAYS = Math.min(14, Math.max(1, parseInt(process.env.PROCESS_SAMPLE_RETENTION_DAYS || '7', 10)));
 
 type RetentionJobData = { retentionDays?: number };
@@ -44,32 +37,28 @@ export function createProcessSampleRetentionWorker(): Worker<RetentionJobData> {
   return new Worker<RetentionJobData>(
     QUEUE_NAME,
     async (job: Job<RetentionJobData>) => {
-      return runWithSystemDbAccess(async () => {
-        const retentionDays = Math.min(14, Math.max(1, job.data.retentionDays ?? DEFAULT_RETENTION_DAYS));
-        // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
-        const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
-        const startedAt = Date.now();
+      // No context wrapper: pruneInCtidBatches commits each batch in its own
+      // short system transaction (see retentionBatch.ts), and a run stops
+      // after MAX_BATCHES, leaving the rest for the next run.
+      const retentionDays = jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, 14);
+      // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
+      const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+      const startedAt = Date.now();
 
-        let deleted = 0;
-        for (;;) {
-          const result = await db.execute(sql`
-            DELETE FROM device_process_samples
-            WHERE ctid IN (
-              SELECT ctid FROM device_process_samples
-              WHERE "timestamp" < ${cutoff}
-              LIMIT ${BATCH_SIZE}
-            )
-          `);
-          const n = extractRowCount(result);
-          deleted += n;
-          if (n < BATCH_SIZE) break;
-        }
-
-        const durationMs = Date.now() - startedAt;
-        console.log(`[ProcessSampleRetention] Pruned ${deleted} process samples older than ${retentionDays} days in ${durationMs}ms`);
-        recordRetentionRun('process_sample_retention', { rowsDeleted: deleted });
-        return { retentionDays, deleted, durationMs };
+      const result = await pruneInCtidBatches({
+        table: 'device_process_samples',
+        where: sql`"timestamp" < ${cutoff}`,
+        batchSize: BATCH_SIZE,
+        maxBatches: MAX_BATCHES,
+        label: 'processSampleRetention.prune',
       });
+      const deleted = result.deleted;
+
+      const durationMs = Date.now() - startedAt;
+      console.log(`[ProcessSampleRetention] Pruned ${deleted} process samples older than ${retentionDays} days in ${durationMs}ms`);
+      warnOnRetentionBacklog('[ProcessSampleRetention]', 'device_process_samples', result);
+      recordRetentionRun('process_sample_retention', { rowsDeleted: deleted, incomplete: result.hasMore });
+      return { retentionDays, deleted, durationMs, batches: result.batches, hasMore: result.hasMore };
     },
     { connection: getBullMQConnection(), concurrency: 1 }
   );

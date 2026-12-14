@@ -234,10 +234,16 @@ export function _resetJwksCacheForTests() {
  * who's still on a pre-split token.
  */
 const LEGACY_MCP_WRITE_WARNED_CLIENT_IDS = new Set<string>();
+// Registered clients are unbounded in number, so the set is too: once it
+// holds this many ids it starts over, and a client may warn once more.
+const LEGACY_MCP_WRITE_WARNED_CLIENT_CAP = 1_000;
 
 function warnLegacyMcpWriteSeen(clientId: string | undefined): void {
   const key = clientId ?? '<no-client-id>';
   if (LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.has(key)) return;
+  if (LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.size >= LEGACY_MCP_WRITE_WARNED_CLIENT_CAP) {
+    LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.clear();
+  }
   LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.add(key);
   // eslint-disable-next-line no-console
   console.warn(
@@ -269,6 +275,10 @@ export function expandOAuthScopes(oauthScopes: string[], clientId?: string): str
 
 export function _resetLegacyMcpWriteWarningsForTests() {
   LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.clear();
+}
+
+export function _legacyMcpWriteWarnedClientCountForTests(): number {
+  return LEGACY_MCP_WRITE_WARNED_CLIENT_IDS.size;
 }
 
 /**

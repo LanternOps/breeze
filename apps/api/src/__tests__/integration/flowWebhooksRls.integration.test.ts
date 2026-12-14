@@ -615,6 +615,8 @@ describe('flows.webhook_secret_encrypted (real Postgres)', () => {
       dryRun: false,
       registry: [spec!],
       logger: { log: () => {}, warn: () => {}, error: (m: string) => errors.push(m) },
+      // Nothing is under the active key id yet to prove it against.
+      allowUnprovenActiveKey: true,
     });
     expect(errors).toEqual([]);
     expect(stats.errors).toEqual([]);

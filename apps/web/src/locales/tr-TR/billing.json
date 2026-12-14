@@ -2935,6 +2935,7 @@
       "retry_not_due": "Sonraki yeniden denemenin zamanı henüz gelmedi.",
       "not_payable": "Bu fatura ödemeye açık değil.",
       "nothing_to_pay": "Bu faturada ödenecek tutar kalmadı.",
+      "balance_not_representable": "Bu faturanın bakiyesi kendi para biriminde tahsil edilemez. Bakiyeyi düzeltip yeniden deneyin.",
       "enrollment_inactive": "Bu müşteri için otomatik ödemeler etkin değil.",
       "schedule_inactive": "Bu fatura artık otomatik ödeme için planlanmış değil.",
       "generic": "Otomatik ödeme başlatılamadı. Güncel durumunu görmek için faturayı yenileyin.",

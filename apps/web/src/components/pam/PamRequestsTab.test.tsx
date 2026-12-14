@@ -196,6 +196,49 @@ describe('PamRequestsTab', () => {
     expect(screen.queryByTestId('pam-risk-tier-req-1')).toBeNull();
   });
 
+  it('shows the recorded script, run-as account and parameters on a remediation approval row', async () => {
+    const remediation: ElevationRequest = {
+      ...pendingRequest,
+      id: 'req-rem',
+      flowType: 'tech_jit_admin',
+      targetExecutablePath: null,
+      reason: 'Remediation suggestion "Clear temp files" requires approval before it runs',
+      remediationApproval: {
+        deviceId: 'dev-1', deviceHostname: 'WS-ALPHA', targetType: 'script', scriptId: 'script-1',
+        scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+        builtinAction: null, riskTier: 'high', parameters: { path: 'C:\\Temp' }, variables: [],
+      },
+    };
+    fetchWithAuthMock.mockResolvedValueOnce(listResponse([pendingRequest, remediation]));
+    render(<PamRequestsTab liveTick={0} />);
+    await waitFor(() => screen.getByTestId('pam-request-row-req-rem'));
+    const row = screen.getByTestId('pam-request-row-req-rem');
+    expect(row).toHaveTextContent('Clear temp files');
+    expect(row).toHaveTextContent('system');
+    // Parameters are shown as JSON, so the backslash is escaped.
+    expect(row).toHaveTextContent('"path": "C:\\\\Temp"');
+    expect(screen.getByTestId('pam-request-row-req-1').querySelector('[data-testid="pam-remediation-approval"]')).toBeNull();
+  });
+
+  it('marks a remediation approval row that no longer matches what would run', async () => {
+    const remediation: ElevationRequest = {
+      ...pendingRequest,
+      id: 'req-rem',
+      flowType: 'tech_jit_admin',
+      targetExecutablePath: null,
+      remediationApprovalMatchesCurrent: false,
+      remediationApproval: {
+        deviceId: 'dev-1', deviceHostname: 'WS-ALPHA', targetType: 'script', scriptId: 'script-1',
+        scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+        builtinAction: null, riskTier: 'high', parameters: {}, variables: [], parameterValues: [],
+      },
+    };
+    fetchWithAuthMock.mockResolvedValueOnce(listResponse([remediation]));
+    render(<PamRequestsTab liveTick={0} />);
+    await waitFor(() => screen.getByTestId('pam-request-row-req-rem'));
+    expect(screen.getByTestId('pam-request-row-req-rem')).toHaveTextContent(/no longer matches/i);
+  });
+
   it('shows who decided a request, preferring the joined display name', async () => {
     const denied: ElevationRequest = {
       ...pendingRequest,

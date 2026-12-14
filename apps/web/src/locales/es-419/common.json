@@ -108,6 +108,7 @@
     "securityScans": "Escaneos de IOC",
     "system": "Sistema",
     "monitorConversion": "Conversión de monitores",
+    "previewFeatures": "Funciones en vista previa",
     "timeSync": "Sincronización de hora",
     "aiModels": "Modelos de IA",
     "autopay": "Autopay",
@@ -269,6 +270,12 @@
       "searchPlaceholder": "Buscar zonas horarias…",
       "noResults": "No hay zonas horarias coincidentes",
       "invalidStored": "«{{value}}» no es una zona horaria reconocida. Elige una de la lista: esta configuración no se puede guardar hasta que lo hagas."
+    },
+    "sortableTh": {
+      "ascending": "Ascendente",
+      "descending": "Descendente",
+      "sortBy": "Ordenar por {{label}}",
+      "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -509,7 +516,6 @@
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
       "dynamic": "Dinámico",
-      "refusedGroup": "No disponible como destino: las reglas de este grupo se basan en campos que el propio dispositivo informa ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
       "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo.",
       "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos."
@@ -574,6 +580,30 @@
       },
       "softwareName": "Nombre del software",
       "softwareVersion": "Versión del software"
+    },
+    "groupExecution": {
+      "skip": "Los scripts, las automatizaciones y las implementaciones de software omitirán este grupo.",
+      "skipFields": "Los scripts, las automatizaciones y las implementaciones de software omitirán este grupo: su regla usa {{fields}}, datos que informa el propio dispositivo.",
+      "skipFieldsReferenced": "Los scripts, las automatizaciones y las implementaciones de software omitirán este grupo: un grupo al que hacen referencia sus reglas usa {{fields}}, datos que informa el propio dispositivo.",
+      "reasons": {
+        "unavailable": "No se pudo resolver este grupo: ya no existe o no es visible aquí.",
+        "unavailableReferenced": "No se pudo resolver un grupo al que hacen referencia las reglas de este grupo: ya no existe o no pertenece a la misma organización. Quite la referencia o apúntela a un grupo de la misma organización.",
+        "unavailableUnnamed": "No se puede resolver este grupo: este grupo, o uno al que hacen referencia sus reglas, no está disponible para usted aquí. Revise los grupos a los que hacen referencia sus reglas.",
+        "cycle": "Las reglas de este grupo hacen referencia a grupos en una cadena que vuelve a uno de ellos. Quite una de las referencias.",
+        "limit": "Las reglas de este grupo hacen referencia, directamente o a través de otros grupos, a más grupos de dispositivos de los que admite un destino. Reduzca la profundidad de las referencias.",
+        "unexplainedMembers": "Este grupo tiene miembros que su definición no explica: vuelva a guardar un grupo dinámico sin reglas, o quite los dispositivos de un grupo estático y agréguelos de nuevo.",
+        "unexplainedMembersReferenced": "Un grupo referenciado tiene miembros que su definición no explica: vuelva a guardar un grupo dinámico sin reglas, o quite los dispositivos de un grupo estático y agréguelos de nuevo.",
+        "unreadableRules": "No se pueden leer las reglas de este grupo. Abra el grupo y vuelva a guardar sus reglas.",
+        "unreadableRulesReferenced": "No se pueden leer las reglas de un grupo referenciado. Abra ese grupo y vuelva a guardar sus reglas."
+      },
+      "policy": {
+        "fields": "La regla de este grupo usa {{fields}}, datos que informa el propio dispositivo.",
+        "fieldsReferenced": "Un grupo al que hacen referencia las reglas de este grupo usa {{fields}}, datos que informa el propio dispositivo.",
+        "skips_one": "{{features}} omitirá este grupo.",
+        "skips_other": "{{features}} omitirán este grupo.",
+        "applies_one": "{{features}} sigue aplicándose.",
+        "applies_other": "{{features}} siguen aplicándose."
+      }
     }
   },
   "account": {
@@ -675,7 +705,6 @@
   "layout": {
     "logoAlt": "logotipo {{brand}}",
     "breadcrumb": "Ruta de navegación",
-    "redirectingToLogin": "Redirigiendo para iniciar sesión…",
     "scope": {
       "catalogLine": "Catálogo — igual para todas las organizaciones",
       "fleetLine": "Mostrando todas las organizaciones · {{count}}",
@@ -699,8 +728,8 @@
         "switched": "Cambiado a {{name}}",
         "linkedOrgUnavailable": "La organización vinculada no está disponible. Se muestra tu selección actual."
       },
-      "fleetView_one": "Vista de flota \u00b7 {{count}} organización",
-      "fleetView_other": "Vista de flota \u00b7 {{count}} organizaciones",
+      "fleetView_one": "Vista de flota · {{count}} organización",
+      "fleetView_other": "Vista de flota · {{count}} organizaciones",
       "noSelection": "Seleccionar organización",
       "searchOrganizations": "Buscar organizaciones…",
       "noMatches": "Ninguna organización coincide",
@@ -728,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Ayuda y documentos",
+      "ticketReply": "Respuesta al ticket",
       "helpTitle": "Ayuda y documentos (Cmd+Mayús+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -807,6 +837,9 @@
       "partnerWide": "Todo el socio"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Abrir"
+      },
       "title": "Notificaciones",
       "ariaUnread": "Notificaciones, {{count}} no leído",
       "ariaUnread_one": "Notificaciones, {{count}} no leído",
@@ -2498,7 +2531,8 @@
         "errors": {
           "requestFailed": "Solicitud fallida ({{status}})",
           "submissionFailed": "El envío falló ({{status}})",
-          "network": "error de red"
+          "network": "error de red",
+          "notThisBrowser": "Esta solicitud de autorización no se puede completar en este navegador. Se inició en otro navegador, fue reemplazada por una solicitud más reciente iniciada en este navegador, o la sesión en la que se inició finalizó o cambió. Vuelve a iniciar la conexión desde este navegador."
         },
         "loading": "Cargando solicitud de autorización…",
         "signInTitle": "Inicie sesión para continuar",
@@ -2522,6 +2556,8 @@
         "approving": "Aprobando…",
         "approve": "Aprobar",
         "deny": "Denegar",
+        "mfaNextStep": "Para aprobar, vuelva a iniciar sesión con su segundo factor o configure uno primero:",
+        "mfaSetupAction": "Configurar un segundo factor",
         "revokeHint": "Puede revocar este acceso en cualquier momento desde Configuración → Aplicaciones conectadas.",
         "scopeIntro": "Esto permitirá que la aplicación:",
         "scopes": {
@@ -2964,5 +3000,91 @@
   },
   "inheritChoice": {
     "inherit": "Heredar — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Seleccionar todo en esta página",
+      "selectRow": "Seleccionar {{name}}",
+      "selectAllMatching": "Seleccionar las {{formatted}} coincidencias",
+      "selectAllMatching_one": "Seleccionar la fila coincidente ({{formatted}})",
+      "selectAllMatching_other": "Seleccionar las {{formatted}} coincidencias",
+      "pageSelected": "Las {{formatted}} filas de esta página están seleccionadas.",
+      "pageSelected_one": "La fila ({{formatted}}) de esta página está seleccionada.",
+      "pageSelected_other": "Las {{formatted}} filas de esta página están seleccionadas.",
+      "clear": "Borrar selección",
+      "announceSelected": "{{formatted}} seleccionadas",
+      "announceSelected_one": "{{formatted}} seleccionada",
+      "announceSelected_other": "{{formatted}} seleccionadas",
+      "announceAllMatching": "Se seleccionaron las {{formatted}} coincidencias",
+      "announceCleared": "Se borró la selección porque cambió el filtro"
+    },
+    "bulk": {
+      "toolbarLabel": "Acciones masivas",
+      "more": "Más acciones masivas",
+      "overCap": "{{action}} admite hasta {{max}}; {{eligible}} son aptas. Acota el filtro.",
+      "belowMin": "{{action}} requiere al menos {{min}} aptas.",
+      "noneEligible": "{{action}} no se aplica a ninguna de las filas seleccionadas.",
+      "skipped": "Se omitirán {{skipped}} de las {{selected}} seleccionadas.",
+      "mixedOrg": "La selección abarca más de una organización.",
+      "unavailable": "Las acciones masivas no están disponibles hasta que cargue la lista.",
+      "counting": "Contando las filas aptas…",
+      "countFailed": "No se pudo cargar la cantidad de filas aptas. Borra la selección y vuelve a elegirla."
+    },
+    "row": {
+      "actionsHeader": "Acciones de fila",
+      "menuLabel": "Acciones para {{name}}"
+    },
+    "columns": {
+      "trigger": "Columnas",
+      "title": "Columnas",
+      "searchLabel": "Filtrar columnas",
+      "searchPlaceholder": "Filtrar columnas…",
+      "noMatches": "Ninguna columna coincide con «{{query}}»",
+      "shown": "Visibles, en orden",
+      "hidden": "Ocultas",
+      "showColumn": "Mostrar {{column}}",
+      "hideColumn": "Ocultar {{column}}",
+      "alwaysShown": "Siempre visible",
+      "moveUp": "Subir {{column}}",
+      "moveDown": "Bajar {{column}}",
+      "reset": "Restablecer valores predeterminados"
+    },
+    "pager": {
+      "label": "Paginación",
+      "range": "{{from}}–{{to}} de {{total}}",
+      "pageOnly": "Página {{page}}",
+      "first": "Primera página",
+      "previous": "Página anterior",
+      "next": "Página siguiente",
+      "last": "Última página",
+      "goTo": "Página {{page}}",
+      "pageSize": "Filas por página"
+    },
+    "states": {
+      "loading": "Cargando…",
+      "emptyTitle": "Aún no hay nada aquí",
+      "noMatchTitle": "Ningún resultado coincide",
+      "noMatchDescription": "Prueba con otro filtro o búsqueda.",
+      "clearFilters": "Borrar filtros",
+      "errorTitle": "No se pudo cargar la lista",
+      "retry": "Reintentar",
+      "timeoutTitle": "La lista tardó demasiado en cargar",
+      "timeoutDescription": "Acota el filtro o vuelve a intentarlo.",
+      "orgRequiredTitle": "Elige una organización",
+      "orgRequiredDescription": "Esta lista muestra una organización a la vez. Elige una con el selector de organización en la parte superior de la página."
+    },
+    "sort": {
+      "label": "Ordenar por",
+      "none": "Orden predeterminado",
+      "optionAsc": "{{column}}, ascendente",
+      "optionDesc": "{{column}}, descendente"
+    },
+    "preset": {
+      "locked": "Este filtro es parte de la lista y no se puede quitar."
+    },
+    "preferences": {
+      "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
+    },
+    "actionFailed": "No se pudo completar la acción."
   }
 }

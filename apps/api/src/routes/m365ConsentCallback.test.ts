@@ -210,6 +210,7 @@ function harness(profile: Profile): Harness {
       applyFinalization: unexpected('applyFinalization'),
       applyUpgradeFinalization: unexpected('applyUpgradeFinalization'),
       markAttemptFailed: vi.fn(async () => snapshot() as never),
+      initiatorHoldsAuthority: vi.fn(async () => true),
       ...overrides,
     })),
   };
@@ -495,7 +496,7 @@ describe.each(HARNESSES)('%s identity-first callback', (_name, h) => {
     expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
     expect(beginFinalization).toHaveBeenCalledWith({ attempt: h.attempt('pending-consent'), rawConsentState: 'consent-state' });
     expect(finalize).toHaveBeenCalledWith({ correlationId: CORRELATION_ID, tenantId: TENANT_A });
-    expect(applyFinalization).toHaveBeenCalledWith(h.attempt('verifying'), { verifiedTenantId: TENANT_A, result: retestOk(TENANT_A) });
+    expect(applyFinalization).toHaveBeenCalledWith(h.attempt('verifying'), { verifiedTenantId: TENANT_A, result: retestOk(TENANT_A), actorId: USER_ID });
     expect(markAttemptFailed).not.toHaveBeenCalled();
     expect(JSON.stringify([
       beginFinalization.mock.calls, finalize.mock.calls, applyFinalization.mock.calls, audit.mock.calls,
@@ -531,7 +532,7 @@ describe.each(HARNESSES)('%s identity-first callback', (_name, h) => {
 
     expect(res.headers.get('location')).toBe(`${h.redirectBase}/active`);
     expect(finalize).toHaveBeenCalledWith({ correlationId: CORRELATION_ID, tenantId: TENANT_A });
-    expect(applyFinalization).toHaveBeenCalledWith(h.attempt('verifying'), { verifiedTenantId: TENANT_A, result: retestOk(TENANT_A) });
+    expect(applyFinalization).toHaveBeenCalledWith(h.attempt('verifying'), { verifiedTenantId: TENANT_A, result: retestOk(TENANT_A), actorId: USER_ID });
     expect(JSON.stringify([
       beginFinalization.mock.calls, finalize.mock.calls, applyFinalization.mock.calls, audit.mock.calls,
     ])).not.toContain(TENANT_B);
@@ -787,9 +788,162 @@ describe.each(HARNESSES)('%s identity-first callback', (_name, h) => {
     const promoted = await app.request(`${h.path}?state=consent-state&code=c`, { headers: { cookie: 'x' } });
     const refused = await app.request(`${h.path}?state=consent-state&code=c`, { headers: { cookie: 'x' } });
 
-    expect(applyUpgradeFinalization).toHaveBeenCalledWith(h.attempt('active'), { verifiedTenantId: TENANT_A, result: retestOk(TENANT_A) });
+    expect(applyUpgradeFinalization).toHaveBeenCalledWith(h.attempt('active'), { verifiedTenantId: TENANT_A, result: retestOk(TENANT_A), actorId: USER_ID });
     expect(promoted.headers.get('location')).toBe(`${h.redirectBase}/active`);
     expect(refused.headers.get('location')).toBe(`${h.redirectBase}/tenant_mismatch`);
+  });
+
+  it.each(['initial', 'upgrade'] as const)('identity phase (%s): a user who lost authority since starting is checked before the executor is called and lands on the start-again page', async (purpose) => {
+    const logs = captureFailureLogs();
+    const audit = vi.fn();
+    const markAttemptFailed = vi.fn();
+    const verifyIdentity = vi.fn().mockResolvedValue(identityOk(TENANT_A));
+    const transitionIdentityToConsent = vi.fn();
+    const initiatorHoldsAuthority = vi.fn(async () => false);
+    const res = await h.app({
+      readSessionPurpose: vi.fn(async () => purpose),
+      verifyBindingCookie: () => identityBinding(TENANT_A),
+      consumeSession: vi.fn().mockResolvedValue(identitySession({ tenantHintHash: hashTenant(TENANT_A), purpose })),
+      verifyIdentity, transitionIdentityToConsent, initiatorHoldsAuthority, audit, markAttemptFailed,
+      loadAttempt: vi.fn().mockResolvedValue(h.attempt(purpose === 'upgrade' ? 'active' : 'pending-consent')),
+    } as CreateM365ConsentCallbackRoutesOverrides).request(`${h.path}?state=id-state&code=c`, { headers: { cookie: 'x' } });
+    logs.restore();
+
+    expect(initiatorHoldsAuthority).toHaveBeenCalledWith({ userId: USER_ID, orgId: ORG_ID });
+    expect(verifyIdentity).not.toHaveBeenCalled();
+    expect(transitionIdentityToConsent).not.toHaveBeenCalled();
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`${h.redirectBase}/consent_state_mismatch`);
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(markAttemptFailed).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      event: h.events.verificationFailed, actorId: USER_ID, outcome: 'consent_state_mismatch',
+      failureCause: 'initiator_not_authorized',
+    }));
+  });
+
+  it('identity phase: the initiating user is checked before the executor and the flow continues when they still qualify', async () => {
+    const order: string[] = [];
+    const initiatorHoldsAuthority = vi.fn(async () => { order.push('authority'); return true; });
+    const verifyIdentity = vi.fn(async () => { order.push('executor'); return identityOk(TENANT_A); });
+    const res = await h.app({
+      verifyBindingCookie: () => identityBinding(TENANT_A),
+      consumeSession: vi.fn().mockResolvedValue(identitySession({ tenantHintHash: hashTenant(TENANT_A) })),
+      verifyIdentity, initiatorHoldsAuthority,
+      transitionIdentityToConsent: vi.fn().mockResolvedValue({ rawState: 'consent-state', verifiedTenantId: TENANT_A }),
+      buildConsentUrl: vi.fn(() => 'https://login.microsoftonline.com/x'),
+      loadAttempt: vi.fn().mockResolvedValue(h.attempt('pending-consent')),
+    } as CreateM365ConsentCallbackRoutesOverrides).request(`${h.path}?state=id-state&code=c`, { headers: { cookie: 'x' } });
+
+    expect(res.headers.get('location')).toBe('https://login.microsoftonline.com/x');
+    expect(order).toEqual(['authority', 'executor']);
+  });
+
+  it.each(['initial', 'upgrade'] as const)('identity phase (%s): a refusal at the mint (authority lost during sign-in) lands on the start-again page and nothing continues', async (purpose) => {
+    const logs = captureFailureLogs();
+    const audit = vi.fn();
+    const markAttemptFailed = vi.fn();
+    const buildConsentUrl = vi.fn(() => 'https://login.microsoftonline.com/x');
+    const res = await h.app({
+      readSessionPurpose: vi.fn(async () => purpose),
+      verifyBindingCookie: () => identityBinding(TENANT_A),
+      consumeSession: vi.fn().mockResolvedValue(identitySession({ tenantHintHash: hashTenant(TENANT_A), purpose })),
+      verifyIdentity: vi.fn().mockResolvedValue(identityOk(TENANT_A)),
+      transitionIdentityToConsent: vi.fn().mockRejectedValue(lifecycle('initiator_not_authorized')),
+      buildConsentUrl, audit, markAttemptFailed,
+      loadAttempt: vi.fn().mockResolvedValue(h.attempt(purpose === 'upgrade' ? 'active' : 'pending-consent')),
+    }).request(`${h.path}?state=id-state&code=c`, { headers: { cookie: 'x' } });
+    logs.restore();
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`${h.redirectBase}/consent_state_mismatch`);
+    expect(res.headers.get('content-type') ?? '').not.toContain('application/json');
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(buildConsentUrl).not.toHaveBeenCalled();
+    expect(markAttemptFailed).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      event: h.events.verificationFailed, actorId: USER_ID, outcome: 'consent_state_mismatch',
+      failureCause: 'initiator_not_authorized',
+    }));
+  });
+
+  it.each(['initial', 'upgrade'] as const)('consent phase (%s): a user who lost authority since starting lands on the start-again page, attributed to them, and nothing is proven or bound', async (purpose) => {
+    const logs = captureFailureLogs();
+    const finalize = vi.fn();
+    const audit = vi.fn();
+    const markAttemptFailed = vi.fn();
+    const res = await h.app({
+      readSessionPurpose: vi.fn(async () => purpose),
+      verifyBindingCookie: () => consentBinding(TENANT_A),
+      beginFinalization: vi.fn().mockRejectedValue(Object.assign(lifecycle('initiator_not_authorized'), { actorId: USER_ID })),
+      finalize, audit, markAttemptFailed,
+      loadAttempt: vi.fn().mockResolvedValue(h.attempt(purpose === 'upgrade' ? 'active' : 'pending-consent')),
+    }).request(`${h.path}?state=consent-state&code=c`, { headers: { cookie: 'x' } });
+    logs.restore();
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`${h.redirectBase}/consent_state_mismatch`);
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(finalize).not.toHaveBeenCalled();
+    expect(markAttemptFailed).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      event: h.events.verificationFailed, actorId: USER_ID, outcome: 'consent_state_mismatch',
+      failureCause: 'initiator_not_authorized',
+    }));
+  });
+
+  it.each(['initial', 'upgrade'] as const)('binding (%s): a user who lost authority during the application proof lands on the start-again page, attributed to them, and nothing is bound', async (purpose) => {
+    const logs = captureFailureLogs();
+    const audit = vi.fn();
+    const markAttemptFailed = vi.fn().mockResolvedValue(h.snapshot({ status: 'pending-consent', lastErrorCode: 'consent_state_mismatch' }));
+    const refusal = Object.assign(lifecycle('initiator_not_authorized'), { actorId: USER_ID });
+    const applyFinalization = vi.fn().mockRejectedValue(refusal);
+    const applyUpgradeFinalization = vi.fn().mockRejectedValue(refusal);
+    const working = h.attempt(purpose === 'upgrade' ? 'active' : 'verifying');
+    const res = await h.app({
+      readSessionPurpose: vi.fn(async () => purpose),
+      verifyBindingCookie: () => consentBinding(TENANT_A),
+      beginFinalization: vi.fn().mockResolvedValue({ attempt: working, purpose, verified: verified(TENANT_A), actorId: USER_ID }),
+      finalize: vi.fn().mockResolvedValue(retestOk(TENANT_A)),
+      applyFinalization, applyUpgradeFinalization, audit, markAttemptFailed,
+      loadAttempt: vi.fn().mockResolvedValue(h.attempt(purpose === 'upgrade' ? 'active' : 'pending-consent')),
+    }).request(`${h.path}?state=consent-state&code=c`, { headers: { cookie: 'x' } });
+    logs.restore();
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`${h.redirectBase}/consent_state_mismatch`);
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    // A first-time attempt leaves `verifying` so the card can offer a fresh
+    // start; an upgrade leaves its live connection untouched.
+    if (purpose === 'upgrade') {
+      expect(markAttemptFailed).not.toHaveBeenCalled();
+    } else {
+      expect(markAttemptFailed).toHaveBeenCalledWith(working, 'consent_state_mismatch');
+    }
+    expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      event: h.events.verificationFailed, actorId: USER_ID, outcome: 'consent_state_mismatch',
+      failureCause: 'initiator_not_authorized',
+    }));
+    expect(audit).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      event: h.events.tenantBindingVerified,
+    }));
+  });
+
+  it('the start-again page reached by a refused user names no user or organization', async () => {
+    const logs = captureFailureLogs();
+    const res = await h.app({
+      verifyBindingCookie: () => consentBinding(TENANT_A),
+      beginFinalization: vi.fn().mockRejectedValue(Object.assign(lifecycle('initiator_not_authorized'), { actorId: USER_ID })),
+      loadAttempt: vi.fn().mockResolvedValue(h.attempt('pending-consent')),
+    }).request(`${h.path}?state=consent-state&code=c`, { headers: { cookie: 'x' } });
+    logs.restore();
+
+    const body = await res.text();
+    const location = res.headers.get('location') ?? '';
+    for (const value of [USER_ID, ORG_ID, CONNECTION_ID, ATTEMPT_ID, TENANT_A, 'permission']) {
+      expect(location).not.toContain(value);
+      expect(body).not.toContain(value);
+    }
   });
 
   it("guest admin home tenant: identity verified in the admin's home tenant parks at confirm-tenant showing THAT tenant, and the audit records it", async () => {
@@ -956,6 +1110,32 @@ describe.each(HARNESSES)('%s identity-first callback', (_name, h) => {
     expect(res.headers.get('location')).toBe(`${h.redirectBase}/consent_state_mismatch`);
     expect(loadAttempt).not.toHaveBeenCalled();
     expect(readSessionPurpose).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a different state', (b: { rawState: string }) => `state=other-${b.rawState}&code=c`],
+    ['no state at all', () => 'error=access_denied'],
+    ['an unknown key', (b: { rawState: string }) => `state=${b.rawState}&code=c&foo=bar`],
+  ])('a callback query with %s shows the failure page but keeps the binding cookie', async (_label, query) => {
+    for (const binding of [identityBinding(TENANT_A), consentBinding(TENANT_A)]) {
+      const loadAttempt = vi.fn();
+      const clearBindingCookie = vi.fn(() => 'binding=; Max-Age=0');
+      const res = await h.app({ verifyBindingCookie: () => binding, loadAttempt, clearBindingCookie })
+        .request(`${h.path}?${query(binding)}`, { headers: { cookie: 'x' } });
+      expect(res.headers.get('location')).toBe(`${h.redirectBase}/consent_state_mismatch`);
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(clearBindingCookie).not.toHaveBeenCalled();
+      expect(loadAttempt).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a matched binding whose attempt is gone is cleared', async () => {
+    const res = await h.app({
+      verifyBindingCookie: () => consentBinding(TENANT_A),
+      loadAttempt: vi.fn().mockResolvedValue(null),
+    }).request(`${h.path}?state=consent-state&code=c`, { headers: { cookie: 'x' } });
+    expect(res.headers.get('location')).toBe(`${h.redirectBase}/consent_state_mismatch`);
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
   });
 
   it('a pre-W1 executor (verify-identity 404 → client throws) is executor_unavailable and marks the attempt failed', async () => {

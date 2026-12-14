@@ -12,6 +12,8 @@ const { insertMock, updateMock, selectMock, resolvePolicyDeviceIdsMock, schedule
   schedulePolicyDevicesMock: vi.fn().mockResolvedValue(['job-1']),
 }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: resolvePolicyDeviceIdsMock,
   schedulePeripheralPolicyDevices: schedulePolicyDevicesMock,
@@ -747,6 +749,30 @@ describe('manage_backup_configs S3 endpoint validation (Sentry BREEZE-P residual
     expect(JSON.parse(output).success).toBe(true);
     const setArg = updateMock.mock.results[0]!.value.set.mock.calls[0][0];
     expect(setArg.approvalGeneration).toBeDefined();
+  });
+
+  it('refuses an update to a backup config of the Quick Support org and writes nothing', async () => {
+    const { managedOrgRefusal } = await import('./unassignedPool/protectedOrg');
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({
+      error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+      code: 'ORG_PROTECTED',
+    });
+    mockSelectReturns({
+      id: BACKUP_CONFIG_ID,
+      orgId: ORG_ID,
+      name: 'S3 backup',
+      provider: 's3',
+      providerConfig: { bucket: 'backups', region: 'us-east-1' },
+    });
+    mockUpdate();
+    const output = await getBackupConfigsTool().handler(
+      { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { bucket: 'elsewhere', region: 'us-east-1' } },
+      makeOrgAuth()
+    );
+
+    expect(JSON.parse(output)).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
   // An endpoint-only (or bucket-only) update used to replace providerConfig

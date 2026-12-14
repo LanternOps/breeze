@@ -520,7 +520,7 @@ test('integration-test has a 16-way shard matrix and does not wait on lint/typec
   assert.match(body, /^    needs: \[changes\]$/mu, 'integration-test must not needs: lint or typecheck — that added ~8 min to the critical path and a lint failure still fails CI Success via ci-success');
   // Room for a whole-shard retry (W1, #10744): 2 × 24.3 min slowest step + setup.
   assert.match(body, /^    timeout-minutes: 55$/mu);
-  assert.match(body, /run: node \.github\/scripts\/retry-shard\.mjs --runner vitest --label integration-\$\{\{ matrix\.shard \}\} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze\/api test:integration --shard=\$\{\{ matrix\.shard \}\}\/16$/mu);
+  assert.match(body, /run: python3 \.github\/scripts\/run-integration-pair\.py \$\{\{ matrix\.shard \}\} node \.github\/scripts\/retry-shard\.mjs --runner vitest --label integration-\$\{\{ matrix\.shard \}\} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze\/api test:integration$/mu);
 });
 
 // Execute the real summary shell. The bypass may only fire on the literal
@@ -697,6 +697,7 @@ for (const path of [
   '.github/scripts/mobile-native-ci.test.mjs',
   // its drift test (agent/cmd/breeze-backup/ci_gate_test.go) runs in test-agent.
   '.github/scripts/qemu-gate-paths.txt',
+  '.github/scripts/run-integration-pair.py',
   // apps/api/vitest.integration.config.ts imports it: it shards integration-test (W07a, #10751).
   '.github/scripts/shard-partition.mjs',
   // ...and typecheck (tsconfig.tests.json) checks that import against these types.
@@ -722,6 +723,7 @@ test('every explicit app=true carve-out in the classifier is still referenced by
     '.github/scripts/qemu-gate-paths.txt',
     '.github/scripts/shard-partition.mjs',
     '.github/scripts/shard-partition.d.mts',
+    '.github/scripts/run-integration-pair.py',
     'scripts/security/check-agent-binary-signatures.sh',
     'scripts/release/verify-release-images.sh',
   ]) {

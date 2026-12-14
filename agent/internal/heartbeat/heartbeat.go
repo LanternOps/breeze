@@ -117,10 +117,13 @@ type HeartbeatPayload struct {
 	// already fired, clear it". Collapsing those two would strand a cancelled
 	// restart on the device page forever, or let every pre-#3207 agent in the
 	// fleet wipe the console's view on its next beat.
-	RebootStatus  *RebootStatusReport `json:"rebootStatus"`
-	LastUser      string              `json:"lastUser,omitempty"`
-	UptimeSeconds int64               `json:"uptime,omitempty"`
-	DeviceRole    string              `json:"deviceRole,omitempty"`
+	RebootStatus *RebootStatusReport `json:"rebootStatus"`
+	// RebootDropped is a pending restart the agent's restore did not perform
+	// (#12833); omitted when there is none.
+	RebootDropped *RebootDroppedReport `json:"rebootDropped,omitempty"`
+	LastUser      string               `json:"lastUser,omitempty"`
+	UptimeSeconds int64                `json:"uptime,omitempty"`
+	DeviceRole    string               `json:"deviceRole,omitempty"`
 	// Orthogonal virtualization attribute (issue #1387). IsVirtual is a
 	// pointer so an old-agent omission (nil) is distinguishable from a
 	// genuine "physical" report (false) — the server only overwrites the
@@ -527,11 +530,6 @@ type Heartbeat struct {
 	endpointMessages     *messageStore
 	endpointMessagesOnce sync.Once
 	messageEventSink     func(messageEvent)
-	// Endpoint live chat (#8743): in-memory conversation store and the
-	// injectable reply-post seam (nil = post to the API; tests override it).
-	endpointChat     *chatStore
-	endpointChatOnce sync.Once
-	chatReplySink    func(chatReplyEvent) (int, error)
 	// unifiCollectorWake is signalled when configUpdate says this device has
 	// UniFi collectors (#7970); see unifi_collector_hint.go.
 	unifiCollectorWake atomic.Pointer[func()]
@@ -687,9 +685,10 @@ type Heartbeat struct {
 	promptListStore     *inbox.Store
 	promptLogoState     promptAssetFetchState
 	promptTrayIconState promptAssetFetchState
-	// tccNotices tracks the macOS permission notice per user (#10190 W04);
-	// see notices.go.
-	tccNotices      tccNoticeState
+	// tccNotices tracks the macOS permission notice per user (#10190 W04),
+	// endedNotices the latest session-ended notice; see notices.go.
+	tccNotices      noticeSlots
+	endedNotices    noticeSlots
 	helperLifecycle helperLifecycleController
 	lifecycleCancel context.CancelFunc
 	shutdownTimeout time.Duration
@@ -1338,6 +1337,16 @@ type Heartbeat struct {
 	// stop, proceed" rather than calling a method on a nil broker.
 	backupHelperStopIfIdle func() bool
 
+	// backupStopForRestart is an optional test seam: when non-nil, the reboot
+	// manager's backup gate calls it instead of
+	// h.sessionBroker.StopBackupRunsForRestart() (#13812). nil in production.
+	backupStopForRestart func() int
+
+	// updateStatusSender is an optional test seam: when non-nil,
+	// sendUpdateStatus calls it instead of the websocket client. nil in
+	// production.
+	updateStatusSender func(targetVersion string)
+
 	// backupForwarderOverride replaces the session broker for
 	// forwardToBackupHelper, and verificationClock time.Now for a
 	// verification's receipt stamp and its lane wait. Test seams; nil in
@@ -1706,6 +1715,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// but gets a new agent id, and must not inherit the old one's restart.
 	h.rebootMgr.SetEnrollment(func() string { return h.config.AgentID })
 	flashguard.Default().SetCountdownProbe(h.rebootMgr.OSCountdownArmed)
+	// A restart the agent starts waits for, then stops, a running backup
+	// (#13812).
+	h.wireRebootBackupGate()
 	// The restart card (#10190 W05): each rung is offered to the prompt host
 	// first; a rung no session can draw goes out as above, unchanged.
 	if card := h.newRestartCard(); card != nil {
@@ -2156,12 +2168,6 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 		log.Debug("notify result from user helper", "uid", session.UID)
 	case ipc.TypeMessagePresented, ipc.TypeMessageAck, ipc.TypeMessageDismissed:
 		h.handleMessageEventFromHelper(session, env)
-	case ipc.TypeChatReply:
-		h.handleChatReplyFromHelper(session, env)
-	case ipc.TypeChatPresented:
-		// A chat_presented answering a live chat_open/chat_message is consumed
-		// by its waiter; one arriving here follows a replay and is ignored.
-		log.Debug("unsolicited chat_presented ignored", "sessionId", session.SessionID)
 	case ipc.TypeSASRequest:
 		go func() {
 			defer func() {
@@ -2347,6 +2353,10 @@ func (h *Heartbeat) sendTerminalOutput(sessionId string, data []byte) {
 // sendUpdateStatus notifies the server that an agent self-update is about
 // to start, so the device transitions to "updating" status.
 func (h *Heartbeat) sendUpdateStatus(targetVersion string) {
+	if h.updateStatusSender != nil {
+		h.updateStatusSender(targetVersion)
+		return
+	}
 	if h.wsClient == nil {
 		log.Error("cannot send update_status: no WS client", "targetVersion", targetVersion)
 		return
@@ -2506,6 +2516,23 @@ func bootstrapThenListenWithRetry(ctx context.Context, bootstrap func() error, l
 	}
 }
 
+// startSessionServices starts the services that sit beside the helper session
+// broker. Called by Start before the session collector starts.
+func (h *Heartbeat) startSessionServices() {
+	if h.sessionBroker != nil {
+		h.startDarwinDesktopWatcher()
+		h.startSessionBannerSweep()
+		// Linux + desktop_wayland_helper only; a no-op otherwise.
+		h.startLinuxDesktopHelperManager()
+	}
+	// Linux only: breeze group membership from logind's graphical sessions.
+	// It runs with or without a broker: a Linux agent started while a
+	// display socket exists has no broker in this run, and the group must
+	// still be right for the helpers of later runs. Before sessionCol.Start,
+	// which feeds it session events.
+	h.startLinuxIPCGroupReconciler()
+}
+
 func (h *Heartbeat) Start() {
 	h.startHardwareHealth()
 	h.startContainment()
@@ -2580,12 +2607,7 @@ func (h *Heartbeat) Start() {
 	} else if h.sessionBroker != nil {
 		go h.sessionBroker.Listen(h.stopChan)
 	}
-	if h.sessionBroker != nil {
-		h.startDarwinDesktopWatcher()
-		h.startSessionBannerSweep()
-		// Linux + desktop_wayland_helper only; a no-op otherwise.
-		h.startLinuxDesktopHelperManager()
-	}
+	h.startSessionServices()
 	if h.promptHost != nil {
 		promptCtx, promptCancel := context.WithCancel(context.Background())
 		go func() { <-h.stopChan; promptCancel() }()
@@ -5991,6 +6013,7 @@ func (h *Heartbeat) sendHeartbeat() {
 	// marshals to an explicit null, which is how the server learns a restart it
 	// was told about is no longer happening.
 	payload.RebootStatus = h.rebootStatusForHeartbeat()
+	payload.RebootDropped = h.rebootDroppedForHeartbeat()
 	if h.sessionCol != nil {
 		payload.LastUser = h.sessionCol.LastUser()
 	}
@@ -6139,10 +6162,20 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		// Decommissioned / quarantined / tenant-inactive. Not counted by the
-		// auth monitor (unchanged), but it is still "running, rejected by the
-		// server", which a watchdog restart cannot fix (#2796).
+		// Decommissioned / quarantined / tenant-inactive. It is "running,
+		// rejected by the server", which a watchdog restart cannot fix (#2796).
 		h.noteAuthRejectedLiveness()
+		// #12714: a removed device whose uninstall drain is over gets this
+		// refusal on every request, for good, unless it is restored. Count it
+		// like a 401 so the shared auth monitor backs the agent off (to one
+		// request per 30 minutes) instead of letting it call at full cadence
+		// forever; a restore heals on the next backoff-gated retry. Other 403s
+		// stay uncounted, as before.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, decommissionedRefusalMaxBody))
+		if isDecommissionedRefusal(body) && h.authMon != nil {
+			log.Warn("heartbeat refused: device has been decommissioned", "server", baseURL)
+			h.authMon.RecordAuthFailure()
+		}
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -7864,7 +7897,6 @@ func (h *Heartbeat) handleHelperSessionAuthenticated(session *sessionbroker.Sess
 	// Endpoint messaging (#8293): resend still-open cards to a (re)started
 	// Assist helper. Independent of the token push below.
 	h.replayEndpointMessages(session)
-	h.replayChat(session)
 	h.announceRestoredRestart()
 	// Per-person credential (#13240 W04): its own eligibility and console
 	// rules live in principal_tokens.go and OwnerKeyForSession.
@@ -9472,17 +9504,10 @@ func (h *Heartbeat) upgradeHeldBeforeAttempt(targetVersion string) bool {
 	return h.upgradeDeferredByFailureLatch(targetVersion)
 }
 
-// doUpgradeAttempt announces and runs one upgrade attempt. Only doUpgrade
-// calls it, after upgradeHeldBeforeAttempt.
+// doUpgradeAttempt runs one upgrade attempt, and announces it (update_status)
+// only once nothing can defer it any more. Only doUpgrade calls it, after
+// upgradeHeldBeforeAttempt.
 func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
-
-	h.sendUpdateStatus(targetVersion)
-	// Give the WebSocket write goroutine time to flush the update_status
-	// message to the server before the binary is replaced and the process
-	// is restarted (e.g. via launchctl kickstart). Without this, the device
-	// may appear "Offline" instead of "Updating" in the dashboard.
-	time.Sleep(500 * time.Millisecond)
-
 	binaryPath, err := os.Executable()
 	if err != nil {
 		log.Error("failed to get executable path", "error", err.Error())
@@ -9560,6 +9585,18 @@ func (h *Heartbeat) doUpgradeAttempt(targetVersion string) {
 		log.Info("agent upgrade deferred: a firmware update started during the prefetch; retrying next cycle", "targetVersion", targetVersion)
 		return
 	}
+
+	// Announced here, after every check that can defer the attempt, not
+	// before them (#13804): the server sets the device to "updating" on this
+	// message and re-offers the upgrade every heartbeat, so announcing an
+	// attempt that a busy backup then deferred showed "Updating" for the
+	// whole backup.
+	h.sendUpdateStatus(targetVersion)
+	// Give the WebSocket write goroutine time to flush the update_status
+	// message to the server before the binary is replaced and the process
+	// is restarted (e.g. via launchctl kickstart). Without this, the device
+	// may appear "Offline" instead of "Updating" in the dashboard.
+	time.Sleep(500 * time.Millisecond)
 
 	u := updater.New(updaterCfg)
 	updateErr := u.UpdateToWithOptions(targetVersion, updater.UpdateOptions{UserHelper: userHelperPair, Backup: backupPair})

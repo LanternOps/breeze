@@ -197,7 +197,19 @@ export type StepUpOperation =
   // to the exact { orgId, opKey, attempts (id, kind, adverse time), reason }
   // the person was shown (wispAcknowledgeResourceDigest), so a grant can never
   // acknowledge an attempt the page did not show. Single-use, default TTL.
-  | 'wisp_acknowledge_failures';
+  | 'wisp_acknowledge_failures'
+  // Revealing a device's disk-encryption recovery key
+  // (middleware/provenSecondFactor.ts). Bound by resourceDigest to
+  // { deviceId, keyId }: one grant reveals one key, once. Validated before
+  // the route's limits and spent immediately before the key is decrypted.
+  | 'recovery_key_reveal'
+  // Minting a bare-metal recovery credential that is shown to the person: a
+  // recovery token or a recovery (with its one-time code) for one snapshot,
+  // or a fresh code for one existing recovery. Bound by resourceDigest to the
+  // kind of credential AND its target (recoveryCredentialMintResourceDigest),
+  // so a grant for one never mints another. Spent immediately before the
+  // credential is created.
+  | 'recovery_credential_mint';
 
 export interface StepUpGrant {
   id: string;
@@ -526,7 +538,34 @@ export interface ScriptLaneWideningDelta {
   unattendedAllowedClasses: string[];
   maxUnattendedPerHour: number;
   protectedResourcesEmptied: boolean;
+  /**
+   * The protected resources the save leaves in force. Hashed trimmed, de-
+   * duplicated and sorted per list, so a grant minted for one resulting set
+   * never redeems for a save that keeps a different one.
+   */
+  protectedResources: {
+    services: string[];
+    paths: string[];
+    registryKeys: string[];
+    deviceTags: string[];
+  };
   proposingEnabled: boolean;
+}
+
+/** The four protected-resource lists for a widening delta, from a stored or submitted value that may be null or partial. */
+export function wideningProtectedResources(
+  pr: Partial<ScriptLaneWideningDelta['protectedResources']> | null | undefined,
+): ScriptLaneWideningDelta['protectedResources'] {
+  return {
+    services: [...(pr?.services ?? [])],
+    paths: [...(pr?.paths ?? [])],
+    registryKeys: [...(pr?.registryKeys ?? [])],
+    deviceTags: [...(pr?.deviceTags ?? [])],
+  };
+}
+
+function canonicalEntries(entries: readonly string[] | undefined): string[] {
+  return [...new Set((entries ?? []).map((entry) => entry.trim()).filter((entry) => entry.length > 0))].sort();
 }
 
 /**
@@ -544,6 +583,12 @@ function canonicalWidening(widening: ScriptLaneWideningDelta | undefined) {
     unattendedAllowedClasses: [...widening.unattendedAllowedClasses].sort(),
     maxUnattendedPerHour: widening.maxUnattendedPerHour,
     protectedResourcesEmptied: widening.protectedResourcesEmptied,
+    protectedResources: {
+      services: canonicalEntries(widening.protectedResources?.services),
+      paths: canonicalEntries(widening.protectedResources?.paths),
+      registryKeys: canonicalEntries(widening.protectedResources?.registryKeys),
+      deviceTags: canonicalEntries(widening.protectedResources?.deviceTags),
+    },
     proposingEnabled: widening.proposingEnabled,
   };
 }
@@ -810,6 +855,40 @@ export function wispAcknowledgeResourceDigest(input: {
 /** Code-unit order, independent of locale. */
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** `recovery_key_reveal` binding: one device and one of its escrowed keys. */
+export interface RecoveryKeyRevealResource {
+  deviceId: string;
+  keyId: string;
+}
+
+/** `recovery_credential_mint` binding: the kind of credential and its target. */
+export type RecoveryCredentialMintResource =
+  | { kind: 'bmr_token'; snapshotId: string }
+  | { kind: 'bmr_recovery'; snapshotId: string }
+  | { kind: 'bmr_recovery_code'; recoveryId: string };
+
+/** Canonical digest for a `recovery_key_reveal` grant. Both ids are uuid-typed at the source. */
+export function recoveryKeyRevealResourceDigest(input: RecoveryKeyRevealResource): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'recovery_key_reveal',
+    deviceId: canonicalId(input.deviceId),
+    keyId: canonicalId(input.keyId),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Canonical digest for a `recovery_credential_mint` grant. The credential kind
+ * is part of the digest, so a grant minted for a recovery token on a snapshot
+ * cannot create a recovery on the same snapshot, and the reverse.
+ */
+export function recoveryCredentialMintResourceDigest(input: RecoveryCredentialMintResource): `sha256:${string}` {
+  const canonical = input.kind === 'bmr_recovery_code'
+    ? JSON.stringify({ kind: input.kind, recoveryId: canonicalId(input.recoveryId) })
+    : JSON.stringify({ kind: input.kind, snapshotId: canonicalId(input.snapshotId) });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
 export function passkeyRemovalResourceDigest(passkeyId: string): `sha256:${string}` {

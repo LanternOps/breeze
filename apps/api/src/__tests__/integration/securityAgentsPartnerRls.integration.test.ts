@@ -51,6 +51,17 @@ import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDeviceInstall } from '../../jobs/softwareRemediationWorker';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 
+// Every producer (the slot sweep, scheduleSoftwareComplianceCheck) stamps the
+// policy's current approval generation on the job, and the check requires it.
+async function checkPolicyAtCurrentGeneration(policyId: string) {
+  const [row] = await db
+    .select({ approvalGeneration: softwarePolicies.approvalGeneration })
+    .from(softwarePolicies)
+    .where(eq(softwarePolicies.id, policyId))
+    .limit(1);
+  return processCheckPolicy({ type: 'check-policy', policyId, generation: row?.approvalGeneration });
+}
+
 const ACCT_KEY = 'ACCTKEY-TEST-0001';
 const ORG_KEY_A = 'ORGKEY-A-TEST-0001';
 const ENABLED = { version: 1, agents: [{ vendor: 'huntress', enabled: true }] };
@@ -150,7 +161,7 @@ describe('partner-wide Huntress fan-out — live Postgres (#6960 W02)', () => {
 
   it('a compliance pass queues only the ready org; the others are not applicable with zero violations and zero attempts', async () => {
     const f = await seed();
-    const result = await withSystemDbAccessContext(() => processCheckPolicy({ type: 'check-policy', policyId: f.policyId }));
+    const result = await withSystemDbAccessContext(() => checkPolicyAtCurrentGeneration(f.policyId));
     expect(result).toMatchObject({
       devicesEvaluated: 3,
       violations: 1,
@@ -181,7 +192,7 @@ describe('partner-wide Huntress fan-out — live Postgres (#6960 W02)', () => {
 
   it('dispatch: a closer opt-out cancels; then exactly one deployment, for the ready org, with its keys; none for the others', async () => {
     const f = await seed();
-    await withSystemDbAccessContext(() => processCheckPolicy({ type: 'check-policy', policyId: f.policyId }));
+    await withSystemDbAccessContext(() => checkPolicyAtCurrentGeneration(f.policyId));
 
     // A closer security_agents link with no agents now wins for dA → the queued install is cancelled.
     const optOut = await withSystemDbAccessContext(async () => {
@@ -271,7 +282,7 @@ describe('partner-wide Huntress fan-out — live Postgres (#6960 W02)', () => {
 
   it('disabling the vendor drops its cached violations (real jsonb SQL) and settles those devices to compliant', async () => {
     const f = await seed();
-    await withSystemDbAccessContext(() => processCheckPolicy({ type: 'check-policy', policyId: f.policyId }));
+    await withSystemDbAccessContext(() => checkPolicyAtCurrentGeneration(f.policyId));
     // A row whose violations are not an array must be left alone, not error.
     await withSystemDbAccessContext(() =>
       db.update(softwareComplianceStatus)

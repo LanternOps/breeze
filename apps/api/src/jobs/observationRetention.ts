@@ -61,7 +61,12 @@ import { Queue, Worker, type Job } from 'bullmq';
 import { sql } from 'drizzle-orm';
 
 import { getBullMQConnection } from '../services/redis';
-import { parsePositiveIntEnv, resolveRetentionDays, retentionEnforceFromEnv } from './retentionBatch';
+import {
+  jobBatchBound,
+  parsePositiveIntEnv,
+  resolveRetentionDays,
+  retentionEnforceFromEnv,
+} from './retentionBatch';
 import {
   runRetentionTargets,
   type RetentionKnobs,
@@ -188,8 +193,8 @@ export async function runObservationRetention(
   for (const entry of ENTRIES) {
     const knobs: RetentionKnobs = {
       retentionDays: entry.knobs.retentionDays,
-      batchSize: Math.max(1, Math.trunc(job.batchSize ?? entry.knobs.batchSize)),
-      maxBatches: Math.max(1, Math.trunc(job.maxBatches ?? entry.knobs.maxBatches)),
+      batchSize: jobBatchBound(job.batchSize, entry.knobs.batchSize),
+      maxBatches: jobBatchBound(job.maxBatches, entry.knobs.maxBatches),
       enforce: entry.knobs.enforce && job.forceReport !== true,
     };
     const [r] = await runRetentionTargets(

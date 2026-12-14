@@ -50,10 +50,13 @@ vi.mock('./helpers', () => ({
 // UPDATE is compare-and-swapped against the authenticating token hash.
 vi.mock('drizzle-orm', () => ({
   and: vi.fn((...args: unknown[]) => ({ __and: args })),
+  or: vi.fn((...args: unknown[]) => ({ __or: args })),
   eq: vi.fn((col: unknown, val: unknown) => ({ __eq: [col, val] })),
+  isNull: vi.fn((col: unknown) => ({ __isNull: col })),
+  lte: vi.fn((col: unknown, val: unknown) => ({ __lte: [col, val] })),
 }));
 
-import { eq } from 'drizzle-orm';
+import { eq, lte } from 'drizzle-orm';
 import { db } from '../../db';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { generateApiKey } from './helpers';
@@ -211,6 +214,164 @@ describe('agent token rotation route', () => {
         },
       })
     );
+  });
+
+  describe('minimum interval between rotations of one device', () => {
+    const NOW = new Date('2026-03-31T18:45:00.000Z').getTime();
+    const PENDING_TTL_MS = 60 * 60 * 1000;
+
+    function deviceRow(fields: { tokenIssuedAt?: Date | null; pendingTokenExpiresAt?: Date | null }) {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue([
+              {
+                id: 'device-1',
+                orgId: 'org-1',
+                hostname: 'host-1',
+                agentTokenHash: CURRENT_AGENT_TOKEN_HASH,
+                watchdogTokenHash: 'old-watchdog-token-hash',
+                helperTokenHash: 'old-helper-token-hash',
+                tokenIssuedAt: new Date(NOW - 30 * 24 * 60 * 60 * 1000),
+                pendingTokenExpiresAt: null,
+                ...fields,
+              },
+            ]),
+          })),
+        })),
+      } as any);
+    }
+
+    async function rotate() {
+      return buildApp().request('/agents/agent-123/rotate-token', { method: 'POST' });
+    }
+
+    it('refuses to re-stage a set staged a minute ago, before minting, writing or auditing', async () => {
+      // A set staged one minute ago expires 59 minutes from now.
+      deviceRow({ pendingTokenExpiresAt: new Date(NOW - 60_000 + PENDING_TTL_MS) });
+
+      const response = await rotate();
+
+      expect(response.status).toBe(429);
+      expect(Number(response.headers.get('Retry-After'))).toBe(4 * 60);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body.authToken).toBeUndefined();
+      expect(generateApiKey).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(writeAuditEvent).not.toHaveBeenCalled();
+    });
+
+    it('refuses a new rotation a minute after the last one was promoted', async () => {
+      deviceRow({ tokenIssuedAt: new Date(NOW - 60_000) });
+
+      const response = await rotate();
+
+      expect(response.status).toBe(429);
+      expect(db.update).not.toHaveBeenCalled();
+      expect(writeAuditEvent).not.toHaveBeenCalled();
+    });
+
+    it('100 back-to-back rotations of one device stage once and write one audit row', async () => {
+      let pendingTokenExpiresAt: Date | null = null;
+      vi.mocked(db.select).mockImplementation(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(async () => [{
+              id: 'device-1',
+              orgId: 'org-1',
+              hostname: 'host-1',
+              agentTokenHash: CURRENT_AGENT_TOKEN_HASH,
+              tokenIssuedAt: new Date(NOW - 30 * 24 * 60 * 60 * 1000),
+              pendingTokenExpiresAt,
+            }]),
+          })),
+        })),
+      }) as any);
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn((values: { pendingTokenExpiresAt: Date }) => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(async () => {
+              pendingTokenExpiresAt = values.pendingTokenExpiresAt;
+              return [{ id: 'device-1' }];
+            }),
+          })),
+        })),
+      } as any);
+
+      const statuses: number[] = [];
+      for (let i = 0; i < 100; i++) statuses.push((await rotate()).status);
+
+      expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+      expect(statuses.filter((s) => s === 429)).toHaveLength(99);
+      expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('after an operator token reset, the rotation the server asks for is allowed once, and a second inside the interval is refused', async () => {
+      // The operator reset leaves a fresh agent token and no watchdog or helper
+      // credential; the heartbeat asks for a rotation until one completes.
+      const row: Record<string, unknown> = {
+        id: 'device-1',
+        orgId: 'org-1',
+        hostname: 'host-1',
+        agentTokenHash: CURRENT_AGENT_TOKEN_HASH,
+        watchdogTokenHash: null,
+        helperTokenHash: null,
+        tokenIssuedAt: new Date(NOW - 10_000),
+        pendingTokenExpiresAt: null,
+      };
+      vi.mocked(db.select).mockImplementation(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(async () => [{ ...row }]),
+          })),
+        })),
+      }) as any);
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn((values: Record<string, unknown>) => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(async () => {
+              Object.assign(row, values);
+              return [{ id: 'device-1' }];
+            }),
+          })),
+        })),
+      } as any);
+
+      const first = await rotate();
+      expect(first.status).toBe(200);
+      expect(((await first.json()) as Record<string, unknown>).authToken).toBe('brz_rotated_token');
+
+      vi.setSystemTime(new Date(NOW + 60_000));
+      const second = await rotate();
+      expect(second.status).toBe(429);
+      expect(Number(second.headers.get('Retry-After'))).toBe(4 * 60);
+
+      // The confirm promotes the staged set: the watchdog credential is set and
+      // the issue time is new, so the issue time counts again.
+      Object.assign(row, {
+        watchdogTokenHash: 'promoted-watchdog-token-hash',
+        helperTokenHash: 'promoted-helper-token-hash',
+        tokenIssuedAt: new Date(NOW + 6 * 60_000),
+        pendingTokenExpiresAt: null,
+      });
+      vi.setSystemTime(new Date(NOW + 7 * 60_000));
+      const afterPromotion = await rotate();
+      expect(afterPromotion.status).toBe(429);
+      expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-stages a set staged more than the interval ago, and the write itself carries the interval', async () => {
+      // Staged six minutes ago: the retry of an agent that lost the plaintext.
+      deviceRow({ pendingTokenExpiresAt: new Date(NOW - 6 * 60_000 + PENDING_TTL_MS) });
+
+      const response = await rotate();
+
+      expect(response.status).toBe(200);
+      expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+      // Two concurrent requests both pass the read above; the compare-and-swap
+      // admits only a row whose last staging is at least the interval old.
+      expect(lte).toHaveBeenCalledWith('pendingTokenExpiresAt', new Date(NOW - 5 * 60_000 + PENDING_TTL_MS));
+    });
   });
 
   it('refuses to start a new rotation while one is staged but unconfirmed', async () => {

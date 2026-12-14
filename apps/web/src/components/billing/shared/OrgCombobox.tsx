@@ -39,6 +39,14 @@ interface Props {
    *  hover/focus), 'field' for form rows (always-bordered input look). */
   variant?: 'seamless' | 'field';
   testId: string;
+  /** Server-search mode. When set, every change to the search text is reported
+   *  here and `options` is shown exactly as given — no local filtering and no
+   *  result cap — because the parent supplies the server's matches (with the
+   *  selected entry first). Omit it for the default local-filter behaviour. */
+  onQueryChange?: (query: string) => void;
+  /** Text for the search box (placeholder and accessible name). Defaults to the
+   *  organization search text; pass one when the list holds something else. */
+  searchPlaceholder?: string;
 }
 
 const MAX_RESULTS = 50;
@@ -66,7 +74,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -77,10 +85,30 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   const listId = useId();
   const capNoteId = useId();
   const optionId = (id: string) => `${listId}-opt-${id}`;
+  const serverMode = onQueryChange !== undefined;
+  const searchText = searchPlaceholder ?? t('billingUi.orgCombobox.searchPlaceholder');
+
+  // Query reporting (server mode). Nothing is reported on mount: the query
+  // starts empty, and the parent's initial options already answer ''. After
+  // that, every change is reported — including the reset to '' when the popup
+  // reopens, so the parent never keeps showing results for a query the input
+  // no longer holds. The last-reported ref suppresses duplicate reports.
+  const onQueryChangeRef = useRef(onQueryChange);
+  onQueryChangeRef.current = onQueryChange;
+  const lastReportedRef = useRef('');
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    if (next !== lastReportedRef.current) {
+      lastReportedRef.current = next;
+      onQueryChangeRef.current?.(next);
+    }
+  };
 
   const selected = options.find((o) => o.id === value);
 
   const { results, truncated } = useMemo(() => {
+    // Server mode: the parent already searched; show its list untouched.
+    if (serverMode) return { results: options, truncated: false };
     const q = query.trim().toLowerCase();
     const matches = options.filter((o) => !q || o.name.toLowerCase().includes(q));
     // Truncation must be ANNOUNCED, not merely drawn: an org past position 50
@@ -89,13 +117,18 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
     // field, so the cap note is wired to its aria-describedby below; a bare <p>
     // beside it would never reach a screen-reader user.
     return { results: matches.slice(0, MAX_RESULTS), truncated: matches.length > MAX_RESULTS };
-  }, [options, query]);
+  }, [options, query, serverMode]);
 
   useEffect(() => { setActive(0); }, [query]);
+  // Server results arrive after the query changes, so the list can shrink under
+  // the cursor; keep it on a real option.
+  useEffect(() => {
+    setActive((a) => Math.min(a, Math.max(results.length - 1, 0)));
+  }, [results.length]);
   // Focus lands in the search field on open; the list resets to the top.
   useEffect(() => {
     if (!open) return;
-    setQuery('');
+    changeQuery('');
     setActive(0);
     searchRef.current?.focus();
     const onDown = (e: MouseEvent) => {
@@ -155,10 +188,10 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
               ref={searchRef}
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => changeQuery(e.target.value)}
               onKeyDown={onSearchKeyDown}
-              placeholder={t('billingUi.orgCombobox.searchPlaceholder')}
-              aria-label={t('billingUi.orgCombobox.searchPlaceholder')}
+              placeholder={searchText}
+              aria-label={searchText}
               role="combobox"
               aria-expanded
               // Only reference ids that are actually in the DOM: the list is not

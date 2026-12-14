@@ -22,6 +22,7 @@
  * All tenants are synthetic.
  */
 import './setup';
+import { processAtScanTime } from './scheduleClock';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
@@ -293,7 +294,7 @@ describe('flow conversion revert (real Postgres, #5221 B4)', () => {
 
     // Legacy admits a schedule occurrence at once, and claims it (the row has a generation).
     const slotKey = '202701090300';
-    const legacy = await automationWorker.processTriggerSchedule({
+    const legacy = await processAtScanTime(automationWorker.processTriggerSchedule, {
       type: 'trigger-schedule', automationId: row.id, slotKey, scanAt: '2027-01-09T03:00:04.000Z', enqueuedWhileUnswitched: false,
     });
     expect(legacy, JSON.stringify(legacy)).toMatchObject({ runId: expect.any(String) });
@@ -466,7 +467,7 @@ describe('flow conversion revert (real Postgres, #5221 B4)', () => {
     const row = await job(t, {});
     const c = await converted(t, row, { gate: false });
 
-    const legacy = await automationWorker.processTriggerSchedule({
+    const legacy = await processAtScanTime(automationWorker.processTriggerSchedule, {
       type: 'trigger-schedule', automationId: row.id, slotKey: '202701090300', scanAt: '2027-01-09T03:00:04.000Z',
     });
     expect(legacy, JSON.stringify(legacy)).toMatchObject({ runId: expect.any(String) });

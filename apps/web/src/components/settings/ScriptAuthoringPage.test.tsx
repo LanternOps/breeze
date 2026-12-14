@@ -258,6 +258,7 @@ describe('ScriptAuthoringPage', () => {
         unattendedAllowedClasses: putBody!.unattendedAllowedClasses,
         maxUnattendedPerHour: putBody!.maxUnattendedPerHour,
         protectedResourcesEmptied: Object.values(pr).every((list) => list.length === 0),
+        protectedResources: pr,
         proposingEnabled: putBody!.proposingEnabled,
       },
     });
@@ -515,6 +516,7 @@ describe('ScriptAuthoringPage', () => {
             unattendedAllowedClasses: second.unattendedAllowedClasses,
             maxUnattendedPerHour: second.maxUnattendedPerHour,
             protectedResourcesEmptied: true,
+            protectedResources: second.protectedResources,
             proposingEnabled: second.proposingEnabled,
           },
         },
@@ -564,6 +566,7 @@ describe('ScriptAuthoringPage', () => {
           // The widen branch hashes the non-empty → empty TRANSITION, which
           // did not happen here — not "is empty" as the enable branch does.
           protectedResourcesEmptied: false,
+          protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
           proposingEnabled: true,
         },
       });
@@ -797,6 +800,55 @@ describe('ScriptAuthoringPage', () => {
           unattendedAllowedClasses: ['temp_files', 'printing'],
           maxUnattendedPerHour: 5,
           protectedResourcesEmptied: false,
+          protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
+          proposingEnabled: true,
+        },
+      },
+    });
+  });
+  it('asks for the step-up when a save removes one protected entry while another remains, and binds the grant to that save', async () => {
+    mockRoutes({
+      org: orgGetBody({ policy: {
+        ownerScope: 'organization',
+        proposingEnabled: true,
+        unattendedEnabled: true,
+        maxUnattendedRiskTier: 'low',
+        unattendedAllowedClasses: ['temp_files'],
+        maxUnattendedPerHour: 5,
+        protectedResources: { services: ['Spooler', 'WinDefend'], paths: [], registryKeys: [], deviceTags: [] },
+        unattendedEnabledAt: '2026-09-01T00:00:00.000Z',
+      } }),
+      orgPutGated: true,
+      usersMe: { mfaMethod: 'totp' },
+      passkeys: { passkeys: [] },
+    });
+    const { getByTestId } = renderPage();
+    await waitFor(() => expect(getByTestId('script-authoring-org-card')).toBeInTheDocument());
+
+    fireEvent.change(getByTestId('script-protected-services'), { target: { value: 'Spooler' } });
+    fireEvent.click(getByTestId('script-authoring-save'));
+    await waitFor(() => expect(getByTestId('script-org-stepup')).toBeInTheDocument());
+
+    fireEvent.change(within(getByTestId('script-org-stepup')).getByTestId('approver-stepup-code'), { target: { value: '333444' } });
+    fireEvent.click(getByTestId('script-authoring-save'));
+    await waitFor(() => expect(putCalls('/ai/script-policy')).toHaveLength(2));
+    expect(putCalls('/ai/script-policy')[1]).toMatchObject({
+      stepUpGrant: 'grant-1',
+      protectedResources: { services: ['Spooler'] },
+    });
+    expect(mintStepUpGrant).toHaveBeenCalledWith({
+      operation: 'ai_script_lane_grant',
+      reauth: { method: 'totp', code: '333444' },
+      resource: {
+        orgId: 'org-1',
+        unattendedEnabled: true,
+        widening: {
+          maxUnattendedRiskTier: 'low',
+          unattendedAllowedClasses: ['temp_files'],
+          maxUnattendedPerHour: 5,
+          protectedResourcesEmptied: false,
+          // The entries the save keeps, so the grant cannot approve a different removal.
+          protectedResources: { services: ['Spooler'], paths: [], registryKeys: [], deviceTags: [] },
           proposingEnabled: true,
         },
       },

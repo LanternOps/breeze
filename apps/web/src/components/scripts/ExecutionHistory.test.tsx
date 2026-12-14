@@ -61,6 +61,11 @@ describe('ExecutionHistory filter selects accessible name (#7156)', () => {
 });
 
 describe('ExecutionHistory', () => {
+  it('shows the device of each run as a link to the device record', () => {
+    render(<ExecutionHistory executions={rows} />);
+    expect(screen.getByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
+  });
+
   it('filters on a search term without throwing when scriptName or deviceHostname is missing', () => {
     render(<ExecutionHistory executions={rows} />);
 

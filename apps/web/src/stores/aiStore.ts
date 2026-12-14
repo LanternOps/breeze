@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { claimDock, registerDockTool, releaseDock } from './dockStore';
 import { persist } from 'zustand/middleware';
 import type { AiAttachState, AiPageContext, AiStreamEvent, AiApprovalMode, AiTopologyProgressPhase, TopologyAiSelection, AiContinuationRequired, AiModelChoice, AiTurnModel, WispFirstLookState, AssessmentAutonomyLevel } from '@breeze/shared';
 import { fetchWithAuth } from './auth';
@@ -458,7 +459,7 @@ function resetModelPicker(): void {
 
 /**
  * The org selected in the header, or null for none (All organizations).
- * orgStore is read lazily (the way helpStore is) so this store does not pull
+ * orgStore is read lazily so this store does not pull
  * the org/auth graph in at import time.
  */
 async function readSelectedOrgId(): Promise<string | null> {
@@ -925,8 +926,10 @@ export const useAiStore = create<AiState>()(
     }
     const opening = !get().isOpen;
     if (opening) {
-      import('./helpStore').then(({ useHelpStore }) => useHelpStore.getState().close()).catch((err) => console.warn('[AiStore] Failed to close help panel:', err));
+      claimDock('ai');
       closeSidebarNotifications(get().sessionId);
+    } else {
+      releaseDock('ai');
     }
     set({ isOpen: opening });
   },
@@ -937,11 +940,14 @@ export const useAiStore = create<AiState>()(
       get().focusWispPageComposer();
       return;
     }
-    import('./helpStore').then(({ useHelpStore }) => useHelpStore.getState().close()).catch((err) => console.warn('[AiStore] Failed to close help panel:', err));
+    claimDock('ai');
     closeSidebarNotifications(get().sessionId);
     set({ isOpen: true });
   },
-  close: () => set({ isOpen: false }),
+  close: () => {
+    releaseDock('ai');
+    set({ isOpen: false });
+  },
   // A claim on the thread an open pane shows hands off to the page (a client
   // navigation to /wisp carries the pane in open, or History picks that
   // thread): a pane left open would be a dead end, and closing it makes it
@@ -959,6 +965,7 @@ export const useAiStore = create<AiState>()(
     // #9429: the page composer is where the user now looks at this
     // conversation, as opening the pane would be: drop its notifications.
     closeSidebarNotifications(get().sessionId);
+    releaseDock('ai');
     set((s) => ({ isOpen: false, wispPageComposerFocusRequest: s.wispPageComposerFocusRequest + 1 }));
   },
   clearError: () => set({ error: null, errorCode: null, errorDetail: null, retryTarget: null, errorStatus: null }),
@@ -1114,6 +1121,7 @@ export const useAiStore = create<AiState>()(
   // so the tech gets an answer without retyping the context.
   startDeviceTask: async (deviceId, ctx, initialMessage) => {
     useAiModelPickerStore.getState().clearSelection();
+    claimDock('ai');
     set({ pageContext: ctx, sessionId: null, sessionOrgId: null, messages: [], isFlagged: false, flagReason: null, transcriptPurgedAt: null, isOpen: true });
     await get().createSession({ deviceId });
     // Only send if the session was actually created — createSession leaves
@@ -2171,6 +2179,8 @@ export const useAiStore = create<AiState>()(
   )
 );
 
+registerDockTool('ai', { close: () => useAiStore.getState().close() });
+
 // #9427: once the bound session changes (a committed rebind, a release, the
 // #5684 org-mismatch drop), the attach that followed the old one stops now —
 // its reader is cancelled instead of waiting for its next frame.
@@ -2195,4 +2205,6 @@ registerLogoutHook(() => {
   abortCurrentAttach();
   useAiModelPickerStore.getState().reset();
   useAiStore.setState(useAiStore.getInitialState(), true);
+  // The reset closes the panel without close(): let go of its dock claim too.
+  releaseDock('ai');
 });

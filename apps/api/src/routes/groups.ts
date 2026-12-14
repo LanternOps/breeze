@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { and, desc, eq, inArray, isNull, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { configPolicyAssignments, configurationPolicies, deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
-import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { authMiddleware, isInteractiveUserSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { confirmReviewChangeSchema, type ReviewChangeOptions } from '../services/deviceGroupReviewChange';
 import { evaluateFilterWithPreview, FilterQueryTimeoutError } from '../services/filterEngine';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
 import {
@@ -28,6 +29,7 @@ import { writeRouteAudit } from '../services/auditEvents';
 import type { FilterConditionGroup } from '../services/filterEngine';
 import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from '../services/permissions';
 import { PG_UUID_REGEX } from '../utils/uuid';
+import { groupSiteAllowed } from '../services/groupSiteAccess';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGroupDelete';
 
@@ -37,7 +39,11 @@ import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGr
 import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
 import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
-import { ERROR_CODES } from '@breeze/shared';
+import { canReadGroup, ensureOrgAccess, memberOrgCondition } from '../services/deviceGroupReadAccess';
+import { groupsExecutionRoutes } from './groupsExecution';
+import { groupsAdmissionsRoutes } from './groupsAdmissions';
+import { BULK_GROUP_MEMBERSHIP_CAP, ERROR_CODES, withFilterBounds, type GroupExecutionSummary } from '@breeze/shared';
+import { summarizeGroupExecution, UNAVAILABLE_EXECUTION } from '../services/groupExecutionSummary';
 
 type GroupRouteEnv = { Variables: { resolvedGroup: typeof deviceGroups.$inferSelect } };
 export const groupRoutes = new Hono<GroupRouteEnv>();
@@ -104,6 +110,12 @@ type DeviceGroup = {
   updatedAt: string;
   deviceIds?: string[];
   policy?: { id: string; name: string };
+  /**
+   * What an execution feature does with the group (#13824, C1): on the list,
+   * the read and the save answer; null for a redacted group. Absent on the
+   * create and delete answers.
+   */
+  execution?: GroupExecutionSummary | null;
 };
 
 type GroupMembership = {
@@ -116,7 +128,24 @@ type GroupMembership = {
 
 // The rule's shape. Deliberately loose about fields, operators and values:
 // validateFilter checks those in the save path (services/deviceGroupSave.ts).
-const filterConditionGroupSchema = groupFilterConditionGroupSchema;
+// A request's rule is within the filter limits (MAX_FILTER_CONDITIONS,
+// MAX_FILTER_DEPTH), checked before the recursive parse; stored rules are read
+// with the unlimited shape.
+const filterConditionGroupSchema = withFilterBounds(groupFilterConditionGroupSchema);
+
+/**
+ * The device ids of one membership request: at most `BULK_GROUP_MEMBERSHIP_CAP`,
+ * refused above it with `TOO_MANY_DEVICES`. Group create, add and remove share it.
+ */
+const membershipDeviceIdsSchema = z.array(z.string().guid()).superRefine((ids, ctx) => {
+  if (ids.length > BULK_GROUP_MEMBERSHIP_CAP) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `At most ${BULK_GROUP_MEMBERSHIP_CAP} devices per request`,
+      params: { code: ERROR_CODES.TOO_MANY_DEVICES },
+    });
+  }
+});
 
 const listGroupsQuerySchema = z.object({
   ownerScope: z.enum(['organization', 'partner', 'all']).default('organization'),
@@ -160,7 +189,7 @@ const createGroupSchema = z.object({
   ownerScope: z.enum(['organization', 'partner']).default('organization'),
   orgId: z.string().guid().optional(),
   siteId: z.string().guid().optional(),
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1, 'Group name is required').max(255),
   description: groupDescriptionField,
   type: z.enum(['static', 'dynamic']).default('static'),
   rules: z.any().optional(),
@@ -172,12 +201,12 @@ const createGroupSchema = z.object({
    * 400 above (#3159). Validated against the group's own org and site before
    * the group row is written.
    */
-  deviceIds: z.array(z.string().guid()).optional(),
+  deviceIds: membershipDeviceIdsSchema.optional(),
   parentId: z.string().guid().optional()
 });
 
 const updateGroupSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
+  name: z.string().trim().min(1, 'Group name is required').max(255).optional(),
   description: groupDescriptionField,
   siteId: z.string().guid().nullable().optional(),
   type: z.enum(['static', 'dynamic']).optional(),
@@ -187,18 +216,11 @@ const updateGroupSchema = z.object({
 });
 
 const addDevicesSchema = z.object({
-  deviceIds: z.array(z.string().guid()).min(1)
+  deviceIds: membershipDeviceIdsSchema.min(1)
 });
 
-/**
- * Per-request cap of `POST /:id/devices/remove` (#9866). MIRRORED by
- * `BULK_GROUP_MEMBERSHIP_CAP` in apps/web/src/components/devices/bulkActionGating.ts,
- * which disables the device-list bulk items above it rather than chunking.
- */
-export const BULK_GROUP_MEMBERSHIP_CAP = 500;
-
 const removeDevicesSchema = z.object({
-  deviceIds: z.array(z.string().guid()).min(1).max(BULK_GROUP_MEMBERSHIP_CAP)
+  deviceIds: membershipDeviceIdsSchema.min(1)
 });
 
 const groupIdParamSchema = z.object({
@@ -211,21 +233,6 @@ const deviceIdParamSchema = z.object({
 });
 
 groupRoutes.use('*', authMiddleware);
-
-async function ensureOrgAccess(
-  orgId: string,
-  auth: Pick<AuthContext, 'scope' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>
-) {
-  if (auth.scope === 'organization') {
-    return auth.orgId === orgId;
-  }
-
-  if (auth.scope === 'partner') {
-    return auth.canAccessOrg(orgId);
-  }
-
-  return true;
-}
 
 async function getOrgIdsForAuth(
   auth: Pick<AuthContext, 'scope' | 'orgId' | 'accessibleOrgIds'>
@@ -240,14 +247,6 @@ async function getOrgIdsForAuth(
   }
 
   return null;
-}
-
-async function canReadGroup(
-  group: typeof deviceGroups.$inferSelect,
-  auth: Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>,
-): Promise<boolean> {
-  if (group.orgId !== null) return ensureOrgAccess(group.orgId, auth);
-  return auth.scope === 'system' || (auth.scope === 'partner' && auth.partnerOrgAccess !== 'none' && group.partnerId !== null && group.partnerId === auth.partnerId);
 }
 
 function redactPartnerGroup(group: typeof deviceGroups.$inferSelect, auth: Pick<AuthContext, 'scope'>): boolean {
@@ -291,7 +290,7 @@ const requireReadableGroup = createMiddleware<GroupRouteEnv>(async (c, next) => 
 function orgReadRow(row: OrgSessionPartnerGroupRow): typeof deviceGroups.$inferSelect {
   return { ...row, orgId: null, siteId: null, parentId: null, rules: null, description: null, createdBy: null,
     filterConditions: null, filterFieldsUsed: [], filterRevision: 1,
-    evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0 };
+    evaluatedRevision: 0, evaluatedAt: null, evaluationFailedOrgs: 0, evaluationFailedAt: null, fanOutOwedAt: null, reviewSettledRevision: null };
 }
 
 async function getGroupForReadView(groupId: string, auth: AuthContext) {
@@ -303,30 +302,9 @@ async function getGroupForReadView(groupId: string, auth: AuthContext) {
   return row ? orgReadRow(row) : null;
 }
 
-function memberOrgCondition(auth: AuthContext, requestedOrgId?: string): SQL | undefined {
-  if (requestedOrgId && auth.scope !== 'system' && !(auth.accessibleOrgIds ?? []).includes(requestedOrgId)) return sql`false`;
-  if (auth.scope === 'organization') return auth.orgId ? eq(deviceGroupMemberships.orgId, auth.orgId) : sql`false`;
-  if (auth.scope === 'partner') return and(
-    inArray(deviceGroupMemberships.orgId, auth.accessibleOrgIds ?? []),
-    requestedOrgId ? eq(deviceGroupMemberships.orgId, requestedOrgId) : undefined,
-  );
-  return requestedOrgId ? eq(deviceGroupMemberships.orgId, requestedOrgId) : undefined;
-}
-
-/**
- * Site-axis gate for an existing group. RLS only defends the org axis, so a
- * site-restricted org user could otherwise mutate/delete a group bound to a
- * site outside their allowlist (same org). Org-wide groups (siteId null) fail
- * closed for site-restricted callers. Empty/unset allowlist (partner/system
- * scope) = full access.
- */
-export function groupSiteAllowed(
-  group: { siteId: string | null },
-  perms: UserPermissions | undefined
-): boolean {
-  if (!perms?.allowedSiteIds) return true;
-  return typeof group.siteId === 'string' && canAccessSite(perms, group.siteId);
-}
+// The site-axis gate for an existing group lives in services/groupSiteAccess so
+// other group readers apply the same rule; re-exported for existing importers.
+export { groupSiteAllowed };
 
 async function getDeviceCountForGroup(groupId: string, auth?: AuthContext): Promise<number> {
   const [result] = await db
@@ -360,7 +338,8 @@ function mapGroupRow(
   deviceCount: number,
   redact: boolean,
   deviceIds?: string[],
-  policy?: { id: string; name: string } | null
+  policy?: { id: string; name: string } | null,
+  execution?: Map<string, GroupExecutionSummary>,
 ): DeviceGroup {
   const result: DeviceGroup = {
     id: group.id,
@@ -372,7 +351,7 @@ function mapGroupRow(
     type: group.type,
     rules: redact ? null : group.rules,
     filterConditions: redact ? null : group.filterConditions as FilterConditionGroup | null,
-    filterFieldsUsed: redact ? [] : group.filterFieldsUsed ?? [],
+    filterFieldsUsed: redact || group.type === 'static' ? [] : group.filterFieldsUsed ?? [],
     parentId: group.parentId,
     ownerScope: group.orgId === null ? 'partner' : 'organization',
     evaluation: redact ? null : groupEvaluationState(group),
@@ -385,7 +364,19 @@ function mapGroupRow(
   if (deviceIds) {
     result.deviceIds = deviceIds;
   }
+  if (execution) {
+    result.execution = redact ? null : execution.get(group.id.toLowerCase()) ?? UNAVAILABLE_EXECUTION;
+  }
   return result;
+}
+
+/** The execution summary of each group the caller sees unredacted (one judge call). */
+async function executionFor(
+  groups: ReadonlyArray<typeof deviceGroups.$inferSelect>,
+  auth: AuthContext,
+  perms: UserPermissions | undefined,
+): Promise<Map<string, GroupExecutionSummary>> {
+  return summarizeGroupExecution(groups.filter((group) => !redactPartnerGroup(group, auth)).map((group) => group.id), auth, perms);
 }
 
 // GET / - List groups for the org
@@ -578,6 +569,7 @@ groupRoutes.get(
       }
     }
 
+    const execution = await executionFor(results, auth, perms);
     const data = results.map((group) =>
       mapGroupRow(
         group,
@@ -585,7 +577,8 @@ groupRoutes.get(
         countMap.get(group.id) ?? 0,
         redactPartnerGroup(group, auth),
         membershipMap?.get(group.id),
-        groupPolicyMap.get(group.id)
+        groupPolicyMap.get(group.id),
+        execution,
       )
     );
 
@@ -602,6 +595,15 @@ groupRoutes.get(
   zValidator('query', unconvertedSavedFiltersQuerySchema),
   unconvertedSavedFiltersHandler,
 );
+
+// POST /execution-verdicts - what an execution feature does with each chosen
+// group (feature #13824 A0a). Mounted here so this router's authMiddleware runs
+// first; before `/:id`.
+groupRoutes.route('/', groupsExecutionRoutes);
+
+// GET|POST /:id/admissions - a reviewed group's review list and a person's
+// decisions about its members (feature #13824 A3a).
+groupRoutes.route('/', groupsAdmissionsRoutes);
 
 // GET /:id - Get single group
 groupRoutes.get(
@@ -653,7 +655,8 @@ groupRoutes.get(
         deviceCount,
         redactPartnerGroup(group, auth),
         undefined,
-        assignedPolicy ? { id: assignedPolicy.policyId, name: assignedPolicy.policyName } : null
+        assignedPolicy ? { id: assignedPolicy.policyId, name: assignedPolicy.policyName } : null,
+        await executionFor([group], auth, perms),
       ),
     });
   }
@@ -807,15 +810,43 @@ groupRoutes.patch(
     const { id } = c.req.valid('param');
 
     const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     if (group.orgId === null && !canManagePartnerWidePolicies(auth))
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
-    if (group.orgId === null && !groupSiteAllowed(group, c.get('permissions') as UserPermissions | undefined))
+    // The site ceiling is refused before the `expectedUpdatedAt` compare below,
+    // so a caller outside the group's site learns nothing from the precondition.
+    if (!groupSiteAllowed(group, perms))
       return c.json({ error: 'Access to this site denied' }, 403);
     const body = await parseGroupRequestBody(c.req);
     if (!body.ok) return c.json({ error: body.error }, 400);
     const parsed = updateGroupSchema.safeParse(body.body);
     if (!parsed.success) return c.json(formatZodError(parsed.error), 400);
     const payload = parsed.data;
+    // Optional precondition (#13450): the group's `updatedAt` as the client
+    // last read it. Parsed apart from the payload, so it is never a stored or
+    // audited field. A mismatch with the group the middleware resolved answers here; the
+    // save repeats the compare in its UPDATE, so a save that commits between
+    // this read and that write still refuses this one.
+    const precondition = z.object({ expectedUpdatedAt: z.string().datetime({ offset: true }).optional() }).safeParse(body.body);
+    if (!precondition.success) return c.json(formatZodError(precondition.error), 400);
+    const expectedUpdatedAt = precondition.data.expectedUpdatedAt === undefined
+      ? undefined
+      : new Date(precondition.data.expectedUpdatedAt).toISOString();
+    if (expectedUpdatedAt !== undefined && group.updatedAt.toISOString() !== expectedUpdatedAt) {
+      return c.json({
+        error: 'This group was changed after you loaded it, so nothing was saved. Reload it and make your change again.',
+        code: ERROR_CODES.GROUP_CHANGED,
+      }, 409);
+    }
+    // Review changes the save causes are confirmed per group (#13824 C7).
+    const confirmation = confirmReviewChangeSchema.safeParse(body.body);
+    if (!confirmation.success) return c.json(formatZodError(confirmation.error), 400);
+    const review: ReviewChangeOptions = {
+      confirm: confirmation.data.confirmReviewChange ?? [],
+      interactive: isInteractiveUserSession(auth),
+      actor: { userId: auth.user.id, email: auth.user.email, request: c, requestId: c.get('requestCorrelationId') },
+      consumerReader: { auth, permissions: async () => perms },
+    };
     if (group.orgId === null) {
       if (payload.siteId != null || payload.parentId != null || payload.type === 'static' || payload.filterConditions === null || payload.rules !== undefined)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have a site, parent or rules' }, 400);
@@ -823,14 +854,13 @@ groupRoutes.patch(
         name: payload.name,
         description: payload.description,
         filterConditions: payload.filterConditions ?? undefined,
-      }, { scope: auth.scope, partnerId: auth.partnerId });
+      }, { scope: auth.scope, partnerId: auth.partnerId }, expectedUpdatedAt, review);
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const updated = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.update', resourceType: 'device_group', resourceId: id, resourceName: updated.name, details: { changedFields: Object.keys(payload) } });
-      return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false) });
+      return c.json({ data: mapGroupRow(updated, auth, await getDeviceCountForGroup(id, auth), false, undefined, undefined, await executionFor([updated], auth, perms)) });
     }
 
-    const perms = c.get('permissions') as UserPermissions | undefined;
     const orgGroup = { ...group, orgId: group.orgId };
 
     // Shared with the assistant's manage_groups update (services/deviceGroupSave.ts):
@@ -848,6 +878,7 @@ groupRoutes.patch(
       parentId: payload.parentId,
     }, {
       request: async () => {
+        // Repeats the handler's site check, so the callback stands on its own.
         if (!groupSiteAllowed(group, perms)) return { status: 403, body: { error: 'Access to this site denied' } };
         if (payload.parentId) {
           if (payload.parentId === id) return { status: 400, body: { error: 'Group cannot be its own parent' } };
@@ -863,6 +894,8 @@ groupRoutes.patch(
         return null;
       },
       groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
+      expectedUpdatedAt,
+      review,
     });
     if (!saved.ok) return refusalResponse(c, saved.refusal);
     const updated = saved.group;
@@ -878,7 +911,9 @@ groupRoutes.patch(
       }
     });
 
-    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth)) });
+    // The save answer carries the summary, so a narrowed rule's admitted devices
+    // it no longer matches show as `removalProposed`.
+    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth), undefined, undefined, await executionFor([updated], auth, perms)) });
   }
 );
 

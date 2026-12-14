@@ -118,7 +118,10 @@ const securityActions = new Set([
   'automation.policy.evaluate',
   // Written by agentAuth when an agent token is presented from a new source IP —
   // NAT/mobility churn, or a stolen token being replayed elsewhere.
-  'agent.source.ip.changed'
+  'agent.source.ip.changed',
+  // Written once per window when a device reaches its daily ceiling of
+  // source-address change rows; later changes in the window are only counted.
+  'agent.source.ip.change_limit_reached'
 ]);
 
 const complianceActions = new Set([

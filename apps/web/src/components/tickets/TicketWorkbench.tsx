@@ -8,7 +8,8 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import { runAction, ActionError } from '../../lib/runAction';
-import { permanentAttachmentRejection } from './ticketAttachmentErrors';
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
+import { useTicketOnScreen } from './useTicketOnScreen';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
@@ -30,6 +31,7 @@ import type { TicketType } from './ticketType';
 import type { TicketDetail, TicketStatus, TicketPriority } from './ticketConfig';
 import type { OrgOption, UserOption } from './ticketWorkbenchTypes';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { onTimerChanged, onBillingChanged } from '../../lib/timerActions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -38,6 +40,7 @@ import WispTalkButton from '@/components/wisp/WispTalkButton';
 
 interface Props {
   ticketId: string;
+  focusCommentId?: string | null;
   onChanged?: () => void;       // queue refresh hook (debounced background reconcile)
   // Optimistic row patch: lets the host update the matching queue row in place
   // the instant a mutation lands, so the list reflects the change without waiting
@@ -82,7 +85,7 @@ function sameTicket(a: TicketDetail, b: TicketDetail): boolean {
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 }
 
-export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, onDeleted, onMerged, onReady, expanded, namesPage, resolveRequestToken, composeRequest, refreshToken, assignees: assigneesProp, categories = [], resolveToast = true }: Props) {
+export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, onTicketPatched, onDeleted, onMerged, onReady, expanded, namesPage, resolveRequestToken, composeRequest, refreshToken, assignees: assigneesProp, categories = [], resolveToast = true }: Props) {
   const { t } = useTranslation('tickets');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
@@ -122,6 +125,13 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // Below 1024px the conversation and the situation column are two tabs.
   const wide = useMediaQuery('(min-width: 1024px)', true);
   const [focusTab, setFocusTab] = useState<FocusTab>('conversation');
+  // Reveal the tab before the feed consumes the anchor, including late arrivals.
+  const anchor = focusCommentId && ticket?.comments?.find(c =>
+    c.id === focusCommentId && !c.deleted && (c.commentType === 'comment' || c.commentType === 'internal')
+  )?.id;
+  useEffect(() => {
+    if (anchor) setFocusTab('conversation');
+  }, [anchor]);
   const tabRefs = useRef<Record<FocusTab, HTMLButtonElement | null>>({ conversation: null, details: null });
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { can } = usePermissions();
@@ -228,7 +238,14 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   useEffect(() => { if (loadedId) onReadyRef.current?.(loadedId); }, [loadedId]);
 
   // Load the partner's canned responses once; failure just leaves the picker hidden.
+  // Response templates are partner-only on the API: an organization-scope token
+  // gets an empty picker without asking (#13578).
+  const orgScope = useIsOrganizationScope();
   useEffect(() => {
+    if (orgScope) {
+      setCannedTemplates([]);
+      return;
+    }
     listCannedResponses()
       .then(setCannedTemplates)
       .catch((e) => {
@@ -238,7 +255,7 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
         console.debug('[TicketWorkbench] canned responses unavailable; hiding picker', e);
         setCannedTemplates([]);
       });
-  }, []);
+  }, [orgScope]);
 
   // Merge-variable values resolved from the current ticket + signed-in agent,
   // applied when a canned response is inserted into the composer. `partner_name`
@@ -283,6 +300,12 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
+  useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
+  useEffect(() => {
+    if ((wide || focusTab === 'conversation') && ticket?.comments && ticket.id === ticketId) {
+      useTicketSessionStore.getState().noteThreadShown(ticketId, ticket);
+    }
+  }, [ticketId, ticket, wide, focusTab]);
   const assistLive = useAssistLive({ ticketId, ticket, reloadFeed: reloadLiveFeed, reloadTicket: reloadAfterRefusedJoin });
 
   // Bulk actions in the queue mutate tickets behind the pane's back; the parent
@@ -405,12 +428,15 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // Fetch ticket config once (module-cached across islands). Failure leaves
   // config null, which keeps the six-core-status fallback select fully working.
   useEffect(() => {
+    // /ticket-config is partner-only on the API: an organization-scope token
+    // keeps the null/core-status fallback without a guaranteed 403 (#13578).
+    if (orgScope) return;
     let cancelled = false;
     void fetchTicketConfig().then((c) => {
       if (!cancelled && c) setConfig(c);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [orgScope]);
 
   // Reload the feed (time-entry lines appear) when timer stops or parts/time change.
   useEffect(() => {
@@ -646,31 +672,15 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
    * transient failure (network, 429, 5xx) is toasted by runAction and the
    * composer keeps it as a retryable chip.
    */
-  const uploadAttachment = useCallback(async (file: File): Promise<{ id: string }> => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await runAction({
-      request: () => fetchWithAuth(`/tickets/${ticketId}/attachments`, { method: 'POST', body: form }),
-      errorFallback: t('ticketWorkbench.toast.attachmentFailed'),
-      // The composer explains a permanent refusal itself (localized, names the file).
-      suppressErrorToast: (status, code) => permanentAttachmentRejection(status, code) !== null,
-      onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-    });
-    const id = (res as { data?: { id?: string } } | undefined)?.data?.id;
-    if (!id) throw new Error('upload returned no attachment id');
-    return { id };
-  }, [ticketId, t]);
+  const uploadAttachment = useCallback((file: File) =>
+    useTicketSessionStore.getState().upload(ticketId, file), [ticketId]);
 
-  const sendComment = useCallback(async (content: string, isPublic: boolean, attachmentIds: string[] = []) => {
-    await runAction({
-      request: () => fetchWithAuth(`/tickets/${ticketId}/comments`, { method: 'POST', body: JSON.stringify({ content, isPublic, attachmentIds }) }),
-      errorFallback: t('ticketWorkbench.toast.replyFailed'),
-      onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-    });
+  const sendComment = useCallback(async (content: string, isPublic: boolean) => {
+    await useTicketSessionStore.getState().send(ticketId, content, isPublic);
     // The new comment can only come from the server; reconcile in the background
     // so the composer releases the instant the POST lands (the feed fills in next).
     afterMutation();
-  }, [ticketId, afterMutation, t]);
+  }, [ticketId, afterMutation]);
 
   const handleEditComment = useCallback((commentId: string, content: string) => {
     void runAction({
@@ -839,6 +849,7 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
         >
           <div className="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible max-sm:basis-auto">
             <TicketConversation
+              focusCommentId={wide || focusTab === 'conversation' ? anchor : null}
               ticket={ticket}
               merged={merged}
               onSaveDescription={(description) => handleFieldSave({ description })}

@@ -165,7 +165,10 @@ export default function SoftwareInventory({
         ? i18n.t("policies:software.softwareInventory.failedToApprove")
         : i18n.t("policies:software.softwareInventory.failedToDeny");
     try {
-      const result = await runAction<{ overrides?: SoftwarePolicyCompetitor[] }>({
+      const result = await runAction<{
+        overrides?: SoftwarePolicyCompetitor[];
+        defaultConfigPolicyLink?: { linked: boolean; error?: string };
+      }>({
         request: () =>
           fetchWithAuth(`/software-inventory/${action}`, {
             method: "POST",
@@ -188,6 +191,18 @@ export default function SoftwareInventory({
           message: i18n.t("policies:software.softwareInventory.nowOverridesPolicies", {
             policy: listName,
             names: competitorList(result.overrides),
+          }),
+        });
+      }
+      // The entry is saved; the org's default configuration policy may not be
+      // linked to it (the API says why, e.g. it carries Privileged Access settings).
+      const link = result?.defaultConfigPolicyLink;
+      if (link && link.linked === false) {
+        showToast({
+          type: "warning",
+          message: i18n.t("policies:software.softwareInventory.defaultListNotLinked", {
+            policy: listName,
+            reason: link.error ?? "",
           }),
         });
       }

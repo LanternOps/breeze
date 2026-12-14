@@ -18,6 +18,7 @@ import type { BackupJob, BackupVerification, BackupVerificationStatus } from './
 import { recomputeRecoveryReadinessForDevice } from './readinessCalculator';
 import {
   BackupVerificationDispatchError,
+  BackupVerificationTenantInactiveError,
   listBackupVerifications,
   persistVerificationToDb,
   runScheduledBackupVerification,
@@ -669,7 +670,15 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
       });
       created += 1;
     } catch (error) {
-      if (error instanceof BackupVerificationDispatchError) {
+      if (error instanceof BackupVerificationTenantInactiveError) {
+        // Expected while the device's organization or partner is not active.
+        recordBackupVerificationSkip('integrity', 'tenant_inactive');
+        console.debug('[backupVerification] Skipping post-backup integrity check: organization or partner not active', {
+          orgId: effectiveOrgId,
+          deviceId: job.deviceId,
+          backupJobId: job.id,
+        });
+      } else if (error instanceof BackupVerificationDispatchError) {
         recordBackupVerificationSkip('integrity', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
         console.info('[backupVerification] Skipping post-backup integrity check because dispatch could not start', {
           orgId: effectiveOrgId,
@@ -835,7 +844,15 @@ export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreT
     });
     return true;
   } catch (error) {
-    if (error instanceof BackupVerificationDispatchError) {
+    if (error instanceof BackupVerificationTenantInactiveError) {
+      // Expected while the device's organization or partner is not active.
+      recordBackupVerificationSkip('test_restore', 'tenant_inactive');
+      console.debug('[backupVerification] Skipping scheduled restore test: organization or partner not active', {
+        orgId: target.orgId,
+        deviceId: target.deviceId,
+        backupJobId: target.backupJobId,
+      });
+    } else if (error instanceof BackupVerificationDispatchError) {
       recordBackupVerificationSkip('test_restore', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
       console.info('[backupVerification] Skipping scheduled restore test because dispatch could not start', {
         orgId: target.orgId,

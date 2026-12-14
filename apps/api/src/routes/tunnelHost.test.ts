@@ -51,8 +51,11 @@ const { rateMock, slotMock, releaseMock } = vi.hoisted(() => {
   };
 });
 vi.mock('../services/tunnelHttpBudget', () => ({ checkTunnelHttpRate: rateMock, acquireTunnelHttpSlot: slotMock }));
-const { metricMock } = vi.hoisted(() => ({ metricMock: vi.fn() }));
-vi.mock('../services/tunnelHttpMetrics', () => ({ recordTunnelHttpOutcome: metricMock }));
+const { metricMock, oversizeMetricMock } = vi.hoisted(() => ({ metricMock: vi.fn(), oversizeMetricMock: vi.fn() }));
+vi.mock('../services/tunnelHttpMetrics', () => ({
+  recordTunnelHttpOutcome: metricMock,
+  recordTunnelRewriteOversize: oversizeMetricMock,
+}));
 
 import { TUNNEL_COOKIE_BLOCKED_MESSAGE_TYPE, tunnelHostRoutes } from './tunnelHost';
 import { __resetTunnelOriginConfigForTests } from '../config/tunnelOrigin';
@@ -111,6 +114,7 @@ beforeEach(() => {
   slotMock.mockResolvedValue({ ok: true, release: releaseMock });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.TUNNEL_ORIGIN_TEMPLATE;
   delete process.env.TUNNEL_FRAME_ANCESTOR;
   __resetTunnelOriginConfigForTests();
@@ -461,6 +465,50 @@ describe('proxied requests', () => {
     expect(html).toContain('href="/a"');
     expect(html).toContain('href="b"');
     expect(html).not.toContain('<base');
+  });
+
+  it('passes an oversized HTML body through unrewritten with a status header', async () => {
+    vi.stubEnv('TUNNEL_REWRITE_MAX_BYTES', String(64 * 1024));
+    const cookie = await enter();
+    const page = '<html><head></head><body><a href="http://192.168.1.50/a">x</a></body></html>' + ' '.repeat(70 * 1024);
+    sendCommandMock.mockResolvedValueOnce(agentOk({
+      headers: { 'content-type': ['text/html'], 'x-breeze-tunnel-rewrite': ['device'] }, body: page,
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await req('/', sameOrigin(cookie));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(page);
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBe('skipped; reason=size');
+    expect(oversizeMetricMock).toHaveBeenCalledWith('host', 'passthrough');
+    expect(metricMock).toHaveBeenCalledWith('host', 'proxied');
+    expectBaseHeaders(res);
+    warn.mockRestore();
+  });
+
+  it('refuses an oversized HTML body with 502 when configured to', async () => {
+    vi.stubEnv('TUNNEL_REWRITE_MAX_BYTES', String(64 * 1024));
+    vi.stubEnv('TUNNEL_REWRITE_OVERSIZE', 'refuse');
+    const cookie = await enter();
+    sendCommandMock.mockResolvedValueOnce(agentOk({
+      headers: { 'content-type': ['text/html'] }, body: '<html></html>' + ' '.repeat(70 * 1024),
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await req('/', sameOrigin(cookie));
+    expect(res.status).toBe(502);
+    expect(await res.text()).toMatch(/too large for the network proxy to rewrite/);
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBe('refused; reason=size');
+    expect(oversizeMetricMock).toHaveBeenCalledWith('host', 'refuse');
+    expect(metricMock).toHaveBeenCalledWith('host', 'dispatch_failed');
+    warn.mockRestore();
+  });
+
+  it('drops a device-sent rewrite status header when the body is rewritten', async () => {
+    const cookie = await enter();
+    sendCommandMock.mockResolvedValueOnce(agentOk({
+      headers: { 'content-type': ['text/html'], 'x-breeze-tunnel-rewrite': ['device'] }, body: '<html></html>',
+    }));
+    const res = await req('/', sameOrigin(cookie));
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBeNull();
   });
 
   it('passes a bodiless device status (204/304) through without a body', async () => {

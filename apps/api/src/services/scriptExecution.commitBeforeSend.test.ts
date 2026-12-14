@@ -22,6 +22,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const txState = vi.hoisted(() => ({ open: 0 }));
 const events = vi.hoisted(() => [] as Array<{ kind: 'create' | 'send'; deviceId: string; open: number }>);
 
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),

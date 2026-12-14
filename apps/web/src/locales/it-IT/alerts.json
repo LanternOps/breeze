@@ -999,5 +999,13 @@
     "label": "Elemento interessato",
     "backupWorkload": "Carico di backup",
     "topologySite": "Sito topologico"
+  },
+  "alertResolution": {
+    "automatically": "Automaticamente",
+    "reason": {
+      "condition_cleared": "La condizione è rientrata.",
+      "source_retired": "Il monitor non si applica più a questo dispositivo.",
+      "expired": "L'avviso è scaduto."
+    }
   }
 }

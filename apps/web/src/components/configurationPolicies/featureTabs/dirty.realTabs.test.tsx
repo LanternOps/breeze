@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // useFeatureLink: only fetchWithAuth and the toast are stubbed. One tab of each
 // save style: HardwareMonitoringTab passes `() => void persist()`, WarrantyTab
 // passes its async handleSave.
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { fetchWithAuth } from '../../../stores/auth';

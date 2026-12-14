@@ -1,0 +1,77 @@
+import { describe, it, expect } from 'vitest';
+import {
+  DEVICE_LIST_COLUMN_IDS,
+  DEVICE_LIST_SORT,
+  DEVICE_LIST_PROJECTION_SORT_KEYS,
+  DEVICE_LIST_SORT_KEYS,
+  DEVICE_LIST_CLASS_SORT_KEYS,
+  deviceListSortKeyAllowed,
+  isDeviceListSortKey,
+} from './deviceListColumns';
+
+describe('DEVICE_LIST_SORT', () => {
+  it('every DEVICE_LIST_COLUMN_IDS entry has a DEVICE_LIST_SORT entry', () => {
+    for (const id of DEVICE_LIST_COLUMN_IDS) expect(DEVICE_LIST_SORT[id], id).toBeDefined();
+    expect(Object.keys(DEVICE_LIST_SORT).sort()).toEqual([...DEVICE_LIST_COLUMN_IDS].sort());
+  });
+  it('every lostSort reason is non-empty', () => {
+    const lost = Object.entries(DEVICE_LIST_SORT).filter(([, v]) => 'lostSort' in v);
+    expect(lost.map(([k]) => k).sort()).toEqual(['attention', 'diskUsage', 'vpn']);
+    for (const [, v] of lost) expect((v as { lostSort: string }).lostSort.trim().length).toBeGreaterThan(0);
+  });
+  it('DEVICE_LIST_SORT_KEYS equals the keys of non-lostSort entries', () => {
+    const keys = Object.values(DEVICE_LIST_SORT).flatMap((v) => ('key' in v ? [v.key] : []));
+    expect([...DEVICE_LIST_SORT_KEYS].sort()).toEqual(keys.sort());
+  });
+  it('isDeviceListSortKey accepts a projection sort key, which is never a column key', () => {
+    expect(DEVICE_LIST_PROJECTION_SORT_KEYS).toEqual([
+      'software.app.version',
+      'patch.attention',
+      'patch.pending',
+      'patch.critical',
+      'patch.failed',
+      'patch.approved',
+      'patch.awaitingApproval',
+      'patch.os',
+      'patch.thirdParty',
+      'patch.staleImages',
+      'patch.lastActivity',
+      'patch.lastInstalledAt',
+      'patch.lastScannedAt',
+    ]);
+    for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
+      expect(isDeviceListSortKey(key)).toBe(true);
+      expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
+    }
+    expect(isDeviceListSortKey('software.app')).toBe(false);
+    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x']) {
+      expect(isDeviceListSortKey(unknown)).toBe(false);
+    }
+  });
+  it('isDeviceListSortKey accepts column keys and custom.<key> only', () => {
+    expect(isDeviceListSortKey('hostname')).toBe(true);
+    expect(isDeviceListSortKey('custom.my_field')).toBe(true);
+    expect(isDeviceListSortKey('custom.My-Field')).toBe(false);
+    expect(isDeviceListSortKey('custom.')).toBe(false);
+    expect(isDeviceListSortKey('attention')).toBe(false);
+    expect(isDeviceListSortKey('bogus')).toBe(false);
+  });
+});
+
+describe('deviceListSortKeyAllowed', () => {
+  it('agents sort by every column key; network, manual and all by their own subset', () => {
+    for (const key of DEVICE_LIST_SORT_KEYS) expect(deviceListSortKeyAllowed('agent', key)).toBe(true);
+    expect(deviceListSortKeyAllowed('agent', 'custom.cost_center')).toBe(true);
+    expect(deviceListSortKeyAllowed('all', 'hostname')).toBe(true);
+    expect(deviceListSortKeyAllowed('all', 'os')).toBe(false);
+    expect(deviceListSortKeyAllowed('all', 'custom.cost_center')).toBe(false);
+    expect(deviceListSortKeyAllowed('network', 'source')).toBe(true);
+    expect(deviceListSortKeyAllowed('manual', 'source')).toBe(false);
+    expect(deviceListSortKeyAllowed('manual', 'assetTag')).toBe(true);
+    // The union's keys are common to every class.
+    for (const key of DEVICE_LIST_CLASS_SORT_KEYS.all) {
+      expect(DEVICE_LIST_CLASS_SORT_KEYS.network).toContain(key);
+      expect(DEVICE_LIST_CLASS_SORT_KEYS.manual).toContain(key);
+    }
+  });
+});

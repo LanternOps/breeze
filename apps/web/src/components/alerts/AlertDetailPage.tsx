@@ -1,3 +1,4 @@
+import AlertResolutionInfo from './AlertResolutionInfo';
 import { useState, useEffect, useCallback } from 'react';
 import { usePermissions } from '../../lib/permissions';
 import { useTranslation } from 'react-i18next';
@@ -69,6 +70,9 @@ type Alert = AlertSubjectFields & {
   resolvedAt?: string;
   resolvedBy?: string;
   resolvedByName?: string | null;
+  // Why/how it resolved (#13577): stored note + machine reason, e.g. 'source_retired'.
+  resolutionNote?: string | null;
+  resolutionReason?: string | null;
   context?: Record<string, unknown>;
   contextData?: Record<string, unknown>;
   anomalyContext?: MetricAnomalyAlertContext | null;
@@ -641,6 +645,11 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                       </span>
                     )}
                   </p>
+                  <AlertResolutionInfo
+                    resolvedBy={alert.resolvedBy}
+                    resolutionReason={alert.resolutionReason}
+                    resolutionNote={alert.resolutionNote}
+                  />
                 </div>
               </div>
             )}

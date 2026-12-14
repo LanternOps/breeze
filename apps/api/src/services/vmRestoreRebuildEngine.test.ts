@@ -59,6 +59,7 @@ vi.mock('./backupMetrics', () => ({
 }));
 
 import { startRebuildEngineVmRestore, type RebuildEngineVmRestoreInput } from './vmRestoreRebuildEngine';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 
 const input: RebuildEngineVmRestoreInput = {
   orgId: ORG_ID,
@@ -290,5 +291,46 @@ describe('startRebuildEngineVmRestore — snapshot integrity', () => {
     expect(result.ok).toBe(true);
     expect(bindRecovery).toHaveBeenCalledWith(RECOVERY_ID);
     expect(bindRecovery.mock.invocationCallOrder[0]).toBeLessThan(mocks.queueBareMetalRebuild.mock.invocationCallOrder[0]!);
+  });
+});
+
+describe("startRebuildEngineVmRestore — host's organization or partner not active", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.select.mockReset();
+    mocks.insert.mockReset();
+    mocks.update.mockReset();
+  });
+
+  it('carries the refusal out, fails the restore job and cancels the recovery', async () => {
+    mocks.select
+      .mockReturnValueOnce(snapshotRow({ platform: 'linux', disks: [] }))
+      .mockReturnValueOnce(hostRow('linux'));
+    mockRowsAndQueue();
+    const failedJob = chainMock([]);
+    mocks.update.mockReset();
+    mocks.update.mockReturnValueOnce(failedJob);
+    mocks.cancelBareMetalRecovery.mockResolvedValue(undefined);
+    mocks.queueBareMetalRebuild.mockResolvedValue({
+      command: null,
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+
+    const result = await startRebuildEngineVmRestore(input);
+
+    expect(result).toEqual({
+      ok: false,
+      status: 502,
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+    expect(failedJob.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(mocks.recordBackupDispatchFailure).toHaveBeenCalledWith('manual_restore', 'enqueue_failed');
+    expect(mocks.cancelBareMetalRecovery).toHaveBeenCalledWith(expect.objectContaining({
+      recoveryId: RECOVERY_ID,
+      orgId: ORG_ID,
+      reason: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+    }));
   });
 });

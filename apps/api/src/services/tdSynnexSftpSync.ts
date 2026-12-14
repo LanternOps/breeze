@@ -12,7 +12,15 @@
  *     guard is HTTP-only and does not cover an SFTP socket, so we re-check here.
  *   - Only the password is a secret; it is encrypted at rest and redacted from
  *     every error string before it can reach last_sync_error / logs / Sentry.
+ *   - The server's SSH host key is verified. Its SHA256 fingerprint is pinned
+ *     in `settings.hostKey` on the first successful (authenticated) connection
+ *     to that host, and any later key that differs is refused. The refused
+ *     fingerprint is kept in `settings.hostKeyPresented` until an administrator
+ *     accepts it with acceptSftpHostKey. Each change of the refused key is
+ *     audited once. Every `settings` write re-reads the row under its lock and
+ *     changes only its own keys, so concurrent writes never undo each other.
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { promises as dns } from 'node:dns';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,6 +40,7 @@ import { encryptSecret, decryptForColumn } from './secretCrypto';
 import { isPrivateIp } from './urlSafety';
 import { parsePriceFile, type TdSynnexPriceRow, type TdSynnexRegion } from './tdSynnexPriceFile';
 import type { CatalogActor } from './catalogService';
+import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 
 const TABLE = 'td_synnex_sftp_integrations';
 const CREDENTIALS_COLUMN = 'credentials';
@@ -66,6 +75,8 @@ const SFTP_ERROR_STATUS = {
   SFTP_AUTH_FAILED: 422,
   SFTP_UNSUPPORTED_REGION: 400,
   SFTP_HOST_BLOCKED: 502,
+  SFTP_HOST_KEY_MISMATCH: 502,
+  SFTP_HOST_KEY_NOT_PRESENTED: 409,
   SFTP_FILE_NOT_FOUND: 404,
   SFTP_ARCHIVE_INVALID: 502,
   SFTP_FILE_TOO_LARGE: 502,
@@ -160,6 +171,67 @@ async function assertPublicHost(host: string): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Server host key
+// ---------------------------------------------------------------------------
+
+export interface PinnedHostKey {
+  host: string;
+  fingerprint: string;
+  pinnedAt: string;
+  /** Set when an administrator accepted a changed key; absent for a first-use pin. */
+  acceptedBy?: string | null;
+}
+
+export interface PresentedHostKey {
+  host: string;
+  fingerprint: string;
+  seenAt: string;
+}
+
+/** OpenSSH-style fingerprint of the raw SSH public-key blob: `SHA256:<base64, no padding>`. */
+export function sshHostKeyFingerprint(key: Buffer): string {
+  return `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+}
+
+function readPinnedHostKey(value: unknown): PinnedHostKey | null {
+  const rec = asRecord(value);
+  if (typeof rec.host !== 'string' || typeof rec.fingerprint !== 'string' || typeof rec.pinnedAt !== 'string') {
+    return null;
+  }
+  return {
+    host: rec.host,
+    fingerprint: rec.fingerprint,
+    pinnedAt: rec.pinnedAt,
+    ...(typeof rec.acceptedBy === 'string' ? { acceptedBy: rec.acceptedBy } : {}),
+  };
+}
+
+function readPresentedHostKey(value: unknown): PresentedHostKey | null {
+  const rec = asRecord(value);
+  if (typeof rec.host !== 'string' || typeof rec.fingerprint !== 'string' || typeof rec.seenAt !== 'string') {
+    return null;
+  }
+  return { host: rec.host, fingerprint: rec.fingerprint, seenAt: rec.seenAt };
+}
+
+/** The pinned / refused keys stored for `host`. A key stored for another host (region change) does not apply. */
+function hostKeysFor(settings: unknown, host: string): { pinned: PinnedHostKey | null; presented: PresentedHostKey | null } {
+  const rec = asRecord(settings);
+  const pinned = readPinnedHostKey(rec.hostKey);
+  const presented = readPresentedHostKey(rec.hostKeyPresented);
+  return {
+    pinned: pinned && pinned.host === host ? pinned : null,
+    presented: presented && presented.host === host ? presented : null,
+  };
+}
+
+function sameText(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
 interface ResolvedConfig {
   id: string;
   partnerId: string;
@@ -167,6 +239,7 @@ interface ResolvedConfig {
   accountNumber: string;
   password: string;
   enabled: boolean;
+  pinnedHostKey: PinnedHostKey | null;
 }
 
 function resolveConfig(row: typeof tdSynnexSftpIntegrations.$inferSelect | undefined): ResolvedConfig {
@@ -182,13 +255,15 @@ function resolveConfig(row: typeof tdSynnexSftpIntegrations.$inferSelect | undef
       'SFTP_NOT_CONFIGURED'
     );
   }
+  const region = assertRegion(row.region);
   return {
     id: row.id,
     partnerId: row.partnerId,
-    region: assertRegion(row.region),
+    region,
     accountNumber,
     password,
     enabled: row.enabled,
+    pinnedHostKey: hostKeysFor(row.settings, REGION_HOSTS[region].host).pinned,
   };
 }
 
@@ -228,9 +303,12 @@ function maskConfig(row: typeof tdSynnexSftpIntegrations.$inferSelect | undefine
       lastSyncError: null,
       lastFileName: null,
       lastRowCount: null,
+      hostKey: null,
+      hostKeyPresented: null,
     };
   }
   const creds = asRecord(row.credentials);
+  const keys = hostKeysFor(row.settings, REGION_HOSTS[assertRegion(row.region)].host);
   const hasPassword = typeof creds.password === 'string' && creds.password.length > 0;
   const accountNumber = (row.accountNumber ?? '').trim();
   return {
@@ -253,6 +331,10 @@ function maskConfig(row: typeof tdSynnexSftpIntegrations.$inferSelect | undefine
     lastSyncError: row.lastSyncError,
     lastFileName: row.lastFileName,
     lastRowCount: row.lastRowCount,
+    // The pinned server key, and a differing key the server presented and that
+    // was refused (null when none is waiting for review).
+    hostKey: keys.pinned,
+    hostKeyPresented: keys.presented,
   };
 }
 
@@ -376,14 +458,164 @@ export async function getSftpIntegrationId(actor: CatalogActor): Promise<string>
   return row.id;
 }
 
+/**
+ * An administrator accepts the key the server presented after a refused
+ * connection. Only the exact fingerprint that was refused can be accepted, so
+ * the action can never pin a key nobody has seen.
+ */
+export async function acceptSftpHostKey(actor: CatalogActor, fingerprint: string) {
+  const partnerId = requirePartner(actor);
+  // Locked read: the settings written below are built from this row, so no
+  // concurrent pin or refusal record can be overwritten by a stale copy.
+  const [row] = await db.select().from(tdSynnexSftpIntegrations)
+    .where(eq(tdSynnexSftpIntegrations.partnerId, partnerId))
+    .for('update');
+  if (!row) {
+    throw new TdSynnexSftpError('TD SYNNEX SFTP integration is not configured', 'SFTP_NOT_CONFIGURED');
+  }
+  const host = REGION_HOSTS[assertRegion(row.region)].host;
+  const { pinned, presented } = hostKeysFor(row.settings, host);
+  if (!presented || !sameText(presented.fingerprint, fingerprint)) {
+    throw new TdSynnexSftpError(
+      'That host key is not the one the TD SYNNEX SFTP server last presented — run Test again and accept the fingerprint it reports',
+      'SFTP_HOST_KEY_NOT_PRESENTED'
+    );
+  }
+
+  const { hostKeyPresented: _accepted, ...rest } = asRecord(row.settings);
+  const settings = {
+    ...rest,
+    hostKey: {
+      host,
+      fingerprint: presented.fingerprint,
+      pinnedAt: new Date().toISOString(),
+      acceptedBy: actor.userId ?? null,
+    },
+  };
+  const [saved] = await db.update(tdSynnexSftpIntegrations)
+    .set({ settings, updatedAt: new Date() })
+    .where(and(
+      eq(tdSynnexSftpIntegrations.id, row.id),
+      // Still the key that was reviewed: a newer refusal must be reviewed anew.
+      sql`${tdSynnexSftpIntegrations.settings}->'hostKeyPresented'->>'fingerprint' = ${presented.fingerprint}`
+    ))
+    .returning();
+  if (!saved) {
+    throw new TdSynnexSftpError(
+      'The TD SYNNEX SFTP server presented a different key since this one was shown — review it again',
+      'SFTP_HOST_KEY_NOT_PRESENTED'
+    );
+  }
+  return { status: maskConfig(saved), previousFingerprint: pinned?.fingerprint ?? null };
+}
+
 // ---------------------------------------------------------------------------
 // SFTP transport
 // ---------------------------------------------------------------------------
 
-async function withSftp<T>(cfg: ResolvedConfig, fn: (client: SftpClient) => Promise<T>): Promise<T> {
+/** Runs one short DB write in the caller's context (request or system). */
+type HostKeyDbRunner = <T>(fn: () => Promise<T>) => Promise<T>;
+
+/**
+ * Change the integration's `settings` from the row as it is now, read under
+ * its row lock in the runner's transaction. `change` returns the new settings,
+ * or null to leave the row alone. Returns the settings it was given, or null
+ * when nothing was written.
+ */
+async function updateHostKeySettings(
+  integrationId: string,
+  runDb: HostKeyDbRunner,
+  change: (current: Record<string, unknown>, region: string) => Record<string, unknown> | null,
+): Promise<Record<string, unknown> | null> {
+  return runDb(async () => {
+    const [row] = await db.select().from(tdSynnexSftpIntegrations)
+      .where(eq(tdSynnexSftpIntegrations.id, integrationId))
+      .for('update');
+    if (!row) return null;
+    const current = asRecord(row.settings);
+    const next = change(current, row.region);
+    if (!next) return null;
+    await db.update(tdSynnexSftpIntegrations)
+      .set({ settings: next, updatedAt: new Date() })
+      .where(eq(tdSynnexSftpIntegrations.id, integrationId));
+    return current;
+  });
+}
+
+/**
+ * First successful connection to this host: pin the key it presented. Returns
+ * the fingerprint pinned for the host once this returns: this connection's,
+ * or the one another connection pinned meanwhile, read under the row lock.
+ */
+async function pinHostKey(cfg: ResolvedConfig, host: string, fingerprint: string, runDb: HostKeyDbRunner): Promise<string> {
+  let stored = fingerprint;
+  await updateHostKeySettings(cfg.id, runDb, (current, region) => {
+    // The integration moved to another region since this connection started:
+    // the single pin slot belongs to that region's host now.
+    if (REGION_HOSTS[region as SftpRegion]?.host !== host) return null;
+    // Never replace a key another connection pinned for this host meanwhile.
+    const pinnedMeanwhile = hostKeysFor(current, host).pinned;
+    if (pinnedMeanwhile) {
+      stored = pinnedMeanwhile.fingerprint;
+      return null;
+    }
+    return { ...current, hostKey: { host, fingerprint, pinnedAt: new Date().toISOString() } };
+  });
+  return stored;
+}
+
+/**
+ * Keep the refused key so an administrator can review and accept it, and
+ * audit it once per change of the presented key (not once per sync).
+ */
+async function recordPresentedHostKey(
+  cfg: ResolvedConfig,
+  host: string,
+  fingerprint: string,
+  pinnedFingerprint: string,
+  runDb: HostKeyDbRunner,
+): Promise<void> {
+  const before = await updateHostKeySettings(cfg.id, runDb, (current) => {
+    const { pinned, presented } = hostKeysFor(current, host);
+    // Accepted meanwhile, or already recorded: nothing new to review.
+    if (pinned && sameText(pinned.fingerprint, fingerprint)) return null;
+    if (presented && sameText(presented.fingerprint, fingerprint)) return null;
+    return { ...current, hostKeyPresented: { host, fingerprint, seenAt: new Date().toISOString() } };
+  });
+  if (!before) return;
+
+  const previousPresented = hostKeysFor(before, host).presented;
+  writeAuditEvent(requestLikeFromSnapshot({}), {
+    orgId: null,
+    partnerId: cfg.partnerId,
+    actorType: 'system',
+    action: 'catalog.td_synnex_sftp.host_key_refused',
+    resourceType: 'td_synnex_sftp_integration',
+    resourceId: cfg.id,
+    result: 'failure',
+    errorMessage: 'The SFTP server presented a host key that does not match the pinned key',
+    details: {
+      host,
+      presentedFingerprint: fingerprint,
+      pinnedFingerprint: hostKeysFor(before, host).pinned?.fingerprint ?? pinnedFingerprint,
+      ...(previousPresented ? { previousPresentedFingerprint: previousPresented.fingerprint } : {}),
+    },
+  });
+}
+
+async function withSftp<T>(
+  cfg: ResolvedConfig,
+  runDb: HostKeyDbRunner,
+  fn: (client: SftpClient) => Promise<T>,
+): Promise<T> {
   const { host } = REGION_HOSTS[cfg.region];
   await assertPublicHost(host);
 
+  const pinned = cfg.pinnedHostKey;
+  // The key this connection must have seen: the one pinned when it started,
+  // or, on a first connection, the one pinned for the host once it pinned.
+  let pinnedFingerprint = pinned?.fingerprint ?? null;
+  const observed: { fingerprint: string | null } = { fingerprint: null };
   const client = new SftpClient();
   try {
     await client.connect({
@@ -392,9 +624,39 @@ async function withSftp<T>(cfg: ResolvedConfig, fn: (client: SftpClient) => Prom
       username: sftpUsername(cfg.region, cfg.accountNumber),
       password: cfg.password,
       readyTimeout: CONNECT_TIMEOUT_MS,
+      // Without a verifier ssh2 accepts any host key. Runs before
+      // authentication, so a refused key never receives the password.
+      hostVerifier: (key: Buffer) => {
+        const fingerprint = sshHostKeyFingerprint(key);
+        observed.fingerprint = fingerprint;
+        return pinned === null || sameText(pinned.fingerprint, fingerprint);
+      },
     });
+    if (pinned === null && observed.fingerprint !== null) {
+      pinnedFingerprint = await pinHostKey(cfg, host, observed.fingerprint, runDb);
+      if (!sameText(pinnedFingerprint, observed.fingerprint)) {
+        // Another first connection pinned a different key meanwhile: refused
+        // below like any other mismatch, before this connection is used.
+        throw new Error('host key differs from the key pinned meanwhile');
+      }
+    }
     return await fn(client);
   } catch (err) {
+    if (pinnedFingerprint !== null && observed.fingerprint !== null && observed.fingerprint !== pinnedFingerprint) {
+      const presented = observed.fingerprint;
+      const expected = pinnedFingerprint;
+      await recordPresentedHostKey(cfg, host, presented, expected, runDb).catch((recordErr) => {
+        console.warn('[td-synnex-sftp] could not record the refused host key', {
+          integrationId: cfg.id,
+          error: recordErr instanceof Error ? recordErr.message : String(recordErr),
+        });
+      });
+      throw new TdSynnexSftpError(
+        `TD SYNNEX SFTP server ${host} presented host key ${presented}, which does not match the pinned key ${expected}. ` +
+          'The connection was refused. If TD SYNNEX changed its server key, an administrator can accept the new key in the integration settings.',
+        'SFTP_HOST_KEY_MISMATCH'
+      );
+    }
     const raw = err instanceof Error ? err.message : String(err);
     const message = redactSecret(raw, cfg.password);
     if (/all configured authentication methods failed|authentication|permission denied/i.test(raw)) {
@@ -436,7 +698,7 @@ export async function testSftpConnection(actor: CatalogActor, ctx: DbAccessConte
 
   try {
     // No DB context held across the SSH socket.
-    fileFound = await withSftp(cfg, async (client) => {
+    fileFound = await withSftp(cfg, (fn) => withDbAccessContext(ctx, fn), async (client) => {
       const entries = await client.list('.');
       return entries.some((e) => e.name === wanted);
     });
@@ -476,12 +738,13 @@ export async function testSftpConnection(actor: CatalogActor, ctx: DbAccessConte
 
 /** Download `<acct>.zip`, extract the single `.AP` entry, return its text. */
 async function downloadAndExtract(cfg: ResolvedConfig): Promise<{ fileName: string; content: string }> {
+  const runDb: HostKeyDbRunner = (fn) => withSystemDbAccessContext(fn);
   const wanted = remoteFileName(cfg.accountNumber);
   const workDir = await mkdtemp(path.join(tmpdir(), 'tds-pa-'));
   const zipPath = path.join(workDir, wanted);
 
   try {
-    await withSftp(cfg, async (client) => {
+    await withSftp(cfg, runDb, async (client) => {
       const entries = await client.list('.');
       const match = entries.find((e) => e.name === wanted);
       if (!match) {

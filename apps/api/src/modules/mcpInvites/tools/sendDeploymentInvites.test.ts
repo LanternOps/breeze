@@ -40,6 +40,10 @@ vi.mock('../../../services/email', () => ({
   getEmailService: vi.fn(),
 }));
 
+vi.mock('../../../services/partnerTrust', () => ({
+  evaluateCapability: vi.fn(),
+}));
+
 vi.mock('../../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
@@ -51,6 +55,7 @@ import { rateLimiter } from '../../../services/rate-limit';
 import { mintChildEnrollmentKey } from '../../../routes/enrollmentKeys';
 import { getEmailService } from '../../../services/email';
 import { writeAuditEvent } from '../../../services/auditEvents';
+import { evaluateCapability } from '../../../services/partnerTrust';
 
 // ---- Helpers --------------------------------------------------------------
 
@@ -102,6 +107,7 @@ const ctx: any = {
     partnerId: '22222222-2222-2222-2222-222222222222',
     defaultOrgId: '33333333-3333-3333-3333-333333333333',
     partnerAdminEmail: 'admin@acme.com',
+    userId: '44444444-4444-4444-4444-444444444444',
   },
 };
 
@@ -116,6 +122,7 @@ beforeEach(() => {
     remaining: 49,
     resetAt: new Date(Date.now() + 3600_000),
   });
+  vi.mocked(evaluateCapability).mockResolvedValue({ allow: true });
   vi.mocked(mintChildEnrollmentKey).mockImplementation(async (input) => ({
     id: `child-${input.nameSuffix ?? 'x'}`,
     orgId: '33333333-3333-3333-3333-333333333333',
@@ -226,6 +233,11 @@ describe('send_deployment_invites', () => {
     expect(res.skipped_duplicates).toBe(0);
 
     expect(mintChildEnrollmentKey).toHaveBeenCalledTimes(2);
+    // Each child key lands in the organization the dispatcher chose for this
+    // caller, never a partner default chosen again here.
+    for (const [input] of vi.mocked(mintChildEnrollmentKey).mock.calls) {
+      expect(input).toMatchObject({ orgId: ctx.apiKey.defaultOrgId, partnerId: ctx.apiKey.partnerId });
+    }
     expect(sendEmailMock).toHaveBeenCalledTimes(2);
     expect(db.insert).toHaveBeenCalledTimes(2);
 
@@ -267,5 +279,58 @@ describe('send_deployment_invites', () => {
     const results = calls.map((c) => c[1].result);
     expect(results).toContain('failure');
     expect(results).toContain('success');
+  });
+
+  it('applies the installer distribution trust check before minting keys or sending mail', async () => {
+    mockSelectQueue([
+      [],
+      [{ name: 'Acme' }],
+    ]);
+    mockInsertReturning([{ id: 'inv-1' }]);
+
+    const res = await sendDeploymentInvitesTool.handler(
+      { emails: ['alex@acme.com'], os_targets: 'auto' } as any,
+      ctx,
+    );
+
+    expect(res.invites_sent).toBe(1);
+    expect(evaluateCapability).toHaveBeenCalledTimes(1);
+    expect(evaluateCapability).toHaveBeenCalledWith(
+      'installer_distribute',
+      expect.objectContaining({
+        partnerId: ctx.apiKey.partnerId,
+        orgId: ctx.apiKey.defaultOrgId,
+        // The caller, so a denial's audit row names who asked.
+        userId: ctx.apiKey.userId,
+      }),
+    );
+    const checkOrder = vi.mocked(evaluateCapability).mock.invocationCallOrder[0]!;
+    const mintOrder = vi.mocked(mintChildEnrollmentKey).mock.invocationCallOrder[0]!;
+    expect(checkOrder).toBeLessThan(mintOrder);
+  });
+
+  it('refuses without minting a key or sending mail when installer distribution is not allowed', async () => {
+    vi.mocked(evaluateCapability).mockResolvedValue({
+      allow: false,
+      code: 'TRUST_PROBATION',
+      capability: 'installer_distribute',
+      reason: 'probation_default_deny',
+    } as any);
+    mockSelectQueue([
+      [],
+      [{ name: 'Acme' }],
+    ]);
+    mockInsertReturning([{ id: 'inv-1' }]);
+
+    await expect(
+      sendDeploymentInvitesTool.handler(
+        { emails: ['alex@acme.com'], os_targets: 'auto' } as any,
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: 'TRUST_PROBATION' });
+
+    expect(mintChildEnrollmentKey).not.toHaveBeenCalled();
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });

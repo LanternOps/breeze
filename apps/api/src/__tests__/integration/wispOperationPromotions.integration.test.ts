@@ -29,6 +29,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { predicateCallsOrgAccessOn } from '../../db/rlsPolicyShape';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { replayMigration } from './replayMigration';
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
@@ -461,8 +462,8 @@ describe('tenancy', () => {
        WHERE schemaname = 'public' AND tablename = 'wisp_operation_promotions'`)) as unknown as Array<{ policyname: string; cmd: string; qual: string; with_check: string }>;
     expect(policies).toHaveLength(1);
     expect(policies[0]!.cmd).toBe('ALL');
-    expect(policies[0]!.qual).toMatch(/breeze_has_org_access\(org_id\)/);
-    expect(policies[0]!.with_check).toMatch(/breeze_has_org_access\(org_id\)/);
+    expect(predicateCallsOrgAccessOn(policies[0]!.qual, 'org_id')).toBe(true);
+    expect(predicateCallsOrgAccessOn(policies[0]!.with_check, 'org_id')).toBe(true);
   });
 
   it('cross-tenant read returns nothing and cross-tenant write is refused', async () => {

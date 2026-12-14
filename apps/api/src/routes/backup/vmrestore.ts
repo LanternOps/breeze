@@ -18,6 +18,7 @@ import { PERMISSIONS } from '../../services/permissions';
 import { startRebuildEngineVmRestore } from '../../services/vmRestoreRebuildEngine';
 import { getUserEpochs } from '../../services/authEpochs';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import {
   checkRestoreIntegrityRequest,
   gateRestoreCommand,
@@ -60,6 +61,8 @@ type VmRestoreDispatchOptions = {
 type VmRestoreDispatchResult = {
   commandId?: string;
   error?: string;
+  /** Set when the device's organization or partner is not active. */
+  refusal?: 'tenant_inactive';
   restoreJob?: typeof restoreJobs.$inferSelect;
 };
 
@@ -89,7 +92,7 @@ async function markRestoreJobFailed(orgId: string, restoreJobId: string, error: 
 
 async function dispatchVmRestoreCommand(options: VmRestoreDispatchOptions): Promise<VmRestoreDispatchResult> {
   const { restoreJobId, orgId, deviceId, commandType, commandPayload, userId, commandId } = options;
-  const { command, error } = await runInOrg(orgId, () =>
+  const { command, error, refusal } = await runInOrg(orgId, () =>
     queueCommandForExecution(
       deviceId,
       commandType,
@@ -101,7 +104,7 @@ async function dispatchVmRestoreCommand(options: VmRestoreDispatchOptions): Prom
   if (error) {
     recordBackupDispatchFailure('manual_restore', dispatchFailureReason(error));
     await markRestoreJobFailed(orgId, restoreJobId, error);
-    return { error };
+    return isTenantInactiveRefusal({ refusal }) ? { error, refusal: 'tenant_inactive' } : { error };
   }
 
   if (!command?.id) {
@@ -211,6 +214,7 @@ vmRestoreRoutes.post(
       );
 
       if (!result.ok) {
+        if (isTenantInactiveRefusal(result)) return tenantInactiveRefusalResponse(c);
         if (result.body) return c.json(result.body, result.status);
         return c.json({
           error: result.error,
@@ -347,6 +351,7 @@ vmRestoreRoutes.post(
       });
 
       if (dispatchResult.error) {
+        if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
           { error: dispatchResult.error },
           mapDispatchErrorStatus(dispatchResult.error) as any
@@ -519,6 +524,7 @@ vmRestoreRoutes.post(
       });
 
       if (dispatchResult.error) {
+        if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
           { error: dispatchResult.error },
           mapDispatchErrorStatus(dispatchResult.error) as any

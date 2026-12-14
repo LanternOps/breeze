@@ -195,6 +195,11 @@ describe('manage_groups schema', () => {
     expect(parse('manage_groups', { action: 'create' }).success).toBe(false);
   });
 
+  it('rejects a name that is only spaces on create and update', () => {
+    expect(parse('manage_groups', { action: 'create', name: '   ' }).success).toBe(false);
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, name: '   ' }).success).toBe(false);
+  });
+
   it('accepts create with name', () => {
     expect(parse('manage_groups', { action: 'create', name: 'Accounting' }).success).toBe(true);
   });

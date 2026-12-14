@@ -62,4 +62,37 @@ describe('OutrankedLine (#12472)', () => {
       unmount();
     }
   });
+
+  describe('a policy that applies as a restriction', () => {
+    const restricting = (count: number, outranked = 0): PolicyPrecedence => ({
+      capped: false,
+      features: {
+        remote_access: {
+          reached: 10,
+          outranked,
+          restricting: count,
+          restrictingGroups: [{ id: 'g-1', name: 'Kiosks' }],
+        },
+      },
+    });
+
+    it('says on how many devices it only restricts, and through which group', () => {
+      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(4)} />);
+      const line = screen.getByTestId('config-policy-restricting');
+      expect(line).toHaveTextContent('Applies as a restriction on 4 devices');
+      expect(line).toHaveTextContent('Kiosks');
+      expect(screen.queryByTestId('config-policy-outranked')).toBeNull();
+    });
+
+    it('shows both lines when it is outranked on some devices and restricts on others', () => {
+      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(1, 2)} />);
+      expect(screen.getByTestId('config-policy-restricting')).toHaveTextContent('Applies as a restriction on 1 device');
+      expect(screen.getByTestId('config-policy-outranked')).toHaveTextContent('Outranked on 2 devices');
+    });
+
+    it('shows nothing about restriction when it restricts nowhere', () => {
+      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(0)} />);
+      expect(screen.queryByTestId('config-policy-restricting')).toBeNull();
+    });
+  });
 });

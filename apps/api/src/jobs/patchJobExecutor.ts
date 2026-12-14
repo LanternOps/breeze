@@ -37,7 +37,8 @@ import {
   resolveDevicePatchEvaluation,
 } from '../services/patchEligibility';
 import { requestedPatchIdsSchema } from '../services/patchJobRequestedPatchIds';
-import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
+import { dispatchDeviceCommand, type DispatchDeviceCommandResult } from '../services/dispatchDeviceCommand';
+import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
 import {
   deliveryTtlMs,
   type OfflinePolicy,
@@ -113,8 +114,7 @@ export function parseJobCategoryList(value: unknown): string[] | null | undefine
  * Parse an app-rule list from a job snapshot key (`apps` — policy rules — or
  * `ringAppRules` — ring rules, #8184). Absent → undefined (a job from before
  * that key existed). Present but not an array → undefined, loudly; the caller
- * decides the posture (`apps`: run without them, as it always has;
- * `ringAppRules`: skip the device). Entries go through `coerceAppRuleList`: malformed but
+ * skips the device for either key. Entries go through `coerceAppRuleList`: malformed but
  * identifiable rules become `block` (dropping a restriction would widen
  * install scope); entries with no usable identity are dropped, loudly.
  */
@@ -126,7 +126,7 @@ export function parseJobAppRules(
   if (value === undefined) return undefined;
   const rules = coerceAppRuleList(value, `[PatchJobExecutor] Job ${patchJobId} (patches.${key})`);
   if (rules === null) {
-    const message = `[PatchJobExecutor] Job ${patchJobId} has malformed patches.${key}; ignoring those app rules`;
+    const message = `[PatchJobExecutor] Job ${patchJobId} has malformed patches.${key}; skipping the device rather than running it without those app rules`;
     console.warn(`${message}:`, JSON.stringify(value));
     captureException(new Error(message));
     return undefined;
@@ -195,6 +195,57 @@ function getPatchJobDeviceExecutionId(
 
 function getPatchJobCompletionId(patchJobId: string): string {
   return `patch-job-completion-${patchJobId}`;
+}
+
+/** How long after a job starts its devices may stay pending before the completion check fails them. */
+const COMPLETION_CHECK_DELAY_MS = 35 * 60 * 1000;
+/** Clock slack between the process that started the job and the one that checks it. */
+const COMPLETION_CHECK_CLOCK_SLACK_MS = 60 * 1000;
+/** Shortest wait before a deadline check that ran early checks again. */
+const COMPLETION_RECHECK_MIN_DELAY_MS = 60 * 1000;
+/**
+ * Deadline checks that may find themselves early (clock skew beyond the slack)
+ * before the check acts regardless: at least this many minutes past the
+ * deadline by the checking process's clock.
+ */
+const COMPLETION_MAX_DUE_ATTEMPTS = 30;
+
+type CompletionNotYetDue = { notYetDue: true; dueAt: string };
+
+function isCompletionNotYetDue(outcome: unknown): outcome is CompletionNotYetDue {
+  return typeof outcome === 'object' && outcome !== null && (outcome as { notYetDue?: unknown }).notYetDue === true;
+}
+
+/**
+ * A completion check that ran before its job's deadline did nothing; queue one
+ * for the deadline so the job is still timed out if that early check was the
+ * only one. Keyed by the deadline and the attempt: repeated early ordinary
+ * checks queue one (attempt 1), and a deadline check that itself ran early —
+ * the checking process's clock behind the one that stamped `startedAt` by more
+ * than the slack — queues the next attempt under a new id, which BullMQ
+ * accepts while the current one is still active (re-adding its own id would be
+ * ignored and no check would follow). Such a re-check waits at least a minute.
+ * Runs outside any DB context. Never throws.
+ */
+async function scheduleCompletionCheckAt(patchJobId: string, dueAt: Date, attempt: number): Promise<void> {
+  const minimumDelay = attempt > 1 ? COMPLETION_RECHECK_MIN_DELAY_MS : 0;
+  try {
+    await getPatchJobQueue().add(
+      'check-completion',
+      { type: 'check-completion', patchJobId, dueAttempt: attempt } satisfies CheckCompletionData,
+      {
+        ...PATCH_JOB_COMPLETION_RETENTION,
+        delay: Math.max(dueAt.getTime() - Date.now(), minimumDelay),
+        jobId: `${getPatchJobCompletionId(patchJobId)}-due-${dueAt.getTime()}-${attempt}`,
+      },
+    );
+  } catch (error) {
+    const message = `[PatchJobExecutor] Could not queue the completion check at the deadline of patch job ${patchJobId}`;
+    console.error(`${message}:`, error instanceof Error ? error.message : error);
+    captureException(new PatchCompletionCheckError(message, { cause: error }), undefined, {
+      patch_reconcile_stage: 'completion_check_deadline',
+    });
+  }
 }
 
 /**
@@ -340,6 +391,8 @@ interface ExecutePatchJobDeviceData {
 interface CheckCompletionData {
   type: 'check-completion';
   patchJobId: string;
+  /** Set on a check queued for the job's deadline: which re-check this is (1-based). */
+  dueAttempt?: number;
 }
 
 type PatchJobData = ExecutePatchJobData | CheckCompletionData;
@@ -547,8 +600,13 @@ export function createPatchJobWorker(): Worker<PatchJobData> {
           // processExecutePatchJob opens its own short contexts and does every
           // Redis call outside them.
           return processExecutePatchJob(data);
-        case 'check-completion':
-          return runWithSystemDbAccess(() => processCheckCompletion(data));
+        case 'check-completion': {
+          const outcome = await runWithSystemDbAccess(() => processCheckCompletion(data));
+          if (isCompletionNotYetDue(outcome)) {
+            await scheduleCompletionCheckAt(data.patchJobId, new Date(outcome.dueAt), (data.dueAttempt ?? 0) + 1);
+          }
+          return outcome;
+        }
       }
     },
     {
@@ -739,7 +797,7 @@ async function enqueueCompletionCheck(patchJobId: string): Promise<void> {
   const completionJobId = getPatchJobCompletionId(patchJobId);
   const completionOptions = {
     ...PATCH_JOB_COMPLETION_RETENTION,
-    delay: 35 * 60 * 1000,
+    delay: COMPLETION_CHECK_DELAY_MS,
   };
 
   try {
@@ -862,6 +920,21 @@ async function processCheckCompletion(data: CheckCompletionData): Promise<unknow
     return { finalStatus };
   }
 
+  // Pending devices are failed only once the job's own deadline has passed: a
+  // check that runs early (a redelivered or extra queue entry) must not fail
+  // devices whose installs are still within their time. The scheduled check
+  // fires at the deadline; an early one queues a check for it and returns.
+  const startedAt = patchJob.startedAt ?? patchJob.scheduledAt ?? patchJob.createdAt;
+  if (startedAt) {
+    const dueAt = new Date(new Date(startedAt).getTime() + COMPLETION_CHECK_DELAY_MS);
+    // A deadline check past its last attempt acts, whatever this clock says,
+    // so a skewed clock cannot keep a job running.
+    const outOfAttempts = (data.dueAttempt ?? 0) >= COMPLETION_MAX_DUE_ATTEMPTS;
+    if (!outOfAttempts && Date.now() < dueAt.getTime() - COMPLETION_CHECK_CLOCK_SLACK_MS) {
+      return { notYetDue: true, dueAt: dueAt.toISOString() } satisfies CompletionNotYetDue;
+    }
+  }
+
   // Still has pending devices after timeout — force-fail exactly those. Queued
   // devices are untouched, and the job only terminalises once they resolve too,
   // so the status flip is skipped while any remain.
@@ -913,8 +986,14 @@ export function createPatchJobDeviceWorker(): Worker<PatchJobDeviceData> {
 type PreparedDeviceExecution = {
   kind: 'prepared';
   commandId: string;
-  approvedPatches: Awaited<ReturnType<typeof resolveApprovedPatchesForDevice>>;
+  approvedPatches: readonly ApprovedPatchRef[];
   targets: { deployment?: { rebootPolicy?: string } };
+  /**
+   * The socket push for a command written with `deferDelivery`. Run only after
+   * the preparation transaction has committed (processExecuteDevice does), so
+   * a rolled-back preparation never reaches the agent.
+   */
+  deliver?: () => Promise<DispatchDeviceCommandResult>;
 };
 
 /**
@@ -1059,6 +1138,15 @@ async function processExecuteDevice(data: ExecutePatchJobDeviceData): Promise<un
     case 'parent_not_started':
       return prep;
     case 'prepared': {
+      // The command row is committed; only now may it reach the agent.
+      if (prep.deliver) {
+        const delivered = await prep.deliver();
+        if (delivered.ok && delivered.delivery === 'cancelled') {
+          const reason = delivered.cancelReason ?? 'cancelled';
+          return runWithSystemDbAccess(() =>
+            closeCancelledDevice(data.patchJobId, data.deviceId, prep.commandId, reason, data.orgId, prep.targets, prep.approvedPatches));
+        }
+      }
       const finalCommand = await pollForPatchCommandResult(prep.commandId);
       return runWithSystemDbAccess(() => recordDeviceExecution(data, prep, finalCommand));
     }
@@ -1163,6 +1251,26 @@ async function prepareDeviceExecution(
     return { kind: 'skipped', skipped: true, reason: 'Device not found in patch job org' };
   }
 
+  // A redelivered or retried task for a (job, device) that already sent its
+  // install must not send a second one. Serialised per (job, device) inside
+  // this transaction, so a concurrent run waits and then sees this one's row.
+  const earlier = await findEarlierPatchInstall(patchJobId, deviceId);
+  if (earlier.kind === 'recorded') {
+    // The device already has result rows for this job: the door that wrote
+    // them (queued delivery, a result, a cancel) owns the rest.
+    return { kind: 'skipped', skipped: true, reason: 'Install already sent for this job and device' };
+  }
+  if (earlier.kind === 'in_flight') {
+    // The run that sent the install stopped before recording its result:
+    // follow that command rather than sending another.
+    return {
+      kind: 'prepared',
+      commandId: earlier.commandId,
+      approvedPatches: earlier.approvedPatches,
+      targets: patchJob.targets as PreparedDeviceExecution['targets'],
+    };
+  }
+
   // Extract ring config from job's patches JSONB
   const patchesConfig = patchJob.patches as {
     ringId?: string | null;
@@ -1230,10 +1338,14 @@ async function prepareDeviceExecution(
   // it, so it is still parsed.
   const jobApps = parseJobAppRules(patchesConfig?.apps, patchJobId, 'apps');
   const jobRingAppRules = parseJobAppRules(patchesConfig?.ringAppRules, patchJobId, 'ringAppRules');
-  // A present-but-unparseable `ringAppRules` skips the device rather than
-  // running it with no ring restrictions. The key is new, so no legacy
-  // snapshot can carry a bad value; `apps` keeps its historical
-  // ignore-and-run posture (parseJobAppRules already reported both).
+  // A present-but-unparseable rule list skips the device rather than running
+  // it with no app restrictions: a dropped `block` rule widens the install
+  // set. Same posture as the sources and category filters; parseJobAppRules
+  // has already reported both.
+  if (patchesConfig?.apps !== undefined && jobApps === undefined) {
+    await markDeviceSkipped(patchJobId, deviceId, 'invalid_patch_app_rules');
+    return { kind: 'skipped', skipped: true, reason: 'Invalid app rules' };
+  }
   if (patchesConfig?.ringAppRules !== undefined && jobRingAppRules === undefined) {
     await markDeviceSkipped(patchJobId, deviceId, 'invalid_patch_app_rules');
     return { kind: 'skipped', skipped: true, reason: 'Invalid ring app rules' };
@@ -1512,12 +1624,17 @@ async function prepareDeviceExecution(
         source: patches.source,
         externalId: patches.externalId,
         title: patches.title,
-        // Only alongside a stamped block: the agent's definitions-only skip
-        // (W07) needs it, and without a block the payload stays byte-identical.
-        ...(restorePoint ? { category: patches.category } : {}),
       })
       .from(patches)
       .where(inArray(patches.id, patchIds));
+    // Only alongside a stamped block: the agent's definitions-only skip (W07)
+    // needs it, and without a block the payload stays byte-identical. The
+    // category is the one the eligibility check read for THIS device
+    // (patchSeverityOverlay.ts), never the shared catalog row's.
+    if (restorePoint) {
+      const categoryByPatchId = new Map(approvedPatches.map((p) => [p.patchId, p.category ?? null]));
+      patchRecords = patchRecords.map((record) => ({ ...record, category: categoryByPatchId.get(record.id) ?? null }));
+    }
   } catch (err) {
     // No command can exist yet, so the requested row would be a false record.
     await discardRestorePointRequest(restorePoint);
@@ -1555,6 +1672,9 @@ async function prepareDeviceExecution(
     },
     expectedOrgId: patchJob.orgId,
     offlinePolicy: offline.policy,
+    // The row is written through this transaction; the push waits for commit
+    // (processExecuteDevice runs `deliver`), so a rollback sends nothing.
+    deferDelivery: true,
   });
 
   if (!res.ok) {
@@ -1593,24 +1713,37 @@ async function prepareDeviceExecution(
   }
 
   if (res.delivery === 'cancelled') {
-    // The push's claim-time check refused the install and cancelled the row.
-    // Its own propagation cannot close this device (a deferred door with no
-    // result rows yet defers to this task), so close it here — the same
-    // `cancelled` terminal every other cancel door records — instead of
-    // polling a terminal row for 30 minutes.
-    const reason = res.cancelReason ?? 'cancelled';
-    const { applied } = await finalizePatchJobDevice({
-      patchJobId,
-      deviceId,
-      commandId,
-      completedAt: new Date(),
-      terminal: { kind: 'cancelled', reason },
-      source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },
-    });
-    return { kind: 'cancelled', commandId, reason, applied };
+    return closeCancelledDevice(patchJobId, deviceId, commandId, res.cancelReason ?? 'cancelled', orgId, targets, approvedPatches);
   }
 
-  return { kind: 'prepared', commandId, approvedPatches, targets };
+  return { kind: 'prepared', commandId, approvedPatches, targets, ...(res.deliver ? { deliver: res.deliver } : {}) };
+}
+
+/**
+ * The push's claim-time check refused the install and cancelled the row. Its
+ * own propagation cannot close this device (a deferred door with no result
+ * rows yet defers to this task), so close it here — the same `cancelled`
+ * terminal every other cancel door records — instead of polling a terminal row
+ * for 30 minutes.
+ */
+async function closeCancelledDevice(
+  patchJobId: string,
+  deviceId: string,
+  commandId: string,
+  reason: string,
+  orgId: string,
+  targets: PreparedDeviceExecution['targets'] | undefined,
+  approvedPatches: PreparedDeviceExecution['approvedPatches'],
+): Promise<CancelledDeviceExecution> {
+  const { applied } = await finalizePatchJobDevice({
+    patchJobId,
+    deviceId,
+    commandId,
+    completedAt: new Date(),
+    terminal: { kind: 'cancelled', reason },
+    source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },
+  });
+  return { kind: 'cancelled', commandId, reason, applied };
 }
 
 function synchronousContext(

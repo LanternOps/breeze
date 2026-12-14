@@ -1494,6 +1494,122 @@ describe('backup dashboard routes', () => {
       expect(data.activeJobs.map((j: { id: string }) => j.id)).toEqual(['r-early', 'r-late', 'p-early', 'p-late']);
     });
 
+    it('status returns the verified counts of a running job in its check pass (#13805)', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([
+          inFlight({ id: 'job-checking', transferredSize: 0, verifiedSize: 128_849_018_880, verifiedFiles: 48_210 }),
+          inFlight({ id: 'job-queued', status: 'pending', startedAt: null, transferredSize: null }),
+        ]))
+        .mockReturnValueOnce(chainMock([]));
+
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+
+      expect(data.activeJobs[0]).toMatchObject({
+        id: 'job-checking',
+        transferredSize: 0,
+        verifiedSize: 128_849_018_880,
+        verifiedFiles: 48_210,
+      });
+      // Explicit null, not a dropped key, for a job that has checked nothing.
+      expect(data.activeJobs[1]).toHaveProperty('verifiedSize', null);
+      expect(data.activeJobs[1]).toHaveProperty('verifiedFiles', null);
+    });
+
+    it('status returns the newest finished job while the newest job is running, and keeps lastJob as it was (#13805)', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      const errorLog = 'walk error for C:\\Data\\locked: Access is denied.\nfile upload failed: storage session: renew rejected with status 410';
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([
+          inFlight({ id: 'job-running', transferredSize: 0, startedAt: new Date('2026-11-05T10:01:00.000Z') }),
+          inFlight({
+            id: 'job-failed',
+            status: 'failed',
+            createdAt: new Date('2026-11-04T10:00:00.000Z'),
+            startedAt: new Date('2026-11-04T10:01:00.000Z'),
+            completedAt: new Date('2026-11-04T16:00:00.000Z'),
+            errorLog,
+          }),
+          inFlight({
+            id: 'job-old-ok',
+            status: 'completed',
+            createdAt: new Date('2026-11-01T10:00:00.000Z'),
+            startedAt: new Date('2026-11-01T10:01:00.000Z'),
+            completedAt: new Date('2026-11-01T11:00:00.000Z'),
+          }),
+        ]))
+        .mockReturnValueOnce(chainMock([]));
+
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+
+      // lastJob keeps its meaning (newest job of any status) for its other callers.
+      expect(data.lastJob).toMatchObject({ id: 'job-running', status: 'running' });
+      expect(data.lastFinishedJob).toMatchObject({
+        id: 'job-failed',
+        status: 'failed',
+        startedAt: '2026-11-04T10:01:00.000Z',
+        completedAt: '2026-11-04T16:00:00.000Z',
+        failureCategory: 'storage',
+        failureCause: 'storage_session_expired',
+        failureSummary: 'file upload failed: storage session: renew rejected with status 410',
+      });
+    });
+
+    it('lastFinishedJob passes over a skipped scheduled occurrence, but keeps a run a user cancelled (#13805)', async () => {
+      const skipReason = 'Skipped: the previous backup of this selection was still running (started 2026-11-05T10:01:00.000Z) when this one was scheduled. It keeps running, and the next scheduled backup runs as usual.';
+      const finished = (id: string, status: string, day: number, errorLog: string | null) => inFlight({
+        id,
+        status,
+        createdAt: new Date(`2026-11-0${day}T10:00:00.000Z`),
+        startedAt: status === 'cancelled' && errorLog?.startsWith('Skipped:') ? null : new Date(`2026-11-0${day}T10:01:00.000Z`),
+        completedAt: new Date(`2026-11-0${day}T16:00:00.000Z`),
+        errorLog,
+      });
+      const pick = async (rows: unknown[]) => {
+        resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+        selectMock
+          .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+          .mockReturnValueOnce(chainMock(rows))
+          .mockReturnValueOnce(chainMock([]));
+        const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+        return data;
+      };
+
+      const running = inFlight({ id: 'job-running', transferredSize: 0, startedAt: new Date('2026-11-05T10:01:00.000Z') });
+      const skipped = finished('job-skipped', 'cancelled', 5, skipReason);
+      const failed = finished('job-failed', 'failed', 4, 'file upload failed: storage session: renew rejected with status 410');
+
+      const data = await pick([running, skipped, failed]);
+      expect(data.lastFinishedJob).toMatchObject({ id: 'job-failed', status: 'failed' });
+      // Skipped rows are cancelled, so they never counted as a success or a failure.
+      expect(data.lastFailureAt).toBe('2026-11-04T16:00:00.000Z');
+      expect(data.lastSuccessAt).toBeNull();
+
+      // A real skipped row has no started_at, so the run-recency sort already
+      // puts it after every started run. It only surfaced when no started run
+      // had ended yet: a first backup still running past its next schedule.
+      const firstRunOnly = await pick([running, skipped]);
+      expect(firstRunOnly).toHaveProperty('lastFinishedJob', null);
+
+      const userCancelled = finished('job-user-cancelled', 'cancelled', 5, 'Cancelled by user');
+      const data2 = await pick([running, userCancelled, failed]);
+      expect(data2.lastFinishedJob).toMatchObject({ id: 'job-user-cancelled', status: 'cancelled' });
+    });
+
+    it('status returns a null lastFinishedJob when no run has finished (#13805)', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([inFlight({ id: 'job-running' })]))
+        .mockReturnValueOnce(chainMock([]));
+
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+
+      expect(data).toHaveProperty('lastFinishedJob', null);
+    });
+
     it('status returns empty activeJobs and skips the session query when nothing is in flight', async () => {
       resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
       selectMock

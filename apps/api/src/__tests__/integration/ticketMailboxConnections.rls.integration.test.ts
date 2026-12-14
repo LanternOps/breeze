@@ -19,7 +19,12 @@ import {
   type DbAccessContext,
 } from '../../db';
 import { ticketMailboxConnections } from '../../db/schema/ticketMailbox';
-import { createPartner } from './db-utils';
+import { createOrganization, createPartner } from './db-utils';
+import {
+  countConnectedMailboxes,
+  disableConnection,
+  listMailboxConnections,
+} from '../../services/ticketMailbox/connectionService';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -141,5 +146,58 @@ describe('ticket_mailbox_connections RLS — partner-axis forge (breeze_app role
     expect(cause?.message).toMatch(
       /new row violates row-level security policy for table "ticket_mailbox_connections"/
     );
+  });
+});
+
+describe('ticket_mailbox_connections: mailbox administration for an organization that is not active', () => {
+  // A member with access to every organization carries only the active and
+  // trial organizations in its organization list. Mailbox administration runs
+  // in the caller's context, and the poll worker keeps polling a connected
+  // Gmail mailbox whatever its organization's status, so such a member must
+  // still be able to list and disable it.
+  async function seedSuspendedOrgMailbox() {
+    return withSystemDbAccessContext(async () => {
+      const partner = await createPartner();
+      const activeOrg = await createOrganization({ partnerId: partner.id, status: 'active' });
+      const suspendedOrg = await createOrganization({ partnerId: partner.id, status: 'suspended' });
+      const [conn] = await db.insert(ticketMailboxConnections).values({
+        partnerId: partner.id,
+        provider: 'gmail',
+        orgId: suspendedOrg.id,
+        googleAccountSub: `sub-${suspendedOrg.id}`,
+        mailboxAddress: 'help@suspended.example',
+        status: 'connected',
+        historyId: '42',
+        eligibleAfter: new Date(),
+      }).returning({ id: ticketMailboxConnections.id });
+      const allOrgMember: DbAccessContext = {
+        scope: 'partner',
+        orgId: null,
+        accessibleOrgIds: [activeOrg.id],
+        accessiblePartnerIds: [partner.id],
+        userId: null,
+      };
+      return { partnerId: partner.id, connId: conn!.id, allOrgMember };
+    });
+  }
+
+  runDb('an all-organization member lists, counts and disables a Gmail mailbox of a suspended organization', async () => {
+    const { partnerId, connId, allOrgMember } = await seedSuspendedOrgMailbox();
+
+    const listed = await withDbAccessContext(allOrgMember, () => listMailboxConnections(partnerId));
+    expect(listed.map((c) => c.id)).toContain(connId);
+
+    const connected = await withDbAccessContext(allOrgMember, () => countConnectedMailboxes(partnerId));
+    expect(connected).toBe(1);
+
+    const disabled = await withDbAccessContext(allOrgMember, () => disableConnection(connId, partnerId));
+    expect(disabled).toBe(true);
+
+    const [after] = await withSystemDbAccessContext(() =>
+      db.select({ status: ticketMailboxConnections.status })
+        .from(ticketMailboxConnections)
+        .where(eq(ticketMailboxConnections.id, connId))
+    );
+    expect(after?.status).toBe('disabled');
   });
 });

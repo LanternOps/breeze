@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { servicePrincipalRoutes } from './servicePrincipals';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const OTHER_ORG_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -8,6 +14,8 @@ const PRINCIPAL_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const KEY_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 vi.mock('../services', () => ({}));
+
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 
 vi.mock('../db', () => ({
   db: {
@@ -29,6 +37,7 @@ vi.mock('../services/servicePrincipals', () => {
   class ServicePrincipalNotFoundError extends Error {}
   class ApiKeyNotFoundError extends Error {}
   class ServicePrincipalMcpDomainsConflictError extends Error {}
+  class ApiKeyNotMigratableError extends Error {}
   return {
     createServicePrincipal: vi.fn(),
     rotateServicePrincipalKey: vi.fn(),
@@ -36,7 +45,8 @@ vi.mock('../services/servicePrincipals', () => {
     migrateHumanKeyToServicePrincipal: vi.fn(),
     ServicePrincipalNotFoundError,
     ApiKeyNotFoundError,
-    ServicePrincipalMcpDomainsConflictError
+    ServicePrincipalMcpDomainsConflictError,
+    ApiKeyNotMigratableError
   };
 });
 
@@ -123,6 +133,69 @@ describe('service principal routes', () => {
     setAuth();
     app = new Hono();
     app.route('/service-principals', servicePrincipalRoutes);
+  });
+
+  describe('the partner\'s Quick Support org', () => {
+    function principalInOrg() {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: PRINCIPAL_ID, orgId: ORG_ID, scopes: [] }]) })
+        })
+      } as any);
+    }
+
+    it('refuses to create a service principal on it', async () => {
+      setAuth({ scope: 'partner', orgId: null });
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request('/service-principals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgId: ORG_ID, name: 'CI bot', scopes: [] })
+      });
+
+      expect(res.status).toBe(409);
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(createServicePrincipal).not.toHaveBeenCalled();
+    });
+
+    it('refuses to rotate a service principal key on it', async () => {
+      setAuth({ scope: 'partner', orgId: null });
+      principalInOrg();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request(`/service-principals/${PRINCIPAL_ID}/rotate`, { method: 'POST' });
+
+      expect(res.status).toBe(409);
+      expect(rotateServicePrincipalKey).not.toHaveBeenCalled();
+    });
+
+    it('refuses to move a key onto a service principal on it', async () => {
+      setAuth({ scope: 'partner', orgId: null });
+      principalInOrg();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request(`/service-principals/${PRINCIPAL_ID}/migrate-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keyId: KEY_ID })
+      });
+
+      expect(res.status).toBe(409);
+      expect(migrateHumanKeyToServicePrincipal).not.toHaveBeenCalled();
+    });
+
+    it('still lets the principal be disabled', async () => {
+      setAuth({ scope: 'partner', orgId: null });
+      principalInOrg();
+      vi.mocked(managedOrgRefusal).mockResolvedValue(QUICK_SUPPORT_REFUSAL);
+      vi.mocked(disableServicePrincipal).mockResolvedValue({ id: PRINCIPAL_ID, status: 'disabled' } as any);
+
+      const res = await app.request(`/service-principals/${PRINCIPAL_ID}/disable`, { method: 'POST' });
+
+      expect(res.status).toBe(200);
+      vi.mocked(managedOrgRefusal).mockResolvedValue(null);
+    });
   });
 
   describe('GET /service-principals', () => {
@@ -501,6 +574,52 @@ describe('service principal routes', () => {
       expect(migrateHumanKeyToServicePrincipal).toHaveBeenCalledWith(KEY_ID, PRINCIPAL_ID, 'user-123');
     });
 
+    it.each([
+      ['organization', 'org-other'],
+      ['partner', null],
+    ] as const)('refuses a %s-scope caller whose access does not reach the principal\'s org', async (scope, orgId) => {
+      setAuth({ scope, orgId });
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: PRINCIPAL_ID, orgId: 'org-elsewhere' }]) })
+        })
+      } as any);
+
+      const res = await app.request(`/service-principals/${PRINCIPAL_ID}/migrate-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keyId: KEY_ID })
+      });
+
+      expect(res.status).toBe(403);
+      expect(migrateHumanKeyToServicePrincipal).not.toHaveBeenCalled();
+    });
+
+    it('answers 400 when the key is revoked, expired or already on a service principal', async () => {
+      const service = await import('../services/servicePrincipals');
+      const NotMigratable = (service as unknown as { ApiKeyNotMigratableError: new (m: string) => Error })
+        .ApiKeyNotMigratableError;
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: PRINCIPAL_ID, orgId: ORG_ID }]) })
+        })
+      } as any);
+      vi.mocked(migrateHumanKeyToServicePrincipal).mockRejectedValue(
+        new NotMigratable('Only an active human API key can be moved to a service principal')
+      );
+
+      const res = await app.request(`/service-principals/${PRINCIPAL_ID}/migrate-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keyId: KEY_ID })
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        error: 'Only an active human API key can be moved to a service principal'
+      });
+    });
+
     it('denies migrate-key by a sub-ceiling caller on an over-scoped principal', async () => {
       permissionMockState.permissions = {
         permissions: [{ resource: 'organizations', action: 'write' }],
@@ -528,7 +647,7 @@ describe('service principal routes', () => {
       expect(migrateHumanKeyToServicePrincipal).not.toHaveBeenCalled();
     });
 
-    it('maps ApiKeyNotFoundError from the service layer to 404', async () => {
+    it('maps ApiKeyNotFoundError (a missing key, or a live colleague\'s key) to the same 404', async () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: PRINCIPAL_ID, orgId: ORG_ID }]) })
@@ -543,6 +662,7 @@ describe('service principal routes', () => {
       });
 
       expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'API key not found' });
     });
   });
 

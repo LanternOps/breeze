@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Démarrer le chat",
+    "title": "Démarrer le chat",
+    "who": "Avec qui",
+    "signedInNow": "Session active",
+    "sharedAccount": "Cette demande appartient à ce compte.",
+    "openRequests": "Demandes ouvertes",
+    "openTicket": "Ouvrir le billet",
+    "firstMessage": "Votre message",
+    "subject": "Objet",
+    "explain": "{{name}} reçoit une notification sur {{device}} et le chat s’ouvre sous forme de demande dans Breeze Assist. Un billet est créé et vous est attribué.",
+    "explainOffline": "{{device}} est hors ligne. {{name}} verra le message dès que l’appareil sera de nouveau en ligne.",
+    "send": "Envoyer et rejoindre le chat",
+    "noAccount": "Personne n’a utilisé Breeze Assist sur cet appareil au cours des 30 derniers jours.",
+    "createTicket": "Créer un billet",
+    "sendMessage": "Envoyer un message",
+    "maybeSent": "Votre envoi précédent a peut-être déjà créé un billet. Vérifiez les demandes ouvertes ci-dessus avant de renvoyer votre message.",
+    "accountsChanged": "Les comptes du système d’exploitation de cet appareil ont changé. Sélectionnez à nouveau un compte. Votre message est conservé.",
+    "loadFailed": "Impossible de charger les comptes de cet appareil.",
+    "retry": "Réessayer",
+    "retryJoin": "Réessayer de rejoindre le chat",
+    "created": "Création de {{number}} réussie",
+    "reasons": {
+      "requests_off": "Les demandes sont désactivées pour cette organisation.",
+      "messaging_off": "La messagerie est désactivée dans la politique de configuration de cet appareil.",
+      "agent_unsupported": "L’agent de cet appareil est trop ancien pour gérer les demandes.",
+      "no_recipient": "Personne n’a utilisé Breeze Assist sur cet appareil au cours des 30 derniers jours.",
+      "no_permission": "Vous n’avez pas l’autorisation de démarrer un chat.",
+      "rate_limited": "Trop de chats ont été lancés. Réessayez dans une minute."
+    }
+  },
   "timeSync": {
     "title": "Heure",
     "loading": "Chargement de l’état de l’heure…",
@@ -492,31 +523,19 @@
       "leaveHint": "La machine continue d’exécuter l’agent, mais elle ne peut plus être gérée.",
       "confirm": "Retirer"
     },
-    "runScript": "Exécuter un script",
     "runScriptQueuedLabel": "Exécuter le script une fois en ligne",
     "runScriptQueuedHint": "{{reason}}. Le script est mis en file d'attente et s'exécute au prochain contact de l'appareil.",
     "remoteTools": "Outils à distance",
     "reRunAgentInventoryCollectorsSo": "Collecter l’inventaire maintenant",
     "refresh": "Actualiser",
-    "reboot": "Redémarrer",
     "forceRebootNow": "Forcer le redémarrage maintenant",
     "forceRebootHint": "Redémarre immédiatement et ferme les applications en cours. Le travail non enregistré est perdu.",
     "forceRebootAgentUpgradeRequired": "Mise à jour de l'agent requise : le redémarrage forcé nécessite l'agent {{version}} ou une version ultérieure",
     "forceRebootQueued": "Redémarrage forcé mis en file d'attente pour {{hostname}}. Il s'exécute dès que rien d'autre ne s'exécute sur l'appareil.",
-    "wake": "Veillée",
-    "rebootToSafeMode": "Redémarrer en mode sans échec",
-    "deploySoftware": "Déployer un logiciel",
     "clearSessions": "Effacer les sessions",
-    "changeSite": "Changement de site",
     "moveOrg": "Déplacer vers une organisation",
-    "exitMaintenance": "Désactiver la maintenance",
-    "enterMaintenance": "Activer la maintenance",
-    "decommission": "Retirer",
-    "restore": "Restaurer",
-    "permanentlyDelete": "Supprimer définitivement",
     "sendAWakeOnLanPacket": "Envoyez un paquet Wake-on-LAN via un agent pair en ligne sur le LAN de l’appareil",
     "power": "Puissance",
-    "shutdown": "Éteindre",
     "editDetails": "Modifier les détails",
     "gateHint": {
       "liveSessionOnly": "{{reason}} — le terminal distant nécessite un agent connecté. Les commandes en file d'attente s'exécutent tout de même à la reconnexion.",
@@ -1079,6 +1098,57 @@
       "more_specific_level": "elle est définie à un niveau plus précis",
       "lower_priority_number": "même niveau, numéro de priorité plus bas",
       "assigned_earlier": "même niveau et même priorité, attribuée plus tôt"
+    },
+    "restriction": {
+      "restrictedBy": "{{feature}} est restreint par",
+      "throughGroup": "par le groupe « {{group}} ».",
+      "explain": "Le groupe se fonde sur des données que l’appareil signale lui-même; cette politique peut donc seulement rendre les paramètres plus stricts. L’appareil reçoit la valeur la plus stricte de chaque paramètre :",
+      "promptUnreadable": "Les paramètres d’invite de session n’ont pas pu être lus; les sessions à distance ne démarreront pas tant que la politique n’aura pas été enregistrée de nouveau.",
+      "restrictionUnreadable": "Les paramètres de la politique restrictive n’ont pas pu être lus; l’appareil ne reçoit aucune destination supplémentaire pendant l’isolement.",
+      "remoteRestrictionUnreadable": "Les paramètres de la politique restrictive n’ont pas pu être lus; toutes les fonctions à distance sont désactivées pour cet appareil jusqu’à ce que la politique soit enregistrée de nouveau.",
+      "value": {
+        "minutes": "{{value}} minutes",
+        "hours": "{{value}} heures",
+        "none": "Aucun",
+        "never": "Jamais"
+      },
+      "on": "Activé",
+      "off": "Désactivé",
+      "settings": {
+        "webrtcDesktop": "Bureau à distance",
+        "vncRelay": "Relais VNC",
+        "remoteTools": "Outils à distance",
+        "enableProxy": "Proxy réseau",
+        "clipboardHostToViewer": "Presse-papiers depuis l’appareil",
+        "clipboardViewerToHost": "Presse-papiers vers l’appareil",
+        "sessionPromptMode": "Invite de session",
+        "consentUnavailableBehavior": "Quand personne ne répond",
+        "requireSignedReleaseToken": "Jeton de libération signé requis",
+        "autoEnableProxy": "Activer automatiquement le proxy pour les appareils découverts",
+        "defaultAllowedPorts": "Ports autorisés par défaut",
+        "maxConcurrentTunnels": "Tunnels simultanés maximaux",
+        "idleTimeoutMinutes": "Délai d’inactivité",
+        "maxSessionDurationHours": "Durée maximale de session",
+        "notifyOnSessionEnd": "Avis de fin de session",
+        "showActiveIndicator": "Indicateur de session active",
+        "technicianIdentityLevel": "Identité du technicien",
+        "allowUserEndSession": "Permettre à l’utilisateur de mettre fin à la session",
+        "deadManMinutes": "Libération automatique (dead-man)"
+      },
+      "promptMode": {
+        "off": "Désactivé",
+        "notify": "Aviser",
+        "consent": "Demander le consentement"
+      },
+      "noAnswer": {
+        "block": "Bloquer la session",
+        "proceed": "Démarrer la session"
+      },
+      "identity": {
+        "name_email": "Nom et courriel",
+        "name": "Nom uniquement",
+        "generic": "Générique"
+      }
     }
   },
   "deviceEventLogViewer": {
@@ -1331,8 +1401,6 @@
     "deviceGroups2": "Groupes de dispositifs",
     "organizeDevicesIntoStaticAndDynamic": "Organisez les appareils en groupes statiques et dynamiques pour des actions ciblées.",
     "createGroup": "Créer un groupe",
-    "group": "Groupe",
-    "s": "s",
     "selected": "Sélectionné",
     "runScript": "Exécuter un script",
     "applyPolicy": "Appliquer la politique",
@@ -1343,12 +1411,10 @@
     "selectGroup": "Sélectionner le groupe {{name}}",
     "dynamic": "Dynamique",
     "static": "Statique",
-    "device": "Dispositif",
     "policy": "Politique :",
     "edit": "Modifier",
     "delete": "Supprimer",
     "autoMembershipRules": "Règles d’adhésion automatique",
-    "matches": "Matchs",
     "noRulesDefined": "Aucune règle définie.",
     "devices": "Dispositifs",
     "dragDevicesBetweenGroups": "Dispositifs de traînage entre groupes",
@@ -1372,21 +1438,15 @@
     "createGroup2": "Créer un groupe",
     "saveChanges": "Enregistrer les modifications",
     "deleteGroup": "Supprimer le groupe",
-    "areYouSureYouWantTo": "Êtes-vous sûr de vouloir supprimer ?",
-    "thisWillRemove": "? Cela va supprimer",
-    "fromTheGroup": "du groupe.",
     "reassignDevicesOptional": "Réaffectation des appareils (optionnel)",
     "leaveUnassigned": "Laisser non attribué",
     "deleting": "Suppression…",
     "deleteGroup2": "Supprimer le groupe",
     "runScriptOnGroups": "Exécuter un script sur les groupes",
-    "chooseAScriptToRunOn": "Choisir un script sur lequel s’exécuter",
-    "selectedGroup": "Groupe sélectionné",
     "script": "Script",
     "selectAScript": "Sélectionnez un script",
     "running": "En cours…",
     "applyPolicyToGroups": "Appliquer la politique aux groupes",
-    "assignAPolicyTo": "Attribuer une politique à",
     "policy2": "Politique",
     "selectAPolicy": "Sélectionnez une stratégie",
     "applying": "En postulant...",
@@ -1399,7 +1459,25 @@
     "partnerDeleteWarning": "Cette action supprime le groupe de toutes les organisations et supprime ses affectations de politiques.",
     "policyRefusedForGroup": "Rien n’a été appliqué. {{group}} : {{reason}}",
     "monitorThisGroup": "Surveiller ce groupe",
-    "moreActionsFor": "Plus d’actions pour {{name}}"
+    "moreActionsFor": "Plus d’actions pour {{name}}",
+    "groupsSelected_one": "{{count}} groupe sélectionné",
+    "groupsSelected_many": "{{count}} de groupes sélectionnés",
+    "groupsSelected_other": "{{count}} groupes sélectionnés",
+    "deviceCount_one": "{{count}} appareil",
+    "deviceCount_many": "{{count}} d'appareils",
+    "deviceCount_other": "{{count}} appareils",
+    "matchesDevices_one": "Correspond à {{count}} appareil",
+    "matchesDevices_many": "Correspond à {{count}} d'appareils",
+    "matchesDevices_other": "Correspond à {{count}} appareils",
+    "deleteConfirm_one": "Voulez-vous vraiment supprimer {{name}} ? {{count}} appareil sera retiré du groupe.",
+    "deleteConfirm_many": "Voulez-vous vraiment supprimer {{name}} ? {{count}} d'appareils seront retirés du groupe.",
+    "deleteConfirm_other": "Voulez-vous vraiment supprimer {{name}} ? {{count}} appareils seront retirés du groupe.",
+    "scriptOnGroupsPrompt_one": "Choisissez un script à exécuter sur {{count}} groupe sélectionné.",
+    "scriptOnGroupsPrompt_many": "Choisissez un script à exécuter sur {{count}} de groupes sélectionnés.",
+    "scriptOnGroupsPrompt_other": "Choisissez un script à exécuter sur {{count}} groupes sélectionnés.",
+    "policyOnGroupsPrompt_one": "Attribuez une stratégie à {{count}} groupe sélectionné.",
+    "policyOnGroupsPrompt_many": "Attribuez une stratégie à {{count}} de groupes sélectionnés.",
+    "policyOnGroupsPrompt_other": "Attribuez une stratégie à {{count}} groupes sélectionnés."
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Impossible de récupérer l’inventaire matériel",
@@ -1456,6 +1534,7 @@
       "webview2Outdated": "Breeze Assist est installé, mais l’agent ne le démarre pas (depuis le {{since}}) : le WebView2 Runtime de cet appareil est plus ancien que ce dont Breeze Assist a besoin. Les invites utilisent les boîtes de dialogue Windows standard jusqu’à la mise à jour du WebView2 Runtime. Le journal de l’agent indique la version trouvée.",
       "crashLoop": "Breeze Assist se fermait juste après son démarrage (depuis le {{since}}), l’agent a donc cessé de le relancer. Il réessaiera dans 6 heures, ou dès qu’une nouvelle version de Breeze Assist sera installée. Le journal de l’agent contient les codes de sortie.",
       "unmanagedInstall": "Breeze Assist n’a pas été installé par Breeze sur cet appareil (depuis le {{since}}). Le déploiement est désactivé dans la politique de cet appareil, l’agent laisse donc cette copie telle quelle : il ne la démarre pas, ne la met pas à jour et ne la supprime pas. Activez le déploiement pour que l’agent la gère.",
+      "noDesktopSession": "L’agent n’a trouvé aucune session de bureau où démarrer Breeze Assist pour l’utilisateur connecté (depuis le {{since}}). Il réessaie à chaque signalement. Le journal de l’agent indique la raison.",
       "unknown": "Breeze Assist est activé mais non installé (depuis le {{since}})."
     },
     "assistStatus": {
@@ -1467,6 +1546,7 @@
         "webview2Outdated": "WebView2 Runtime trop ancien",
         "crashLoop": "se ferme sans arrêt",
         "unmanagedInstall": "non installé par Breeze",
+        "noDesktopSession": "aucune session de bureau",
         "awaitingServerOffer": "pas encore installé",
         "installAbandoned": "échec de l’installation",
         "unknown": "voir le journal de l’agent"
@@ -1714,6 +1794,28 @@
       "title": "Supprimer ce lien ?",
       "message": "Cela dégroupe les {{count}} appareils liés. Chacun reste un endpoint entièrement géré, avec son propre inventaire et son historique — seul le regroupement est supprimé. Vous pourrez les relier ultérieurement depuis la liste des appareils.",
       "confirm": "Supprimer le lien"
+    },
+    "addMember": {
+      "addGuest": "Ajouter une VM invitée",
+      "addProfile": "Ajouter un profil de démarrage",
+      "titleGuest": "Ajouter des VM invitées à cet hôte",
+      "titleProfile": "Ajouter des profils de démarrage à cette machine",
+      "descriptionGuest": "Choisissez des appareils de cette organisation qui ne sont pas encore liés. Chacun devient une VM invitée imbriquée sous le serveur hôte.",
+      "descriptionProfile": "Choisissez des appareils de cette organisation qui ne sont pas encore liés. Chacun devient un autre profil de démarrage de cette machine.",
+      "remaining_one": "Vous pouvez encore ajouter {{count}} appareil.",
+      "remaining_other": "Vous pouvez encore ajouter jusqu’à {{count}} appareils.",
+      "search": "Rechercher des appareils",
+      "loading": "Chargement des appareils…",
+      "loadFailed": "Impossible de charger les appareils.",
+      "empty": "Aucun appareil non lié trouvé dans cette organisation.",
+      "truncated": "Affichage des {{max}} premiers résultats. Lancez une recherche pour affiner la liste.",
+      "cancel": "Annuler",
+      "confirm_one": "Ajouter {{count}} appareil",
+      "confirm_other": "Ajouter {{count}} appareils",
+      "groupFull": "Ce groupe compte déjà le maximum de {{max}} appareils.",
+      "added_one": "{{count}} appareil ajouté au groupe.",
+      "added_other": "{{count}} appareils ajoutés au groupe.",
+      "addFailed": "Impossible d’ajouter des appareils à ce groupe"
     }
   },
   "deviceList": {
@@ -1922,6 +2024,7 @@
       "webview2Outdated": "Breeze Assist est installé mais n’est pas démarré : le WebView2 Runtime de l’appareil est trop ancien.",
       "crashLoop": "Breeze Assist se fermait juste après son démarrage; l’agent réessaiera dans 6 heures.",
       "unmanagedInstall": "Breeze Assist n’a pas été installé par Breeze et le déploiement est désactivé, l’agent le laisse donc tel quel.",
+      "noDesktopSession": "L’agent n’a trouvé aucune session de bureau où démarrer Breeze Assist ; il réessaie à chaque signalement.",
       "unknown": "Breeze Assist est activé mais non installé."
     },
     "controlPlaneBlockBadge": "Filtre réseau",
@@ -2228,6 +2331,7 @@
       "pending": "Approbation en attente",
       "needsApprovalRingTitle": "L'anneau de mise à jour {{ring}} n'approuve pas automatiquement ce correctif. Approuvez-le manuellement pour l'installer.",
       "needsApprovalNoRingTitle": "Aucun anneau de mise à jour n'est lié à la politique de correctifs de cet appareil, alors ce correctif ne s'installe qu'après une approbation manuelle.",
+      "needsApprovalDeviceReportTitle": "En attente d'un nouveau signalement de cette mise à jour par l'appareil : sa catégorie n'est pas encore connue, donc les règles de catégorie et l'approbation automatique ne s'appliquent pas. Après une approbation manuelle, Installer sur cet appareil l'installe maintenant. Les installations planifiées l'omettent si l'anneau de mises à jour de l'appareil a des listes de catégories, ou si les mises à jour de fonctionnalités sont bloquées ou épinglées (le blocage est la valeur par défaut, y compris pour un appareil sans anneau) et qu'il s'agit d'une mise à jour Windows dont cet appareil n'a pas signalé le titre ou dont le titre nomme une version de Windows. La première exécution planifiée après la prochaine analyse de l'appareil l'inclut si la catégorie signalée est autorisée.",
       "unnamedRing": "l'anneau de mise à jour lié",
       "ringLine": "Les approbations suivent l'anneau de mise à jour : {{ring}}",
       "noRingLine": "Aucun anneau de mise à jour ne s'applique à cet appareil. Les correctifs ne s'installent qu'après une approbation manuelle.",
@@ -2492,6 +2596,8 @@
     },
     "noOutput": "Aucune sortie",
     "output": "Production",
+    "queuedExpired": "Expiré {{when}}",
+    "queuedExpires": "Expire {{when}}",
     "refreshing": "Rafraîchissant...",
     "runAgain": "Exécuter à nouveau",
     "runCount_one": "{{count}} exécution",
@@ -2906,7 +3012,9 @@
       "bulkWakeAllBlockedByPolicy": "Aucun réveil envoyé : {{count}} bloqués par la politique Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} n'ont pas pu être vérifiés, réessayez",
       "bulkWakeAllLookupFailed": "Aucun réveil envoyé : {{count}} n'ont pas pu être vérifiés, réessayez",
-      "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera à la reconnexion de l'appareil"
+      "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera à la reconnexion de l'appareil",
+      "matchingOrgUnknown": "Impossible de déterminer l’organisation des appareils correspondants. Cochez plutôt les appareils de la page.",
+      "matchingBusy": "Une autre action est encore en cours. Réessayez lorsqu’elle sera terminée."
     },
     "tryAgain": "Réessayer",
     "unknownDevice": "Inconnu",
@@ -2963,6 +3071,19 @@
       "invalidRelay": "avec une sélection de relais non valide",
       "policyNotReady": "bloqués par leur politique Wake-on-LAN (non prêts)",
       "policyLookupFailed": "dont la politique Wake-on-LAN n’a pas pu être vérifiée — réessayer"
+    },
+    "linkGroup": {
+      "spansGroups": "Ces appareils font déjà partie de groupes de liaison différents : {{names}}. Sélectionnez des appareils d’un seul groupe au plus, ou dissociez-en un d’abord.",
+      "alreadyMultiboot": "Déjà liés comme profils à démarrage multiple : {{names}}. Dissociez-les d’abord pour les utiliser dans un groupe hôte de VM + invités.",
+      "alreadyVmHost": "Déjà dans un groupe hôte de VM + invités : {{names}}. Dissociez-les d’abord pour les lier comme profils à démarrage multiple.",
+      "nothingToAdd": "Tous les appareils sélectionnés font déjà partie de ce groupe de liaison.",
+      "tooMany": "Ajoutez au plus {{max}} appareils à la fois à un groupe de liaison.",
+      "addFailed": "Impossible d’ajouter les appareils au groupe de liaison",
+      "theHost": "le serveur hôte",
+      "guestsAdded_one": "{{count}} VM invitée ajoutée sous {{host}}.",
+      "guestsAdded_other": "{{count}} VM invitées ajoutées sous {{host}}.",
+      "profilesAdded_one": "{{count}} profil de démarrage ajouté au groupe lié.",
+      "profilesAdded_other": "{{count}} profils de démarrage ajoutés au groupe lié."
     }
   },
   "filterAddDropdown": {
@@ -3220,6 +3341,13 @@
       "logShippingFailing": "Échec de l'envoi des journaux",
       "networkIsolation": {
         "active": "Isolé"
+      },
+      "helperVersion": "Version d'Assist",
+      "deviceFunction": "Fonction de l'appareil",
+      "hostsWorkloads": "Héberge des charges de travail",
+      "workloadRuntimes": "Environnements d'exécution des charges de travail",
+      "warranty": {
+        "status": "État de la garantie"
       }
     }
   },
@@ -4798,6 +4926,7 @@
       "cap_exceeded": "Cet envoi dépasse la limite autorisée.",
       "feature_disabled": "La messagerie des terminaux n'est pas activée pour cette organisation.",
       "queue_failed": "Le message n'a pas pu être mis en file pour cet appareil.",
+      "TENANT_INACTIVE": "L'organisation ou le partenaire de cet appareil n'est pas actif ; le message n'a donc pas été envoyé.",
       "in_progress": "Ce message est déjà en cours d'envoi. Patientez un instant, puis vérifiez le résultat.",
       "unavailable": "L'envoi de messages est temporairement indisponible. Réessayez dans un instant.",
       "no_devices_resolved": "Aucun appareil ne correspond à cette sélection.",
@@ -4897,16 +5026,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Clavardage en direct",
-    "tabTitle": "Chat en direct avec la personne devant cet appareil",
-    "unsupported": "Pas de chat sur cet appareil. Le chat nécessite Breeze Assist dans une session console Windows.",
     "footer": "L'utilisateur le voit comme une fenêtre de chat. Un chat n'accorde jamais d'accès à distance.",
-    "startHeading": "Démarrer un chat",
-    "firstMessageLabel": "Premier message",
-    "startChat": "Démarrer le chat",
-    "starting": "Démarrage...",
-    "recentHeading": "Chats récents",
-    "empty": "Aucun chat avec cet appareil pour le moment.",
     "loadFailed": "Impossible de charger les chats.",
     "loading": "Chargement...",
     "back": "Retour aux chats",
@@ -4915,7 +5035,6 @@
     "messageLabel": "Votre message",
     "send": "Envoyer",
     "sending": "Envoi...",
-    "openExisting": "Ouvrir le chat existant",
     "user": "Utilisateur",
     "technician": "Technicien",
     "fromUser": "{{name}} (utilisateur)",
@@ -4924,15 +5043,11 @@
       "opening": "En attente que l'utilisateur voie la fenêtre de chat...",
       "open": "Chat ouvert",
       "closed": "Ce chat est terminé.",
-      "expired": "Ce chat s'est terminé après 30 minutes d'inactivité.",
-      "failed": "Le chat n'a pas pu être démarré."
+      "expired": "Ce chat s'est terminé après 30 minutes d'inactivité."
     },
     "statusShort": {
       "opening": "Ouverture",
-      "open": "Ouvert",
-      "closed": "Terminé",
-      "expired": "Expiré",
-      "failed": "Échec"
+      "open": "Ouvert"
     },
     "errors": {
       "chat_requires_assist": "Le chat nécessite Breeze Assist dans une session console Windows.",
@@ -4948,7 +5063,6 @@
       "no_permission": "Vous n'avez pas l'autorisation de discuter avec cet appareil.",
       "device_not_found": "Cet appareil est introuvable.",
       "generic": "Un problème est survenu avec le chat. Réessayez.",
-      "open_failed": "Le chat n'a pas pu être démarré. Réessayez.",
       "send_failed": "Le message n'a pas pu être envoyé. Réessayez.",
       "close_failed": "Le chat n'a pas pu être terminé. Réessayez."
     },
@@ -5467,6 +5581,7 @@
     "reviewNeedsAccess": "Un utilisateur du partenaire autorisé à modifier et supprimer des appareils peut l’examiner."
   },
   "deviceGroupForm": {
+    "createdWithSomeDevices": "{{name}} a été créé avec {{added}} appareils sur {{total}}. Modifiez le groupe pour ajouter les autres.",
     "description": "Description (facultative)",
     "partnerRefusedReason": "Non disponible : la règle utilise une condition portant sur une organisation ou un groupe d’appareils, ce qui est impossible pour un groupe à l’échelle du partenaire.",
     "lagHint": "La fenêtre temporelle de cette règle est inférieure à {{minutes}} minutes. Les règles qui dépendent du temps sont réévaluées toutes les {{minutes}} minutes. La mise à jour de l’appartenance au groupe peut donc avoir jusqu’à {{minutes}} minutes de retard.",
@@ -5478,6 +5593,7 @@
     "evaluated": "Évalué {{time}}",
     "pending": "Pas encore évalué · une évaluation est dans la file d’attente",
     "pendingSince": "Évaluation dans la file d’attente · dernière évaluation : {{time}}",
+    "failed": "La dernière évaluation a échoué ({{time}}). Les membres ne sont peut-être pas à jour.",
     "evaluating": "Évaluation en cours…",
     "refresh": "Actualiser",
     "refreshFailed": "Impossible d’actualiser le groupe",
@@ -5494,6 +5610,8 @@
     "loadFailed": "Impossible de charger les filtres enregistrés qui n’ont pas été convertis.",
     "retry": "Réessayer",
     "truncated": "Cette liste ne montre pas tous les filtres enregistrés non convertis. Choisissez une organisation pour la réduire.",
+    "loadMore": "Charger plus",
+    "loadMoreFailed": "Impossible de charger d’autres filtres enregistrés.",
     "retryStateUnavailable": "Certains filtres enregistrés dont la conversion a échoué peuvent ne pas être listés pour le moment.",
     "reasons": {
       "invalid_json": "Impossible de lire la règle enregistrée.",
@@ -5550,8 +5668,92 @@
     "updateConfirmTitle": "Mettre à jour la règle du groupe « {{name}} »?",
     "updateConfirmMessage": "La nouvelle règle s’applique partout où ce groupe est utilisé. Toutes les politiques, automatisations et cibles qui font référence au groupe agiront sur les appareils qui correspondent à la nouvelle règle.",
     "updateConfirmStale": "Quelqu’un a modifié la règle de ce groupe après que vous avez commencé à la modifier. La mise à jour remplace cette modification par votre filtre.",
+    "updateConflict": "Ce groupe a été modifié pendant votre confirmation; rien n’a été enregistré. Rechargez-le pour le voir tel qu’il est maintenant, puis refaites la mise à jour.",
+    "reload": "Recharger",
     "updateConfirm": "Mettre à jour le groupe",
     "updated": "La règle du groupe « {{name}} » a été mise à jour",
     "updateFailed": "Impossible de mettre à jour le groupe"
+  },
+  "deviceListV2": {
+    "label": "Appareils",
+    "openInDevices": "Ouvrir dans Appareils",
+    "matchingNotAvailable": "Agir sur tous les appareils correspondants n'est pas encore possible dans cette liste. Cochez plutôt les appareils de la page.",
+    "actions": {
+      "compare": "Comparer",
+      "reboot": "Redémarrer",
+      "rebootSafeMode": "Redémarrer en mode sans échec",
+      "shutdown": "Éteindre",
+      "lock": "Verrouiller",
+      "sendMessage": "Envoyer un message",
+      "runScript": "Exécuter un script",
+      "deploySoftware": "Déployer un logiciel",
+      "maintenanceOn": "Activer la maintenance",
+      "maintenanceOff": "Désactiver la maintenance",
+      "moveSite": "Déplacer vers un site",
+      "addToGroup": "Ajouter au groupe",
+      "removeFromGroup": "Retirer du groupe",
+      "wake": "Réveiller",
+      "linkMultiboot": "Lier en multiamorçage",
+      "linkVmHost": "Lier comme hôte de VM et invités",
+      "decommission": "Retirer",
+      "deleteManual": "Supprimer l’actif manuel",
+      "restore": "Restaurer",
+      "permanentDelete": "Supprimer définitivement",
+      "connect": "Se connecter",
+      "view": "Afficher",
+      "edit": "Modifier",
+      "reasons": {
+        "manualOnly": "S’applique uniquement aux actifs manuels",
+        "removedOnly": "S’applique uniquement aux appareils retirés"
+      }
+    },
+    "loadError": {
+      "forbidden": "Vous n’avez pas accès à ces appareils.",
+      "timeout": "La liste des appareils a mis trop de temps à charger. Affinez le filtre ou réessayez.",
+      "invalid": "La liste des appareils n’a pas pu utiliser ce filtre ou cette recherche. Modifiez-le et réessayez.",
+      "network": "Impossible de charger la liste des appareils. Vérifiez votre connexion et réessayez."
+    },
+    "columns": {
+      "organizationHidden": "Masquée, car une seule organisation est sélectionnée"
+    },
+    "classes": {
+      "sortNotForClass": "Cette colonne ne peut pas être triée tant que cette classe de dispositif est affichée."
+    },
+    "matching": {
+      "title": "{{action}} : tous les appareils correspondants",
+      "included": "Inclus : {{formatted}}",
+      "skippedHeading": "Ignorés :",
+      "skipped": {
+        "excluded": "Décochés : {{formatted}}",
+        "notAgent": "Pas des appareils avec agent : {{formatted}}",
+        "notManual": "Pas des actifs manuels : {{formatted}}",
+        "decommissioned": "Retirés : {{formatted}}",
+        "status": "Dans un état que cette action ignore : {{formatted}}"
+      },
+      "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",
+      "groupHidden": "Sélectionnés par un groupe d’appareils dont la règle peut utiliser des valeurs que les appareils déclarent eux-mêmes.",
+      "requestFailed": "Impossible de charger les appareils correspondants. Réessayez."
+    },
+    "export": {
+      "label": "Exporter en CSV",
+      "page": "Cette page",
+      "selection": "Sélectionnés ({{formatted}})",
+      "selectionEmpty": "Cochez des lignes pour les exporter.",
+      "selectionExcluded": "Impossible d’exporter tous les correspondants avec des lignes décochées. Exportez tous les correspondants ou cochez les lignes.",
+      "matching": "Tous les correspondants ({{formatted}})",
+      "tooMany": "Une exportation contient au plus {{max}} lignes. Affinez le filtre.",
+      "totalUnknown": "Le nombre de lignes correspondantes n’est pas encore connu.",
+      "failed": "L’exportation a échoué. Réessayez.",
+      "nothing": "Rien ne correspond au filtre."
+    },
+    "live": {
+      "changed": "La liste a changé.",
+      "refresh": "Actualiser"
+    },
+    "deploy": {
+      "handoffFailed": "La sélection n’a pas pu être transmise à Logiciels. Sélectionnez moins d’appareils ou réessayez.",
+      "selectionGone": "La sélection d’appareils n’est plus disponible. Sélectionnez de nouveau les appareils dans la page Appareils.",
+      "unavailable": "Votre compte ne peut pas déployer de logiciels."
+    }
   }
 }

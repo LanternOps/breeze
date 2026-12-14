@@ -94,6 +94,16 @@ describe('ordered isolation finalizer', () => {
     expect(state.published).toHaveBeenCalledWith('alert.triggered', 'org', expect.objectContaining({ alertId: 'alert-id', source: 'network_isolation', ownerKey: `device:${deviceId}` }), 'network-isolation-result', { siteId: 'site' });
   });
 
+  it('decides an early expiry result by the server receipt time, not a later time the agent stamped on its journal', async () => {
+    // The finalizer stamps its own receipt time; the episode still has days to run by it.
+    state.row!.expiresAt = new Date(Date.now() + 3 * 86_400_000);
+    const stamped = new Date(state.row!.expiresAt.getTime() + 3_600_000).toISOString();
+    await handleNetworkIsolationResult(input({ stdout: JSON.stringify({ isolationId: id, generation: 1, journalSeq: 2, state: 'expired', phase: 'released',
+      events: [{ seq: 2, at: stamped, type: 'released_expired', isolationId: id, generation: 1 }] }) }));
+    expect(state.row).toMatchObject({ state: 'self_released', releaseKind: 'expired' });
+    expect(state.writes.filter(x => x.table === alerts)).toHaveLength(1);
+  });
+
   it('a release reverses the action once and confirms the tombstone', async () => {
     Object.assign(state.row!, { state: 'release_requested', desiredState: 'released', generation: 2 });
     const args = input({ command: { id: commandId, deviceId, status: 'sent', payload: { isolationId: id, generation: 2, reason: 'Operator release' } }, stdout: JSON.stringify({ isolationId: id, generation: 2, journalSeq: 3, state: 'released', phase: 'released' }) });

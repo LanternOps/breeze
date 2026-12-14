@@ -45,45 +45,48 @@ Before rotating any secret, review these rules:
 
 **Current implementation:** `apps/api/src/services/jwt.ts` uses `HS256` with `jose`. Access tokens expire in 15 minutes; refresh tokens in 7 days.
 
-### Rotation Procedure (Zero-Downtime with Dual-Secret)
+> **Before changing this value:** some `enc:v1:` database values written by older
+> builds can only be decrypted with it (see section 3). Do not change it until
+> the checks in section 3 show that nothing still depends on it.
 
-The dual-secret approach allows old tokens to remain valid during a transition window.
+### Rotation Procedure (Zero-Downtime with a Signing Keyring)
 
-> **Note:** Breeze does not yet implement dual-secret verification out of the box. Until that feature is added, use the "hard rotation" approach below, or implement dual-secret support by modifying `verifyToken()` to try `JWT_SECRET` first, then fall back to `JWT_SECRET_PREVIOUS`.
+`JWT_SIGNING_KEYRING` is a JSON object of `kid` to secret (each at least 32
+characters). `JWT_ACTIVE_KID` selects the entry that signs new tokens; the other
+entries only verify. The shipped Compose files pass both variables. This
+procedure leaves the `JWT_SECRET` value unchanged.
 
-**Step 1 -- Generate a new secret:**
+1. **Generate a new secret:** `openssl rand -base64 64 | tr -d '\n'`.
+2. **Add it to the keyring without making it active.** If you have no keyring
+   yet, create one and make a first entry active. Tokens issued before that
+   carry no `kid` and keep verifying against `JWT_SECRET`.
 
-```bash
-openssl rand -base64 64
-```
+   ```bash
+   JWT_SIGNING_KEYRING='{"<current-kid>":"<current-secret>","<new-kid>":"<new-secret>"}'
+   JWT_ACTIVE_KID=<current-kid>
+   ```
 
-**Step 2 -- Set the previous secret (if using dual-secret):**
+3. **Recreate every API and worker process** so they all verify both entries.
+4. **Switch** `JWT_ACTIVE_KID=<new-kid>` and recreate them again.
+5. **Remove the old entry** only after everything it signed has expired. Refresh
+   tokens last 7 days, but emailed quote and agreement acceptance links last 30
+   days, or until the quote's expiry date if that is later. If the old entry was
+   exposed, remove it at once and re-send those links.
 
-```bash
-# In your .env or secrets manager
-JWT_SECRET_PREVIOUS=<current-jwt-secret-value>
-```
+`JWT_SECRET` stays configured and still verifies tokens that carry no `kid`. A
+keyring rotation therefore does **not** retire an exposed `JWT_SECRET`; change
+its value with the hard rotation below.
 
-**Step 3 -- Update JWT_SECRET:**
+### Hard Rotation (changes `JWT_SECRET`)
 
-```bash
-JWT_SECRET=<newly-generated-secret>
-```
+Use this if you run without a keyring, or if `JWT_SECRET` itself was exposed.
+Read the warning above first, and record the old value securely.
 
-**Step 4 -- Deploy the API.** New tokens are signed with the new secret. Old tokens are verified against `JWT_SECRET_PREVIOUS` as a fallback.
-
-**Step 5 -- Wait for old tokens to expire.** Access tokens expire in 15 minutes. Refresh tokens expire in 7 days. Wait at least 7 days before removing the previous secret.
-
-**Step 6 -- Remove JWT_SECRET_PREVIOUS and deploy again.**
-
-### Hard Rotation (Simpler, Brief Disruption)
-
-If you cannot implement dual-secret verification:
-
-1. Generate a new secret: `openssl rand -base64 64`
+1. Generate a new secret: `openssl rand -base64 64 | tr -d '\n'`
 2. Update `JWT_SECRET` in your environment.
 3. Deploy the API.
-4. **All active sessions are immediately invalidated.** Every user must log in again.
+4. Tokens signed with the old value stop verifying. Without a keyring, that
+   means every user must log in again.
 
 Schedule hard rotations during a maintenance window and notify users in advance.
 
@@ -93,149 +96,441 @@ Schedule hard rotations during a maintenance window and notify users in advance.
 
 **What it protects:** Encrypts sensitive data at rest in the database (SSO client secrets, integration tokens, etc.). Uses AES-256-GCM with versioned prefixes (`enc:v1:` legacy ciphertexts and `enc:v2:<keyId>:` key-id ciphertexts).
 
-**Current implementation:** `apps/api/src/services/secretCrypto.ts` derives 256-bit AES keys via SHA-256 from configured secret strings. Legacy `enc:v1:` values use `APP_ENCRYPTION_KEY` (or `SSO_ENCRYPTION_KEY` / `SECRET_ENCRYPTION_KEY` aliases). When `APP_ENCRYPTION_KEY_ID` or `SECRET_ENCRYPTION_KEY_ID` is configured, new writes use `enc:v2:<keyId>:` and decrypt by key ID from the active key or keyring.
+**Current implementation:** `apps/api/src/services/secretCrypto.ts` derives 256-bit AES keys via SHA-256 from configured secret strings. There are three ciphertext formats:
 
-> **WARNING:** Rotating this key without re-encrypting existing data will make all previously encrypted values unreadable -- unless those rows are still decryptable via the legacy fallback chain (see below). Always run the re-encrypt script before retiring any old key material.
+| Format | Written when | Key used to decrypt |
+|---|---|---|
+| `enc:v1:` | No `APP_ENCRYPTION_KEY_ID` is set | `APP_ENCRYPTION_KEY`, then `JWT_SECRET`, then `SESSION_SECRET` |
+| `enc:v2:<keyId>:` | A key ID is set, value not bound to a location | The `<keyId>` entry in `APP_ENCRYPTION_KEYRING` |
+| `enc:v3:<keyId>:` | A key ID is set, value bound to a column or row | The same, plus the matching binding |
 
-### Rotation Status
+For the key ID that is currently active, `APP_ENCRYPTION_KEY` is used when the
+keyring has no entry for it. Any other unknown key ID fails to decrypt.
+`SSO_ENCRYPTION_KEY` / `SECRET_ENCRYPTION_KEY` are aliases for
+`APP_ENCRYPTION_KEY`; `SECRET_ENCRYPTION_KEY_ID` and
+`SECRET_ENCRYPTION_KEYRING` are aliases for the other two.
 
-Breeze can read both legacy `enc:v1:` values and key-id based
-`enc:v2:<keyId>:` values. New encryption remains `enc:v1:` unless an active key
-ID is configured, which preserves compatibility for deployments that have not
-started a key-id migration.
+> **WARNING: you can lose stored data here.**
+>
+> - **Do not change the value of `APP_ENCRYPTION_KEY`.** It is the only
+>   dedicated key that reads `enc:v1:` values written under it. A previous
+>   `APP_ENCRYPTION_KEY` is **not** part of any fallback. Rotate by adding a new
+>   key to the keyring.
+> - **Do not remove old key material** after a rotation until the completion
+>   check (`--verify`, step 10 of the procedure) prints `VERIFY OK`. A clean
+>   re-encryption run says nothing about the short-lived values the script does
+>   not re-seal (see
+>   [What the script does not cover](#what-the-script-does-not-cover)).
+> - Keep a copy of every old key for as long as you keep database backups that
+>   were written under it.
 
-### Read-Side Legacy Fallback Chain (v0.65.0+)
+### Before you start
 
-When the primary `APP_ENCRYPTION_KEY` (or `SSO_ENCRYPTION_KEY` /
-`SECRET_ENCRYPTION_KEY` alias) fails to decrypt an `enc:v1:` row,
-`decryptSecret()` retries with a fixed legacy chain:
-
-1. `JWT_SECRET`
-2. `SESSION_SECRET`
-
-This lets operators upgrade to a dedicated `APP_ENCRYPTION_KEY` without first
-re-encrypting every row -- rows written by older builds (when the encryption
-key was derived from `JWT_SECRET` / `SESSION_SECRET`) still decrypt
-transparently. New writes always use the active key. The fallback only applies
-to `enc:v1:`; unknown `enc:v2:` key IDs fail closed.
-
-When a fallback decrypt succeeds, the API logs the following warning **once
-per process per row** (suppressed in tests):
-
-```
-[secretCrypto] Decrypted enc:v1: row with legacy fallback key. Run scripts/re-encrypt-secrets.ts to re-encrypt under APP_ENCRYPTION_KEY.
-```
-
-This warning is your migration indicator. Tail the API logs after deploying a
-new `APP_ENCRYPTION_KEY` -- if no warnings appear over a representative
-window, the legacy fallback path is no longer reachable and you can safely
-rotate `JWT_SECRET` / `SESSION_SECRET` independently.
-
-Supported key-id environment variables:
+**1. Make sure the API receives the keyring.** The shipped Compose files
+(`docker-compose.yml` and `deploy/docker-compose.prod.yml`) pass
+`APP_ENCRYPTION_KEY`, `APP_ENCRYPTION_KEY_ID` and `APP_ENCRYPTION_KEYRING` from
+`.env` to the `api` and `worker` services. Set the keyring in `.env`, recreate
+those containers (`docker compose up -d`; `restart` alone does not re-read the
+environment), and confirm the variable is present inside the running container
+before you change the key ID, without printing its value:
 
 ```bash
-APP_ENCRYPTION_KEY_ID=app-2026-05
-APP_ENCRYPTION_KEYRING='{"app-2026-05":"current-secret","app-2025-11":"previous-secret"}'
+docker exec breeze-api sh -c 'test -n "$APP_ENCRYPTION_KEYRING" && echo present'
 ```
 
-`SECRET_ENCRYPTION_KEY_ID` and `SECRET_ENCRYPTION_KEYRING` are supported aliases.
-If both `APP_ENCRYPTION_KEY` and `APP_ENCRYPTION_KEYRING` are present, the
-keyring entry for the active key ID is used for new `enc:v2` writes. This lets
-operators keep the legacy `APP_ENCRYPTION_KEY` available to decrypt old
-`enc:v1` ciphertext while writing new ciphertext with the active keyring key.
-Unknown `enc:v2` key IDs fail closed.
+If you run your own Compose file or another orchestrator, pass it to every
+service that runs API code.
 
-Routine in-place rotation is supported through the encrypted-column registry in
-`apps/api/src/services/encryptedColumnRegistry.ts` and the dry-run-capable
-script at `scripts/re-encrypt-secrets.ts`. Do not perform manual SQL rewrites;
-the registry covers text, text-array, and JSON secret locations used by
-`encryptSecret()`.
+**2. Arrange somewhere to run the script.** The production API image does not
+contain `scripts/re-encrypt-secrets.ts` or the tool that runs it. Run it from a
+source checkout of the **same release** as the running API, after
+`pnpm install`, with network access to the database and with the same values the
+API has for `NODE_ENV`, `DATABASE_URL`, `DATABASE_URL_APP` (if set),
+`POSTGRES_PASSWORD` (or `BREEZE_APP_DB_PASSWORD`), `APP_ENCRYPTION_KEY`, `APP_ENCRYPTION_KEY_ID`,
+`APP_ENCRYPTION_KEYRING`, `MFA_ENCRYPTION_KEY`, `JWT_SECRET` and
+`SESSION_SECRET`. It also needs network access to the deployment's own Redis,
+with the API's `REDIS_URL` (or `REDIS_HOST`, `REDIS_PORT` and
+`REDIS_PASSWORD`): the script counts short-lived Redis records that still carry
+an old key ID, and prints the Redis host, port and database it read them from.
+Check that line names the deployment's Redis. A shell pointed at another Redis
+counts that server's records instead.
 
-### Rotation Procedure (v0.65.0+)
+**Leave `ENABLE_AAD_V3` unset** for this procedure. It changes the format of
+values that are not bound today, and this guide does not cover that migration.
 
-This procedure assumes you are rotating the dedicated `APP_ENCRYPTION_KEY`
-itself. For keyring-driven `enc:v2` key-ID rotations, see the next subsection.
+**3. Take a database backup** and store the current key values with it.
+
+### Rotation Procedure
 
 1. **Generate the new key:** `openssl rand -hex 32`.
-2. **Set the new `APP_ENCRYPTION_KEY` in your environment.** Leave
-   `JWT_SECRET` and `SESSION_SECRET` in place -- the read-side legacy
-   fallback chain uses them to decrypt any `enc:v1:` rows that were written
-   by older builds. **Do not** rotate `JWT_SECRET` or `SESSION_SECRET` in the
-   same change; their unchanged values are what keep legacy ciphertext
-   readable while the re-encrypt script runs.
-3. **Deploy the API.** New writes use the new `APP_ENCRYPTION_KEY`. Existing
-   rows decrypt either under the new key (no-op for rows already on the new
-   key) or under the legacy fallback (`JWT_SECRET` / `SESSION_SECRET`).
-4. **Dry-run the re-encrypt script:**
+2. **Add it to the keyring next to every key already in use. Do not change the
+   key ID yet.** The keyring is a JSON object of key ID to key string. Key IDs
+   may contain letters, digits, `.`, `_` and `-`.
+
+   If you have never set a key ID, list your current `APP_ENCRYPTION_KEY` under
+   a label of your choice:
+
+   ```bash
+   APP_ENCRYPTION_KEY=<current-value-unchanged>
+   APP_ENCRYPTION_KEYRING='{"app-original":"<current-APP_ENCRYPTION_KEY>","app-new":"<new-key>"}'
+   ```
+
+   If you already have a key ID, keep **every** existing keyring entry. If the
+   current ID has no entry, add one under exactly that ID with the value of
+   `APP_ENCRYPTION_KEY`:
+
+   ```bash
+   APP_ENCRYPTION_KEY=<current-value-unchanged>
+   APP_ENCRYPTION_KEY_ID=<current-id-unchanged>
+   APP_ENCRYPTION_KEYRING='{"<current-id>":"<current-key>","app-new":"<new-key>"}'
+   ```
+
+3. **Restart every API and worker process** and confirm they start and that an
+   integration that uses a stored credential still works.
+4. **Switch the key ID:** set `APP_ENCRYPTION_KEY_ID=app-new` and restart every
+   API and worker process again. New writes now use the new key.
+5. **Give the script's shell exactly the API's key variables, and compare
+   digests.** The script writes every value under the material in its own
+   environment; material that differs from the API's under the same key id
+   produces values the API can never open. Set `APP_ENCRYPTION_KEY`,
+   `APP_ENCRYPTION_KEY_ID`, `APP_ENCRYPTION_KEYRING` and `MFA_ENCRYPTION_KEY`
+   in the shell you will run the script from, then compare digests with the
+   running API without printing any value:
+
+   ```bash
+   for v in APP_ENCRYPTION_KEY APP_ENCRYPTION_KEY_ID APP_ENCRYPTION_KEYRING MFA_ENCRYPTION_KEY; do
+     echo "$v api=$(docker exec breeze-api printenv "$v" | sha256sum | cut -c1-16) shell=$(printenv "$v" | sha256sum | cut -c1-16)"
+   done
+   ```
+
+   Every line must show the same two digests. Do not go on until they match.
+6. **Dry-run the script.** It refuses to run without a key ID.
 
    ```bash
    pnpm --filter @breeze/api secrets:reencrypt
    ```
 
-   Review the JSON summary. `errors` must be empty. `changed` is the number of
-   rows that would be re-encrypted under the new key.
-5. **Apply the migration:**
+   Review the JSON summary. `errors` and `refused` must be empty. `changed` is
+   the number of rows that would be re-encrypted under the new key.
+
+   Each run (dry run, apply, verify) reads every registered table inside one
+   database transaction. An interrupted run rolls back whole. Rows an apply
+   has rewritten stay locked until it ends, so an application write to one of
+   them waits for the whole run, and every run holds a share lock on every registered
+   table, so a migration queued behind it blocks application queries too. On a
+   large deployment expect the run to take as long as one read of every
+   registered table plus, for apply, a second read for the key proof below and
+   one write per changed row. Run it outside a deploy or migration window, at
+   a quiet time. `--batch-size=<n>` (1 to 1000, default 250) sets how many rows
+   are read per query; it does not shorten the transaction.
+
+   Before it writes anything (and in the dry run), the script proves its key
+   material against stored values: it opens every stored value under the
+   active key id and up to 50 per other key id, and prints a `Key proof`
+   block, one line per key id. A value that opens
+   proves this shell holds the material that sealed it.
+
+   - If values under the active key id exist and none open, it prints
+     `REFUSED: none of the N stored value(s) under the active key id ... open`,
+     writes nothing and exits non-zero. This shell holds other material under
+     that key id than the API: go back to step 5.
+   - If some values under the active key id open and some do not, it refuses
+     (`REFUSED: M of N stored value(s) under the active key id ... open and K
+     do not`): either those are damaged or sealed with other material, or this
+     shell's material is not the API's and the ones that open were sealed by
+     an earlier run with it. Once the digests in step 5 match, re-run with
+     `--allow-unproven-active-key`; the completion check then lists the values
+     that do not open, per location.
+   - If no stored value is under the active key id yet (usual on the first run
+     after the switch), nothing can prove the active key, and it refuses with
+     `REFUSED: no stored value is under the active key id ... yet`. Once the
+     digests in step 5 match, re-run with `--allow-unproven-active-key` (dry
+     run and apply alike). Alternatively let the API write one value under the
+     new key first (for example save any integration credential again) and
+     re-run without the option.
+   - An old key id that `opens none of the N stored value(s) named with it`
+     means the keyring entry for it is not the material that sealed those
+     values; the script cannot re-seal them (they appear in `errors`). Fix the
+     entry and re-run.
+
+   Leave `ENABLE_AAD_V3` unset for the rotation. With it set to `true` the
+   script binds unbound values to their column, which only some readers can
+   open, so it first lists the columns it will upgrade (every reader passes
+   the binding) and the columns it will not (a reader opens them without it),
+   then refuses to run unless you pass `--allow-binding-upgrade`.
+7. **Apply:**
 
    ```bash
    pnpm --filter @breeze/api secrets:reencrypt -- --apply
    ```
 
-6. **Re-run the dry run.** `changed` should now be `0`.
-7. **Confirm the legacy fallback is no longer reached.** Tail the API logs
-   for at least one full request cycle through every encrypted-column code
-   path (SSO logins, integration syncs, webhook deliveries, MFA reads). You
-   should see **zero** occurrences of:
+   MFA secrets written before `MFA_ENCRYPTION_KEY` existed are sealed with
+   the application key; this step rewraps them under `MFA_ENCRYPTION_KEY`, so
+   set that variable in the script's environment to **exactly the value the
+   API uses**. A rewrap under any other value would replace the user's only
+   copy of their second factor with one nobody can open, so the script proves
+   the key before it writes anything:
 
+   - It opens every MFA secret already under `MFA_ENCRYPTION_KEY` with the
+     value in its environment. If none of them opens, it rewraps nothing,
+     prints `REFUSED users.mfa_secret: none of the M value(s) already under
+     the MFA key open ...` and exits non-zero. Fix the variable and re-run.
+   - If some open and some do not, it lists the user ids whose value does
+     not open (`NOTE users.mfa_secret: ... User id(s): ...`) and refuses
+     (`REFUSED users.mfa_secret: M of N value(s) already under the MFA key open
+     and K do not ...`). A value opens only with the key that sealed it, so
+     this proves only that the key here sealed the ones that open: either the
+     listed rows are damaged or were sealed under an earlier
+     `MFA_ENCRYPTION_KEY` (the key here is the API's), or the key here is an
+     earlier one and the listed rows are the current ones. Compare the digest
+     of `MFA_ENCRYPTION_KEY` with the API's (step 5). If they match, re-run
+     with `--allow-unproven-mfa-key`: the legacy rows are rewrapped and the
+     listed users are named again. Those users cannot complete TOTP sign-in
+     today whatever happens to the general key. Remedy: reset each listed
+     user's second factor (an administrator resets MFA from the user list) so
+     they enrol again; the reset clears the stored value, so the completion
+     check no longer counts it. Until then the completion check fails on those
+     rows and lists the same user ids. If you must finish before every listed
+     user has been reset, pass `--accept-unopenable-mfa-users=<id,id>` to
+     `--verify` with exactly the ids it listed: values under the MFA key do
+     not depend on the general key, and verify passes naming them as
+     accepted. It accepts nothing while no value under the MFA key opens (the
+     key is wrong, not the rows).
+   - If no MFA secret is under `MFA_ENCRYPTION_KEY` yet, there is nothing to
+     prove the key against, and it refuses (`REFUSED users.mfa_secret: no value
+     under the MFA key exists ...`). Either enrol MFA on one account through
+     the app (that writes a value under the API's key) and re-run, or check the
+     key by hand and pass `--allow-unproven-mfa-key`. To check it by hand
+     without printing it, compare digests of the two values, for example
+     `docker exec breeze-api printenv MFA_ENCRYPTION_KEY | sha256sum` against
+     `printenv MFA_ENCRYPTION_KEY | sha256sum` in the script's shell; they must
+     match.
+   - If the variable is not set and legacy MFA rows exist, it refuses
+     (`MFA_ENCRYPTION_KEY is not set in this environment`). With no legacy
+     MFA rows left it does not need the variable.
+
+   Each rewrapped value is read back with the same key before its row is
+   written, and the write only lands if the row still holds the value that was
+   read.
+
+8. **Compare digests again before the completion check.** Repeat the loop in
+   step 5 in the shell you will run `--verify` from (a new terminal or host
+   needs it again). The completion check proves the material in its own shell;
+   it can only vouch for the API's material if the two match.
+9. **Check.** Run the dry run again and read the whole JSON summary:
+
+   | Field | Expected |
+   |---|---|
+   | `activeKeyId` | the new key ID |
+   | `changed` | `0` |
+   | `contended` (apply run) | `0`; otherwise run the apply again |
+   | `errors` | empty |
+   | `refused` | empty |
+   | `skippedMissingTables` | empty, or only tables you know your install lacks |
+
+   Any entry in `errors` means that value was **not** re-encrypted and still
+   needs its old key. The script also exits with a failure.
+
+   `unifi_integration_keys.api_key_encrypted` and
+   `trust_signing_keys.private_key_enc` are always sealed bound to their
+   column when a key ID is set, so the script re-seals them in `enc:v3:` form
+   whether or not `ENABLE_AAD_V3` is set.
+
+10. **Run the completion check.** The dry run in step 9 covers only what it
+   re-seals. The completion check counts rows per key id in every registered
+   location:
+
+   ```bash
+   pnpm --filter @breeze/api secrets:reencrypt -- --verify
    ```
-   [secretCrypto] Decrypted enc:v1: row with legacy fallback key
-   ```
 
-   If the warning still fires, identify the table/column from the call site
-   and re-run the script. Common causes: a row added to the registry after
-   the previous rotation, or a column type (`json` / `text-array`) whose
-   transform missed an entry.
-8. **Optional -- rotate `JWT_SECRET` / `SESSION_SECRET`.** Once the warning
-   has stayed silent over a representative window (typically 24-48h covering
-   all background jobs and weekly schedules), the legacy fallback is dead
-   code. You can now rotate `JWT_SECRET` and `SESSION_SECRET` independently
-   following their own procedures (sections 2 and 7) without risk of
-   stranding ciphertext.
+   It prints a `Key proof` block (one line per key id) and the
+   `Active key id` first, then the agent update signing key, then a
+   count-only table (`location | key id | rows`), then, per location, how many
+   rows hold a value that could not be opened
+   (`location | could not be opened | rows`), then the totals and any location
+   it could not read, then transient holders (queued device commands, sealed
+   action results, short-lived Redis records) that still carry an old key id,
+   then one line on those holders (`No counted transient holder carries an old
+   key id.`, or why the old key must stay configured for them), then
+   `VERIFY OK`, `VERIFY INCOMPLETE` or `VERIFY FAILED`. It opens every
+   stored value the way the re-encrypt step does, and MFA secrets with
+   `MFA_ENCRYPTION_KEY`, so run it with the API's values (step 8). After the
+   verdict it prints
+   `Key ids proved against stored values: ...; not proved: ...` and a reminder
+   that a value that opens proves which material sealed it, not that the API
+   holds it: if any apply ran with `--allow-unproven-active-key`, the digest
+   comparison in step 8 is the only link to the API's material. When an active
+   key id is set, its last line is `Service desk alert ticketing: ...`, the
+   number of service desk connections whose company links were confirmed under
+   another key id and must be confirmed again before they create alert
+   tickets. It exits
+   non-zero while the active key id opens none of the values under it, while
+   any row names a key id
+   other than the active one, while any value does not open, while a location
+   could not be read, while the signing key does not open with the active key,
+   or while a counted transient holder still carries an old key id. If a holder it can count could not be counted
+   this run (for example Redis was not reachable), it prints
+   `VERIFY INCOMPLETE` and exits non-zero. Keep the old key configured until it
+   prints `VERIFY OK` and at least one minute has passed since the active key
+   changed (queued agent command relays are not counted; they are cleared by
+   that wait).
+11. **Keep the old keys configured until the completion check passes.** Leave
+   `APP_ENCRYPTION_KEY` and all old keyring entries in place. A result of
+   `changed: 0` and no errors covers only the columns listed under
+   [What the script covers](#what-the-script-covers); only `--verify` also
+   counts the holders listed under
+   [What the script does not cover](#what-the-script-does-not-cover). After
+   backups and application checks pass, remove old key material from the
+   keyring or vault only once `--verify` prints `VERIFY OK`, and not before
+   outstanding password-reset links and invites, which are checked against
+   every keyring entry, have expired (seven days after step 4). Keep a copy of
+   every old key for as long as you keep database backups written under it.
 
-### Keyring-Driven `enc:v2` Rotation (advanced)
+To undo step 4, set the key ID back. Keep the new keyring entry, because values
+written in the meantime need it.
 
-For deployments already using `APP_ENCRYPTION_KEY_ID` + `APP_ENCRYPTION_KEYRING`:
+### Side effects of changing the key ID
 
-1. Keep the old keyring entry available so prior `enc:v2:<oldId>:` values remain readable.
-2. Generate the new key: `openssl rand -hex 32`.
-3. Configure a new active key ID and keyring entry:
+Some values are derived from the active key and are not rewritten by the script.
+Fingerprints derived from the active key are comparable only within one key ID.
+Nothing becomes unreadable, but:
 
-```bash
-APP_ENCRYPTION_KEY=<old-key-that-can-read-enc-v1>
-APP_ENCRYPTION_KEY_ID=app-2026-05
-APP_ENCRYPTION_KEYRING='{"app-2026-05":"<new-key>","app-2025-11":"<previous-key>"}'
+- Alert ticketing to a connected service desk (PSA) stops creating new tickets
+  for every connection confirmed under the previous key ID, until an
+  administrator confirms that connection's company links again. The script
+  prints the count: `Service desk alert ticketing: N service desk connection(s)
+  were confirmed under another key id`.
+- Accounting webhooks (QuickBooks, Xero) are routed by a fingerprint of the
+  company ID tied to the key ID; events that arrive before the next accounting
+  reconcile sweep has recomputed the fingerprints are missed.
+- An accounting tenant pick that was pending across the switch fails and has to
+  be started again.
+- Short-lived signed tokens issued before the change can stop validating if
+  their key is not in the keyring.
+
+### Legacy `enc:v1:` fallback (`JWT_SECRET` / `SESSION_SECRET`)
+
+Older builds could encrypt with a key derived from `JWT_SECRET` or
+`SESSION_SECRET`. For `enc:v1:` values only, `decryptSecret()` retries with those
+two after `APP_ENCRYPTION_KEY` fails, and logs this warning on each such read:
+
+```
+[secretCrypto] Decrypted enc:v1: row with legacy fallback key. Run scripts/re-encrypt-secrets.ts to re-encrypt under APP_ENCRYPTION_KEY.
 ```
 
-4. Run the dry run, apply, re-verify with `changed=0` (steps 4-6 above).
-5. After backups and application checks pass, remove the old key material from
-   the keyring/vault when no `enc:v1` or old-key `enc:v2` values remain.
+The warning appears only when a value is actually read. Its absence does not
+prove that no stored value depends on those secrets. Before you rotate
+`JWT_SECRET` or `SESSION_SECRET`, run the procedure above until `--verify`
+prints `VERIFY OK`: it fails while any value in a registered location is under
+another key or does not open. If any `enc:v1:` value remains outside those
+locations and may date from such a build, re-enter that credential first.
 
-Emergency compromise response should prefer restoring from a known-good backup
-and reissuing affected integration credentials over ad hoc database rewrites.
+### What the script covers
 
-### Registry Coverage
+The script walks `encryptedColumnRegistry` in
+`apps/api/src/services/encryptedColumnRegistry.ts`, and nothing else. In `json`
+columns it re-seals strings that are already encrypted, and encrypts strings
+whose key or path is marked secret.
 
-The registry currently covers:
+| Table | Columns |
+|---|---|
+| `accounting_connections` | `realm_id_encrypted`, `access_token_encrypted`, `refresh_token_encrypted`, `webhook_verifier_token_encrypted` |
+| `automations` | `trigger` |
+| `backup_configs` | `provider_config` |
+| `backup_provider_connections` | `credentials_encrypted` |
+| `backup_storage_credential_history` | `sealed_previous_secret` |
+| `billing_link_tokens` | `token_ct` |
+| `c2c_connections` | `client_secret`, `refresh_token`, `access_token` |
+| `caller_verifications` | `sealed_link_token` |
+| `device_network_isolations` | `break_glass_secret_enc` |
+| `device_recovery_keys` | `encrypted_key` |
+| `discovery_profiles` | `snmp_communities`, `snmp_credentials` |
+| `dns_filter_integrations` | `api_key`, `api_secret` |
+| `edr_connections` | `credentials_encrypted`, `webhook_secret_encrypted` |
+| `edr_tenants` | `installer_secret_encrypted` |
+| `flows` | `webhook_secret_encrypted` |
+| `google_workspace_connections` | `service_account_key` |
+| `huntress_integrations` | `api_key_encrypted`, `webhook_secret_encrypted`, `account_key_encrypted` |
+| `invoices` | `public_link_token_ct` |
+| `m365_connections` | `client_secret` |
+| `manifest_signing_keys` | `private_key_enc` (agent update signing keys) |
+| `notification_channel_configs` | `config` |
+| `organizations` | `settings` |
+| `partner_ai_connections` | `api_key_encrypted` |
+| `partners` | `settings` |
+| `pax8_integrations` | `client_id_encrypted`, `client_secret_encrypted`, `access_token_encrypted`, `webhook_secret_encrypted` |
+| `psa_connections` | `credentials` |
+| `s1_integrations` | `api_token_encrypted` |
+| `s1_org_mappings` | `registration_token` |
+| `sites` | `settings` |
+| `snmp_devices` | `community`, `auth_password`, `priv_password` |
+| `sso_providers` | `client_secret` |
+| `storage_encryption_keys` | `encrypted_private_key` |
+| `stripe_connect_accounts` | `credentials`, `api_key` |
+| `stripe_connect_credentials` | `api_key` (replaced Stripe keys kept for later use) |
+| `support_sessions` | `code_encrypted` |
+| `td_synnex_digital_bridge_integrations` | `credentials` |
+| `td_synnex_ec_express_integrations` | `credentials` |
+| `td_synnex_sftp_integrations` | `credentials` |
+| `tenant_variables` | `value` |
+| `ticket_import_sources` | `credentials_encrypted` |
+| `ticket_push_preferences` | `pushover_user_key_encrypted` |
+| `tool_sources` | `auth_config_encrypted` |
+| `trust_signing_keys` | `private_key_enc` |
+| `unifi_collectors` | `local_api_key_encrypted` |
+| `unifi_integration_keys` | `api_key_encrypted` |
+| `unifi_integrations` | `api_key_encrypted` (older column, still read as a fallback) |
+| `user_sso_identities` | `access_token`, `refresh_token` |
+| `users` | `mfa_secret`: older `enc:` values only, rewrapped under `MFA_ENCRYPTION_KEY` (step 7) |
+| `webhooks` | `url`, `secret`, `headers` |
+| `workspace_sources` | `credential_enc` (workspace extension, when enabled) |
 
-- SSO provider client secrets and SSO identity tokens.
-- C2C OAuth client secrets and tokens.
-- Webhook secrets and encrypted webhook headers.
-- Notification channel secret config.
-- SNMP community strings and credential JSON.
-- Automation webhook trigger secrets.
-- PSA, Huntress, SentinelOne, DNS filter, backup private-key, and organization
-  log-forwarding secrets.
-- Ticket import source credentials (`ticket_import_sources.credentials_encrypted`,
-  bound to the source's row id).
+### What the script does not cover
+
+These values are sealed with the same key material for a short, bounded time
+and are **not** re-encrypted: each is consumed or expires on its own. The
+completion check (`--verify`) reports them and fails while one it can count
+still carries an old key ID:
+
+| Stored value | Notes |
+|---|---|
+| `device_commands.payload` | Sealed fields inside queued commands; counted while the command is pending or sent |
+| `action_intents.result` (`temporaryPasswordEnc`) | Temporary passwords awaiting reveal; removed when revealed or expired |
+| Redis `sso:pendinglink:` records | Pending SSO account links; expire after 5 minutes |
+| Redis `pending-reg:` records | Pending sign-ups awaiting email verification; expire after 1 hour. A stored value that cannot be read as a sign-up record makes `--verify` print `VERIFY INCOMPLETE` |
+| Queued agent command relays (Redis) | Not counted; cleared by waiting one minute after the key ID changes |
+
+This list reflects the code at the time of writing. Do not treat it as proof
+that nothing else depends on an old key; that is why the old keys stay
+configured until `--verify` prints `VERIFY OK`, and copies of them stay with
+your backups.
+
+To cross-check the columns that earlier releases did not re-encrypt, run this
+as a database administrator (row-level security hides rows from the
+application role). If a listed table does not exist on your install, the query
+fails as a whole; remove that line and run it again.
+
+```sql
+SELECT src, substring(v FROM '^enc:v1|^enc:v[23]:[^:]+') AS format, count(*)
+FROM (
+  SELECT 'manifest_signing_keys' AS src, private_key_enc AS v FROM manifest_signing_keys
+  UNION ALL SELECT 'm365_connections', client_secret FROM m365_connections
+  UNION ALL SELECT 'google_workspace_connections', service_account_key FROM google_workspace_connections
+  UNION ALL SELECT 'unifi_collectors', local_api_key_encrypted FROM unifi_collectors
+  UNION ALL SELECT 'unifi_integrations', api_key_encrypted FROM unifi_integrations
+  UNION ALL SELECT 'huntress_integrations', account_key_encrypted FROM huntress_integrations
+  UNION ALL SELECT 's1_org_mappings', registration_token FROM s1_org_mappings
+  UNION ALL SELECT 'stripe_connect_credentials', api_key FROM stripe_connect_credentials
+  UNION ALL SELECT 'users.mfa_secret', mfa_secret FROM users
+) t
+WHERE v LIKE 'enc:%'
+GROUP BY 1, 2
+ORDER BY 1, 2;
+```
+
+The query does not include the workspace extension, command payloads or action
+results.
 
 ### Validation
 
@@ -251,32 +546,27 @@ cd apps/api
 
 ## 4. MFA_ENCRYPTION_KEY
 
-**What it protects:** Encrypts MFA TOTP secrets stored on the `users` table. Without a working key, users cannot complete MFA verification.
+**What it protects:** Encrypts MFA TOTP secrets stored on the `users` table. Without the key they were written under, users cannot verify a TOTP code.
 
-**Current implementation (v0.65.0+):** `apps/api/src/services/mfaSecretCrypto.ts` writes new TOTP secrets as `mfa:v1:` rows under `MFA_ENCRYPTION_KEY` (AES-256-GCM, SHA-256-derived 256-bit key). Reads accept both formats:
+**Current implementation:** `apps/api/src/services/mfaSecretCrypto.ts` writes TOTP secrets as `mfa:v1:` values under `MFA_ENCRYPTION_KEY` (AES-256-GCM, SHA-256-derived key). Older `enc:` values in the same column are read with the general encryption keys (section 3).
 
-- `mfa:v1:` rows are decrypted with `MFA_ENCRYPTION_KEY`.
-- Legacy `enc:v1:` rows fall through to `decryptSecret()`, which uses the standard `APP_ENCRYPTION_KEY` chain and its legacy fallback (see §3).
+> **WARNING: there is no in-place rotation for this key.** `mfa:v1:` values carry
+> no key ID, there is no keyring, and `secrets:reencrypt` does **not** re-seal
+> `mfa:v1:` values (it only moves older `enc:` values in `users.mfa_secret`
+> under `MFA_ENCRYPTION_KEY`, section 3). Changing `MFA_ENCRYPTION_KEY` stops
+> TOTP verification for every user enrolled under the old value.
 
-The decryption path returns a `migratedSecret` value alongside the plaintext so callers can persist the rewrap on the next successful MFA verification (transparent online migration). New enrollments always write `mfa:v1:`.
+**Do not rotate it on a schedule.** Keep it stable and backed up.
 
-### Rotation Procedure
+If you must replace it because it was exposed:
 
-The dual-format read path means rotation does NOT instantly lock users out, but you must run the re-encrypt step before retiring the old key.
-
-1. **Generate the new key:** `openssl rand -hex 32`.
-2. **Update `MFA_ENCRYPTION_KEY` in your environment.** Keep the old `APP_ENCRYPTION_KEY` / `JWT_SECRET` / `SESSION_SECRET` in place so any remaining `enc:v1:` MFA rows still decrypt via the legacy fallback.
-3. **Deploy the API.** New MFA enrollments write `mfa:v1:` under the new key.
-4. **Dry-run the re-encrypt script** (`scripts/re-encrypt-secrets.ts` covers MFA columns through the encrypted-column registry):
-
-   ```bash
-   pnpm --filter @breeze/api secrets:reencrypt
-   pnpm --filter @breeze/api secrets:reencrypt -- --apply
-   ```
-
-5. **Verify** by tailing the API logs while users sign in -- you should not see legacy-fallback warnings (§3) attributable to MFA reads. The transparent migration path also rewrites old rows on first successful login, so steady-state attrition is expected.
-
-> **WARNING:** Do **not** rotate `MFA_ENCRYPTION_KEY` simultaneously with `APP_ENCRYPTION_KEY` and the legacy `JWT_SECRET` / `SESSION_SECRET` fallbacks. Doing so removes every read path for both `mfa:v1:` and `enc:v1:` MFA rows, locking out every MFA-enabled user. Rotate one, run the re-encrypt script, verify, then move to the next.
+1. Keep the old value stored securely. Restoring it is the way to undo the change.
+2. Make sure at least one administrator can sign in without TOTP (a passkey or
+   unused recovery codes), and tell users that they will have to enroll again.
+3. Set the new value and restart every API and worker process.
+4. Reset MFA for each affected user so they can enroll again. An administrator
+   can do this for another user (`POST /api/v1/users/:id/mfa/reset`), not for
+   their own account. The reset removes all of that user's factors.
 
 ---
 
@@ -284,7 +574,7 @@ The dual-format read path means rotation does NOT instantly lock users out, but 
 
 **What they protect:** These peppers are mixed into SHA-256 hashes for enrollment keys and MFA recovery codes, respectively. Used for one-way hashing, not encryption. See `apps/api/src/services/enrollmentKeySecurity.ts` and `apps/api/src/routes/auth/helpers.ts`.
 
-### ENROLLMENT_KEY_PEPPER (rotation-safe via fallback chain, v0.65.0+)
+### ENROLLMENT_KEY_PEPPER
 
 `enrollmentKeySecurity.ts` exposes two functions:
 
@@ -304,11 +594,11 @@ The legacy fallback list is, in order, every non-empty value of:
 **Rotation Procedure:**
 
 1. Generate the new pepper: `openssl rand -hex 32`.
-2. Set `ENROLLMENT_KEY_PEPPER` to the new value. **Leave** `APP_ENCRYPTION_KEY`, `JWT_SECRET`, and `SESSION_SECRET` in place -- existing enrollment-key hashes match through the legacy fallback list.
-3. Deploy. New enrollment keys are hashed under the new pepper; existing keys remain matchable via the candidate lookup.
-4. **Drain the legacy list.** Existing enrollment keys are short-lived (24h TTL by default) and self-rotate as devices enroll, so the fallback list naturally goes idle within a TTL cycle. Audit the `enrollment_keys` table: once no rows remain whose hash is reachable only through legacy peppers (typically after one TTL window plus margin), drop the legacy values from the env in a follow-up rotation.
+2. Set `ENROLLMENT_KEY_PEPPER` to the new value.
+3. Deploy. New enrollment keys are hashed under the new pepper. Keys hashed under the previous dedicated pepper stop matching, so issue new ones to anyone still deploying.
+4. **Keep the legacy values.** Do not remove or change `APP_ENCRYPTION_KEY`, `SSO_ENCRYPTION_KEY`, `SECRET_ENCRYPTION_KEY`, `JWT_SECRET` or `SESSION_SECRET` as part of a pepper rotation: they are also encryption or session-signing keys (sections 2, 3 and 7). Only enrollment keys hashed with one of those values, before a dedicated pepper was set, keep matching through the list.
 
-There is no re-hash migration script for enrollment keys -- the fallback path plus natural TTL turnover is the expected migration mechanism. Forced rotation of all peppers without waiting for TTL drain will invalidate every unexpired enrollment key (devices in flight will need a fresh key).
+There is no re-hash script for enrollment keys.
 
 **Installer bootstrap tokens have no fallback.** The same pepper keys the HMAC that `installer_bootstrap_tokens.token_hash` stores (`hashBootstrapToken` in `apps/api/src/services/installerBootstrapToken.ts`), and that lookup consults only the current `ENROLLMENT_KEY_PEPPER`. Rotating it invalidates every outstanding installer link and every already-downloaded installer that has not yet enrolled (Windows MSI, macOS, Linux), for the full installer TTL (30 days by default). Re-issue installers from Add Device or the Enrollment Keys page after rotating.
 
@@ -353,16 +643,18 @@ breeze-agent enroll <enrollment-key> \
 
 ## 7. SESSION_SECRET
 
-**What it protects:** Signs session cookies.
+**What it protects:** A fallback signing key for some short-lived authorization state, a legacy decryption fallback (section 3) and a legacy enrollment-key pepper (section 5). Login sessions are not derived from it.
+
+> **Before changing this value:** some `enc:v1:` database values written by older
+> builds can only be decrypted with it (see section 3). Do not change it until
+> the checks in section 3 show that nothing still depends on it.
 
 ### Rotation Procedure
 
 1. Generate a new secret: `openssl rand -base64 64`
 2. Update `SESSION_SECRET` in your environment.
 3. Deploy.
-4. All active sessions are invalidated. Users must log in again.
-
-This is low-risk and can be done during off-peak hours.
+4. Login sessions stay valid. Authorization flows in progress (accounting and mailbox connect) may have to be restarted.
 
 ---
 
@@ -537,13 +829,14 @@ Recommended rotation intervals for production deployments:
 
 | Secret | Rotation Interval | Disruption Level |
 |--------|-------------------|------------------|
-| `JWT_SECRET` | Every 90 days | None (dual-secret) or sessions invalidated |
-| `APP_ENCRYPTION_KEY` | Annually or on suspected compromise | Requires re-encryption migration |
-| `MFA_ENCRYPTION_KEY` | Annually or on suspected compromise | Requires re-encryption migration |
+| JWT signing key (keyring entry) | Every 90 days | None |
+| `JWT_SECRET` | On suspected compromise, or every 90 days without a keyring | Sessions without a keyring entry invalidated |
+| Encryption key (keyring entry) | Annually or on suspected compromise | Re-encryption run; old keys stay configured |
+| `MFA_ENCRYPTION_KEY` | Only on suspected compromise | Every TOTP user must re-enroll |
 | `ENROLLMENT_KEY_PEPPER` | Annually or on suspected compromise | Enrollment keys invalidated |
 | `MFA_RECOVERY_CODE_PEPPER` | Annually or on suspected compromise | Recovery codes invalidated |
 | `AGENT_ENROLLMENT_SECRET` | Every 90 days | New enrollments need updated secret |
-| `SESSION_SECRET` | Every 90 days | Sessions invalidated |
+| `SESSION_SECRET` | Every 90 days, after the section 3 checks | In-progress authorization flows restart |
 | `DATABASE_URL` credentials | Every 90 days | Brief reconnection |
 | `REDIS_URL` credentials | Every 90 days | Brief reconnection |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Every 90 days | None |
@@ -560,55 +853,39 @@ If you suspect any secret has been compromised:
 
 1. **Rotate the compromised secret immediately** using the procedures above.
 2. **Check audit logs** for unauthorized access during the exposure window.
-3. **Rotate related secrets.** If `JWT_SECRET` was compromised, also rotate `SESSION_SECRET`. If database credentials leaked, also rotate `APP_ENCRYPTION_KEY` in case encrypted data was exfiltrated.
+3. **Rotate related secrets.** If `JWT_SECRET` was compromised, also rotate `SESSION_SECRET`. If database credentials leaked, also rotate the encryption key (section 3) in case encrypted data was exfiltrated.
 4. **Notify affected users** if their data may have been accessed.
 5. **File a post-incident report** documenting the timeline, impact, and remediation.
 
-### Emergency Rotation Quick Reference (v0.65.0+ fallback chains)
+### Emergency Rotation Quick Reference (secrets at rest)
 
-The read-side fallback chains added in v0.65.0 change the emergency-rotation
-ordering in two important ways:
+For a **confirmed compromise** (assume the database and the full env both
+leaked). Anyone holding an old key and a copy of the database can decrypt what
+was in that copy, whatever you rotate afterwards. The upstream credentials
+themselves therefore have to be reissued.
 
-- **Rotating `APP_ENCRYPTION_KEY` alone no longer locks out existing rows.**
-  `enc:v1:` ciphertext written under older builds (or under a previous
-  `APP_ENCRYPTION_KEY`) will continue to decrypt via the `JWT_SECRET` /
-  `SESSION_SECRET` legacy fallback. This is *good* for routine rotation but
-  *bad* in a confirmed-compromise scenario: if the attacker had access to
-  any of `JWT_SECRET`, `SESSION_SECRET`, or the old `APP_ENCRYPTION_KEY`,
-  they can still decrypt exfiltrated `enc:v1:` ciphertext until those
-  legacy values are also rotated and every row has been re-encrypted.
-- **`ENROLLMENT_KEY_PEPPER` rotation is similarly soft.** The pepper
-  fallback list keeps existing enrollment-key hashes matchable across all
-  candidate peppers, so an attacker who lifted any one of the historical
-  pepper sources can still match stored hashes until those values are
-  rotated.
+1. **Back up the database and the current key values.**
+2. **Rotate the encryption key** with the keyring procedure in section 3. Do not
+   change `APP_ENCRYPTION_KEY`.
+3. **Reissue integration credentials** at their providers (SSO client secrets,
+   PSA tokens, security-tool API keys, webhook secrets, SNMP credentials, and so
+   on) and save them again in Breeze. Include the values in
+   [What the script does not cover](#what-the-script-does-not-cover), then check
+   with the section 3 query which key they are now stored under.
+4. **Then rotate `JWT_SECRET` and `SESSION_SECRET`** (sections 2 and 7), after
+   the section 3 checks show nothing still needs them to decrypt. Rotating them
+   first can make older `enc:v1:` values unreadable. If forged sessions are an
+   immediate threat and you cannot wait, rotate them at once, but record the old
+   values securely: restoring them is what makes those values readable again.
+5. **Handle `MFA_ENCRYPTION_KEY`** (section 4). Every TOTP user must enroll
+   again, and their TOTP seeds should be treated as exposed.
+6. **Rotate `ENROLLMENT_KEY_PEPPER`** (section 5).
+7. **Rotate `MFA_RECOVERY_CODE_PEPPER`** (section 5). It has no fallback, so
+   recovery codes are invalidated at once. Do this after step 5.
+8. **Revoke all user-facing API keys** and force a global session reset.
 
-Recommended order for a **confirmed compromise of secrets at rest** (assume
-the database and the full env both leaked):
+`APP_ENCRYPTION_KEY` itself may still be needed to read older values, and some
+features sign with it directly. Replacing it is not covered by this procedure.
 
-1. **Rotate `JWT_SECRET` and `SESSION_SECRET` first** (sections 2 and 7).
-   This invalidates active sessions and removes the legacy decrypt fallback
-   for both `secretCrypto` and `enrollmentKeySecurity`.
-2. **Rotate `APP_ENCRYPTION_KEY`** (section 3) to a fresh value the attacker
-   has never seen. Run `pnpm --filter @breeze/api secrets:reencrypt --
-   --apply` immediately so new ciphertext is written under the new key. Tail
-   logs for the `legacy fallback key` warning -- with `JWT_SECRET` /
-   `SESSION_SECRET` already rotated, any warning indicates a row that the
-   re-encrypt registry missed and must be investigated before proceeding.
-3. **Rotate `MFA_ENCRYPTION_KEY`** (section 4) and re-run the script. The
-   `mfa:v1:` -> new-key transition relies on the same registry path.
-4. **Rotate `ENROLLMENT_KEY_PEPPER`** (section 5). Because step 1 already
-   rotated `JWT_SECRET` / `SESSION_SECRET`, the fallback pepper list is now
-   constrained to (rotated) `APP_ENCRYPTION_KEY` only. If you also want to
-   cut the `APP_ENCRYPTION_KEY`-derived pepper, stage a follow-up rotation
-   after the enrollment-key TTL window has fully drained (default 24h).
-5. **Rotate `MFA_RECOVERY_CODE_PEPPER`** (section 5) -- this has no
-   fallback, so recovery codes are immediately invalidated. Notify users
-   to regenerate.
-6. **Revoke all user-facing API keys** and force a global session reset.
-7. **Reissue integration credentials** that were stored encrypted at rest
-   (SSO client secrets, PSA tokens, Huntress / S1 / DNS-filter API keys,
-   webhook secrets, SNMP credentials, etc.) -- attacker-decrypted
-   ciphertext means the upstream credential itself is compromised.
-8. Restore from a known-good backup if integrity of any encrypted column is
-   in doubt; do not rely on ad-hoc database rewrites.
+Restore from a known-good backup if the integrity of any encrypted column is in
+doubt; do not rely on ad-hoc database rewrites.

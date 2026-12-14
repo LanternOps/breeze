@@ -21,6 +21,7 @@ import {
   DOCS_ONLY_FEATURE_KEYS,
   FEATURE_MATURITY,
   HIDDEN_FEATURE_KEYS,
+  PARTNER_PREVIEWABLE_FEATURE_KEYS,
   isFeatureKey,
   type HiddenFeatureKey,
 } from '@breeze/shared';
@@ -329,24 +330,37 @@ function astroFileToRoute(relFromPages: string): string {
 /**
  * True when the page's frontmatter answers like an unknown URL while `key` is not previewed on
  * the web server: `if (!isFeatureVisibleOnServer('<key>')) return Astro.rewrite('/404');`, with
- * the helper imported from lib/featureMaturity.server. Comments are ignored; the check must be
- * the first statement after the imports, so no condition or earlier statement can skip or
- * pre-empt it.
+ * the helper imported from lib/featureMaturity.server. For a partner-previewable key the check is
+ * `if (!isFeatureVisibleForPage('<key>', Astro.cookies)) return Astro.rewrite('/404');` instead,
+ * so a granted partner's preview hint cookie serves the page shell (the island still decides).
+ * Comments are ignored; the check must be the first statement after the imports, so no condition
+ * or earlier statement can skip or pre-empt it.
  */
-function hasServerNotFound(src: string, key: string): boolean {
+function hasServerNotFound(src: string, key: string, previewable: readonly string[]): boolean {
   const frontmatter = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(src)?.[1] ?? '')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '');
+  const forPage = previewable.includes(key);
+  const helper = forPage ? 'isFeatureVisibleForPage' : 'isFeatureVisibleOnServer';
+  const cookiesArg = forPage ? ',\\s*Astro\\.cookies\\s*' : '';
   const importStatement = /^import\b[\s\S]*?['"][^'"]+['"];?[ \t]*$/gm;
   const imports = frontmatter.match(importStatement) ?? [];
-  const imported = imports.some((statement) =>
-    /^import\s*\{[^}]*\bisFeatureVisibleOnServer\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/featureMaturity\.server['"]/.test(statement),
+  const importsHelper = new RegExp(
+    `^import\\s*\\{[^}]*\\b${helper}\\b[^}]*\\}\\s*from\\s*['"][^'"]*\\/lib\\/featureMaturity\\.server['"]`,
   );
+  const imported = imports.some((statement) => importsHelper.test(statement));
   const firstStatement = frontmatter.replace(importStatement, '').trimStart();
   const check = new RegExp(
-    `^if\\s*\\(\\s*!\\s*isFeatureVisibleOnServer\\(\\s*['"]${key}['"]\\s*\\)\\s*\\)\\s*(?:\\{\\s*)?return\\s+Astro\\.rewrite\\(\\s*['"]/404['"]\\s*\\)`,
+    `^if\\s*\\(\\s*!\\s*${helper}\\(\\s*['"]${key}['"]\\s*${cookiesArg}\\)\\s*\\)\\s*(?:\\{\\s*)?return\\s+Astro\\.rewrite\\(\\s*['"]/404['"]\\s*\\)`,
   ).test(firstStatement);
   return imported && check;
+}
+
+/** The frontmatter check a page under `key` must start with. */
+function expectedPageCheck(key: string, previewable: readonly string[]): string {
+  return previewable.includes(key)
+    ? `if (!isFeatureVisibleForPage('${key}', Astro.cookies)) return Astro.rewrite('/404');`
+    : `if (!isFeatureVisibleOnServer('${key}')) return Astro.rewrite('/404');`;
 }
 
 /** Fixture frontmatter body: the helper import and the not-previewed rewrite. */
@@ -361,6 +375,7 @@ const SERVER_CHECK = (key: string) => `---\n${SERVER_CHECK_BODY(key)}---\n`;
 function pageGateProblems(
   manifests: readonly Pick<HiddenFeatureOwnership, 'key' | 'webPaths'>[],
   pages: readonly { file: string; route: string; src: string }[],
+  previewable: readonly string[] = PARTNER_PREVIEWABLE_FEATURE_KEYS,
 ): string[] {
   const problems: string[] = [];
   for (const m of manifests) {
@@ -369,10 +384,8 @@ function pageGateProblems(
       problems.push(`${m.key} declares web paths ${m.webPaths.join(', ')} but no page matches them`);
     }
     for (const { file, route, src } of matched) {
-      if (!hasServerNotFound(src, m.key)) {
-        problems.push(
-          `${relative(WEB_SRC, file)} (${route}): frontmatter lacks \`if (!isFeatureVisibleOnServer('${m.key}')) return Astro.rewrite('/404');\``,
-        );
+      if (!hasServerNotFound(src, m.key, previewable)) {
+        problems.push(`${relative(WEB_SRC, file)} (${route}): frontmatter lacks \`${expectedPageCheck(m.key, previewable)}\``);
       }
       const islands = [...src.matchAll(/<([A-Z]\w*)[^>]*\bclient:\w+/g)].map((x) => x[1]!);
       if (islands.length === 0) problems.push(`${relative(WEB_SRC, file)} (${route}) is under ${m.key} but renders no island to gate`);
@@ -387,6 +400,12 @@ function pageGateProblems(
   }
   return problems;
 }
+
+/** pageGateProblems with no partner-previewable key: the server-wide page rule alone. */
+const serverWidePageProblems = (
+  manifests: Parameters<typeof pageGateProblems>[0],
+  pages: Parameters<typeof pageGateProblems>[1],
+): string[] => pageGateProblems(manifests, pages, []);
 
 // ───────────────────────────────────────────────────────────────────────────────
 
@@ -499,15 +518,15 @@ describe('feature maturity contract — scanners', () => {
 
   it('page rule: an enforced key whose web paths match no page fails, and so does a page with no island', () => {
     const manifests = [{ key: 'device_compare' as const, webPaths: ['/devices/compare'] }];
-    expect(pageGateProblems(manifests, [{ file: join(WEB_SRC, 'pages/devices/index.astro'), route: '/devices', src: '' }])).toEqual([
+    expect(serverWidePageProblems(manifests, [{ file: join(WEB_SRC, 'pages/devices/index.astro'), route: '/devices', src: '' }])).toEqual([
       'device_compare declares web paths /devices/compare but no page matches them',
     ]);
-    const noIsland = pageGateProblems(manifests, [
+    const noIsland = serverWidePageProblems(manifests, [
       { file: join(WEB_SRC, 'pages/devices/compare.astro'), route: '/devices/compare', src: `${SERVER_CHECK('device_compare')}<Layout><p>static</p></Layout>` },
     ]);
     expect(noIsland).toHaveLength(1);
     expect(noIsland[0]).toContain('renders no island to gate');
-    expect(pageGateProblems([{ key: 'device_compare' as const, webPaths: [] }], [])).toEqual([]);
+    expect(serverWidePageProblems([{ key: 'device_compare' as const, webPaths: [] }], [])).toEqual([]);
   });
 
   it('page rule: a page under a hidden web path must answer like an unknown URL from its frontmatter', () => {
@@ -517,31 +536,59 @@ describe('feature maturity contract — scanners', () => {
     const importIsland = `import DeviceCompare from '../../components/devices/DeviceCompare';\n`;
     const page = (frontmatter: string) => ({ file, route: '/devices/compare', src: `---\n${importIsland}${frontmatter}---\n${island}` });
 
-    expect(pageGateProblems(manifests, [page(SERVER_CHECK_BODY('device_compare'))])).toEqual([]);
-    const missing = pageGateProblems(manifests, [page('')]);
+    expect(serverWidePageProblems(manifests, [page(SERVER_CHECK_BODY('device_compare'))])).toEqual([]);
+    const missing = serverWidePageProblems(manifests, [page('')]);
     expect(missing).toHaveLength(1);
     expect(missing[0]).toContain("isFeatureVisibleOnServer('device_compare')");
     // The wrong key, a check outside the frontmatter, or a missing import do not count.
-    expect(pageGateProblems(manifests, [page(SERVER_CHECK_BODY('c2c_backup'))])).toHaveLength(1);
-    expect(pageGateProblems(manifests, [{ ...page(''), src: `${page('').src}${SERVER_CHECK_BODY('device_compare')}` }])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [page(SERVER_CHECK_BODY('c2c_backup'))])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [{ ...page(''), src: `${page('').src}${SERVER_CHECK_BODY('device_compare')}` }])).toHaveLength(1);
     expect(
-      pageGateProblems(manifests, [page("if (!isFeatureVisibleOnServer('device_compare')) return Astro.rewrite('/404');\n")]),
+      serverWidePageProblems(manifests, [page("if (!isFeatureVisibleOnServer('device_compare')) return Astro.rewrite('/404');\n")]),
     ).toHaveLength(1);
     // A commented-out check or import, or a check nested inside another block, does not count.
     const importHelper = "import { isFeatureVisibleOnServer } from '../../lib/featureMaturity.server';\n";
     const call = "if (!isFeatureVisibleOnServer('device_compare')) return Astro.rewrite('/404');\n";
-    expect(pageGateProblems(manifests, [page(`${importHelper}// ${call}`)])).toHaveLength(1);
-    expect(pageGateProblems(manifests, [page(`${importHelper}/*\n${call}*/\n`)])).toHaveLength(1);
-    expect(pageGateProblems(manifests, [page(`// ${importHelper}${call}`)])).toHaveLength(1);
-    expect(pageGateProblems(manifests, [page(`${importHelper}if (Astro.url.search) {\n  ${call}}\n`)])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [page(`${importHelper}// ${call}`)])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [page(`${importHelper}/*\n${call}*/\n`)])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [page(`// ${importHelper}${call}`)])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [page(`${importHelper}if (Astro.url.search) {\n  ${call}}\n`)])).toHaveLength(1);
     // The check must be the first statement after the imports: a brace-less condition or any
     // earlier statement could skip it or answer first.
-    expect(pageGateProblems(manifests, [page(`${importHelper}if (import.meta.env.DEV)\n${call}`)])).toHaveLength(1);
-    expect(pageGateProblems(manifests, [page(`${importHelper}const x = 1;\n${call}`)])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [page(`${importHelper}if (import.meta.env.DEV)\n${call}`)])).toHaveLength(1);
+    expect(serverWidePageProblems(manifests, [page(`${importHelper}const x = 1;\n${call}`)])).toHaveLength(1);
     // Multi-line imports before the check are fine.
     expect(
-      pageGateProblems(manifests, [page(`import {\n  isFeatureVisibleOnServer,\n} from '../../lib/featureMaturity.server';\n${call}`)]),
+      serverWidePageProblems(manifests, [page(`import {\n  isFeatureVisibleOnServer,\n} from '../../lib/featureMaturity.server';\n${call}`)]),
     ).toEqual([]);
+  });
+
+  it("page rule: a partner-previewable key's page must use isFeatureVisibleForPage; isFeatureVisibleOnServer alone fails", () => {
+    const manifests = [{ key: 'device_compare' as const, webPaths: ['/devices/compare'] }];
+    const previewable = ['device_compare'] as const;
+    const file = join(WEB_SRC, 'pages/devices/compare.astro');
+    const island = `<DashboardLayout titleKey="titles.devicesCompare">\n  <DeviceCompare client:load />\n</DashboardLayout>\n`;
+    const importIsland = `import DeviceCompare from '../../components/devices/DeviceCompare';\n`;
+    const page = (frontmatter: string) => ({ file, route: '/devices/compare', src: `---\n${importIsland}${frontmatter}---\n${island}` });
+    const importPage = "import { isFeatureVisibleForPage } from '../../lib/featureMaturity.server';\n";
+    const pageCall = "if (!isFeatureVisibleForPage('device_compare', Astro.cookies)) return Astro.rewrite('/404');\n";
+
+    expect(pageGateProblems(manifests, [page(`${importPage}${pageCall}`)], previewable)).toEqual([]);
+    // The server-wide check alone ignores the hint: a granted partner would get the 404 page.
+    const serverOnly = pageGateProblems(manifests, [page(SERVER_CHECK_BODY('device_compare'))], previewable);
+    expect(serverOnly).toHaveLength(1);
+    expect(serverOnly[0]).toContain("isFeatureVisibleForPage('device_compare', Astro.cookies)");
+    // The wrong key, a missing import, a commented-out call, or a call without the cookies do not count.
+    expect(pageGateProblems(manifests, [page(`${importPage}${pageCall.replace("'device_compare'", "'c2c_backup'")}`)], previewable)).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(pageCall)], previewable)).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(`${importPage}// ${pageCall}`)], previewable)).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(`${importPage}const x = 1;\n${pageCall}`)], previewable)).toHaveLength(1);
+    expect(
+      pageGateProblems(manifests, [page(`${importPage}if (!isFeatureVisibleForPage('device_compare')) return Astro.rewrite('/404');\n`)], previewable),
+    ).toHaveLength(1);
+    // A key that is not partner-previewable keeps the server-wide check: the hint must not open it.
+    expect(pageGateProblems(manifests, [page(`${importPage}${pageCall}`)], [])).toHaveLength(1);
+    expect(pageGateProblems(manifests, [page(SERVER_CHECK_BODY('device_compare'))], [])).toEqual([]);
   });
 
   it('maps Astro page files to routes', () => {

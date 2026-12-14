@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
 import { fetchWithAuth } from '../../../stores/auth';
+import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
+import { GroupExecutionNotice } from '../../filters/GroupExecutionNotice';
 import { configTargetLevelLabel } from '../configPolicyLabels';
 import type { ConfigPolicyTargetLevel } from '../appliesToSummary';
 
@@ -24,6 +26,11 @@ type PickerLevel = Exclude<ConfigPolicyTargetLevel, 'partner'>;
 type TargetPickerProps = {
   owner: PickerOwner;
   onPick: (target: PickedTarget) => void;
+  /**
+   * The policy being assigned: a picked device group then says which of its
+   * features do not apply through it. Absent while the policy is unsaved.
+   */
+  policyId?: string | null;
   /** Whether a target is already in the draft; such an option is shown but cannot be picked again. */
   isListed?: (level: ConfigPolicyTargetLevel, targetId: string) => boolean;
   /** Offer the Organization level (an MSP policy set to All organizations has no use for it). */
@@ -82,6 +89,7 @@ async function load(url: string, init: { skipOrgIdInjection?: boolean } | undefi
 export default function TargetPicker({
   owner,
   onPick,
+  policyId,
   isListed,
   offerOrganization = true,
   disabled = false,
@@ -102,6 +110,10 @@ export default function TargetPicker({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const reqRef = useRef(0);
+  // Device groups picked here; their notice stays while they are in the draft.
+  const [pickedGroups, setPickedGroups] = useState<Option[]>([]);
+  const shownGroups = pickedGroups.filter((g) => !isListed || isListed('device_group', g.id));
+  const verdicts = useGroupExecutionVerdicts(shownGroups.map((g) => g.id), { enabled: !!policyId, policyId });
 
   const org = owner.kind === 'org' ? { id: owner.orgId, name: owner.orgName ?? owner.orgId } : mspOrg;
   // What the list shows: organizations to choose from (MSP, no org yet) or targets.
@@ -183,6 +195,9 @@ export default function TargetPicker({
   };
 
   const pick = (pickLevel: ConfigPolicyTargetLevel, option: Option) => {
+    if (pickLevel === 'device_group') {
+      setPickedGroups((current) => (current.some((g) => g.id === option.id) ? current : [...current, option]));
+    }
     onPick({ level: pickLevel, targetId: option.id, name: option.name });
   };
 
@@ -212,6 +227,9 @@ export default function TargetPicker({
 
   return (
     <div data-testid="target-picker" className="space-y-3">
+      {shownGroups.map((g) => (
+        <GroupExecutionNotice key={g.id} context="policy" groupName={g.name} verdict={verdicts.verdictFor(g.id)} />
+      ))}
       <div role="group" aria-label={t('configurationPolicies.targetPicker.levelGroupLabel')} className="flex flex-wrap gap-1">
         {levels.map((l) => (
           <button

@@ -3,7 +3,7 @@ import { zValidator } from '../../lib/validation';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, runAfterDbContextCommit } from '../../db';
-import { thirdPartyPackageCatalog } from '../../db/schema';
+import { patches, thirdPartyPackageCatalog } from '../../db/schema';
 import { upsertCatalogSchema } from './schemas';
 import { platformAdminMiddleware } from '../../middleware/platformAdmin';
 import { requireMfa } from '../../middleware/auth';
@@ -52,9 +52,32 @@ export const patchCatalogSchema = upsertCatalogSchema
   .partial()
   .extend({ source: upsertCatalogSchema.shape.source.removeDefault().optional() });
 
+/** Unmark the patch rows a catalog entry describes and clear the classification it gave them. */
+async function clearCuratedClassification(catalogId: string): Promise<void> {
+  await db.update(patches)
+    .set({ severity: 'unknown', category: null, cveIds: null, curatedCatalogId: null, updatedAt: new Date() })
+    .where(eq(patches.curatedCatalogId, catalogId));
+}
+
 operationsRoutes.patch('/:id', zValidator('json', patchCatalogSchema), async (c) => {
   const id = c.req.param('id');
   const data = c.req.valid('json');
+  if (data.source !== undefined || data.packageId !== undefined) {
+    const [current] = await db.select({ source: thirdPartyPackageCatalog.source, packageId: thirdPartyPackageCatalog.packageId })
+      .from(thirdPartyPackageCatalog)
+      .where(eq(thirdPartyPackageCatalog.id, id))
+      .limit(1);
+    const rekeyed = current !== undefined && (
+      (data.source !== undefined && data.source !== current.source)
+      || (data.packageId !== undefined && data.packageId !== current.packageId)
+    );
+    // The entry now describes another package. The patch rows it was matched
+    // to keep pointing at it (a later unmatched scan keeps the marker), and
+    // their title, vendor and classification would then be read from the
+    // other package's entry: unmark them and clear what the entry gave them,
+    // as DELETE does, so the next matching scan re-derives them.
+    if (rekeyed) await clearCuratedClassification(id);
+  }
   const [row] = await db.update(thirdPartyPackageCatalog)
     .set({ ...data, updatedAt: new Date() })
     .where(eq(thirdPartyPackageCatalog.id, id))
@@ -66,6 +89,14 @@ operationsRoutes.patch('/:id', zValidator('json', patchCatalogSchema), async (c)
 
 operationsRoutes.delete('/:id', async (c) => {
   const id = c.req.param('id');
+  // The shared `patches` classification (severity, category, CVE ids) is
+  // trusted only because this entry supplied it (routes/agents/patches.ts,
+  // jobs/cveEnrichmentWorker.ts). The foreign key would only unmark the rows
+  // (ON DELETE SET NULL) and leave that classification in place, read by every
+  // tenant's approval rules. Clear it with the marker, as the reset migration
+  // does for every unmarked third-party row, before the entry goes. Same
+  // request transaction as the delete; a missing entry matches no rows here.
+  await clearCuratedClassification(id);
   const result = await db.delete(thirdPartyPackageCatalog)
     .where(eq(thirdPartyPackageCatalog.id, id))
     .returning({ id: thirdPartyPackageCatalog.id });

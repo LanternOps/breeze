@@ -94,7 +94,8 @@ vi.mock('../../jobs/alertCorrelation', () => ({ enqueueAlertCorrelation: vi.fn(a
 import { closeDb, db, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import {
   alertRules, alertTemplates, alerts, configPolicyAssignments, configPolicyFeatureLinks,
-  configPolicyMonitors, configurationPolicies, deviceEventLogs, devices, metricAnomalies, monitorDefinitions,
+  configPolicyMonitors, configurationPolicies, deviceEventLogs, devices, hardwareAlertRetirementOutbox,
+  metricAnomalies, monitorDefinitions,
   userNotifications,
 } from '../../db/schema';
 import { enqueueAlertCorrelation } from '../../jobs/alertCorrelation';
@@ -112,6 +113,7 @@ import { registerEventSubscriber } from '../../services/eventSubscriberRegistry'
 import {
   createNotificationWorker, handleAlertLifecycleEvent, shutdownNotificationDispatcher,
 } from '../../services/notificationDispatcher';
+import { ALERT_OUTBOX_DRAIN_BATCH } from '../../services/alertOutboxStaging';
 import { drainSubjectAlertOutbox } from '../../services/subjectAlertOutbox';
 import { closeRedis } from '../../services/redis';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -408,6 +410,37 @@ runDb('#10926 — alert.triggered reaches process-alert only after the alert row
     }
 
     await expectDelivered(alertId);
+  });
+
+  // #13616 — the sweep tick reads this to decide whether device jobs must
+  // drain their own device again (`alertWorker.ts`).
+  it('a drain reports a backlog only when a step claimed a full batch', async () => {
+    const f = await seedOrgWithRecipient();
+    const stageRetirements = (count: number) => withSystemDbAccessContext(() =>
+      db.insert(hardwareAlertRetirementOutbox).values(Array.from({ length: count }, () => {
+        const eventId = randomUUID();
+        return {
+          id: eventId, orgId: f.orgId,
+          envelope: {
+            eventId, eventType: 'alert.resolved', siteId: null, cooldownMinutes: 0,
+            payload: { alertId: randomUUID(), deviceId: f.deviceId, ruleId: null, subjectKey: null },
+          },
+        };
+      })));
+    const waiting = () => withSystemDbAccessContext(() => db.select({ id: hardwareAlertRetirementOutbox.id })
+      .from(hardwareAlertRetirementOutbox).where(eq(hardwareAlertRetirementOutbox.orgId, f.orgId)));
+
+    await stageRetirements(ALERT_OUTBOX_DRAIN_BATCH + 1);
+    // A full batch was claimed and one row is left: more is waiting.
+    expect(await drainSubjectAlertOutbox(f.deviceId)).toEqual({ backlog: true });
+    expect(await waiting()).toHaveLength(1);
+
+    // The remainder is less than a batch: nothing more is waiting.
+    expect(await drainSubjectAlertOutbox(f.deviceId)).toEqual({ backlog: false });
+    expect(await waiting()).toHaveLength(0);
+
+    // An empty outbox is not a backlog.
+    expect(await drainSubjectAlertOutbox(f.deviceId)).toEqual({ backlog: false });
   });
 
   it('a rolled-back savepoint inside a committed transaction announces nothing', async () => {

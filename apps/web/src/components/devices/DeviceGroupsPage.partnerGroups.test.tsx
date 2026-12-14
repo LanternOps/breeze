@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceGroupsPage from './DeviceGroupsPage';
@@ -7,6 +7,7 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import { i18n } from '@/lib/i18n';
+import { GROUP_REFRESH_POLL_INTERVAL_MS } from './GroupEvaluationStatus';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({ ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn() }));
 vi.mock('@/hooks/useFilterPreview', () => ({ useFilterPreview: () => ({ preview: null, loading: false, error: null, refresh: vi.fn() }) }));
@@ -155,5 +156,35 @@ describe('partner device groups', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(i18n.t('errors:PARTNER_GROUP_FILTER_UNSUPPORTED'))).toBeInTheDocument();
+  });
+  it('follows a saved partner group until its evaluation lands, with no reload (#13569)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const evaluated = { state: 'current', evaluatedAt: '2026-10-01T12:05:00Z', failedOrgs: 0 };
+      let listed: unknown = partner;
+      mockFetch.mockImplementation(async (url, options) => {
+        const path = url.split('?')[0];
+        if (options?.method === 'PATCH') {
+          listed = { ...partner, deviceCount: 0, evaluation: { ...partner.evaluation, state: 'pending' } };
+          return response({ data: listed });
+        }
+        if (path === '/device-groups') return response({ data: [listed] });
+        if (path === '/device-groups/partner-group') {
+          listed = { ...partner, deviceCount: 2, evaluation: evaluated };
+          return response({ data: listed });
+        }
+        return response({ data: [], total: 0 });
+      });
+      render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(screen.getByTestId('group-evaluation-partner-group')).toHaveTextContent('Evaluating'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(GROUP_REFRESH_POLL_INTERVAL_MS); });
+      await waitFor(() => expect(screen.getByTestId('group-evaluation-partner-group')).toHaveTextContent('Last evaluated'));
+      expect(mockFetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

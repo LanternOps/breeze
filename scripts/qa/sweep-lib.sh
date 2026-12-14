@@ -306,7 +306,7 @@ build_envvals() {
 import json, os, re, sys, urllib.parse
 out, descriptor, need_descriptor, sources = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4:]
 MIN_VALUE = 8
-SEEDED = ["BreezeAdmin123!", "PortalTest123!"]   # wt-stack admin, E2E portal user
+SEEDED = ["BreezeAdmin123!", "PortalTest123!", "BreezeOrg123!"]   # wt-stack admin, E2E portal user, org users (#13687)
 SECRET_WORDS = {"SECRET", "SECRETS", "TOKEN", "TOKENS", "PASSWORD", "PASSWD", "PWD", "PASS", "PASSPHRASE", "KEY", "KEYS",
                 "KEYRING", "APIKEY", "PEPPER", "SALT", "CREDENTIAL", "CREDENTIALS", "PRIVATE", "COOKIE", "DSN", "JWK"}
 STRONG_WORDS = {"SECRET", "SECRETS", "TOKEN", "TOKENS", "PASSWORD", "PASSWD", "PASSPHRASE", "PRIVATE", "CREDENTIAL",

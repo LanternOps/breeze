@@ -14,7 +14,9 @@
  *  - while the flow's conversion is in shadow, its own generated-script
  *    placeholders are excused, as at save (conversion/ledger.ts).
  * Without a `flowId`, the owner is resolved for the caller in read mode, as
- * `validate_flow` does.
+ * `validate_flow` does. Either way, literal devices and device groups are
+ * checked against the caller's sites when the caller is site-limited, as save
+ * checks them.
  *
  * Reads only, in the caller's DB context. Nothing here writes.
  */
@@ -26,6 +28,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { validateFlowDocument } from '../flowValidator';
 import type { ToolOwnerRef } from '../toolSources/resolver';
 import { allowGeneratedScriptPlaceholders, hasScriptOwnershipRefusal, shadowPlaceholderAllowance } from './conversion/ledger';
+import { restrictedReferenceReach } from './ownedReferences';
 import { resolveFlowOwnerForCaller } from './owner';
 import { ownerForFlowRow } from './repository';
 
@@ -65,7 +68,7 @@ export async function validateFlowDraft(auth: AuthContext, req: ValidateFlowDraf
   if ('error' in resolved) {
     return { ok: false, error: 'owner_invalid', message: resolved.error, accessDenied: isOwnerAccessDeniedMessage(resolved.error) };
   }
-  return { ok: true, validation: await validateFor(resolved.owner, req.document) };
+  return { ok: true, validation: await validateFor(auth, resolved.owner, req.document) };
 }
 
 async function validateAgainstFlow(auth: AuthContext, flowId: string, document: unknown): Promise<ValidateFlowDraftResult> {
@@ -76,15 +79,17 @@ async function validateAgainstFlow(auth: AuthContext, flowId: string, document: 
 
   const owner = await ownerForFlowRow(row);
   if (!owner) return { ok: false, error: 'flow_not_found' };
-  const checked = await validateFlowDocument(document, { owner });
+  const callerReach = restrictedReferenceReach(auth);
+  const checked = await validateFlowDocument(document, callerReach ? { owner, callerReach } : { owner });
   const validation = hasScriptOwnershipRefusal(checked)
     ? allowGeneratedScriptPlaceholders(checked, await shadowPlaceholderAllowance(db, flowId))
     : checked;
   return { ok: true, validation: withoutDocument(validation) };
 }
 
-async function validateFor(owner: ToolOwnerRef, document: unknown): Promise<FlowValidationResult> {
-  return withoutDocument(await validateFlowDocument(document, { owner }));
+async function validateFor(auth: AuthContext, owner: ToolOwnerRef, document: unknown): Promise<FlowValidationResult> {
+  const callerReach = restrictedReferenceReach(auth);
+  return withoutDocument(await validateFlowDocument(document, callerReach ? { owner, callerReach } : { owner }));
 }
 
 function withoutDocument(v: FlowValidationResult & { document?: unknown }): FlowValidationResult {

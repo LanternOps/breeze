@@ -1,7 +1,8 @@
 /* Main window shell (#13240 W01): header, tabs and the tabs' own frames.
    Only --ws-* tokens; no colour literals. */
 
-/* ---- Header: slim (neutral) or band (MSP colour, Home and Welcome) ---- */
+/* ---- Header: title row and tabs (neutral, the same on every tab). The band
+   (MSP colour) sits below the tabs on Home, and under the title row on Welcome ---- */
 .ws-shell-header {
   display: flex;
   flex-direction: column;
@@ -61,8 +62,36 @@
   overflow-x: auto;
   padding: 0 var(--ws-shell-gutter) 8px;
   background: var(--ws-surface);
+  scrollbar-width: none;
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+
+.ws-shell-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* At 360 px five tabs outgrow the window: the strip scrolls, labels stay on
+   one line, and a fade marks the end that hides a tab. */
+.ws-shell-tabs .ws-segmented {
+  flex: none;
+}
+
+.ws-shell-tabs .ws-segmented-item {
+  white-space: nowrap;
+}
+
+.ws-shell-tabs[data-fade-start] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--ws-shell-gutter));
+}
+
+.ws-shell-tabs[data-fade-end] {
+  mask-image: linear-gradient(to left, transparent, #000 var(--ws-shell-gutter));
+}
+
+.ws-shell-tabs[data-fade-start][data-fade-end] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--ws-shell-gutter),
+    #000 calc(100% - var(--ws-shell-gutter)), transparent);
 }
 
 .ws-band .ws-shell-titlebar,
@@ -78,10 +107,6 @@
 .ws-band .ws-logo {
   background: var(--ws-band-fg);
   color: var(--ws-band-bg);
-}
-
-.ws-band .ws-shell-tabs {
-  padding-top: 8px;
 }
 
 .ws-band .helper-btn-window {
@@ -560,6 +585,7 @@
 .ws-tile:focus-visible,
 .ws-suggest-chip:focus-visible,
 .ws-link:focus-visible,
+.ws-request-new-message:focus-visible,
 .ws-button-primary:focus-visible,
 .ws-shell-tabs .ws-segmented-item:focus-visible {
   outline: 2px solid var(--ws-accent);
@@ -1027,6 +1053,44 @@
 
 .ws-request-msg .helper-message-markdown p:last-child {
   margin-bottom: 0;
+}
+
+/* A technician is here live (W08): the line above the reply box. The
+   region itself has no box, so it takes no space while empty and stays in
+   the accessibility tree. */
+.ws-request-live-line {
+  margin: 0;
+  padding: 6px var(--ws-shell-gutter);
+  border-top: 1px solid var(--ws-border-subtle);
+  font-size: var(--ws-text-13);
+  color: var(--ws-text-secondary);
+}
+
+.ws-request-new-message {
+  align-self: center;
+  margin: 6px auto 0;
+  padding: 3px 10px;
+  border: 1px solid var(--ws-border-subtle);
+  border-radius: 999px;
+  background: var(--ws-surface);
+  font: inherit;
+  font-size: var(--ws-text-12);
+  color: var(--ws-text-secondary);
+  cursor: pointer;
+}
+
+.ws-request-live-dot {
+  color: var(--ws-success);
+}
+
+.ws-request-live-name {
+  display: inline-block;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-weight: 600;
 }
 
 .ws-request-reply {

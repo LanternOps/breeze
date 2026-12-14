@@ -45,7 +45,7 @@ import {
   PartnerWideWriteDeniedError,
 } from '../services/partnerWideAccess';
 
-import { isUnassignedPoolOrgType, PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusalForType } from '../services/unassignedPool/protectedOrg';
 export const sentinelOneRoutes = new Hono();
 sentinelOneRoutes.use('*', authMiddleware);
 
@@ -1242,10 +1242,12 @@ sentinelOneRoutes.post(
       if (!targetOrg || targetOrg.partnerId !== integration.partnerId) {
         return c.json({ error: 'Target organization does not belong to this partner' }, 403);
       }
-      // canAccessOrg is true for system scope; the holding org is never a
-      // mapping target.
-      if (isUnassignedPoolOrgType(targetOrg.type)) {
-        return c.json(PROTECTED_ORG_ERROR, 409);
+      // Neither Breeze-managed org is a mapping target: canAccessOrg is true
+      // for the holding org under system scope, and the Quick Support org is
+      // in every partner member's accessible set.
+      const managedOrg = managedOrgRefusalForType(targetOrg.type);
+      if (managedOrg) {
+        return c.json(managedOrg, 409);
       }
     }
 

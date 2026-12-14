@@ -1,16 +1,23 @@
 import { Hono, type Context } from 'hono';
 import { statSync, createReadStream } from 'node:fs';
-import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { VALID_OS, VALID_ARCH } from './schemas';
 import { isS3Configured, getPresignedUrl, getObjectStream, isS3NotFound } from '../../services/s3Storage';
-import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, type BinaryStore } from '../../services/binaryStores';
+import { binaryS3Key, binaryStoreDir, binaryVersionedS3Key, isRetainableReleaseVersion, isSameRelease, type BinaryStore } from '../../services/binaryStores';
 import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl, getGithubRecoveryIsoUrl, HELPER_FILENAMES, isServableGithubReleaseVersion } from '../../services/binarySource';
 import { getPromotedComponentVersion, getRegisteredComponentVersion, type PromotedComponent } from '../../services/promotedAgentVersion';
 import { fetchVerifiedMacosPkg, fetchVerifiedHelperInstaller } from '../../services/installerBuilder';
 import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
 import { onboardingServerUrl } from '../../services/onboardingServerUrl';
 import { generateWindowsInstallScript } from '../../services/windowsInstallScript';
+import { SH_BUSY_GAVE_UP_MESSAGE, SH_FETCH_WITH_BUSY_RETRY } from '../../services/installScriptBusyRetry';
+import {
+  nodeReadableStream,
+  publicDownloadResponse,
+  reservePublicDownloadSlot,
+  sharedBufferStream,
+  upstreamResponseDeadline,
+} from '../../services/publicDownloadResponses';
 
 export const downloadRoutes = new Hono();
 
@@ -171,14 +178,27 @@ async function serveFromObjectStorage(
   s3Key: string,
 ): Promise<Response | null> {
   if (config.objectStorageDelivery === 'stream') {
+    // Slot first: a request refused at a cap opens no object-storage read.
+    // A HEAD takes no slot. Every path that does not reach
+    // publicDownloadResponse releases it.
+    const reserved = reservePublicDownloadSlot(c);
+    if (reserved.busy) return reserved.busy;
+    // Until object storage answers, the slot is held for nothing: give up
+    // when the client leaves or the deadline passes.
+    const deadline = upstreamResponseDeadline(c);
     let object: Awaited<ReturnType<typeof getObjectStream>>;
     try {
-      object = await getObjectStream(s3Key);
+      object = await getObjectStream(s3Key, deadline.signal);
     } catch (err) {
+      reserved.slot?.release();
       console.error(`[${config.logTag}] S3 fetch failed for ${s3Key}:`, err);
       return c.json({ error: 'Internal server error', message: 'Failed to retrieve binary file' }, 500);
+    } finally {
+      deadline.done();
     }
     if (!object.body) {
+      // The caller may fall back to the disk copy, which takes its own slot.
+      reserved.slot?.release();
       console.warn(`[${config.logTag}] S3 object missing: ${s3Key}`);
       return null;
     }
@@ -201,7 +221,11 @@ async function serveFromObjectStorage(
     if (object.contentLength !== null) {
       headers['Content-Length'] = String(object.contentLength);
     }
-    return new Response(Readable.toWeb(body) as ReadableStream, { status: 200, headers });
+    const response = publicDownloadResponse(c, () => nodeReadableStream(body), { headers, slot: reserved.slot });
+    // The object stream is already open: close it when no body will read
+    // it (a HEAD).
+    if (c.req.method === 'HEAD' || response.status !== 200) body.destroy();
+    return response;
   }
 
   try {
@@ -471,7 +495,7 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
           { requestedVersion },
         );
       }
-      if (localVersion !== 'latest' && localVersion !== requestedVersion) {
+      if (localVersion !== 'latest' && !isSameRelease(localVersion, requestedVersion)) {
         return serveKeptReleaseCopy(c, config, filename, os, arch, requestedVersion, localVersion);
       }
     }
@@ -490,10 +514,8 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
     const filePath = join(binaryDir, filename);
 
     let fileStat: ReturnType<typeof statSync>;
-    let stream: ReturnType<typeof createReadStream>;
     try {
       fileStat = statSync(filePath);
-      stream = createReadStream(filePath);
     } catch (err) {
       const isNotFound = err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT';
       if (!isNotFound) {
@@ -510,34 +532,29 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
       );
     }
 
-    const webStream = new ReadableStream({
-      start(controller) {
-        stream.on('data', (chunk: string | Buffer) => {
-          const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-          controller.enqueue(new Uint8Array(bytes));
-        });
-        stream.on('end', () => {
-          controller.close();
-        });
-        stream.on('error', (err) => {
+    // Back-pressured bridge: the file is read only as fast as the client
+    // drains it, and the file is closed if the client goes away.
+    return publicDownloadResponse(
+      c,
+      () => {
+        const stream = createReadStream(filePath);
+        stream.once('error', (err) => {
+          // A client that hangs up cancels the body, which destroys the file
+          // stream with an AbortError: not a read fault.
+          if (err?.name === 'AbortError') return;
           console.error(`[${config.logTag}] Stream error while serving ${filename}:`, err);
-          controller.error(err);
         });
+        return nodeReadableStream(stream);
       },
-      cancel() {
-        stream.destroy();
+      {
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Content-Length': String(fileStat.size),
+          'Cache-Control': 'no-cache',
+        },
       },
-    });
-
-    return new Response(webStream, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'Content-Length': String(fileStat.size),
-        'Cache-Control': 'no-cache',
-      },
-    });
+    );
   });
 }
 
@@ -579,10 +596,8 @@ downloadRoutes.get('/download/windows/amd64/msi', async (c) => {
   const filePath = join(binaryDir, 'breeze-agent.msi');
 
   let fileStat: ReturnType<typeof statSync>;
-  let stream: ReturnType<typeof createReadStream>;
   try {
     fileStat = statSync(filePath);
-    stream = createReadStream(filePath);
   } catch (err) {
     const isNotFound = err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT';
     if (!isNotFound) {
@@ -596,18 +611,27 @@ downloadRoutes.get('/download/windows/amd64/msi', async (c) => {
     );
   }
 
-  // Readable.toWeb (not the hand-rolled bridge the older routes in this file
-  // still use) gets backpressure and zero-copy chunk transfer for free — same
-  // as the ticket-attachment streams.
-  return new Response(Readable.toWeb(stream) as ReadableStream, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      'Content-Disposition': 'attachment; filename="breeze-agent.msi"',
-      'Content-Length': String(fileStat.size),
-      'Cache-Control': 'no-cache',
+  return publicDownloadResponse(
+    c,
+    () => {
+      const stream = createReadStream(filePath);
+      stream.once('error', (err) => {
+        // A client that hangs up cancels the body, which destroys the file
+        // stream with an AbortError: not a read fault.
+        if (err?.name === 'AbortError') return;
+        console.error('[agent-msi-download] Stream error while serving breeze-agent.msi:', err);
+      });
+      return nodeReadableStream(stream);
     },
-  });
+    {
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="breeze-agent.msi"',
+        'Content-Length': String(fileStat.size),
+        'Cache-Control': 'no-cache',
+      },
+    },
+  );
 });
 
 // ============================================
@@ -654,15 +678,16 @@ downloadRoutes.get('/download/:os/:arch/pkg', async (c) => {
   if (rateLimited) return rateLimited;
 
   const filename = `breeze-agent-darwin-${arch}.pkg`;
+  // Slot first: a request refused at a cap costs no installer fetch.
+  const reserved = reservePublicDownloadSlot(c);
+  if (reserved.busy) return reserved.busy;
   try {
     const { buffer, artifact } = await fetchVerifiedMacosPkg(arch as 'amd64' | 'arm64');
-    // Stream the cached artifact instead of copying it into a fresh
-    // Uint8Array per request — `buffer` is a shared, process-lifetime cache
-    // entry (fetchVerifiedMacosPkg), so N concurrent slow readers previously
-    // held N full-size duplicate copies in memory for the socket-drain
-    // duration. Readable.from(buffer) reads the same underlying memory.
-    return new Response(Readable.toWeb(Readable.from(buffer)) as ReadableStream, {
-      status: 200,
+    // `buffer` is a shared, process-lifetime cache entry
+    // (fetchVerifiedMacosPkg): send views into it, one bounded chunk per
+    // read, never a per-response copy.
+    return publicDownloadResponse(c, () => sharedBufferStream(buffer), {
+      slot: reserved.slot,
       headers: {
         'Content-Type': 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${filename}"`,
@@ -678,6 +703,7 @@ downloadRoutes.get('/download/:os/:arch/pkg', async (c) => {
       },
     });
   } catch (err) {
+    reserved.slot?.release();
     console.error(`[pkg-download] Refusing to serve unverified package ${filename}:`, err);
     return c.json(
       {
@@ -724,10 +750,15 @@ downloadRoutes.get('/download/helper/:os/:arch', async (c) => {
     return c.json({ error: 'Invalid OS', message: `No helper binary available for OS: ${os}` }, 400);
   }
 
+  // Slot first: a request refused at a cap costs no installer fetch.
+  const reserved = reservePublicDownloadSlot(c);
+  if (reserved.busy) return reserved.busy;
   try {
     const { buffer, artifact } = await fetchVerifiedHelperInstaller(os);
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
+    // `buffer` is the shared cached installer: send views into it, never a
+    // per-response copy.
+    return publicDownloadResponse(c, () => sharedBufferStream(buffer), {
+      slot: reserved.slot,
       headers: {
         'Content-Type': 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${filename}"`,
@@ -738,6 +769,7 @@ downloadRoutes.get('/download/helper/:os/:arch', async (c) => {
       },
     });
   } catch (err) {
+    reserved.slot?.release();
     console.error(`[helper-download] Refusing to serve unverified installer ${filename}:`, err);
     return c.json(
       {
@@ -1190,6 +1222,10 @@ warn()    { echo -e "\${YELLOW}[WARN]\${NC}  $*"; }
 error()   { echo -e "\${RED}[ERROR]\${NC} $*" >&2; }
 fatal()   { error "$*"; exit 1; }
 
+# Installer and binary downloads: a 503 means the server is already serving its
+# maximum number of downloads at once; wait as asked and retry a few times.
+${SH_FETCH_WITH_BUSY_RETRY}
+
 # ----- Parse arguments -----
 BREEZE_SERVER="\${BREEZE_SERVER:-}"
 BREEZE_ENROLL_TOKEN="\${BREEZE_ENROLL_TOKEN:-}"
@@ -1409,8 +1445,11 @@ if [[ "\$OS" == "darwin" ]]; then
   PKG_HEADERS="\$TMPPKG_DIR/headers"
   trap 'rm -rf "$(dirname "\$TMPPKG")"' EXIT
 
-  HTTP_CODE="$(curl -fsSL -D "\$PKG_HEADERS" -w '%{http_code}' -o "\$TMPPKG" "\$PKG_URL" 2>/dev/null)" || true
+  HTTP_CODE="$(fetch_with_busy_retry "\$PKG_URL" "\$TMPPKG" "\$PKG_HEADERS")" || true
 
+  if [[ "\$HTTP_CODE" == "503" ]]; then
+    fatal "${SH_BUSY_GAVE_UP_MESSAGE}"
+  fi
   if [[ "\$HTTP_CODE" != "200" ]]; then
     fatal "Failed to download installer package (HTTP \$HTTP_CODE). Check that the server URL is correct."
   fi
@@ -1534,8 +1573,11 @@ info "Downloading agent binary..."
 TMPFILE="$(mktemp)"
 trap 'rm -f "\$TMPFILE" "\$METADATA_FILE"' EXIT
 
-HTTP_CODE="$(curl -fsSL -w '%{http_code}' -o "\$TMPFILE" "\$DOWNLOAD_URL" 2>/dev/null)" || true
+HTTP_CODE="$(fetch_with_busy_retry "\$DOWNLOAD_URL" "\$TMPFILE")" || true
 
+if [[ "\$HTTP_CODE" == "503" ]]; then
+  fatal "${SH_BUSY_GAVE_UP_MESSAGE}"
+fi
 if [[ "\$HTTP_CODE" != "200" ]]; then
   fatal "Failed to download agent binary (HTTP \$HTTP_CODE). Check that the server URL is correct and the binary is available."
 fi
@@ -1654,7 +1696,10 @@ if (
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  BACKUP_HTTP_CODE="$(curl -fsSL -w '%{http_code}' -o "\$BACKUP_TMPFILE" "\$BACKUP_DOWNLOAD_URL" 2>/dev/null)" || true
+  BACKUP_HTTP_CODE="$(fetch_with_busy_retry "\$BACKUP_DOWNLOAD_URL" "\$BACKUP_TMPFILE")" || true
+  if [[ "\$BACKUP_HTTP_CODE" == "503" ]]; then
+    fatal "breeze-backup: ${SH_BUSY_GAVE_UP_MESSAGE}"
+  fi
   if [[ "\$BACKUP_HTTP_CODE" != "200" ]]; then
     fatal "Failed to download breeze-backup binary (HTTP \$BACKUP_HTTP_CODE)."
   fi

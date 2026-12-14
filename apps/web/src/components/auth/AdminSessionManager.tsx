@@ -7,6 +7,7 @@ import {
   useAuthStore
 } from '../../stores/auth';
 import { getPartnersMe } from '../../lib/api/partnersMe';
+import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { useOrgStore } from '../../stores/orgStore';
 import { getJwtClaims } from '../../lib/authScope';
 import { SESSION_TIMEOUT_MAX_MINUTES } from '../../lib/sessionTimeout';
@@ -114,9 +115,12 @@ export default function AdminSessionManager() {
     refreshInFlightRef.current = true;
     try {
       const outcome = await restoreAccessTokenFromCookieDetailed();
-      if (outcome === 'restored') {
+      // The same classification as foreground requests and the boot guards
+      // (#13507), so the three paths cannot drift apart.
+      const verdict = verdictOfRefreshOutcome(outcome);
+      if (verdict === 'refreshed') {
         lastRefreshAtRef.current = Date.now();
-      } else if (outcome === 'auth-failed' || outcome === 'origin-rejected') {
+      } else if (verdict === 'refused') {
         // The refresh endpoint reached a verdict: the session is
         // unrecoverable. Stand the heartbeat down before evicting so no
         // later tick fires a redundant refresh against a dead cookie.
@@ -128,9 +132,9 @@ export default function AdminSessionManager() {
         idleLogoutInFlightRef.current = true;
         handleSessionExpired(outcome === 'origin-rejected' ? 'origin-rejected' : 'session-expired');
       }
-      // 'transient': no verdict on the cookie (network/5xx blip) — do
-      // nothing. lastRefreshAtRef stays stale so the next 30s heartbeat
-      // retries; an offline user (e.g. on a plane) must NOT be logged out.
+      // 'no_verdict' (a 503, a rate limit, a network failure): do nothing.
+      // lastRefreshAtRef stays stale so the next 30s heartbeat retries; an
+      // offline user (e.g. on a plane) must NOT be logged out.
     } finally {
       refreshInFlightRef.current = false;
     }

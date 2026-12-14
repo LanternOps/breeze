@@ -3,7 +3,9 @@ import { and, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 
 import * as dbModule from '../db';
 import { deviceCommands, devices, organizations, sensitiveDataPolicies, sensitiveDataScans } from '../db/schema';
-import { CommandTypes, queueCommandForExecution } from '../services/commandQueue';
+import { CommandTypes } from '../services/commandQueue';
+import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
+import { captureException } from '../services/sentry';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
 import { isCronDue } from '../services/cronDue';
 import { attachWorkerObservability } from './workerObservability';
@@ -13,6 +15,7 @@ import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidat
 import { sensitiveDataQueueJobDataSchema, type SensitiveDataQueueJobData } from './queueSchemas';
 import {
   authorityAdmitsDevice,
+  resolveLegacyPrincipalExecuteAuthorityInCurrentSystemContext,
   resolveSensitiveDataAuthority,
   resolveSensitiveDataAuthorityInCurrentSystemContext,
   type PersistedSensitiveDataAuthority,
@@ -41,6 +44,18 @@ const SENSITIVE_DATA_ORG_CONCURRENCY_CAP = parsePositiveIntEnv('SENSITIVE_DATA_O
 const SENSITIVE_DATA_DEVICE_CONCURRENCY_CAP = parsePositiveIntEnv('SENSITIVE_DATA_DEVICE_CONCURRENCY_CAP', 1);
 const SENSITIVE_DATA_ORG_QUEUE_BACKPRESSURE_LIMIT = parsePositiveIntEnv('SENSITIVE_DATA_ORG_QUEUE_BACKPRESSURE_LIMIT', 500);
 const SENSITIVE_DATA_THROTTLE_REQUEUE_SECONDS = parsePositiveIntEnv('SENSITIVE_DATA_THROTTLE_REQUEUE_SECONDS', 20);
+/**
+ * How long a scan may stay `queued` (waiting for a slot, or with a lost
+ * dispatch job) before it is failed as `queue_expired`, counted from the row's
+ * creation. Dispatch refuses an expired row, so a throttled scan stops being
+ * requeued; the scheduler tick fails expired rows whose job never runs.
+ */
+const SENSITIVE_DATA_SCAN_QUEUE_TTL_MINUTES = parsePositiveIntEnv('SENSITIVE_DATA_SCAN_QUEUE_TTL_MINUTES', 24 * 60);
+
+function isQueueExpired(createdAt: Date | null | undefined, now: Date): boolean {
+  return createdAt instanceof Date
+    && createdAt.getTime() + SENSITIVE_DATA_SCAN_QUEUE_TTL_MINUTES * 60_000 <= now.getTime();
+}
 
 // Per-variant types are derived from the Zod union validated at the dequeue
 // boundary so they can never drift from the schema (see queueSchemas.ts).
@@ -74,14 +89,14 @@ async function addUniqueSensitiveDataDispatchJob(
   if (existing) {
     const state = await existing.getState();
     if (isReusableState(state)) {
-      return existing;
+      return { job: existing, added: false };
     }
     await existing.remove().catch((error) => {
       console.error(`[SensitiveDataJobs] Failed to remove stale job:`, error);
     });
   }
 
-  return queue.add(
+  const job = await queue.add(
     'dispatch-scan',
     data,
     {
@@ -91,11 +106,16 @@ async function addUniqueSensitiveDataDispatchJob(
       ...opts,
     }
   );
+  return { job, added: true };
 }
 
-export async function enqueueSensitiveDataScan(scanId: string): Promise<string | null> {
-  const job = await addUniqueSensitiveDataDispatchJob({ type: 'dispatch-scan', scanId, origin: 'manual' });
-  return typeof job.id === 'string' ? job.id : job.id ? String(job.id) : null;
+/**
+ * Adds the dispatch job for a manual scan. `added` is false when the scan
+ * already had a pending dispatch job, which is reused instead.
+ */
+export async function enqueueSensitiveDataScan(scanId: string): Promise<{ jobId: string | null; added: boolean }> {
+  const { job, added } = await addUniqueSensitiveDataDispatchJob({ type: 'dispatch-scan', scanId, origin: 'manual' });
+  return { jobId: typeof job.id === 'string' ? job.id : job.id ? String(job.id) : null, added };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -273,6 +293,7 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
       requestedBy: sensitiveDataScans.requestedBy,
       status: sensitiveDataScans.status,
       startedAt: sensitiveDataScans.startedAt,
+      createdAt: sensitiveDataScans.createdAt,
       summary: sensitiveDataScans.summary,
       policyAuthorityGeneration: sensitiveDataScans.policyAuthorityGeneration,
       policyScope: sensitiveDataPolicies.scope,
@@ -323,8 +344,10 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
     }).where(eq(sensitiveDataScans.id, scan.id));
     return { dispatched: false, commandId: null };
   }
-  const refuseOrgChanged = async () => {
-    console.error('[SensitiveDataJobs] Refusing scan dispatch: device_org_changed', {
+  const refuseDispatch = async (
+    reason: 'device_org_changed' | 'requester_authority_revoked' | 'requester_out_of_scope',
+  ) => {
+    console.error(`[SensitiveDataJobs] Refusing scan dispatch: ${reason}`, {
       scanId: scan.id, deviceId: scan.deviceId, expectedOrgId: scan.orgId,
     });
     await db.update(sensitiveDataScans).set({
@@ -332,7 +355,7 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
       completedAt: new Date(),
       summary: {
         ...summary,
-        dispatch: { deniedAt: new Date().toISOString(), error: 'device_org_changed' },
+        dispatch: { deniedAt: new Date().toISOString(), error: reason },
       },
     }).where(eq(sensitiveDataScans.id, scan.id));
     writeAuditEvent(requestLikeFromSnapshot({}), {
@@ -342,13 +365,63 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
       resourceId: scan.id,
       actorType: 'system',
       result: 'failure',
-      errorMessage: 'device_org_changed',
-      details: { deviceId: scan.deviceId, reason: 'device_org_changed' },
+      errorMessage: reason,
+      details: { deviceId: scan.deviceId, reason },
     });
     return { dispatched: false, commandId: null };
   };
+  const refuseOrgChanged = () => refuseDispatch('device_org_changed');
+
+  // A scan waits for a slot at most until its queue expiry: past it the row is
+  // failed rather than dispatched or requeued again.
+  if (isQueueExpired(scan.createdAt, new Date())) {
+    await db.update(sensitiveDataScans).set({
+      status: 'failed',
+      completedAt: new Date(),
+      summary: {
+        ...summary,
+        dispatch: { ...(isRecord(summary.dispatch) ? summary.dispatch : {}), expiredAt: new Date().toISOString(), error: 'queue_expired' },
+      },
+    }).where(and(eq(sensitiveDataScans.id, scan.id), eq(sensitiveDataScans.status, 'queued')));
+    return { dispatched: false, commandId: null };
+  }
+
   if (!isScheduledScan && scan.deviceOrgId !== scan.orgId) {
     return refuseOrgChanged();
+  }
+  if (!isScheduledScan) {
+    // A manual scan runs under its requester's authority, captured when it was
+    // queued; it may have waited for a slot since. Re-check the requester live
+    // (still active, still holds devices:execute in the scan's org) and that
+    // their current site ceiling still covers the device. Serialized against
+    // permission and membership changes on the user row, as the scheduled
+    // branch is. A lookup failure throws and the job fails without a command.
+    if (scan.requestedBy) {
+      await db.execute(sql`select id from users where id = ${scan.requestedBy} for update`);
+    }
+    // The device's organization and site are re-read under the device row's
+    // lock, as the scheduled branch does: the scan row's join above locked
+    // only the scan, so a site or organization move committed since is seen
+    // here and held until the command is created.
+    const [currentDevice] = await db.select({
+      orgId: devices.orgId,
+      siteId: devices.siteId,
+      partnerId: organizations.partnerId,
+    }).from(devices).innerJoin(organizations, eq(organizations.id, devices.orgId))
+      .where(eq(devices.id, scan.deviceId)).limit(1).for('update', { of: devices });
+    if (!currentDevice || currentDevice.orgId !== scan.orgId) {
+      return refuseOrgChanged();
+    }
+    const owner = { orgId: scan.orgId, partnerId: null } as const;
+    const requester = await resolveLegacyPrincipalExecuteAuthorityInCurrentSystemContext(owner, scan.requestedBy);
+    if (!requester) return refuseDispatch('requester_authority_revoked');
+    if (!authorityAdmitsDevice(requester, owner, {
+      orgId: currentDevice.orgId,
+      siteId: currentDevice.siteId,
+      partnerId: currentDevice.partnerId,
+    })) {
+      return refuseDispatch('requester_out_of_scope');
+    }
   }
   if (isScheduledScan) {
     // Bind the final policy, creator and target snapshots through command
@@ -481,21 +554,24 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
     .returning({ id: sensitiveDataScans.id });
   if (claimed.length !== 1) return { dispatched: false, commandId: null };
 
-  const queued = await queueCommandForExecution(
-    scan.deviceId,
-    CommandTypes.SENSITIVE_DATA_SCAN,
-    commandPayload,
-    {
-      userId: scan.requestedBy ?? undefined,
-      expectedOrgId: scan.orgId,
-      preferHeartbeat: false
-    }
-  );
+  // The command row is written through this (held) transaction; the push to a
+  // live agent socket waits until it commits. A push before commit would let
+  // the agent run a scan whose command row, and scan row update, could still
+  // roll back. A rolled-back transaction drops the push with it.
+  const queued = await dispatchDeviceCommand({
+    deviceId: scan.deviceId,
+    type: CommandTypes.SENSITIVE_DATA_SCAN,
+    payload: commandPayload,
+    ...(scan.requestedBy ? { userId: scan.requestedBy } : {}),
+    expectedOrgId: scan.orgId,
+    preferHeartbeat: false,
+    deferDelivery: true,
+  });
 
-  if (!queued.command) {
+  if (!queued.ok) {
     // The queue deliberately masks its ownership refusal as a missing device.
     // Re-read only for internal failure attribution; never expose the new org.
-    if (queued.error === 'Device not found') {
+    if (queued.code === 'device_not_found') {
       const [currentDevice] = await db.select({ orgId: devices.orgId }).from(devices)
         .where(eq(devices.id, scan.deviceId)).limit(1);
       if (currentDevice && currentDevice.orgId !== scan.orgId) {
@@ -512,12 +588,17 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
           dispatch: {
             ...(isRecord(summary.dispatch) ? summary.dispatch : {}),
             failedAt: new Date().toISOString(),
-            error: queued.error ?? 'Failed to dispatch command to device'
+            error: queued.error || 'Failed to dispatch command to device'
           }
         }
       })
       .where(eq(sensitiveDataScans.id, scan.id));
     return { dispatched: false, commandId: null };
+  }
+
+  const deliver = queued.deliver;
+  if (deliver) {
+    dbModule.runAfterDbContextCommit(`sensitive data scan ${scan.id}: deliver command`, deliver);
   }
 
   await db
@@ -698,26 +779,95 @@ export async function schedulePolicyScans(policy: SchedulablePolicy, now: Date):
     .returning({ id: sensitiveDataScans.id });
 
   if (created.length > 0) {
-    const queue = getSensitiveDataQueue();
-    await queue.addBulk(
-      created.map((scan) => ({
-        name: 'dispatch-scan',
-        data: {
-          type: 'dispatch-scan' as const,
-          scanId: scan.id,
-          origin: 'policy_scheduler' as const,
-          authorityGeneration: authority.generation,
-        },
-        opts: {
-          jobId: `sensitive-scan-${scan.id}`,
-          removeOnComplete: { count: 200 },
-          removeOnFail: { count: 500 }
-        }
-      }))
-    );
+    // Added only after the scheduler's transaction commits: a worker that ran
+    // first would not see the row and would skip it, leaving it queued.
+    const jobs = created.map((scan) => ({
+      name: 'dispatch-scan' as const,
+      data: {
+        type: 'dispatch-scan' as const,
+        scanId: scan.id,
+        origin: 'policy_scheduler' as const,
+        authorityGeneration: authority.generation,
+      },
+      opts: {
+        jobId: `sensitive-scan-${scan.id}`,
+        removeOnComplete: { count: 200 },
+        removeOnFail: { count: 500 }
+      }
+    }));
+    dbModule.runAfterDbContextCommit(`sensitive data: enqueue ${jobs.length} scheduled scan(s) for policy ${policy.id}`, async () => {
+      try {
+        await getSensitiveDataQueue().addBulk(jobs);
+      } catch (error) {
+        // The rows are committed; the scheduler tick fails them at their
+        // queue expiry rather than leaving them queued forever.
+        console.error(`[SensitiveDataJobs] policy ${policy.id}: ${jobs.length} scheduled scan job(s) could not be enqueued`, error);
+        captureException(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
   }
 
   return created.length;
+}
+
+const QUEUE_EXPIRY_BATCH_SIZE = 1000;
+/** Batches per tick (100,000 rows); a larger backlog finishes on later ticks. */
+const QUEUE_EXPIRY_MAX_BATCHES = 100;
+const QUEUE_EXPIRY_SAMPLE_SIZE = 20;
+
+/** One expiry batch: its own system transaction, never joined to an ambient one. */
+const runExpiryBatch = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const outside = dbModule.runOutsideDbContext;
+  return typeof outside === 'function' ? outside(() => runWithSystemDbAccess(fn)) : runWithSystemDbAccess(fn);
+};
+
+/**
+ * Fail every scan still `queued` past its queue expiry (created more than
+ * SENSITIVE_DATA_SCAN_QUEUE_TTL_MINUTES ago): one whose dispatch job was lost
+ * would otherwise stay queued forever and count against the org's queue
+ * backpressure. Runs on every scheduler tick, before the scheduling
+ * transaction and apart from it, in bounded batches that each end in their
+ * own system context (rows another transaction holds are left for the next
+ * tick), so a failure while scheduling cannot undo it and no one statement
+ * locks the whole backlog. Returns the number failed.
+ */
+export async function expireStaleQueuedSensitiveDataScans(now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - SENSITIVE_DATA_SCAN_QUEUE_TTL_MINUTES * 60_000);
+  let count = 0;
+  const sample: string[] = [];
+  for (let batch = 0; batch < QUEUE_EXPIRY_MAX_BATCHES; batch++) {
+    const expired = (await runExpiryBatch(() => db.execute(sql`
+      UPDATE sensitive_data_scans
+         SET status = 'failed',
+             completed_at = ${now.toISOString()},
+             summary = coalesce(summary, '{}'::jsonb) || jsonb_build_object(
+               'dispatch',
+               coalesce(summary->'dispatch', '{}'::jsonb)
+                 || jsonb_build_object('expiredAt', ${now.toISOString()}::text, 'error', 'queue_expired')
+             )
+       WHERE id IN (
+               SELECT id FROM sensitive_data_scans
+                WHERE status = 'queued'
+                  AND created_at < ${cutoff.toISOString()}
+                ORDER BY created_at
+                LIMIT ${QUEUE_EXPIRY_BATCH_SIZE}
+                FOR UPDATE SKIP LOCKED
+             )
+         AND status = 'queued'
+      RETURNING id
+    `))) as unknown as Array<{ id: string }> | undefined;
+    const rows = expired ?? [];
+    count += rows.length;
+    for (const row of rows) {
+      if (sample.length >= QUEUE_EXPIRY_SAMPLE_SIZE) break;
+      sample.push(row.id);
+    }
+    if (rows.length < QUEUE_EXPIRY_BATCH_SIZE) break;
+  }
+  if (count > 0) {
+    console.warn(`[SensitiveDataJobs] failed ${count} scan(s) still queued past the queue expiry`, { scanIds: sample });
+  }
+  return count;
 }
 
 async function processSchedulePolicies(now: Date): Promise<{
@@ -767,19 +917,24 @@ export function createSensitiveDataWorker(): Worker<SensitiveDataJobData> {
   return new Worker<SensitiveDataJobData>(
     SENSITIVE_DATA_QUEUE,
     async (job: Job<SensitiveDataJobData>) => {
-      return runWithSystemDbAccess(async () => {
-        const data = parseQueueJobData(SENSITIVE_DATA_QUEUE, job, sensitiveDataQueueJobDataSchema);
-        if (data.type === 'dispatch-scan') {
-          assertQueueJobName(SENSITIVE_DATA_QUEUE, job, 'dispatch-scan');
-          return processDispatchScan(data);
-        }
-        assertQueueJobName(SENSITIVE_DATA_QUEUE, job, 'schedule-policies');
-        // The wall clock, never `data.scanAt`: a repeatable job reuses the
-        // data it was registered with, so `scanAt` is boot time on every tick.
-        // Evaluating against it froze cron due-ness and stamped that same
-        // time as `lastRunAt`, so a policy ran at most once per boot (#10031).
-        return processSchedulePolicies(new Date());
-      });
+      // The wall clock at the start of the tick, never `data.scanAt`: a
+      // repeatable job reuses the data it was registered with, so `scanAt` is
+      // boot time on every tick. Evaluating against it froze cron due-ness and
+      // stamped that same time as `lastRunAt`, so a policy ran at most once per
+      // boot (#10031). One reading serves the expiry pass and the scheduling,
+      // so a long expiry pass cannot move scheduling past the minute it is due.
+      const now = new Date();
+      // The job is validated before anything is written.
+      const data = parseQueueJobData(SENSITIVE_DATA_QUEUE, job, sensitiveDataQueueJobDataSchema);
+      if (data.type === 'dispatch-scan') {
+        assertQueueJobName(SENSITIVE_DATA_QUEUE, job, 'dispatch-scan');
+        return runWithSystemDbAccess(() => processDispatchScan(data));
+      }
+      assertQueueJobName(SENSITIVE_DATA_QUEUE, job, 'schedule-policies');
+      // Before the scheduling transaction and apart from it: each batch
+      // ends on its own (see expireStaleQueuedSensitiveDataScans).
+      await expireStaleQueuedSensitiveDataScans(now);
+      return runWithSystemDbAccess(() => processSchedulePolicies(now));
     },
     {
       connection: getBullMQConnection(),

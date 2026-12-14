@@ -1,11 +1,13 @@
-import { and, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { getCurrentDbAccessContext, type DbAccessContext } from '../../../db';
-import { configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, devices, escalationPolicies, monitorDefinitions, notificationChannels, notificationRoutingRules, organizations } from '../../../db/schema';
-import { buildOrgAccessClosures, dbAccessContextFromAuth, siteAccessCheck, type AuthContext } from '../../../middleware/auth';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext, type DbAccessContext } from '../../../db';
+import { configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, devices, escalationPolicies, monitorDefinitions, notificationChannels, notificationRoutingRules, organizations, users } from '../../../db/schema';
+import { buildOrgAccessClosures, computeAccessibleOrgIds, dbAccessContextFromAuth, siteAccessCheck, type AuthContext } from '../../../middleware/auth';
 import { getConfigPolicy } from '../../configurationPolicy';
 import { canManagePartnerWidePolicies } from '../../partnerWideAccess';
+import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../../permissions';
 import { canMutateOrgWideGovernance } from '../../siteCeilingAccess';
+import { assertActiveTenantContext, TenantInactiveError } from '../../tenantStatus';
 import { ConversionError } from './convert';
 import { resolveDeviceIdsForPolicy, type DbExecutor } from './legacyBaseline';
 import { loadPolicySources, type PolicySources } from './loadSources';
@@ -39,6 +41,109 @@ export function restorePreviewAuth(snapshot: PreviewAccessSnapshot): AuthContext
   // conflated by a `??` default.
   const { orgCondition, canAccessOrg } = buildOrgAccessClosures(a.accessibleOrgIds);
   return { ...a, token: null, canAccessOrg, orgCondition, canAccessSite: siteAccessCheck(a.allowedSiteIds) };
+}
+
+const PREVIEW_SCOPES = new Set(['system', 'partner', 'organization']);
+
+/** Breadth of the partner-wide access value; a snapshot may not rank above live. */
+const PARTNER_ORG_ACCESS_RANK: Record<string, number> = { none: 1, selected: 2, all: 3 };
+const partnerOrgAccessRank = (value: unknown): number | null =>
+  value === null || value === undefined ? 0
+    : typeof value === 'string' && Object.hasOwn(PARTNER_ORG_ACCESS_RANK, value) ? PARTNER_ORG_ACCESS_RANK[value]! : null;
+
+// Revisit restoreQueuedPreviewAuth (compare the snapshot's device list with the live one) if live permissions ever carry allowedDeviceIds.
+const LIVE_PERMISSIONS_CARRY_NO_DEVICE_LIST: 'allowedDeviceIds' extends keyof UserPermissions ? never : true = true;
+void LIVE_PERMISSIONS_CARRY_NO_DEVICE_LIST;
+
+/**
+ * Restore the AuthContext of a QUEUED preview, re-derived from the live user.
+ *
+ * The queued snapshot is a request, not authority. Every field of it that the
+ * preview reads is checked against the live rows, and may only be equal to
+ * them or narrower:
+ * - the requester must still be an active user whose CURRENT permissions (read
+ *   uncached) resolve to the same scope on the same partner/org axis and still
+ *   grant the preview's read permission; system scope needs a live platform
+ *   admin;
+ * - the org list and the partner-wide access value are compared with the ones
+ *   the request path computes now (`computeAccessibleOrgIds`, the function
+ *   authMiddleware uses), so a snapshot cannot list an org the user no longer
+ *   reaches or claim "all" for a user who now has "selected";
+ * - an organization snapshot's partner must be the org's live partner, and its
+ *   site ceiling must sit inside the live one;
+ * - the tenant must still be active, by the request path's own check;
+ * - the report-history grant, which the preview route never carries, is refused.
+ *
+ * The snapshot's auth is then restored unchanged, so the scope hash the route
+ * keyed the cache with still matches. Throws `partner_wide_denied` otherwise.
+ */
+export async function restoreQueuedPreviewAuth(snapshot: PreviewAccessSnapshot): Promise<AuthContext> {
+  const denied = () => new ConversionError('partner_wide_denied', 'Preview requester authority no longer holds');
+  const a = snapshot?.auth as Partial<SerializedAuth> | undefined;
+  const userId = a?.user?.id;
+  if (!a || typeof userId !== 'string' || typeof a.scope !== 'string' || !PREVIEW_SCOPES.has(a.scope)) throw denied();
+  const scope = a.scope;
+  const partnerId = typeof a.partnerId === 'string' ? a.partnerId : null;
+  const orgId = typeof a.orgId === 'string' ? a.orgId : null;
+  const orgIds = a.accessibleOrgIds;
+  if (orgIds !== null && !(Array.isArray(orgIds) && orgIds.every((id) => typeof id === 'string'))) throw denied();
+  const snapshotAccessRank = partnerOrgAccessRank(a.partnerOrgAccess);
+  if (snapshotAccessRank === null) throw denied();
+  if (a.reportHistory !== undefined) throw denied();
+
+  const [user] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+    .select({ id: users.id, status: users.status, isPlatformAdmin: users.isPlatformAdmin })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1), 'monitorConversionPreview.requester'));
+  if (!user || user.status !== 'active') throw denied();
+  // The request path's live tenant-status check (authMiddleware), so a tenant
+  // suspended after the request is refused here too.
+  try {
+    await assertActiveTenantContext({ scope, partnerId, orgId });
+  } catch (err) {
+    if (err instanceof TenantInactiveError) throw denied();
+    throw err;
+  }
+
+  let perms: UserPermissions | null;
+  if (scope === 'system') {
+    if (!user.isPlatformAdmin) throw denied();
+    perms = await getUserPermissions(userId, { scope: 'system', partnerId: partnerId ?? undefined, orgId: orgId ?? undefined }, { bypassCache: true });
+    if (!perms) throw denied();
+    // System scope carries no partner-wide access value on the request path.
+    if (snapshotAccessRank !== 0) throw denied();
+  } else {
+    // Re-resolve the exact captured axis: passing orgId for a partner
+    // snapshot would let the org-first precedence pick an org membership.
+    perms = await getUserPermissions(userId, scope === 'partner'
+      ? { partnerId: partnerId ?? undefined }
+      : { partnerId: partnerId ?? undefined, orgId: orgId ?? undefined }, { bypassCache: true });
+    if (!perms || perms.scope !== scope) throw denied();
+    if (scope === 'partner' && (!partnerId || perms.partnerId !== partnerId)) throw denied();
+    if (scope === 'organization' && (!orgId || perms.orgId !== orgId)) throw denied();
+    if (scope === 'organization' && partnerId !== null) {
+      // getUserPermissions echoes the partner it was given, so read the org's own.
+      const [org] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+        .select({ partnerId: organizations.partnerId })
+        .from(organizations)
+        .where(eq(organizations.id, orgId!))
+        .limit(1), 'monitorConversionPreview.requesterOrgPartner'));
+      if (!org || org.partnerId !== partnerId) throw denied();
+    }
+    // An unrestricted org list is system scope only.
+    if (orgIds === null || orgIds === undefined) throw denied();
+    const live = await runOutsideDbContext(() => computeAccessibleOrgIds(scope, partnerId, orgId, userId));
+    const liveOrgIds = new Set(live.orgIds ?? []);
+    if (!orgIds.every((id) => liveOrgIds.has(id))) throw denied();
+    if (snapshotAccessRank > (partnerOrgAccessRank(live.partnerOrgAccess) ?? 0)) throw denied();
+    if (Array.isArray(perms.allowedSiteIds)) {
+      const liveSites = new Set(perms.allowedSiteIds);
+      if (!Array.isArray(a.allowedSiteIds) || !a.allowedSiteIds.every((id) => liveSites.has(id))) throw denied();
+    }
+  }
+  if (!hasPermission(perms, PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action)) throw denied();
+  return restorePreviewAuth(snapshot);
 }
 
 /**

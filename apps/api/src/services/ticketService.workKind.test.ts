@@ -8,6 +8,12 @@ describe('SLA defaults by work kind (#5573 spec §4.8, D3)', () => {
     expect(resolveSlaTargetsForWorkKind('support', targets)).toEqual(targets);
   });
 
+  it('responseTarget none keeps the policy resolution target for support work', () => {
+    expect(resolveSlaTargetsForWorkKind('support', targets, 'none')).toEqual({
+      responseMinutes: null, resolutionMinutes: 480,
+    });
+  });
+
   it('drops BOTH SLA minutes for deliverable work', () => {
     // The SLA worker clocks from created_at, so a 7-day-lead deliverable ticket
     // would breach before the work was due.

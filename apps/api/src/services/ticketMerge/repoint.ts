@@ -94,10 +94,19 @@ export async function repointTicketChildren(
   // set only when null, so a comment merged twice keeps its EARLIEST origin.
   // Neither column is in breeze_ticket_comments_touch_parent_feed's column
   // list, so moved comments do not touch either ticket's feed stamp.
+  // A stored requester role is ticket-relative. Keep it only for identical,
+  // non-empty requester identities. NULL roles derive against the survivor.
   const movedComments = await rows<{ visible: boolean }>(tx, sql`
     UPDATE ticket_comments
        SET ticket_id = ${dstId}::uuid,
-           merged_from_ticket_id = COALESCE(merged_from_ticket_id, ${srcId}::uuid)
+           merged_from_ticket_id = COALESCE(merged_from_ticket_id, ${srcId}::uuid),
+           author_role = CASE WHEN author_role = 'requester' AND NOT EXISTS (
+             SELECT 1 FROM tickets s, tickets d
+              WHERE s.id = ${srcId}::uuid AND d.id = ${dstId}::uuid
+                AND s.submitted_by IS NOT DISTINCT FROM d.submitted_by
+                AND s.requester_contact_id IS NOT DISTINCT FROM d.requester_contact_id
+                AND (s.submitted_by IS NOT NULL OR s.requester_contact_id IS NOT NULL)
+           ) THEN 'participant' ELSE author_role END
      WHERE ticket_id = ${srcId}::uuid
     RETURNING is_public AND deleted_at IS NULL AND comment_type = 'comment' AS visible`);
   counts.ticket_comments = movedComments.length;
@@ -124,6 +133,16 @@ export async function repointTicketChildren(
     RETURNING 1`);
 
   // ticket_outbox stays on the tombstone (history).
+
+  // Transfer a pending handoff from the live source before folding it.
+  // Reading the live flag also preserves a technician's earlier clear.
+  await tx.execute(sql`
+    UPDATE assist_requests AS target SET wants_person = true
+      FROM assist_requests AS source
+     WHERE target.ticket_id = ${dstId}::uuid AND source.ticket_id = ${srcId}::uuid
+       AND target.org_id = ${orgId}::uuid AND source.org_id = target.org_id
+       AND source.folded_into_request_id IS NULL AND target.folded_into_request_id IS NULL
+       AND source.wants_person AND NOT target.wants_person`);
 
   // Keep each request on its original ticket and point the whole chain directly at the survivor.
   counts.assist_requests = await affected(tx, sql`

@@ -13,6 +13,10 @@ const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const SITE_ID_2 = '12121212-1212-4121-8121-121212121212';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 const { keepReadableMock } = vi.hoisted(() => ({ keepReadableMock: vi.fn() }));
 // Pass-through unless a case narrows it (the read rule itself is proven on
@@ -149,6 +153,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -265,6 +271,35 @@ describe('groups routes', () => {
       expect(body.data.id).toBe(GROUP_ID);
       expect(body.data.name).toBe('Test Group');
       expect(body.data.policy).toBeUndefined();
+    });
+
+    it.each([
+      ['static', []],
+      ['dynamic', ['hostname']],
+    ])('a %s group returns field list %j: a static group\'s leftover list is not reported (#13373)', async (type, expected) => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type, filterFieldsUsed: ['hostname'] })]) })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 0 }]) })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+              })
+            })
+          })
+        } as any);
+
+      const res = await app.request(`/groups/${GROUP_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.filterFieldsUsed).toEqual(expected);
     });
 
     it.each([
@@ -489,6 +524,33 @@ describe('groups routes', () => {
       });
 
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 and inserts nothing when the name is only spaces', async () => {
+      const res = await app.request('/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: '   ' })
+      });
+
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('stores the trimmed name on create', async () => {
+      const values = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([makeGroup({ name: 'Name' })])
+      });
+      vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+      const res = await app.request('/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: '  Name  ' })
+      });
+
+      expect(res.status).toBe(201);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ name: 'Name' }));
     });
 
     it('should reject when org user has no orgId', async () => {

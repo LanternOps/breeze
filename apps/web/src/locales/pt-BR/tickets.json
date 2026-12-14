@@ -1,4 +1,23 @@
 {
+  "ticketReply": {
+    "osAccount": "Conta do sistema operacional",
+    "closeLive": "Sair da sessão ao vivo e fechar “Resposta ao chamado”?",
+    "live": "Ao vivo",
+    "notifyHolder": "A pessoa será avisada.",
+    "stillLive": "Você ainda está ao vivo em <ticket/>.",
+    "otherTicket": "outro chamado",
+    "leaveThere": "Sair da sessão ao vivo nesse chamado",
+    "newTicket": "o novo chamado",
+    "closed": "Este chamado está fechado.",
+    "merged": "Este chamado foi mesclado com outro.",
+    "continued": "A conversa continuou em outro chamado.",
+    "noPermission": "Você não tem mais acesso a este chamado.",
+    "putAway": "Ocultar",
+    "loadFailed": "Não foi possível carregar este chamado.",
+    "viaAssist": "pelo Breeze Assist",
+    "open": "Abrir chamado",
+    "attachAgain": "O upload de alguns arquivos não foi concluído. Anexe-os novamente antes de enviar a resposta."
+  },
   "source": {
     "portal": "Pelo portal",
     "email": "Por e-mail",
@@ -44,6 +63,12 @@
     "button": "Resposta pronta"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats anteriores",
+      "empty": "Não há chats anteriores.",
+      "readOnly": "Os chats anteriores são somente para leitura. Use “Iniciar chat” para começar uma nova conversa.",
+      "ended": "Encerrado"
+    },
     "loading": "Carregando chamados...",
     "loadFailed": "Falha ao carregar chamados.",
     "empty": "Nenhum chamado para este dispositivo.",
@@ -63,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} resposta não lida",
+    "unreadReplies_other": "{{count}} respostas não lidas",
+    "emptyUnreadReplies": "Nenhum chamado tem respostas não lidas.",
+    "clearUnreadReplies": "Mostrar todos os chamados",
     "empty": "Nenhum chamado corresponde.",
     "clearFilters": "Limpar filtros",
     "ariaLabel": "Fila de chamados",
@@ -133,6 +162,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Responder a {{name}} · via Breeze Assist",
+      "email": "Responder a {{name}} · por e-mail"
+    },
+    "pendingSend": "Enviando…",
+    "failedSend": "Não enviado: {{error}}",
+    "dismissSend": "Dispensar",
     "reply": "Responder",
     "internalNote": "Nota interna",
     "internalBanner": "Interno: não visível para o solicitante",
@@ -166,11 +202,18 @@
     },
     "modeLabel": "Visibilidade do comentário",
     "recipient": {
-      "emails": "Enviado por e-mail para {{recipient}}",
       "none": "Nenhum e-mail do solicitante cadastrado. A resposta fica salva no chamado e ninguém recebe e-mail."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-mail",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} iniciou esta solicitação",
+    "startedRequestUnnamed": "Um técnico iniciou esta solicitação",
+    "showEarlier": "Mostrar mensagens anteriores",
     "aiReplyBadge": "Assistente de IA",
     "aiReplyApprovedBy": "aprovado por {{name}}",
     "empty": "Nenhuma atividade ainda.",
@@ -272,6 +315,7 @@
     "includedMinutes": "{{hours}} h incluídas no contrato",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Cada lançamento fatura seus minutos arredondados para horas (2 casas decimais) × sua tarifa.",
+    "noTimeAccess": "Você não tem permissão para visualizar os lançamentos de tempo deste chamado.",
     "missingRateCount_one": "1 lançamento não tem tarifa por hora — não incluído no valor acima",
     "missingRateCount_other": "{{count}} lançamentos não têm tarifa por hora — não incluídos no valor acima",
     "deleteEntry": "Excluir a entrada de tempo de {{duration}} de {{tech}}",
@@ -350,6 +394,8 @@
     "selectPlaceholder": "Selecionar…"
   },
   "ticketsPage": {
+    "unreadReplies": "Respostas não lidas",
+    "waitingForTechnician": "Aguardando técnico",
     "title": "Chamados",
     "createTicket": "Criar chamado",
     "reviewQueue": "Fila de revisão",
@@ -657,6 +703,7 @@
       "stepUpHint": "Confirme no seu dispositivo aprovador para enviar.",
       "stepUpNeedsDevice": "Configure um dispositivo aprovador para enviar como assistente de IA, ou use Enviar como eu.",
       "pendingSent": "Aprovado. A resposta vai aparecer em instantes.",
+      "sentAsAi": "Enviada como o assistente de IA.",
       "hold": {
         "reply_requester_unverified": "A identidade do solicitante não foi verificada, então um técnico deve responder.",
         "reply_sensitive_topic": "O chamado menciona um assunto sensível, então um técnico deve responder.",
@@ -745,9 +792,18 @@
       "open": "Abrir {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Manter a resposta aberta",
+      "held": "{{name}} está ao vivo",
+      "takeOver": "Assumir a sessão ao vivo",
+      "confirmTakeOver": "Assumir a sessão ao vivo de {{name}}?",
+      "elsewhere": "Você está ao vivo em {{number}}.",
+      "elsewhereLink": "Você está ao vivo em",
+      "elsewhereUnknown": "Você está ao vivo em outro chamado.",
+      "switchHere": "Sair de lá e entrar aqui",
+      "continueHere": "Continuar ao vivo aqui",
       "join": "Entrar ao vivo",
       "joining": "Entrando…",
-      "leave": "Sair",
+      "leave": "Sair da sessão ao vivo",
       "status": "Você está ao vivo com {{name}}. Suas respostas públicas aparecem no Assist imediatamente.",
       "statusUnnamed": "Você está ao vivo. Suas respostas públicas aparecem no Assist imediatamente.",
       "internalNote": "Notas internas permanecem internas.",
@@ -768,6 +824,10 @@
         "unavailable": "Você não está mais ao vivo: a presença ao vivo não está disponível no momento. Entre novamente em instantes.",
         "connection": "Você não está mais ao vivo: a conexão com o Breeze foi perdida. Entre novamente quando ela voltar.",
         "away": "Você não está mais ao vivo porque esta aba ficou em segundo plano por um tempo.",
+        "presence_moved": "Você continuou ao vivo em outro dispositivo.",
+        "scope_changed": "Você não está mais ao vivo porque mudou de organização.",
+        "ticket_merged": "Você não está mais ao vivo porque este chamado foi mesclado com outro.",
+        "ticket_continued": "Você não está mais ao vivo porque a conversa foi movida para outro chamado.",
         "presence_taken": "{{name}} entrou ao vivo. Você não está mais ao vivo."
       }
     }
@@ -1011,7 +1071,16 @@
           "notAvailable": "Esta conversa não está disponível.",
           "failed": "Não foi possível carregar a conversa.",
           "roleUser": "Usuário final",
-          "roleAssistant": "Assistente"
+          "roleAssistant": "Assistente",
+          "fromTicket": "Do chamado <link>{{number}}</link>",
+          "fromTicketUnknown": "De um chamado anterior",
+          "relatedHeading": "Outras conversas desta solicitação",
+          "relatedTicket": "Chamado {{number}}",
+          "relatedTicketUnknown": "Um chamado anterior",
+          "back": "Voltar à conversa deste chamado",
+          "showingRelated": "Mostrando a conversa do chamado {{number}}.",
+          "showingRelatedUnknown": "Mostrando a conversa de um chamado anterior.",
+          "showingHome": "Mostrando a conversa deste chamado."
         }
       }
     },

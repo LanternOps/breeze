@@ -1,4 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from './executionGroupMembers';
+
+// These tests predate reviewed groups running (#13824); they pin the switch off so their db mocks stay exact.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
 
 vi.mock('../db', () => ({
   db: {

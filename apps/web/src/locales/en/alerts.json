@@ -999,5 +999,13 @@
     "label": "Subject",
     "backupWorkload": "Backup workload",
     "topologySite": "Topology site"
+  },
+  "alertResolution": {
+    "automatically": "Automatically",
+    "reason": {
+      "condition_cleared": "The condition cleared.",
+      "source_retired": "The monitor no longer applies to this device.",
+      "expired": "The alert expired."
+    }
   }
 }

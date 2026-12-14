@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
 const mocks = vi.hoisted(() => ({
   db: {
@@ -13,13 +14,14 @@ const mocks = vi.hoisted(() => ({
   ),
   isPrivateIp: vi.fn((_ip: string) => false),
   lookup: vi.fn(async (_host: string, _opts?: unknown) => [{ address: '203.0.113.10' }]),
-  sftpConnect: vi.fn(async () => undefined),
+  sftpConnect: vi.fn(async (_opts?: { hostVerifier?: (k: Buffer) => boolean }): Promise<undefined> => undefined),
   sftpList: vi.fn(async () => [{ name: '123456.zip', size: 1024 }]),
   sftpFastGet: vi.fn(async () => undefined),
   sftpEnd: vi.fn(async () => undefined),
   zipEntries: vi.fn(),
   zipEntryData: vi.fn(),
   zipClose: vi.fn(async () => undefined),
+  writeAuditEvent: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -31,6 +33,10 @@ vi.mock('../db', () => ({
 vi.mock('./secretCrypto', () => ({
   encryptSecret: mocks.encryptSecret,
   decryptForColumn: mocks.decryptForColumn,
+}));
+vi.mock('./auditEvents', () => ({
+  writeAuditEvent: mocks.writeAuditEvent,
+  requestLikeFromSnapshot: () => ({ req: { header: () => undefined } }),
 }));
 vi.mock('./urlSafety', () => ({ isPrivateIp: (ip: string) => mocks.isPrivateIp(ip) }));
 vi.mock('node:dns', () => ({ promises: { lookup: mocks.lookup } }));
@@ -61,6 +67,8 @@ import {
   syncSftpPriceFile,
   saveSftpConfig,
   testSftpConnection,
+  getSftpStatus,
+  acceptSftpHostKey,
 } from './tdSynnexSftpSync';
 import { isSelfManagedDbContextRoute } from '../middleware/selfManagedDbContextRoutes';
 
@@ -83,10 +91,38 @@ const INTEGRATION = {
   enabled: true,
 };
 
+/** Every row-lock mode a read asked for, in order. */
+const lockModes: string[] = [];
+
+/**
+ * A plain read returns `row`; a read under `FOR UPDATE` returns `lockedRow`,
+ * the row as it is once every earlier writer has committed.
+ */
+function selectChain(row: unknown, lockedRow: unknown = row) {
+  const rows = row ? [row] : [];
+  const lockedRows = lockedRow ? [lockedRow] : [];
+  return {
+    from: () => ({
+      where: () => Object.assign(Promise.resolve(rows), {
+        for: (mode: string) => {
+          lockModes.push(mode);
+          return Promise.resolve(mode === 'update' ? lockedRows : rows);
+        },
+      }),
+    }),
+  };
+}
+
 function stubSelect(row: unknown) {
-  mocks.db.select.mockReturnValue({
-    from: () => ({ where: () => Promise.resolve(row ? [row] : []) }),
-  });
+  mocks.db.select.mockReturnValue(selectChain(row));
+}
+
+/**
+ * A plain read returns `first`. Only a read under the row lock sees `later`,
+ * the settings another writer committed meanwhile.
+ */
+function stubSelectThen(first: unknown, later: unknown) {
+  mocks.db.select.mockReturnValue(selectChain(first, later));
 }
 
 function stubWrites() {
@@ -113,6 +149,7 @@ beforeEach(() => {
   // test overrides with mockRejectedValue must be re-primed here — otherwise a
   // rejection leaks into the next test and it fails for the wrong reason.
   vi.clearAllMocks();
+  lockModes.length = 0;
   mocks.isPrivateIp.mockReturnValue(false);
   mocks.lookup.mockResolvedValue([{ address: '203.0.113.10' }]);
   mocks.sftpConnect.mockResolvedValue(undefined);
@@ -366,5 +403,281 @@ describe('saveSftpConfig', () => {
     expect(res.username).toBe('u123456');
     expect(res.remoteFileName).toBe('123456.zip');
     expect(res.host).toBe('sftp.us.tdsynnex.com');
+  });
+});
+
+describe('server host key', () => {
+  const CA_HOST = 'sftp.ca.tdsynnex.com';
+  const actor = { partnerId: 'partner-1', userId: 'user-1', scope: 'partner' } as never;
+  const ctx = { partnerId: 'partner-1', scope: 'partner' } as never;
+  const KEY_A = Buffer.from('synthetic-host-key-a');
+  const KEY_B = Buffer.from('synthetic-host-key-b');
+  const fingerprintOf = (key: Buffer) =>
+    `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+  const FP_A = fingerprintOf(KEY_A);
+  const FP_B = fingerprintOf(KEY_B);
+  const pinnedA = {
+    hostKey: { host: 'sftp.us.tdsynnex.com', fingerprint: FP_A, pinnedAt: '2026-12-01T00:00:00.000Z' },
+  };
+  const presentedB = {
+    hostKeyPresented: { host: 'sftp.us.tdsynnex.com', fingerprint: FP_B, seenAt: '2026-12-02T00:00:00.000Z' },
+  };
+
+  /** Emulates ssh2: the connection is refused when the verifier returns false. */
+  function serverPresents(key: Buffer) {
+    mocks.sftpConnect.mockImplementation(async (opts?: { hostVerifier?: (k: Buffer) => boolean }) => {
+      if (typeof opts?.hostVerifier !== 'function') return undefined; // accepts any key
+      if (opts.hostVerifier(key) === false) throw new Error('connect: Host denied (verification failed)');
+      return undefined;
+    });
+  }
+
+  function captureUpdates() {
+    const setCalls: Array<Record<string, unknown>> = [];
+    mocks.db.update.mockReturnValue({
+      set: (v: Record<string, unknown>) => {
+        setCalls.push(v);
+        const where = () => Object.assign(Promise.resolve([{ ...INTEGRATION, ...v }]), {
+          returning: () => Promise.resolve([{ ...INTEGRATION, ...v }]),
+        });
+        return { where };
+      },
+    });
+    mocks.db.insert.mockReturnValue({ values: () => ({ onConflictDoUpdate: () => Promise.resolve([]) }) });
+    mocks.db.delete.mockReturnValue({ where: () => ({ returning: () => Promise.resolve([]) }) });
+    return setCalls;
+  }
+
+  const settingsOf = (s: Record<string, unknown>) => s.settings as Record<string, Record<string, unknown> | undefined> | undefined;
+
+  it('supplies a host-key check to the SSH client', async () => {
+    stubSelect(INTEGRATION);
+    captureUpdates();
+    await testSftpConnection(actor, ctx);
+    expect(mocks.sftpConnect).toHaveBeenCalledWith(expect.objectContaining({ hostVerifier: expect.any(Function) }));
+  });
+
+  it('pins the server key on the first successful connection of an existing integration', async () => {
+    stubSelect({ ...INTEGRATION, settings: {} });
+    const setCalls = captureUpdates();
+    serverPresents(KEY_A);
+
+    const res = await testSftpConnection(actor, ctx);
+
+    expect(res.success).toBe(true);
+    const pin = setCalls.find((s) => settingsOf(s)?.hostKey);
+    expect(pin).toBeDefined();
+    expect(settingsOf(pin!)!.hostKey).toMatchObject({ host: 'sftp.us.tdsynnex.com', fingerprint: FP_A });
+  });
+
+  it('does not pin a key when authentication fails', async () => {
+    stubSelect({ ...INTEGRATION, settings: {} });
+    const setCalls = captureUpdates();
+    mocks.sftpConnect.mockImplementation(async (opts?: { hostVerifier?: (k: Buffer) => boolean }) => {
+      opts?.hostVerifier?.(KEY_A);
+      throw new Error('All configured authentication methods failed');
+    });
+
+    const res = await testSftpConnection(actor, ctx);
+
+    expect(res.success).toBe(false);
+    expect(setCalls.some((s) => settingsOf(s)?.hostKey)).toBe(false);
+  });
+
+  it('connects when the server presents the pinned key', async () => {
+    stubSelect({ ...INTEGRATION, settings: pinnedA });
+    captureUpdates();
+    serverPresents(KEY_A);
+    const res = await testSftpConnection(actor, ctx);
+    expect(res.success).toBe(true);
+  });
+
+  it('refuses a server whose key differs from the pinned key and names both fingerprints', async () => {
+    stubSelect({ ...INTEGRATION, settings: pinnedA });
+    const setCalls = captureUpdates();
+    serverPresents(KEY_B);
+
+    await expect(syncSftpPriceFile('int-1')).rejects.toMatchObject({
+      code: 'SFTP_HOST_KEY_MISMATCH',
+      message: expect.stringContaining(FP_A),
+    });
+    await expect(syncSftpPriceFile('int-1')).rejects.toThrow(FP_B);
+    expect(mocks.sftpList).not.toHaveBeenCalled();
+    expect(mocks.sftpFastGet).not.toHaveBeenCalled();
+
+    // The presented key is recorded so an administrator can review and accept
+    // it; the pinned key is left unchanged.
+    const recorded = setCalls.find((s) => settingsOf(s)?.hostKeyPresented);
+    expect(recorded).toBeDefined();
+    expect(settingsOf(recorded!)!.hostKey).toMatchObject({ fingerprint: FP_A });
+    expect(settingsOf(recorded!)!.hostKeyPresented).toMatchObject({ host: 'sftp.us.tdsynnex.com', fingerprint: FP_B });
+  });
+
+  it('records a refused key on top of the settings as they are now, keeping a key accepted meanwhile', async () => {
+    // The connection started with A pinned; while it was refused for B, an
+    // administrator accepted B and another setting was added.
+    const acceptedB = { hostKey: { host: 'sftp.us.tdsynnex.com', fingerprint: FP_B, pinnedAt: '2026-12-03T00:00:00.000Z' }, note: 'kept' };
+    stubSelectThen({ ...INTEGRATION, settings: pinnedA }, { ...INTEGRATION, settings: acceptedB });
+    const setCalls = captureUpdates();
+    serverPresents(KEY_B);
+
+    await expect(syncSftpPriceFile('int-1')).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_MISMATCH' });
+
+    // Nothing writes the stale pin back.
+    expect(setCalls.some((s) => settingsOf(s)?.hostKey?.fingerprint === FP_A)).toBe(false);
+    expect(setCalls.some((s) => settingsOf(s)?.hostKeyPresented)).toBe(false);
+  });
+
+  it('keeps settings written after the connection started when it records a refused key', async () => {
+    stubSelectThen({ ...INTEGRATION, settings: pinnedA }, { ...INTEGRATION, settings: { ...pinnedA, note: 'kept' } });
+    const setCalls = captureUpdates();
+    serverPresents(KEY_B);
+
+    await expect(syncSftpPriceFile('int-1')).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_MISMATCH' });
+
+    const recorded = setCalls.find((s) => settingsOf(s)?.hostKeyPresented);
+    expect(recorded).toBeDefined();
+    expect(settingsOf(recorded!)).toMatchObject({ note: 'kept', hostKeyPresented: { fingerprint: FP_B } });
+  });
+
+  describe('two first connections at once', () => {
+    const pinnedMeanwhile = (fingerprint: string) => ({
+      hostKey: { host: 'sftp.us.tdsynnex.com', fingerprint, pinnedAt: '2026-12-03T00:00:00.000Z' },
+    });
+
+    it('does not pin over a key another connection pinned meanwhile, and refuses this connection when its key differs', async () => {
+      stubSelectThen({ ...INTEGRATION, settings: {} }, { ...INTEGRATION, settings: pinnedMeanwhile(FP_B) });
+      const setCalls = captureUpdates();
+      serverPresents(KEY_A);
+
+      const res = await testSftpConnection(actor, ctx);
+
+      expect(res.success).toBe(false);
+      expect(res.error).toContain(FP_A);
+      expect(res.error).toContain(FP_B);
+      expect(mocks.sftpList).not.toHaveBeenCalled();
+      expect(setCalls.some((s) => settingsOf(s)?.hostKey?.fingerprint === FP_A)).toBe(false);
+      // The key this connection saw is kept for an administrator to review.
+      const recorded = setCalls.find((s) => settingsOf(s)?.hostKeyPresented);
+      expect(settingsOf(recorded!)).toMatchObject({ hostKey: { fingerprint: FP_B }, hostKeyPresented: { fingerprint: FP_A } });
+    });
+
+    it('a sync whose key differs from the one pinned meanwhile downloads nothing', async () => {
+      stubSelectThen({ ...INTEGRATION, settings: {} }, { ...INTEGRATION, settings: pinnedMeanwhile(FP_B) });
+      captureUpdates();
+      serverPresents(KEY_A);
+
+      await expect(syncSftpPriceFile('int-1')).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_MISMATCH' });
+      expect(mocks.sftpFastGet).not.toHaveBeenCalled();
+    });
+
+    it('a first connection to the old region does not replace the pin of the region the integration moved to meanwhile', async () => {
+      const caPin = { hostKey: { host: CA_HOST, fingerprint: FP_B, pinnedAt: '2026-12-03T00:00:00.000Z' } };
+      stubSelectThen({ ...INTEGRATION, region: 'US', settings: {} }, { ...INTEGRATION, region: 'CA', settings: caPin });
+      const setCalls = captureUpdates();
+      serverPresents(KEY_A);
+
+      await testSftpConnection(actor, ctx);
+
+      expect(setCalls.some((s) => settingsOf(s)?.hostKey)).toBe(false);
+    });
+
+    it('carries on when the key pinned meanwhile is the one this connection saw', async () => {
+      stubSelectThen({ ...INTEGRATION, settings: {} }, { ...INTEGRATION, settings: pinnedMeanwhile(FP_A) });
+      const setCalls = captureUpdates();
+      serverPresents(KEY_A);
+
+      const res = await testSftpConnection(actor, ctx);
+
+      expect(res.success).toBe(true);
+      expect(setCalls.some((s) => settingsOf(s)?.hostKey || settingsOf(s)?.hostKeyPresented)).toBe(false);
+    });
+  });
+
+  it('audits a refused host key once, when the presented key changes', async () => {
+    stubSelect({ ...INTEGRATION, settings: pinnedA });
+    captureUpdates();
+    serverPresents(KEY_B);
+
+    await expect(syncSftpPriceFile('int-1')).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_MISMATCH' });
+
+    expect(mocks.writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: null,
+      partnerId: 'partner-1',
+      actorType: 'system',
+      action: 'catalog.td_synnex_sftp.host_key_refused',
+      resourceType: 'td_synnex_sftp_integration',
+      resourceId: 'int-1',
+      result: 'failure',
+      details: expect.objectContaining({ host: 'sftp.us.tdsynnex.com', presentedFingerprint: FP_B, pinnedFingerprint: FP_A }),
+    }));
+  });
+
+  it('does not audit or rewrite again when the server keeps presenting the key already recorded', async () => {
+    stubSelect({ ...INTEGRATION, settings: { ...pinnedA, ...presentedB } });
+    const setCalls = captureUpdates();
+    serverPresents(KEY_B);
+
+    await expect(syncSftpPriceFile('int-1')).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_MISMATCH' });
+
+    expect(mocks.writeAuditEvent).not.toHaveBeenCalled();
+    expect(setCalls.some((s) => settingsOf(s)?.hostKeyPresented)).toBe(false);
+  });
+
+  it('audits again when the server presents yet another key', async () => {
+    const KEY_C = Buffer.from('synthetic-host-key-c');
+    stubSelect({ ...INTEGRATION, settings: { ...pinnedA, ...presentedB } });
+    const setCalls = captureUpdates();
+    serverPresents(KEY_C);
+
+    await expect(syncSftpPriceFile('int-1')).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_MISMATCH' });
+
+    expect(mocks.writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      details: expect.objectContaining({ presentedFingerprint: fingerprintOf(KEY_C), previousPresentedFingerprint: FP_B }),
+    }));
+    expect(setCalls.find((s) => settingsOf(s)?.hostKeyPresented)).toBeDefined();
+  });
+
+  it('shows the pinned and the refused fingerprint in the integration status', async () => {
+    stubSelect({ ...INTEGRATION, settings: { ...pinnedA, ...presentedB } });
+    const status = await getSftpStatus(actor);
+    expect(status.hostKey).toMatchObject({ fingerprint: FP_A, pinnedAt: '2026-12-01T00:00:00.000Z' });
+    expect(status.hostKeyPresented).toMatchObject({ fingerprint: FP_B });
+  });
+
+  it('lets an administrator accept the key the server presented', async () => {
+    stubSelect({ ...INTEGRATION, settings: { ...pinnedA, ...presentedB } });
+    const setCalls = captureUpdates();
+
+    const res = await acceptSftpHostKey(actor, FP_B);
+
+    // Built from the row read under its lock.
+    expect(lockModes).toEqual(['update']);
+    const settings = settingsOf(setCalls[0]!)!;
+    expect(settings.hostKey).toMatchObject({ host: 'sftp.us.tdsynnex.com', fingerprint: FP_B, acceptedBy: 'user-1' });
+    expect(settings.hostKeyPresented).toBeUndefined();
+    expect(res.previousFingerprint).toBe(FP_A);
+    expect(res.status.hostKey).toMatchObject({ fingerprint: FP_B });
+    expect(res.status.hostKeyPresented).toBeNull();
+  });
+
+  it('decides an accept from the row read under its lock, not from an earlier copy', async () => {
+    // A newer refusal (key A presented again) committed before this accept took the lock.
+    const presentedA = { hostKeyPresented: { host: 'sftp.us.tdsynnex.com', fingerprint: FP_A, seenAt: '2026-12-03T00:00:00.000Z' } };
+    stubSelectThen({ ...INTEGRATION, settings: { ...pinnedA, ...presentedB } }, { ...INTEGRATION, settings: { hostKey: pinnedA.hostKey, ...presentedA } });
+    const setCalls = captureUpdates();
+
+    await expect(acceptSftpHostKey(actor, FP_B)).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_NOT_PRESENTED' });
+    expect(setCalls).toHaveLength(0);
+  });
+
+  it('refuses to accept a fingerprint the server did not present', async () => {
+    stubSelect({ ...INTEGRATION, settings: { ...pinnedA, ...presentedB } });
+    const setCalls = captureUpdates();
+
+    await expect(acceptSftpHostKey(actor, 'SHA256:somethingElse')).rejects.toMatchObject({ code: 'SFTP_HOST_KEY_NOT_PRESENTED' });
+    expect(setCalls).toHaveLength(0);
   });
 });

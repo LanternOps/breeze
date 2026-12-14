@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { ListPartsCommand, S3Client } from '@aws-sdk/client-s3';
-import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
-import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import * as provider from './backupProviderConfig';
+import { normalizeStorageIdentity } from './backupStorageIdentity';
+import { drizzleBrokeredReadStore } from './backupStorageSessionStore';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_ORPHAN_MANIFEST_MAX_AGE_MS_DEFAULT } from './backupGcKnobs';
 import { MAX_WRITE_URL_TTL_SECONDS } from './backupStoragePresign';
 import { SNAPSHOT_TAKEOVER_MAX_AGE_MS } from './backupSnapshotIdReservations';
@@ -17,17 +19,77 @@ import {
   buildWriteEnvelope,
   decideResumeTarget,
   decideWriteBrokering,
+  headWriteSessionObjects,
   helperStorageIdentity,
   isAllowedWriteListPrefix,
   logStorageFailure,
   resolveMintKeyRoot,
   urlExpiresIn,
+  validateCompletedParts,
   writeDeleteDecision,
   type ResumeTargetView,
 } from './backupStorageWriteSessions';
 
 const ID = 'snapshot-20261108T120000Z-0123456789abcdef01234567';
 const OTHER = 'snapshot-20261108T120000Z-fedcba9876543210fedcba98';
+
+describe('headWriteSessionObjects', () => {
+  const providerConfig = { bucket: 'tenant-bucket', region: 'us-east-1' };
+  const session = {
+    id: 'session-1', storageIdentity: normalizeStorageIdentity('s3', providerConfig),
+  } as Parameters<typeof headWriteSessionObjects>[0];
+  const reservation = {
+    snapshotId: ID, keyLayout: 'prefixed_flat', keyPrefix: 'tenant',
+  } as Parameters<typeof headWriteSessionObjects>[1];
+  const key = `snapshots/${ID}/files/a`;
+  const metadata = { size: 4, etag: '"e"', sha256: null };
+  const head = vi.fn();
+  const read = (keys: string[]) => headWriteSessionObjects(session, reservation, keys, fn => fn(), () => head);
+
+  beforeEach(() => {
+    head.mockReset().mockResolvedValue(metadata);
+    vi.spyOn(provider, 'resolveBackupWriteCommandDestination').mockResolvedValue(
+      provider.buildBackupWriteCommandDestination({ provider: 's3', providerConfig, encryption: false }),
+    );
+    vi.spyOn(drizzleBrokeredReadStore, 'consumeBudget').mockResolvedValue({
+      kind: 'granted', next: { callCount: 1, resolvedObjectCount: 1, rateCallsAvailable: 1, rateObjectsAvailable: 1, rateRefilledAt: new Date() },
+    });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('charges a provider 403 like a miss and returns forbidden alongside hits', async () => {
+    head.mockRejectedValueOnce({ $metadata: { httpStatusCode: 403 } }).mockResolvedValueOnce(null);
+    expect(await read([key, key + 'b', key + 'c'])).toEqual({ status: 200, body: {
+      objects: [{ key: key + 'c', ...metadata }],
+      denied: [{ key, code: 'forbidden' }, { key: key + 'b', code: 'not_found' }],
+    } });
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: 3 }, expect.any(Date));
+  });
+
+  it('discards earlier hits on provider failure after charging all authorized keys before I/O', async () => {
+    const keys = Array.from({ length: 18 }, (_, i) => key + i);
+    head.mockImplementation(async (physical: string) => {
+      if (physical.endsWith('/a9')) throw { $metadata: { httpStatusCode: 503 } };
+      return metadata;
+    });
+    expect(await read([...keys, 'invalid'])).toEqual({ status: 502, code: 'storage_error' });
+    expect(head).toHaveBeenCalledWith('tenant/' + keys[9]);
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: keys.length }, expect.any(Date));
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledBefore(head);
+  });
+
+  it('denies key_too_long when the reservation prefix pushes the physical key over 1024 bytes', async () => {
+    const long = key.padEnd(1024, 'x');
+    expect(await read([long])).toEqual({ status: 200, body: {
+      objects: [], denied: [{ key: long, code: 'key_too_long' }],
+    } });
+    expect(head).not.toHaveBeenCalled();
+    expect(drizzleBrokeredReadStore.consumeBudget).toHaveBeenCalledExactlyOnceWith(
+      session.id, { calls: 1, objects: 0 }, expect.any(Date));
+  });
+});
 
 describe('authorizeWriteKey (exact-key rule)', () => {
   it.each([
@@ -161,7 +223,7 @@ describe('buildWriteEnvelope', () => {
       deadline: '2026-11-09T12:00:00Z',
       deadlineIn: 86400,
       snapshotId: ID,
-      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume'],
+      capabilities: ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'],
       maxBatch: 100,
       partSizeBytes: 64 * 1024 * 1024,
       conditionalWrites: true,
@@ -169,7 +231,7 @@ describe('buildWriteEnvelope', () => {
       controlRate: { perMinute: 600, burst: 600 },
     });
     expect(envelope.controlRate).toEqual({
-      perMinute: AGENT_STORAGE_SESSION_RATE_LIMIT,
+      perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
       burst: STORAGE_SESSION_CALL_BURST,
     });
     expect(STORAGE_WRITE_CAPABILITIES).toContain('resume');
@@ -458,3 +520,16 @@ describe('logStorageFailure', () => {
   });
 });
 
+
+describe('digest completion parts', () => {
+  const first = { partNumber: 1, etag: 'a', sha256: Buffer.alloc(32).toString('base64') };
+  it('retains each checksum for storage', () => {
+    expect(validateCompletedParts([first])).toEqual([first]);
+  });
+  it('refuses gaps, partial evidence, malformed digests and multipart MD5', () => {
+    for (const parts of [[{ ...first, partNumber: 2 }], [first, { partNumber: 2, etag: 'b' }],
+      [{ ...first, sha256: 'bad' }], [{ partNumber: 1, etag: 'a', md5: Buffer.alloc(16).toString('base64') }]]) {
+      expect(validateCompletedParts(parts)).toBeNull();
+    }
+  });
+});

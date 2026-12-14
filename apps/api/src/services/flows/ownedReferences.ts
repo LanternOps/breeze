@@ -11,7 +11,10 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { deviceGroups, devices, notificationChannels, scripts } from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
 import { scriptOwnershipCondition, type AutomationReferenceOwner } from '../automationReferenceAuthorization';
+import { normalizeSiteAllowlist } from '../siteAllowlist';
+import { hasExactDeviceCeiling, hasSiteCeiling, type SiteCeilingAuth } from '../siteCeilingAccess';
 import type { ToolOwnerRef } from '../toolSources/resolver';
 import { withFilterStatementTimeout } from '../filterEngine';
 import { GroupCheckBudget, loadGatedGroups, type GroupReads } from './fleetFilterGroupGate';
@@ -58,17 +61,55 @@ export async function findOwnedScriptIds(
   return new Set(rows.map((r) => r.id));
 }
 
-export async function findOwnedDeviceGroupIds(orgId: string, ids: Iterable<string>): Promise<Set<string>> {
+/**
+ * The site allowlist and exact-device ceiling of the person a draft is saved
+ * or validated for (the AuthContext fields `deviceInSiteScope` reads,
+ * routes/tickets/siteScope.ts). Passed only for a caller restricted on either
+ * axis (`restrictedReferenceReach`); without it a lookup covers the owner's
+ * whole organization, which is what enable, read-back and the runner use.
+ */
+export type ReferenceCallerReach = Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>;
+
+/**
+ * The caller's reach when it is narrower than the organization, else
+ * undefined: the site ceiling (`hasSiteCeiling`) and the exact-device ceiling
+ * (`hasExactDeviceCeiling`) as siteCeilingAccess.ts defines them.
+ */
+export function restrictedReferenceReach(auth: SiteCeilingAuth): ReferenceCallerReach | undefined {
+  const site = hasSiteCeiling(auth);
+  const device = hasExactDeviceCeiling(auth);
+  if (!site && !device) return undefined;
+  return { allowedSiteIds: site ? auth.allowedSiteIds : undefined, allowedDeviceIds: device ? auth.allowedDeviceIds : undefined };
+}
+
+/** `siteAccessCheck` (middleware/auth.ts) over the shared allowlist rule: no site, or a malformed list, is outside. */
+function siteInReach(reach: ReferenceCallerReach, siteId: string | null): boolean {
+  const allowed = normalizeSiteAllowlist(reach.allowedSiteIds);
+  if (allowed === undefined) return true;
+  return !!siteId && allowed.includes(siteId);
+}
+
+export async function findOwnedDeviceGroupIds(
+  orgId: string,
+  ids: Iterable<string>,
+  opts: { reach?: ReferenceCallerReach } = {},
+): Promise<Set<string>> {
   const wanted = uuidsOnly(ids);
   if (wanted.length === 0) return new Set();
   const rows = await system(
     async () => db
-      .select({ id: deviceGroups.id })
+      .select({ id: deviceGroups.id, siteId: deviceGroups.siteId })
       .from(deviceGroups)
       .where(and(inArray(deviceGroups.id, wanted), eq(deviceGroups.orgId, orgId))),
     'flowValidator.deviceGroups',
   );
-  return new Set(rows.map((r) => r.id));
+  const { reach } = opts;
+  // A group is in reach when it sits at an allowed site (`groupSiteAllowed`,
+  // routes/groups.ts); no group is inside an exact-device ceiling.
+  const visible = reach
+    ? rows.filter((r) => reach.allowedDeviceIds === undefined && siteInReach(reach, r.siteId ?? null))
+    : rows;
+  return new Set(visible.map((r) => r.id));
 }
 
 /**
@@ -94,17 +135,25 @@ export function withOwnedDeviceGroupReads<T>(orgId: string, budgetMs: number, ch
   );
 }
 
-export async function findOwnedDeviceIds(orgId: string, ids: Iterable<string>): Promise<Set<string>> {
+export async function findOwnedDeviceIds(
+  orgId: string,
+  ids: Iterable<string>,
+  opts: { reach?: ReferenceCallerReach } = {},
+): Promise<Set<string>> {
   const wanted = uuidsOnly(ids);
   if (wanted.length === 0) return new Set();
   const rows = await system(
     async () => db
-      .select({ id: devices.id })
+      .select({ id: devices.id, siteId: devices.siteId })
       .from(devices)
       .where(and(inArray(devices.id, wanted), eq(devices.orgId, orgId))),
     'flowValidator.devices',
   );
-  return new Set(rows.map((r) => r.id));
+  const { reach } = opts;
+  const visible = reach
+    ? rows.filter((r) => (reach.allowedDeviceIds === undefined || reach.allowedDeviceIds.includes(r.id)) && siteInReach(reach, r.siteId ?? null))
+    : rows;
+  return new Set(visible.map((r) => r.id));
 }
 
 /** A notification channel a flow owner may send to (W5 #5220, Decision 14). */

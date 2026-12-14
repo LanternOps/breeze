@@ -62,6 +62,7 @@ export default defineConfig({
               items: [
                 { slug: 'features/remote-access' },
                 { slug: 'features/end-user-experience' },
+                { slug: 'features/breeze-assist-for-end-users' },
                 { slug: 'features/endpoint-messaging', badge: { text: 'Beta', variant: 'caution' } },
                 { slug: 'features/scripts' },
                 { slug: 'scripts/stopping-a-running-script' },

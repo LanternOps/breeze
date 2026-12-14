@@ -26,6 +26,9 @@ export default function MonitoringPage() {
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined);
   const [templateRefreshToken, setTemplateRefreshToken] = useState(0);
   const [initialAssetId, setInitialAssetId] = useState<string | null>(null);
+  // A just-added asset is unmonitored, so the default list would hide it:
+  // remount the list (a fresh read) showing all assets (#11824).
+  const [createdAssetId, setCreatedAssetId] = useState<string | null>(null);
   const assetTab = useRef<MonitoringTab | null>(null);
   // Manual network asset (#5213 W02) — second entry point, mirroring the one
   // on the Devices page. Own hash entry, same modal.
@@ -116,6 +119,8 @@ export default function MonitoringPage() {
 
       {activeTab === 'assets' && (
         <MonitoringAssetsDashboard
+          key={createdAssetId ?? 'initial'}
+          showAllInitially={createdAssetId !== null}
           initialAssetId={initialAssetId}
           onOpenChecks={() => navigateToTab('results')}
         />
@@ -144,6 +149,7 @@ export default function MonitoringPage() {
 
       <AddNetworkAssetModal
         isOpen={showAddNetworkAsset}
+        onCreated={setCreatedAssetId}
         onClose={() => {
           window.location.hash = '';
           setShowAddNetworkAsset(false);

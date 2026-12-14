@@ -81,6 +81,49 @@ describe('getDbContextMemo', () => {
     });
   });
 
+  it('gives two outermost contexts open at the same time their own maps', async () => {
+    const db = await import('./index');
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const open = (value: string) => db.withSystemDbAccessContext(async () => {
+      const memo = db.getDbContextMemo<string>(NS)!;
+      memo.set('k', value);
+      await gate;
+      return memo;
+    });
+    const both = Promise.all([open('a'), open('b')]);
+    release();
+    const [a, b] = await both;
+    expect(a).not.toBe(b);
+    expect([a.get('k'), b.get('k')]).toEqual(['a', 'b']);
+  });
+
+  it('is a new map once withResolvedDbAccessContext narrows the scope', async () => {
+    const db = await import('./index');
+    let resolvePhase: Map<string, string> | undefined;
+    const narrowed = await db.withResolvedDbAccessContext(
+      async () => {
+        resolvePhase = db.getDbContextMemo<string>(NS)!;
+        resolvePhase.set('k', 'system answer');
+        return { context: { scope: 'organization', orgId: ORG, accessibleOrgIds: [ORG] }, value: null };
+      },
+      async () => db.getDbContextMemo<string>(NS)!,
+    );
+    expect(resolvePhase).toBeInstanceOf(Map);
+    expect(narrowed).not.toBe(resolvePhase);
+    expect(narrowed.has('k')).toBe(false);
+  });
+
+  it('is released when the outermost context settles, even for a continuation that outlives it', async () => {
+    const db = await import('./index');
+    let later!: Promise<unknown>;
+    await db.withSystemDbAccessContext(async () => {
+      db.getDbContextMemo<string>(NS)!.set('k', 'v');
+      later = new Promise((resolve) => setTimeout(() => resolve(db.getDbContextMemo(NS)), 0));
+    });
+    expect(await later).toBeUndefined();
+  });
+
   it('is undefined outside any context and inside runOutsideDbContext', async () => {
     const db = await import('./index');
     expect(db.getDbContextMemo(NS)).toBeUndefined();

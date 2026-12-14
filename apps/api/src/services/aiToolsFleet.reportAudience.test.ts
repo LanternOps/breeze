@@ -568,7 +568,9 @@ describe('generate_report accepts the business report types behind the route gat
     const legacy = JSON.parse(await handlerFor('generate_report')(
       { action: 'create', name: 'R', reportType: 'device_inventory', orgId: ORG_ID, config: { emailRecipients: ['x@example.com'] } }, partnerAuth(),
     ));
-    expect(legacy.success).toBe(true);
+    expect(legacy.success).not.toBe(true);
+    expect(legacy.error).toMatch(/manage_report_recipients/);
+    expect(mockDb.insert).not.toHaveBeenCalled();
   });
 
   it('update refuses email recipients on a stored business definition, no write', async () => {
@@ -618,5 +620,93 @@ describe('generate_report accepts the business report types behind the route gat
     ));
     expect(r.success).toBe(true);
     expect(permissionsMock.getUserPermissions).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The assistant's report tool never changes who receives a report: a recipient
+ * change goes through `manage_report_recipients` or the web report builder,
+ * which hold it to the export permission and an MFA-verified session.
+ */
+describe('generate_report leaves the email recipient list to the recipient tool', () => {
+  const STORED = ['Ops@Example.com', 'lead@example.com'];
+  let insertValues: ReturnType<typeof vi.fn>;
+  let setArgs: Array<Record<string, unknown>>;
+  beforeEach(() => {
+    insertValues = vi.fn(() => ({ returning: () => Promise.resolve([{ id: 'new-report', name: 'R' }]) }));
+    mockDb.insert.mockReturnValue({ values: insertValues });
+    setArgs = [];
+    mockDb.update.mockReturnValue({
+      set: (v: Record<string, unknown>) => {
+        setArgs.push(v);
+        return { where: () => ({ returning: () => Promise.resolve([{ id: 'rep1' }]) }) };
+      },
+    });
+  });
+
+  it.each(['device_inventory', 'alert_summary', 'executive_summary'])(
+    'create %s with email recipients is refused for every caller, nothing written',
+    async (type) => {
+      for (const auth of [partnerAuth(), orgAuth()]) {
+        const r = JSON.parse(await handlerFor('generate_report')(
+          { action: 'create', name: 'R', reportType: type, orgId: ORG_ID, config: { emailRecipients: ['x@example.com'] } }, auth,
+        ));
+        expect(r.success).not.toBe(true);
+        expect(r.error).toMatch(/manage_report_recipients/);
+      }
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    },
+  );
+
+  it('create without recipients still creates the definition (honest path)', async () => {
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'create', name: 'R', reportType: 'device_inventory', orgId: ORG_ID, config: { emailRecipients: [] } }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    expect(insertValues).toHaveBeenCalledTimes(1);
+  });
+
+  it('update that would change the stored recipient list is refused, nothing written', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    for (const next of [['x@example.com'], [...STORED, 'x@example.com'], ['ops@example.com']]) {
+      const r = JSON.parse(await handlerFor('generate_report')(
+        { action: 'update', reportId: 'rep1', config: { emailRecipients: next } }, partnerAuth(),
+      ));
+      expect(r.success).not.toBe(true);
+      expect(r.error).toMatch(/manage_report_recipients/);
+    }
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('update that repeats the stored list (any case or order) is accepted and writes the stored list back', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'update', reportId: 'rep1', config: { emailRecipients: ['LEAD@example.com', 'ops@example.com'], siteIds: [] } }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    const rendered = new PgDialect().sqlToQuery(setArgs[0]!.config as SQL);
+    expect(rendered.sql).toContain(`"reports"."config" -> 'emailRecipients'`);
+    expect(JSON.stringify(rendered.params)).not.toContain('LEAD@example.com');
+  });
+
+  it('update whose config omits the list keeps the stored list (it never clears recipients)', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'update', reportId: 'rep1', config: { siteIds: [] } }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    const rendered = new PgDialect().sqlToQuery(setArgs[0]!.config as SQL);
+    expect(rendered.sql).toContain(`"reports"."config" -> 'emailRecipients'`);
+    expect(rendered.params).toContain(JSON.stringify({ siteIds: [] }));
+  });
+
+  it('an update of another field leaves config untouched', async () => {
+    selectReturning({ ...definition('device_inventory'), seriesId: null, config: { emailRecipients: STORED } });
+    const r = JSON.parse(await handlerFor('generate_report')(
+      { action: 'update', reportId: 'rep1', name: 'Renamed' }, partnerAuth(),
+    ));
+    expect(r.success).toBe(true);
+    expect(setArgs[0]).not.toHaveProperty('config');
+    expect(setArgs[0]).toMatchObject({ name: 'Renamed' });
   });
 });

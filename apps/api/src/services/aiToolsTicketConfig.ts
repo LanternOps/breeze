@@ -94,7 +94,7 @@ export function registerTicketConfigTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'manage_ticket_config',
       description:
-        'Ticket config; writes need approval. ' + TICKET_CONFIG_ACTIONS.join(','),
+        'Writes need approval. Work types: manage_tickets. ' + TICKET_CONFIG_ACTIONS.join(','),
       input_schema: {
         type: 'object' as const,
         properties: {

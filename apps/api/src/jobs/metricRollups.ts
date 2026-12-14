@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices } from '../db/schema';
@@ -8,6 +8,7 @@ import { rollupDeviceMetricsRange, type MetricRollupResult } from '../services/m
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { isLiveTenantOrg, orgIsLiveTenant } from '../services/partnerFanoutOrgs';
 
 const METRIC_ROLLUPS_QUEUE = 'metric-rollups';
 const DEFAULT_LOOKBACK_MINUTES = 15;
@@ -106,11 +107,14 @@ export function scheduledDayRollups(window: { from: Date; to: Date }): 'skip' | 
 // technicians' accessibleOrgIds for RLS reasons, so this fleet-wide sweep is NOT
 // filtered for us; excluding the devices also drops the hidden org out of the
 // fan-out entirely (it holds nothing but ephemeral devices).
-async function findRollupOrgRows(): Promise<Array<{ orgId: string }>> {
+export async function findRollupOrgRows(): Promise<Array<{ orgId: string }>> {
   return db
     .select({ orgId: devices.orgId })
     .from(devices)
-    .where(sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`)
+    .where(and(
+      sql`${devices.status} <> 'decommissioned' AND ${devices.isEphemeral} = false AND ${notParkedDeviceCondition()}`,
+      orgIsLiveTenant(devices.orgId),
+    ))
     .groupBy(devices.orgId);
 }
 
@@ -152,6 +156,21 @@ async function processScanOrgs(data: ScanOrgsJobData): Promise<{ queued: number 
 }
 
 async function processRollupOrgRange(data: RollupOrgRangeJobData): Promise<MetricRollupResult> {
+  // The sweep queued this org while it was live; it may not be any more. A
+  // short context of its own, closed before the pass opens its per-statement ones.
+  const live = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() => isLiveTenantOrg(db, data.orgId), 'metricRollups.tenantGate')
+  );
+  if (!live) {
+    return {
+      orgId: data.orgId,
+      from: new Date(data.from).toISOString(),
+      to: new Date(data.to).toISOString(),
+      statements: 0,
+      skipped: true,
+      skippedReason: 'tenant_inactive',
+    };
+  }
   return rollupDeviceMetricsRange({
     orgId: data.orgId,
     from: new Date(data.from),

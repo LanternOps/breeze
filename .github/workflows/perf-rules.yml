@@ -51,7 +51,8 @@ jobs:
               /rules/tests/breeze-saturation-alerts.test.yml \
               /rules/tests/breeze-metric-rollup-alerts.test.yml \
               /rules/tests/breeze-db-storage-alerts.test.yml \
-              /rules/tests/breeze-watchdog-alert.test.yml
+              /rules/tests/breeze-watchdog-alert.test.yml \
+              /rules/tests/breeze-failed-login-spike.test.yml
 
       # Same image (tag and digest) docker-compose.monitoring.yml defaults to.
       # Move both together. A receiver or route typo here would otherwise only
