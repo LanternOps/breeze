@@ -69,8 +69,8 @@ const MEMBERS_FROM = 3_001;
 type SeedSize = { devices: number; admitted: number; membersFrom: number };
 const FULL: SeedSize = { devices: DEVICES, admitted: ADMITTED, membersFrom: MEMBERS_FROM };
 /**
- * The rows the three tables hold for the group: members + admissions +
- * devices (25,000 for the full seed). A plan that reads each of them a few
+ * The seeded group's members + admissions + the organization's devices
+ * (25,000 for the full seed). A plan that reads each of them a few
  * times stays near this; one that re-scans the admissions for every member
  * does members x admissions (56 M for the full seed), over 2,000 times as much.
  */
@@ -262,10 +262,25 @@ describe('reviewed-group reads on tables with no planner statistics', () => {
     }
   }, 180_000);
 
+  // Each term of the count, on hand-built plans: a correlated scan re-run per
+  // outer row that returns almost nothing but discards rows each loop is
+  // counted through its removed rows, not only through the rows it returns.
+  it('counts emitted and removed rows over every loop of every node', () => {
+    const rerunFilteredScan: PlanNode = {
+      'Node Type': 'Seq Scan', 'Actual Rows': 0, 'Actual Loops': 7_000, 'Rows Removed by Filter': 8_000,
+    };
+    expect(planWork(rerunFilteredScan)).toBe(56_000_000);
+    expect(planWork({
+      'Node Type': 'Nested Loop', 'Actual Rows': 2, 'Actual Loops': 1, 'Rows Removed by Join Filter': 1_000,
+      Plans: [{ 'Node Type': 'Seq Scan', 'Actual Rows': 3, 'Actual Loops': 1 }, { 'Node Type': 'Materialize', 'Actual Rows': 400, 'Actual Loops': 3 }],
+    })).toBe(2 + 1_000 + 3 + 1_200);
+    expect(planWork({ 'Node Type': 'Seq Scan' })).toBe(0); // never executed
+  });
+
   // Control: the counter sees a nested loop that re-scans a materialized inner
   // side once per outer row. The planner is forced into that shape for an
   // anti-join of the members against the admissions; Materialize is left on,
-  // so the inner tables are read once and re-scanned in memory.
+  // so the inner side (the admissions scan) is read once and re-scanned in memory.
   runDb('the plan-work count reports a re-scanning nested loop far above the bound', async () => {
     // Half the seed keeps the forced plan to about a second; the bound scales with it.
     const half: SeedSize = { devices: DEVICES / 2, admitted: ADMITTED / 2, membersFrom: (MEMBERS_FROM - 1) / 2 + 1 };
@@ -284,8 +299,9 @@ describe('reviewed-group reads on tables with no planner statistics', () => {
     expect(Array.from(quadratic.value)[0]!.n).toBe(half.devices - half.admitted);
     // The shape under test: a Materialize re-scanned once per member.
     const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
-    const materialize = quadratic.plans.flatMap(nodes).filter((n) => n['Node Type'] === 'Materialize');
-    expect(materialize.map((n) => n['Actual Loops'])).toEqual([half.devices - half.membersFrom + 1]);
+    const rescanned = quadratic.plans.flatMap(nodes)
+      .filter((n) => n['Node Type'] === 'Materialize' && n['Actual Loops'] === half.devices - half.membersFrom + 1);
+    expect(rescanned).toHaveLength(1);
     expect(quadratic.work).toBeGreaterThan(CONTROL_FACTOR * WORK_MULTIPLE * seedRows(half));
   }, 180_000);
 });
