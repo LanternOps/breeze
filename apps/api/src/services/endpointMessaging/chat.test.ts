@@ -30,7 +30,6 @@ vi.mock('../../db', () => ({
   },
   runOutsideDbContext: (fn: () => unknown) => fn(),
 }));
-vi.mock('../commandMinVersion', () => ({ agentSupportsChat: () => true }));
 vi.mock('./chatStore', () => ({
   attachOpenCommand: vi.fn(async () => {}),
   closeLiveConversation: vi.fn(),
@@ -67,7 +66,6 @@ function deps(over: Partial<ChatDeps> = {}): Partial<ChatDeps> & { dispatch: Ret
     dispatch,
     chatSettings: async () => ({ enabled: true, allowUserReply: true }),
     branding: async () => genericBrand,
-    openLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     messageLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     now: () => now,
     ...over,

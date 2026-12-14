@@ -58,7 +58,6 @@ function fakeDeps(over: Partial<ChatDeps> = {}) {
     },
     chatSettings: async () => ({ enabled: true, allowUserReply: true }),
     branding: async () => ({ partnerId: 'p', senderIdentity: 'partner' as const, branding: { companyName: 'Acme IT', displayName: 'Acme IT', accent: null } }),
-    openLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     messageLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     ...over,
   };

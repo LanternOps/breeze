@@ -28,7 +28,7 @@ import {
   type MessageSenderIdentity,
   type ResolvedMessageBranding,
 } from './brandingSnapshot';
-import { checkChatMessageLimit, checkChatOpenLimit, type LimitDecision } from './rateLimits';
+import { checkChatMessageLimit, type LimitDecision } from './rateLimits';
 import {
   closeLiveConversation,
   conversationMessageCounts,
@@ -93,7 +93,6 @@ export interface ChatDeps {
    * whose name sanitized away comes back as the generic sender.
    */
   branding: (orgId: string) => Promise<ResolvedMessageBranding | null>;
-  openLimit: (actorId: string) => Promise<LimitDecision>;
   messageLimit: (conversationId: string) => Promise<LimitDecision>;
   now: () => Date;
 }
@@ -110,7 +109,6 @@ export const defaultChatDeps: ChatDeps = {
   },
   branding: resolveMessageBranding,
   // Redis round-trips run outside the request's held DB transaction (#1105).
-  openLimit: (actorId) => runOutsideDbContext(() => checkChatOpenLimit(actorId, ENDPOINT_CHAT_LIMITS.opensPerHourPerActor)),
   messageLimit: (id) => runOutsideDbContext(() => checkChatMessageLimit(id, ENDPOINT_CHAT_LIMITS.techMessagesPerHourPerConversation)),
   now: () => new Date(),
 };
