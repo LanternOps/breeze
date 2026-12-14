@@ -10,7 +10,9 @@ vi.mock('../../db', () => {
 });
 
 import { loadTicketRequestFamilies } from '../../services/assistRequests/family';
-import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
+vi.mock('../../services/assistRequests/presence', () => ({ readAssistPresenceHolder: vi.fn() }));
+import { readAssistPresenceHolder } from '../../services/assistRequests/presence';
+import { loadAssistBlocks, loadAssistLive, loadContinuedAs, wantsPersonCondition } from './assistProjection';
 
 const dialect = new PgDialect();
 const unrestricted = { scope: 'system' as const, partnerId: null };
@@ -184,5 +186,37 @@ describe('wantsPersonCondition (#13240 W07)', () => {
 
   it('false: the same predicate negated, so tickets with no request row match', () => {
     expect(dialect.sqlToQuery(wantsPersonCondition(false)).sql).toBe(`not ${EXISTS}`);
+  });
+});
+
+describe('loadAssistLive', () => {
+  const readHolder = vi.mocked(readAssistPresenceHolder);
+  const sam = { userId: 'u-sam', name: 'Sam' };
+
+  it('returns only name and self for another holder', async () => {
+    readHolder.mockResolvedValueOnce(sam);
+    await expect(loadAssistLive(T1.id, 'u-alex')).resolves.toStrictEqual({ name: 'Sam', self: false });
+  });
+
+  it('recognizes the caller as the holder', async () => {
+    readHolder.mockResolvedValueOnce(sam);
+    await expect(loadAssistLive(T1.id, sam.userId)).resolves.toEqual({ name: 'Sam', self: true });
+  });
+
+  it('returns null without a holder', async () => {
+    readHolder.mockResolvedValueOnce(null);
+    await expect(loadAssistLive(T1.id, 'u-alex')).resolves.toBeNull();
+  });
+
+  it('warns once and returns null on an unexpected throw', async () => {
+    readHolder.mockRejectedValueOnce('offline');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(loadAssistLive(T1.id, 'u-alex')).resolves.toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { error: 'offline' });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

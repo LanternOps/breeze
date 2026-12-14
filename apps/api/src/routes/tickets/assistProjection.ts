@@ -3,6 +3,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { assistRequests, tickets as ticketsTable } from '../../db/schema';
 import { loadTicketRequestFamilies, type TicketFamilyScope, type TicketKey } from '../../services/assistRequests/family';
+import { readAssistPresenceHolder } from '../../services/assistRequests/presence';
 import { startedBy } from '../../services/assistRequests/startedBy';
 import { requestHeadFrom } from '../../services/assistRequests/foldChain';
 
@@ -16,6 +17,25 @@ export interface TicketAssistBlock {
   deviceHostname: string | null;
   contactHint: string | null;
   hasConversation: boolean;
+}
+
+export interface TicketAssistLive {
+  name: string;
+  self: boolean;
+}
+
+/**
+ * Redis only. Run outside any withDbTransaction callback and outside any
+ * Promise.all with database queries. A store failure yields null.
+ */
+export async function loadAssistLive(ticketId: string, userId: string): Promise<TicketAssistLive | null> {
+  try {
+    const holder = await readAssistPresenceHolder(ticketId);
+    return holder ? { name: holder.name, self: holder.userId === userId } : null;
+  } catch (err) {
+    console.warn('[tickets] live presence read failed', { error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
 }
 
 /** Where the conversation of a continued or merged request carries on. */
