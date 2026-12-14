@@ -684,6 +684,30 @@ failures need; it is placed here because seed slices are the first runs that can
    locales, beside `staging_volume_low` at `:1280` in each). Check for any exhaustive switch or
    record over the category type in `apps/web` and `apps/api` (not grepped).
 
+8. **Carried over from the review of W02b-1 (#14072): two retention leaks, storage only, to close before any
+   writer ships (W03a, W04c).** Both are in `services/backupSeedRetention.ts` (`predecessorRetentionReason` and
+   the closed-series rule) as merged by #14072; re-read the lines, they are not cited here.
+   a. One checkpoint that can never be released blocks every later predecessor of its series for good. The
+      in-order rule (`olderCheckpoint`) does not ask why the older row is still there: an index that never
+      reaches `complete`, a malformed successor `seed_result`, or a permanent `indexMismatch` or `indexTimeout`
+      on ordinal k now strands k+1 to N-1 as well, and the block survives the series closing. Fix:
+      `olderCheckpoint` blocks only while the older row is held by a pin or legal hold; otherwise the predecessor
+      is compared against its nearest surviving promoted successor, with the drop counts of the intermediate
+      jobs summed. Tests first: ordinal 1 with a permanently incomplete index; ordinal 1 with a permanent
+      mismatch; a pinned ordinal 1 still holds 2.
+   b. A predecessor is stranded when its series' base leaves by another rule. A superseded series' base
+      (ordinal N) is released by a later restorable snapshot or by `retentionDays`; N-1 then has no successor
+      and returns `notDue` forever. Likewise when a completed series' `selection_complete` base is retired by
+      ordinary retention. Fix: once a series is closed or absent, the later-snapshot and `retentionDays` rules
+      release every checkpoint of that series, not only the last, pins and holds excepted. Tests first: a
+      superseded base released before N-1; a completed series whose base is retired while a predecessor remains.
+   c. Measure the predecessor/successor index comparison (15 s statement timeout, under the row locks) on the
+      2 M seed-pair fixture. If it times out, the release rule never fires at the scale this feature targets;
+      report the number and stop for the maintainer before changing the rule or the bound.
+   The comparison's unit is manifest ENTRIES (directories and symlinks included, duplicates counted), matching
+   `FilesBackedUp = len(snapshot.Files)` today. The helper's four `seedFiles*` counts must use the same unit
+   (agent plan, W04b).
+
 ### Parallel groups
 
 - 1 → 2 (GC, same files). 3 → 4 (reconcile). The two chains are disjoint. 5 after 2 and 4. 6 last.
