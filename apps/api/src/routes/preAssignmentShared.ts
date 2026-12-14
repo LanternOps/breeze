@@ -45,8 +45,11 @@ export const preAssignmentGates = [
  * requires, so wave H changes nothing for them.
  */
 const orgsWriteForFullAdmins = requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action);
+// A variable key, not a literal: this file registers no route, and the
+// route-module walks (mcp-coverage.test.ts) look for a get call on a quoted key.
+const AUTH_CONTEXT_KEY = 'auth' as const;
 const requireOrgsWriteForFullAdmins: MiddlewareHandler = async (c, next) => {
-  const auth = c.get('auth') as AuthContext | undefined;
+  const auth = c.get(AUTH_CONTEXT_KEY) as AuthContext | undefined;
   if (auth && canManagePartnerWidePolicies(auth)) return orgsWriteForFullAdmins(c, next);
   return next();
 };

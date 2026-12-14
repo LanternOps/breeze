@@ -96,8 +96,10 @@ import {
   parkedSource,
   readDevice,
   readIntent,
+  recordParkedEnrollment,
   seedAgentDevice,
   seedReattachTenant,
+  setTechnicianTriage,
   sha256,
   silentTarget,
   stagedSet,
@@ -858,6 +860,23 @@ describe('rebind-confirm (#8318 §6.4, §6.5)', () => {
     expect(await confirm(source.agentId, set.tokens.confirmationToken))
       .toMatchObject({ status: 409, body: { code: 'target_changed' } });
     expect(await readIntent(intent.id)).toMatchObject({ state: 'cancelled', cancelReason: 'target_changed' });
+  });
+
+  it('refuses with requester_revoked when technician triage was turned off after a technician\'s request (#8318 §9.3)', async () => {
+    const tenant = await seedReattachTenant();
+    await setTechnicianTriage(tenant, true);
+    const source = await parkedSource(tenant);
+    await recordParkedEnrollment(tenant, source, null);
+    const target = await silentTarget(tenant.orgA);
+    const intent = await requestIntent(tenant, source, target, { actor: { userId: tenant.techA.id } });
+    const set = stagedSet();
+    expect((await phase1(source, intent.id, set.hashes)).status).toBe(200);
+    await setTechnicianTriage(tenant, false);
+    const targetBefore = await identitySnapshot(target.id);
+    expect(await confirm(source.agentId, set.tokens.confirmationToken))
+      .toMatchObject({ status: 409, body: { code: 'requester_revoked' } });
+    expect(await readIntent(intent.id)).toMatchObject({ state: 'cancelled', cancelReason: 'requester_revoked' });
+    expect(await identitySnapshot(target.id)).toEqual(targetBefore);
   });
 
   it('refuses with requester_revoked when the requester was disabled after the request', async () => {

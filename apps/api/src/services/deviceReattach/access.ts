@@ -6,9 +6,12 @@
  *    `canManagePartnerWidePolicies` capability) may reattach any source onto
  *    any target in the partner.
  *  - Technicians limited to selected orgs need the TARGET's org among theirs,
- *    and a real source org too (its row is retired). A PARKED source stays
- *    with full partner admins until wave H ships the technician-triage switch
- *    (§9): 403 `full_admin_required`.
+ *    and a real source org too (its row is retired). A PARKED source needs
+ *    the partner's technician-triage switch on (§9, wave H), and even then a
+ *    HINT-ONLY reattach of a source a deploy key parked stays with full
+ *    partner admins (§9.3): 403 `full_admin_required` either way. Whether the
+ *    source was key-parked is read from its `enrolled` ledger row and fails
+ *    closed (unassignedPool/holdingAreaAccess.ts).
  *  - Either way `devices:write` + `devices:delete` (the partner role's grants;
  *    wildcards honoured).
  *
@@ -35,6 +38,8 @@ import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { permissionGrantMatches } from '../permissionMatching';
 import { getRolePermissionGrants } from '../roleInheritance';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
+import { isParkedByDeployKey, readHoldingAreaTechnicianAccess } from '../unassignedPool/holdingAreaAccess';
+import type { ReattachEvidenceLevel } from './evidence';
 
 /** The org statuses a user can reach (middleware/auth.ts computeAccessibleOrgIds). */
 export const REACHABLE_ORG_STATUSES = ['active', 'trial'] as const;
@@ -63,6 +68,19 @@ export interface ReattachAccessScope {
   sourceOrgId: string;
   sourceParked: boolean;
   targetOrgId: string;
+  /**
+   * For a PARKED source acted on by a technician limited to selected orgs
+   * (§9.3): the partner's technician-triage switch, whether a deploy key
+   * parked the source, and the evidence level of the reattach. Absent means
+   * switch off, which fails closed (`loadParkedTriageFacts` reads them).
+   */
+  parkedTriage?: ParkedTriageFacts;
+}
+
+export interface ParkedTriageFacts {
+  technicianAccess: boolean;
+  keyParked: boolean;
+  evidenceLevel: ReattachEvidenceLevel;
 }
 
 export type ReattachAccessDenial =
@@ -123,10 +141,20 @@ export function canActorReattach(
     return { allowed: true, fullAdmin: true };
   }
 
-  // §9.3 / wave H: until the technician-triage switch ships, a parked source
-  // needs a full partner admin. (Once it ships, a hint-only reattach of a
-  // deploy-key-parked source still does.)
-  if (scope.sourceParked) return { allowed: false, code: 'full_admin_required' };
+  // §9.2 / §9.3 (wave H): a parked source needs the partner's technician-
+  // triage switch, and a hint-only reattach of a source a deploy key parked
+  // stays with full partner admins (the route for adopting a rogue device: a
+  // leaked image key parks it, forged hints make it look like a known one).
+  if (scope.sourceParked) {
+    const triage = scope.parkedTriage;
+    if (!triage?.technicianAccess || membership.orgAccess !== 'selected') {
+      return { allowed: false, code: 'full_admin_required' };
+    }
+    if (triage.evidenceLevel !== 'tpm_continuity' && triage.keyParked) {
+      return { allowed: false, code: 'full_admin_required' };
+    }
+    return { allowed: true, fullAdmin: false };
+  }
   if (!reachable(scope.sourceOrgId)) return { allowed: false, code: 'org_access_denied' };
   return { allowed: true, fullAdmin: false };
 }
@@ -135,8 +163,9 @@ export function canActorReattach(
  * The same rule for an action on ONE device that changes what a reattach of
  * it can prove: accepting or dismissing a held TPM key change (wave T2,
  * services/tpmBaseline). The device's org must be reachable (a technician's
- * selected org), and a PARKED device needs a full partner admin, as a parked
- * reattach source does. Pure.
+ * selected org), and a PARKED device needs a full partner admin, whatever the
+ * technician-triage switch (wave H): accepting a new key on a parked device
+ * would let it pass the §9.3 rule as `tpm_continuity`. Pure.
  */
 export function canActorActOnReattachEvidence(
   actor: ReattachActorAccess | null,
@@ -148,6 +177,28 @@ export function canActorActOnReattachEvidence(
   if (scope.parked) return fullAdmin ? { allowed: true, fullAdmin } : { allowed: false, code: 'full_admin_required' };
   if (!base.membership.reachableOrgIds.includes(scope.orgId)) return { allowed: false, code: 'org_access_denied' };
   return { allowed: true, fullAdmin };
+}
+
+/**
+ * The §9.3 facts for a PARKED source, read through `exec` (the caller's
+ * system-scope transaction, after the holding-area lock where the caller
+ * holds it): the partner's technician-triage switch and whether a deploy key
+ * parked the source. Only needed when the actor is not a full partner admin;
+ * `canActorReattach` treats their absence as the switch off.
+ */
+export async function loadParkedTriageFacts(
+  exec: Pick<typeof db, 'select'>,
+  input: { partnerId: string; sourceDeviceId: string; evidenceLevel: ReattachEvidenceLevel },
+): Promise<ParkedTriageFacts> {
+  const technicianAccess = await readHoldingAreaTechnicianAccess(input.partnerId, exec);
+  // Off: nothing else matters, and the ledger is not read.
+  const keyParked = technicianAccess ? await isParkedByDeployKey(exec, input.sourceDeviceId) : true;
+  return { technicianAccess, keyParked, evidenceLevel: input.evidenceLevel };
+}
+
+/** Whether `actor` would need the §9.3 facts: a parked source and no full partner admin. */
+export function needsParkedTriageFacts(actor: ReattachActorAccess | null, sourceParked: boolean): boolean {
+  return sourceParked && actor?.membership?.orgAccess === 'selected';
 }
 
 /** A query handle: the ambient `db` or a transaction. */

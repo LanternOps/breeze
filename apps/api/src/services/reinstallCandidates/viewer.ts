@@ -13,8 +13,9 @@
  *  - the SOURCE itself must be visible to the viewer, or the answer is a 404:
  *      - a parked source (the holding org, which no user's accessible orgs
  *        hold) only to holding-area viewers: full partner admins of its
- *        partner (§9; wave H adds technicians when the partner turns on
- *        technician triage);
+ *        partner, and technicians limited to selected orgs while the partner's
+ *        technician-triage switch is on (§9, wave H), who are then shown only
+ *        the candidates in their own orgs (§7.3);
  *      - a source in a real org to a viewer with that org, its site and (for a
  *        device-bound AI run) the device itself;
  *  - a CANDIDATE is listed only to a partner user whose accessible orgs hold
@@ -37,6 +38,7 @@ import { OPEN_REATTACH_INTENT_STATES } from '../deviceReattach/protocol';
 import { reattachTargetVersion } from '../deviceReattach/targetVersion';
 import { readTpmEvidence, type ReattachEvidenceLevel, type TpmEvidenceGap } from '../deviceReattach/evidence';
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
+import { isSelectedOrgTechnician, readHoldingAreaTechnicianAccess } from '../unassignedPool/holdingAreaAccess';
 import { rankReinstallCandidatesFor, readReinstallSource } from './index';
 import type { RankedCandidate } from './ranking';
 
@@ -133,16 +135,24 @@ function deviceVisible(viewer: CandidatesViewer, deviceId: string): boolean {
   return !viewer.allowedDeviceIds || viewer.allowedDeviceIds.includes(deviceId);
 }
 
-/** Whether `viewer` may see the source at all (a 404 otherwise). */
+/**
+ * Whether `viewer` may see the source at all (a 404 otherwise).
+ * `technicianAccess` is the source partner's technician-triage switch (§9);
+ * it matters only for a parked source and a technician limited to selected
+ * orgs, and defaults to off.
+ */
 export function canViewReattachSource(
   viewer: CandidatesViewer,
   source: { id: string; orgId: string; siteId: string; orgType: string | null; partnerId: string },
+  technicianAccess = false,
 ): boolean {
   if (isUnassignedPoolOrgType(source.orgType)) {
-    // §9: the holding area is a full-partner-admin surface until wave H.
+    // §9: the holding area is a full-partner-admin surface, and a
+    // technicians' one too while the partner's switch is on.
     return viewer.scope === 'partner'
       && viewer.partnerId === source.partnerId
-      && canManagePartnerWidePolicies({ scope: 'partner', partnerOrgAccess: viewer.partnerOrgAccess })
+      && (canManagePartnerWidePolicies({ scope: 'partner', partnerOrgAccess: viewer.partnerOrgAccess })
+        || (technicianAccess && isSelectedOrgTechnician(viewer)))
       && deviceVisible(viewer, source.id);
   }
   return viewer.canAccessOrg(source.orgId) && siteVisible(viewer, source.siteId) && deviceVisible(viewer, source.id);
@@ -257,7 +267,14 @@ export async function readReinstallCandidatesForViewer(input: {
     // not-found path.
     const source = await readReinstallSource(input.sourceDeviceId);
     if (!source) return null;
-    if (!canViewReattachSource(viewer, source)) return null;
+    // The switch is read only where it can change the answer.
+    const technicianAccess = isUnassignedPoolOrgType(source.orgType)
+      && viewer.scope === 'partner'
+      && viewer.partnerId === source.partnerId
+      && isSelectedOrgTechnician(viewer)
+      ? await readHoldingAreaTechnicianAccess(source.partnerId, db)
+      : false;
+    if (!canViewReattachSource(viewer, source, technicianAccess)) return null;
     const ranked = await rankReinstallCandidatesFor(source);
 
     const visible = ranked.filter((candidate) => canViewReattachCandidate(viewer, candidate.target));

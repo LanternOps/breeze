@@ -38,6 +38,8 @@ beforeEach(() => {
 import {
   parkedSource,
   readDevice,
+  recordParkedEnrollment,
+  setTechnicianTriage,
   readIntent,
   targetVersionOf,
   seedAgentDevice,
@@ -351,11 +353,62 @@ describe('requestDeviceReattach (#8318 §8)', () => {
         .where(eq(deviceReattachIntents.sourceDeviceId, source.id))).toHaveLength(0);
     });
 
-    it('a parked source needs a full partner admin until wave H (403 full_admin_required)', async () => {
+    it('a parked source needs a full partner admin while technician triage is off (403 full_admin_required)', async () => {
       const tenant = await seedReattachTenant();
       const target = await silentTarget(tenant.orgA);
-      expect(await request(tenant, (await parkedSource(tenant)).id, target.id, { actor: { userId: tenant.techA.id } }))
+      const source = await parkedSource(tenant);
+      await recordParkedEnrollment(tenant, source, null);
+      expect(await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } }))
         .toMatchObject({ ok: false, status: 403, code: 'full_admin_required' });
+    });
+
+    // #8318 §9.3 (wave H): with the partner's switch on.
+    describe('technician triage on (§9.3)', () => {
+      it('a technician reattaches a parked source no deploy key parked, into their org', async () => {
+        const tenant = await seedReattachTenant();
+        await setTechnicianTriage(tenant, true);
+        const source = await parkedSource(tenant);
+        await recordParkedEnrollment(tenant, source, null);
+        const target = await silentTarget(tenant.orgA);
+        const result = await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } });
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(await readIntent(result.intent.id)).toMatchObject({ requestedBy: tenant.techA.id, sourceParked: true, evidenceLevel: 'hint' });
+      });
+
+      it('a hint-only reattach of a key-parked source stays with full partner admins', async () => {
+        const tenant = await seedReattachTenant();
+        await setTechnicianTriage(tenant, true);
+        const source = await parkedSource(tenant);
+        await recordParkedEnrollment(tenant, source, randomUUID());
+        const target = await silentTarget(tenant.orgA);
+        expect(await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } }))
+          .toMatchObject({ ok: false, status: 403, code: 'full_admin_required' });
+        // Nothing was written for the refused request.
+        expect(await getTestDb().select({ id: deviceReattachIntents.id }).from(deviceReattachIntents)
+          .where(eq(deviceReattachIntents.sourceDeviceId, source.id))).toHaveLength(0);
+        // The same request from a full partner admin is accepted.
+        const byAdmin = await request(tenant, source.id, target.id);
+        expect(byAdmin.ok).toBe(true);
+      });
+
+      it('fails closed: a parked source with no enrolled ledger row counts as key-parked', async () => {
+        const tenant = await seedReattachTenant();
+        await setTechnicianTriage(tenant, true);
+        const target = await silentTarget(tenant.orgA);
+        expect(await request(tenant, (await parkedSource(tenant)).id, target.id, { actor: { userId: tenant.techA.id } }))
+          .toMatchObject({ ok: false, status: 403, code: 'full_admin_required' });
+      });
+
+      it('the target must still be in an org the technician reaches', async () => {
+        const tenant = await seedReattachTenant();
+        await setTechnicianTriage(tenant, true);
+        const source = await parkedSource(tenant);
+        await recordParkedEnrollment(tenant, source, null);
+        const target = await silentTarget(tenant.orgB);
+        expect(await request(tenant, source.id, target.id, { actor: { userId: tenant.techA.id } }))
+          .toMatchObject({ ok: false, status: 404, code: 'device_not_found' });
+      });
     });
 
     it('a customer-org user never can (403 not_partner_user)', async () => {
