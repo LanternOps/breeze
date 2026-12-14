@@ -55,7 +55,7 @@ Queue diagnostics discover file-reading tests when building the import graph. Ke
 
 ## Before opening a PR
 
-Run affected tests, then run `pnpm pre-pr` directly for Lint’s Node contracts, changed-package typechecks and Go agent lint when installed. The command queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait. Run individual tests and builds through `scripts/dev/heavy -- <command>`; exit 75 means retry later. After a green check, run `/pr-review-toolkit:review-pr` on the local branch diff, fix findings and recheck, then push, open the PR, post the review summary and stop. Finalize the title and body at creation. Editing either cancels in-flight CI and leaves a cancelled `CI Success` in the rollup.
+Run affected tests, then run `pnpm pre-pr` directly. It runs ESLint on changed source files, including tests, in packages whose lint script is `eslint src`. CI still lints the full source trees. The local command also runs Lint’s Node contracts, changed-package typechecks and Go agent lint when installed. The command queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait. Run individual tests and builds through `scripts/dev/heavy -- <command>`; exit 75 means retry later. After a green check, run `/pr-review-toolkit:review-pr` on the local branch diff, fix findings and recheck, then push, open the PR, post the review summary and stop. Finalize the title and body at creation. Editing either cancels in-flight CI and leaves a cancelled `CI Success` in the rollup.
 
 ## Running Tests Locally
 ```bash
