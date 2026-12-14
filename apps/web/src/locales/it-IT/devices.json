@@ -2998,7 +2998,8 @@
       "bulkWakeAllBlockedByPolicy": "Nessun wake inviato: {{count}} bloccati dalla policy Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} non è stato possibile verificarli, riprova",
       "bulkWakeAllLookupFailed": "Nessun wake inviato: {{count}} non è stato possibile verificarli, riprova",
-      "scriptQueuedOneOffline": "Script \"{{script}}\" in coda per {{hostname}} — verrà eseguito quando il dispositivo si riconnette"
+      "scriptQueuedOneOffline": "Script \"{{script}}\" in coda per {{hostname}} — verrà eseguito quando il dispositivo si riconnette",
+      "matchingOrgUnknown": "Impossibile determinare l'organizzazione dei dispositivi corrispondenti. Seleziona invece i dispositivi della pagina."
     },
     "tryAgain": "Prova di nuovo",
     "unknownDevice": "Sconosciuto",
@@ -5709,6 +5710,39 @@
     },
     "columns": {
       "organizationHidden": "Nascosta perché è selezionata una sola organizzazione"
+    },
+    "classes": {
+      "sortNotForClass": "Questa colonna non può essere ordinata mentre è mostrata questa classe di dispositivo."
+    },
+    "matching": {
+      "title": "{{action}}: tutti i dispositivi corrispondenti",
+      "included": "Inclusi: {{formatted}}",
+      "skippedHeading": "Saltati:",
+      "skipped": {
+        "excluded": "Deselezionati: {{formatted}}",
+        "notAgent": "Non dispositivi con agente: {{formatted}}",
+        "notManual": "Non asset manuali: {{formatted}}",
+        "decommissioned": "Rimossi: {{formatted}}",
+        "status": "In uno stato che questa azione salta: {{formatted}}"
+      },
+      "deviceReported": "Selezionati in base a {{fields}}, valori che i dispositivi riportano su sé stessi.",
+      "groupHidden": "Selezionati da un gruppo di dispositivi la cui regola può usare valori che i dispositivi riportano su sé stessi.",
+      "requestFailed": "Impossibile caricare i dispositivi corrispondenti. Riprova."
+    },
+    "export": {
+      "label": "Esporta CSV",
+      "page": "Questa pagina",
+      "selection": "Selezionati ({{formatted}})",
+      "selectionEmpty": "Seleziona le righe da esportare.",
+      "selectionExcluded": "Non è possibile esportare tutti i corrispondenti con righe deselezionate. Esporta tutti i corrispondenti o seleziona le righe.",
+      "matching": "Tutti i corrispondenti ({{formatted}})",
+      "tooMany": "Un'esportazione contiene al massimo {{max}} righe. Restringi il filtro.",
+      "totalUnknown": "Il numero di righe corrispondenti non è ancora noto.",
+      "failed": "Esportazione non riuscita. Riprova."
+    },
+    "live": {
+      "changed": "L'elenco è cambiato.",
+      "refresh": "Aggiorna"
     }
   }
 }
