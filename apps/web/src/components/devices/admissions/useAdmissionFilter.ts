@@ -1,12 +1,9 @@
 // The admission filter of the Devices list (`admission=<state>` in the hash),
 // kept in step with the hash and cleared once the chosen group has no review list.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { GroupAdmissionState } from '@breeze/shared';
-import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 import { readAdmissionStateFromHash, writeAdmissionStateToHash } from './admissionHash';
-
-const readHash = (): GroupAdmissionState | null =>
-  typeof window === 'undefined' ? null : readAdmissionStateFromHash(window.location.hash);
 
 /**
  * `reviewKnown`: the group's verdict is known (so "not reviewed" is an answer);
@@ -15,18 +12,10 @@ const readHash = (): GroupAdmissionState | null =>
 export function useAdmissionFilter(
   { groupChosen, active, reviewKnown }: { groupChosen: boolean; active: boolean; reviewKnown: boolean },
 ): [GroupAdmissionState | null, (next: GroupAdmissionState | null) => void] {
-  const [state, setState] = useState<GroupAdmissionState | null>(readHash);
+  // Adopted from the hash and kept in step with hash changes (links, back/forward);
+  // `set` below writes the hash itself.
+  const [state, setState] = useHashState<GroupAdmissionState | null>(null, (hash) => readAdmissionStateFromHash(hash));
   const hadGroup = useRef(false);
-
-  useEffect(() => {
-    const sync = () => setState(readHash());
-    window.addEventListener('hashchange', sync);
-    window.addEventListener(URL_CHANGE_EVENT, sync);
-    return () => {
-      window.removeEventListener('hashchange', sync);
-      window.removeEventListener(URL_CHANGE_EVENT, sync);
-    };
-  }, []);
 
   useEffect(() => {
     if (groupChosen) hadGroup.current = true;

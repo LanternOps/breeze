@@ -132,8 +132,9 @@ describe('DeviceList review list of a reviewed group', () => {
 
   it('shows the state, device id, organization, site, enrollment and last seen on the row', async () => {
     renderList();
-    const cell = await screen.findByTestId(`admission-cell-${id(1)}`);
-    expect(within(cell).getByText('Admitted')).toBeTruthy();
+    // The cell shows a dash until the review list has loaded.
+    await waitFor(() => expect(screen.getByTestId(`admission-cell-${id(1)}`)).toHaveTextContent('Admitted'));
+    const cell = screen.getByTestId(`admission-cell-${id(1)}`);
     expect(cell).toHaveTextContent(/Enrolled/);
     expect(within(cell).getByTitle(id(1))).toBeTruthy();
     const row = cell.closest('tr')!;
