@@ -2993,7 +2993,9 @@
       "bulkWakeAllBlockedByPolicy": "Aucun réveil envoyé : {{count}} bloqués par la politique Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} n'ont pas pu être vérifiés, réessayez",
       "bulkWakeAllLookupFailed": "Aucun réveil envoyé : {{count}} n'ont pas pu être vérifiés, réessayez",
-      "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera à la reconnexion de l'appareil"
+      "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera à la reconnexion de l'appareil",
+      "matchingOrgUnknown": "Impossible de déterminer l’organisation des appareils correspondants. Cochez plutôt les appareils de la page.",
+      "matchingBusy": "Une autre action est encore en cours. Réessayez lorsqu’elle sera terminée."
     },
     "tryAgain": "Réessayer",
     "unknownDevice": "Inconnu",
@@ -5709,6 +5711,40 @@
     },
     "columns": {
       "organizationHidden": "Masquée, car une seule organisation est sélectionnée"
+    },
+    "classes": {
+      "sortNotForClass": "Cette colonne ne peut pas être triée tant que cette classe de dispositif est affichée."
+    },
+    "matching": {
+      "title": "{{action}} : tous les appareils correspondants",
+      "included": "Inclus : {{formatted}}",
+      "skippedHeading": "Ignorés :",
+      "skipped": {
+        "excluded": "Décochés : {{formatted}}",
+        "notAgent": "Pas des appareils avec agent : {{formatted}}",
+        "notManual": "Pas des actifs manuels : {{formatted}}",
+        "decommissioned": "Retirés : {{formatted}}",
+        "status": "Dans un état que cette action ignore : {{formatted}}"
+      },
+      "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",
+      "groupHidden": "Sélectionnés par un groupe d’appareils dont la règle peut utiliser des valeurs que les appareils déclarent eux-mêmes.",
+      "requestFailed": "Impossible de charger les appareils correspondants. Réessayez."
+    },
+    "export": {
+      "label": "Exporter en CSV",
+      "page": "Cette page",
+      "selection": "Sélectionnés ({{formatted}})",
+      "selectionEmpty": "Cochez des lignes pour les exporter.",
+      "selectionExcluded": "Impossible d’exporter tous les correspondants avec des lignes décochées. Exportez tous les correspondants ou cochez les lignes.",
+      "matching": "Tous les correspondants ({{formatted}})",
+      "tooMany": "Une exportation contient au plus {{max}} lignes. Affinez le filtre.",
+      "totalUnknown": "Le nombre de lignes correspondantes n’est pas encore connu.",
+      "failed": "L’exportation a échoué. Réessayez.",
+      "nothing": "Rien ne correspond au filtre."
+    },
+    "live": {
+      "changed": "La liste a changé.",
+      "refresh": "Actualiser"
     }
   }
 }

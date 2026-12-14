@@ -4,6 +4,8 @@ import {
   DEVICE_LIST_SORT,
   DEVICE_LIST_PROJECTION_SORT_KEYS,
   DEVICE_LIST_SORT_KEYS,
+  DEVICE_LIST_CLASS_SORT_KEYS,
+  deviceListSortKeyAllowed,
   isDeviceListSortKey,
 } from './deviceListColumns';
 
@@ -53,5 +55,23 @@ describe('DEVICE_LIST_SORT', () => {
     expect(isDeviceListSortKey('custom.')).toBe(false);
     expect(isDeviceListSortKey('attention')).toBe(false);
     expect(isDeviceListSortKey('bogus')).toBe(false);
+  });
+});
+
+describe('deviceListSortKeyAllowed', () => {
+  it('agents sort by every column key; network, manual and all by their own subset', () => {
+    for (const key of DEVICE_LIST_SORT_KEYS) expect(deviceListSortKeyAllowed('agent', key)).toBe(true);
+    expect(deviceListSortKeyAllowed('agent', 'custom.cost_center')).toBe(true);
+    expect(deviceListSortKeyAllowed('all', 'hostname')).toBe(true);
+    expect(deviceListSortKeyAllowed('all', 'os')).toBe(false);
+    expect(deviceListSortKeyAllowed('all', 'custom.cost_center')).toBe(false);
+    expect(deviceListSortKeyAllowed('network', 'source')).toBe(true);
+    expect(deviceListSortKeyAllowed('manual', 'source')).toBe(false);
+    expect(deviceListSortKeyAllowed('manual', 'assetTag')).toBe(true);
+    // The union's keys are common to every class.
+    for (const key of DEVICE_LIST_CLASS_SORT_KEYS.all) {
+      expect(DEVICE_LIST_CLASS_SORT_KEYS.network).toContain(key);
+      expect(DEVICE_LIST_CLASS_SORT_KEYS.manual).toContain(key);
+    }
   });
 });

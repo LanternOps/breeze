@@ -2999,7 +2999,9 @@
       "bulkWakeAllBlockedByPolicy": "No wake sent: {{count}} blocked by Wake-on-LAN policy",
       "bulkWakeLookupFailedSkipped": "{{count}} could not be checked, try again",
       "bulkWakeAllLookupFailed": "No wake sent: {{count}} could not be checked, try again",
-      "scriptQueuedOneOffline": "Script \"{{script}}\" queued for {{hostname}} — runs when the device reconnects"
+      "scriptQueuedOneOffline": "Script \"{{script}}\" queued for {{hostname}} — runs when the device reconnects",
+      "matchingOrgUnknown": "The organization of the matching devices could not be determined. Tick the devices on the page instead.",
+      "matchingBusy": "Another action is still running. Try again when it finishes."
     },
     "tryAgain": "Try again",
     "unknownDevice": "Unknown",
@@ -5709,6 +5711,40 @@
     },
     "columns": {
       "organizationHidden": "Hidden because one organization is selected"
+    },
+    "classes": {
+      "sortNotForClass": "This column can't be sorted while this device class is shown."
+    },
+    "matching": {
+      "title": "{{action}}: all matching devices",
+      "included": "Included: {{formatted}}",
+      "skippedHeading": "Skipped:",
+      "skipped": {
+        "excluded": "Unticked: {{formatted}}",
+        "notAgent": "Not agent devices: {{formatted}}",
+        "notManual": "Not manual assets: {{formatted}}",
+        "decommissioned": "Removed: {{formatted}}",
+        "status": "In a status this action skips: {{formatted}}"
+      },
+      "deviceReported": "Selected by {{fields}}, which devices report about themselves.",
+      "groupHidden": "Selected by a device group whose rule may use values devices report about themselves.",
+      "requestFailed": "The matching devices could not be loaded. Try again."
+    },
+    "export": {
+      "label": "Export CSV",
+      "page": "This page",
+      "selection": "Selected ({{formatted}})",
+      "selectionEmpty": "Tick rows to export them.",
+      "selectionExcluded": "All matching with rows unticked cannot be exported. Export all matching, or tick the rows.",
+      "matching": "All matching ({{formatted}})",
+      "tooMany": "An export holds up to {{max}} rows. Narrow the filter.",
+      "totalUnknown": "The number of matching rows is not known yet.",
+      "failed": "The export failed. Try again.",
+      "nothing": "Nothing matches the filter."
+    },
+    "live": {
+      "changed": "The list has changed.",
+      "refresh": "Refresh"
     }
   }
 }

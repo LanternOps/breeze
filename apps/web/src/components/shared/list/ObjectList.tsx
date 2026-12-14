@@ -31,7 +31,13 @@ export interface ListToolbarApi {
   groupIds: string[];
   setGroupIds(groupIds: string[]): void;
   clearFilters(): void;
+  /** What is selected: ticked row ids, or "all matching" with the rows unticked since. */
+  selection: ListToolbarSelection;
 }
+
+export type ListToolbarSelection =
+  | { mode: 'ids'; rowIds: string[] }
+  | { mode: 'matching'; excluded: string[]; total: number };
 
 export interface ObjectListProps<Row, Q = unknown> {
   /** Preference key. */
@@ -56,6 +62,16 @@ export interface ObjectListProps<Row, Q = unknown> {
   presetChip?: { label: string };
   states?: ListStateOverrides;
   requiresOrg?: boolean;
+  /**
+   * Draws the page's rows instead of the table (a grid of cards): the same
+   * source, page, states and pager; no row checkboxes.
+   */
+  renderBody?(rows: Row[]): ReactNode;
+  /**
+   * Applied to each row of the page before it is drawn: live changes patched
+   * in place (a status event), so a row changes without the page moving.
+   */
+  liveRow?(row: Row): Row;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
   testId: string;
@@ -97,6 +113,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     states,
     requiresOrg = false,
     onMatchingPreflight,
+    renderBody,
+    liveRow,
     testId,
   } = props;
   const { t } = useTranslation('common');
@@ -158,6 +176,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     columns: shown.map((c) => c.id),
   };
   const data = useListData({ source, state: queryState, columns, scopeKey, enabled: hashReady && !orgRequired });
+  const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
 
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
@@ -222,7 +241,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return { mode: 'matching', selected: selection.selectedCount, count };
   };
 
-  const roving = useRovingRows({ rowKeys: data.rows.map(getRowId) });
+  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId) });
   const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
 
   const setSort = (key: string) => {
@@ -250,6 +269,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds,
     setGroupIds: (groupIds) => update({ groupIds }),
     clearFilters,
+    selection:
+      selection.selection.mode === 'matching'
+        ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
+        : { mode: 'ids', rowIds: [...selection.selection.rows.keys()] },
   };
 
   let view: ListViewState | null = null;
@@ -258,16 +281,16 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   else if (data.error?.kind === 'timeout') view = { kind: 'timeout', message: data.error.message };
   else if (data.error) view = { kind: 'error', message: data.error.message };
   else if (!data.loaded) view = { kind: 'loading' };
-  else if (data.rows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
+  else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
     view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
   }
 
   const listSelection = {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
-    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: data.rows }),
-    pageState: selection.pageState(data.rows),
-    onTogglePage: () => selection.togglePage(data.rows),
+    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: pageRows }),
+    pageState: selection.pageState(pageRows),
+    onTogglePage: () => selection.togglePage(pageRows),
     rowLabel,
   };
 
@@ -287,7 +310,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         )
     : undefined;
 
-  const selectableOnPage = data.rows.filter((row) => selection.selectableReason(row) === null).length;
+  const selectableOnPage = pageRows.filter((row) => selection.selectableReason(row) === null).length;
   const offerMatching =
     source.kind === 'server' &&
     data.query !== null &&
@@ -371,11 +394,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClearFilters={userFiltered ? clearFilters : undefined}
           testId={`${testId}-state`}
         />
+      ) : renderBody ? (
+        renderBody(pageRows)
       ) : (
         <ListTable
           label={label}
           columns={shown}
-          rows={data.rows}
+          rows={pageRows}
           getRowId={getRowId}
           sort={sort}
           onSort={setSort}
@@ -390,7 +415,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           cards={
             <ListCards
               columns={shown}
-              rows={data.rows}
+              rows={pageRows}
               getRowId={getRowId}
               sort={sort}
               onSortChange={setCardSort}
@@ -408,7 +433,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           page={hash.page}
           pageSize={pageSize}
           total={data.total}
-          pageRowCount={data.rows.length}
+          pageRowCount={pageRows.length}
           onPageChange={(page) => update({ page })}
           onPageSizeChange={setPageSize}
           testId={`${testId}-pager`}

@@ -2993,7 +2993,9 @@
       "bulkWakeAllBlockedByPolicy": "No se envió ningún wake: {{count}} bloqueados por la política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} no se pudieron verificar, inténtalo de nuevo",
       "bulkWakeAllLookupFailed": "No se envió ningún wake: {{count}} no se pudieron verificar, inténtalo de nuevo",
-      "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará cuando el dispositivo se reconecte"
+      "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará cuando el dispositivo se reconecte",
+      "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página.",
+      "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
     },
     "tryAgain": "Intentar otra vez",
     "unknownDevice": "Desconocido",
@@ -5709,6 +5711,40 @@
     },
     "columns": {
       "organizationHidden": "Oculta porque hay una organización seleccionada"
+    },
+    "classes": {
+      "sortNotForClass": "Esta columna no se puede ordenar mientras se muestra esta clase de dispositivo."
+    },
+    "matching": {
+      "title": "{{action}}: todos los dispositivos coincidentes",
+      "included": "Incluidos: {{formatted}}",
+      "skippedHeading": "Omitidos:",
+      "skipped": {
+        "excluded": "Desmarcados: {{formatted}}",
+        "notAgent": "No son dispositivos con agente: {{formatted}}",
+        "notManual": "No son activos manuales: {{formatted}}",
+        "decommissioned": "Quitados: {{formatted}}",
+        "status": "En un estado que esta acción omite: {{formatted}}"
+      },
+      "deviceReported": "Seleccionados por {{fields}}, valores que los dispositivos informan sobre sí mismos.",
+      "groupHidden": "Seleccionados por un grupo de dispositivos cuya regla puede usar valores que los dispositivos informan sobre sí mismos.",
+      "requestFailed": "No se pudieron cargar los dispositivos coincidentes. Inténtelo de nuevo."
+    },
+    "export": {
+      "label": "Exportar CSV",
+      "page": "Esta página",
+      "selection": "Seleccionados ({{formatted}})",
+      "selectionEmpty": "Marque filas para exportarlas.",
+      "selectionExcluded": "No se pueden exportar todos los coincidentes con filas desmarcadas. Exporte todos los coincidentes o marque las filas.",
+      "matching": "Todos los coincidentes ({{formatted}})",
+      "tooMany": "Una exportación admite hasta {{max}} filas. Acote el filtro.",
+      "totalUnknown": "Todavía no se conoce el número de filas coincidentes.",
+      "failed": "La exportación falló. Inténtelo de nuevo.",
+      "nothing": "Nada coincide con el filtro."
+    },
+    "live": {
+      "changed": "La lista cambió.",
+      "refresh": "Actualizar"
     }
   }
 }

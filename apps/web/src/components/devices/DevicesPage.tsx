@@ -55,7 +55,13 @@ import AccessDenied from '../shared/AccessDenied';
 import { ENABLE_ENDPOINT_MESSAGING, ENABLE_NETWORK_DEVICES_IN_LIST } from '@/lib/featureFlags';
 import { useFeatureAvailable } from '@/lib/featureMaturity';
 import type { DeviceRow } from '@/lib/deviceList/types';
-import { DeviceListView, type DeviceRowsHandler } from './list/DeviceListView';
+import {
+  DeviceListView,
+  type DeviceLiveEvent,
+  type DeviceLiveSource,
+  type DeviceMatchingHandler,
+  type DeviceRowsHandler,
+} from './list/DeviceListView';
 import { useDeviceListPreview } from './list/useDeviceListPreview';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
@@ -337,13 +343,17 @@ export default function DevicesPage() {
   // which reads one page at a time from POST /devices/query; everyone else
   // keeps this page's list. The old list's reads wait for the answer, so a
   // previewing partner never pays for the whole-fleet read. The grid view
-  // stays on the old path in this wave.
+  // draws the new list's page as cards.
   const listV2Flag = useDeviceListPreview();
-  const listV2Mode = listV2Flag.available && viewMode === 'list';
+  const listV2Mode = listV2Flag.available;
   const listV2ModeRef = useRef(listV2Mode);
   listV2ModeRef.current = listV2Mode;
   // Bumped to make the new list read again (header Refresh, after an action).
   const [listV2RefreshKey, setListV2RefreshKey] = useState(0);
+  // Ids the server resolved for the last confirmed "all matching" action of the
+  // new list: those devices may be on pages the list never showed, so they
+  // count as listed for this page's handlers (canActOnDevices).
+  const listV2MatchingIds = useRef<Set<string>>(new Set());
   const { available: compareAvailable } = useFeatureAvailable('device_compare');
   const [actionInProgress, setActionInProgress] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
@@ -543,7 +553,8 @@ export default function DevicesPage() {
         : 'selected devices';
 
   const scriptTargetOs = useMemo(() => {
-    const unique = [...new Set(scriptTargetDevices.map(d => d.os))];
+    // A device the new list resolved but never showed has no OS here (#13860).
+    const unique = [...new Set(scriptTargetDevices.map(d => d.os).filter(Boolean))];
     return unique.length > 0 ? unique : undefined;
   }, [scriptTargetDevices]);
 
@@ -601,11 +612,13 @@ export default function DevicesPage() {
   // The new list filters on the server, so its rows are checked against the
   // rows it handed over (`devices` holds them in that mode), not this page's filters.
   const canActOnDevices = (targets: Device[]) => listV2Mode
-    ? targets.length > 0 && targets.every(target => devices.some(device => device.id === target.id))
+    ? targets.length > 0 && targets.every(target =>
+        listV2MatchingIds.current.has(target.id) || devices.some(device => device.id === target.id))
     : !advancedFilterBlocked
       && targets.length > 0
       && targets.every(target => devices.some(device => device.id === target.id && matchesMergedListFilters(device, { ...listFilterContext, includeDecommissioned: true })));
   useEffect(() => {
+    listV2MatchingIds.current = new Set();
     setPendingBulkRemove(null);
     setPendingBulkPurge(null);
     setPendingDecommissionedSkip(null);
@@ -1098,11 +1111,27 @@ export default function DevicesPage() {
     void fetchDevices(undefined, { background: true });
   }, [warrantyRequested, diskUsageRequested, rowsHaveWarranty, rowsHaveDisks, loading, error, fetchDevices, orgScopeResolving, orgContextFailed, listV2Mode]);
 
+  // The new list (device_list_v2) hears this page's device events and decides
+  // itself what to patch in place and when to offer a refresh.
+  const listV2LiveListeners = useRef(new Set<(event: DeviceLiveEvent) => void>());
+  const listV2LiveEvents = useMemo<DeviceLiveSource>(
+    () => ({
+      subscribe(listener) {
+        listV2LiveListeners.current.add(listener);
+        return () => {
+          listV2LiveListeners.current.delete(listener);
+        };
+      },
+    }),
+    [],
+  );
+
   // Real-time device status updates
   const handleDeviceEvent = useCallback((event: { type: string; payload: Record<string, unknown> }) => {
-    // The new list (device_list_v2) takes no live updates yet: an enrol event
-    // would otherwise re-read it under the user's pointer.
-    if (listV2ModeRef.current) return;
+    if (listV2ModeRef.current) {
+      for (const listener of listV2LiveListeners.current) listener(event);
+      return;
+    }
     const { type, payload } = event;
     const deviceId = payload.deviceId as string;
     if (!deviceId) return;
@@ -2159,7 +2188,7 @@ export default function DevicesPage() {
           // job. Prune to rows still present in the current fetch: the
           // selection persists across filter changes, so a stale id would be
           // rejected by the API and counted against the typed total.
-          const present = new Set(devices.map(d => d.id));
+          const present = new Set([...devices.map(d => d.id), ...listV2MatchingIds.current]);
           setPendingBulkPurge(selectedDevices.filter(d => present.has(d.id)));
           return;
         }
@@ -2552,6 +2581,70 @@ export default function DevicesPage() {
         (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
+  // "All matching" on the new list: the server resolved and the user confirmed
+  // the ids, so they go to this page's handlers as rows. A device on a page the
+  // list never showed is described only by what the resolution guarantees: its
+  // class, its organization when the action needs one organization (the list's
+  // organization, a listed row's, or the site the resolution gave), and for a
+  // site move its current site.
+  const handleListV2Matching: DeviceMatchingHandler = async (id, { deviceIds, knownRows, moveFacts }) => {
+    // The list's dialog has closed on the user's confirm: never end in silence.
+    if (actionInProgress) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.matchingBusy') });
+      return;
+    }
+    if (deviceIds.length === 0) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyAction') });
+      return;
+    }
+    const limits = DEVICE_BULK_ACTIONS[id];
+    const known = new Map(knownRows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
+    const siteById = new Map((moveFacts ?? []).map((fact) => [fact.id, fact.siteId]));
+    const firstSite = moveFacts?.[0]?.siteId;
+    const sharedOrgId =
+      (listV2Context.scope === 'org' ? listV2Context.orgId : null) ??
+      knownRows[0]?.orgId ??
+      (firstSite ? sites.find((site) => site.id === firstSite)?.orgId : undefined) ??
+      null;
+    if (limits.sameOrg && !sharedOrgId) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.matchingOrgUnknown') });
+      return;
+    }
+    const deviceClass = limits.classes.includes('agent') ? 'agent' : 'manual';
+    const targets: Device[] = deviceIds.map((deviceId) => {
+      const base: Device = known.get(deviceId) ?? {
+        id: deviceId,
+        deviceClass,
+        hostname: deviceId,
+        os: '' as Device['os'],
+        osVersion: '',
+        status: 'unknown' as Device['status'],
+        cpuPercent: 0,
+        ramPercent: 0,
+        lastSeen: '',
+        orgId: limits.sameOrg || listV2Context.scope === 'org' ? (sharedOrgId ?? '') : '',
+        orgName: '',
+        siteId: '',
+        siteName: '',
+        agentVersion: '',
+        tags: [],
+      };
+      const siteId = siteById.get(deviceId);
+      return siteId ? { ...base, siteId } : base;
+    });
+    listV2MatchingIds.current = new Set(deviceIds);
+    if (id === 'delete-manual') {
+      setPendingBulkDeleteManual(targets);
+      return;
+    }
+    if (id === 'send-message') {
+      setMessageDevices(targets);
+      return;
+    }
+    // The confirm dialog of the list stood in for the page's own: the server
+    // already left out the classes and statuses the action skips.
+    await runBulkAction(gatingActionId(id), targets);
+  };
   const emptyOrgScope = orgScope.status === 'resolved' && orgScope.scope === 'org' ? orgScope : null;
   const headingScope =
     orgScope.status !== 'resolved'
@@ -2849,12 +2942,26 @@ export default function DevicesPage() {
         <DeviceListView
           context={listV2Context}
           handlers={listV2Handlers}
+          onMatchingTargets={handleListV2Matching}
+          liveEvents={listV2LiveEvents}
           onRowsLoaded={handleListV2RowsLoaded}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
           toolbarEnd={viewToggle}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
           refreshKey={listV2RefreshKey}
+          gridCard={
+            viewMode === 'grid'
+              ? (row: DeviceRow) => (
+                  <DeviceCard
+                    key={row.rowId}
+                    device={deviceRowToLegacyDevice(row)}
+                    onClick={handleSelectDevice}
+                    onAction={handleDeviceAction}
+                  />
+                )
+              : undefined
+          }
           emptyState={
             <div data-testid="devices-list-v2-empty" className="space-y-3 py-6 text-center">
               <p className="text-sm text-muted-foreground">{t('devicesPage.emptyDescription')}</p>

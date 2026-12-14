@@ -2994,7 +2994,9 @@
       "bulkWakeAllBlockedByPolicy": "Kein Wake gesendet: {{count}} durch die Wake-on-LAN-Richtlinie blockiert",
       "bulkWakeLookupFailedSkipped": "{{count}} konnten nicht geprüft werden, bitte erneut versuchen",
       "bulkWakeAllLookupFailed": "Kein Wake gesendet: {{count}} konnten nicht geprüft werden, bitte erneut versuchen",
-      "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, sobald das Gerät wieder verbunden ist"
+      "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, sobald das Gerät wieder verbunden ist",
+      "matchingOrgUnknown": "Die Organisation der passenden Geräte konnte nicht bestimmt werden. Markieren Sie stattdessen die Geräte auf der Seite.",
+      "matchingBusy": "Eine andere Aktion läuft noch. Versuchen Sie es erneut, wenn sie abgeschlossen ist."
     },
     "tryAgain": "Versuchen Sie es erneut",
     "unknownDevice": "Unbekannt",
@@ -5709,6 +5711,40 @@
     },
     "columns": {
       "organizationHidden": "Ausgeblendet, weil eine Organisation ausgewählt ist"
+    },
+    "classes": {
+      "sortNotForClass": "Nach dieser Spalte kann nicht sortiert werden, solange diese Geräteklasse angezeigt wird."
+    },
+    "matching": {
+      "title": "{{action}}: alle passenden Geräte",
+      "included": "Einbezogen: {{formatted}}",
+      "skippedHeading": "Übersprungen:",
+      "skipped": {
+        "excluded": "Abgewählt: {{formatted}}",
+        "notAgent": "Keine Agent-Geräte: {{formatted}}",
+        "notManual": "Keine manuellen Assets: {{formatted}}",
+        "decommissioned": "Entfernt: {{formatted}}",
+        "status": "In einem Status, den diese Aktion überspringt: {{formatted}}"
+      },
+      "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",
+      "groupHidden": "Ausgewählt durch eine Gerätegruppe, deren Regel Werte verwenden kann, die Geräte selbst melden.",
+      "requestFailed": "Die passenden Geräte konnten nicht geladen werden. Versuchen Sie es erneut."
+    },
+    "export": {
+      "label": "CSV exportieren",
+      "page": "Diese Seite",
+      "selection": "Ausgewählt ({{formatted}})",
+      "selectionEmpty": "Markieren Sie Zeilen, um sie zu exportieren.",
+      "selectionExcluded": "Alle passenden Zeilen mit abgewählten Zeilen können nicht exportiert werden. Exportieren Sie alle passenden Zeilen oder markieren Sie die Zeilen.",
+      "matching": "Alle passenden ({{formatted}})",
+      "tooMany": "Ein Export umfasst höchstens {{max}} Zeilen. Engen Sie den Filter ein.",
+      "totalUnknown": "Die Anzahl passender Zeilen ist noch nicht bekannt.",
+      "failed": "Der Export ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "nothing": "Nichts entspricht dem Filter."
+    },
+    "live": {
+      "changed": "Die Liste hat sich geändert.",
+      "refresh": "Aktualisieren"
     }
   }
 }

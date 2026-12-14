@@ -18,6 +18,8 @@ export interface ListColumn<Row> {
   label: string; // i18n'd
   cell: (row: Row) => ReactNode;
   sortKey?: string; // present only if the source can sort on it
+  /** Set without `sortKey`: why the column cannot be sorted right now (shown on its header). */
+  sortDisabledReason?: string;
   defaultVisible?: boolean;
   locked?: boolean; // cannot be hidden
   available?: (ctx: ListContext) => boolean | { reason: string };
@@ -113,6 +115,9 @@ export interface MatchingCount {
   blockReason: BlockReason | null;
 }
 
+/** Why a matching row is not a target of the action (contract C7), in the order the server applies them. */
+export type MatchingSkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status';
+
 /** The server's answer when an "all matching" selection is confirmed for one action. */
 export interface MatchingResolution<Id = string> {
   eligibleIds: Id[]; // empty when overCap or blocked
@@ -120,7 +125,7 @@ export interface MatchingResolution<Id = string> {
   maxTargets: number;
   overCap: boolean;
   blockReason: BlockReason | null;
-  skipped: Partial<Record<'notAgent' | 'status' | 'decommissioned' | 'excluded' | 'removed', number>>;
+  skipped: Partial<Record<MatchingSkipReason, number>>;
   moveFacts?: Array<{ id: Id; siteId: string }>; // site move: each row's current site
   deviceReportedFields: string[];
 }

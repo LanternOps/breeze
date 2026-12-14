@@ -2998,7 +2998,9 @@
       "bulkWakeAllBlockedByPolicy": "Uyandırma gönderilmedi: {{count}} cihaz Wake-on-LAN ilkesi tarafından engellendi",
       "bulkWakeLookupFailedSkipped": "{{count}} cihaz denetlenemedi, tekrar deneyin",
       "bulkWakeAllLookupFailed": "Uyandırma gönderilmedi: {{count}} cihaz denetlenemedi, tekrar deneyin",
-      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz yeniden bağlandığında çalışacak"
+      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz yeniden bağlandığında çalışacak",
+      "matchingOrgUnknown": "Eşleşen cihazların kuruluşu belirlenemedi. Bunun yerine sayfadaki cihazları işaretleyin.",
+      "matchingBusy": "Başka bir işlem hâlâ sürüyor. Bittiğinde yeniden deneyin."
     },
     "tryAgain": "Tekrar deneyin",
     "unknownDevice": "Bilinmiyor",
@@ -5709,6 +5711,40 @@
     },
     "columns": {
       "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi"
+    },
+    "classes": {
+      "sortNotForClass": "Bu cihaz sınıfı gösterilirken bu sütuna göre sıralanamaz."
+    },
+    "matching": {
+      "title": "{{action}}: eşleşen tüm cihazlar",
+      "included": "Dahil: {{formatted}}",
+      "skippedHeading": "Atlanan:",
+      "skipped": {
+        "excluded": "İşareti kaldırılan: {{formatted}}",
+        "notAgent": "Agent cihazı olmayan: {{formatted}}",
+        "notManual": "Manuel varlık olmayan: {{formatted}}",
+        "decommissioned": "Çıkarılan: {{formatted}}",
+        "status": "Bu işlemin atladığı bir durumda: {{formatted}}"
+      },
+      "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
+      "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
+      "requestFailed": "Eşleşen cihazlar yüklenemedi. Yeniden deneyin."
+    },
+    "export": {
+      "label": "CSV dışa aktar",
+      "page": "Bu sayfa",
+      "selection": "Seçilen ({{formatted}})",
+      "selectionEmpty": "Dışa aktarmak için satırları işaretleyin.",
+      "selectionExcluded": "İşareti kaldırılmış satırlar varken eşleşenlerin tümü dışa aktarılamaz. Eşleşenlerin tümünü dışa aktarın veya satırları işaretleyin.",
+      "matching": "Eşleşenlerin tümü ({{formatted}})",
+      "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
+      "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
+      "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
+      "nothing": "Filtreyle eşleşen bir şey yok."
+    },
+    "live": {
+      "changed": "Liste değişti.",
+      "refresh": "Yenile"
     }
   }
 }
