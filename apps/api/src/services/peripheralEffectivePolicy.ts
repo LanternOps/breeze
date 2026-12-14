@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   devices,
@@ -250,6 +250,45 @@ export async function loadAndResolveEffectivePeripheralPolicySet(
 ): Promise<{ identity: PeripheralDeviceIdentity; effectivePolicies: PeripheralPolicyV2[] } | null> {
   return runOutsideDbContext(() => withSystemDbAccessContext(() =>
     loadAndResolveEffectivePeripheralPolicySetInCurrentDbContext(deviceId)));
+}
+
+/** One device class of a device's peripheral rule, with the policy's name. */
+export interface PeripheralClassRule {
+  deviceClass: PeripheralPolicyClass;
+  policyId: string;
+  /** Null when the policy row could not be named. */
+  policyName: string | null;
+  action: PeripheralPolicyAction;
+}
+
+/**
+ * The device's peripheral rule per device class, exactly as the push job
+ * resolves it ({@link loadAndResolveEffectivePeripheralPolicySet}), with each
+ * policy's name: one entry per class that has a rule (a class with none is
+ * allowed), in the resolver's order. Null when the device or its organization
+ * is gone. Runs in a system context like the device's effective-peripheral
+ * endpoint (`routes/peripheralControl.ts`): the caller must have authorised
+ * access to the device first, and it names only the policies that apply to it.
+ */
+export async function loadPeripheralClassRulesForDevice(deviceId: string): Promise<PeripheralClassRule[] | null> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const resolved = await loadAndResolveEffectivePeripheralPolicySetInCurrentDbContext(deviceId);
+    if (!resolved) return null;
+    const ids = [...new Set(resolved.effectivePolicies.map((policy) => policy.policyId))];
+    const rows = ids.length > 0
+      ? await db
+          .select({ id: peripheralPolicies.id, name: peripheralPolicies.name })
+          .from(peripheralPolicies)
+          .where(inArray(peripheralPolicies.id, ids))
+      : [];
+    const names = new Map(rows.map((row) => [row.id, row.name]));
+    return resolved.effectivePolicies.map((policy) => ({
+      deviceClass: policy.effectiveClass,
+      policyId: policy.policyId,
+      policyName: names.get(policy.policyId) ?? null,
+      action: policy.action,
+    }));
+  }));
 }
 
 export async function loadAndResolveEffectivePeripheralPolicySetInCurrentDbContext(

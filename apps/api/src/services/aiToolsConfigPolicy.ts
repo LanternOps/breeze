@@ -649,7 +649,10 @@ function shapeEffectiveConfig(
     const unreadable = appliedSettings.restrictionUnreadable === true;
     restrictions[featureType] = {
       ...source,
-      note: 'Assigned through a group keyed on details the device reports, so it only restricts: the device gets the stricter of this policy and the winner above (appliedSettings, with includeSettings).',
+      note: featureType === 'peripheral_control'
+        ? 'Assigned through a group the device does not run in (it waits for admission or was dismissed, or the group is refused), so it applies only to the device classes where it is at least as strict as the winner above. peripheralClasses is the device\'s rule per class, as the device gets it (fromRestriction: from this policy).'
+          + (restriction.appliesAfterAdmission ? ' It applies in full once a person admits the device to the group.' : '')
+        : 'Assigned through a group keyed on details the device reports, so it only restricts: the device gets the stricter of this policy and the winner above (appliedSettings, with includeSettings).',
       ...(unreadable
         ? {
             restrictionUnreadable: true,

@@ -235,6 +235,7 @@ export const vulnerabilityInlineSettingsSchema = z
 // here so existing importers that read them from configurationPolicy still work.
 import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, type ConfigFeatureType, isExecutionGatedFeatureType, isRestrictOnlyFromSelfReportedGroup } from './configFeatureTypes';
 import { auditRefusedExecutionGroups } from './executionTargetGating';
+import { isRestrictOnlyFromNonExecutionGroup } from './peripheralStrictness';
 import { executionGroupsForDevice, storedDeviceIdsForGroups } from './executionGroupMembers';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 export { CONFIG_FEATURE_TYPES };
@@ -303,7 +304,11 @@ export interface EffectiveConfiguration {
    * FEATURE_TYPES) when it comes from a device group keyed on fields the device
    * reports about itself. It is not the winner in `features`; the consumer of
    * that feature applies it on top, taking the stricter value setting by
-   * setting. Present only when at least one such row exists.
+   * setting. `peripheral_control` (#14069): the row that would have won from a
+   * group the device is a stored member of but does not execute in; the
+   * peripheral resolver (`peripheralEffectivePolicy.ts`) applies it per device
+   * class where it is at least as strict as the winner here. Present only when
+   * at least one such row exists.
    */
   restrictOnlyFeatures?: Partial<Record<ConfigFeatureType, RestrictOnlyFeature>>;
 }
@@ -313,7 +318,16 @@ export interface EffectiveConfiguration {
  * audit log when its stored settings cannot be read: the feature link and the
  * device's organization.
  */
-export type RestrictOnlyFeature = ResolvedFeature & { featureLinkId?: string; deviceOrgId?: string };
+export type RestrictOnlyFeature = ResolvedFeature & {
+  featureLinkId?: string;
+  deviceOrgId?: string;
+  /**
+   * The row comes from a reviewed group the device is a stored member of but
+   * not admitted to (waiting, or dismissed): once a person admits the device it
+   * applies in full. Absent for a refused group.
+   */
+  appliesAfterAdmission?: true;
+};
 
 // ============================================
 // CRUD
@@ -3896,7 +3910,7 @@ async function resolveEffectiveConfigWithExecutor(
   // may grant it a capability, and the refused ones, judged on this device's
   // own rows. `device.id` is the stored id: the reader matches its rows to the
   // device by that exact value.
-  const { storedGroupIds, executionGroupIds, refusedGroups } = await executionGroupsForDevice(device.id, { scope: 'device', executor });
+  const { storedGroupIds, executionGroupIds, refusedGroups, notAdmittedGroupIds } = await executionGroupsForDevice(device.id, { scope: 'device', executor });
 
   // Field-provenance tiering — a device_group-level
   // config-policy assignment can name a dynamic group whose rules key on an
@@ -3930,6 +3944,7 @@ async function resolveEffectiveConfigWithExecutor(
   const groupKey = (id: string) => id.toLowerCase();
   const storedGroups = new Set(storedGroupIds.map(groupKey));
   const executionGroups = new Set(executionGroupIds.map(groupKey));
+  const notAdmittedGroups = new Set(notAdmittedGroupIds.map(groupKey));
   const assignmentGroupIds = [...new Map([...storedGroupIds, ...executionGroupIds].map((id) => [groupKey(id), id])).values()];
 
   // 4. Build target match conditions. Every group the device is really a
@@ -4114,6 +4129,13 @@ async function resolveEffectiveConfigWithExecutor(
   // apply as a restriction on top of the winner. A held-back row that would
   // not have won anyway is outranked by a trusted assignment and changes
   // nothing.
+  //
+  // `peripheral_control` is protective, but a row from a group the device is a
+  // stored member of and does not execute in applies only per device class
+  // where it is at least as strict (#13824 A3d, peripheralStrictness.ts). It is
+  // set aside the same way (#14069), so the winner shown is the link the device
+  // has without the group, and the group's row is the restriction beside it.
+  // It is not a refusal of the group, so it is not written to the audit below.
   const restrictOnlyFeatures: Partial<Record<ConfigFeatureType, RestrictOnlyFeature>> = {};
   const heldBackByGroup = new Map<string, Array<{
     policyId: string;
@@ -4135,11 +4157,22 @@ async function resolveEffectiveConfigWithExecutor(
         seenFeatureTypes.add(ft);
         if (row.assignmentLevel !== 'device_group') return true;
         // An execution-gated row applies only from an execution group (capability).
-        if (executionGroups.has(groupKey(row.assignmentTargetId))) return true;
+        const group = groupKey(row.assignmentTargetId);
+        if (executionGroups.has(group)) return true;
+        const restrictOnly = (feature: ResolvedFeature): RestrictOnlyFeature => ({
+          ...feature,
+          featureLinkId: row.featureLinkId,
+          deviceOrgId: device.orgId,
+          ...(notAdmittedGroups.has(group) ? { appliesAfterAdmission: true as const } : {}),
+        });
+        if (isRestrictOnlyFromNonExecutionGroup(ft)) {
+          if (wouldWin) restrictOnlyFeatures[ft] = restrictOnly(toResolvedFeature(row));
+          return false;
+        }
         if (!isExecutionGatedFeatureType(ft)) return true;
         const restricts = wouldWin && isRestrictOnlyFromSelfReportedGroup(ft);
         if (restricts) {
-          restrictOnlyFeatures[ft] = { ...toResolvedFeature(row), featureLinkId: row.featureLinkId, deviceOrgId: device.orgId };
+          restrictOnlyFeatures[ft] = restrictOnly(toResolvedFeature(row));
         }
         const held = heldBackByGroup.get(row.assignmentTargetId) ?? [];
         held.push({

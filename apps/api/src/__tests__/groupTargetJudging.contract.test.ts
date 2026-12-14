@@ -74,8 +74,9 @@ describe('device group target judging', () => {
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
       // Capability ('exclude') and protective ('resolve') expansion of one assignment.
       'apps/api/src/services/configPolicyAssignmentDevices.ts': ['group+scan', 'group+scan'],
-      // Whole groups, for an action on all their members.
-      'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
+      // Whole groups, for an action on all their members; then (#14069) the reached devices'
+      // standing in the groups a peripheral_control row comes through, judged whole, one scan.
+      'apps/api/src/services/configPolicyPrecedence.ts': ['group', 'group+scan'],
       'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
       // The save-time rule for a standalone automation's or a deployment's groups target.
