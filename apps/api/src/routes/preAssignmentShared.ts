@@ -3,7 +3,7 @@
  * (routes/preAssignment.ts and routes/preAssignmentDeployKeys.ts), so both
  * enforce exactly the same access rule. Registers no route itself.
  */
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import {
   requireInteractiveSession,
@@ -17,6 +17,11 @@ import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from 
 import { validateStepUpGrant, type StepUpGrantBinding, type StepUpOperation } from '../services/mfaStepUpGrant';
 import { getUserEpochs } from '../services/authEpochs';
 import { ENABLE_2FA } from './auth/schemas';
+import {
+  holdingAreaRole,
+  readHoldingAreaTechnicianAccess,
+  type HoldingAreaRole,
+} from '../services/unassignedPool/holdingAreaAccess';
 
 /**
  * Partner or system scope, an interactive user session (API keys and MCP
@@ -29,6 +34,33 @@ export const preAssignmentGates = [
   requireInteractiveSession(),
   requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action),
   requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
+  requireMfa(),
+] as const;
+
+/**
+ * `organizations:write` for full partner admins only. The triage routes (list
+ * and assign, #8318 §9.4) ask a technician limited to selected orgs for
+ * `devices:write` in the destination org, which their partner role carries;
+ * a full partner admin keeps the grant set every other pre-assignment route
+ * requires, so wave H changes nothing for them.
+ */
+const orgsWriteForFullAdmins = requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action);
+const requireOrgsWriteForFullAdmins: MiddlewareHandler = async (c, next) => {
+  const auth = c.get('auth') as AuthContext | undefined;
+  if (auth && canManagePartnerWidePolicies(auth)) return orgsWriteForFullAdmins(c, next);
+  return next();
+};
+
+/**
+ * The gates of the triage routes (`GET /devices`, `POST /devices/:id/assign`,
+ * `POST /devices/assign-bulk`): those above, with `organizations:write` asked
+ * of full partner admins only. Who gets past is then `resolveTriagePartner`.
+ */
+export const preAssignmentTriageGates = [
+  requireScope('partner', 'system'),
+  requireInteractiveSession(),
+  requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action),
+  requireOrgsWriteForFullAdmins,
   requireMfa(),
 ] as const;
 
@@ -59,9 +91,33 @@ export function resolvePartner(c: Context, auth: AuthContext, requested: string 
   return { ok: true, partnerId: auth.partnerId };
 }
 
+export type TriagePartnerResolution =
+  | { ok: true; partnerId: string; role: HoldingAreaRole }
+  | { ok: false; response: Response };
+
+/**
+ * `resolvePartner` for the triage routes (#8318 §9.4): a full partner admin
+ * as before, or a technician limited to selected orgs while their partner's
+ * technician-triage switch is on. With it off, a technician gets the same 403
+ * as before wave H. The services repeat the rule under the holding-area lock;
+ * this read only answers early.
+ */
+export async function resolveTriagePartner(
+  c: Context,
+  auth: AuthContext,
+  requested: string | undefined,
+): Promise<TriagePartnerResolution> {
+  const admin = resolvePartner(c, auth, requested);
+  if (admin.ok) return { ok: true, partnerId: admin.partnerId, role: 'full_admin' };
+  if (auth.scope !== 'partner' || !auth.partnerId || (requested && requested !== auth.partnerId)) return admin;
+  const technicianAccess = await readHoldingAreaTechnicianAccess(auth.partnerId);
+  if (holdingAreaRole(auth, technicianAccess) !== 'technician') return admin;
+  return { ok: true, partnerId: auth.partnerId, role: 'technician' };
+}
+
 export type PreAssignmentStepUpOperation = Extract<
   StepUpOperation,
-  'parked_device_assign' | 'parked_device_assign_bulk' | 'pre_assignment_enable' | 'deploy_key_mint' | 'deploy_key_rotate'
+  'parked_device_assign' | 'parked_device_assign_bulk' | 'pre_assignment_enable' | 'holding_area_technician_access_enable' | 'deploy_key_mint' | 'deploy_key_rotate'
 >;
 
 /**

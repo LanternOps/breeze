@@ -327,12 +327,16 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // of those would take a SECOND pooled connection while the request's sat
   // idle-in-transaction (#1105). The handlers hold no context of their own;
   // the service and the audit writer open and close theirs.
+  // The caller's standing (#8318 §9): one system read of the partner's
+  // technician-triage switch, for the nav.
+  { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/access\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/devices\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/devices\/[^/]+\/assign\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/devices\/assign-bulk\/?$/ },
   // Incident actions: the switch write and the per-device expiry
   // transactions each open their own system context.
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/switch\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/technician-access\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/expire-devices\/?$/ },
   // Deploy keys (#8318 wave D-1). Mint and rotate create the holding org in
   // its own system context and then run one system transaction (holding-area

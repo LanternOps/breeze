@@ -3136,12 +3136,12 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'listParkedDevices',
         tags: ['Devices'],
         summary: 'List devices waiting for assignment',
-        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. The response carries `access` ({ fullAdmin, technicianAccess }). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         responses: {
           '200': { description: 'Parked devices, the list of device-reported fields, and a verification notice' },
           '400': { description: 'System scope without partnerId' },
-          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or not a full partner admin' },
+          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or neither a full partner admin nor a technician with technician triage on' },
         },
       },
     },
@@ -3150,7 +3150,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevice',
         tags: ['Devices'],
         summary: 'Assign a parked device to an organization and site',
-        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
+        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician may assign only into an organization they reach (403 `TARGET_ORG_ACCESS_DENIED`). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
         parameters: [
           { $ref: '#/components/parameters/idParam' },
           { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
@@ -3187,7 +3187,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevicesBulk',
         tags: ['Devices'],
         summary: 'Assign up to 50 parked devices',
-        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
+        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician\'s item into an organization they do not reach is refused with `TARGET_ORG_ACCESS_DENIED`. System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         requestBody: {
           required: true,
@@ -3240,6 +3240,37 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
           '404': { description: 'Partner not found' },
           '409': { description: '`PRE_ASSIGNMENT_PLATFORM_DISABLED`: turning it on while the platform flag is off' },
+        },
+      },
+    },
+    '/pre-assignment/technician-access': {
+      post: {
+        operationId: 'setHoldingAreaTechnicianAccess',
+        tags: ['Devices'],
+        summary: 'Turn holding-area triage by technicians on or off for a partner',
+        description: 'Sets the partner\'s technician-triage switch (default off, #8318 §9). With it on, partner users limited to selected organizations may list the partner\'s parked devices and assign or reattach them into organizations they reach, except a hint-only reattach of a device a deploy key parked; expiry, deploy keys and both switches stay with full partner admins. Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `holding_area_technician_access_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' }, stepUpGrant: { type: 'string', format: 'uuid', description: 'Required to turn it on while two-factor authentication is enabled' } } } } },
+        },
+        responses: {
+          '200': { description: '{ enabled, previous }' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
+          '404': { description: 'Partner not found' },
+        },
+      },
+    },
+    '/pre-assignment/access': {
+      get: {
+        operationId: 'getHoldingAreaAccess',
+        tags: ['Devices'],
+        summary: 'What the caller may do in the holding area',
+        description: 'Returns { fullAdmin, technicianAccess, canTriage } for the caller: whether they are a full partner admin, whether the partner\'s technician-triage switch is on, and whether they may list and assign parked devices. Never returns a device or a count. Requires partner or system scope, devices:write and an interactive user session; no MFA, so a client can explain an MFA refusal of the holding-area routes. System scope may name the partner with ?partnerId=.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'For system scope' }],
+        responses: {
+          '200': { description: '{ fullAdmin, technicianAccess, canTriage }' },
+          '403': { description: 'Gate refusal, or another partner' },
         },
       },
     },
