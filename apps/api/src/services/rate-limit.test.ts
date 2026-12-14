@@ -129,6 +129,16 @@ describe('rate-limit service', () => {
       expect(result.remaining).toBe(0);
     });
 
+    it.each([[], null, 'OK', [0, 1, 1]])('fails closed on an EVAL reply that is not the script\'s ten slots (%j) (#13889)', async (reply) => {
+      (mockRedis.eval as ReturnType<typeof vi.fn>).mockResolvedValueOnce(reply);
+      const onStoreUnavailable = vi.fn() as unknown as (cause: unknown) => never;
+
+      const result = await rateLimiter(mockRedis as Redis, 'test-key', 5, 60, 1, { onStoreUnavailable });
+
+      expect(result).toMatchObject({ allowed: false, remaining: 0 });
+      expect(onStoreUnavailable).toHaveBeenCalledTimes(1);
+    });
+
     it.each(['transaction aborted', 'command failed', 'connection failed'] as const)(
       'signals store unavailability once when %s', async fault => {
         const cause = new Error('Store unavailable');

@@ -18,7 +18,7 @@
 import Redis from 'ioredis';
 
 export interface RedisCall {
-  /** Lower-case command name, e.g. `zadd`, `multi`, `evalsha`. */
+  /** Lower-case command name, e.g. `zadd`, `multi`, `eval`. */
   name: string;
   /** The pipeline write buffer this command went out with; null when sent alone. */
   pipeline: object | null;

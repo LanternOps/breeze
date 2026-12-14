@@ -54,10 +54,12 @@ function observe(r: RateLimitResult): Observed {
 /** Bucket state a later call can observe: scores (members are random), and the TTL. */
 async function bucketState(key: string): Promise<{ type: string; scores: string[]; ttl: number }> {
   const redis = getTestRedis();
+  // TTL first: it rounds to the second, so read it before the (large) ZRANGE.
+  const ttl = await redis.ttl(key);
   const type = await redis.type(key);
-  if (type !== 'zset') return { type, scores: [], ttl: await redis.ttl(key) };
+  if (type !== 'zset') return { type, scores: [], ttl };
   const withScores = await redis.zrange(key, 0, -1, 'WITHSCORES');
-  return { type, scores: withScores.filter((_, i) => i % 2 === 1), ttl: await redis.ttl(key) };
+  return { type, scores: withScores.filter((_, i) => i % 2 === 1), ttl };
 }
 
 interface Step {
@@ -206,6 +208,9 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
       strictCause[label] = String((cause as Error)?.message ?? cause);
     }
     expect(lenient.new).toEqual(lenient.main);
+    // Main's behaviour, pinned so both sides cannot drift together: every
+    // command failed while running, ZCARD read as 0, so the call is admitted.
+    expect(lenient.main).toEqual({ allowed: true, remaining: 3, resetAt: T0 + 60_000, entryCount: 1 });
     expect(strictCause.new).toEqual(strictCause.main);
     expect(strictCause.main).toMatch(/WRONGTYPE/);
     expect(await bucketState('w06eq:wrongtype:new')).toEqual(await bucketState('w06eq:wrongtype:main'));
@@ -245,6 +250,138 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
     }
   });
 
+  /**
+   * Run one call per implementation and report what a caller sees: the result,
+   * or the cause handed to onStoreUnavailable when it is given (its throw is
+   * the caller's 503), plus the bucket left behind.
+   */
+  async function oneCallEach(
+    clientFor: () => Redis,
+    keyFor: (label: string) => string,
+    args: { limit: number; windowSeconds: number; cost?: number; strict?: boolean; seed?: (key: string) => Promise<void> },
+  ) {
+    const seen: Record<string, { result: Observed | null; cause: string | null; state: Awaited<ReturnType<typeof bucketState>> }> = {};
+    for (const [label, impl] of IMPLS) {
+      const key = keyFor(label);
+      await args.seed?.(key);
+      let cause: string | null = null;
+      let result: Observed | null = null;
+      const onStoreUnavailable = ((c: unknown) => {
+        cause = String((c as Error)?.message ?? c);
+        throw new Error('store unavailable');
+      }) as (c: unknown) => never;
+      try {
+        result = observe(await impl(clientFor(), key, args.limit, args.windowSeconds, args.cost ?? 1,
+          args.strict ? { onStoreUnavailable } : {}));
+      } catch (err) {
+        expect((err as Error).message).toBe('store unavailable');
+      }
+      seen[label] = { result, cause, state: await bucketState(key) };
+    }
+    return seen;
+  }
+
+  /** An expired member, so a bucket left untouched is told apart from one that was trimmed. */
+  const seedExpired = async (key: string) => {
+    await getTestRedis().zadd(key, T0 - 120_000, 'expired-member');
+  };
+
+  runRedis('out of memory under noeviction (the production default): both refuse the whole step and fail closed', async () => {
+    const redis = getTestRedis();
+    const [, policy] = await redis.config('GET', 'maxmemory-policy') as [string, string];
+    const [, maxmemory] = await redis.config('GET', 'maxmemory') as [string, string];
+    const keyFor = (strict: boolean) => (label: string) => `w06eq:oom:${strict ? 'strict' : 'plain'}:${label}`;
+    for (const strict of [false, true]) {
+      for (const [label] of IMPLS) await seedExpired(keyFor(strict)(label));
+    }
+    let seen: Array<Awaited<ReturnType<typeof oneCallEach>>> = [];
+    await redis.config('SET', 'maxmemory-policy', 'noeviction');
+    await redis.config('SET', 'maxmemory', '1');
+    try {
+      seen = [
+        await oneCallEach(() => redis, keyFor(false), { limit: 3, windowSeconds: 60 }),
+        await oneCallEach(() => redis, keyFor(true), { limit: 3, windowSeconds: 60, strict: true }),
+      ];
+    } finally {
+      await redis.config('SET', 'maxmemory', maxmemory);
+      await redis.config('SET', 'maxmemory-policy', policy);
+    }
+    const [plain, strict] = seen;
+    expect(plain!.main.result).toEqual({ allowed: false, remaining: 0, resetAt: T0 + 60_000, entryCount: null });
+    expect(plain!.new.result).toEqual(plain!.main.result);
+    expect(strict!.main.cause).toMatch(/EXECABORT/);
+    expect(strict!.new.cause).toMatch(/^OOM /);
+    expect(strict!.new.result).toBeNull();
+    expect(strict!.main.result).toBeNull();
+    for (const s of [plain!, strict!]) {
+      // Nothing ran: not even the trim (EXEC discarded it; Redis refused the flagged script up front).
+      expect(s.new.state).toEqual(s.main.state);
+      expect(s.main.state.scores).toEqual([String(T0 - 120_000)]);
+    }
+  });
+
+  runRedis('an ACL that refuses a write: both fail closed and leave no charged member (the script rolls back its ZADD)', async () => {
+    const redis = getTestRedis();
+    const url = new URL(process.env.REDIS_URL!);
+    const restricted: Redis[] = [];
+    const clientAs = (user: string) => {
+      const u = new URL(url.toString());
+      u.username = user;
+      u.password = 'w06-acl-test';
+      const c = new Redis(u.toString(), { ...REDIS_CLIENT_BASE_OPTIONS, maxRetriesPerRequest: 0 });
+      restricted.push(c);
+      return c;
+    };
+    await redis.call('ACL', 'SETUSER', 'w06-no-zadd', 'reset', 'on', '>w06-acl-test', '~w06eq:*', '+@all', '-zadd');
+    await redis.call('ACL', 'SETUSER', 'w06-no-expire', 'reset', 'on', '>w06-acl-test', '~w06eq:*', '+@all', '-expire');
+    try {
+      const noZadd = clientAs('w06-no-zadd');
+      const noExpire = clientAs('w06-no-expire');
+      const cases = [
+        ['no-zadd', noZadd, 1],
+        ['no-expire', noExpire, 1],
+        // 1,200 members: three ZADD chunks, all rolled back when EXPIRE is refused.
+        ['no-expire-large', noExpire, 1_200],
+      ] as const;
+      for (const [name, client, cost] of cases) {
+        for (const strict of [false, true]) {
+          const seen = await oneCallEach(() => client, (label) => `w06eq:acl:${name}:${strict}:${label}`,
+            { limit: 5_000, windowSeconds: 60, cost, strict, seed: seedExpired });
+          expect(seen.main.result, `${name} strict=${strict}`).toEqual(strict ? null
+            : { allowed: false, remaining: 0, resetAt: T0 + 60_000, entryCount: null });
+          expect(seen.new.result, `${name} strict=${strict}`).toEqual(seen.main.result);
+          if (strict) {
+            expect(seen.main.cause).toMatch(/EXECABORT/);
+            expect(seen.new.cause).toMatch(/ACL|NOPERM|permission/i);
+          }
+          // Same members as main's discarded transaction: none of this call's.
+          // The new script may have trimmed the expired member first (it is
+          // outside every window, so no later decision can see it).
+          expect(seen.new.state.scores.filter((sc) => sc !== String(T0 - 120_000)), `${name} strict=${strict}`).toEqual([]);
+          expect(seen.main.state.scores, `${name} strict=${strict}`).toEqual([String(T0 - 120_000)]);
+        }
+      }
+    } finally {
+      for (const c of restricted) c.disconnect();
+      await redis.call('ACL', 'DELUSER', 'w06-no-zadd', 'w06-no-expire');
+    }
+  });
+
+  runRedis('one command failing while running (EXPIRE with a fractional window): reported per command, as EXEC did', async () => {
+    for (const strict of [false, true]) {
+      const seen = await oneCallEach(() => getTestRedis(), (label) => `w06eq:fractional:${strict}:${label}`,
+        { limit: 3, windowSeconds: 0.5, strict });
+      expect(seen.new).toEqual(seen.main);
+      if (strict) {
+        expect(seen.main.cause).toMatch(/not an integer/);
+      } else {
+        // The other four commands ran: the call is charged and decided normally.
+        expect(seen.main.result).toEqual({ allowed: true, remaining: 2, resetAt: T0 + 500, entryCount: 1 });
+        expect(seen.main.state.scores).toEqual([String(T0)]);
+      }
+    }
+  });
+
   runRedis('Redis slow: past the command timeout both fail closed; under it both decide as usual', async () => {
     const client = (commandTimeout: number) => new Redis(process.env.REDIS_URL!, {
       ...REDIS_CLIENT_BASE_OPTIONS,
@@ -253,7 +390,8 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
     });
     const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     // CLIENT PAUSE holds every client's commands on the server for the given
-    // time; they run when it ends.
+    // time; they run when it ends. It is server-wide: safe here because the
+    // integration config runs one file at a time (fileParallelism: false).
     const pausedCall = async (redis: Redis, impl: Impl, key: string, pauseMs: number) => {
       await getTestRedis().client('PAUSE', pauseMs);
       return impl(redis, key, 1, 60, 1, { refundOnReject: true });

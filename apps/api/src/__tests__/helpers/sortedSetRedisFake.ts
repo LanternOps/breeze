@@ -124,9 +124,11 @@ export class SortedSetRedisFake {
     return builder;
   }
 
-  /** rateLimiter's sliding-window EVAL; any other script is not modelled (undefined). */
+  /** rateLimiter's sliding-window EVAL. Any other script is not modelled and throws, so it cannot pass silently. */
   async eval(script: string, ...args: Array<string | number>): Promise<unknown> {
-    return slidingWindowEvalViaMulti(() => this.multi(), script, ...args);
+    const reply = await slidingWindowEvalViaMulti(() => this.multi(), script, ...args);
+    if (reply === undefined) throw new Error('SortedSetRedisFake: unmodelled EVAL script');
+    return reply;
   }
 
   async zrem(key: string, ...members: string[]): Promise<number> {

@@ -123,16 +123,48 @@ export interface RateLimiterOptions {
 // The MULTI/EXEC rateLimiter used to send, as one script (#13889):
 // ZREMRANGEBYSCORE, ZADD, ZCARD, ZRANGE 0 0 WITHSCORES, EXPIRE on KEYS[1].
 // ARGV[1] is the window start (ms), ARGV[2] the window in seconds, ARGV[3..]
-// the score/member pairs. Each command runs under pcall, and an error does
-// not stop the later ones, as inside EXEC. Returns ten slots: the five
-// replies, then the five errors (false where there is none). ZADD goes out in
-// chunks of 500 pairs to stay inside Lua's unpack limit; one chunk failing
-// ends ZADD with that error, as one ZADD command would have failed whole.
-export const SLIDING_WINDOW_CHARGE_SCRIPT = `
+// the score/member pairs. Returns ten slots: the five replies, then the five
+// errors (false where there is none).
+//
+// Errors follow EXEC's two kinds exactly:
+//  - Refused before anything runs. EXEC discards the whole transaction when
+//    Redis refuses a queued write: out of memory under noeviction (the
+//    production default), a read-only replica, a failing snapshot (MISCONF),
+//    too few replicas. The `#!lua` line makes this a flagged script (Redis 7+),
+//    which Redis refuses up front in exactly those states. Without it Redis
+//    runs the script, and under OOM its ZADD is even accepted after the trim.
+//  - Failed while running. EXEC reports these per command and runs the rest:
+//    a key of another type (WRONGTYPE), an argument Redis cannot parse. Only
+//    these are recorded per command (under pcall). Any other error, including
+//    an ACL refusal (checked per command inside a script), aborts the script
+//    after removing the members it added, so it leaves the members as the
+//    discarded transaction did and rateLimiter fails closed. The trim of
+//    expired members is not undone: those are outside every window already.
+//
+// ZADD goes out in chunks of 500 pairs to stay inside Lua's unpack limit; a
+// chunk failing ends ZADD with that error, as one ZADD would have failed.
+export const SLIDING_WINDOW_CHARGE_SCRIPT = `#!lua
 local key = KEYS[1]
 local out = {}
+local addedThrough = 2
+local function failedWhileRunning(err)
+  return string.sub(err, 1, 10) == 'WRONGTYPE '
+    or string.sub(err, 1, 13) == 'ERR value is '
+    or string.sub(err, 1, 21) == 'ERR min or max is not'
+end
+local function abort(reply)
+  for first = 3, addedThrough, 1000 do
+    local members = {}
+    for m = first + 1, math.min(first + 999, addedThrough), 2 do
+      members[#members + 1] = ARGV[m]
+    end
+    redis.pcall('ZREM', key, unpack(members))
+  end
+  error(reply)
+end
 local function record(i, reply)
   if type(reply) == 'table' and reply.err then
+    if not failedWhileRunning(reply.err) then abort(reply) end
     out[i] = false
     out[i + 5] = reply.err
   else
@@ -144,12 +176,14 @@ record(1, redis.pcall('ZREMRANGEBYSCORE', key, '-inf', ARGV[1]))
 local added = 0
 local zaddReply = nil
 for first = 3, #ARGV, 1000 do
-  local reply = redis.pcall('ZADD', key, unpack(ARGV, first, math.min(first + 999, #ARGV)))
+  local last = math.min(first + 999, #ARGV)
+  local reply = redis.pcall('ZADD', key, unpack(ARGV, first, last))
   if type(reply) == 'table' and reply.err then
     zaddReply = reply
     break
   end
   added = added + reply
+  addedThrough = last
 end
 record(2, zaddReply or added)
 record(3, redis.pcall('ZCARD', key))
