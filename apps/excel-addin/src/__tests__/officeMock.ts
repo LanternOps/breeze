@@ -10,7 +10,7 @@
  *  - *OrNullObject lookups expose isNullObject; null objects propagate
  *  - Excel.run() performs one trailing sync after the callback returns
  * Documented leniencies (do NOT rely on these in src/ production code):
- *  - Worksheet.name is always readable without load()
+ *  - Worksheet.name and Worksheet.id are always readable without load()
  *  - worksheets.getItem() throws immediately instead of at sync
  */
 import { vi } from 'vitest';
@@ -40,6 +40,8 @@ function rectOf(address: string): Rect {
   };
 }
 
+let sheetIdCounter = 0;
+
 export class MockSheetState {
   cells = new Map<string, CellValue>();
   formulas = new Map<string, string>();
@@ -48,8 +50,16 @@ export class MockSheetState {
   valueTypes = new Map<string, string>();
   /** Conditional-format rules applied to sub-rects of this sheet. */
   conditionalFormats: Array<{ rect: Rect; type: string; detail: Record<string, unknown> }> = [];
+  /** Stable worksheet id (Worksheet.id): survives a rename, unlike the name. */
+  readonly id: string;
 
-  constructor(public name: string) {}
+  /** `id` given: a new sheet that reuses a deleted sheet's id (Excel on Mac). */
+  constructor(
+    public name: string,
+    id?: string,
+  ) {
+    this.id = id ?? `{sheet-${(sheetIdCounter += 1)}}`;
+  }
 
   setValues(anchor: string, values: CellValue[][]): void {
     const { startRow, startCol } = parseAddress(stripSheet(anchor));
@@ -249,15 +259,35 @@ export class MockWorkbookState {
     return this.sheets.some((s) => s.name === name);
   }
 
-  addSheet(name: string): MockSheetState {
+  addSheet(name: string, opts: { id?: string } = {}): MockSheetState {
     if (this.hasSheet(name)) throw new Error(`InvalidArgument: sheet "${name}" already exists`);
-    const sheet = new MockSheetState(name);
+    const sheet = new MockSheetState(name, opts.id);
     this.sheets.push(sheet);
     return sheet;
   }
 
   setValues(sheetName: string, anchor: string, values: CellValue[][]): void {
     this.sheet(sheetName).setValues(anchor, values);
+  }
+
+  /** Seam helper: the user switches to another sheet. */
+  activate(name: string): void {
+    this.sheet(name);
+    this.activeSheetName = name;
+  }
+
+  /** Seam helper: the user renames a sheet (its id is unchanged). */
+  renameSheet(from: string, to: string): void {
+    if (this.hasSheet(to)) throw new Error(`InvalidArgument: sheet "${to}" already exists`);
+    this.sheet(from).name = to;
+    if (this.activeSheetName === from) this.activeSheetName = to;
+  }
+
+  /** Seam helper: the user deletes a sheet. */
+  deleteSheet(name: string): void {
+    const target = this.sheet(name);
+    this.sheets = this.sheets.filter((s) => s !== target);
+    if (this.activeSheetName === name) this.activeSheetName = this.sheets[0]?.name ?? '';
   }
 
   getValues(sheetName: string, address: string): CellValue[][] {
@@ -369,10 +399,12 @@ class MockRange implements Syncable {
   private pendingClear: 'contents' | 'formats' | 'all' | null = null;
   private pendingSort: { fields: Array<{ key: number; ascending: boolean }>; hasHeaders: boolean } | null = null;
   private pendingConditional: MockConditionalFormat[] = [];
-  private _values: CellValue[][] = [];
-  private _formulas: string[][] = [];
-  private _numberFormat: string[][] = [];
-  private _valueTypes: string[][] = [];
+  private _values: CellValue[][] | null = [];
+  private _formulas: string[][] | null = [];
+  private _numberFormat: string[][] | null = [];
+  private _valueTypes: string[][] | null = [];
+  /** Props named by load(); null until a load names them (no load, or load() of everything). */
+  private loadedProps: Set<string> | null = null;
   private _address = '';
 
   constructor(
@@ -469,6 +501,8 @@ class MockRange implements Syncable {
       ? 'range:null'
       : `range:${this.sheetState!.name}!${rangeAddress(this.rect!.startRow, this.rect!.startCol, this.rect!.rows, this.rect!.cols)}`;
     this.ctx.state.loadCalls.push({ target, props });
+    const named = typeof props === 'string' ? props.split(',') : Array.isArray(props) ? props : null;
+    this.loadedProps = named ? new Set([...(this.loadedProps ?? []), ...named.map((p) => String(p).trim())]) : null;
     return this;
   }
 
@@ -491,9 +525,10 @@ class MockRange implements Syncable {
     });
   }
 
-  private read<T>(prop: string, value: T): T {
+  private read<T>(prop: string, value: T | null): T {
     if (!this.hydrated)
       throw new Error(`PropertyNotLoaded: Range.${prop} read before context.sync()`);
+    if (value === null) throw new Error(`PropertyNotLoaded: Range.${prop} was not in load()`);
     return value;
   }
 
@@ -593,10 +628,12 @@ class MockRange implements Syncable {
       sheet.clear(rect, this.pendingClear);
       this.pendingClear = null;
     }
-    this._values = sheet.getValues(rect);
-    this._formulas = sheet.getFormulas(rect);
-    this._numberFormat = sheet.getNumberFormats(rect);
-    this._valueTypes = sheet.getValueTypes(rect);
+    // Copy a cell grid only when load() asked for it, as Office.js does: a cap check on a huge selection loads just its size.
+    const wanted = (prop: string) => !this.loadedProps || this.loadedProps.has(prop);
+    this._values = wanted('values') ? sheet.getValues(rect) : null;
+    this._formulas = wanted('formulas') ? sheet.getFormulas(rect) : null;
+    this._numberFormat = wanted('numberFormat') ? sheet.getNumberFormats(rect) : null;
+    this._valueTypes = wanted('valueTypes') ? sheet.getValueTypes(rect) : null;
     this._address = `${sheet.name}!${rangeAddress(rect.startRow, rect.startCol, rect.rows, rect.cols)}`;
     this.hydrated = true;
   }
@@ -735,6 +772,16 @@ class MockWorksheet implements Syncable {
   /** Leniency: readable without load(). */
   get name(): string {
     return this.sheetState?.name ?? '';
+  }
+
+  /** Leniency: readable without load(). */
+  get id(): string {
+    return this.sheetState?.id ?? '';
+  }
+
+  /** Zero-based tab position. Leniency: readable without load(). */
+  get position(): number {
+    return this.sheetState ? this.ctx.state.sheets.indexOf(this.sheetState) : -1;
   }
 
   get charts(): MockChartCollection {

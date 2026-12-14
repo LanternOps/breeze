@@ -382,6 +382,8 @@ export const SENTRY_EVENT_CODES = [
   'tenant_erasure_refused_legal_hold',
   /** An unresolved isolation prevents erasing its recovery records. */
   'tenant_erasure_refused_isolation',
+  /** An AI sandbox could not be destroyed during erasure; its row is kept and the erasure stopped partway. */
+  'tenant_erasure_refused_sandbox_pending',
   /** Forced credential suspension leaves isolation recovery to expiry and the offline code. */
   'network_isolation_forced_token_suspension',
   /**
@@ -549,6 +551,17 @@ export const SENTRY_EVENT_CODES = [
    *  applied without removing members (a stale member lingers until the next
    *  reconcile). Frequent events mean writers are contending for the epoch. */
   'trust_serving_reconcile_fallback',
+
+  // --- audit chain anchor ------------------------------------------------
+  /** A chain that held rows at its last anchor is now empty. Retention can
+   *  do this for an org with no activity in its window, so it is not raised
+   *  as tamper, but an operator should confirm it. */
+  'audit_chain_emptied',
+
+  // --- AI workspace reaper -------------------------------------------------
+  /** The reaper gave up destroying a sandbox after its attempt ceiling; the
+   *  provider deadline still stops it. */
+  'workspace_destroy_abandoned',
 ] as const;
 
 /**

@@ -1,3 +1,4 @@
+import { neverAutoPrepare } from '../db/autoPrepare';
 import { eq, desc, and, ilike, sql, or, gte, lte, SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
@@ -116,11 +117,6 @@ export interface DeviceEventFeedFilters {
   limit: number;
   actions?: string[];
   includeAutomated: boolean;
-  /**
-   * Whether `search` also matches the free-form `details` JSON (REST: yes). The W13 AI tool passes false: it never
-   * returns `details`, actor emails or IPs (W13-D4), so matching on them would turn `search` into an oracle.
-   */
-  searchDetails?: boolean;
   withTotal: boolean;
 }
 
@@ -210,13 +206,16 @@ export async function queryDeviceEventFeed(
   // __tests__/integration/deviceEventsFeedIndexes.integration.test.ts.
   const commonConditions: SQL[] = [eq(auditLogs.orgId, device.orgId)];
 
+  // `search` matches only the fields the response returns as stored: the
+  // action and the resource name. The response returns `details` redacted
+  // (AI provenance ids and secrets removed), so the stored `details` JSON is
+  // not matched.
   if (search) {
     const term = `%${search}%`;
     commonConditions.push(
       or(
         ilike(auditLogs.action, term),
         ilike(auditLogs.resourceName, term),
-        ...(filters.searchDetails === false ? [] : [sql`${auditLogs.details}::text ILIKE ${term}`])
       )!
     );
   }
@@ -318,12 +317,14 @@ export async function queryDeviceEventFeed(
       .then((r) => Number(r[0]?.count ?? 0));
   };
 
-  const [resourceRows, detailsRows, resourceCount, detailsCount] = await Promise.all([
+  // #13913: never automatically prepared. The action filter binds a LIKE
+  // prefix (and search an ILIKE pattern); only a custom plan sees the value.
+  const [resourceRows, detailsRows, resourceCount, detailsCount] = await neverAutoPrepare(() => Promise.all([
     selectArm(resourceArm),
     selectArm(detailsArm),
     withTotal ? countArm(resourceArm) : Promise.resolve(null),
     withTotal ? countArm(detailsArm) : Promise.resolve(null),
-  ]);
+  ]));
 
   const rows = mergeFeedPage(resourceRows, detailsRows, offset, limit);
 
@@ -482,6 +483,9 @@ const actionLabels: Record<string, string> = {
   // Audit Log, not on the overview's deliberate-action rail.
   'device.reboot.user_postponed': 'Restart postponed at the device',
   'device.reboot.user_restart_now': 'Restart now chosen at the device',
+  // #12833 — a pending restart the agent did not perform (rebootUserActionAudit.ts).
+  'device.reboot.expired': 'Scheduled restart expired, not performed',
+  'device.reboot.expired_audit_log_disabled': 'Scheduled restart expired, not performed: audit log disabled',
   'device.maintenance.extend': 'Maintenance mode extended',
   'device.maintenance.disable': 'Maintenance mode disabled',
   'device.recovery_key.reveal': 'Recovery key revealed',

@@ -122,13 +122,13 @@ describe('device_commands retention (#4342 W1)', () => {
     warn.mockRestore();
   });
 
-  it('floors a job payload window too', async () => {
+  it('keeps the server window when a job payload asks for a shorter one', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { runDeviceCommandRetention, DEVICE_COMMAND_RETENTION_TARGET } = await load();
     await runDeviceCommandRetention({ retentionDays: 30 });
     const [target, knobs, opts] = runTargetMock.mock.calls[0]!;
     expect(target).toBe(DEVICE_COMMAND_RETENTION_TARGET);
-    expect(knobs).toEqual({ retentionDays: 90, batchSize: 1000, maxBatches: 100, enforce: false });
+    expect(knobs).toEqual({ retentionDays: 120, batchSize: 1000, maxBatches: 100, enforce: false });
     expect(opts).toMatchObject({ enforceVar: 'DEVICE_COMMAND_RETENTION_ENFORCE' });
     warn.mockRestore();
   });

@@ -43,6 +43,7 @@ vi.mock('../db/schema', () => ({
     orgId: 'discoveredAssets.orgId',
     siteId: 'discoveredAssets.siteId',
     hostname: 'discoveredAssets.hostname',
+    label: 'discoveredAssets.label',
     ipAddress: 'discoveredAssets.ipAddress',
     assetType: 'discoveredAssets.assetType',
     approvalStatus: 'discoveredAssets.approvalStatus',
@@ -355,6 +356,7 @@ describe('monitoring routes', () => {
               orgId: ORG_ID,
               siteId: null,
               hostname: 'router-01',
+              label: 'Core router',
               ipAddress: '192.168.1.1',
               assetType: 'router',
               approvalStatus: 'approved',
@@ -384,6 +386,9 @@ describe('monitoring routes', () => {
         lastErrorAt: 'snmpDevices.lastErrorAt',
       }));
       expect(body.data[0].monitoring.configured).toBe(true);
+      // #11824: the name a technician entered on Add network asset.
+      expect(body.data[0].label).toBe('Core router');
+      expect(db.select).toHaveBeenCalledWith(expect.objectContaining({ label: 'discoveredAssets.label' }));
       // W01 (spec §4.4) — the list route carries the derived reachability.
       expect(body.data[0].reachability).toEqual({
         state: 'responding', source: 'snmp', observedAt: '2026-09-16T11:58:00.000Z', lastKnown: null, detail: {},

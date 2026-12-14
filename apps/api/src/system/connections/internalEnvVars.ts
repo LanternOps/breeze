@@ -36,6 +36,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AGENT_LOG_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   AGENT_LOG_RETENTION_DAYS: 'data retention window',
   AGENT_LOG_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
+  AGENT_LOG_RETENTION_MAX_FOLLOW_UPS: 'retention sweep batch knob',
   AGENT_ORG_RATE_LIMIT_MAX: 'rate limit knob',
   AGENT_ORG_RATE_LIMIT_PER_DEVICE: 'rate limit knob',
   AGENT_ORG_RATE_LIMIT_PER_MIN: 'rate limit knob',
@@ -213,6 +214,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DB_POOL_HEALTH_WINDOW_MS: 'database pool/watchdog tuning',
   DB_REQUEST_STATEMENT_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_MAX: 'database pool/watchdog tuning',
+  DB_POLICY_STATEMENT_CONTEXT_DISABLED: 'database maintenance switch',
+  DB_AUTO_PREPARE: 'database pool tuning: automatic statement preparation (#13913), off by default',
+  DB_AUTO_PREPARE_MIN_HITS: 'database pool tuning: automatic statement preparation threshold (#13913)',
+  DB_AUTO_PREPARE_MAX_STATEMENTS: 'database pool tuning: automatic statement preparation cap (#13913)',
   DB_STORAGE_LIMIT_GB: 'database storage headroom alert threshold',
   DB_TIMER_LAG_GRACE_MS: 'database pool/watchdog tuning',
   DB_WEDGED_BACKEND_CONFIRM_DELAY_MS: 'database pool/watchdog tuning',
@@ -324,6 +329,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   IOC_HUNT_FOUR_EYES_DEVICE_THRESHOLD: 'approval threshold knob (#6263 W05)',
   // IP_*
   IP_ALLOWLIST_ENFORCEMENT_MODE: 'enforcement mode',
+  IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY: 'agent ingest quota knob',
   IP_HISTORY_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   IP_HISTORY_RETENTION_DAYS: 'data retention window',
   IP_HISTORY_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
@@ -472,6 +478,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // PATH
   PATH: 'OS env passed to the Agent SDK CLI by a dev spike script',
   // PATCH_*
+  PATCH_CATALOG_NEW_ROWS_PER_DEVICE_DAY: 'agent ingest quota knob',
+  PATCH_CATALOG_NEW_ROWS_PER_REQUEST: 'agent ingest quota knob',
   PATCH_REPORT_ORPHAN_MIN_AGE_MS: 'timing knob',
   PATCH_REPORT_RETENTION_DAYS: 'data retention window',
   PATCH_REPORT_STORAGE_PATH: 'filesystem path',
@@ -481,6 +489,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   PENDING_ACCOUNT_MEETING_URL: 'partner onboarding copy link',
   // PERIPHERAL_*
   PERIPHERAL_ANOMALY_BLOCKED_THRESHOLD: 'alert threshold',
+  PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY: 'agent ingest quota knob',
+  PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY: 'agent ingest quota knob',
   // PORTAL_*
   PORTAL_COOKIE_FORCE_SECURE: 'cookie policy override',
   PORTAL_COOKIE_SAME_SITE: 'cookie policy override',
@@ -500,6 +510,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   PROVISION_HANDLE_TTL_MINUTES: 'timing knob',
   // PUBLIC_*
   PUBLIC_DOWNLOAD_KEY_MAX_TTL_MINUTES: 'public download key TTL cap',
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT: 'public download concurrency cap',
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE: 'public download per-source concurrency cap',
+  PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE: 'public download progress floor',
   // READINESS_*
   READINESS_CACHE_TTL_MS: 'timing knob',
   READINESS_PROBE_TIMEOUT_MS: 'timing knob',
@@ -508,6 +521,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // RECOVERY_*
   RECOVERY_MEDIA_WORK_DIR: 'filesystem path',
   RECOVERY_MINISIGN_BIN: 'filesystem path',
+  // REDIS_COMMAND_*
+  REDIS_COMMAND_TIMEOUT_MS: 'timing knob',
   // REDIS_MEMORY_*
   REDIS_MEMORY_CAPTURE_THROTTLE_MS: 'timing knob',
   REDIS_MEMORY_MONITOR_DISABLED: 'worker job kill switch',
@@ -565,8 +580,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   NETWORK_CHANGE_EVENT_RETENTION_ENFORCE: 'retention enforcement switch',
   // #4342 W6.c second-pass targets: report-only by construction, window only.
   SSO_SESSION_RETENTION_DAYS: 'data retention window',
+  SSO_SHARED_CALLBACK_CUTOFF: 'auth rollout date',
   C2C_CONSENT_SESSION_RETENTION_DAYS: 'data retention window',
   TUNNEL_SESSION_RETENTION_DAYS: 'data retention window',
+  TUNNEL_REWRITE_MAX_BYTES: 'size cap',
+  TUNNEL_REWRITE_OVERSIZE: 'size cap behaviour switch',
   UNIFI_SYNC_RUN_RETENTION_DAYS: 'data retention window',
   FLEET_REMEDIATION_RUN_RETENTION_DAYS: 'data retention window',
   TICKET_IMPORT_RUN_RETENTION_DAYS: 'data retention window',
@@ -626,6 +644,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SECURITY_SCAN_MANUAL_QUEUE_TTL_MINUTES: 'timing knob',
   SECURITY_SCAN_ORG_CONCURRENCY_CAP: 'worker throughput knob',
   SECURITY_SCAN_ORG_QUEUE_BACKPRESSURE_LIMIT: 'worker throughput knob',
+  SECURITY_SCAN_SCHEDULED_QUEUE_TTL_MINUTES: 'timing knob',
   SECURITY_SCAN_THROTTLE_REQUEUE_SECONDS: 'timing knob',
   SECURITY_SCAN_WORKER_CONCURRENCY: 'worker throughput knob',
   SECURITY_SCORE_CHANGE_EVENT_LIMIT: 'worker throughput knob',
@@ -643,6 +662,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SENSITIVE_DATA_ORG_CONCURRENCY_CAP: 'worker throughput knob',
   SENSITIVE_DATA_ORG_QUEUE_BACKPRESSURE_LIMIT: 'worker throughput knob',
   SENSITIVE_DATA_REQUIRE_SECOND_APPROVAL: 'approval policy flag',
+  SENSITIVE_DATA_SCAN_QUEUE_TTL_MINUTES: 'timing knob',
   SENSITIVE_DATA_SECOND_APPROVAL_TOKEN: 'approval policy secret (names only)',
   SENSITIVE_DATA_THROTTLE_REQUEUE_SECONDS: 'timing knob',
   SENSITIVE_DATA_WORKER_CONCURRENCY: 'worker throughput knob',

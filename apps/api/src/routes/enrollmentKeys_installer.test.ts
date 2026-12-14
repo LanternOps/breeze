@@ -5,6 +5,13 @@ const { siteScope } = vi.hoisted(() => ({
   siteScope: { allowedSiteIds: undefined as string[] | undefined },
 }));
 
+// Derived installers refuse an org Breeze manages; these tests target
+// ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),

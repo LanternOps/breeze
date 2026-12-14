@@ -233,6 +233,11 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     status,
     lastSuccessAt,
     errorsCount,
+    // #13546: only a STARTED job is supervised. The stale reaper fails a
+    // running job that goes quiet or stops transferring; a `pending` one
+    // (also mapped to in_progress) may be a catch-up waiting on an offline
+    // device, so it keeps the recency verdict.
+    runIsSupervised: row.jobStatus === 'running',
     now: opts.now,
   });
   return {

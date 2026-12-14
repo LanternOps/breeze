@@ -81,6 +81,8 @@ import { db } from '../../db';
 import { getDeviceWithOrgCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { actuateElevationRoutes } from './actuateElevation';
+import { tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
+import { organizations, partners } from '../../db/schema';
 
 // Snapshot gate registration BEFORE beforeEach's clearAllMocks. Same
 // pattern as moveOrg.test.ts — middleware factories run at module-import
@@ -148,10 +150,38 @@ function rigTransaction(opts: {
   // lookup (#4913). Only reached when elevationRow.metadata.pam_rule_id is
   // a string; defaults to "no matching rule" (empty result set).
   pamRuleRow?: Record<string, unknown> | null;
+  // The tenant rows the transaction reads (and locks) before the CAS.
+  // Default: an active organization under an active partner.
+  tenantOrgRow?: { status: string; partnerId: string; deletedAt: Date | null } | null;
+  tenantPartnerRow?: { status: string; deletedAt: Date | null } | null;
 }) {
   const commandValues = vi.fn();
   const auditInsertCalls: Array<{ values: Record<string, unknown> }> = [];
   const updateSetCalls: Array<Record<string, unknown>> = [];
+  // Every organizations / partners read inside the transaction, in order,
+  // with the row-lock mode it took (null = no lock).
+  const tenantReads: Array<{ table: 'organizations' | 'partners'; lock: string | null }> = [];
+  const orgRow = opts.tenantOrgRow === undefined
+    ? { status: 'active', partnerId: 'partner-1', deletedAt: null }
+    : opts.tenantOrgRow;
+  const partnerRow = opts.tenantPartnerRow === undefined
+    ? { status: 'active', deletedAt: null }
+    : opts.tenantPartnerRow;
+  const tenantChain = (table: 'organizations' | 'partners', row: unknown) => ({
+    where: vi.fn(() => ({
+      limit: vi.fn(() => {
+        const rows = row ? [row] : [];
+        const read = { table, lock: null as string | null };
+        tenantReads.push(read);
+        const result: any = Promise.resolve(rows);
+        result.for = vi.fn((mode: string) => {
+          read.lock = mode;
+          return Promise.resolve(rows);
+        });
+        return result;
+      }),
+    })),
+  });
 
   vi.mocked(db.transaction).mockImplementation(async (cb: any) => {
     // The route issues at most two `tx.select(...)` calls: the elevation
@@ -162,19 +192,23 @@ function rigTransaction(opts: {
     // doesn't introspect which table/condition was passed.
     let selectCallCount = 0;
     const tx: any = {
-      select: vi.fn(() => {
-        selectCallCount += 1;
-        const isElevationSelect = selectCallCount === 1;
-        const rows = isElevationSelect
-          ? (opts.elevationRow ? [opts.elevationRow] : [])
-          : (opts.pamRuleRow ? [opts.pamRuleRow] : []);
-        const limit = vi.fn().mockResolvedValue(rows);
-        const chain: any = {
-          leftJoin: vi.fn(() => chain),
-          where: vi.fn(() => ({ limit })),
-        };
-        return { from: vi.fn(() => chain) };
-      }),
+      select: vi.fn(() => ({
+        from: vi.fn((table: unknown) => {
+          if (table === organizations) return tenantChain('organizations', orgRow);
+          if (table === partners) return tenantChain('partners', partnerRow);
+          selectCallCount += 1;
+          const isElevationSelect = selectCallCount === 1;
+          const rows = isElevationSelect
+            ? (opts.elevationRow ? [opts.elevationRow] : [])
+            : (opts.pamRuleRow ? [opts.pamRuleRow] : []);
+          const limit = vi.fn().mockResolvedValue(rows);
+          const chain: any = {
+            leftJoin: vi.fn(() => chain),
+            where: vi.fn(() => ({ limit })),
+          };
+          return chain;
+        }),
+      })),
       update: vi.fn(() => ({
         set: vi.fn((vals: Record<string, unknown>) => {
           updateSetCalls.push(vals);
@@ -224,7 +258,7 @@ function rigTransaction(opts: {
     return cb(tx);
   });
 
-  return { commandValues, auditInsertCalls, updateSetCalls };
+  return { commandValues, auditInsertCalls, updateSetCalls, tenantReads };
 }
 
 describe('POST /devices/:id/actuate-elevation', () => {
@@ -425,6 +459,120 @@ describe('POST /devices/:id/actuate-elevation', () => {
       expect(commandValues).not.toHaveBeenCalled();
       // Refused first in the transaction: the approved -> actuating flip never runs.
       expect(updateSetCalls).toEqual([]);
+    });
+
+    it('returns 409 TENANT_INACTIVE for a device whose tenant is not active and queues nothing', async () => {
+      const { commandValues, updateSetCalls } = rigTransaction({ elevationRow: SAMPLE_ELEVATION });
+      tenantStateByDevice.set(DEVICE_ID, null);
+      try {
+        const res = await app.request(`/devices/${DEVICE_ID}/actuate-elevation`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ elevationRequestId: ELEVATION_ID, username: 'u', password: 'p' }),
+        });
+        expect(res.status).toBe(409);
+        await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+      } finally {
+        tenantStateByDevice.clear();
+      }
+      expect(commandValues).not.toHaveBeenCalled();
+      expect(updateSetCalls).toEqual([]);
+    });
+
+    describe('tenant state re-read under row locks inside the transaction', () => {
+      const send = () =>
+        app.request(`/devices/${DEVICE_ID}/actuate-elevation`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ elevationRequestId: ELEVATION_ID }),
+        });
+
+      it('locks the partner row, then the organization row, FOR SHARE before queueing', async () => {
+        const { commandValues, tenantReads } = rigTransaction({ elevationRow: SAMPLE_ELEVATION });
+
+        const res = await send();
+
+        expect(res.status).toBe(201);
+        expect(commandValues).toHaveBeenCalledTimes(1);
+        expect(tenantReads.filter((r) => r.lock !== null)).toEqual([
+          { table: 'partners', lock: 'share' },
+          { table: 'organizations', lock: 'share' },
+        ]);
+      });
+
+      it('refuses with 409 TENANT_INACTIVE when the organization is suspended by the time its row is locked', async () => {
+        const { commandValues, updateSetCalls } = rigTransaction({
+          elevationRow: SAMPLE_ELEVATION,
+          tenantOrgRow: { status: 'suspended', partnerId: 'partner-1', deletedAt: null },
+        });
+
+        const res = await send();
+
+        expect(res.status).toBe(409);
+        await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+        expect(commandValues).not.toHaveBeenCalled();
+        expect(updateSetCalls).toEqual([]);
+      });
+
+      it('refuses with 409 TENANT_INACTIVE when the partner is suspended by the time its row is locked', async () => {
+        const { commandValues, updateSetCalls } = rigTransaction({
+          elevationRow: SAMPLE_ELEVATION,
+          tenantPartnerRow: { status: 'suspended', deletedAt: null },
+        });
+
+        const res = await send();
+
+        expect(res.status).toBe(409);
+        await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+        expect(commandValues).not.toHaveBeenCalled();
+        expect(updateSetCalls).toEqual([]);
+      });
+
+      it('for an organization-scoped caller locks only the organization row (the partner row is not visible to it)', async () => {
+        authMiddlewareMock.mockImplementation((c: any, next: any) => {
+          c.set('auth', {
+            user: { id: USER_ID, email: 't@example.com' },
+            scope: 'organization',
+            orgId: ORG_ID,
+            canAccessOrg: () => true,
+          });
+          return next();
+        });
+        const { commandValues, tenantReads } = rigTransaction({
+          elevationRow: SAMPLE_ELEVATION,
+          tenantPartnerRow: null,
+        });
+
+        const res = await send();
+
+        expect(res.status).toBe(201);
+        expect(commandValues).toHaveBeenCalledTimes(1);
+        expect(tenantReads).toEqual([{ table: 'organizations', lock: 'share' }]);
+      });
+
+      it('for an organization-scoped caller still refuses a suspended organization', async () => {
+        authMiddlewareMock.mockImplementation((c: any, next: any) => {
+          c.set('auth', {
+            user: { id: USER_ID, email: 't@example.com' },
+            scope: 'organization',
+            orgId: ORG_ID,
+            canAccessOrg: () => true,
+          });
+          return next();
+        });
+        const { commandValues, updateSetCalls } = rigTransaction({
+          elevationRow: SAMPLE_ELEVATION,
+          tenantOrgRow: { status: 'suspended', partnerId: 'partner-1', deletedAt: null },
+          tenantPartnerRow: null,
+        });
+
+        const res = await send();
+
+        expect(res.status).toBe(409);
+        await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+        expect(commandValues).not.toHaveBeenCalled();
+        expect(updateSetCalls).toEqual([]);
+      });
     });
 
     it('returns 404 when elevation row is missing', async () => {

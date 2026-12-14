@@ -96,7 +96,7 @@ Scheduled scans on a partner-wide policy fan out across every organization under
 
 A scan policy with an **interval** or **cron** schedule runs under the authority of the person who last activated it — not under a standing system identity. Creating or saving an active recurring policy therefore needs `devices:write` **and** `devices:execute`, with multi-factor authentication satisfied on the session, and every scheduled device must be inside that user's site scope (otherwise the save is refused with "Scheduled scan target is outside authorized scope"). Breeze re-checks that authority each time the schedule fires and each time a scan command is created: if the approving user is deactivated, loses the permission, has their site scope narrowed, or their MFA is reset, the schedule stops silently rather than continuing under stale rights. Re-saving the policy by a user with current authority starts it again.
 
-Manual scans (**Scan Now** / `POST /sensitive-data/scan`) are not tied to a policy's authority — they run as the user who clicks, and need `devices:execute` plus MFA.
+Manual scans (**Scan Now** / `POST /sensitive-data/scan`) are not tied to a policy's authority — they run as the user who clicks, and need `devices:execute` plus MFA. A manual scan can wait in `queued` for a free slot, so Breeze checks the requesting user again when the scan command is created: if they were deactivated, lost `devices:execute`, or no longer have access to the device's site, the scan is marked `failed` and nothing is sent to the device.
 
 ### Recurring scans need re-approval after upgrade
 
@@ -190,6 +190,10 @@ Content-Type: application/json
 DELETE /sensitive-data/policies/:id
 ```
 
+<Aside>
+  A policy applies to its whole organization (or, for a partner-wide policy, every organization), not to one site. Users restricted to specific sites can create a policy for their own sites, and can update or delete a policy that stays within their sites: a scheduled policy limited to some or all of their sites, or an unscheduled policy they created. Any other policy needs a user with no site restriction; a site-restricted user gets `403`.
+</Aside>
+
 ---
 
 ## Running Scans
@@ -222,10 +226,12 @@ Authorization: Bearer <token>
 | `detectionClasses` | string[] | No | Override detection classes (takes precedence over policy) |
 | `idempotencyKey` | string | No | Client-provided idempotency key (8-128 chars). Also accepted via `Idempotency-Key` header |
 
-The API creates one scan record per device and enqueues each scan through BullMQ. Decommissioned devices are excluded. The response includes the created scans, the count of successfully queued jobs, and any skipped device IDs.
+The API creates one scan record per device and enqueues each scan through BullMQ once the records are saved. Decommissioned devices are excluded. The response includes the created scans, the number queued, and any skipped device IDs. `enqueueFailures` is always `0`: the jobs are added after the response's database transaction commits, so a failure is logged rather than reported here.
+
+A scan waits in `queued` until the organization and the device have a free slot. It waits at most 24 hours from when it was created (`SENSITIVE_DATA_SCAN_QUEUE_TTL_MINUTES`); after that it is marked `failed` with `summary.dispatch.error` set to `queue_expired`. Scheduled scans follow the same limit.
 
 <Aside>
-  Idempotency protection prevents duplicate scan submissions. If a scan with the same idempotency key and request fingerprint (based on device IDs, policy, scope, and detection classes) was created within the last 24 hours, the API returns the existing scans instead of creating new ones. The `idempotentReuse` field in the response indicates whether reuse occurred.
+  Idempotency protection prevents duplicate scan submissions. If the same user sent a scan with the same idempotency key and request fingerprint (based on device IDs, policy, scope, and detection classes) within the last 24 hours, the API returns the existing scans instead of creating new ones. The device-site check runs first, so a repeat from a user who no longer has access to a device's site gets `403`. The `idempotentReuse` field in the response indicates whether reuse occurred.
 </Aside>
 
 ### Scan Statuses
@@ -458,7 +464,7 @@ For destructive actions, the response includes queued commands and any failures:
 ## Troubleshooting
 
 **Scan stuck in `queued` status.**
-The scan was created but the agent has not started processing it. Verify that the target device is online and the agent is connected. Check that BullMQ workers are running and processing the sensitive data scan queue. If the scan enqueue failed, the creation response includes an `enqueueFailures` count greater than zero.
+The scan was created but the agent has not started processing it. Verify that the target device is online and the agent is connected. Check that BullMQ workers are running and processing the sensitive data scan queue. A scan whose job could not be enqueued is not reported in the creation response (`enqueueFailures` is always `0`); the failure is logged and reported to error tracking, and the scan stays queued until the queue limit fails it with `queue_expired`.
 
 **No findings returned after a completed scan.**
 The scan completed but did not detect any sensitive data matching the configured detection classes and scope. Verify the `detectionClasses` include the types you expect to find. Check the `scope.includePaths` to ensure the correct directories are being scanned. Review `scope.excludePaths` and `suppressPaths` to make sure the target files are not being excluded. Also check `scope.maxFileSizeBytes` -- files larger than the limit are skipped.

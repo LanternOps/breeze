@@ -35,6 +35,14 @@ const { emitQuoteEventMock } = vi.hoisted(() => ({ emitQuoteEventMock: vi.fn() }
 vi.mock('./quoteEvents', () => ({ emitQuoteEvent: emitQuoteEventMock }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
+// The creator's access is resolved by the shared permission resolver; the
+// org/site/permission predicates stay real.
+const { getUserPermissionsMock } = vi.hoisted(() => ({ getUserPermissionsMock: vi.fn() }));
+vi.mock('./permissions', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./permissions')>(),
+  getUserPermissions: getUserPermissionsMock,
+}));
+
 import { notifyQuoteOutcome } from './quoteOutcomeNotify';
 import { buildQuoteOutcomeTemplate } from './email';
 
@@ -42,8 +50,16 @@ const QUOTE_ID = '11111111-1111-1111-1111-111111111111';
 
 const quoteRow = (overrides: Record<string, unknown> = {}) => ({
   quoteNumber: 'Q-2026-0042', orgId: 'org-1', partnerId: 'p1',
+  siteId: null,
   createdBy: 'u1', declineReason: 'Too expensive for this year.\nMaybe Q1.',
   convertedInvoiceId: null,
+  ...overrides,
+});
+const creator = (overrides: Record<string, unknown> = {}) => ({ email: 'tech@lantern.test', status: 'active', ...overrides });
+// A partner staff member who can see every org of partner p1 and read quotes.
+const partnerStaff = (overrides: Record<string, unknown> = {}) => ({
+  permissions: [{ resource: 'quotes', action: 'read' }],
+  partnerId: 'p1', orgId: null, roleId: 'role-1', scope: 'partner', orgAccess: 'all',
   ...overrides,
 });
 
@@ -52,12 +68,62 @@ beforeEach(() => {
   dbResults.length = 0;
   getEmailServiceMock.mockReturnValue({ sendEmail: sendEmailMock });
   sendEmailMock.mockResolvedValue(undefined);
+  getUserPermissionsMock.mockResolvedValue(partnerStaff());
+});
+
+describe('notifyQuoteOutcome recipient access', () => {
+  const run = async (creatorRow: Record<string, unknown>, quote: Record<string, unknown> = {}) => {
+    dbResults.push([quoteRow(quote)]);
+    dbResults.push([creatorRow]);
+    dbResults.push([{ billingEmail: 'billing@lantern.test' }]);
+    dbResults.push([{ name: 'Acme Corp' }]);
+    await notifyQuoteOutcome({ quoteId: QUOTE_ID, outcome: 'declined', source: 'customer' });
+    return sendEmailMock.mock.calls[0]?.[0]?.to;
+  };
+
+  it('mails a creator who is active and can still see the quote', async () => {
+    expect(await run(creator())).toBe('tech@lantern.test');
+    expect(getUserPermissionsMock).toHaveBeenCalledWith('u1', { partnerId: 'p1' }, { bypassCache: true });
+  });
+
+  it('mails the partner billing inbox instead of a disabled creator', async () => {
+    expect(await run(creator({ status: 'disabled' }))).toBe('billing@lantern.test');
+  });
+
+  it('mails the partner billing inbox instead of a creator still invited', async () => {
+    expect(await run(creator({ status: 'invited' }))).toBe('billing@lantern.test');
+  });
+
+  it('mails the partner billing inbox when the creator no longer belongs to the partner', async () => {
+    getUserPermissionsMock.mockResolvedValue(null);
+    expect(await run(creator())).toBe('billing@lantern.test');
+  });
+
+  it('mails the partner billing inbox when the creator lost access to the quote organization', async () => {
+    getUserPermissionsMock.mockResolvedValue(partnerStaff({ orgAccess: 'selected', allowedOrgIds: ['org-2'] }));
+    expect(await run(creator())).toBe('billing@lantern.test');
+  });
+
+  it('mails a creator whose selected organizations include the quote organization', async () => {
+    getUserPermissionsMock.mockResolvedValue(partnerStaff({ orgAccess: 'selected', allowedOrgIds: ['org-1'] }));
+    expect(await run(creator())).toBe('tech@lantern.test');
+  });
+
+  it('mails the partner billing inbox when the creator can no longer read quotes', async () => {
+    getUserPermissionsMock.mockResolvedValue(partnerStaff({ permissions: [{ resource: 'invoices', action: 'read' }] }));
+    expect(await run(creator())).toBe('billing@lantern.test');
+  });
+
+  it('mails the partner billing inbox when the creator is now an organization user', async () => {
+    getUserPermissionsMock.mockResolvedValue(partnerStaff({ scope: 'organization', orgId: 'org-1', partnerId: null }));
+    expect(await run(creator())).toBe('billing@lantern.test');
+  });
 });
 
 describe('notifyQuoteOutcome', () => {
   it('emails the quote creator with the verbatim decline reason and emits quote.declined', async () => {
     dbResults.push([quoteRow()]);                       // quote
-    dbResults.push([{ email: 'tech@lantern.test' }]);   // creator
+    dbResults.push([creator()]);                        // creator
     dbResults.push([{ billingEmail: 'billing@lantern.test' }]); // partner (fallback, unused)
     dbResults.push([{ name: 'Acme Corp' }]);            // org
     await notifyQuoteOutcome({ quoteId: QUOTE_ID, outcome: 'declined', source: 'customer' });
@@ -80,7 +146,7 @@ describe('notifyQuoteOutcome', () => {
 
   it('accepted outcome names the signer and the issued invoice', async () => {
     dbResults.push([quoteRow({ declineReason: null, convertedInvoiceId: 'inv-1' })]);
-    dbResults.push([{ email: 'tech@lantern.test' }]);
+    dbResults.push([creator()]);
     dbResults.push([{ billingEmail: null }]);
     dbResults.push([{ name: 'Acme Corp' }]);
     dbResults.push([{ invoiceNumber: 'INV-2026-0099' }]);
@@ -94,7 +160,7 @@ describe('notifyQuoteOutcome', () => {
 
   it('#10361: accepted outcome says how many draft contracts are waiting to be activated', async () => {
     dbResults.push([quoteRow({ declineReason: null, convertedInvoiceId: null })]);
-    dbResults.push([{ email: 'tech@lantern.test' }]);
+    dbResults.push([creator()]);
     dbResults.push([{ billingEmail: null }]);
     dbResults.push([{ name: 'Acme Corp' }]);
     dbResults.push([{ id: 'c-monthly' }, { id: 'c-annual' }]); // draft contracts from this quote
@@ -106,7 +172,7 @@ describe('notifyQuoteOutcome', () => {
 
   it('#10361: a failed draft-contract count never costs the accept email — the line is just omitted', async () => {
     dbResults.push([quoteRow({ declineReason: null, convertedInvoiceId: null })]);
-    dbResults.push([{ email: 'tech@lantern.test' }]);
+    dbResults.push([creator()]);
     dbResults.push([{ billingEmail: null }]);
     dbResults.push([{ name: 'Acme Corp' }]);
     dbResults.push(new Error('lock timeout')); // the draft-contract count
@@ -122,7 +188,7 @@ describe('notifyQuoteOutcome', () => {
 
   it('#10361: a declined outcome never runs the draft-contract query', async () => {
     dbResults.push([quoteRow()]);
-    dbResults.push([{ email: 'tech@lantern.test' }]);
+    dbResults.push([creator()]);
     dbResults.push([{ billingEmail: null }]);
     dbResults.push([{ name: 'Acme Corp' }]);
     dbResults.push(new Error('must not be consumed'));
@@ -141,7 +207,7 @@ describe('notifyQuoteOutcome', () => {
 
   it('never throws — a transport failure is swallowed', async () => {
     dbResults.push([quoteRow()]);
-    dbResults.push([{ email: 'tech@lantern.test' }]);
+    dbResults.push([creator()]);
     dbResults.push([{ billingEmail: null }]);
     dbResults.push([{ name: 'Acme Corp' }]);
     sendEmailMock.mockRejectedValue(new Error('smtp down'));

@@ -29,7 +29,10 @@ beforeEach(() => {
   recordOutcome.mockReset().mockResolvedValue(true);
   releaseClaim.mockResolvedValue(true);
   configureWebhookDeliveryExecution({ claim, recordOutcome, releaseClaim, sleep });
-  m.select.mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ id: webhookId, orgId: 'org-1', status: 'active', approvalGeneration: 3, payloadVersion: 2, url: 'https://hooks.example.com', events: [] }] }) }) });
+  m.select.mockReturnValue({ from: () => ({
+    where: () => ({ limit: async () => [{ id: webhookId, orgId: 'org-1', status: 'active', approvalGeneration: 3, payloadVersion: 2, url: 'https://hooks.example.com', events: [] }] }),
+    innerJoin: () => ({ where: () => ({ limit: async () => [{ editedSinceRecorded: false }] }) }),
+  }) });
   m.fetch.mockResolvedValue(new Response('ok'));
 });
 afterEach(() => {

@@ -611,7 +611,9 @@ async function applyTemplateGroupInTx(group: Awaited<ReturnType<typeof loadTempl
       const monitor = await createMonitorDefinition({
         ...proposed, ownerScope: plan.rule.orgId ? 'organization' : 'partner',
         orgId: plan.rule.orgId ?? undefined, recurrenceActions: [], pauseResponsesOnEscalation: true,
-      } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: plan.rule.partnerId ?? auth.partnerId }, {}, tx);
+      } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: plan.rule.partnerId ?? auth.partnerId },
+      // The legacy rule's own channels, carried over.
+      { heldDeliveryChannelIds: proposed.deliveryChannelIds }, tx);
       created.push({ proposed, monitor });
     }
     const link = await addFeatureLink(policy.id, 'monitors', null, {

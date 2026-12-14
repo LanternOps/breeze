@@ -2613,7 +2613,7 @@ export default function BackupTab({
             "policies:configurationPolicies.featureTabs.backupTab.snapshotProtection",
           )}
           subtitle={i18n.t(
-            "policies:configurationPolicies.featureTabs.backupTab.theseSettingsStampFutureSnapshotsAtCreation",
+            "policies:configurationPolicies.featureTabs.backupTab.legalHoldCoversExistingAndFutureSnapshots",
           )}
         >
           {invalidSavedProviderMode && (
@@ -2661,7 +2661,7 @@ export default function BackupTab({
               "policies:configurationPolicies.featureTabs.backupTab.legalHold",
             )}
             description={i18n.t(
-              "policies:configurationPolicies.featureTabs.backupTab.preventRetentionCleanupFromDeletingFutureSnapshots",
+              "policies:configurationPolicies.featureTabs.backupTab.preventRetentionCleanupFromDeletingDeviceSnapshots",
             )}
             checked={settings.legalHoldEnabled}
             onChange={(checked) => {
@@ -2680,7 +2680,7 @@ export default function BackupTab({
                 value={settings.legalHoldReason}
                 onChange={(e) => update("legalHoldReason", e.target.value)}
                 placeholder={i18n.t(
-                  "policies:configurationPolicies.featureTabs.backupTab.reasonForPreservingFutureSnapshots",
+                  "policies:configurationPolicies.featureTabs.backupTab.legalHoldReasonPlaceholder",
                 )}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />

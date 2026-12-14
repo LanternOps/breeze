@@ -5,6 +5,7 @@ import { discoveredAssetTypeEnum } from '../../db/schema/discovery';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
 import { DISK_HISTORY_RANGES, HISTORY_MAX_SPAN_DAYS } from '../../services/deviceVolumeHistoryRead';
 import { daysBetween } from '../../services/volumeForecast';
+import { confirmReviewChangeSchema } from '../../services/deviceGroupReviewChangeSchema';
 
 const DEVICE_ROLES = [
   'workstation', 'server', 'printer', 'router', 'switch',
@@ -458,14 +459,15 @@ export const bulkMaintenanceSchema = z.object({
 
 export const createGroupSchema = z.object({
   orgId: z.string().guid(),
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1, 'Group name is required').max(255),
   siteId: z.string().guid().optional(),
   type: z.enum(['static', 'dynamic']),
   rules: z.any().optional(),
   parentId: z.string().guid().optional()
 });
 
-export const updateGroupSchema = createGroupSchema.partial().omit({ orgId: true });
+// `confirmReviewChange`: the review changes the save causes, confirmed per group (#13824 C7).
+export const updateGroupSchema = createGroupSchema.partial().omit({ orgId: true }).merge(confirmReviewChangeSchema);
 
 // Device link groups (#2138 multiboot, #2308 vm_host). A link group ties 2+
 // device records together — as peer boot profiles of one physical machine

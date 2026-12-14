@@ -496,7 +496,8 @@ it.each(['missing client', 'failed reservation script'])(
     const put = vi.spyOn(storage, 'putBytes');
     const report = vi.spyOn(reporting, 'captureException').mockImplementation(() => {});
     const outage = fault === 'missing client'
-      ? vi.spyOn(redisService, 'getRedis').mockReturnValue(null)
+      // The request first spends from the Helper source budget (helperAuth); the store is gone after that.
+      ? vi.spyOn(redisService, 'getRedis').mockReturnValueOnce(redis).mockReturnValue(null)
       : vi.spyOn(redis, 'eval').mockRejectedValueOnce(new Error('Allowance store unavailable'));
     try {
       const response = await f.upload();

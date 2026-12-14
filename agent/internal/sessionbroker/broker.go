@@ -3246,10 +3246,6 @@ func (b *Broker) grantScopes(role ipc.HelperRole, authReq ipc.AuthRequest, goos,
 	if role == ipc.HelperRoleAssist && authReq.SupportsMessaging {
 		scopes = append(scopes, ipc.ScopeMessaging)
 	}
-	// Endpoint live chat (#8743): same shape, its own advertisement.
-	if role == ipc.HelperRoleAssist && authReq.SupportsChat {
-		scopes = append(scopes, ipc.ScopeChat)
-	}
 	// Prompt host (#10190): prompt / prompt_operator only for kinds this
 	// renderer advertised, filtered by role and copy class.
 	scopes = append(scopes, promptGrantFromAuth(role, authReq).scopes...)
@@ -3719,6 +3715,16 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		if b.onMessage != nil {
 			b.onMessage(s, env)
 		}
+	case backupHelperStoppingType:
+		// Not forwarded anywhere: it only decides how this session's end is
+		// reported (executingRunEndedError).
+		if !s.HasScope("backup") {
+			log.Warn("dropping unauthorized backup helper message",
+				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
+			return
+		}
+		s.backupHelperStopSignalled.Store(true)
+		backupLog.Info("backup helper is exiting on a shutdown signal", "sessionId", s.SessionID)
 	case backupipc.TypeBackupResult, backupipc.TypeBackupProgress, backupipc.TypeBackupReady:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unauthorized backup helper message",
@@ -3745,18 +3751,6 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		ipc.TypeDesktopClipboardRead:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unsolicited or unauthorized helper message",
-				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
-			return
-		}
-		if b.onMessage != nil {
-			b.onMessage(s, env)
-		}
-	case ipc.TypeChatReply, ipc.TypeChatPresented:
-		// Endpoint live chat (#8743). A chat_presented answering a live
-		// chat_open/chat_message is matched to its waiter before dispatch;
-		// reaching here means a replay or a user reply.
-		if !shouldForwardUnsolicitedHelperMessage(s, env) {
-			log.Warn("dropping chat event from a session without chat scope",
 				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
 			return
 		}
@@ -4039,8 +4033,6 @@ func shouldForwardUnsolicitedHelperMessage(session *Session, env *ipc.Envelope) 
 		return session.HasScope("watchdog")
 	case ipc.TypeMessagePresented, ipc.TypeMessageAck, ipc.TypeMessageDismissed:
 		return session.HasScope(ipc.ScopeMessaging)
-	case ipc.TypeChatReply, ipc.TypeChatPresented:
-		return session.HasScope(ipc.ScopeChat)
 	case ipc.TypePromptPresented, ipc.TypePromptAction, ipc.TypePromptClosed:
 		return session.HasPromptScope()
 	case ipc.TypeNotifyResult, ipc.TypeClipboardData, ipc.TypeCommandResult:

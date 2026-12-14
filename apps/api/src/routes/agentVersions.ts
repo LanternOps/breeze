@@ -20,6 +20,8 @@ import { captureException } from "../services/sentry";
 import { ResponseTooLargeError, SsrfBlockedError } from "../services/urlSafety";
 import { getBinaryEdition } from "../services/binaryEdition";
 import { getBinarySource, getGithubReleaseVersion } from "../services/binarySource";
+import { isRetainableReleaseVersion, isSameRelease } from "../services/binaryStores";
+import { isS3Configured } from "../services/s3Storage";
 import {
   getPromotedComponentVersion,
   getPromotedAgentVersionForDisplay,
@@ -556,18 +558,21 @@ function buildServerRelativeAgentDownloadUrl(
 
 // Which version (if any) to pin the server-relative download URL to.
 //
-// Only BINARY_SOURCE=github is pinned here: that branch of the download
-// route builds a per-tag GitHub asset URL. Local mode serves the build baked
-// into the binaries volume; it can serve another release only from a kept
-// object-storage copy (#12843), which a deployment without S3, or a release
-// synced before kept copies existed, does not have. Pinning there could turn
-// a working download into a 409, so the agent update path stays unpinned.
+// GitHub mode always pins: that branch of the download route builds a per-tag
+// GitHub asset URL. Local mode serves the build staged in the binaries volume
+// unpinned, so a release other than the staged one is pinned only when object
+// storage could hold its kept copy (#12843): the route then serves that copy,
+// or refuses with a 409, instead of handing over the staged build's bytes
+// against this release's checksum (#13329, the deploy-before-promote window).
 // The "unknown" sentinel (binarySync's locally-registered rows with no
 // version file) is not a release tag either — see getRegisteredComponentVersion.
 function downloadUrlVersionPin(version: string): string | undefined {
-  if (getBinarySource() !== "github") return undefined;
   if (version === "unknown") return undefined;
-  return version;
+  if (getBinarySource() === "github") return version;
+  const staged = getGithubReleaseVersion();
+  return isS3Configured() && isRetainableReleaseVersion(version) && staged !== "latest" && !isSameRelease(staged, version)
+    ? version
+    : undefined;
 }
 
 export async function validateReleaseManifest(args: {
@@ -948,7 +953,8 @@ agentVersionRoutes.get(
     //
     // A version pin makes the question moot: the route then resolves that
     // exact row (getRegisteredComponentVersion) rather than the promoted one.
-    // What remains is local mode, where the route streams the single build in
+    // What remains is local mode without a pin (no object storage, or the
+    // staged build itself), where the route streams the single build in
     // the binaries volume — the env-resolved version, which is what this guard
     // has always compared against there.
     let backupVersionIsServableByVersionlessRoute = true;

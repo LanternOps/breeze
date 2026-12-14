@@ -68,6 +68,12 @@ On the not-yet-connected screen, choose a connection type -- **Cloud (Site Manag
     The API key sees only what the Ubiquiti account that created it can see: the consoles that account owns or administers. If a site is missing from the mapping card, check that the same account can see it in UniFi Site Manager, or create the key from an account that owns or administers the console. A site in a different Fabric than the key's scope will not appear whatever the account owns (see **One key per partner** below). Ubiquiti returns device inventory only for consoles where that account is an owner or super admin.
   </Aside>
 
+  ### Restricted Site Manager keys
+
+  <Aside type="caution" title="Use a key that can see every site of each mapped console">
+    Do not restrict a Site Manager API key to only some sites of a multi-site console. Use a key that can see every site of each console you map. Devices from sites the key cannot see may be attributed to the mapped site's organization. This is a precaution: Ubiquiti's behavior for a restricted key on a multi-site console has not been confirmed, and Breeze cannot detect a restricted key because Site Manager does not report how many sites a console runs. If you need to inventory devices site by site on a multi-site self-hosted controller, use a **Self-hosted controller** connection instead, whose agent reads devices per site.
+  </Aside>
+
   <Aside type="caution" title="One key per partner">
     Breeze takes one UniFi connection per partner, so one Site Manager API key. If your sites are split between Independent sites and one or more Fabrics, only the sites visible to the key you connect will sync; the rest do not appear. Support for several cloud connections per partner, is planned and tracked in [#11808](https://github.com/LanternOps/breeze/issues/11808). It is not available yet.
   </Aside>

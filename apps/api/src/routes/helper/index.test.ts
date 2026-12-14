@@ -21,6 +21,13 @@ const { resolveSessionTurnMock, chooseSessionModelMock } = vi.hoisted(() => ({
   chooseSessionModelMock: vi.fn(),
 }));
 // W03: helper turns (Task 7) and session create (Task 9) resolve through the registry.
+// Test requests carry no socket address; the per-source budget in front of
+// Helper token lookups is covered by middleware/helperAuth.test.ts and
+// services/credentialLookupSourceLimit*.test.ts.
+vi.mock('../../services/credentialLookupSourceLimit', () => ({
+  HELPER_SOURCE_LIMIT: { limit: 6000, windowSeconds: 60 },
+  enforceCredentialLookupSourceLimit: vi.fn(async () => null),
+}));
 vi.mock('../../services/aiModels/sessionModel', () => ({
   resolveSessionTurn: (...args: unknown[]) => resolveSessionTurnMock(...args),
   chooseSessionModel: (...args: unknown[]) => chooseSessionModelMock(...args),
@@ -260,7 +267,7 @@ function helperChoice() {
   };
 }
 
-function mockHelperAuthDevice() {
+function mockHelperAuthDevice(overrides: Record<string, unknown> = {}) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       innerJoin: vi.fn().mockReturnValue({
@@ -279,6 +286,7 @@ function mockHelperAuthDevice() {
             previousHelperTokenExpiresAt: null,
             status: 'online',
             partnerId: 'partner-1',
+            ...overrides,
           }]),
         }),
       }),
@@ -318,6 +326,8 @@ describe('helper routes permission derivation', () => {
     })),
     { principal: true, rollout: 'on', show: true, mode: 'native', client: true, offered: false, capabilities: ['future_card'] },
     { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, disconnect: true },
+    { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, identity: 'none' },
+    { principal: true, rollout: 'on', show: true, mode: 'native', client: false, offered: true, identity: 'fails' },
   ] as const)('personal offer and stream for $principal/$rollout/$show/$mode/client=$client (case %#)', async scenario => {
     vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
     vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', scenario.rollout);
@@ -329,8 +339,11 @@ describe('helper routes permission derivation', () => {
       vi.mocked(getServiceManagementMode).mockResolvedValue(scenario.mode);
       const policy = { enabled: true, showRequestSupport: scenario.show, showDeviceInfo: true, showOpenPortal: false };
       vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(policy);
-      vi.mocked(resolveDevicePromptIdentity).mockResolvedValueOnce({ state: 'set', partnerName: 'Example MSP',
-        partnerId: 'partner-1', scopeId: 'scope' });
+      const SUPPORT = { phone: '+1 555 0100', email: 'help@example-msp.test' };
+      const identityCase: 'full' | 'none' | 'fails' = ('identity' in scenario ? scenario.identity : undefined) ?? 'full';
+      if (identityCase === 'fails') vi.mocked(resolveDevicePromptIdentity).mockRejectedValueOnce(new Error('cache down'));
+      else vi.mocked(resolveDevicePromptIdentity).mockResolvedValueOnce({ state: 'set', partnerName: 'Example MSP',
+        partnerId: 'partner-1', scopeId: 'scope', ...(identityCase === 'full' ? { support: SUPPORT } : {}) });
       vi.mocked(resolveHelperPermissionLevelForDevice).mockResolvedValueOnce('level' in scenario ? scenario.level : 'basic');
       mockHelperAuthDevice();
       vi.mocked(db.select).mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{
@@ -382,9 +395,11 @@ describe('helper routes permission derivation', () => {
       const call = vi.mocked(streamingSessionManager.getOrCreate).mock.calls.at(-1)!;
       expect(call[4].includes('propose_request')).toBe(scenario.offered);
       expect(resolveDevicePromptIdentity).toHaveBeenCalledWith({ deviceId: 'device-1', orgId: 'org-1', partnerId: 'partner-1' });
-      expect(buildHelperSystemPrompt).toHaveBeenCalledWith(expect.objectContaining({
-        requestsAvailable: scenario.offered, partnerName: 'Example MSP',
-      }));
+      const promptCtx = vi.mocked(buildHelperSystemPrompt).mock.calls.at(-1)![0];
+      expect(promptCtx.requestsAvailable).toBe(scenario.offered);
+      // A failed lookup leaves the contact unknown (absent), which is not "none on file" (null).
+      expect(promptCtx.partnerName).toBe(identityCase === 'fails' ? undefined : 'Example MSP');
+      expect(promptCtx.support).toEqual({ full: SUPPORT, none: null, fails: undefined }[identityCase]);
       const name = `mcp__${scenario.client ? 'client_tools' : 'breeze'}__propose_request`;
       expect(call[7]?.includes(name)).toBe(scenario.offered);
       expect(proposal?.name === 'propose_request').toBe(scenario.offered);
@@ -2043,6 +2058,51 @@ describe('GET /helper/config capabilities', () => {
     const res = await apiApp.request('/api/v1/helper/config', { headers: { Authorization: 'Bearer brz_agent_token' } });
     expect((await res.json()).assistant).toEqual({ state: 'on' });
     expect(seen).toEqual({ model: 1, budget: 0 });
+  });
+
+  // The released Assist sends the device credential on /config, so the
+  // Requests tab is offered from the device's own state: it signs people in
+  // per person (enforced, protocol 1 or later) and every feature gate holds.
+  describe('requests.state on the device credential', () => {
+    const ENFORCED = new Date('2026-12-01T00:00:00Z');
+    const signedInDevice = { assistIdentityEnforcedAt: ENFORCED, assistPrincipalProtocolVersion: 1 };
+    const support = { enabled: true, showRequestSupport: true };
+
+    beforeEach(() => {
+      vi.stubEnv('ASSIST_IDENTITY_ROLLOUT', 'on');
+      vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
+      vi.mocked(getServiceManagementMode).mockResolvedValue('native');
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('is on for an enforced device on protocol 1 with every gate on', async () => {
+      mockHelperAuthDevice(signedInDevice);
+      vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(support as never);
+      expect((await config()).requests).toEqual({ state: 'on' });
+      expect(lookupLivePrincipalToken).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the device reports protocol 0', { ...signedInDevice, assistPrincipalProtocolVersion: 0 }, support, 'native', 'on'],
+      ['the device is not enforced', { ...signedInDevice, assistIdentityEnforcedAt: null }, support, 'native', 'on'],
+      ['the policy hides request support', signedInDevice, { enabled: true, showRequestSupport: false }, 'native', 'on'],
+      ['Service Management is off for the partner', signedInDevice, support, 'off', 'on'],
+      ['the requests rollout is off', signedInDevice, support, 'native', 'off'],
+    ] as const)('is off when %s', async (_label, device, policy, mode, rollout) => {
+      vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', rollout);
+      vi.mocked(getServiceManagementMode).mockResolvedValue(mode);
+      mockHelperAuthDevice(device);
+      vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(policy as never);
+      expect((await config()).requests).toEqual({ state: 'off' });
+    });
+
+    it('says nothing about who is signed in', async () => {
+      mockHelperAuthDevice(signedInDevice);
+      vi.mocked(buildHelperConfigUpdate).mockResolvedValueOnce(support as never);
+      const body = await config();
+      expect(body.requests).toEqual({ state: 'on' });
+      expect(JSON.stringify(body)).not.toMatch(/principal|displayUsername|owner/i);
+    });
   });
 
   it('a firstTab the server does not know reads as home', async () => {

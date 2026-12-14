@@ -166,13 +166,13 @@ describe('IP history retention worker', () => {
     createIPHistoryRetentionWorker();
     const before = Date.now();
 
-    await capturedWorkerProcessor.current!({ data: { retentionDays: 30, batchSize: 4, maxBatches: 5 } });
+    await capturedWorkerProcessor.current!({ data: { retentionDays: 120, batchSize: 4, maxBatches: 5 } });
 
     const iso = JSON.stringify(dbExecuteMock.mock.calls).match(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/)?.[0];
     expect(iso).toBeTruthy();
     const ageDays = (before - new Date(iso!).getTime()) / 86_400_000;
-    expect(ageDays).toBeGreaterThan(29.9);
-    expect(ageDays).toBeLessThan(30.1);
+    expect(ageDays).toBeGreaterThan(119.9);
+    expect(ageDays).toBeLessThan(120.1);
   });
 
   // Repeatable jobs already queued in Redis from the previous release carry no

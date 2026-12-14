@@ -276,7 +276,7 @@ func (r *nativePromptRenderer) runIndicatorConfirm(ctx context.Context, promptID
 	if action == "" {
 		return // timed out or hidden: the agent keeps the step
 	}
-	r.reply(ipc.TypePromptAction, ipc.PromptActionRequest{PromptID: promptID, Rev: show.Rev, Lease: show.Lease, ActionID: action, Via: ipc.PromptViaClick})
+	r.reply(ipc.TypePromptAction, ipc.PromptActionRequest{PromptID: promptID, Rev: show.Rev, Lease: show.Lease, ActionID: action, Via: out.via()})
 }
 
 // showNativeIndicator draws the pill for a prompt through the shared banner

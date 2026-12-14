@@ -187,6 +187,12 @@ async function monitorsFromAssignments(assignments: AssignmentRow[], executor: D
     if (a.parentPolicyId) policyIds.add(a.parentPolicyId);
   }
 
+  // Every monitor this resolver returns comes from a `config_policy_monitors`
+  // row read here. The alert sweep's skip test (`alertSweepScope.ts`, #13616)
+  // relies on that: it treats a monitor no policy attaches as unable to reach
+  // any device. A second source of monitors must be added there too, or the
+  // sweep will skip devices it should evaluate
+  // (`alertSweepScope.integration.test.ts` runs both against each other).
   const attachmentRows = await executor
     .select({
       configPolicyId: configPolicyFeatureLinks.configPolicyId,

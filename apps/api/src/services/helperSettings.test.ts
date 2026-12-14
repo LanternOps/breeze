@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Each db.select() call takes the next queued outcome. The chain is thenable
 // at every step, so `.where()` (awaited directly) and `.limit()` both resolve.
@@ -50,7 +50,22 @@ vi.mock('./helperPrincipalTokens', () => ({ revokePrincipalTokens: revoke }));
 const redis = { get: vi.fn(), set: vi.fn() };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redis) }));
 
-import { buildHelperConfigUpdate, helperSettingsFromRows } from './helperSettings';
+// The real resolver by default; a test can make it throw once.
+vi.mock('./portalUrl', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./portalUrl')>();
+  return { portalBase: vi.fn(() => actual.portalBase()) };
+});
+
+import { buildHelperConfigUpdate, helperSettingsFromRows, withAssistPortalDefault, type HelperSettings } from './helperSettings';
+import { portalBase } from './portalUrl';
+
+/** Only the given URL decides portalBase(): no other candidate is set. */
+function stubPortalEnv(appUrl: string) {
+  vi.stubEnv('PUBLIC_PORTAL_URL', '');
+  vi.stubEnv('DASHBOARD_URL', '');
+  vi.stubEnv('PORTAL_BASE_PATH', '');
+  vi.stubEnv('PUBLIC_APP_URL', appUrl);
+}
 
 /** No helper policy link matches, so the legacy org flag decides. */
 function queueNoPolicyMatch() {
@@ -141,6 +156,58 @@ describe('buildHelperConfigUpdate', () => {
 
     await expect(buildHelperConfigUpdate('dev-1', 'org-1')).rejects.toThrow('connection terminated');
     expect(redis.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('withAssistPortalDefault (Assist "Open Breeze Portal")', () => {
+  const BASE: HelperSettings = { enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true };
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('sends the customer portal base when no policy sets a portal link', () => {
+    stubPortalEnv('https://app.example.test');
+    expect(withAssistPortalDefault(BASE)).toEqual({ ...BASE, portalUrl: 'https://app.example.test/portal' });
+  });
+
+  it('keeps a policy-set portal link', () => {
+    stubPortalEnv('https://app.example.test');
+    const settings = { ...BASE, portalUrl: 'https://support.example.test' };
+    expect(withAssistPortalDefault(settings)).toEqual(settings);
+  });
+
+  it('sends no link when the portal base is not https (the app would refuse it)', () => {
+    stubPortalEnv('http://app.example.test');
+    expect(withAssistPortalDefault(BASE)).toEqual(BASE);
+    expect('portalUrl' in withAssistPortalDefault(BASE)).toBe(false);
+  });
+
+  it('sends no link and does not throw when the portal base cannot be built', () => {
+    stubPortalEnv('https://app.example.test');
+    vi.mocked(portalBase).mockImplementationOnce(() => { throw new Error('no host'); });
+    expect(withAssistPortalDefault(BASE)).toEqual(BASE);
+  });
+
+  it('defaults a cached settings object that predates the default, without changing it', () => {
+    stubPortalEnv('https://app.example.test');
+    const cached = { ...BASE };
+    expect(withAssistPortalDefault(cached).portalUrl).toBe('https://app.example.test/portal');
+    expect(cached).toEqual(BASE);
+  });
+
+  it('the device cache never stores the default', async () => {
+    stubPortalEnv('https://app.example.test');
+    queue.length = 0;
+    redis.get.mockResolvedValue(null);
+    redis.set.mockResolvedValue('OK');
+    queueNoPolicyMatch();
+    queue.push({ rows: [{ settings: { helper: { enabled: true } } }] });
+
+    const settings = await buildHelperConfigUpdate('dev-1', 'org-1');
+
+    expect(settings.portalUrl).toBeUndefined();
+    const written = redis.set.mock.calls.find(([key]) => key === 'helper:settings:v2:device:dev-1');
+    expect(written).toBeDefined();
+    expect(JSON.stringify(written)).not.toContain('example.test/portal');
   });
 });
 

@@ -21,6 +21,8 @@
  */
 import './loadEnv';
 
+import { appendFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { beforeAll, afterAll, beforeEach } from 'vitest';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
@@ -29,11 +31,12 @@ import { assertTestDatabaseUrlSafe } from '../../testUtils/integrationDatabaseSa
 import { REDIS_CLIENT_BASE_OPTIONS } from '../../services/redis';
 import { __resetAgentAuthNegativeCacheForTests } from '../../middleware/agentAuthNegativeCache';
 import { __resetHotPathCachesForTests } from '../../services/hotPathCacheRegistry';
+import { sharedCatalogDrift, snapshotSharedCatalog, type CatalogSnapshot } from './sharedCatalogGuard';
 
 // Load test environment variables
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test';
 const DATABASE_URL_APP = process.env.DATABASE_URL_APP || 'postgresql://breeze_app:breeze_test@localhost:5433/breeze_test';
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6380';
+const REDIS_URL = process.env.REDIS_URL || 'redis://:breeze_test@localhost:6380';
 
 // Ensure JWT_SECRET is set for auth tests
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-must-be-at-least-32-characters-long';
@@ -242,6 +245,7 @@ const CLEANUP_TABLES = [
   'backup_erasure_manifests',
   'backup_erasure_fence_refs',
   'device_commands',
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_metrics',
@@ -399,16 +403,63 @@ export async function cleanupRedis() {
 }
 
 // Global setup hooks for vitest
+let catalogBefore: CatalogSnapshot | undefined;
+
+// Vitest isolates each file. Aggregate here so profiling adds one local write
+// per file, even in suites with hundreds of database resets. retry-shard owns
+// the temporary file and gives each process and attempt a separate path.
+const profilePath = process.env.BREEZE_INTEGRATION_PROFILE;
+const profile = { resetMs: 0, resets: 0, catalogMs: 0, snapshots: 0 };
+const now = performance.now.bind(performance);
+
+async function catalogSnapshot() {
+  const start = now();
+  try {
+    return await snapshotSharedCatalog(testClient);
+  } finally {
+    profile.catalogMs += now() - start;
+    profile.snapshots++;
+  }
+}
+
 beforeAll(async () => {
   await setupIntegrationTests();
+  catalogBefore = await catalogSnapshot();
 });
 
 afterAll(async () => {
-  await teardownIntegrationTests();
+  try {
+    if (catalogBefore) {
+      const drift = sharedCatalogDrift(catalogBefore, await catalogSnapshot());
+      if (drift.length > 0) {
+        throw new Error(
+          `This file left ${drift.length} shared schema object(s) different from how it found them (#12773). `
+            + 'Replay migrations through replayMigration(), or restore what the test changed:\n  '
+            + drift.join('\n  '),
+        );
+      }
+    }
+  } finally {
+    if (profilePath) {
+      try {
+        appendFileSync(profilePath, `${JSON.stringify(profile)}\n`);
+      } catch {
+        // A profiling failure must never replace the guard error or skip teardown.
+        console.warn('Could not record integration hook timings');
+      }
+    }
+    await teardownIntegrationTests();
+  }
 });
 
 beforeEach(async () => {
-  await cleanupDatabase();
+  const start = now();
+  try {
+    await cleanupDatabase();
+  } finally {
+    profile.resetMs += now() - start;
+    profile.resets++;
+  }
   // #8050 — the agent-auth negative cache is in-process state that outlives
   // the truncate above: a rejection cached against one test's (agentId, token)
   // must not answer the next test, which may seed that same pair as valid.

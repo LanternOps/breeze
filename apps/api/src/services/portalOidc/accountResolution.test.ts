@@ -565,7 +565,7 @@ describe('step 4 — new person (login, no identity)', () => {
     expect(out).toEqual({ kind: 'session', portalUserId: USER, orgId: ORG, authEpoch: 1, entraTenantId: TID, via: 'instant' });
     expect(m.createIdentityOnlyAccount).toHaveBeenCalledWith(expect.anything(), {
       orgId: ORG, provider: 'entra', tid: TID, oid: OID, email: 'jane@acme.example', name: 'Jane',
-      contactAddress: 'jane@acme.example', actorUserId: null, writer: 'sso_instant', now: NOW,
+      contactAddress: 'jane@acme.example', actorUserId: null, writer: 'sso_instant', now: NOW, seriesRecipientGrowth: 'login_self_provisioned_address',
     });
   });
 
@@ -873,7 +873,7 @@ describe('W7 google', () => {
       expect(await resolvePortalOidcSignIn(gInput())).toEqual(gSession({ authEpoch: 1, via: 'instant' }));
       expect(m.createIdentityOnlyAccount).toHaveBeenCalledWith(expect.anything(), {
         orgId: ORG, provider: 'google', sub: SUB, email: EMAIL, name: 'Pat',
-        contactAddress: EMAIL, actorUserId: null, writer: 'sso_instant', now: NOW,
+        contactAddress: EMAIL, actorUserId: null, writer: 'sso_instant', now: NOW, seriesRecipientGrowth: 'login_self_provisioned_address',
       });
       expect(gm.lockVerifiedDomainRow).toHaveBeenCalledWith(expect.anything(), { orgId: ORG, domain: HD, verifiedAt: VERIFIED_AT });
     });

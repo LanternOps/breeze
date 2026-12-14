@@ -12,6 +12,7 @@ import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupProviderConfig, resolveBackupDestinationError, type BackupProviderConfig } from '../../services/backupProviderConfig';
 import { backupReadCredentialPayload } from '../../services/backupCommandCredentials';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
 import type { AiOriginRef } from '@breeze/shared';
 import { publishEvent } from '../../services/eventBus';
 import { BACKUP_LOW_READINESS_THRESHOLD } from './constants';
@@ -61,6 +62,14 @@ export class BackupVerificationDispatchError extends Error {
     super(message);
     this.name = 'BackupVerificationDispatchError';
     this.statusCode = statusCode;
+  }
+}
+
+/** The device's organization or partner is not active: not an enqueue failure. */
+export class BackupVerificationTenantInactiveError extends BackupVerificationDispatchError {
+  constructor(message: string) {
+    super(message, 409);
+    this.name = 'BackupVerificationTenantInactiveError';
   }
 }
 
@@ -783,6 +792,9 @@ async function runBackupVerificationInternal(
     }
   );
 
+  if (dispatchResult.error && isTenantInactiveRefusal(dispatchResult)) {
+    throw new BackupVerificationTenantInactiveError(dispatchResult.error);
+  }
   if (dispatchResult.error) {
     // The queue deliberately makes an org mismatch indistinguishable from a
     // missing device. Record the revoked pairing without revealing its new owner.

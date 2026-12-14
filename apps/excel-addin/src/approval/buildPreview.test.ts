@@ -11,7 +11,7 @@ describe('buildWritePreview', () => {
       address: 'B2',
       cells: [['new', 'same']],
     });
-    expect(preview).toEqual({
+    expect(preview).toMatchObject({
       kind: 'grid',
       toolName: 'write_range',
       target: 'Sheet1!B2:C2',
@@ -30,7 +30,7 @@ describe('buildWritePreview', () => {
       cells: Array.from({ length: rows }, () => Array.from({ length: cols }, () => 'x')),
     });
     expect(preview.kind).toBe('summary');
-    expect(preview.target).toBe('A1');
+    expect(preview.target).toBe('Sheet1!A1:J30');
     expect((preview as { description: string }).description).toContain('300 cells');
   });
 
@@ -56,10 +56,10 @@ describe('buildWritePreview', () => {
       address: 'A1:B2',
       format: { bold: true },
     });
-    expect(fmt).toMatchObject({ kind: 'summary', target: 'A1:B2' });
+    expect(fmt).toMatchObject({ kind: 'summary', target: 'Sheet1!A1:B2' });
     expect((fmt as { description: string }).description).toContain('bold');
     const table = await buildWritePreview('create_table', { address: 'A1:C10' });
-    expect(table).toMatchObject({ kind: 'summary', target: 'A1:C10' });
+    expect(table).toMatchObject({ kind: 'summary', target: 'Sheet1!A1:C10' });
   });
 
   it('summarizes create_pivot_table with source, rows, and values', async () => {
@@ -70,7 +70,7 @@ describe('buildWritePreview', () => {
       columns: ['Quarter'],
       values: [{ field: 'Revenue', aggregation: 'sum' }, { field: 'Units' }],
     });
-    expect(pivot).toMatchObject({ kind: 'summary', target: 'H1' });
+    expect(pivot).toMatchObject({ kind: 'summary', target: 'Sheet1!H1' });
     const desc = (pivot as { description: string }).description;
     expect(desc).toContain('A1:F500');
     expect(desc).toContain('Region');
@@ -84,7 +84,7 @@ describe('buildWritePreview', () => {
       chartType: 'line',
       title: 'Quarterly revenue',
     });
-    expect(chart).toMatchObject({ kind: 'summary', target: 'A1:D12' });
+    expect(chart).toMatchObject({ kind: 'summary', target: 'Sheet1!A1:D12' });
     const desc = (chart as { description: string }).description;
     expect(desc).toContain('line');
     expect(desc).toContain('A1:D12');

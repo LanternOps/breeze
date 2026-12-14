@@ -88,7 +88,7 @@ vi.mock('../services/ticketEvents', () => ({
   enqueueTicketEvent: enqueueTicketEventMock,
 }));
 
-import { publishOutboxRows } from './ticketOutboxPublisher';
+import { publishOutboxRows, requesterReplyNotificationFromOutboxRow, TICKET_OUTBOX_EVENT_BUS_TYPES } from './ticketOutboxPublisher';
 import { captureException } from '../services/sentry';
 import * as dbModule from '../db';
 import * as fs from 'node:fs';
@@ -124,6 +124,48 @@ describe('ticketOutboxPublisher.publishOutboxRows', () => {
     vi.resetAllMocks();
     publishEventMock.mockResolvedValue('event-id-1');
     closeMock.mockResolvedValue(undefined);
+  });
+
+  it('queues a requester reply once and drains it without publishing to subscribers', async () => {
+    const payload = { commentId: 'c', previousTicketId: null, channel: 'assist', liveUserId: 'u' };
+    const row = claimedRow({ id: 9, event_type: 'ticket.requester_replied', payload });
+    executeMock.mockResolvedValueOnce([]).mockResolvedValueOnce([row]);
+    const chain = makeUpdateChain();
+    updateMock.mockReturnValue(chain);
+    expect(await publishOutboxRows()).toEqual({ published: 1, skipped: 0 });
+    expect(enqueueTicketEventMock).toHaveBeenCalledTimes(1);
+    expect(enqueueTicketEventMock).toHaveBeenCalledWith({
+      type: row.event_type, ticketId: 'ticket-1', orgId: 'org-1', actorUserId: null,
+      partnerId: null, eventId: 'ticket-outbox-9', payload,
+    });
+    expect(publishEventMock).not.toHaveBeenCalled();
+    expect(Object.keys(TICKET_OUTBOX_EVENT_BUS_TYPES)).not.toContain(row.event_type);
+    expect(chain.where).toHaveBeenCalledWith({ markedPublishedIds: [9] });
+  });
+
+  it('drains invalid channels but retries a failed reply enqueue', async () => {
+    const event_type = 'ticket.requester_replied';
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bad = claimedRow({ event_type, payload: { channel: 'console' } });
+    const good = claimedRow({ id: 2, event_type, payload: { channel: 'email', commentId: 3 } });
+    expect(requesterReplyNotificationFromOutboxRow(claimedRow())).toBeNull();
+    expect(requesterReplyNotificationFromOutboxRow(good)?.payload).toEqual({
+      channel: 'email', commentId: null, previousTicketId: null, liveUserId: null,
+    });
+    executeMock.mockResolvedValueOnce([]).mockResolvedValueOnce([bad, good]);
+    enqueueTicketEventMock.mockRejectedValueOnce(new Error('queue unavailable'));
+    const chain = makeUpdateChain();
+    updateMock.mockReturnValue(chain);
+    try {
+      await publishOutboxRows();
+      const message = '[TicketOutboxPublisher] Invalid outbox row 1 (ticket.requester_replied)';
+      expect(log).toHaveBeenNthCalledWith(1, message);
+      expect(captureException).toHaveBeenNthCalledWith(1, new Error(message));
+    } finally {
+      log.mockRestore();
+    }
+    expect(enqueueTicketEventMock).toHaveBeenCalledTimes(1);
+    expect(chain.where).toHaveBeenCalledWith({ markedPublishedIds: [1] });
   });
 
   it('publishes a claimed ticket.created row onto the eventBus, id-only payload, marks published', async () => {

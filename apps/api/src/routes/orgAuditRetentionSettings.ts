@@ -60,14 +60,18 @@ export function registerOrgAuditRetentionSettingsRoutes(orgRoutes: Hono) {
       if (org instanceof Response) return org;
 
       const auth = c.get('auth') as AuthContext;
+      const orgScoped = auth.scope === 'organization';
       let data;
       try {
-        // An org-scoped caller (the customer-side Org
-        // Admin) cannot shorten retention below the floor — see
-        // AUDIT_RETENTION_ORG_FLOOR_DAYS's doc comment. A partner- or
-        // system-scope caller on this same route is unaffected.
+        // An org-scoped caller (the customer-side Org Admin) cannot shorten
+        // retention below the floor — see AUDIT_RETENTION_ORG_FLOOR_DAYS's doc
+        // comment. A partner- or system-scope caller has no floor, but a
+        // shortening it saves waits out a grace period with partner notice
+        // (AUDIT_RETENTION_REDUCTION_GRACE_DAYS).
         data = await upsertOrgAuditRetentionPolicy(org.id, body.retentionDays, {
-          enforceOrgFloor: auth.scope === 'organization',
+          enforceOrgFloor: orgScoped,
+          delayReduction: !orgScoped,
+          requestedBy: { email: auth.user?.email ?? null },
         });
       } catch (err) {
         if (err instanceof AuditRetentionFloorError) {
@@ -76,13 +80,23 @@ export function registerOrgAuditRetentionSettingsRoutes(orgRoutes: Hono) {
         throw err;
       }
 
-      writeRouteAudit(c, {
-        orgId: org.id,
+      const event = {
         action: 'organization.audit_retention.update',
         resourceType: 'organization',
         resourceId: org.id,
-        details: { retentionDays: body.retentionDays }
-      });
+        details: {
+          retentionDays: body.retentionDays,
+          ...(data.pendingEffectiveAt ? { effectiveAt: data.pendingEffectiveAt } : {}),
+        },
+      };
+      writeRouteAudit(c, { ...event, orgId: org.id });
+      // The org row above sits in the trail this change may shorten, so a
+      // partner- or system-scope change is also recorded at partner level
+      // (org_id NULL; partner_id from the caller's partner scope, NULL for
+      // system scope). The org prune job never deletes those rows.
+      if (!orgScoped) {
+        writeRouteAudit(c, { ...event, orgId: null });
+      }
 
       return c.json({ data });
     }

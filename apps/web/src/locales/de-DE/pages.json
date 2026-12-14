@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Kontolöschungsanfrage",
     "adminAccountDeletionRequests": "Kontolöschungsanfragen",
     "adminAiKillSwitch": "KI-Notausschalter",
+    "adminPreviewFeatures": "Vorschaufunktionen",
     "adminConnectedApps": "Verbundene Apps (Admin)",
     "adminLlmProviderCatalog": "LLM-Anbieterkatalog",
     "adminQuarantined": "Geräte in Quarantäne",

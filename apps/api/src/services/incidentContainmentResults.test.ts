@@ -79,7 +79,22 @@ function wireDb() {
   });
 }
 
-const actionUpdate = () => setCalls.find((c) => c.table === incidentActions)?.fields;
+/**
+ * The action update's fields, with `result` read back from the SQL that
+ * writes it (the stored placement keys plus this JSON object param).
+ */
+const actionUpdate = () => {
+  const fields = setCalls.find((c) => c.table === incidentActions)?.fields as Record<string, unknown> | undefined;
+  if (!fields) return fields;
+  const chunks = (fields.result as { queryChunks?: unknown[] })?.queryChunks;
+  if (!chunks) return fields;
+  for (const chunk of chunks) {
+    const value = typeof chunk === 'string' ? chunk : (chunk as { value?: unknown })?.value;
+    if (typeof value !== 'string' || !value.startsWith('{')) continue;
+    try { return { ...fields, result: JSON.parse(value) }; } catch { /* not the param */ }
+  }
+  throw new Error('action update carries no JSON result');
+};
 const incidentUpdate = () => setCalls.find((c) => c.table === incidents)?.fields;
 
 /** The entries the SQL `timeline || $json::jsonb` append carries (the JSON param). */

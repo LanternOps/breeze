@@ -107,6 +107,50 @@ export async function resolveSeriesRuleContactIds(args: {
   return [...new Set(matches.filter((row) => isValidRecipientEmail(row.email)).map((row) => row.contactId))];
 }
 
+/**
+ * Whether `rule` names this contact in its org, whatever its current address:
+ * the same arms as the worker's match (org-level primary, org-level role
+ * responsibilities), without the address-validity filter, so a contact with
+ * no address yet that the rule names still counts.
+ */
+export async function seriesRuleNamesContact(args: {
+  orgId: string;
+  contactId: string;
+  rule: SeriesRecipientRule;
+  tx?: Pick<typeof db, 'select'>;
+}): Promise<boolean> {
+  const tx = args.tx ?? db;
+  const roles = args.rule.roles.filter(
+    (role): role is ContactRole => (CONTACT_ROLES as readonly string[]).includes(role),
+  );
+  const resolved = await resolveOrganizationResponsibilitiesForOrgs(tx, { orgIds: [args.orgId], roles });
+  const condition = ruleCondition(args.rule, [...new Set(resolved.map((assignment) => assignment.contactId))]);
+  if (!condition) return false;
+  const [match] = await tx
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.orgId, args.orgId), eq(contacts.id, args.contactId), condition))
+    .limit(1);
+  return Boolean(match);
+}
+
+/**
+ * Whether `rule` names a contact in the state a write is about to leave it
+ * in, before that write: the same two arms as the stored-row match
+ * (`ruleCondition`): the organization's primary contact (org-level and
+ * primary), or an org-level holder of one of the rule's roles.
+ * `orgLevelRoles` is the contact's role set held at Organization scope once
+ * the write is applied.
+ */
+export function seriesRuleNamesProjectedContact(
+  rule: SeriesRecipientRule,
+  contact: { isPrimary: boolean; siteId: string | null; orgLevelRoles: readonly string[] },
+): boolean {
+  if (rule.primaryContact && contact.isPrimary && contact.siteId === null) return true;
+  const roles = rule.roles.filter((role) => (CONTACT_ROLES as readonly string[]).includes(role));
+  return roles.some((role) => contact.orgLevelRoles.includes(role));
+}
+
 async function loadOverrides(
   reportIds: readonly string[],
   tx: SeriesTx,

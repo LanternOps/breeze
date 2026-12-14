@@ -68,7 +68,9 @@ import { listSnapshotDirectory, resolveSelectedSnapshotPathsInDb, searchSnapshot
 import { snapshotIndexEntries } from '../../services/backupSnapshotIndexEntries';
 import { orgContext } from './backupWriteFixtures';
 
-const run = it.runIf(!!process.env.DATABASE_URL && process.env.BREEZE_BACKUP_ACCEPTANCE === '1');
+const acceptance = !!process.env.DATABASE_URL && process.env.BREEZE_BACKUP_ACCEPTANCE === '1';
+const seedScale = process.env.BREEZE_BACKUP_SEED_SCALE === '1';
+const run = it.runIf(acceptance && !seedScale);
 
 const TOTAL_ENTRIES = 1_100_000;
 type IndexFormat = 'rows' | 'delta';
@@ -312,3 +314,12 @@ describe.each(FORMATS)('file index acceptance at 1.1M entries, %s format', (form
     }
   }, 1_800_000);
 });
+
+// #13549 W00b. The seed switch selects W00b instead of the 1.1M suite.
+const runSeedRows = it.runIf(acceptance && seedScale && FORMATS.includes('rows'));
+runSeedRows('W00b hydrates a seed checkpoint and successor as rows', async () => {
+  const { hydrateSeedPair } = await import('./helpers/backupSeedScale');
+  const pair = await hydrateSeedPair('rows');
+  expect(pair.base.rows).toBe(pair.base.entries);
+  expect(pair.successor.rows).toBe(pair.successor.entries);
+}, 7_200_000);

@@ -466,20 +466,38 @@ describe('system tools routes', () => {
   });
 
   describe('agent self-protection for BreezeAgent service', () => {
-    it('relays agent rejection when stopping the BreezeAgent service', async () => {
+    // #13646: a deliberate agent refusal is a 422, not a server fault.
+    it.each([
+      ['agent', 'BreezeAgent', 'cannot stop the Breeze agent service — the device will go offline and become unreachable'],
+      ['watchdog', 'breeze-watchdog', 'cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead'],
+      ['systemd target', 'reboot.target', 'target units cannot be started, stopped or restarted here'],
+      ['power service', 'systemd-poweroff.service', "systemd-poweroff.service changes the device's power or boot state and cannot be started, stopped or restarted here"],
+      ['launchd KeepAlive job', 'com.apple.syslogd', 'cannot stop com.apple.syslogd: launchd keeps it running (KeepAlive) and restarts it after a stop, and the plist it was loaded from is not installed in /Library/LaunchDaemons, so it cannot be unloaded and started again from here'],
+    ])('relays the agent refusal to stop the %s as a 422', async (_label, name, error) => {
+      for (const errorCode of [undefined, 'protected_service']) {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue({ status: 'failed', error, errorCode });
+
+        const res = await app.request(`/system-tools/devices/${deviceId}/services/${name}/stop`, {
+          method: 'POST'
+        });
+
+        expect(res.status, String(errorCode)).toBe(422);
+        expect(await res.json()).toEqual({ error, code: ERROR_CODES.AGENT_COMMAND_REJECTED });
+      }
+    });
+
+    it('audits the refusal to stop the BreezeAgent service as a failure', async () => {
       mockDeviceSelect();
       mockExecuteCommand.mockResolvedValue({
         status: 'failed',
         error: 'Cannot stop the Breeze agent service: operation blocked by self-protection'
       });
 
-      const res = await app.request(`/system-tools/devices/${deviceId}/services/BreezeAgent/stop`, {
+      await app.request(`/system-tools/devices/${deviceId}/services/BreezeAgent/stop`, {
         method: 'POST'
       });
 
-      expect(res.status).toBe(500);
-      const body = await res.json();
-      expect(body.error).toContain('self-protection');
       expect(createAuditLog).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'stop_service',

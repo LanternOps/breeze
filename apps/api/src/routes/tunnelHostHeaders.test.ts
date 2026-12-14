@@ -60,6 +60,12 @@ describe('device Set-Cookie (spec §5)', () => {
     expect(rewriteHostModeDeviceCookie('=__Host-bzt=evil', 'frame')).toBeNull();
     expect(rewriteHostModeDeviceCookie('', 'frame')).toBeNull();
   });
+
+  it('drops a cookie holding a control character instead of failing the response', () => {
+    expect(rewriteHostModeDeviceCookie('SID=a\u0000b; Path=/', 'frame')).toBeNull();
+    expect(rewriteHostModeDeviceCookie('SID=1; Path=/\r\nX: y', 'tab')).toBeNull();
+    expect(rewriteHostModeDeviceCookie('SID=1;\tHttpOnly', 'tab')).toBe('SID=1; HttpOnly; Secure; SameSite=Lax');
+  });
 });
 
 describe('upstream request headers', () => {

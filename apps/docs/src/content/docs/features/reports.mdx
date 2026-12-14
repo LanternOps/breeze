@@ -235,6 +235,19 @@ Add addresses to the **Email distribution list** (or `config.emailRecipients`) t
 
 The reports list also shows the next scheduled run time (e.g. "Next: Mon, Jul 6, 9:00 AM") and a recipient count badge on recurring reports.
 
+Each scheduled email sends report data out of Breeze, so adding recipients -- email addresses or organization contacts -- needs the `reports:export` permission and an MFA-verified session, on top of `reports:write`. Converting an address on the email list into a contact needs the same, and only accepts an address that is already on the list.
+
+When MFA is enforced (the default), API keys and MCP connections cannot complete MFA, so they cannot add or convert recipients. On a deployment that turns MFA off (`ENABLE_2FA=false`), an API key or MCP connection whose user holds `reports:export` can. The AI assistant's report tool does not change recipients either (use the recipient tool, or the report builder).
+
+A scheduled report runs as the user who last added or changed its recipients with the `reports:export` permission: each run re-checks that user's `reports:export` permission, and the report's site scope is kept. The user it runs as does not change when:
+
+- a user without `reports:export` removes a recipient or clears the email list;
+- the report is an organization's copy of a report series (it runs as the series owner);
+- the report was saved before site scopes, or was created by the platform or by a portal user;
+- the user's own site access does not cover the whole report.
+
+A scheduled report is sent to each contact at the contact's current email address. Changing the address of a contact who receives a scheduled report therefore needs `reports:export` and an MFA-verified session too, and makes that user the one each such report runs as. This also holds for a one-time or archived report, since it can be put back on a schedule. The change can be made from the contact's own edit form, a contact import or a directory sync. It is refused when a report the contact receives covers more than the user's own site access. The contact's other fields stay editable as before. A site's contact, the organization's billing contact and the billing settings cannot change such an address, and the whole save is refused: change it from the contact, or remove the contact from those reports first.
+
 ### Scheduled Auto-Evidence
 
 You can also attach one of the report types above to a [service deliverable](/features/contracts/#service-deliverables) as its evidence source. Set this up once, partner-wide, on a deliverable template item, and every organization the template applies to gets a period-correct evidence artifact generated automatically -- no technician has to remember to run and attach a report each period. Each generated artifact is reviewed before it's shown to the customer, and only becomes visible in the portal once its deliverable occurrence is marked **Delivered**.

@@ -59,9 +59,13 @@ import { resolveCallerPermissions, resolveCallerSiteScope } from './sitePermissi
 export const circuitRoutes = new Hono();
 
 // Asset circuits is a hidden feature (feature maturity registry): every /circuits route answers
-// like a path no router owns unless BREEZE_PREVIEW_FEATURES lists asset_circuits. Before
-// authentication, so a caller without credentials gets that same 404; once previewed, the normal
-// 401. This router owns the /circuits prefix alone (index.ts), so use('*') reaches nothing else.
+// like a path no router owns unless BREEZE_PREVIEW_FEATURES lists asset_circuits, or the caller
+// is signed in to a partner it is switched on for, or to one of that partner's organizations
+// (preview features per partner). The check runs before authentication: no credentials, a token
+// that fails verification and a partner without the grant all get that same 404 (requireFeature
+// reads the token quietly); a granted caller then goes through authentication as usual. Previewed
+// for the whole server, a caller without credentials gets the normal 401. This router owns the
+// /circuits prefix alone (index.ts), so use('*') reaches nothing else.
 circuitRoutes.use('*', requireFeature('asset_circuits'));
 circuitRoutes.use('*', authMiddleware);
 

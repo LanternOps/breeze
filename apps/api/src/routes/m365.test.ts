@@ -12,6 +12,8 @@ let tokenThrows = false;
 
 const { authOverrides } = vi.hoisted(() => ({ authOverrides: { current: null as Record<string, unknown> | null } }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../config/env', () => ({ M365_ENABLED: true }));
 vi.mock('../services/permissions', () => ({
   PERMISSIONS: {

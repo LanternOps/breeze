@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   resolveTargetsDetailed: vi.fn(),
   queue: vi.fn(),
   flag: vi.fn(),
+  maybeEnabled: vi.fn(),
   branding: vi.fn(),
   audit: vi.fn(async () => {}),
   supports: vi.fn(),
@@ -73,7 +74,7 @@ vi.mock('./resolveTargets', () => ({
   resolveTargetsDetailed: h.resolveTargetsDetailed,
 }));
 vi.mock('../../services/commandQueue', () => ({ queueCommandForExecution: h.queue }));
-vi.mock('../../services/helperSettings', () => ({ buildHelperConfigUpdate: h.flag }));
+vi.mock('../../services/helperSettings', () => ({ buildHelperConfigUpdate: h.flag, endpointMessagingMayBeEnabled: h.maybeEnabled }));
 vi.mock('../../services/endpointMessaging/brandingSnapshot', () => ({ resolveMessageBranding: h.branding }));
 vi.mock('../../services/commandMinVersion', () => ({ agentSupportsMessaging: h.supports }));
 vi.mock('../../services/auditEvents', () => ({ writeAuditEventAsync: h.audit }));
@@ -163,6 +164,7 @@ describe('POST /endpoint-messages (#8741)', () => {
     h.resolveTargetsDetailed.mockImplementation(async () => ({ groups: h.groups, denied: h.denied }));
     h.queue.mockImplementation(async (deviceId: string) => ({ command: { id: `cmd-${deviceId}`, status: 'sent' }, delivery: 'delivered' }));
     h.flag.mockResolvedValue({ endpointMessaging: { enabled: true } });
+    h.maybeEnabled.mockResolvedValue(true);
     h.branding.mockResolvedValue({ partnerId: PARTNER, senderIdentity: 'partner', branding: { companyName: 'Acme IT', displayName: 'Acme IT', accent: '#112233' } });
     h.supports.mockReturnValue(true);
     h.actorLimit.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
@@ -381,6 +383,47 @@ describe('POST /endpoint-messages (#8741)', () => {
     expect(h.queue).not.toHaveBeenCalled();
   });
 
+  it('refuses feature_disabled from one org-level check when no helper policy of the target orgs turns messaging on, before any per-device work or the actor budget', async () => {
+    h.groups = [group(ORG_A, [1, 2]), group(ORG_B, [3])];
+    h.maybeEnabled.mockResolvedValue(false);
+    const { res, json } = await post(baseBody({ targets: { deviceIds: [dev(1), dev(2), dev(3)] } }));
+    expect(res.status).toBe(403);
+    expect(json).toEqual({ error: 'feature_disabled' });
+    expect(h.maybeEnabled).toHaveBeenCalledTimes(1);
+    expect(new Set(h.maybeEnabled.mock.calls[0]![0] as string[])).toEqual(new Set([ORG_A, ORG_B]));
+    expect(h.flag).not.toHaveBeenCalled();
+    expect(h.actorLimit).not.toHaveBeenCalled();
+    expect(h.queue).not.toHaveBeenCalled();
+    expect(h.releaseIdem).toHaveBeenCalledWith(USER, MSG);
+  });
+
+  it('checks the actor send budget before resolving any device settings', async () => {
+    h.groups = [group(ORG_A, [1, 2])];
+    h.maybeEnabled.mockImplementation(async () => { h.order.push('maybeEnabled'); return true; });
+    h.flag.mockImplementation(async () => { h.order.push('flag'); return { endpointMessaging: { enabled: true } }; });
+    h.actorLimit.mockImplementation(async () => { h.order.push('actorLimit'); return { allowed: true, retryAfterSeconds: 0 }; });
+    const { res } = await post(baseBody({ targets: { deviceIds: [dev(1), dev(2)] } }));
+    expect(res.status).toBe(200);
+    expect(h.order.indexOf('maybeEnabled')).toBeLessThan(h.order.indexOf('actorLimit'));
+    expect(h.order.indexOf('actorLimit')).toBeLessThan(h.order.indexOf('flag'));
+  });
+
+  it('an actor over the send budget is refused before any device settings are resolved', async () => {
+    h.groups = [group(ORG_A, Array.from({ length: 50 }, (_, i) => i + 1))];
+    h.actorLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 321 });
+    const { res, json } = await post(baseBody({ targets: { orgId: ORG_A } }));
+    expect(res.status).toBe(429);
+    expect(json).toEqual({ error: 'rate_limited', retryAfterSeconds: 321 });
+    expect(h.flag).not.toHaveBeenCalled();
+  });
+
+  it('a send whose devices all turn out disabled after per-device resolution still spends one actor send', async () => {
+    h.flag.mockResolvedValue({ endpointMessaging: { enabled: false } });
+    const { res } = await post(baseBody());
+    expect(res.status).toBe(403);
+    expect(h.actorLimit).toHaveBeenCalledTimes(1);
+  });
+
   it('a rejected confirmation does not consume the actor send budget', async () => {
     h.groups = [group(ORG_A, Array.from({ length: 150 }, (_, i) => i + 1))];
     await post(baseBody({ targets: { orgId: ORG_A } }));
@@ -526,6 +569,24 @@ describe('POST /endpoint-messages (#8741)', () => {
     const { json } = await post(baseBody({ targets: { deviceIds: [dev(1), dev(2)] } }));
     expect(json.results[0]).toMatchObject({ errorCode: 'no_permission' });
     expect(json.results[1]).toMatchObject({ errorCode: 'offline_rejected' });
+  });
+
+  it('a device whose organization or partner is not active is failed:TENANT_INACTIVE and the others are still queued', async () => {
+    h.groups = [group(ORG_A, [1, 2])];
+    h.queue.mockImplementation(async (deviceId: string) =>
+      deviceId === dev(1)
+        ? {
+            error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+            refusal: 'tenant_inactive',
+          }
+        : { command: { id: `cmd-${deviceId}`, status: 'sent' }, delivery: 'delivered' });
+    const { res, json } = await post(baseBody({ targets: { deviceIds: [dev(1), dev(2)] } }));
+    expect(res.status).toBe(200);
+    expect(json.results).toEqual([
+      { deviceId: dev(1), orgId: ORG_A, status: 'failed', errorCode: 'TENANT_INACTIVE' },
+      { deviceId: dev(2), orgId: ORG_A, status: 'queued', commandId: `cmd-${dev(2)}` },
+    ]);
+    expect(h.markFailed).toHaveBeenCalledWith(`del-${dev(1)}`, 'TENANT_INACTIVE');
   });
 
   // --- behaviour 8: audit (never the body) -----------------------------------

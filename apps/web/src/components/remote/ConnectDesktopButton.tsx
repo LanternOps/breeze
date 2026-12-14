@@ -1057,7 +1057,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
                         same card reappears on every attempt (issue #2614). */}
                     {downloadInfo.os === 'linux' && (
                       <>
-                        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                        {/* The Linux viewer has no WebRTC, so it cannot open a
+                            device whose agent runs as a service, which is every
+                            Windows device (#9557, #11740). Say so before the
+                            download so nobody installs it for that purpose. */}
+                        <p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+                          {t('connectDesktopButton.fallback.linuxLimitation')}
+                        </p>
+                        <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
                           {t('connectDesktopButton.fallback.linuxFirstRun')}
                         </p>
                         {/* The AppImage mounts itself with FUSE 2, which current

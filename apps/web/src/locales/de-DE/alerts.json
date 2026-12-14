@@ -999,5 +999,13 @@
     "label": "Betroffenes Objekt",
     "backupWorkload": "Backup-Workload",
     "topologySite": "Topologiestandort"
+  },
+  "alertResolution": {
+    "automatically": "Automatisch",
+    "reason": {
+      "condition_cleared": "Die Bedingung ist nicht mehr erfüllt.",
+      "source_retired": "Der Monitor gilt für dieses Gerät nicht mehr.",
+      "expired": "Die Warnung ist abgelaufen."
+    }
   }
 }

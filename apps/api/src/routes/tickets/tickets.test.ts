@@ -69,7 +69,25 @@ const { assistMocks } = vi.hoisted(() => ({
     wantsPersonCondition: vi.fn((wants: boolean) => sql.raw(`WANTS_PERSON:${wants}`)),
   },
 }));
-vi.mock('./assistProjection', () => assistMocks);
+vi.mock('./assistProjection', async () => {
+  const { loadAssistLive } = await vi.importActual<typeof import('./assistProjection')>('./assistProjection');
+  return { ...assistMocks, loadAssistLive };
+});
+
+const readAssistPresenceHolder = vi.hoisted(() =>
+  vi.fn<typeof import('../../services/assistRequests/presence').readAssistPresenceHolder>().mockResolvedValue(null)
+);
+vi.mock('../../services/assistRequests/presence', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/assistRequests/presence')>(),
+  readAssistPresenceHolder,
+}));
+
+const replies = vi.hoisted(() => ({
+  unreadRepliesCondition: vi.fn((_user: string, value: boolean) => sql.raw(`UNREAD:${value}`)),
+  waitingForTechnicianCondition: vi.fn((_open: unknown, value: boolean) => sql.raw(`WAITING:${value}`)),
+  unreadReplyCounts: vi.fn(async () => new Map<string, number>()),
+}));
+vi.mock('./replyFilters', () => replies);
 
 // #9180 — the queue's checklist progress comes from ONE grouped count.
 vi.mock('../../services/ticketChecklistService', async () => {
@@ -134,6 +152,7 @@ vi.mock('../../db', () => ({
       // the bytea `data` column (spec D10).
       ...(lastSelectColumns.push(cols) ? {} : {}),
       from: vi.fn(() => ({
+        innerJoin: vi.fn().mockReturnThis(),
         leftJoin: vi.fn(() => ({
           leftJoin: vi.fn(() => ({
             leftJoin: vi.fn(() => ({
@@ -542,6 +561,33 @@ describe('GET /tickets', () => {
       serialized = JSON.stringify(lastWhereArgs[0]!.conditions);
       expect(serialized).not.toContain('migrationWindowId');
     }
+  });
+
+  it.each([true, false])('applies both reply filters (%s) to the page and total', async value => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets?unreadReplies=${value}&waitingForTechnician=${value}`);
+    expect(res.status).toBe(200);
+    expect(replies.unreadRepliesCondition).toHaveBeenCalledWith('u-1', value);
+    expect(replies.waitingForTechnicianCondition).toHaveBeenCalledWith(['new', 'open', 'pending', 'on_hold'], value);
+    expect(lastWhereArgs).toHaveLength(2);
+    for (const where of lastWhereArgs) {
+      expect(JSON.stringify(where.conditions)).toContain(`UNREAD:${value}`);
+      expect(JSON.stringify(where.conditions)).toContain(`WAITING:${value}`);
+    }
+  });
+
+  it.each(['unreadReplies', 'waitingForTechnician'])('rejects invalid %s', async key => {
+    expect((await makeApp().request(`/tickets?${key}=1`)).status).toBe(400);
+  });
+
+  it('loads unread replies once for the page and defaults missing counts to zero', async () => {
+    dbSelectMock.mockResolvedValueOnce([{ id: TICKET_ID }, { id: CONTACT_ID }]).mockResolvedValueOnce([{ count: 2 }]);
+    replies.unreadReplyCounts.mockResolvedValueOnce(new Map([[TICKET_ID, 2]]));
+    const res = await makeApp().request('/tickets');
+    expect(await res.json()).toMatchObject({ data: [
+      { id: TICKET_ID, unreadReplies: 2 }, { id: CONTACT_ID, unreadReplies: 0 },
+    ] });
+    expect(replies.unreadReplyCounts).toHaveBeenCalledExactlyOnceWith('u-1', [TICKET_ID, CONTACT_ID]);
   });
 
   it('wantsPerson=true lists only tickets whose request wants a person', async () => {
@@ -1825,6 +1871,42 @@ describe('POST /tickets/bulk', () => {
     );
   });
 
+  it('a mixed-org bulk action writes one audit row per org, each with only that org\'s ids and counts', async () => {
+    const T3 = 'cccccccc-1111-4222-8333-444455556666';
+    const T4 = 'dddddddd-1111-4222-8333-444455556666';
+    dbSelectMock
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T1, orgId: 'org-a' }])
+      .mockResolvedValueOnce([]) // T3: out of scope or missing
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T2, orgId: 'org-b' }])
+      .mockResolvedValueOnce([{ ...STUB_TICKET, id: T4, orgId: 'org-a' }]);
+    serviceMocks.changeTicketStatus
+      .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
+      .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
+      .mockRejectedValueOnce(new TicketServiceError('Cannot transition ticket from closed to pending', 409, 'INVALID_TRANSITION'));
+
+    const res = await post({ ticketIds: [T1, T3, T2, T4], action: 'status', status: 'pending' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data).toEqual({ updated: 2, skipped: 2, failed: 0, skippedReasons: { OUT_OF_SCOPE: 1, INVALID_TRANSITION: 1 }, total: 4 });
+
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(2);
+    const rows = writeRouteAuditMock.mock.calls.map(([, row]) => row);
+    const byOrg = new Map(rows.map((r: any) => [r.orgId, r]));
+    expect(byOrg.get('org-a')).toMatchObject({
+      action: 'ticket.bulk_status',
+      resourceType: 'ticket',
+      resourceId: T1,
+      details: { ticketIds: [T1, T4], updated: 1, skipped: 1, failed: 0, skippedReasons: { INVALID_TRANSITION: 1 } },
+    });
+    expect(byOrg.get('org-b')).toMatchObject({
+      action: 'ticket.bulk_status',
+      resourceId: T2,
+      details: { ticketIds: [T2], updated: 1, skipped: 0, failed: 0, skippedReasons: {} },
+    });
+    // An id no org could account for (out of scope or missing) is in no row.
+    for (const r of rows as any[]) expect(r.details.ticketIds).not.toContain(T3);
+  });
+
   it('bulk assign with null assigneeId (unassign) passes null to the service', async () => {
     dbSelectMock.mockResolvedValue([STUB_TICKET]);
     serviceMocks.assignTicket.mockResolvedValue({ ...STUB_TICKET, assignedTo: null });
@@ -2449,6 +2531,18 @@ describe('GET /tickets/:id comment attachments (W08 #3902)', () => {
 
   beforeEach(() => { vi.clearAllMocks(); resetAuth(); lastSelectColumns.length = 0; });
 
+  it.each(['technician', 'form'])('projects comment provenance and the %s starter', async entryPoint => {
+    const startedBy = entryPoint === 'technician' ? { name: 'Sam' } : null;
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[T, { block: { entryPoint, startedBy }, folded: false }]]));
+    const comment = { id: 'c-1', ticketId: T, channel: 'email', authorRole: 'requester' };
+    rigDetail([comment], []);
+    const res = await makeApp().request(`/tickets/${T}`);
+    expect((await res.json()).data).toMatchObject({ assist: { entryPoint, startedBy }, comments: [comment] });
+    expect(lastSelectColumns).toContainEqual(expect.objectContaining({
+      channel: expect.anything(), authorRole: expect.anything(),
+    }));
+  });
+
   it('groups attachments onto their parent comment', async () => {
     rigDetail(
       [{ id: 'c-1', ticketId: T, content: 'see photo', deletedAt: null, createdAt: new Date() },
@@ -2762,11 +2856,12 @@ describe('slaBusinessMinutesRemaining (#8973 W4)', () => {
   });
 });
 
+const ASSIST_BLOCK = {
+  entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
+  deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
+};
+
 describe('Assist requests in the technician view (#13240 W05)', () => {
-  const ASSIST_BLOCK = {
-    entryPoint: 'form', wantsPerson: true, blocking: true, ownerDisplayName: 'dlopez',
-    deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: false,
-  };
   beforeEach(() => {
     vi.clearAllMocks();
     resetAuth();
@@ -2778,7 +2873,7 @@ describe('Assist requests in the technician view (#13240 W05)', () => {
     dbSelectMock.mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
     assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: false }]]));
     const withRow = await (await makeApp().request(`/tickets/${TICKET_ID}`)).json();
-    expect(withRow.data.assist).toEqual(ASSIST_BLOCK);
+    expect(withRow.data.assist).toEqual({ ...ASSIST_BLOCK, live: null });
     expect(withRow.data.continuedAs).toBeNull();
     expect(assistMocks.loadAssistBlocks).toHaveBeenCalledWith([expect.objectContaining({ id: TICKET_ID, orgId: 'org-1' })], expect.objectContaining({ scope: 'partner' }));
     expect(assistMocks.loadContinuedAs).not.toHaveBeenCalled();
@@ -2834,5 +2929,98 @@ describe('Assist requests in the technician view (#13240 W05)', () => {
     assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map([['t-1', { block: ASSIST_BLOCK, folded: false }]]));
     const body = await (await makeApp().request('/tickets')).json();
     expect(body.data[0].assist).toEqual(ASSIST_BLOCK);
+  });
+});
+
+describe('who is live on the ticket detail (#13986)', () => {
+  const sam = { userId: 'u-sam', name: 'Sam' };
+  const detail = () => makeApp().request(`/tickets/${TICKET_ID}`);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAuth();
+    authRef.current.user = { ...DEFAULT_AUTH.user, id: 'u-alex' };
+    readAssistPresenceHolder.mockReset().mockResolvedValue(null);
+    dbSelectMock.mockReset().mockResolvedValueOnce([STUB_TICKET]).mockResolvedValue([]);
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map([[TICKET_ID, { block: ASSIST_BLOCK, folded: false }]]));
+  });
+
+  afterEach(() => {
+    assistMocks.loadAssistBlocks.mockResolvedValue(new Map());
+    readAssistPresenceHolder.mockReset().mockResolvedValue(null);
+    resetAuth();
+  });
+
+  it('keeps the assist block with null live when nobody is live', async () => {
+    const body = await (await detail()).json();
+    expect(body.data.assist).toEqual({ ...ASSIST_BLOCK, live: null });
+  });
+
+  it('shows Alex the name of the holder without the user id', async () => {
+    readAssistPresenceHolder.mockResolvedValueOnce(sam);
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: 'Sam', self: false });
+    expect(readAssistPresenceHolder).toHaveBeenCalledWith(TICKET_ID, expect.any(Function));
+    expect(JSON.stringify(body)).not.toContain('u-sam');
+  });
+
+  it('identifies Sam as the holder when Sam opens the ticket', async () => {
+    authRef.current.user.id = 'u-sam';
+    readAssistPresenceHolder.mockResolvedValueOnce(sam);
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: 'Sam', self: true });
+  });
+
+  it('preserves an empty stored name', async () => {
+    readAssistPresenceHolder.mockResolvedValueOnce({ ...sam, name: '' });
+    const body = await (await detail()).json();
+    expect(body.data.assist.live).toEqual({ name: '', self: false });
+  });
+
+  it('returns the ticket and warns once without the subject when the presence store fails', async () => {
+    readAssistPresenceHolder.mockImplementationOnce(async (_ticketId, onStoreError) => {
+      onStoreError?.(new Error('Redis unavailable'));
+      return null;
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await detail();
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.id).toBe(TICKET_ID);
+      expect(body.data.assist.live).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('[tickets] live presence read failed', { ticketId: TICKET_ID, kind: 'Error', error: 'Redis unavailable' });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(STUB_TICKET.subject);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('skips presence when there is no assist block', async () => {
+    assistMocks.loadAssistBlocks.mockResolvedValueOnce(new Map());
+    const body = await (await detail()).json();
+    expect(body.data.assist).toBeNull();
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
+  });
+
+  it('returns the scoped 404 without reading presence for an unreadable ticket', async () => {
+    dbSelectMock.mockReset().mockResolvedValue([]);
+    readAssistPresenceHolder.mockResolvedValue(sam);
+    const res = await detail();
+    expect(res.status).toBe(404);
+    const body = await res.json();
+    expect(body).toEqual({ error: 'Ticket not found', code: 'NOT_FOUND' });
+    expect(JSON.stringify(body)).not.toContain('live');
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
+  });
+
+  it('keeps live off list rows and skips presence even for an assist ticket', async () => {
+    dbSelectMock.mockReset().mockResolvedValue([STUB_TICKET]);
+    readAssistPresenceHolder.mockResolvedValue(sam);
+    const body = await (await makeApp().request('/tickets')).json();
+    expect(body.data[0].assist).toEqual(ASSIST_BLOCK);
+    expect(body.data[0].assist).not.toHaveProperty('live');
+    expect(readAssistPresenceHolder).not.toHaveBeenCalled();
   });
 });

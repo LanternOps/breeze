@@ -464,6 +464,40 @@ describe('psa routes', () => {
     expect(data.settings).toEqual({ defaultQueue: 'OPS' });
   });
 
+  describe('a connection on a Breeze-managed org (the partner\'s Quick Support org)', () => {
+    const managed = () => {
+      selectMock
+        .mockReturnValueOnce(makeChain([connectionRow()]) as never) // the connection
+        .mockReturnValueOnce(makeChain([{ type: 'quick_support' }]) as never); // its org's type
+    };
+
+    it('can still be paused (switched off)', async () => {
+      managed();
+      updateMock.mockReturnValueOnce(makeChain([]) as never);
+      const res = await app.request('/psa/connections/conn-1/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'paused' }),
+      });
+      expect(res.status).toBe(200);
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      // A pause reads no org type; drain the queued one so it cannot leak.
+      selectMock();
+    });
+
+    it('cannot be switched back on', async () => {
+      managed();
+      const res = await app.request('/psa/connections/conn-1/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'active' }),
+      });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('ORG_PROTECTED');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('derives paused status from settings.status', async () => {
     selectMock.mockReturnValueOnce(
       makeChain([connectionRow({ settings: { status: 'paused' } })]) as never

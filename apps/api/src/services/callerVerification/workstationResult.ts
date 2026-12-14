@@ -71,6 +71,7 @@ export async function handleCallerVerifyResult({ commandId, resolvedDeviceId, re
   await withSystemDbAccessContext(async () => {
     const [owned] = await db.select({
       id: v.id, orgId: v.orgId, contactId: v.contactId, status: v.status, matchValue: v.matchValue, deviceHostname: v.deviceHostname,
+      reporterHostname: devices.hostname,
     }).from(v)
       .innerJoin(deviceCommands, and(
         eq(deviceCommands.id, v.agentCommandId),
@@ -97,7 +98,10 @@ export async function handleCallerVerifyResult({ commandId, resolvedDeviceId, re
     // console; observeLogin binds it to an EXISTING directory binding or not
     // at all, in this same transaction.
     if (view.status === 'verified' && decision.kind === 'choice' && decision.value === owned.matchValue && principal?.upn) {
-      await observeLogin({ orgId: owned.orgId, contactId: owned.contactId, ...principal });
+      await observeLogin({
+        orgId: owned.orgId, contactId: owned.contactId, ...principal,
+        reportedBy: { deviceId: resolvedDeviceId, hostname: owned.reporterHostname },
+      });
     }
   }, 'callerVerification.commandResult');
 }

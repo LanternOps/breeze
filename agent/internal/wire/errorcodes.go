@@ -61,6 +61,11 @@ const (
 	// this agent; the new one was refused rather than started alongside it
 	// (#8509). Transient — retry once the running scan finishes.
 	ErrCodeScanInProgress CommandErrorCode = "scan_in_progress"
+	// ErrCodeProtectedService: the agent refuses to start, stop or restart
+	// this service: the Breeze agent or watchdog, a unit that controls the
+	// device's power or boot state, or a launchd KeepAlive job it cannot
+	// unload (#13646).
+	ErrCodeProtectedService CommandErrorCode = "protected_service"
 
 	// Network-isolation containment (#10088). One code per episode failure
 	// code (ISOLATION_FAILURE_CODES in packages/shared, prefixed), so the
@@ -128,6 +133,7 @@ var AllCommandErrorCodes = []CommandErrorCode{
 	ErrCodeUnsupportedEncoding,
 	ErrCodeInvalidArgument,
 	ErrCodeScanInProgress,
+	ErrCodeProtectedService,
 	ErrCodeIsolationUnsupportedPlatform,
 	ErrCodeIsolationMechanismUnavailable,
 	ErrCodeIsolationApplyError,

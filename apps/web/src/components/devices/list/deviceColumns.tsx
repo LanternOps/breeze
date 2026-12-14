@@ -1,0 +1,310 @@
+/**
+ * The column registry of the shared device list: one `ListColumn<DeviceRow>`
+ * per catalog id (DEVICE_LIST_COLUMN_IDS, same order) plus one per custom
+ * field. Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W2b.
+ * Cell renderers live in deviceColumnCells.tsx.
+ */
+import { useMemo } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import {
+  DEVICE_LIST_COLUMN_IDS,
+  DEVICE_LIST_SORT,
+  isDeviceListSortKey,
+  type DeviceListColumnId,
+} from '@breeze/shared';
+
+import type { ListColumn } from '../../shared/list/types';
+import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
+import { COLUMN_LABELS, DEFAULT_VISIBLE_COLUMNS, ORG_TAB_COLUMN_PRESET } from '../columnVisibility';
+import { displayedDisks, type DeviceDiskUsage, type DiskUsageScope } from '../diskUsage';
+import type { AttentionLookup } from '../deviceAttentionCounts';
+import {
+  activeVpnsOf,
+  agentVersionCell,
+  attentionCell,
+  classCell,
+  customFieldCell,
+  customFieldText,
+  dash,
+  desktopAccessCell,
+  diskUsageCell,
+  enrolledCell,
+  formatDiskGb,
+  formatRamGb,
+  headlessCell,
+  hardwareHealthCell,
+  hostnameCell,
+  inventoryCell,
+  ipCell,
+  isAgent,
+  lastSeenCell,
+  metricCell,
+  numberCell,
+  optionalVersionCell,
+  organizationCell,
+  osCell,
+  osVersionCell,
+  pendingRebootCell,
+  plainTextCell,
+  powerCell,
+  reliabilityCell,
+  roleCell,
+  serverUrlCell,
+  siteCell,
+  statusCell,
+  tagsCell,
+  truncatedCell,
+  typeCell,
+  uptimeCell,
+  vpnCell,
+  warrantyCell,
+  type CellEnv,
+  type DeviceRow,
+  type DeviceRowWithCustomFields,
+} from './deviceColumnCells';
+
+export type { DeviceRow, DeviceRowWithCustomFields };
+
+/** Default columns of the Devices page and of the organization record's Devices tab. */
+export const DEVICE_LIST_DEFAULT_COLUMNS: ReadonlyArray<DeviceListColumnId> = DEFAULT_VISIBLE_COLUMNS;
+export const ORG_DEVICES_DEFAULT_COLUMNS: ReadonlyArray<DeviceListColumnId> = ORG_TAB_COLUMN_PRESET.defaultVisible;
+
+export interface DeviceColumnOptions {
+  /** `devices` namespace translator. */
+  t: TFunction;
+  timezone?: string;
+  /** Attention lookup for the visible page (see `useDeviceAttentionCounts`); null draws the placeholder. */
+  attention?: AttentionLookup | null;
+  customFields?: ReadonlyArray<CustomFieldDefinition>;
+  /** Disk Usage cell scope; defaults to every volume. */
+  diskUsageScope?: DiskUsageScope;
+  /** Org id to its effective agent version, for the Agent Version tint. */
+  effectiveAgentVersionByOrgId?: Record<string, string | null>;
+}
+
+type ColumnSpec = Pick<ListColumn<DeviceRow>, 'cell' | 'card' | 'align' | 'exportValue'> & {
+  label?: string; // defaults to the old list's catalog label
+};
+
+const str = (v: string | null | undefined) => v ?? null;
+const bool = (v: boolean | null | undefined) => (typeof v === 'boolean' ? String(v) : null);
+
+function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
+  const { t } = env;
+  return {
+    hostname: {
+      label: t('devices:deviceList.tableColumns.device'),
+      cell: (r) => hostnameCell(env, r),
+      card: 'title',
+      exportValue: (r) => r.displayName || r.hostname,
+    },
+    class: { label: t('devices:deviceList.tableColumns.class'), cell: (r) => classCell(env, r), card: 'hidden', exportValue: (r) => r.class },
+    type: { label: t('devices:deviceList.tableColumns.type'), cell: () => typeCell(env), card: 'hidden', exportValue: () => null },
+    organization: {
+      label: t('devices:deviceList.tableColumns.organization'),
+      cell: organizationCell,
+      card: 'field',
+      exportValue: (r) => r.orgName,
+    },
+    site: { label: t('devices:deviceList.tableColumns.site'), cell: (r) => siteCell(env, r), card: 'field', exportValue: (r) => str(r.siteName) },
+    os: { label: t('devices:deviceList.tableColumns.os'), cell: (r) => osCell(env, r), card: 'field', exportValue: (r) => str(r.os) },
+    osVersion: { cell: (r) => osVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.osVersion) },
+    osBuild: { cell: (r) => plainTextCell(env, r.osBuild), card: 'hidden', exportValue: (r) => str(r.osBuild) },
+    architecture: { cell: (r) => plainTextCell(env, r.architecture), card: 'hidden', exportValue: (r) => str(r.architecture) },
+    role: { label: t('devices:deviceList.tableColumns.role'), cell: (r) => roleCell(env, r), card: 'hidden', exportValue: (r) => str(r.deviceRole) },
+    isHeadless: { cell: (r) => headlessCell(env, r), card: 'hidden', exportValue: (r) => bool(r.isHeadless) },
+    status: { label: t('devices:deviceList.tableColumns.status'), cell: (r) => statusCell(env, r), card: 'subtitle', exportValue: (r) => r.status },
+    attention: { label: t('devices:deviceList.tableColumns.attention'), cell: (r) => attentionCell(env, r), card: 'field' },
+    pendingReboot: { cell: (r) => pendingRebootCell(env, r), card: 'hidden', exportValue: (r) => bool(r.pendingReboot) },
+    cpu: {
+      label: t('devices:deviceList.tableColumns.cpu'),
+      cell: (r) => metricCell(env, r, r.cpuPercent),
+      card: 'field',
+      exportValue: (r) => r.cpuPercent,
+    },
+    ram: {
+      label: t('devices:deviceList.tableColumns.ram'),
+      cell: (r) => metricCell(env, r, r.ramPercent),
+      card: 'field',
+      exportValue: (r) => r.ramPercent,
+    },
+    power: {
+      cell: (r) => powerCell(env, r),
+      card: 'hidden',
+      exportValue: (r) => {
+        const pct = (r.batteryStatus as { percent?: unknown } | null)?.percent;
+        return typeof pct === 'number' ? Math.round(pct) : null;
+      },
+    },
+    cpuModel: { cell: (r) => truncatedCell(env, r.cpuModel), card: 'hidden', exportValue: (r) => str(r.cpuModel) },
+    cores: { cell: (r) => numberCell(env, r.cpuCores, String), align: 'right', card: 'hidden', exportValue: (r) => r.cpuCores },
+    ramTotal: {
+      cell: (r) => numberCell(env, r.ramTotalMb, formatRamGb),
+      align: 'right',
+      card: 'hidden',
+      exportValue: (r) => r.ramTotalMb,
+    },
+    diskTotal: {
+      cell: (r) => numberCell(env, r.diskTotalGb, formatDiskGb),
+      align: 'right',
+      card: 'hidden',
+      exportValue: (r) => r.diskTotalGb,
+    },
+    diskUsage: {
+      label: t('devices:deviceList.diskUsage'),
+      cell: (r) => diskUsageCell(env, r),
+      card: 'hidden',
+      // The highest used percent among the disks the cell shows.
+      exportValue: (r) => {
+        const shown = displayedDisks((r.disks ?? []) as DeviceDiskUsage[], env.diskUsageScope, r.os as 'windows' | 'macos' | 'linux');
+        return shown.length > 0 ? Math.max(...shown.map((d) => d.usedPercent)) : null;
+      },
+    },
+    lastSeen: {
+      label: t('devices:deviceList.tableColumns.lastSeen'),
+      cell: (r) => lastSeenCell(env, r),
+      card: 'field',
+      exportValue: (r) => str(r.lastSeenAt),
+    },
+    agentVersion: { cell: (r) => agentVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.agentVersion) },
+    watchdogVersion: {
+      cell: (r) => optionalVersionCell(env, r, r.watchdogVersion),
+      card: 'hidden',
+      exportValue: (r) => str(r.watchdogVersion),
+    },
+    helperVersion: {
+      cell: (r) => optionalVersionCell(env, r, r.helperVersion, `device-${r.id}-helper-version`),
+      card: 'hidden',
+      exportValue: (r) => str(r.helperVersion),
+    },
+    serverUrl: { label: t('devices:deviceList.roles.server'), cell: (r) => serverUrlCell(env, r), card: 'hidden', exportValue: (r) => str(r.agentServerUrl) },
+    wanIp: { cell: (r) => ipCell(env, r, r.wanIp, 'wan-ip', true), card: 'hidden', exportValue: (r) => str(r.wanIp) },
+    lanIp: { cell: (r) => ipCell(env, r, r.lanIp, 'lan-ip', false), card: 'hidden', exportValue: (r) => str(r.lanIp) },
+    tags: { cell: (r) => tagsCell(env, r), card: 'hidden', exportValue: (r) => (r.tags.length > 0 ? r.tags.join('; ') : null) },
+    lastUser: { cell: (r) => truncatedCell(env, r.lastUser), card: 'hidden', exportValue: (r) => str(r.lastUser) },
+    uptime: { cell: (r) => uptimeCell(env, r), card: 'hidden', exportValue: (r) => r.uptimeSeconds },
+    enrolled: { cell: (r) => enrolledCell(env, r), card: 'hidden', exportValue: (r) => str(r.enrolledAt) },
+    desktopAccess: {
+      cell: (r) => desktopAccessCell(env, r),
+      card: 'hidden',
+      exportValue: (r) => (r.desktopAccess as { mode?: string } | null)?.mode ?? null,
+    },
+    reliability: {
+      cell: (r) => reliabilityCell(env, r),
+      align: 'right',
+      card: 'hidden',
+      exportValue: (r) => r.reliabilityScore,
+    },
+    hardwareHealth: {
+      label: t('devices:hardwareHealth.hardware'),
+      cell: (r) => hardwareHealthCell(env, r),
+      card: 'hidden',
+      exportValue: (r) => str(r.hardwareHealth),
+    },
+    vpn: {
+      cell: (r) => vpnCell(env, r),
+      card: 'hidden',
+      exportValue: (r) => {
+        const names = activeVpnsOf(r).map((v) => v.provider);
+        return names.length > 0 ? names.join('; ') : null;
+      },
+    },
+    serial: {
+      label: t('devices:deviceList.tableColumns.serial'),
+      cell: (r) => inventoryCell(env, r, r.class === 'network' ? null : r.serialNumber, 'serial'),
+      card: 'hidden',
+      exportValue: (r) => (r.class === 'network' ? null : str(r.serialNumber)),
+    },
+    productSku: {
+      label: t('devices:deviceList.tableColumns.productSku'),
+      cell: (r) => inventoryCell(env, r, isAgent(r) ? r.productSku : null, 'product-sku'),
+      card: 'hidden',
+      exportValue: (r) => (isAgent(r) ? str(r.productSku) : null),
+    },
+    hardwareModel: {
+      label: t('devices:deviceList.tableColumns.hardwareModel'),
+      cell: (r) => inventoryCell(env, r, isAgent(r) ? r.hardwareModel : null, 'model'),
+      card: 'hidden',
+      exportValue: (r) => (isAgent(r) ? str(r.hardwareModel) : null),
+    },
+    warranty: {
+      label: COLUMN_LABELS.warranty,
+      cell: (r) => warrantyCell(env, r),
+      card: 'hidden',
+      exportValue: (r) => str(r.warrantyEndDate),
+    },
+    // The summary does not carry assetTag, location or source yet (a later
+    // wave adds them with the network and manual arms), so these draw the placeholder.
+    assetTag: { label: t('devices:deviceList.tableColumns.assetTag'), cell: () => dash(t), card: 'hidden', exportValue: () => null },
+    location: { label: t('devices:deviceList.tableColumns.location'), cell: () => dash(t), card: 'hidden', exportValue: () => null },
+    source: { label: t('devices:deviceList.tableColumns.source'), cell: () => dash(t), card: 'hidden', exportValue: () => null },
+  };
+}
+
+function customColumn(env: CellEnv, def: CustomFieldDefinition): ListColumn<DeviceRow> {
+  const id = `custom.${def.fieldKey}`;
+  // The API orders every custom type (number, date, boolean, then text), so
+  // the only gate is the key shape the server accepts.
+  const sortKey = isDeviceListSortKey(id) ? id : undefined;
+  return {
+    id,
+    label: def.name,
+    cell: (row) => customFieldCell(env, row, def),
+    sortKey,
+    defaultVisible: false,
+    card: 'hidden',
+    testId: `device-col-${id}`,
+    // The list response does not include custom-field values yet.
+    exportValue: (row) => {
+      const value = (row as DeviceRowWithCustomFields).customFields?.[def.fieldKey];
+      if (typeof value === 'number') return value;
+      return customFieldText(env.t, def, value) ?? null;
+    },
+  };
+}
+
+export function buildDeviceColumns(opts: DeviceColumnOptions): ListColumn<DeviceRow>[] {
+  const { t } = opts;
+  const env: CellEnv = {
+    t,
+    timezone: opts.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    diskUsageScope: opts.diskUsageScope ?? 'all',
+    attention: opts.attention ?? null,
+    effectiveAgentVersionByOrgId: opts.effectiveAgentVersionByOrgId,
+  };
+  const table = specs(env);
+  const defaultVisible = new Set<string>(DEVICE_LIST_DEFAULT_COLUMNS);
+
+  const catalog = DEVICE_LIST_COLUMN_IDS.map((id): ListColumn<DeviceRow> => {
+    const spec = table[id];
+    const rule = DEVICE_LIST_SORT[id];
+    return {
+      id,
+      label: spec.label ?? COLUMN_LABELS[id],
+      cell: spec.cell,
+      sortKey: 'key' in rule ? rule.key : undefined,
+      defaultVisible: defaultVisible.has(id),
+      locked: id === 'hostname',
+      available:
+        id === 'organization'
+          ? (ctx) => (ctx.scope === 'all' ? true : { reason: t('devices:deviceListV2.columns.organizationHidden') })
+          : undefined,
+      card: spec.card,
+      align: spec.align,
+      exportValue: spec.exportValue,
+      testId: `device-col-${id}`,
+    };
+  });
+  return [...catalog, ...(opts.customFields ?? []).map((def) => customColumn(env, def))];
+}
+
+/** `buildDeviceColumns` with the translator from the `devices` namespace. */
+export function useDeviceColumns(opts: Omit<DeviceColumnOptions, 't'> = {}): ListColumn<DeviceRow>[] {
+  const { t } = useTranslation('devices');
+  const { timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId } = opts;
+  return useMemo(
+    () => buildDeviceColumns({ t, timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId }),
+    [t, timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId],
+  );
+}

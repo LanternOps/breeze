@@ -30,6 +30,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 
 const hooks = vi.hoisted(() => ({
   /** Runs when the route hands the resolved ids to admission. */
@@ -240,6 +241,11 @@ async function auditRows(action: string, resourceId: string, count: number): Pro
 const byOrg = (rows: AuditRow[]) => Object.fromEntries(rows.map((row) => [row.orgId, row]));
 
 describe('script runs on partner groups (#13193)', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it("runs a partner group's stored members in each organization, one batch and one audit pair per organization", async () => {
     const res = await execute(target(f.gAccepted));
 
@@ -442,17 +448,31 @@ describe('script runs on partner groups (#13193)', () => {
     expect(underB).toHaveLength(0);
   });
 
-  it('a partner-owned script: an organization none of whose devices was admitted gets its group-target row and no script.execute row', async () => {
+  it('a partner-owned script: an organization none of whose devices was admitted gets its group-target row and its own rejected script.execute row', async () => {
     await getTestDb().execute(sql`UPDATE devices SET os_type = 'linux' WHERE id = ${f.b1}`);
 
     const res = await execute(target(f.gAccepted));
 
     expect(res.status).toBe(201);
+    const body = await res.json() as { requestId: string };
     const groupRows = await auditRows('script.execute_group_target', f.scriptId, 2);
     expect(groupRows.map((row) => [row.orgId, row.details.deviceIds, row.details.outcome]).sort())
       .toEqual([[f.orgA, [f.a1], 'admitted'], [f.orgB, [f.b1], 'none_admitted']].sort());
-    const executeRows = await auditRows('script.execute', f.scriptId, 1);
-    expect(executeRows.map((row) => row.orgId)).toEqual([f.orgA]);
+
+    // The run admitted a device, so every organization of the run gets its
+    // script.execute row, each with only its own devices' results.
+    const executeRows = await auditRows('script.execute', f.scriptId, 2);
+    expect(executeRows.map((row) => row.orgId).sort()).toEqual([f.orgA, f.orgB].sort());
+    const executeByOrg = byOrg(executeRows);
+    expect(executeByOrg[f.orgA]!.details).toMatchObject({ requestId: body.requestId, admissionStatus: 'queued' });
+    expect((executeByOrg[f.orgA]!.details.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId))
+      .toEqual([f.a1]);
+    expect(executeByOrg[f.orgB]!.details).toMatchObject({ requestId: body.requestId, admissionStatus: 'rejected' });
+    expect((executeByOrg[f.orgB]!.details.targets as { requestedDeviceId: string; admission: string; reasonCode?: string }[])
+      .map((t) => [t.requestedDeviceId, t.admission, t.reasonCode ?? null]))
+      .toEqual([[f.b1, 'excluded', 'os_incompatible']]);
+    // A's row names none of B's devices, anywhere in its details.
+    expect(JSON.stringify(executeByOrg[f.orgA]!.details)).not.toContain(f.b1);
   });
 
   it('excludes members whose OS the script does not support and decommissioned members', async () => {
@@ -501,8 +521,9 @@ describe('script runs on partner groups (#13193)', () => {
       const res = await execute(target(f.gAccepted));
 
       // The gate's denial aborts the run inside the dispatch transaction, as it
-      // does for a deviceIds run: the request fails and nothing is written.
-      expect(res.ok).toBe(false);
+      // does for a deviceIds run: the request is refused and nothing is written.
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'TRUST_RESTRICTED' });
       expect(await executedDeviceIds()).toEqual([]);
       const commands = await getTestDb().execute<{ id: string }>(sql`
         SELECT id FROM device_commands WHERE device_id IN (${f.a1}, ${f.b1})

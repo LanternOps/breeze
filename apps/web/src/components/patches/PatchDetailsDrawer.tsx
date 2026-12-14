@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { isNonWindowsFeatureUpdate } from '@breeze/shared';
 import { Drawer } from '../shared/Drawer';
 import '../../lib/i18n';
 import { formatDateOnly, parseDateOnly } from '../../lib/dateOnly';
@@ -28,11 +29,15 @@ export type RingAutoApproval =
  * gate, third-party toggle, release-date anchor with the first-seen fallback
  * for Linux/third-party, #7800). Category overrides are not projected.
  * `firstSeen` here is the catalog import time, an upper bound on the per-device
- * first-seen the evaluator actually uses.
+ * first-seen the evaluator actually uses. A macOS major upgrade (non-Microsoft
+ * `feature` category) is always manual, as in the evaluator (#13529). This
+ * reads the effective category the list endpoints send (#13576; see
+ * `Patch.category` for how each one picks it).
  */
 export function projectRingAutoApproval(patch: Patch, ring: UpdateRingItem): RingAutoApproval {
   const gate = ring.autoApprove;
   if (!ring.enabled || !gate?.enabled) return { kind: 'manual' };
+  if (isNonWindowsFeatureUpdate(patch)) return { kind: 'manual' };
 
   let days: number;
   if (THIRD_PARTY_SOURCES.includes(patch.source)) {

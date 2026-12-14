@@ -457,12 +457,18 @@ export async function putObjectBuffer(
  */
 export async function getObjectStream(
   key: string,
+  signal?: AbortSignal,
 ): Promise<{ body: Readable | null; contentLength: number | null }> {
   if (staleObjectKeys.has(key)) return { body: null, contentLength: null };
   const bucket = requireBucket();
   const client = getS3Client();
   try {
-    const resp = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    // `signal` also governs the body once it is streaming: aborting it later
+    // destroys the stream.
+    const resp = await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      signal ? { abortSignal: signal } : undefined,
+    );
     return {
       body: (resp.Body as unknown as Readable) ?? null,
       contentLength: typeof resp.ContentLength === 'number' ? resp.ContentLength : null,
@@ -537,7 +543,11 @@ export async function deleteBinary(s3Key: string): Promise<void> {
 
 let presignTtlWarned = false;
 
-export async function getPresignedUrl(s3Key: string, ttlSeconds?: number): Promise<string> {
+export async function getPresignedUrl(
+  s3Key: string,
+  ttlSeconds?: number,
+  signal?: AbortSignal,
+): Promise<string> {
   if (staleObjectKeys.has(s3Key)) throw staleObjectNotFound(s3Key);
   const bucket = requireBucket();
   const client = getS3Client();
@@ -549,7 +559,10 @@ export async function getPresignedUrl(s3Key: string, ttlSeconds?: number): Promi
   const ttl = ttlSeconds ?? (Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 900);
 
   // Presigned URLs are valid even for non-existent keys, so verify first
-  await client.send(new HeadObjectCommand({ Bucket: bucket, Key: s3Key }));
+  await client.send(
+    new HeadObjectCommand({ Bucket: bucket, Key: s3Key }),
+    signal ? { abortSignal: signal } : undefined,
+  );
 
   return (getSignedUrl as any)(client, new GetObjectCommand({ Bucket: bucket, Key: s3Key }), {
     expiresIn: ttl,

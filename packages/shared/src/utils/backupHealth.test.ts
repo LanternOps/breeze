@@ -8,6 +8,7 @@ import {
   bucketForBackupRow,
   bucketForBackupStatus,
   deriveBackupHealth,
+  isFirstBackupInProgress,
   isOverdueBackup,
   mapBackupJobStatus,
   worstBackupStatus,
@@ -240,6 +241,79 @@ describe('deriveBackupHealth — status-driven verdicts', () => {
       .toBe('healthy');
     expect(deriveBackupHealth({ status: 'failed', lastSuccessAt: ago(1), errorsCount: 0, now: NOW }).health)
       .toBe('critical');
+  });
+});
+
+describe('deriveBackupHealth — a supervised first backup still running (#13546)', () => {
+  it('in_progress, no faults, never succeeded, supervised: warning and NOT covered', () => {
+    const r = deriveBackupHealth({ status: 'in_progress', lastSuccessAt: null, errorsCount: 0, runIsSupervised: true, now: NOW });
+    expect(r).toEqual({ health: 'warning', recency: 'never', covered: false });
+  });
+
+  it('the same row WITHOUT supervision (a provider row, a queued job) stays critical', () => {
+    // Nothing in Breeze bounds a vendor-reported run, and a queued first-party
+    // job may wait for an offline device, so "nothing has failed" is not
+    // established for either.
+    expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt: null, errorsCount: 0, now: NOW }).health)
+      .toBe('critical');
+    expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt: null, errorsCount: 0, runIsSupervised: false, now: NOW }).health)
+      .toBe('critical');
+  });
+
+  it('control: in_progress with faults stays warning, supervised or not', () => {
+    for (const runIsSupervised of [true, false]) {
+      for (const lastSuccessAt of [null, ago(1), ago(72)]) {
+        expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt, errorsCount: 2, runIsSupervised, now: NOW }).health)
+          .toBe('warning');
+      }
+    }
+  });
+
+  it('control: an in_progress device with an earlier success keeps recency grading when supervised', () => {
+    expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt: ago(2), errorsCount: 0, runIsSupervised: true, now: NOW }))
+      .toEqual({ health: 'healthy', recency: 'under_24h', covered: true });
+    expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt: ago(30), errorsCount: 0, runIsSupervised: true, now: NOW }))
+      .toEqual({ health: 'warning', recency: 'under_48h', covered: true });
+    expect(deriveBackupHealth({ status: 'in_progress', lastSuccessAt: ago(72), errorsCount: 0, runIsSupervised: true, now: NOW }))
+      .toEqual({ health: 'critical', recency: 'over_48h', covered: false });
+  });
+
+  it('control: every other status keeps its grade and coverage when the flag is set', () => {
+    for (const status of EXTERNAL_BACKUP_STATUSES.filter((s) => s !== 'in_progress')) {
+      for (const lastSuccessAt of [null, ago(2), ago(36), ago(72)]) {
+        const without = deriveBackupHealth({ status, lastSuccessAt, errorsCount: 0, now: NOW });
+        const withFlag = deriveBackupHealth({ status, lastSuccessAt, errorsCount: 0, runIsSupervised: true, now: NOW });
+        expect(withFlag, `${status} @ ${lastSuccessAt}`).toEqual(without);
+      }
+    }
+    // The two statuses closest to the new rule, pinned explicitly.
+    expect(deriveBackupHealth({ status: 'failed', lastSuccessAt: null, errorsCount: 0, runIsSupervised: true, now: NOW }).health)
+      .toBe('critical');
+    expect(deriveBackupHealth({ status: 'not_started', lastSuccessAt: null, errorsCount: 0, runIsSupervised: true, now: NOW }).health)
+      .toBe('critical');
+  });
+});
+
+describe('isFirstBackupInProgress', () => {
+  const row = { status: 'in_progress', recency: 'never', health: 'warning', errorsCount: 0 } as const;
+
+  it('is true exactly for the row the #13546 rule graded', () => {
+    expect(isFirstBackupInProgress(row)).toBe(true);
+    const derived = deriveBackupHealth({ status: 'in_progress', lastSuccessAt: null, errorsCount: 0, runIsSupervised: true, now: NOW });
+    expect(isFirstBackupInProgress({ ...derived, status: 'in_progress', errorsCount: 0 })).toBe(true);
+  });
+
+  it('is false for the neighbouring rows', () => {
+    // Unsupervised: still critical, and must not be dressed up as progress.
+    expect(isFirstBackupInProgress({ ...row, health: 'critical' })).toBe(false);
+    // Faults: the warning is about the faults, not about being first.
+    expect(isFirstBackupInProgress({ ...row, errorsCount: 3 })).toBe(false);
+    // An earlier success exists: not a first backup.
+    expect(isFirstBackupInProgress({ ...row, recency: 'over_48h' })).toBe(false);
+    expect(isFirstBackupInProgress({ ...row, recency: 'under_48h' })).toBe(false);
+    // Any other status.
+    expect(isFirstBackupInProgress({ ...row, status: 'not_started' })).toBe(false);
+    expect(isFirstBackupInProgress({ ...row, status: 'paused' })).toBe(false);
   });
 });
 

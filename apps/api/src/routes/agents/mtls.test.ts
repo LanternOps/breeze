@@ -2,6 +2,7 @@ import { lockMfaPolicySettings } from '../../services/mfaPolicyActivation';
 vi.mock('../../services/mfaPolicyActivation', () => ({ lockMfaPolicySettings: vi.fn().mockResolvedValue(undefined) }));
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { SQL } from 'drizzle-orm';
 import { createHash, generateKeyPairSync, sign } from 'crypto';
 
 // -------------------------------------------------------------------
@@ -116,6 +117,7 @@ vi.mock('../../db/schema', () => ({
     quarantinedAt: 'devices.quarantinedAt',
     agentTokenHash: 'devices.agentTokenHash',
     previousTokenHash: 'devices.previousTokenHash',
+    mtlsCertSerialNumber: 'devices.mtlsCertSerialNumber',
   },
   organizations: { id: 'organizations.id', settings: 'organizations.settings', updatedAt: 'organizations.updatedAt' },
   deviceMtlsCertificates: {
@@ -197,6 +199,13 @@ const { writeAuditEventMock } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: writeAuditEventMock,
+}));
+
+const { recordAggregatedRefusalMock } = vi.hoisted(() => ({
+  recordAggregatedRefusalMock: vi.fn(),
+}));
+vi.mock('../../services/refusalAuditAggregator', () => ({
+  recordAggregatedRefusal: recordAggregatedRefusalMock,
 }));
 
 const { issueCertMock, revokeCertMock } = vi.hoisted(() => ({
@@ -364,6 +373,16 @@ const { redisState, redisStringState, redisMock } = vi.hoisted(() => {
 
 vi.mock('../../services/redis', () => ({
   getRedis: vi.fn(() => redisMock),
+}));
+
+// The per-source budget charged before the bearer lookup; its own keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+const { enforceSourceLimitMock } = vi.hoisted(() => ({
+  enforceSourceLimitMock: vi.fn(async (..._args: unknown[]): Promise<Response | null> => null),
+}));
+vi.mock('../../services/credentialLookupSourceLimit', () => ({
+  AGENT_RENEW_CERT_SOURCE_LIMIT: { limit: 3000, windowSeconds: 60 },
+  enforceCredentialLookupSourceLimit: enforceSourceLimitMock,
 }));
 
 // Use the real rate-limit helper AND the real mtlsRenewalProof service with
@@ -575,6 +594,43 @@ function resetAllMocksForTest() {
   mockDbUpdateOk();
 }
 
+describe('POST /renew-cert* — the source is metered before the bearer lookup', () => {
+  beforeEach(() => {
+    resetAllMocksForTest();
+    enforceSourceLimitMock.mockReset().mockResolvedValue(null);
+  });
+
+  for (const path of ['/agents/renew-cert', '/agents/renew-cert/challenge', '/agents/renew-cert/confirm']) {
+    it(`${path}: a refused source gets 429 and the device table is never read`, async () => {
+      enforceSourceLimitMock.mockImplementationOnce(async (c: any) =>
+        c.json({ error: 'Too many requests from this address; retry later' }, 429));
+      const resp = await buildApp().request(path, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      expect(resp.status).toBe(429);
+      expect(dbSelectMock).not.toHaveBeenCalled();
+      expect(enforceSourceLimitMock).toHaveBeenCalledWith(
+        expect.anything(),
+        'agent-renew-cert',
+        { limit: 3000, windowSeconds: 60 },
+      );
+    });
+  }
+
+  it('an admitted source goes on to the lookup as before', async () => {
+    mockDeviceLookup(null);
+    const resp = await buildApp().request('/agents/renew-cert', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer brz_wrong' },
+    });
+    expect(resp.status).toBe(401);
+    expect(enforceSourceLimitMock).toHaveBeenCalledTimes(1);
+    expect(dbSelectMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('POST /renew-cert — E4 per-device cooldown', () => {
   beforeEach(() => {
     resetAllMocksForTest();
@@ -616,6 +672,50 @@ describe('POST /renew-cert — E4 per-device cooldown', () => {
     expect(second.headers.get('Retry-After')).toBeTruthy();
     const body = await second.json();
     expect(body.error).toMatch(/rate limited/i);
+  });
+
+  it('ten cooldown refusals add no audit row of their own; each is counted for the device in the aggregated row', async () => {
+    const deviceRow = baseActiveDeviceRow();
+    issueCertMock.mockResolvedValue({
+      id: 'cf-cert-1',
+      certificate: NEW_CERT_PEM,
+      privateKey: 'KEY',
+      expiresOn: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+      issuedOn: new Date().toISOString(),
+      serialNumber: 'sn-1',
+    });
+    mockDeviceLookup(deviceRow);
+    mockOrgSettingsLookup();
+    mockActiveCertLookup(null);
+    mockTxActiveLookup(null);
+    mockTxInsertOk();
+    mockTxUpdateOk();
+    mockTxUpdateOk();
+    const honest = await buildApp().request('/agents/renew-cert', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
+    expect(honest.status).toBe(200);
+    writeAuditEventMock.mockClear();
+
+    for (let i = 0; i < 10; i++) {
+      mockDeviceLookup(deviceRow);
+      const refused = await buildApp().request('/agents/renew-cert', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+      expect(refused.status).toBe(429);
+    }
+
+    expect(writeAuditEventMock).not.toHaveBeenCalled();
+    expect(recordAggregatedRefusalMock).toHaveBeenCalledTimes(10);
+    expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(expect.anything(), {
+      action: 'agent.mtls.renew.denied',
+      reason: 'attempt_rate_limited',
+      resourceType: 'device',
+      errorMessage: 'Renewal attempt rate limited',
+      subject: { orgId: ORG_ID, actorType: 'agent', actorId: AGENT_ID, resourceId: DEVICE_ID },
+    });
   });
 
   it('rejects with 401 when the device token does not match any row', async () => {
@@ -950,15 +1050,6 @@ describe('quarantine administration site boundary', () => {
         hostname: 'allowed-host',
         status: 'quarantined',
       });
-      if (action === 'approve') {
-        issueMtlsCertForDeviceMock.mockResolvedValueOnce({
-          certificate: 'synthetic-certificate',
-          privateKey: 'synthetic-private-key',
-          expiresAt: '2030-01-01T00:00:00.000Z',
-          serialNumber: 'synthetic-serial',
-        });
-      }
-
       const res = await buildApp().request(`/agents/${DEVICE_ID}/${action}`, {
         method: 'POST',
         headers: { Authorization: 'Bearer token' },
@@ -971,14 +1062,9 @@ describe('quarantine administration site boundary', () => {
         expect(requestStatusTransitionMock).toHaveBeenCalledWith({
           deviceId: DEVICE_ID, orgId: ORG_ID, from: 'quarantined', to: 'online',
         });
-        expect(issueMtlsCertForDeviceMock).toHaveBeenCalledWith(DEVICE_ID, ORG_ID);
-        expect(await res.json()).toMatchObject({
-          success: true,
-          mtls: { certificate: 'synthetic-certificate', serialNumber: 'synthetic-serial' },
-        });
-      } else {
-        expect(issueMtlsCertForDeviceMock).not.toHaveBeenCalled();
+        expect(await res.json()).toEqual({ success: true, certificateRenewalRequested: true });
       }
+      expect(issueMtlsCertForDeviceMock).not.toHaveBeenCalled();
     },
   );
 
@@ -1110,7 +1196,63 @@ describe('quarantine administration site boundary', () => {
       expect(dbUpdateMock).not.toHaveBeenCalled();
     },
   );
+
+  it('approving returns no certificate material and asks the device to renew its own certificate', async () => {
+    mockDeviceLookup({
+      id: DEVICE_ID,
+      orgId: ORG_ID,
+      siteId: ALLOWED_SITE_ID,
+      agentId: AGENT_ID,
+      hostname: 'allowed-host',
+      status: 'quarantined',
+    });
+    issueMtlsCertForDeviceMock.mockResolvedValue({
+      certificate: 'synthetic-certificate',
+      privateKey: 'synthetic-private-key',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+      serialNumber: 'synthetic-serial',
+    });
+
+    const res = await buildApp().request(`/agents/${DEVICE_ID}/approve`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain('synthetic-private-key');
+    expect(text).not.toContain('privateKey');
+    expect(JSON.parse(text)).toEqual({ success: true, certificateRenewalRequested: true });
+    expect(issueMtlsCertForDeviceMock).not.toHaveBeenCalled();
+    // The same write that lifts the quarantine records the current serial as
+    // the one to replace, so the device's next renewal is not re-quarantined.
+    const setArg = (dbUpdateMock.mock.results[0]!.value as {
+      set: ReturnType<typeof vi.fn>;
+    }).set.mock.calls[0]![0] as Record<string, unknown>;
+    expect(setArg).toMatchObject({ status: 'online', quarantinedAt: null });
+    // The value recorded is the device's own current serial, read from the
+    // row in the same statement: nothing else lets exactly that renewal through.
+    expect(isColumnReference(setArg.mtlsRenewalRequestedSerial, 'devices.mtlsCertSerialNumber')).toBe(true);
+    expect(writeAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'admin.device.approve',
+      details: { certificateRenewalRequested: true },
+    }));
+  });
 });
+
+/**
+ * Whether a value written by `.set()` is the given column of the same row:
+ * the column itself, or a SQL fragment made of that column alone.
+ */
+function isColumnReference(value: unknown, column: string): boolean {
+  if (value === column) return true;
+  if (!(value instanceof SQL)) return false;
+  const chunks = value.queryChunks.filter((chunk) => {
+    const text = (chunk as { value?: unknown }).value;
+    return !(Array.isArray(text) && text.every((part) => part === ''));
+  });
+  return chunks.length === 1 && chunks[0] === column;
+}
 
 describe('POST /renew-cert — cert-issuing fail-closed guards', () => {
   beforeEach(() => {
@@ -1134,6 +1276,12 @@ describe('POST /renew-cert — cert-issuing fail-closed guards', () => {
     expect(body.error).toMatch(/rotate/i);
     // No cert material is minted for a superseded token.
     expect(issueCertMock).not.toHaveBeenCalled();
+    // Counted for the device in the aggregated row, not written per request.
+    expect(writeAuditEventMock).not.toHaveBeenCalled();
+    expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      reason: 'previous_token_rejected',
+      subject: { orgId: ORG_ID, actorType: 'agent', actorId: AGENT_ID, resourceId: DEVICE_ID },
+    }));
   });
 
   it('fails closed (500), returns NO cert material, and revokes the orphan cert DURABLY when the transaction fails', async () => {
@@ -2270,6 +2418,40 @@ describe('PATCH /org/:orgId/settings/helper drops the heartbeat cache (#8053)', 
     });
     expect(response.status).toBe(200);
     expect(invalidateHelperCacheMock).toHaveBeenCalledWith(ORG_ID);
+  });
+});
+
+describe('PATCH /org/:orgId/settings/mtls and /helper require MFA', () => {
+  beforeEach(() => { vi.clearAllMocks(); mfaGate.deny = false; });
+
+  const cases = [
+    ['mtls', { certLifetimeDays: 30, expiredCertPolicy: 'quarantine' }],
+    ['helper', { enabled: true }],
+  ] as const;
+
+  it.each(cases)('a PATCH to %s settings without MFA gives 403 and changes nothing', async (path, body) => {
+    mfaGate.deny = true;
+    const response = await buildApp().request(`/agents/org/${ORG_ID}/settings/${path}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(403);
+    expect(dbSelectMock).not.toHaveBeenCalled();
+    expect(dbUpdateMock).not.toHaveBeenCalled();
+    expect(writeAuditEventMock).not.toHaveBeenCalled();
+  });
+
+  it.each(cases)('a PATCH to %s settings with MFA is applied', async (path, body) => {
+    dbSelectMock.mockReturnValueOnce({ from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: ORG_ID, settings: {} }]) }),
+    }) });
+    dbUpdateMock.mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) });
+    const response = await buildApp().request(`/agents/org/${ORG_ID}/settings/${path}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(200);
+    expect(dbUpdateMock).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -74,7 +74,8 @@ function toDateOnly(value: string | undefined | null): string {
   if (!value) return '';
   if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
   const parsed = new Date(value);
-  return isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+  // A non-ISO date parses as local midnight; read it back in local time, not UTC (#12124).
+  return isNaN(parsed.getTime()) ? '' : [parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 function summarize(entitlements: WarrantyEntitlement[], shipDate?: string | null): WarrantyLookupResult {

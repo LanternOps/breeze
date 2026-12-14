@@ -257,6 +257,8 @@ For deployments where you want a device row to exist in the dashboard before the
 
 Pre-provisioned devices land in `status: 'pending'` and stay there until the agent's first heartbeat arrives. They show up in the device list with a "Pending enrollment" indicator so it's clear which rows are placeholders versus active devices.
 
+The payload is fetched once from the `fetch_url` in the response (`GET /devices/provision/fetch/:token`). Only the user who made the provision call can fetch it, with the same `devices:write` permission and the same MFA (when your MFA policy requires it), and the link expires a few minutes after it is issued. A link that is never fetched is removed once it expires, and the pending device's credentials are retired with it; delete that device row and provision it again. If the fetch fails after the link was used (for example, its response never arrives), the link cannot be fetched again: delete the device row and provision it again as well. The device's audit log records this as `device.provision.credentials_retired`, so a pending device that can no longer connect shows why. A pre-provisioned device counts toward the same partner device limit as an agent that enrolls with a key, and toward the same partner trust rules where they are enabled.
+
 ---
 
 ## What Gets Installed

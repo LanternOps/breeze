@@ -164,7 +164,7 @@ describe('HelperTab', () => {
     fireEvent.click(screen.getByText('Save'));
     await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
     const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
-    expect(call[1].inlineSettings.endpointMessaging).toEqual({ enabled: true, allowUserReply: true });
+    expect(call[1].inlineSettings.endpointMessaging).toStrictEqual({ enabled: true });
   });
 
   it('saves endpointMessaging.enabled false by default and reads a stored true', async () => {
@@ -173,7 +173,7 @@ describe('HelperTab', () => {
     fireEvent.click(screen.getByText('Save'));
     await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
     const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
-    expect(call[1].inlineSettings.endpointMessaging).toEqual({ enabled: false, allowUserReply: true });
+    expect(call[1].inlineSettings.endpointMessaging).toStrictEqual({ enabled: false });
     unmount();
 
     render(
@@ -185,38 +185,33 @@ describe('HelperTab', () => {
     expect(screen.getByTestId('helper-endpoint-messaging').getAttribute('aria-checked')).toBe('true');
   });
 
-  it('has an "Allow replies from the user" switch that defaults on and saves with enabled (#8743)', async () => {
+  it('omits the reply switch and saves only enabled for new policies', async () => {
     saveMock.mockClear();
-    render(<HelperTab {...baseProps} existingLink={helperLink(true)} />);
-    const toggle = screen.getByTestId('helper-allow-user-reply');
-    expect(screen.getByText('Allow replies from the user')).toBeTruthy();
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(screen.getByTestId('helper-endpoint-messaging'));
+    render(<HelperTab {...baseProps} />);
+    expect(screen.queryByTestId('helper-allow-user-reply')).toBeNull();
     fireEvent.click(screen.getByText('Save'));
     await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
     const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
-    expect(call[1].inlineSettings.endpointMessaging).toEqual({ enabled: true, allowUserReply: false });
+    expect(call[1].inlineSettings.endpointMessaging).toStrictEqual({ enabled: false });
   });
 
-  it('reads a stored allowUserReply:false and treats an absent value as on (#8743)', () => {
-    const { unmount } = render(
-      <HelperTab
-        {...baseProps}
-        existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging: { enabled: true, allowUserReply: false } } }}
-      />,
-    );
-    expect(screen.getByTestId('helper-allow-user-reply').getAttribute('aria-checked')).toBe('false');
-    unmount();
+  it.each([false, true])('preserves stored allowUserReply=%s when deploy changes', async (allowUserReply) => {
+    saveMock.mockClear();
+    const endpointMessaging = { enabled: true, allowUserReply };
+    const stored = JSON.stringify(endpointMessaging);
     render(
       <HelperTab
         {...baseProps}
-        existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging: { enabled: true } } }}
+        existingLink={{ ...helperLink(true), inlineSettings: { enabled: true, endpointMessaging } }}
       />,
     );
-    expect(screen.getByTestId('helper-allow-user-reply').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('helper-deploy'));
+    fireEvent.click(screen.getByText('Save'));
+    await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: Record<string, unknown> }];
+    expect(call[1].inlineSettings.enabled).toBe(false);
+    expect(JSON.stringify(call[1].inlineSettings.endpointMessaging)).toBe(stored);
+    expect(screen.queryByTestId('helper-allow-user-reply')).toBeNull();
   });
 
   // #5080: `featurePolicyId` means a standalone entity id — Breeze Assist is
@@ -397,6 +392,10 @@ describe('HelperTab — Assist', () => {
     // Requests tab does not exist yet.
     const requests = screen.getByText(/Send a request/);
     expect(requests.textContent).not.toMatch(/Requests tab/);
+    // The tray item opens the request form where requests are available
+    // (AppShell `show-send-request`), and the Assistant tab otherwise.
+    expect(requests.textContent).toMatch(/opens the request form/);
+    expect(requests.textContent).toMatch(/Assistant tab/);
     // This computer hides the tab, not the contact card on Home.
     const computer = screen.getByText(/This computer tab in Assist/);
     expect(computer.textContent).not.toMatch(/contact/i);

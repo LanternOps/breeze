@@ -22,6 +22,8 @@ const principal = vi.hoisted(() => ({ status: 'ready' as const, displayName: nul
 vi.mock('../shell/usePrincipal', () => ({ usePrincipal: () => ({ ...principal }) }));
 const prep = vi.hoisted(() => ({ prepareImage: vi.fn() }));
 vi.mock('./imagePrep', async (orig) => ({ ...(await orig<typeof import('./imagePrep')>()), prepareImage: prep.prepareImage }));
+const cap = vi.hoisted(() => ({ captureAvailable: vi.fn(async () => false), captureScreen: vi.fn() }));
+vi.mock('./screenCapture', () => cap);
 
 import { helperRequest } from '../lib/helperFetch';
 import { setUiContext } from '../i18n/uiContext';
@@ -88,6 +90,8 @@ beforeEach(() => {
   vi.mocked(helperRequest).mockReset();
   bridge.invoke.mockReset();
   prep.prepareImage.mockReset().mockImplementation(async () => image());
+  cap.captureAvailable.mockReset().mockResolvedValue(false);
+  cap.captureScreen.mockReset();
   act(() => setUiContext({ locale: 'en' }));
   let n = 0;
   urls = { create: vi.fn(() => `blob:u-${++n}`), revoke: vi.fn() };
@@ -329,5 +333,98 @@ describe('attachments in the thread', () => {
     act(() => useRequestsStore.getState().setShot(A, image()));
     expect(within(box).getByRole('img', { name: 'Screenshot to attach' })).toBeInTheDocument();
     expect(within(box).getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});
+
+describe('Capture screen in the form and the reply box (#13495)', () => {
+  const capturedFile = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'screenshot.png', { type: 'image/png' });
+  const uploads = () =>
+    bridge.invoke.mock.calls.filter(([cmd, a]) => cmd === 'helper_fetch' && (a as { request: { body_base64?: string } }).request.body_base64);
+
+  it('the send form: nothing is uploaded on Attach, exactly one upload on Send', async () => {
+    cap.captureAvailable.mockResolvedValue(true);
+    cap.captureScreen.mockResolvedValue({ outcome: 'image', file: capturedFile() });
+    api({ 'GET /': json(200, { requests: [] }), 'POST /': json(201, summary()), [`GET /${A}`]: json(200, thread()) });
+    bridge.invoke.mockResolvedValue({ status: 201, headers: {}, body: JSON.stringify({ id: X, filename: 's.png', contentType: 'image/png', byteSize: 4 }) });
+    render(wrap(<RequestsTab />));
+    act(() => useRequestsStore.getState().show({ kind: 'form' }));
+    await act(async () => {});
+    const form = screen.getByTestId('request-form');
+    fireEvent.change(within(form).getByRole('textbox', { name: 'What do you need help with?' }), { target: { value: 'Printer' } });
+    fireEvent.click(within(form).getByRole('radio', { name: 'No' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Capture screen' }));
+    await act(async () => {});
+    expect(prep.prepareImage).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(form).getByRole('button', { name: 'Attach' }));
+    await act(async () => {});
+    expect(uploads()).toHaveLength(0);
+    await act(async () => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Send to Northwind IT' }));
+    });
+    await act(async () => {});
+    expect(uploads()).toHaveLength(1);
+  });
+
+  it('the reply box: nothing is uploaded on Attach, exactly one upload on Send', async () => {
+    cap.captureAvailable.mockResolvedValue(true);
+    cap.captureScreen.mockResolvedValue({ outcome: 'image', file: capturedFile() });
+    await showThread();
+    bridge.invoke.mockResolvedValue({ status: 201, headers: {}, body: JSON.stringify({ id: X, filename: 's.png', contentType: 'image/png', byteSize: 4 }) });
+    const box = screen.getByTestId('request-reply');
+    fireEvent.click(within(box).getByRole('button', { name: 'Capture screen' }));
+    await act(async () => {});
+    fireEvent.click(within(box).getByRole('button', { name: 'Attach' }));
+    await act(async () => {});
+    expect(uploads()).toHaveLength(0);
+    await act(async () => {
+      fireEvent.click(within(box).getByRole('button', { name: 'Send' }));
+    });
+    await act(async () => {});
+    expect(uploads()).toHaveLength(1);
+  });
+
+  it('closing the form while the dialog is open discards the result', async () => {
+    cap.captureAvailable.mockResolvedValue(true);
+    let resolve!: (v: unknown) => void;
+    cap.captureScreen.mockReturnValue(new Promise((r) => (resolve = r)));
+    api({ 'GET /': json(200, { requests: [] }) });
+    render(wrap(<RequestsTab />));
+    act(() => useRequestsStore.getState().show({ kind: 'form' }));
+    await act(async () => {});
+    fireEvent.click(within(screen.getByTestId('request-form')).getByRole('button', { name: 'Capture screen' }));
+    fireEvent.click(within(screen.getByTestId('request-form')).getByRole('button', { name: 'Cancel' }));
+    await act(async () => resolve({ outcome: 'image', file: capturedFile() }));
+    expect(prep.prepareImage).not.toHaveBeenCalled();
+    expect(useRequestsStore.getState().draftImage).toBeNull();
+  });
+
+  it('switching to another request while the dialog is open discards the result', async () => {
+    cap.captureAvailable.mockResolvedValue(true);
+    let resolve!: (v: unknown) => void;
+    cap.captureScreen.mockReturnValue(new Promise((r) => (resolve = r)));
+    const B = '22222222-2222-4222-8222-222222222222';
+    await showThread();
+    fireEvent.click(within(screen.getByTestId('request-reply')).getByRole('button', { name: 'Capture screen' }));
+    const other = { ...thread(), request: { ...thread().request, id: B } };
+    await act(async () => useRequestsStore.setState({ thread: other as RequestThreadView, view: { kind: 'thread', id: B } }));
+    await act(async () => resolve({ outcome: 'image', file: capturedFile() }));
+    expect(prep.prepareImage).not.toHaveBeenCalled();
+    expect(within(screen.getByTestId('request-reply')).queryByRole('img', { name: 'Screenshot to attach' })).toBeNull();
+  });
+
+  it('a click in the next request while the first dialog is still open says a screenshot is already being taken', async () => {
+    cap.captureAvailable.mockResolvedValue(true);
+    let resolve!: (v: unknown) => void;
+    cap.captureScreen.mockReturnValueOnce(new Promise((r) => (resolve = r))).mockResolvedValueOnce({ outcome: 'busy' });
+    const B = '22222222-2222-4222-8222-222222222222';
+    await showThread();
+    fireEvent.click(within(screen.getByTestId('request-reply')).getByRole('button', { name: 'Capture screen' }));
+    const other = { ...thread(), request: { ...thread().request, id: B } };
+    await act(async () => useRequestsStore.setState({ thread: other as RequestThreadView, view: { kind: 'thread', id: B } }));
+    const reply = screen.getByTestId('request-reply');
+    await act(async () => fireEvent.click(within(reply).getByRole('button', { name: 'Capture screen' })));
+    expect(within(reply).getByRole('status')).toHaveTextContent('A screenshot is already being taken.');
+    expect(within(reply).queryByRole('alert')).toBeNull();
+    await act(async () => resolve({ outcome: 'cancelled' }));
   });
 });

@@ -522,9 +522,18 @@ const (
 // nativeOutcome is what a native dialog ended with.
 type nativeOutcome struct {
 	ActionID string // a button (or Esc on a decision -> the safe action)
+	Escaped  bool   // ActionID came from Esc or the close box, never a button (Windows only)
 	Hidden   bool   // closed without an action
 	TimedOut bool   // its own countdown ran out: never a decision
 	Err      error  // it could not be drawn
+}
+
+// via is how the person took the outcome's action.
+func (o nativeOutcome) via() ipc.PromptActionVia {
+	if o.Escaped {
+		return ipc.PromptViaKeyboard
+	}
+	return ipc.PromptViaClick
 }
 
 func classifyNativeResult(m nativePromptModel, kind nativeResultKind, buttonID string) nativeOutcome {
@@ -878,11 +887,12 @@ func (r *nativePromptRenderer) draw(p ipc.PromptShow) {
 		return
 	}
 	if p.Presentation == ipc.PromptPresentationListOnly && p.RateLimited && isNoticeShow(p) && !p.State.Terminal() {
-		if at, ok := noticeMustShowBy(p); ok && !r.now().Before(at) {
+		if at, ok := noticeMustShowBy(p); (ok && !r.now().Before(at)) || noticeHasActions(p) {
 			// Inside its last useful minute (a safe-mode reboot warning just
-			// before the reboot): the notice keeps its own delivery rules,
-			// dialog included where a notification would be silenced, so the
-			// limiter never costs the warning (#12828).
+			// before the reboot), or offering an action a notification cannot
+			// carry (the permission notice's Open Settings, #12832): the
+			// notice keeps its own delivery rules, dialog included, so the
+			// limiter never costs the warning or the button (#12828).
 			p.Presentation = ipc.PromptPresentationCard
 		} else {
 			r.deliverRateLimitedNotice(p)
@@ -993,7 +1003,7 @@ func (r *nativePromptRenderer) draw(p ipc.PromptShow) {
 			log.Warn("native prompt could not be drawn", "promptId", p.PromptID, "error", out.Err.Error())
 			r.renderFailed(p, "window_failed")
 		case out.ActionID != "":
-			r.reply(ipc.TypePromptAction, ipc.PromptActionRequest{PromptID: p.PromptID, Rev: p.Rev, Lease: p.Lease, ActionID: out.ActionID, Via: ipc.PromptViaClick})
+			r.reply(ipc.TypePromptAction, ipc.PromptActionRequest{PromptID: p.PromptID, Rev: p.Rev, Lease: p.Lease, ActionID: out.ActionID, Via: out.via()})
 		case out.Hidden:
 			r.reply(ipc.TypePromptClosed, ipc.PromptClosed{PromptID: p.PromptID, Rev: p.Rev, Lease: p.Lease, Reason: ipc.PromptClosedHidden})
 		case out.TimedOut:

@@ -1,3 +1,5 @@
+import { PROVEN_FACTOR_CODE_RATE_LIMIT_PREFIX } from '../../middleware/provenSecondFactor';
+import { recoveryCredentialMintResourceDigest } from '../../services/mfaStepUpGrant';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { hashRecoveryCode, hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
@@ -31,9 +33,25 @@ let authState: any = {
   scope: 'organization',
   partnerId: null,
   orgId: ORG_ID,
-  token: { sub: 'user-123' },
+  token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'factor' },
 };
 
+const { userIsMfaProtectedMock, requireFreshMfaStepUpMock, validateStepUpGrantMock, consumeStepUpGrantMock } = vi.hoisted(() => ({
+  userIsMfaProtectedMock: vi.fn(),
+  requireFreshMfaStepUpMock: vi.fn(),
+  validateStepUpGrantMock: vi.fn(async () => true),
+  consumeStepUpGrantMock: vi.fn(async () => true),
+}));
+vi.mock('../../services/authEpochs', () => ({ getUserEpochs: vi.fn(async () => ({ authEpoch: 1, mfaEpoch: 2 })) }));
+vi.mock('../../services/mfaStepUpGrant', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/mfaStepUpGrant')>()),
+  validateStepUpGrant: validateStepUpGrantMock,
+  consumeStepUpGrant: consumeStepUpGrantMock,
+}));
+vi.mock('../auth/helpers', () => ({
+  userIsMfaProtected: userIsMfaProtectedMock,
+  requireFreshMfaStepUp: requireFreshMfaStepUpMock,
+}));
 vi.mock('../../db', () => ({
   hasDbAccessContext: () => false,
   db: {
@@ -165,6 +183,10 @@ vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: (...args: unknown[]) => writeRouteAuditMock(...(args as [])),
   writeAuditEvent: (...args: unknown[]) => writeAuditEventMock(...(args as [])),
 }));
+const recordAggregatedRefusalMock = vi.hoisted(() => vi.fn());
+vi.mock('../../services/refusalAuditAggregator', () => ({
+  recordAggregatedRefusal: recordAggregatedRefusalMock,
+}));
 // W05a: create/cancel/reissue audits are written by bareMetalRecoveryService
 // through createAuditLogAsync (no Hono context in the DR / Restore-as-VM callers).
 const createAuditLogAsyncMock = vi.fn(async () => undefined);
@@ -269,7 +291,7 @@ describe('bare-metal recoveries routes', () => {
       scope: 'organization',
       partnerId: null,
       orgId: ORG_ID,
-      token: { sub: 'user-123' },
+      token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'factor' },
     };
     authorizeResilienceResourcesMock.mockResolvedValue({ ok: true, authorization: { resources: [] } });
     resolveRouteAuthorizedDeviceIdsMock.mockResolvedValue(null);
@@ -612,6 +634,156 @@ describe('bare-metal recoveries routes', () => {
       deniedPermission = 'backup:write';
       expect((await app.request(`/backup/bmr/recoveries/${RECOVERY_ID}/reissue-code`, { method: 'POST' })).status).toBe(403);
       expect(selectMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('second factor for recovery codes', () => {
+    beforeEach(() => {
+      userIsMfaProtectedMock.mockReset();
+      userIsMfaProtectedMock.mockResolvedValue(false);
+      requireFreshMfaStepUpMock.mockReset();
+      requireFreshMfaStepUpMock.mockResolvedValue(null);
+      authState = { ...authState, token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'policy' } };
+    });
+
+    it('creates no recovery for a session admitted by tenant policy alone', async () => {
+      const res = await app.request('/backup/bmr/recoveries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, identity: 'original' }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_FACTOR_ENROLLMENT_REQUIRED');
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+
+    it('reissues no code for a session admitted by tenant policy alone', async () => {
+      selectMock.mockReturnValue(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      const res = await app.request(`/backup/bmr/recoveries/${RECOVERY_ID}/reissue-code`, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_FACTOR_ENROLLMENT_REQUIRED');
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(enforceTokenRateLimitMock).not.toHaveBeenCalled();
+    });
+
+    it('reissues a code when a policy-admitted session sends a fresh authenticator code', async () => {
+      userIsMfaProtectedMock.mockResolvedValue(true);
+      selectMock.mockReturnValue(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      updateMock.mockReturnValueOnce(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      const res = await app.request(`/backup/bmr/recoveries/${RECOVERY_ID}/reissue-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reauthMfaCode: '123456' }),
+      });
+      expect(res.status).toBe(200);
+      expect(requireFreshMfaStepUpMock).toHaveBeenCalledWith(expect.anything(), 'user-123', '123456', PROVEN_FACTOR_CODE_RATE_LIMIT_PREFIX, expect.anything());
+    });
+  });
+
+  describe('step-up grant for recovery codes', () => {
+    const GRANT = '88888888-8888-4888-8888-888888888888';
+    const createRows = () => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, deviceId: DEVICE_ID, orgId: ORG_ID, bareMetalRestorable: true, bareMetalReasons: [] }]))
+        .mockReturnValueOnce(chainMock([]));
+      insertMock.mockReturnValueOnce(chainMock([{
+        id: RECOVERY_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, recoveryTokenId: null, identity: 'original',
+        status: 'created', codeExpiresAt: new Date(), codeUsedAt: null, nonceHash: 'x'.repeat(64),
+        target: null, plan: null, result: null, failureReason: null, warnings: null,
+        createdAt: new Date(), updatedAt: new Date(), mediaBootedAt: null, plannedAt: null, restoringAt: null,
+        validatedAt: null, rebootedAt: null, checkedInAt: null, completedAt: null,
+      }]));
+    };
+    const create = (body: Record<string, unknown> = {}) => app.request('/backup/bmr/recoveries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: SNAPSHOT_ID, identity: 'original', ...body }),
+    });
+    const reissue = (body?: Record<string, unknown>) => app.request(`/backup/bmr/recoveries/${RECOVERY_ID}/reissue-code`, {
+      method: 'POST',
+      ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+
+    beforeEach(() => {
+      userIsMfaProtectedMock.mockReset();
+      userIsMfaProtectedMock.mockResolvedValue(true);
+      validateStepUpGrantMock.mockClear();
+      consumeStepUpGrantMock.mockReset();
+      consumeStepUpGrantMock.mockResolvedValue(true);
+      authState = { ...authState, token: { sub: 'user-123', aep: 1, mep: 2, mfa: true, mfa_src: 'idp', sid: 'sid-1' } };
+    });
+
+    it('names the action and the snapshot when a recovery needs a step-up', async () => {
+      const res = await create();
+      expect(res.status).toBe(403);
+      expect((await res.json()).stepUp).toEqual({ operation: 'recovery_credential_mint', resource: { kind: 'bmr_recovery', snapshotId: SNAPSHOT_ID } });
+    });
+
+    it('creates a recovery with a grant bound to this snapshot, spending it after the integrity check and before the insert', async () => {
+      createRows();
+      const res = await create({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(201);
+      expect(consumeStepUpGrantMock).toHaveBeenCalledWith(GRANT, expect.objectContaining({
+        operation: 'recovery_credential_mint',
+        sid: 'sid-1',
+        resourceDigest: recoveryCredentialMintResourceDigest({ kind: 'bmr_recovery', snapshotId: SNAPSHOT_ID }),
+      }));
+      expect(integrityGate.check.mock.invocationCallOrder[0]!).toBeLessThan(consumeStepUpGrantMock.mock.invocationCallOrder[0]!);
+      expect(consumeStepUpGrantMock.mock.invocationCallOrder[0]!).toBeLessThan(insertMock.mock.invocationCallOrder[0]!);
+    });
+
+    it('keeps the grant unspent when the integrity check asks for its own confirmation', async () => {
+      createRows();
+      integrityGate.check.mockResolvedValueOnce({ ok: false, status: 403, body: { code: 'STEP_UP_REQUIRED', error: 'confirm' } });
+      const res = await create({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(403);
+      expect(consumeStepUpGrantMock).not.toHaveBeenCalled();
+    });
+
+    it('creates no recovery when the grant cannot be spent', async () => {
+      createRows();
+      consumeStepUpGrantMock.mockResolvedValue(false);
+      const res = await create({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_STEP_UP_REQUIRED');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('names the recovery when a code reissue needs a step-up, after the recovery is authorized', async () => {
+      selectMock.mockReturnValue(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      const res = await reissue();
+      expect(res.status).toBe(403);
+      expect((await res.json()).stepUp).toEqual({ operation: 'recovery_credential_mint', resource: { kind: 'bmr_recovery_code', recoveryId: RECOVERY_ID } });
+      expect(authorizeResilienceResourcesMock).toHaveBeenCalled();
+    });
+
+    it('checks the recovery is reachable before a code is spent', async () => {
+      selectMock.mockReturnValue(chainMock([]));
+      requireFreshMfaStepUpMock.mockClear();
+      const res = await reissue({ reauthMfaCode: '123456' });
+      expect(res.status).toBe(404);
+      expect(requireFreshMfaStepUpMock).not.toHaveBeenCalled();
+    });
+
+    it('reissues with a grant bound to this recovery, spending it after the rate limit and before the rotation', async () => {
+      selectMock.mockReturnValue(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      updateMock.mockReturnValueOnce(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      const res = await reissue({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(200);
+      expect(consumeStepUpGrantMock).toHaveBeenCalledWith(GRANT, expect.objectContaining({
+        resourceDigest: recoveryCredentialMintResourceDigest({ kind: 'bmr_recovery_code', recoveryId: RECOVERY_ID }),
+      }));
+      expect(enforceTokenRateLimitMock.mock.invocationCallOrder[0]!).toBeLessThan(consumeStepUpGrantMock.mock.invocationCallOrder[0]!);
+      expect(consumeStepUpGrantMock.mock.invocationCallOrder[0]!).toBeLessThan(updateMock.mock.invocationCallOrder[0]!);
+    });
+
+    it('reissues nothing when the grant cannot be spent', async () => {
+      selectMock.mockReturnValue(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      consumeStepUpGrantMock.mockResolvedValue(false);
+      const res = await reissue({ secondFactorGrant: GRANT });
+      expect(res.status).toBe(403);
+      expect(updateMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1070,6 +1242,32 @@ describe('bare-metal recoveries routes', () => {
         expect(res.status).toBe(404);
         expect((await res.json()).error).toBe('code_invalid');
       }
+    });
+
+    it('an unknown code: no per-request audit row, counted per source instead; a known code keeps its org-attributed row', async () => {
+      const exchange = () => publicApp.request('/backup/bmr/recover/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'ABC-DEF-GHJ' }),
+      });
+      selectMock.mockReset();
+      selectMock.mockReturnValueOnce(chainMock([]));
+      expect((await exchange()).status).toBe(404);
+      expect(writeAuditEventMock).not.toHaveBeenCalled();
+      expect(recordAggregatedRefusalMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'bmr.recovery.exchange', reason: 'unknown', resourceType: 'bare_metal_recovery' }),
+      );
+
+      recordAggregatedRefusalMock.mockClear();
+      selectMock.mockReset();
+      selectMock.mockReturnValueOnce(chainMock([{ id: RECOVERY_ID, status: 'created', codeHash: 'h', nonceHash: 'n', codeExpiresAt: new Date(Date.now() - 1000), codeUsedAt: null, orgId: ORG_ID }]));
+      expect((await exchange()).status).toBe(404);
+      expect(recordAggregatedRefusalMock).not.toHaveBeenCalled();
+      expect(writeAuditEventMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ orgId: ORG_ID, action: 'bmr.recovery.exchange', details: { reason: 'expired' } }),
+      );
     });
 
     it('returns 404 code_invalid and mints no lasting token when the conditional claim loses the race', async () => {

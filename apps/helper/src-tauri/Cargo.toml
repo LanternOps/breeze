@@ -79,3 +79,16 @@ windows = { version = "0.62", features = [
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Capture screen (#13495): the xdg-desktop-portal Screenshot request, where
+# the desktop's own dialog lets the person choose what is captured before any
+# pixel reaches Assist. Pinned exactly after supply-chain review: MIT, by the
+# xdg-desktop-portal / Flatpak maintainer. Default features off; only the
+# Tokio runtime and the Screenshot interface. Its zbus 6.6 is the one
+# notify-rust already brings, so ashpd is the one new crate.
+ashpd = { version = "=0.14.3", default-features = false, features = ["tokio", "screenshot"] }
+# The portal dialog's parent window (#13495): the GTK 3 window under Tauri's
+# webview, to read its X11 id or export its Wayland handle. Already in
+# Cargo.lock through tauri/wry: no new crate. Pinned to the locked version.
+gtk = "=0.18.2"

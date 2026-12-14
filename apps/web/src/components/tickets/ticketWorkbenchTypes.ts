@@ -60,6 +60,10 @@ export type TicketReplyState = {
   offeredIntentId: string | null;
   viewerApprovalRequestId: string | null;
   canSendAsAi: boolean;
+  /** #13580: where the AI reply offer stands, so a reload can tell "approved,
+   *  waiting to send" and "sent" apart from "this viewer may not approve"
+   *  (all three have canSendAsAi false). Null when not offered or spent. */
+  approvalStatus?: 'awaiting_decision' | 'approved_pending_send' | 'sent' | null;
   recipient: string | null;
   disclosureLine: string | null;
   lastHold: TicketReplyHoldCode | null;

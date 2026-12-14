@@ -39,6 +39,39 @@ export class DevicesPage extends BasePage {
   moveSiteSelect = () => this.page.getByTestId('change-site-bulk-select');
   moveSiteSubmit = () => this.page.getByTestId('change-site-submit');
 
+  // The new list (preview `device_list_v2`, testId `devices-list-v2`; shared core in components/shared/list).
+  listTable = () => this.page.getByTestId('devices-list-v2-table');
+  listRows = () => this.page.locator('[data-testid^="devices-list-v2-table-row-"]');
+  listSearch = () => this.page.getByTestId('device-filter-search');
+  listOfflineChip = () => this.page.getByTestId('quick-add-offline');
+  listSort = (column: string) => this.page.getByTestId(`devices-list-v2-table-sort-${column}`);
+  listPagerNext = () => this.page.getByTestId('devices-list-v2-pager-next');
+  listPagerSize = () => this.page.getByTestId('devices-list-v2-pager-size');
+  listPagerRange = () => this.page.getByTestId('devices-list-v2-pager-range');
+  listSelectPage = () => this.page.getByTestId('devices-list-v2-table-select-page');
+  listSelectAllMatching = () => this.page.getByTestId('devices-list-v2-select-all-matching');
+  listBulkBar = () => this.page.getByTestId('devices-list-v2-bulk');
+  listBulkCount = () => this.page.getByTestId('devices-list-v2-bulk-count');
+  listBulkMore = () => this.page.getByTestId('devices-list-v2-bulk-more');
+  listBulkAction = (id: string) => this.page.getByTestId(`devices-list-v2-bulk-action-${id}`);
+
+  /**
+   * A bulk action's control, opening the "More" menu first when the bar keeps it there (the bar
+   * shows the first three actions inline). The menu is portalled to <body>, so the locator is page-wide.
+   */
+  async listBulkActionControl(id: string) {
+    const action = this.listBulkAction(id);
+    if (!(await action.isVisible())) await this.listBulkMore().click();
+    await action.waitFor();
+    return action;
+  }
+
+  /** Why a bulk action is disabled: its `title` when inline, the description under its label in the menu. */
+  async listBulkActionReason(id: string): Promise<string> {
+    const action = await this.listBulkActionControl(id);
+    return (await action.getAttribute('title')) ?? (await action.textContent()) ?? '';
+  }
+
   /** `{shown, total}` parsed from "{shown} of {total} device(s)". */
   async countParts(): Promise<{ shown: number; total: number }> {
     const text = (await this.countLine().textContent()) ?? '';

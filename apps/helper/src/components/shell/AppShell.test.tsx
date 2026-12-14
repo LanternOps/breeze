@@ -187,19 +187,31 @@ it('hides the Files tab when the workspace capability is unavailable', () => {
   expect(screen.queryByRole('tab', { name: 'Files' })).not.toBeInTheDocument();
 });
 
-it('the slim header shows the logo, the app name and the tabs on every tab but Home', () => {
+it('the header shows the logo, the app name and the tabs the same way on every tab; the band only on Home', () => {
   setWorkspaceState({ available: true });
   render(<AppShell />);
-  expect(header()).toHaveAttribute('data-variant', 'band');
+  const look = () => ({
+    className: header().className,
+    style: header().getAttribute('style'),
+    variant: header().getAttribute('data-variant'),
+    firstTwo: Array.from(header().children)
+      .slice(0, 2)
+      .map((el) => `${el.tagName}.${el.className}`),
+  });
+  const home = look();
+  expect(home.firstTwo[1]).toMatch(/^NAV\.ws-shell-tabs/);
+  expect(screen.getByTestId('home-band')).toBeInTheDocument();
   for (const name of ['Assistant', 'This computer', 'Files']) {
     fireEvent.click(tab(name));
-    expect(header()).toHaveAttribute('data-variant', 'slim');
+    expect(look()).toEqual(home);
+    expect(screen.queryByTestId('home-band')).not.toBeInTheDocument();
     expect(within(header()).getByTestId('shell-logo')).toBeInTheDocument();
     expect(within(header()).getByText('Breeze Assist')).toBeInTheDocument();
     expect(within(header()).getByRole('tablist')).toBeInTheDocument();
   }
   fireEvent.click(tab('Home'));
-  expect(header()).toHaveAttribute('data-variant', 'band');
+  expect(look()).toEqual(home);
+  expect(screen.getByTestId('home-band')).toBeInTheDocument();
 });
 
 it('switches tabs without unmounting the shell header', () => {
@@ -213,12 +225,13 @@ it('switches tabs without unmounting the shell header', () => {
 });
 
 describe('tray events', () => {
-  const handlers = new Map<string, () => void>();
+  type Handler = (event?: { payload: unknown }) => void;
+  const handlers = new Map<string, Handler>();
   beforeEach(() => {
     handlers.clear();
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     vi.mocked(listen).mockImplementation(async (event: string, cb: unknown) => {
-      handlers.set(event, cb as () => void);
+      handlers.set(event, cb as Handler);
       return () => handlers.delete(event);
     });
   });
@@ -275,6 +288,40 @@ describe('tray events', () => {
     expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
     localStorage.removeItem('breeze-assist-capabilities');
     resetCapabilitiesForTests();
+  });
+
+  describe('open-request', () => {
+    const originalOpen = useRequestsStore.getState().open;
+    const open = vi.fn(originalOpen);
+    beforeEach(async () => {
+      localStorage.setItem('breeze-assist-capabilities', JSON.stringify({ assistant: 'on', requests: 'on', firstTab: 'home' }));
+      resetCapabilitiesForTests({ keepStorage: true });
+      useRequestsStore.setState({ open });
+      render(<AppShell />);
+      await act(async () => {});
+    });
+
+    afterEach(() => {
+      useRequestsStore.setState({ open: originalOpen });
+      resetRequestsForTests();
+      resetCapabilitiesForTests();
+    });
+
+    it("open-request opens that request's thread", async () => {
+      const id = 'abcdef01-2345-4678-9abc-def012345678';
+      await act(async () => handlers.get('open-request')!({ payload: { requestId: id.toUpperCase() } }));
+      expect(tab(/^Requests/)).toHaveAttribute('aria-selected', 'true');
+      expect(open).toHaveBeenCalledWith(id);
+      expect(useRequestsStore.getState().view).toEqual({ kind: 'thread', id });
+    });
+
+    it('ignores malformed payloads without navigating or opening a thread', () => {
+      for (const payload of [{ requestId: '../x' }, { requestId: '' }, { requestId: 42 }, {}, null]) {
+        act(() => handlers.get('open-request')!({ payload }));
+      }
+      expect(tab('Home')).toHaveAttribute('aria-selected', 'true');
+      expect(open).not.toHaveBeenCalled();
+    });
   });
 
   it('does not follow the unread count while requests are off', async () => {

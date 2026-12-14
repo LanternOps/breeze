@@ -54,6 +54,7 @@ const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
   'apps/api/src/services/tenantOffboarding.ts': 1, // self_uninstall with { removeConfig: true }
   'apps/api/src/services/wakeOnLan.ts': 1, // wake_on_lan relay payload built from device MACs
   'apps/api/scripts/recover-stuck-agents.ts': 1, // operator recovery command with a fixed marker payload
+  'apps/api/scripts/device-list-query-benchmark.ts': 1, // synthetic install_patches history for the benchmark's own seeded devices; fixed payload
 };
 
 // Case-insensitive, like the fence itself (#13063 review).

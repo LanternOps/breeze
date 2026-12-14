@@ -69,6 +69,8 @@ vi.mock('../services/monitors/episodeService', () => ({
 vi.mock('../services/automationRuntime', () => ({
   // The automation's own target is checked for unmanaged rows; every device is in it here.
   automationTargetIncludesDevice: vi.fn(async () => ({ included: true, warnings: [], problems: [], targetNotes: [] })),
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: executeAutomationRunMock,
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -86,6 +88,14 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveAutomationsForDevice: vi.fn(),
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
+}));
+
+// The managed branch reads the triggering alert's row; here it is an open
+// alert of the event's device.
+vi.mock('../services/automationTriggerAlert', () => ({
+  loadOpenTriggerAlert: vi.fn(async (alertId: unknown) => (
+    typeof alertId === 'string' ? { id: alertId, severity: 'high', ruleId: 'rule-1' } : null
+  )),
 }));
 
 vi.mock('../services/redis', () => ({

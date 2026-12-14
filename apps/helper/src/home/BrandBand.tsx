@@ -23,7 +23,7 @@ export function useBandStyle(): CSSProperties | undefined {
   return band ? ({ '--ws-band-bg': band.bg, '--ws-band-fg': band.fg } as CSSProperties) : undefined;
 }
 
-/** The greeting and the "who looks after this computer" line under Home's title row. */
+/** The greeting and the "who looks after this computer" line under Home's tabs. */
 export function HomeBand() {
   const t = useT();
   const firstName = greetingName(useOsAccount());

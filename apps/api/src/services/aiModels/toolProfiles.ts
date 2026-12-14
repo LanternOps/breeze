@@ -196,7 +196,10 @@ export const STALE_WINDOW_AUTO_FLOOR: Readonly<Record<ProfiledSurface, Constrain
 export type ProfilePrefixTokens = Readonly<Record<ProfiledSurface, Readonly<Record<'minimal' | 'standard' | 'full', number | null>>>>;
 export const PROFILE_PREFIX_TOKENS: ProfilePrefixTokens = Object.freeze({
   chat: { minimal: 3344, standard: 11037, full: 128300 },
-  helper: { minimal: 2789, standard: 4600, full: 8562 },
+  // Re-measured 2026-12-10: the helper prompt gained the "Reaching the IT team"
+  // section (measured with a full contact, its largest form), on top of the
+  // request-proposal variants added since the first pin.
+  helper: { minimal: 3246, standard: 5057, full: 9056 },
   script_builder: { minimal: 3419, standard: 4238, full: 6372 },
   // Re-measured 2026-12-04 (#13236 W1): the whole-catalog grant
   // (`agent-full-whole-catalog`) is now one of the variants; its `full` is the largest.

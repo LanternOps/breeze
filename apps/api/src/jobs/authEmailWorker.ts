@@ -17,17 +17,18 @@
  * there is no context to exit — mirrors every other jobs/*.ts worker.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
-import { Worker, Job } from 'bullmq';
+import { DelayedError, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { users } from '../db/schema';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { getEmailService } from '../services/email';
-import { peekPendingRegistration } from '../services/pendingRegistration';
+import { peekPendingRegistration, type StoredPendingRegistration } from '../services/pendingRegistration';
 import { getPasswordResetEligibility } from '../services/passwordResetEligibility';
 import { advanceUserEpochs } from '../services/authLifecycle';
+import { issuePasswordResetGrant } from '../services/passwordResetGrant';
 import { recordFailedLogin } from '../services/anomalyMetrics';
 import { createAuditLog } from '../services/auditService';
 import { ANONYMOUS_ACTOR_ID } from '../services/auditEvents';
@@ -48,6 +49,19 @@ function passwordResetCooldownKey(userId: string): string {
   return `reset-cooldown:${userId}`;
 }
 
+// Sign-up mails (the verification link, or the notice to an address that
+// already has an account) go to an address the requester chose, and the only
+// request-path limiter is keyed on the client. One address therefore gets at
+// most one such mail per window, whichever client asked; the window matches
+// the password-reset cooldown above.
+const SIGNUP_MAIL_COOLDOWN_SECONDS = PASSWORD_RESET_COOLDOWN_SECONDS;
+const SIGNUP_MAIL_CLAIM_RETRY_MS = 1000;
+
+// Hashed so the address never appears in a Redis key name.
+function signupMailCooldownKey(normalizedEmail: string): string {
+  return `signup-mail-cooldown:${createHash('sha256').update(normalizedEmail).digest('hex')}`;
+}
+
 // Compare-and-delete (ioredis `eval` — a Redis server-side Lua script, not
 // JavaScript eval; the token comes in as ARGV, never interpolated into the
 // script). Releasing the cooldown claim on a failed send must only remove
@@ -63,20 +77,20 @@ end
 return 0
 `;
 
-async function releasePasswordResetCooldown(
+async function releaseCooldownClaim(
   redis: ReturnType<typeof getRedis>,
-  userId: string,
+  key: string,
   claimToken: string,
 ): Promise<void> {
   if (!redis) return;
   try {
-    await redis.eval(DELETE_IF_TOKEN_MATCHES_LUA, 1, passwordResetCooldownKey(userId), claimToken);
+    await redis.eval(DELETE_IF_TOKEN_MATCHES_LUA, 1, key, claimToken);
   } catch (err) {
     // Best-effort: if the release itself fails, the claim simply outlives
     // its TTL and the account is throttled for up to the cooldown window —
     // safe-direction failure, never a reason to swallow the original error
     // that triggered the release.
-    console.error('[auth-email] failed to release password-reset cooldown claim:', err);
+    console.error('[auth-email] failed to release a mail cooldown claim:', err);
   }
 }
 
@@ -86,7 +100,9 @@ async function releasePasswordResetCooldown(
  * job failure (a retry storm on unknown addresses would be its own side channel
  * in the queue metrics).
  */
-export async function handleAuthEmailJob(job: AuthEmailJob): Promise<void> {
+export type AuthEmailJobOutcome = void | { deferMs: number };
+
+export async function handleAuthEmailJob(job: AuthEmailJob): Promise<AuthEmailJobOutcome> {
   switch (job.kind) {
     case 'password-reset':
       return handlePasswordReset(job.email);
@@ -149,7 +165,7 @@ async function handlePasswordReset(email: string): Promise<void> {
   // observes this worker at all).
   // Unique per-attempt token, not a constant sentinel: the release below is a
   // compare-and-delete keyed on this value, so a stale/duplicate release can
-  // never remove a DIFFERENT attempt's claim (see `releasePasswordResetCooldown`).
+  // never remove a DIFFERENT attempt's claim (see `releaseCooldownClaim`).
   const claimToken = nanoid(21);
   const cooldownClaimed = await redis.set(
     passwordResetCooldownKey(eligibility.userId),
@@ -164,24 +180,19 @@ async function handlePasswordReset(email: string): Promise<void> {
   }
 
   try {
-    const resetToken = nanoid(48);
-    const tokenHash = createHash('sha256').update(resetToken).digest('hex');
-
-    // SR2-08 envelope, unchanged from the old in-request path — advance the
-    // generation and bind the token to it plus the exact normalized address.
-    // Only the newest generation redeems (routes/auth/password.ts checks it).
+    // Reset envelope — advance the generation and bind the token to it plus
+    // the exact normalized address. Only the newest generation redeems
+    // (routes/auth/password.ts checks it); the stored grant is sealed by the
+    // API so the reset route honours only grants issued here or by the
+    // account-locked notice (services/passwordResetGrant.ts).
     const gen = await withSystemDbAccessContext(() =>
       db.transaction(async (tx) => advanceUserEpochs(tx, eligibility.userId!, { passwordReset: true }))
     );
-    await redis.setex(
-      `reset:${tokenHash}`,
-      3600,
-      JSON.stringify({
-        userId: eligibility.userId,
-        passwordResetEpoch: gen.passwordResetEpoch,
-        email: normalizedEmail,
-      })
-    );
+    const resetToken = await issuePasswordResetGrant(redis, {
+      userId: eligibility.userId,
+      passwordResetEpoch: gen.passwordResetEpoch,
+      email: normalizedEmail,
+    });
 
     const appBaseUrl = (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/$/, '');
     const resetUrl = `${appBaseUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
@@ -213,7 +224,7 @@ async function handlePasswordReset(email: string): Promise<void> {
     // claimed key, lose the NX race, and return silently (no mail, no error,
     // no further retry — a swallowed job). Release (compare-and-delete, this
     // attempt's token only) THEN re-throw so the retry actually runs.
-    await releasePasswordResetCooldown(redis, eligibility.userId, claimToken);
+    await releaseCooldownClaim(redis, passwordResetCooldownKey(eligibility.userId), claimToken);
     throw err;
   }
 }
@@ -225,7 +236,7 @@ async function handlePasswordReset(email: string): Promise<void> {
  * the worker, consumes the record: peek is non-consuming, and we never delete
  * it, so both branches below are indistinguishable to a Redis observer.
  */
-async function handleRegistrationVerification(tokenHash: string): Promise<void> {
+async function handleRegistrationVerification(tokenHash: string): Promise<AuthEmailJobOutcome> {
   const rec = await peekPendingRegistration(tokenHash);
   if (!rec) {
     // Expired by TTL, or the click already consumed it. Nothing to send and no
@@ -259,6 +270,43 @@ async function handleRegistrationVerification(tokenHash: string): Promise<void> 
     throw err;
   }
 
+  const redis = getRedis();
+  if (!redis) {
+    // Without the cooldown store the per-address limit cannot be applied; the
+    // record is still parked, so let BullMQ retry.
+    throw new Error('[auth-email] registration mail preconditions unavailable (redis)');
+  }
+  const cooldownKey = signupMailCooldownKey(normalizedEmail);
+  const claimToken = nanoid(21);
+  const cooldownClaimed = await redis.set(cooldownKey, claimToken, 'EX', SIGNUP_MAIL_COOLDOWN_SECONDS, 'NX');
+  if (cooldownClaimed !== 'OK') {
+    // Another sign-up mail went to this address inside the window. The record
+    // read here is the newest one for the address (a newer sign-up supersedes
+    // older records), so its link is not dropped: the job runs again when the
+    // window ends. A record superseded by then reads as absent and sends nothing.
+    // PTTL -2: the claim lapsed after the refused SET, so try again shortly.
+    const remainingMs = await redis.pttl(cooldownKey);
+    const deferMs = remainingMs > 0
+      ? remainingMs
+      : remainingMs === -2 ? SIGNUP_MAIL_CLAIM_RETRY_MS : SIGNUP_MAIL_COOLDOWN_SECONDS * 1000;
+    console.warn('[auth-email] a sign-up mail for this address was sent within the cooldown; deferring');
+    return { deferMs };
+  }
+  try {
+    await sendRegistrationMail(emailService, rec, existing);
+  } catch (err) {
+    // Same as the reset path: a failed send must not hold the window, or the
+    // retry would be skipped silently.
+    await releaseCooldownClaim(redis, cooldownKey, claimToken);
+    throw err;
+  }
+}
+
+async function sendRegistrationMail(
+  emailService: NonNullable<ReturnType<typeof getEmailService>>,
+  rec: StoredPendingRegistration,
+  existing: { id: string; name: string } | undefined,
+): Promise<void> {
   if (existing) {
     // Q5 option (b): the address ALREADY has an account. Notify the holder — but
     // send the "someone tried to sign up" NOTICE, never the signup/verification
@@ -281,13 +329,26 @@ async function handleRegistrationVerification(tokenHash: string): Promise<void> 
   await emailService.sendVerificationEmail({ to: rec.email, name: rec.name, verificationUrl, purpose: 'auth.email_verification' });
 }
 
+/**
+ * Worker processor. A job the cooldown holds back is moved to the delayed set
+ * for the rest of the window (DelayedError: no attempt is used, the job is not
+ * failed).
+ */
+export async function processAuthEmailJob(job: Job<AuthEmailJob>, token?: string): Promise<void> {
+  const outcome = await handleAuthEmailJob(job.data);
+  if (!outcome) return;
+  if (!token) throw new Error('[auth-email] deferring a job requires its lock token');
+  await job.moveToDelayed(Date.now() + outcome.deferMs, token);
+  throw new DelayedError();
+}
+
 let authEmailWorker: Worker | null = null;
 
 export function initializeAuthEmailWorker(): void {
   try {
     authEmailWorker = new Worker(
       AUTH_EMAIL_QUEUE,
-      async (job: Job<AuthEmailJob>) => handleAuthEmailJob(job.data),
+      async (job: Job<AuthEmailJob>, token?: string) => processAuthEmailJob(job, token),
       {
         connection: getBullMQConnection(),
         concurrency: 5,

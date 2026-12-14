@@ -25,8 +25,11 @@ const REFUSAL_CODES = [
   'device_offline',
   'device_decommissioned',
   'device_pending_assignment',
+  'tenant_inactive',
   'trust_denied',
   'backup_helper_update_required',
+  // #13624: a script command whose requester holds no delivery authority.
+  'requester_no_authority',
 ] as const;
 
 const entryPoints = [
@@ -70,5 +73,31 @@ describe.each(entryPoints)('$name refusal class (#8022)', ({ seam, call }) => {
     const result = await call();
     expect(result.refusal).toBeUndefined();
     expect(result.error).toBeUndefined();
+  });
+});
+
+describe('queueCommandForExecution with a deferred push', () => {
+  it('asks the seam to defer and hands back its deliver continuation unrun', async () => {
+    const command = { id: 'cmd-1', status: 'pending' };
+    const deliver = vi.fn();
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+      ok: true, command, delivery: 'queued_live', deliverBy: null, deliver,
+    } as never);
+
+    const result = await queueCommandForExecution('dev-1', 'reboot', {}, { expectedOrgId: 'org-1', deferDelivery: true });
+
+    expect(vi.mocked(dispatchDeviceCommand)).toHaveBeenLastCalledWith(expect.objectContaining({ deferDelivery: true }));
+    expect(result.deliver).toBe(deliver);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('does not defer when the caller does not ask', async () => {
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+      ok: true, command: { id: 'cmd-2' }, delivery: 'delivered', deliverBy: null,
+    } as never);
+
+    await queueCommandForExecution('dev-1', 'reboot', {}, { expectedOrgId: 'org-1' });
+
+    expect(vi.mocked(dispatchDeviceCommand).mock.lastCall?.[0]).not.toHaveProperty('deferDelivery');
   });
 });

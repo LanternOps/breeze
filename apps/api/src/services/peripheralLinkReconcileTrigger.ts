@@ -109,10 +109,10 @@ export async function resolveLinkGovernedDeviceIds(peripheralPolicyId: string): 
       eq(configPolicyEffectiveFeatureLinks.featurePolicyId, peripheralPolicyId),
     ));
   if (rows.length === 0) return [];
-  const { resolveAssignmentDeviceIds } = await import('./featureConfigResolver');
+  const { resolveAssignmentDeviceIdsForProtection } = await import('./featureConfigResolver');
   const deviceIds = new Set<string>();
   for (const row of rows) {
-    for (const id of await resolveAssignmentDeviceIds(row.level, row.targetId)) deviceIds.add(id);
+    for (const id of await resolveAssignmentDeviceIdsForProtection(row.level, row.targetId)) deviceIds.add(id);
   }
   return [...deviceIds].sort();
 }
@@ -130,10 +130,10 @@ export async function resolvePeripheralLinkAffectedDeviceIds(
   const assignments = scope.assignments
     ?? (scope.configPolicyId ? await assignmentsOfHolders(scope.configPolicyId) : []);
 
-  const { resolveAssignmentDeviceIds } = await import('./featureConfigResolver');
+  const { resolveAssignmentDeviceIdsForProtection } = await import('./featureConfigResolver');
   const deviceIds = new Set<string>();
   for (const assignment of assignments) {
-    for (const id of await resolveAssignmentDeviceIds(assignment.level, assignment.targetId)) deviceIds.add(id);
+    for (const id of await resolveAssignmentDeviceIdsForProtection(assignment.level, assignment.targetId)) deviceIds.add(id);
   }
 
   if (scope.standalone) {

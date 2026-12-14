@@ -36,7 +36,7 @@ export async function createChart(input: Record<string, unknown>): Promise<unkno
   const seriesBy = seriesByKey ? SERIES_BY_MAP[seriesByKey] : SERIES_BY_MAP.auto;
 
   return Excel.run(async (context) => {
-    const sheet = await resolveSheet(context, sheetName, sourceAddress);
+    const sheet = await resolveSheet(context, sheetName, sourceAddress, optionalString(input, 'sheetId'));
     sheet.load('name');
     await context.sync();
     const range = sheet.getRange(stripSheet(sourceAddress));

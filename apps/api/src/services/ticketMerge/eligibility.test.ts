@@ -35,7 +35,7 @@ describe('evaluateMergeEligibility (#8972 W1, spec §3.1)', () => {
     expect(evaluateMergeEligibility(SRC, DST, facts(), ok)).toEqual([]);
   });
 
-  const owner = { originDeviceId: 'device', originAgentId: 'agent', originOwnershipEpoch: 1, ownerKey: 'win:user' };
+  const owner = { originDeviceId: 'device', originAgentId: 'agent', originOwnershipEpoch: 1, ownerKey: 'win:user', foldedIntoRequestId: null as string | null };
 
   it.each([SRC, DST])('requires a matching Assist request on both tickets ($id)', (ticket) => {
     const assistOwners = new Map([[ticket.id, owner]]);
@@ -57,6 +57,12 @@ describe('evaluateMergeEligibility (#8972 W1, spec §3.1)', () => {
     const detached = { ...owner, originDeviceId: null };
     const assistOwners = new Map([[SRC.id, detached], [DST.id, detached]]);
     expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['MERGE_ASSIST_OWNER_MISMATCH:both']);
+  });
+
+  it('requires the surviving Assist request to be the current head even on an open ticket', () => {
+    const assistOwners = new Map([[SRC.id, owner], [DST.id, { ...owner, foldedIntoRequestId: 'continued-request' }]]);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok)))
+      .toEqual(['MERGE_SURVIVOR_INELIGIBLE:survivor']);
   });
 
   it('allows two requests of one owner on one device, install and ownership epoch', () => {

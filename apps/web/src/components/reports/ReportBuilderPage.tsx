@@ -93,7 +93,9 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* Stacked, not side by side: the builder splits itself into form + live
+          preview, and inside half the page that left the form 62px (#13685). */}
+      <div className="grid gap-6">
         {/* Builder Section */}
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center gap-2 mb-6">

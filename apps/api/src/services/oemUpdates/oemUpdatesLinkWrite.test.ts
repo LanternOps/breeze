@@ -228,7 +228,7 @@ describe('Dell blocked update IDs (#12265)', () => {
       .rejects.toMatchObject({ code: 'oem_updates_invalid_settings', status: 400 });
     const existing = { id: 'link-1', configPolicyId: POLICY_ID, featureType: 'oem_updates', featurePolicyId: null, inlineSettings: OFF };
     const tx = {
-      select: () => ({ from: () => ({ where: () => ({ limit: async () => [existing] }) }) }),
+      select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async () => [existing] }) }) }) }),
       update: vi.fn(() => { throw new Error('must not write'); }),
     };
     const executor = { transaction: async (fn: (t: unknown) => unknown) => fn(tx) } as any;
@@ -282,7 +282,7 @@ describe('service backstop (#11070)', () => {
   it('updateFeatureLink applies the same backstop against the stored row, inside its transaction', async () => {
     const existing = { id: 'link-1', configPolicyId: POLICY_ID, featureType: 'oem_updates', featurePolicyId: null, inlineSettings: OFF };
     const tx = {
-      select: () => ({ from: () => ({ where: () => ({ limit: async () => [existing] }) }) }),
+      select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async () => [existing] }) }) }) }),
       update: vi.fn(() => { throw new Error('must not write'); }),
     };
     const executor = { transaction: async (fn: (t: unknown) => unknown) => fn(tx) } as any;

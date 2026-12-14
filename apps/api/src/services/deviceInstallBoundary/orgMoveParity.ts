@@ -73,9 +73,11 @@ export const ORG_MOVE_PARITY: Readonly<Record<string, OrgMoveParityEntry>> = {
   'sqlfn:breeze_rehome_device_custom_field_values': { moveOnly: 'custom-field values re-pointed to the target org (§5.1: they survive a reattach)' },
   'table:device_group_memberships': { moveOnly: 'groups are per org; membership survives a reattach (§5.1)' },
   'table:config_policy_assignments': { moveOnly: 'an org-owned policy cannot apply in another org; a reattach keeps the org, so the assignment stays' },
+  'call:deleteDeviceAdmissions': { moveOnly: 'a group admission is a decision about the device in its source org (#13824); a reattach keeps the org and the device record, so it stays' },
 
   // Cross-tenant pointers severed because the device leaves the org.
   'table:manual_assets': { moveOnly: TENANT_POINTER },
+  'call:detachLinkedDiscoveredAssetsOutsideOrg': { moveOnly: TENANT_POINTER }, // discovered_assets
   'table:m365_intune_devices': { moveOnly: TENANT_POINTER },
   'table:backup_provider_devices': { moveOnly: TENANT_POINTER },
   'table:edr_endpoints': { moveOnly: TENANT_POINTER },

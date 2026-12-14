@@ -5,12 +5,15 @@ import {
   FEATURE_KEYS,
   FEATURE_MATURITY,
   HIDDEN_FEATURE_KEYS,
+  PARTNER_PREVIEWABLE_FEATURE_KEYS,
   PREVIEW_FEATURES_ENV,
+  effectivePreviewKeys,
   featureLabel,
   featureMaturity,
   isFeatureAvailable,
   isFeatureKey,
   isHiddenFeatureKey,
+  isPartnerPreviewable,
   parsePreviewFeatures,
 } from './featureMaturity';
 import * as barrel from './index';
@@ -26,6 +29,7 @@ const PINNED_HIDDEN = [
   'backup_instant_boot',
   'hp_warranty_collection',
   'remote_multi_monitor',
+  'device_list_v2',
 ];
 
 const PINNED_BETA = [
@@ -89,7 +93,7 @@ describe('feature maturity registry', () => {
 
   it('lists every key exactly once across hidden and beta', () => {
     expect([...FEATURE_KEYS]).toEqual([...PINNED_HIDDEN, ...PINNED_BETA]);
-    expect(Object.keys(FEATURE_MATURITY)).toHaveLength(54);
+    expect(Object.keys(FEATURE_MATURITY)).toHaveLength(55);
   });
 
   it('pins the docs-only keys, all of them beta', () => {
@@ -191,5 +195,63 @@ describe('isFeatureAvailable / featureLabel', () => {
     expect(featureLabel('dr_plans', [])).toBe('beta');
     expect(featureLabel('asset_circuits', ['asset_circuits'])).toBe('beta');
     expect(featureLabel('asset_circuits', [])).toBeNull();
+  });
+});
+
+describe('partner-previewable keys', () => {
+  it('PARTNER_PREVIEWABLE_FEATURE_KEYS is a duplicate-free subset of HIDDEN_FEATURE_KEYS in registry order', () => {
+    expect(Object.isFrozen(PARTNER_PREVIEWABLE_FEATURE_KEYS)).toBe(true);
+    expect(new Set(PARTNER_PREVIEWABLE_FEATURE_KEYS).size).toBe(PARTNER_PREVIEWABLE_FEATURE_KEYS.length);
+    for (const key of PARTNER_PREVIEWABLE_FEATURE_KEYS) expect(HIDDEN_FEATURE_KEYS).toContain(key);
+    expect([...PARTNER_PREVIEWABLE_FEATURE_KEYS]).toEqual(
+      HIDDEN_FEATURE_KEYS.filter((key) => PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(key)),
+    );
+    expect(barrel.PARTNER_PREVIEWABLE_FEATURE_KEYS).toBe(PARTNER_PREVIEWABLE_FEATURE_KEYS);
+  });
+
+  it('the new device list (device_list_v2) is hidden and can be previewed per partner', () => {
+    expect(FEATURE_MATURITY.device_list_v2).toBe('hidden');
+    expect(isPartnerPreviewable('device_list_v2')).toBe(true);
+  });
+
+  it('isPartnerPreviewable is false for beta, GA, unknown and prototype names', () => {
+    for (const value of ['linux_agent', 'devices', 'toString', 'nope', '', null, undefined, 42]) {
+      expect(isPartnerPreviewable(value)).toBe(false);
+    }
+    for (const key of PARTNER_PREVIEWABLE_FEATURE_KEYS) expect(isPartnerPreviewable(key)).toBe(true);
+  });
+
+  it('a hidden key that is not listed is not partner-previewable and is never added from a grant', () => {
+    const unlisted = HIDDEN_FEATURE_KEYS.filter((key) => !PARTNER_PREVIEWABLE_FEATURE_KEYS.includes(key));
+    expect(unlisted.length).toBeGreaterThan(0);
+    for (const key of unlisted) {
+      expect(isPartnerPreviewable(key)).toBe(false);
+      // Default previewable list: a stored grant for an unlisted key adds nothing.
+      expect(effectivePreviewKeys([], [key])).toEqual([]);
+    }
+  });
+
+  it('effectivePreviewKeys adds granted keys that are hidden and previewable, deduped, in registry order', () => {
+    expect(
+      effectivePreviewKeys(['c2c_backup'], ['asset_circuits', 'linux_agent', 'nope'], ['asset_circuits']),
+    ).toEqual(['c2c_backup', 'asset_circuits']);
+    expect(effectivePreviewKeys(['c2c_backup'], ['asset_circuits', 'linux_agent', 'nope'], [])).toEqual([
+      'c2c_backup',
+    ]);
+    // Registry order wins over input order; a key in both sets appears once; prototype names are not keys.
+    expect(
+      effectivePreviewKeys(
+        ['remote_multi_monitor'],
+        ['remote_multi_monitor', 'asset_circuits', 'toString'],
+        ['asset_circuits', 'remote_multi_monitor'],
+      ),
+    ).toEqual(['asset_circuits', 'remote_multi_monitor']);
+    // The default previewable list is PARTNER_PREVIEWABLE_FEATURE_KEYS.
+    expect(effectivePreviewKeys([], new Set<string>(PARTNER_PREVIEWABLE_FEATURE_KEYS))).toEqual([
+      ...PARTNER_PREVIEWABLE_FEATURE_KEYS,
+    ]);
+    expect(effectivePreviewKeys([], ['asset_circuits'])).toEqual(
+      PARTNER_PREVIEWABLE_FEATURE_KEYS.includes('asset_circuits') ? ['asset_circuits'] : [],
+    );
   });
 });

@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Policy state reads (bounded per device) are their own module; its SQL is
+// compiled and checked in devicePolicyState.test.ts.
+vi.mock('./devicePolicyState', () => ({
+  loadDeviceRegistryStateRows: vi.fn(async () => []),
+  loadDeviceConfigStateRows: vi.fn(async () => []),
+}));
+
 /**
  * The scheduled compliance scan runs inside one system transaction
  * (policyEvaluationWorker `commitThenEnqueue`). publishEvent delivers the
@@ -40,6 +47,7 @@ vi.mock('./featureConfigResolver', () => ({
 }));
 
 import { __policyEvaluationAfterCommit, scanAndEvaluateConfigPolicyCompliance } from './policyEvaluationService';
+import { loadDeviceConfigStateRows, loadDeviceRegistryStateRows } from './devicePolicyState';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const DEVICE = {
@@ -170,6 +178,17 @@ describe('scanAndEvaluateConfigPolicyCompliance compliance events', () => {
 
     expect(publishEventMock.mock.calls.map((c) => c[0])).toEqual(['policy.evaluated', 'policy.violation']);
     expect(result.afterCommit).toBeUndefined();
+  });
+
+  it('reads the device registry and config state through the per-device bounded readers', async () => {
+    publishEventMock.mockResolvedValue('event-id');
+    vi.mocked(loadDeviceRegistryStateRows).mockClear();
+    vi.mocked(loadDeviceConfigStateRows).mockClear();
+
+    await scanAndEvaluateConfigPolicyCompliance();
+
+    expect(loadDeviceRegistryStateRows).toHaveBeenCalledWith([DEVICE.id]);
+    expect(loadDeviceConfigStateRows).toHaveBeenCalledWith([DEVICE.id]);
   });
 
   // #10401 — the scan runs every device in ONE system transaction. A SQL error

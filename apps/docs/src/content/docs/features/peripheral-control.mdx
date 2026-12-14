@@ -252,6 +252,8 @@ The `match` object uses the same vendor/product/serialNumber fields to identify 
 
 The activity log records every peripheral event reported by agents. Events include connections, disconnections, blocks, and policy overrides with full peripheral metadata.
 
+Each device can store up to 20,000 events (50 MiB) per UTC day; duplicates of events already stored and refused uploads do not count. Uploads past that are refused with `429` until the next day. Self-hosters can change the limit with `PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY` and `PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY` (see [Environment variables](/deploy/environment/)).
+
 ### Querying Activity
 
 ```bash

@@ -1,5 +1,5 @@
 import { getPartnerStripeClient } from './partnerStripeClient';
-export { getPartnerStripeClient } from './partnerStripeClient';
+export { getPartnerStripeChargeClient, getPartnerStripeClient } from './partnerStripeClient';
 import Stripe from 'stripe';
 import { and, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';

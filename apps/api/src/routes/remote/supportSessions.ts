@@ -189,7 +189,7 @@ supportSessionRoutes.post(
       return jsonError(c, 403, ERROR_CODES.ACCESS_DENIED, 'Attributed organization not accessible');
     }
 
-    const { orgId } = await getOrCreateQuickSupportOrg(auth.partnerId);
+    const { orgId, reactivated } = await getOrCreateQuickSupportOrg(auth.partnerId);
     const code = generateSupportCode();
     const now = Date.now();
     // Minted here rather than defaulted by the database: the sealed code is
@@ -236,6 +236,8 @@ supportSessionRoutes.post(
         sessionId: session.id,
         attributedOrgId: data.attributedOrgId ?? null,
         attributionLabel: data.attributionLabel ?? null,
+        // The lookup brought the partner's Quick Support org back to active.
+        ...(reactivated ? { quickSupportOrgReactivated: reactivated } : {}),
       },
       getTrustedClientIp(c, 'unknown'),
     );

@@ -85,7 +85,7 @@ export async function loadMergeTicketRows(
 export interface MergeEligibilityFacts {
   assistReplyNonceConflict: boolean;
   assistOwners: ReadonlyMap<string, Pick<typeof assistRequests.$inferSelect,
-    'originDeviceId' | 'originAgentId' | 'originOwnershipEpoch' | 'ownerKey'>>;
+    'originDeviceId' | 'originAgentId' | 'originOwnershipEpoch' | 'ownerKey' | 'foldedIntoRequestId'>>;
   /** `organizations.status` of the (shared) org; null when unreadable. */
   orgStatus: string | null;
   /** Tickets (of the pair) that have ANY `ticket_approval_requests` row (D3). */
@@ -129,6 +129,7 @@ export async function loadMergeEligibilityFacts(
     .where(and(eq(actionIntents.scopeTicketId, src.id), inArray(actionIntents.status, [...PENDING_INTENT_STATUSES])));
   const requests = await exec.select({
     ticketId: assistRequests.ticketId,
+    foldedIntoRequestId: assistRequests.foldedIntoRequestId,
     originDeviceId: assistRequests.originDeviceId,
     originAgentId: assistRequests.originAgentId,
     originOwnershipEpoch: assistRequests.originOwnershipEpoch,
@@ -189,14 +190,16 @@ export function evaluateMergeEligibility(
     push('MERGE_SOURCE_INELIGIBLE', 'source',
       src.mergedIntoTicketId ? 'This ticket was already merged into another ticket' : 'A deleted ticket cannot be merged');
   }
+  const sourceOwner = facts.assistOwners.get(src.id);
+  const targetOwner = facts.assistOwners.get(dst.id);
   if (dst.deletedAt || dst.mergedIntoTicketId || dst.status === 'closed') {
     push('MERGE_SURVIVOR_INELIGIBLE', 'survivor',
       dst.mergedIntoTicketId
         ? 'The target ticket was itself merged into another ticket'
         : dst.deletedAt ? 'The target ticket is deleted' : 'A closed ticket cannot receive a merge; reopen it first');
+  } else if (targetOwner?.foldedIntoRequestId) {
+    push('MERGE_SURVIVOR_INELIGIBLE', 'survivor', 'Choose the ticket that carries this Assist request forward.');
   }
-  const sourceOwner = facts.assistOwners.get(src.id);
-  const targetOwner = facts.assistOwners.get(dst.id);
   if ((sourceOwner || targetOwner) && (
     !sourceOwner?.originDeviceId || !targetOwner || sourceOwner.originDeviceId !== targetOwner.originDeviceId
     || sourceOwner.originAgentId !== targetOwner.originAgentId

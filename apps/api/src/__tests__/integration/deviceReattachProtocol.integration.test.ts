@@ -421,7 +421,7 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
   // with 4001; the target's new current hashes are never broadcast.
   it('broadcasts revocation of every old hash: 4040 for the source install, 4001 for the target\'s old install', async () => {
     const { source, target, set } = await arrangeStaged();
-    const subscriber = getRedis()!.duplicate();
+    const subscriber = getRedis()!.duplicate({ commandTimeout: undefined });
     const messages: Array<{ agentId: string; revokedTokenHashes: string[]; closeCode?: number; closeReason?: string }> = [];
     subscriber.on('message', (_channel: string, message: string) => messages.push(JSON.parse(message)));
     await subscriber.subscribe('agent-credential:revoked');

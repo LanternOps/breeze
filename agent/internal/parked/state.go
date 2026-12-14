@@ -32,10 +32,12 @@ package parked
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -199,8 +201,13 @@ func (s *State) ObserveBeat(parked bool) Event {
 
 // NoteRefusal records that a request was refused with RefusalCode.
 func (s *State) NoteRefusal() Event {
+	ev, _ := s.noteRefusal()
+	return ev
+}
+
+func (s *State) noteRefusal() (Event, bool) {
 	if s == nil {
-		return Event{}
+		return Event{}, false
 	}
 	s.transitionMu.Lock()
 	defer s.transitionMu.Unlock()
@@ -210,13 +217,14 @@ func (s *State) NoteRefusal() Event {
 	if !s.parked && !s.refusalMuted {
 		ev = s.enterLocked(SourceRefusal)
 	}
+	accepted := s.parked
 	observer := s.observer
 	s.mu.Unlock()
 
 	if ev.Transition != None && observer != nil {
 		observer(ev)
 	}
-	return ev
+	return ev, accepted
 }
 
 func (s *State) clock() time.Time {
@@ -294,6 +302,28 @@ type replayBody struct {
 	io.Closer
 }
 
+// DoWithRefusal reports whether this state's transport accepted the refusal
+// carried by the returned response. Install this state's Transport as the
+// client's outermost layer to guarantee the same response pointer reaches
+// the caller. When a per-response observation is unavailable, the log shipper
+// holds a 403 with the refusal body if the state is currently parked.
+func (s *State) DoWithRefusal(client *http.Client, req *http.Request) (*http.Response, bool, error) {
+	if s == nil {
+		resp, err := client.Do(req)
+		return resp, false, err
+	}
+	receipt := &refusalReceipt{state: s}
+	ctx := context.WithValue(req.Context(), refusalReceiptKey{}, receipt)
+	resp, err := client.Do(req.WithContext(ctx))
+	return resp, resp != nil && receipt.response.Load() == resp, err
+}
+
+type refusalReceiptKey struct{}
+type refusalReceipt struct {
+	state    *State
+	response atomic.Pointer[http.Response]
+}
+
 // Transport notes a parked refusal on any response that passes through it.
 // It changes nothing else about the request or the response.
 type Transport struct {
@@ -309,7 +339,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	resp, err := base.RoundTrip(req)
 	if err == nil && t.State != nil && IsRefusal(resp) {
-		t.State.NoteRefusal()
+		_, accepted := t.State.noteRefusal()
+		if receipt, _ := req.Context().Value(refusalReceiptKey{}).(*refusalReceipt); accepted && receipt != nil && receipt.state == t.State {
+			receipt.response.Store(resp)
+		}
 	}
 	return resp, err
 }

@@ -7,6 +7,7 @@ import { CommandTypes, queueCommandForExecution } from '../../services/commandQu
 import { writeRouteAudit } from '../../services/auditEvents';
 import { commandAuditDetails } from '../../services/commandAudit';
 import { softwareActionPayloadSchema } from '../../services/softwareActionPayload';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 
 export const softwareActionsRoutes = new Hono();
 
@@ -62,6 +63,7 @@ softwareActionsRoutes.post(
     });
 
     if (!queued.command) {
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: queued.error || 'Failed to queue software_update command' }, 503);
     }
 
@@ -122,6 +124,7 @@ softwareActionsRoutes.post(
     });
 
     if (!queued.command) {
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: queued.error || 'Failed to queue software_uninstall command' }, 503);
     }
 
