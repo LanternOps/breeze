@@ -2376,6 +2376,9 @@ pub fn run() {
                         ..
                     } = event
                     {
+                        if let Some(id) = crate::requests_unread::open_target() {
+                            notify::emit_open_request(&click_handle, id);
+                        }
                         show_window(&click_handle);
                     }
                 });
@@ -2392,7 +2395,9 @@ pub fn run() {
                 }
                 // "My requests ({open})" (#13240 W08): the Requests tab.
                 "my_requests" => {
-                    if let Err(e) = menu_handle.emit(notify::SHOW_REQUESTS_EVENT, ()) {
+                    if let Some(id) = crate::requests_unread::open_target() {
+                        notify::emit_open_request(&menu_handle, id);
+                    } else if let Err(e) = menu_handle.emit(notify::SHOW_REQUESTS_EVENT, ()) {
                         eprintln!("[helper] Failed to emit {}: {}", notify::SHOW_REQUESTS_EVENT, e);
                     }
                     show_window(&menu_handle);

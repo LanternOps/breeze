@@ -34,6 +34,7 @@ fn summary(count: u64, open: u64, revision: Option<&str>, entries: &[(&str, u64)
         open,
         revision: revision.map(str::to_string),
         unread: unread(entries),
+        started: BTreeSet::new(),
     }
 }
 
@@ -326,7 +327,7 @@ fn window_show_fetches_at_most_once_per_five_seconds() {
 #[test]
 fn first_run_initialises_the_marks_without_a_notice() {
     let p = plan_notices(None, &unread(&[(ID_A, 5), (ID_B, 9)]));
-    assert_eq!(p.notify, 0);
+    assert_eq!(p.passed.len(), 0);
     assert_eq!(
         p.marks,
         BTreeMap::from([(ID_A.to_string(), 5), (ID_B.to_string(), 9)])
@@ -337,10 +338,11 @@ fn first_run_initialises_the_marks_without_a_notice() {
 fn reply_notice_fires_once_per_request_sequence() {
     let marks = plan_notices(None, &unread(&[(ID_A, 5)])).marks;
     let p = plan_notices(Some(&marks), &unread(&[(ID_A, 7)]));
-    assert_eq!(p.notify, 1);
+    assert_eq!(p.passed.len(), 1);
     let again = plan_notices(Some(&p.marks), &unread(&[(ID_A, 7)]));
     assert_eq!(
-        again.notify, 0,
+        again.passed.len(),
+        0,
         "the same request and sequence is not notified twice"
     );
 }
@@ -349,21 +351,25 @@ fn reply_notice_fires_once_per_request_sequence() {
 fn a_later_commit_with_a_lower_sequence_on_a_different_request_still_raises_a_notice() {
     let marks = BTreeMap::from([(ID_A.to_string(), 11u64)]);
     let p = plan_notices(Some(&marks), &unread(&[(ID_A, 11), (ID_B, 10)]));
-    assert_eq!(p.notify, 1, "B's 10 is new for B even though A is at 11");
+    assert_eq!(
+        p.passed.len(),
+        1,
+        "B's 10 is new for B even though A is at 11"
+    );
 }
 
 #[test]
 fn several_requests_in_one_fetch_count_once_each() {
     let marks = BTreeMap::from([(ID_A.to_string(), 1u64)]);
     let p = plan_notices(Some(&marks), &unread(&[(ID_A, 4), (ID_B, 5), (ID_C, 6)]));
-    assert_eq!(p.notify, 3);
+    assert_eq!(p.passed.len(), 3);
 }
 
 #[test]
 fn marks_never_go_backwards() {
     let marks = BTreeMap::from([(ID_A.to_string(), 9u64)]);
     let p = plan_notices(Some(&marks), &unread(&[(ID_A, 3)]));
-    assert_eq!(p.notify, 0);
+    assert_eq!(p.passed.len(), 0);
     assert_eq!(p.marks[ID_A], 9);
 }
 
@@ -395,7 +401,7 @@ fn marks_file_round_trips_u64_sequences_as_decimal_strings() {
     let dir = scratch("roundtrip");
     let scope = marks_scope("agent-1", "account-1");
     assert_eq!(
-        update_marks_file(&dir, &scope, &unread(&[(ID_A, u64::MAX)])),
+        update_marks_file(&dir, &scope, &unread(&[(ID_A, u64::MAX)])).len(),
         0,
         "first run"
     );
@@ -405,7 +411,7 @@ fn marks_file_round_trips_u64_sequences_as_decimal_strings() {
         "stored as a decimal string: {text}"
     );
     assert_eq!(
-        update_marks_file(&dir, &scope, &unread(&[(ID_A, u64::MAX)])),
+        update_marks_file(&dir, &scope, &unread(&[(ID_A, u64::MAX)])).len(),
         0
     );
     let _ = std::fs::remove_dir_all(dir);
@@ -416,7 +422,10 @@ fn the_marks_file_is_replaced_atomically_and_leaves_no_temp_files() {
     let dir = scratch("atomic");
     let scope = marks_scope("agent-1", "account-1");
     update_marks_file(&dir, &scope, &unread(&[(ID_A, 1)]));
-    assert_eq!(update_marks_file(&dir, &scope, &unread(&[(ID_A, 2)])), 1);
+    assert_eq!(
+        update_marks_file(&dir, &scope, &unread(&[(ID_A, 2)])).len(),
+        1
+    );
     let names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -440,15 +449,15 @@ fn the_marks_file_is_replaced_atomically_and_leaves_no_temp_files() {
 fn owner_or_install_change_starts_clean() {
     let dir = scratch("scope");
     let a = marks_scope("agent-1", "account-1");
-    assert_eq!(update_marks_file(&dir, &a, &unread(&[(ID_A, 5)])), 0);
-    assert_eq!(update_marks_file(&dir, &a, &unread(&[(ID_A, 6)])), 1);
+    assert_eq!(update_marks_file(&dir, &a, &unread(&[(ID_A, 5)])).len(), 0);
+    assert_eq!(update_marks_file(&dir, &a, &unread(&[(ID_A, 6)])).len(), 1);
     for other in [
         marks_scope("agent-2", "account-1"),
         marks_scope("agent-1", "account-2"),
     ] {
         assert_ne!(other, a);
         assert_eq!(
-            update_marks_file(&dir, &other, &unread(&[(ID_A, 9), (ID_B, 3)])),
+            update_marks_file(&dir, &other, &unread(&[(ID_A, 9), (ID_B, 3)])).len(),
             0,
             "a new scope initialises silently"
         );
@@ -485,12 +494,12 @@ fn a_corrupt_or_unreadable_marks_file_is_treated_as_empty_and_replaced() {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(MARKS_FILE), &bytes).unwrap();
         assert_eq!(
-            update_marks_file(&dir, &scope, &unread(&[(ID_A, 5)])),
+            update_marks_file(&dir, &scope, &unread(&[(ID_A, 5)])).len(),
             0,
             "{tag}: initialised, no notice"
         );
         assert_eq!(
-            update_marks_file(&dir, &scope, &unread(&[(ID_A, 6)])),
+            update_marks_file(&dir, &scope, &unread(&[(ID_A, 6)])).len(),
             1,
             "{tag}: replaced with a working file"
         );
@@ -499,7 +508,10 @@ fn a_corrupt_or_unreadable_marks_file_is_treated_as_empty_and_replaced() {
     // A directory where the file should be: no panic, no notice.
     let dir = scratch("dir-in-the-way");
     std::fs::create_dir_all(dir.join(MARKS_FILE)).unwrap();
-    assert_eq!(update_marks_file(&dir, &scope, &unread(&[(ID_A, 5)])), 0);
+    assert_eq!(
+        update_marks_file(&dir, &scope, &unread(&[(ID_A, 5)])).len(),
+        0
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -515,7 +527,7 @@ fn two_writers_merge_by_maximum() {
     write_marks_atomically(&dir, &scope, &other).unwrap();
     // This process saw A at 6 (stale) and C new.
     assert_eq!(
-        update_marks_file(&dir, &scope, &unread(&[(ID_A, 6), (ID_C, 2)])),
+        update_marks_file(&dir, &scope, &unread(&[(ID_A, 6), (ID_C, 2)])).len(),
         1,
         "only C is new"
     );
@@ -537,7 +549,7 @@ fn two_processes_raise_one_notice_between_them() {
             std::thread::spawn(move || update_marks_file(&dir, &scope, &unread(&[(ID_A, 6)])))
         })
         .collect();
-    let total: usize = handles.into_iter().map(|h| h.join().unwrap()).sum();
+    let total: usize = handles.into_iter().map(|h| h.join().unwrap().len()).sum();
     assert_eq!(total, 1, "the lock serialises read-decide-write");
     assert!(read_marks(&dir, &scope).is_some(), "the file is intact");
     let _ = std::fs::remove_dir_all(dir);
@@ -561,7 +573,7 @@ fn a_fetch_updates_the_badge_and_tray_and_raises_one_notice() {
         first,
         Effects {
             publish: true,
-            notice: false
+            notice: None
         }
     );
     assert_eq!(
@@ -569,7 +581,8 @@ fn a_fetch_updates_the_badge_and_tray_and_raises_one_notice() {
         Shown {
             count: 2,
             open: 3,
-            available: true
+            available: true,
+            open_target: None,
         }
     );
     let second = apply_outcome(
@@ -588,7 +601,7 @@ fn a_fetch_updates_the_badge_and_tray_and_raises_one_notice() {
         second,
         Effects {
             publish: true,
-            notice: true
+            notice: Some(Notice::RequestReply)
         },
         "three new replies, one notice"
     );
@@ -614,7 +627,7 @@ fn no_notice_while_the_window_is_showing_but_the_marks_advance() {
         &scope,
         true,
     );
-    assert!(!seen.notice, "the person is looking at Assist");
+    assert!(seen.notice.is_none(), "the person is looking at Assist");
     let later = apply_outcome(
         &mut shown,
         &Outcome::Fetched(summary(1, 1, None, &[(ID_A, 6)])),
@@ -623,7 +636,7 @@ fn no_notice_while_the_window_is_showing_but_the_marks_advance() {
         false,
     );
     assert!(
-        !later.notice,
+        later.notice.is_none(),
         "the mark advanced while the window was showing"
     );
     let _ = std::fs::remove_dir_all(dir);
@@ -637,6 +650,7 @@ fn status_outcomes_keep_or_clear_the_badge() {
         count: 2,
         open: 1,
         available: true,
+        open_target: Some(ID_A.to_owned()),
     };
     for outcome in [
         Outcome::Unauthorized,
@@ -651,7 +665,7 @@ fn status_outcomes_keep_or_clear_the_badge() {
             e,
             Effects {
                 publish: false,
-                notice: false
+                notice: None
             }
         );
     }
@@ -662,7 +676,8 @@ fn status_outcomes_keep_or_clear_the_badge() {
         Shown {
             count: 0,
             open: 0,
-            available: false
+            available: false,
+            open_target: None,
         },
         "403 clears the badge and hides My requests"
     );
@@ -670,7 +685,7 @@ fn status_outcomes_keep_or_clear_the_badge() {
         e,
         Effects {
             publish: true,
-            notice: false
+            notice: None
         }
     );
     assert_eq!(shown.tray_open_requests(), 0);
@@ -698,7 +713,8 @@ fn my_requests_item_is_hidden_when_no_request_is_open() {
         label(&Shown {
             count: 1,
             open: 2,
-            available: true
+            available: true,
+            open_target: None,
         })
         .as_deref(),
         Some("My requests (2)")
@@ -707,7 +723,8 @@ fn my_requests_item_is_hidden_when_no_request_is_open() {
         label(&Shown {
             count: 1,
             open: 0,
-            available: true
+            available: true,
+            open_target: None,
         }),
         None,
         "nothing open"
@@ -716,7 +733,8 @@ fn my_requests_item_is_hidden_when_no_request_is_open() {
         label(&Shown {
             count: 0,
             open: 2,
-            available: false
+            available: false,
+            open_target: None,
         }),
         None,
         "requests unavailable"
@@ -724,13 +742,15 @@ fn my_requests_item_is_hidden_when_no_request_is_open() {
     assert!(Shown {
         count: 1,
         open: 0,
-        available: true
+        available: true,
+        open_target: None,
     }
     .badged());
     assert!(!Shown {
         count: 0,
         open: 3,
-        available: true
+        available: true,
+        open_target: None,
     }
     .badged());
     // The tray reads the count from here.
@@ -977,11 +997,9 @@ fn the_notice_call_passes_only_the_partner_name() {
         .match_indices("show_notice(")
         .map(|(i, _)| &src[i..i + src[i..].find(';').unwrap()])
         .collect();
-    assert_eq!(
-        calls,
-        vec!["show_notice(&app, Notice::RequestReply, partner.as_deref())"]
-    );
-    assert!(src.contains("let partner = crate::notify::partner_name(&app);"));
+    assert_eq!(calls, vec!["show_notice(&app, notice, partner.as_deref())"]);
+    assert!(src.contains("let partner = (notice == Notice::RequestReply)"));
+    assert!(src.contains(".then(|| crate::notify::partner_name(&app))"));
 }
 
 #[test]
@@ -1210,7 +1228,7 @@ fn a_held_marks_lock_delays_at_most_about_two_seconds() {
     take_logged();
     let started = Instant::now();
     assert_eq!(
-        update_marks_file(&dir, &scope, &unread(&[(ID_A, 6)])),
+        update_marks_file(&dir, &scope, &unread(&[(ID_A, 6)])).len(),
         1,
         "merged without the lock"
     );
@@ -1436,4 +1454,144 @@ fn a_deferred_read_waits_for_the_next_credential_after_unauthorized() {
     assert_eq!(s.deadline(), None);
     assert!(!s.trigger(Trigger::AfterRead, t0 + AFTER_READ_FLOOR * 2, true));
     assert!(s.trigger(Trigger::Credential, t0 + AFTER_READ_FLOOR * 2, true), "the next credential fetches");
+}
+
+#[test]
+fn parse_unread_only_accepts_true_on_valid_started_entries() {
+    let parsed = parse_unread(
+        &serde_json::json!({
+            "count": 4, "open": 4, "unread": [
+                {"id": ID_A.to_uppercase(), "activitySeq": "1", "started": true},
+                {"id": ID_B, "activitySeq": "2", "started": false},
+                {"id": ID_C, "activitySeq": "3", "started": "true"},
+                {"id": ID_B, "activitySeq": "4"},
+                {"id": ID_C, "activitySeq": "bad", "started": true}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(parsed.started, BTreeSet::from([ID_A.to_owned()]));
+    assert_eq!(parsed.unread.len(), 4);
+}
+
+fn started_summary(ids: &[&str]) -> Unread {
+    let mut u = summary(2, 2, None, &[(ID_A, 1), (ID_B, 2)]);
+    u.started = ids.iter().map(|id| id.to_string()).collect();
+    u
+}
+
+fn fetch_with_marks(shown: &mut Shown, u: Unread, marks: BTreeMap<String, u64>) -> Effects {
+    apply_with(shown, &Outcome::Fetched(u), false, |entries| {
+        plan_notices(Some(&marks), entries).passed
+    })
+}
+
+#[test]
+fn a_started_request_raises_the_started_notice_and_targets_it() {
+    let mut shown = Shown::default();
+    let effects = fetch_with_marks(
+        &mut shown,
+        started_summary(&[ID_A, ID_B]),
+        BTreeMap::from([(ID_B.to_owned(), 2)]),
+    );
+    assert_eq!(effects.notice, Some(Notice::RequestStarted));
+    assert_eq!(shown.open_target.as_deref(), Some(ID_A));
+}
+
+#[test]
+fn two_started_requests_raise_one_started_notice_and_target_none() {
+    let mut shown = Shown {
+        open_target: Some(ID_A.to_owned()),
+        ..Shown::default()
+    };
+    let effects = fetch_with_marks(&mut shown, started_summary(&[ID_A, ID_B]), BTreeMap::new());
+    assert_eq!(effects.notice, Some(Notice::RequestStarted));
+    assert_eq!(shown.open_target, None);
+}
+
+#[test]
+fn a_started_request_and_a_reply_raise_one_notice() {
+    let mut shown = Shown::default();
+    let effects = fetch_with_marks(&mut shown, started_summary(&[ID_B]), BTreeMap::new());
+    assert_eq!(effects.notice, Some(Notice::RequestStarted));
+    assert_eq!(shown.open_target.as_deref(), Some(ID_B));
+    let reply = fetch_with_marks(
+        &mut shown,
+        started_summary(&[ID_B]),
+        BTreeMap::from([(ID_B.to_owned(), 2)]),
+    );
+    assert_eq!(reply.notice, Some(Notice::RequestReply));
+    assert_eq!(shown.open_target, None);
+}
+
+#[test]
+fn an_api_without_started_raises_the_reply_notice() {
+    let mut shown = Shown {
+        open_target: Some(ID_B.to_owned()),
+        ..Shown::default()
+    };
+    let u = parse_unread(
+        &serde_json::json!({
+            "count": 1, "open": 1, "unread": [{"id": ID_A, "activitySeq": "1"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(u.started.is_empty());
+    let effects = fetch_with_marks(&mut shown, u, BTreeMap::new());
+    assert_eq!(effects.notice, Some(Notice::RequestReply));
+    assert_eq!(shown.open_target, None);
+}
+
+#[test]
+fn the_target_clears_when_read_or_unavailable() {
+    let mut shown = Shown {
+        open_target: Some(ID_A.to_owned()),
+        ..Shown::default()
+    };
+    let unread = Outcome::Fetched(started_summary(&[ID_A]));
+    let quiet = apply_with(&mut shown, &unread, false, |_| BTreeSet::new());
+    assert_eq!(quiet.notice, None);
+    assert_eq!(shown.open_target.as_deref(), Some(ID_A));
+    let focused = apply_with(&mut shown, &unread, true, |_| {
+        BTreeSet::from([ID_B.to_owned()])
+    });
+    assert_eq!(focused.notice, None);
+    assert_eq!(shown.open_target.as_deref(), Some(ID_A));
+    let mut unavailable = shown.clone();
+    apply_with(
+        &mut unavailable,
+        &Outcome::Unavailable,
+        false,
+        |_| unreachable!(),
+    );
+    assert_eq!(unavailable.open_target, None);
+    apply_with(
+        &mut shown,
+        &Outcome::Fetched(started_summary(&[])),
+        false,
+        |_| BTreeSet::new(),
+    );
+    assert_eq!(shown.open_target, None);
+}
+
+#[test]
+fn the_tray_opens_the_target_request() {
+    let lib = include_str!("lib.rs");
+    let left = lib.split_once("button: tauri::tray::MouseButton::Left,").unwrap().1
+        .split_once("});").unwrap().0;
+    let menu = lib.split_once("\"my_requests\" => {").unwrap().1
+        .split_once("\"send_request\" =>").unwrap().0;
+    for (arm, handle) in [(left, "click_handle"), (menu, "menu_handle")] {
+        let target = arm.find("if let Some(id) = crate::requests_unread::open_target()")
+            .expect("the tray reads the current target");
+        let emit = arm.find(&format!("notify::emit_open_request(&{handle}, id)")).unwrap();
+        let show = arm.find(&format!("show_window(&{handle})")).unwrap();
+        assert!(target < emit && emit < show, "{arm}");
+        assert_eq!(arm.matches("show_window(").count(), 1);
+        assert!(arm[..show].trim_end().ends_with('}'), "show outside the target branch: {arm}");
+    }
+    assert!(!left.contains("SHOW_REQUESTS_EVENT"));
+    assert!(menu.contains("} else if let Err(e) = menu_handle.emit(notify::SHOW_REQUESTS_EVENT, ())"));
 }
