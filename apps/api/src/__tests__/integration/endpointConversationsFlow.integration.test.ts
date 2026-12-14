@@ -8,6 +8,7 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ENDPOINT_CHAT_RETIRED_AGENT_VERSION, agentSupportsEndpointChat } from '@breeze/shared';
 import { eq, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -26,6 +27,9 @@ import { findConversationForCaller, listDeviceConversations, readConversationMes
 import { runEndpointChatRetentionOnce } from '../../jobs/endpointMessageRetention';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
+
+// An agent that still runs chat commands (below ENDPOINT_CHAT_RETIRED_AGENT_VERSION).
+const LEGACY_CHAT_AGENT_VERSION = '0.132.9';
 
 const sys = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
 function orgCtx(orgId: string, partnerId: string): DbAccessContext {
@@ -77,7 +81,7 @@ async function seed(): Promise<Fixture> {
   const devA2 = (await createDevice({ orgId: orgA, siteId: siteA2 })).id;
   const devB = (await createDevice({ orgId: orgB, siteId: siteB })).id;
   const devMac = (await createDevice({ orgId: orgA, siteId: siteA })).id;
-  await getTestDb().execute(sql`UPDATE devices SET agent_version = '999.0.0', status = 'online' WHERE id IN (${devA}::uuid, ${devA2}::uuid, ${devB}::uuid, ${devMac}::uuid)`);
+  await getTestDb().execute(sql`UPDATE devices SET agent_version = ${LEGACY_CHAT_AGENT_VERSION}, status = 'online' WHERE id IN (${devA}::uuid, ${devA2}::uuid, ${devB}::uuid, ${devMac}::uuid)`);
   await getTestDb().execute(sql`UPDATE devices SET os_type = 'macos' WHERE id = ${devMac}::uuid`);
   const userId = (await createUser({ partnerId, orgId: orgA, email: `chat-${randomUUID()}@ec.test` })).id;
   return { partnerId, orgA, orgB, siteA, siteA2, devA, devA2, devB, devMac, userId };
@@ -181,7 +185,7 @@ describe('endpoint chat flow (real Postgres)', () => {
 
     await getTestDb().execute(sql`UPDATE devices SET agent_version = '0.123.0' WHERE id = ${f.devA}::uuid`);
     expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)))).toMatchObject({ ok: false, status: 409, body: { error: 'chat_retired' } });
-    await getTestDb().execute(sql`UPDATE devices SET agent_version = '999.0.0', status = 'offline' WHERE id = ${f.devA}::uuid`);
+    await getTestDb().execute(sql`UPDATE devices SET agent_version = ${LEGACY_CHAT_AGENT_VERSION}, status = 'offline' WHERE id = ${f.devA}::uuid`);
     expect(await asOrg(f.orgA, f.partnerId, () => openEndpointChat({ auth, deps }, opened(f)))).toMatchObject({ ok: false, status: 409, body: { error: 'chat_retired' } });
     await getTestDb().execute(sql`UPDATE devices SET status = 'online' WHERE id = ${f.devA}::uuid`);
 
@@ -516,5 +520,26 @@ describe('endpoint chat flow (real Postgres)', () => {
     const offline = fakeDeps({ dispatch: async () => ({ error: 'Device is offline' }) });
     expect(await asOrg(f.orgA, f.partnerId, () => closeEndpointChat({ auth, deps: offline.deps }, id)))
       .toMatchObject({ ok: true, alreadyClosed: false, agentNotified: false });
+  });
+
+  it('the fixture agent still runs chat commands', () => {
+    expect(agentSupportsEndpointChat(LEGACY_CHAT_AGENT_VERSION)).toBe(true);
+  });
+
+  it('a technician message to a device that upgraded past chat closes the chat and answers agent_unsupported', async () => {
+    const id = await openAndConfirm(f, auth);
+    await getTestDb().execute(sql`UPDATE devices SET agent_version = ${ENDPOINT_CHAT_RETIRED_AGENT_VERSION} WHERE id = ${f.devA}::uuid`);
+    const { deps, dispatched } = fakeDeps();
+    const out = await asOrg(f.orgA, f.partnerId, () => sendEndpointChatMessage({ auth, deps }, id, { messageId: randomUUID(), body: 'Still there?' }));
+    expect(out).toMatchObject({
+      ok: false, status: 409, body: { error: 'agent_unsupported', conversation: { id, status: 'closed', closeReason: 'agent' } },
+    });
+    expect(dispatched).toHaveLength(0);
+    expect(await conv(id)).toMatchObject({ status: 'closed', closeReason: 'agent', closedBy: f.userId });
+    expect((await msgs(id)).map((m) => m.direction)).toEqual(['to_user']);
+    // The chat stays closed: a further message is conversation_not_open and still dispatches nothing.
+    expect(await asOrg(f.orgA, f.partnerId, () => sendEndpointChatMessage({ auth, deps }, id, { messageId: randomUUID(), body: 'Hello?' })))
+      .toMatchObject({ ok: false, status: 409, body: { error: 'conversation_not_open' } });
+    expect(dispatched).toHaveLength(0);
   });
 });
