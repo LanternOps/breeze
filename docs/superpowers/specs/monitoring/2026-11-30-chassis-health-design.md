@@ -33,7 +33,7 @@ fan, power supply, temperature, voltage, DIMM or the system-board battery is the
   power supplies, temperatures, voltages, memory, processors, intrusion, system
   batteries, hardware log.
 - One in-band source: Dell OMSA (`omreport chassis`), Windows and Linux.
-- Device rollup, one built-in monitor, a Chassis card on the device Hardware tab.
+- Device rollup, two built-in monitors, a Chassis card on the device Hardware tab.
 
 **Out (v1), in rough priority order for later**
 - IPMI and `racadm` chassis sources (no OMSA required). See §10.
@@ -117,7 +117,8 @@ a hardware failure.
   one configured severity for all its subjects, so this is **two** built-in monitors:
   `chassis_degraded` (warning, subsystem health warning) and `chassis_failed`
   (critical, subsystem health critical), with the same streak and cooldown shape as
-  `cache_battery_problem`. Bump `BUILT_IN_MONITORS_VERSION` to 6.
+  `cache_battery_problem`. Increment `BUILT_IN_MONITORS_VERSION` and set
+  `sinceVersion` on both monitors to the new version so existing partners receive them.
 - **Removal and retirement:** a subsystem absent from a complete `omreport_chassis`
   report leaves the rollup immediately, and its open alert is retired by the existing
   reaper. A failed or partial collection never starts that timer. This is the existing
