@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Avvia chat",
+    "title": "Avvia chat",
+    "who": "Con chi",
+    "signedInNow": "Accesso attivo",
+    "sharedAccount": "Questa richiesta appartiene a quell’account.",
+    "openRequests": "Richieste aperte",
+    "openTicket": "Apri ticket",
+    "firstMessage": "Messaggio",
+    "subject": "Oggetto",
+    "explain": "{{name}} riceve una notifica su {{device}} e la chat si apre come richiesta in Breeze Assist. Viene creato un ticket e assegnato a te.",
+    "explainOffline": "{{device}} è offline. {{name}} vedrà il messaggio quando il dispositivo tornerà online.",
+    "send": "Invia e partecipa",
+    "noAccount": "Nessuno ha usato Breeze Assist su questo dispositivo negli ultimi 30 giorni.",
+    "createTicket": "Crea ticket",
+    "sendMessage": "Invia messaggio",
+    "maybeSent": "Il tuo invio precedente potrebbe aver già creato un ticket. Controlla le richieste aperte qui sopra prima di inviare di nuovo il messaggio.",
+    "accountsChanged": "Gli account del sistema operativo su questo dispositivo sono cambiati. Scegli di nuovo un account. Il messaggio viene conservato.",
+    "loadFailed": "Impossibile caricare gli account di questo dispositivo.",
+    "retry": "Riprova",
+    "retryJoin": "Riprova a partecipare",
+    "created": "Ticket {{number}} creato",
+    "reasons": {
+      "requests_off": "Le richieste sono disattivate per questa organizzazione.",
+      "messaging_off": "La messaggistica è disattivata nei criteri di configurazione di questo dispositivo.",
+      "agent_unsupported": "L’agente di questo dispositivo è troppo vecchio per supportare le richieste.",
+      "no_recipient": "Nessuno ha usato Breeze Assist su questo dispositivo negli ultimi 30 giorni.",
+      "no_permission": "Non hai il permesso di avviare una chat.",
+      "rate_limited": "Sono state avviate troppe chat. Riprova tra un minuto."
+    }
+  },
   "timeSync": {
     "title": "Ora",
     "loading": "Caricamento dello stato dell’ora…",
@@ -5007,16 +5038,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Chat dal vivo",
-    "tabTitle": "Chat dal vivo con la persona che usa questo dispositivo",
-    "unsupported": "Nessuna chat su questo dispositivo. La chat richiede Breeze Assist in una sessione console di Windows.",
     "footer": "L'utente la vede come una finestra di chat. Una chat non concede mai l'accesso remoto.",
-    "startHeading": "Avvia una chat",
-    "firstMessageLabel": "Primo messaggio",
-    "startChat": "Avvia chat",
-    "starting": "Avvio in corso...",
-    "recentHeading": "Chat recenti",
-    "empty": "Ancora nessuna chat con questo dispositivo.",
     "loadFailed": "Impossibile caricare le chat.",
     "loading": "Caricamento...",
     "back": "Torna alle chat",
@@ -5025,7 +5047,6 @@
     "messageLabel": "Messaggio",
     "send": "Invia",
     "sending": "Invio in corso...",
-    "openExisting": "Apri la chat esistente",
     "user": "Utente",
     "technician": "Tecnico",
     "fromUser": "{{name}} (utente)",
@@ -5034,15 +5055,11 @@
       "opening": "In attesa che l'utente veda la finestra di chat...",
       "open": "Chat aperta",
       "closed": "Questa chat è terminata.",
-      "expired": "Questa chat è terminata dopo 30 minuti di inattività.",
-      "failed": "Impossibile avviare la chat."
+      "expired": "Questa chat è terminata dopo 30 minuti di inattività."
     },
     "statusShort": {
       "opening": "Apertura",
-      "open": "Aperta",
-      "closed": "Terminata",
-      "expired": "Scaduta",
-      "failed": "Non riuscita"
+      "open": "Aperta"
     },
     "errors": {
       "chat_requires_assist": "La chat richiede Breeze Assist in una sessione console di Windows.",
@@ -5058,7 +5075,6 @@
       "no_permission": "Non hai l'autorizzazione a chattare con questo dispositivo.",
       "device_not_found": "Questo dispositivo non è stato trovato.",
       "generic": "Si è verificato un problema con la chat. Riprova.",
-      "open_failed": "Impossibile avviare la chat. Riprova.",
       "send_failed": "Impossibile inviare il messaggio. Riprova.",
       "close_failed": "Impossibile terminare la chat. Riprova."
     },

@@ -63,6 +63,12 @@
     "button": "Canned response"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Earlier chats",
+      "empty": "No earlier chats.",
+      "readOnly": "Earlier chats are read-only. Use Start chat for a new conversation.",
+      "ended": "Ended"
+    },
     "loading": "Loading tickets...",
     "loadFailed": "Tickets failed to load.",
     "empty": "No tickets for this device.",

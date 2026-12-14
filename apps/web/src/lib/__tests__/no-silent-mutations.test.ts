@@ -35,6 +35,8 @@ const FIXTURE_ROOT = resolve(__dirname, 'fixtures/no-silent-mutations/src');
 // To guard a file, add its line here; there is no total to bump (#10030).
 // MIN_GUARDED_FILES below is a floor that additions never touch.
 const TARGET_GLOBS = [
+  // Conversation phase 1 W06 (#13969): start chat through runAction.
+  'src/lib/assistRecipients.ts',
   // Conversation phase 1 W05 (#13968): guard ticket replies, attachments and live presence.
   'src/stores/ticketSessionStore.ts',
   'src/lib/assistLiveSession.ts',

@@ -63,6 +63,12 @@
     "button": "Vorgefertigte Antwort"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Frühere Chats",
+      "empty": "Keine früheren Chats.",
+      "readOnly": "Frühere Chats können Sie nur lesen. Wählen Sie „Chat starten“ für ein neues Gespräch.",
+      "ended": "Beendet"
+    },
     "loading": "Tickets werden geladen...",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
     "empty": "Keine Tickets für dieses Gerät.",

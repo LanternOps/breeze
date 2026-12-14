@@ -63,6 +63,12 @@
     "button": "Réponse préfabriquée"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats précédents",
+      "empty": "Aucun chat précédent.",
+      "readOnly": "Les chats précédents sont en lecture seule. Sélectionnez « Démarrer le chat » pour lancer une nouvelle conversation.",
+      "ended": "Terminé"
+    },
     "loading": "Chargement des tickets...",
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "empty": "Pas de contraventions pour cet appareil.",

@@ -266,3 +266,10 @@ it.each([
   if (pattern) expect(line).toHaveTextContent(pattern);
   else expect(line).toHaveTextContent(template.replace(/\{\{\w+\}\}/g, '').trim().slice(0, 20));
 });
+
+it('offers Retry join on the carried ticket after a connection failure', async () => {
+  useTicketSessionStore.setState({ live: { ...state().live, ticketId: 't1', phase: 'ended', end: 'connection' } });
+  render(<TicketReplyTool />);
+  click('Retry join');
+  await waitFor(() => expect(state().claimed).toBe('t1'));
+});

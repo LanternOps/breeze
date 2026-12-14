@@ -146,6 +146,27 @@ describe('DeviceListView: select all matching', () => {
     expect(screen.queryByTestId(`${LIST}-bulk-action-link-multiboot`)).toBeNull();
   });
 
+  it('Start chat is a row action only: never on a page selection or an "all matching" one', async () => {
+    const server = serve({});
+    renderView();
+    const table = within(await screen.findByTestId(`${LIST}-table`));
+    // Control: the row menu offers it, so its absence below is the surface, not a missing handler.
+    fireEvent.click(await table.findByTestId(`${LIST}-menu-agent:${uuid(1)}`));
+    expect(screen.getByTestId(`${LIST}-action-start-chat-agent:${uuid(1)}`)).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
+    await screen.findByTestId(`${LIST}-bulk`);
+    expect(screen.getByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-bulk-action-start-chat`)).toBeNull();
+
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+    await waitFor(() => expect(targetsCalls(server).length).toBeGreaterThan(0));
+    expect(screen.getByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-bulk-action-start-chat`)).toBeNull();
+    for (const call of targetsCalls(server)) expect(call.actions ?? []).not.toContain('start-chat');
+  });
+
   it('an action over its cap is disabled with its reason before the click', async () => {
     serve({
       counts: {

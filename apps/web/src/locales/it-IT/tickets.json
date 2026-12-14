@@ -63,6 +63,12 @@
     "button": "Risposta predefinita"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chat precedenti",
+      "empty": "Nessuna chat precedente.",
+      "readOnly": "Le chat precedenti sono di sola lettura. Usa «Avvia chat» per iniziare una nuova conversazione.",
+      "ended": "Terminata"
+    },
     "loading": "Caricamento ticket...",
     "loadFailed": "Impossibile caricare i ticket.",
     "empty": "Nessun ticket per questo dispositivo.",
