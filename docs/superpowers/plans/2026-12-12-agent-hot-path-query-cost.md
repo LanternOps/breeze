@@ -29,6 +29,27 @@ Driver: #13031 (a 2,200-device self-hosted install where the single API process 
   device UPDATE's omitted-column versus explicit-NULL semantics need their own design.
 - W05 Other agent routes by weight.
 - W06 Rate limiter Redis round trips and request-path logging.
+  Measured 2026-12-13 (#13889) on the real-Postgres + real-Redis hot-path test, steady state, counted by wrapping ioredis
+  `sendCommand` (a pipeline or MULTI is one round trip):
+
+  | Path | Before (commands / round trips) | After |
+  |---|---|---|
+  | Agent auth, every HTTP agent route | 31 / 7 | 7 / 7 |
+  | `POST /heartbeat` (agent auth + route, policy-cache miss) | 46 / 22 | 22 / 22 |
+  | `PUT /eventlogs` | 52 / 12 | 22 / 12 |
+  | Other simulator routes and the HTTP command result | 31 / 7 | 7 / 7 |
+  | WS pong / WS command result | 1 / 1 and 0 / 0 | unchanged |
+
+  Agent auth's seven round trips: credential-lookup source charge, per-(agent, source) bucket, per-agent bucket, org
+  device-count read, per-org bucket, tenant-state read, source refund. Each bucket was a seven-frame MULTI/EXEC; it is
+  now one single-key EVAL with the same five commands (`rateLimiter`, so every limiter shares it). The round trips
+  stay: the buckets are conditional on each other (a refused request must not charge the next bucket) and live in
+  different Cluster slots, so they cannot share one script without renaming keys. `requestPathLogger.ts` builds and
+  prints two lines per request and discards nothing; left alone.
+- W07 Bounded automatic preparation (merged in #13931).
+- W08 Perf lab runs with the flag on (merged in #13939).
+
+W02–W05 were cancelled as superseded by W07.
 
 ## Not planned
 - Preparing every query globally: the driver never deallocates, so the per-connection statement cache is unbounded, and
