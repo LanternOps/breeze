@@ -41,6 +41,47 @@ const ticket = (over: Partial<TicketDetailsType> = {}): TicketDetailsType => ({
 
 beforeEach(() => addTicketComment.mockReset());
 
+describe('TicketDetails opening and authors', () => {
+  it.each(['Sam', ''])('shows a technician opening once for name "%s"', (name) => {
+    const message = 'I can help with your printer.';
+    render(<TicketDetails ticket={ticket({
+      startedBy: { name },
+      description: message,
+      comments: [{
+        id: 'c1', authorName: name, authorType: 'assist', authorRole: 'technician',
+        content: message, createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    expect(screen.getByTestId('ticket-started-by').textContent)
+      .toBe(name ? 'Sam started this request' : 'Your IT team started this request');
+    expect(screen.queryByText('Description')).toBeNull();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain(message);
+    expect(comment).toContain('Your IT team');
+  });
+
+  it('keeps the description for older tickets', () => {
+    render(<TicketDetails ticket={ticket()} />);
+    expect(screen.getByText('Description')).toBeTruthy();
+    expect(screen.getByText('Drops every afternoon.')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-started-by')).toBeNull();
+  });
+
+  it.each(['Alex', ''])('identifies a participant with name "%s"', (authorName) => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'c1', authorName, authorType: 'email', authorRole: 'participant',
+        content: 'Same issue here.', createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain(authorName || 'Someone at your organization');
+    expect(comment).not.toContain('You');
+    expect(comment).not.toContain('Your IT team');
+  });
+});
+
 describe('TicketDetails — statuses', () => {
   const ALL: TicketStatus[] = ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'];
   it.each(ALL)('renders status %s without throwing and with activity copy', (status) => {

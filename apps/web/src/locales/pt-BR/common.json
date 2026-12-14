@@ -837,6 +837,9 @@
       "partnerWide": "Todo o parceiro"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Abrir"
+      },
       "title": "Notificações",
       "ariaUnread": "Notificações, {{count}} não lidas",
       "ariaUnread_one": "Notificações, {{count}} não lida",

@@ -38,6 +38,7 @@ type ComposerMode = TicketComposerMode;
 interface Props {
   compact?: boolean;
   requesterName: string | null;
+  replyChannel?: 'assist' | 'email' | null;
   /** Reply address on file. A public reply emails it (ticketNotifyWorker); with
    *  none, the reply is only saved to the ticket. Omit to hide the line. */
   requesterEmail?: string | null;
@@ -79,7 +80,7 @@ export default function TicketComposer(props: Props) {
   return <Composer key={JSON.stringify([props.draftKey, !!props.compact])} {...props} />;
 }
 
-function Composer({ compact, requesterName, requesterEmail, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
+function Composer({ compact, requesterName, requesterEmail, replyChannel = requesterEmail ? 'email' : null, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
   const { t } = useTranslation('tickets');
   // Public reply is the default (UI brief); a restored draft keeps its own mode.
   const saved = draftKey ? getTicketComposerDraft(draftKey) : undefined;
@@ -128,6 +129,7 @@ function Composer({ compact, requesterName, requesterEmail, toolbarExtra, draftK
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modeRefs = useRef<Record<ComposerMode, HTMLButtonElement | null>>({ reply: null, internal: null });
   const isPublic = mode === 'reply';
+  const recipient = replyChannel === 'assist' ? 'assist' : replyChannel === 'email' && requesterEmail ? 'email' : 'none';
   const onModeChangeRef = useRef(onModeChange);
   onModeChangeRef.current = onModeChange;
   useEffect(() => { onModeChangeRef.current?.(mode); }, [mode]);
@@ -505,21 +507,21 @@ function Composer({ compact, requesterName, requesterEmail, toolbarExtra, draftK
               {t('ticketComposer.internalBanner')}
             </p>
           )}
-          {isPublic && requesterEmail !== undefined && (
+          {isPublic && (requesterEmail !== undefined || replyChannel) && (
             // Says where a public reply goes before it goes there. Without an
             // address the notify worker sends nothing (ticketNotifyWorker
             // collectRequesterEmail returns [] with no submitterEmail).
             <p
               className="mr-auto min-w-0 truncate text-xs text-muted-foreground"
               data-testid="ticket-composer-recipient"
-              data-recipient={requesterEmail ? 'email' : 'none'}
-              title={requesterEmail ? undefined : t('ticketComposer.recipient.none')}
+              data-recipient={recipient}
+              title={recipient === 'email' ? requesterEmail ?? undefined : recipient === 'none' ? t('ticketComposer.recipient.none') : undefined}
             >
-              {requesterEmail
-                ? t('ticketComposer.recipient.emails', {
-                    recipient: requesterName && requesterName !== requesterEmail ? `${requesterName} <${requesterEmail}>` : requesterEmail,
-                  })
-                : t('ticketComposer.recipient.none')}
+              {recipient === 'assist'
+                ? t('ticketComposer.replyVia.assist', { name: requesterName?.trim() || t('ticketComposer.requesterFallback') })
+                : recipient === 'email'
+                  ? t('ticketComposer.replyVia.email', { name: requesterName?.trim() || requesterEmail })
+                  : t('ticketComposer.recipient.none')}
             </p>
           )}
           <button

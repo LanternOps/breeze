@@ -88,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} ungelesene Antwort",
+    "unreadReplies_other": "{{count}} ungelesene Antworten",
+    "emptyUnreadReplies": "Keine Tickets mit ungelesenen Antworten.",
+    "clearUnreadReplies": "Alle Tickets anzeigen",
     "empty": "Es stimmen keine Tickets überein.",
     "clearFilters": "Filter zurücksetzen",
     "ariaLabel": "Ticketwarteschlange",
@@ -158,6 +162,10 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Antwort an {{name}} · über Breeze Assist",
+      "email": "Antwort an {{name}} · per E-Mail"
+    },
     "pendingSend": "Wird gesendet…",
     "failedSend": "Nicht gesendet: {{error}}",
     "dismissSend": "Schließen",
@@ -194,11 +202,17 @@
     },
     "modeLabel": "Sichtbarkeit des Kommentars",
     "recipient": {
-      "emails": "E-Mail an {{recipient}}",
       "none": "Keine E-Mail-Adresse des Anforderers hinterlegt. Die Antwort wird im Ticket gespeichert, niemand erhält eine E-Mail."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-Mail",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} hat diese Anfrage gestartet",
+    "startedRequestUnnamed": "Ein Techniker hat diese Anfrage gestartet",
     "showEarlier": "Frühere Nachrichten anzeigen",
     "aiReplyBadge": "KI-Assistent",
     "aiReplyApprovedBy": "freigegeben von {{name}}",
@@ -380,6 +394,8 @@
     "selectPlaceholder": "Wählen Sie…"
   },
   "ticketsPage": {
+    "unreadReplies": "Ungelesene Antworten",
+    "waitingForTechnician": "Warten auf Techniker",
     "title": "Tickets",
     "createTicket": "Ticket erstellen",
     "reviewQueue": "Prüfwarteschlange",
@@ -781,6 +797,7 @@
       "takeOver": "Live-Sitzung übernehmen",
       "confirmTakeOver": "Live-Sitzung von {{name}} übernehmen?",
       "elsewhere": "Sie sind bei {{number}} live.",
+      "elsewhereLink": "Sie sind live bei",
       "elsewhereUnknown": "Sie sind bei einem anderen Ticket live.",
       "switchHere": "Dort aussteigen und hier beitreten",
       "continueHere": "Live-Sitzung hier fortsetzen",

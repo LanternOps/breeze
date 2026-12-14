@@ -5,7 +5,7 @@ import TicketConversation from './TicketConversation';
 
 vi.mock('./TicketFeed', () => ({
   default: ({ compact }: { compact?: boolean }) => <div data-testid="feed" data-compact={compact || undefined} />,
-  isRequesterAuthored: () => false,
+  isCustomerSide: () => false,
 }));
 
 function renderConversation(extra: Record<string, unknown>, merged = false, compact?: boolean) {
@@ -74,5 +74,19 @@ describe('TicketConversation thread layout', () => {
     expect(screen.getByTestId('ticket-description-message')).toHaveTextContent('It is offline');
     expect(screen.queryByTestId('ticket-workbench-description-edit-btn')).toBeNull();
     expect(screen.getByTestId('feed')).toHaveAttribute('data-compact', 'true');
+  });
+});
+
+describe.each([false, true])('technician opening (compact=%s)', compact => {
+  it('replaces the duplicate description with a quiet attribution', () => {
+    renderConversation({ assist: { startedBy: { name: 'Sam' } } }, false, compact);
+    expect(screen.getByTestId('ticket-started-by')).toHaveTextContent('Sam started this request');
+    expect(screen.queryByTestId('ticket-description-message')).toBeNull();
+    expect(screen.getByTestId('ticket-started-by').nextElementSibling).toBe(screen.getByTestId('feed'));
+  });
+
+  it('handles an unnamed technician', () => {
+    renderConversation({ assist: { startedBy: { name: '' } } }, false, compact);
+    expect(screen.getByTestId('ticket-started-by')).toHaveTextContent('A technician started this request');
   });
 });

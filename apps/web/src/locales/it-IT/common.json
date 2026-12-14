@@ -837,6 +837,9 @@
       "partnerWide": "Intero partner"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Apri"
+      },
       "title": "Notifiche",
       "ariaUnread": "Notifiche, {{count}} non lette",
       "ariaUnread_one": "Notifiche, {{count}} non lette",

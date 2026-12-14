@@ -377,3 +377,26 @@ describe('TicketQueueList Wants a person chip (#13240 W07)', () => {
     expect(screen.getByTestId('ticket-row-wants-person-tk-m')).toHaveTextContent('Wants a person');
   });
 });
+
+describe('unread reply count', () => {
+  it('names positive counts and omits zero and missing counts', () => {
+    render(
+      <TicketQueueList
+        tickets={[
+          makeTicket({ id: 'one', unreadReplies: 1 }),
+          makeTicket({ id: 'many', unreadReplies: 3 }),
+          makeTicket({ id: 'zero', unreadReplies: 0 }),
+          makeTicket({ id: 'absent' }),
+        ]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        loading={false}
+      />
+    );
+    expect(screen.getByTestId('ticket-row-unread-one')).toHaveAccessibleName('1 unread reply');
+    expect(screen.getByTestId('ticket-row-unread-many')).toHaveAccessibleName('3 unread replies');
+    expect(screen.getByTestId('ticket-row-unread-many')).toHaveTextContent('3');
+    expect(screen.queryByTestId('ticket-row-unread-zero')).toBeNull();
+    expect(screen.queryByTestId('ticket-row-unread-absent')).toBeNull();
+  });
+});
