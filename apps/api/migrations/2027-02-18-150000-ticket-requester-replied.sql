@@ -1,4 +1,4 @@
--- 2027-02-18-120000: "a person replied" (#13966, W03 of #13963).
+-- 2027-02-18-150000: "a person replied" (#13966, W03 of #13963).
 --
 -- ticket_outbox admits the internal event `ticket.requester_replied`. It reaches
 -- the ticket notify worker only; the outbox publisher never puts it on the public
