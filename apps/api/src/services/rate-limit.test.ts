@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  SLIDING_WINDOW_CHARGE_SCRIPT,
   rateLimiter,
   peekRateLimit,
   reserveRateLimitSlot,
@@ -15,6 +16,7 @@ import {
   getRefreshRateWindowSeconds
 } from './rate-limit';
 import type { Redis } from 'ioredis';
+import { slidingWindowEvalViaMulti } from '../__tests__/helpers/slidingWindowEvalViaMulti';
 
 describe('rate-limit service', () => {
   let mockRedis: Partial<Redis>;
@@ -39,6 +41,10 @@ describe('rate-limit service', () => {
 
     mockRedis = {
       multi: vi.fn(() => mockMulti),
+      // #13889: rateLimiter sends its sliding window as one EVAL; the adapter
+      // replays it through mockMulti so the canned exec results still drive it.
+      eval: vi.fn((script: unknown, ...args: Array<string | number>) =>
+        slidingWindowEvalViaMulti(() => mockRedis.multi!(), script, ...args)),
       // #3696: refundOnReject issues a standalone zrem (not part of the
       // multi/exec pipeline above) — default to a resolved no-op so tests
       // that don't care about the refund path don't need to stub it.
@@ -192,7 +198,19 @@ describe('rate-limit service', () => {
 
       await rateLimiter(mockRedis as Redis, 'test-key', 5, 60);
 
-      expect(mockRedis.multi).toHaveBeenCalled();
+      // #13889: one EVAL carries the whole sliding-window step.
+      expect(mockRedis.eval).toHaveBeenCalledTimes(1);
+      const [script, numKeys, key, windowStart, windowSeconds, scoreArg, memberArg] =
+        (mockRedis.eval as ReturnType<typeof vi.fn>).mock.calls[0]!;
+      expect(script).toBe(SLIDING_WINDOW_CHARGE_SCRIPT);
+      expect(numKeys).toBe(1);
+      expect(key).toBe('test-key');
+      expect(windowStart).toBe(String(Number(scoreArg) - 60 * 1000));
+      expect(windowSeconds).toBe('60');
+      expect(scoreArg).toEqual(expect.any(Number));
+      expect(memberArg).toEqual(expect.any(String));
+      expect((mockRedis.eval as ReturnType<typeof vi.fn>).mock.calls[0]).toHaveLength(7);
+      // The adapter replays the script's five commands through the fake chain.
       expect(mockMulti.zremrangebyscore).toHaveBeenCalledWith('test-key', '-inf', expect.any(Number));
       expect(mockMulti.zadd).toHaveBeenCalledWith('test-key', expect.any(Number), expect.any(String));
       expect(mockMulti.zcard).toHaveBeenCalledWith('test-key');

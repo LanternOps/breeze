@@ -289,7 +289,11 @@ vi.mock('../../services/redis', () => ({
 
 const refundRateLimitEntriesMock = vi.fn(async (..._args: unknown[]) => true);
 
-vi.mock('../../services/rate-limit', () => ({
+vi.mock('../../services/rate-limit', async () => ({
+  // #13889: SortedSetRedisFake's eval recognises the sliding-window script by value.
+  SLIDING_WINDOW_CHARGE_SCRIPT: (
+    await vi.importActual<typeof import('../../services/rate-limit')>('../../services/rate-limit')
+  ).SLIDING_WINDOW_CHARGE_SCRIPT,
   rateLimiter: (...args: unknown[]) => rateLimiterMock(...(args as [])),
   refundRateLimitEntries: (...args: unknown[]) => refundRateLimitEntriesMock(...args),
 }));

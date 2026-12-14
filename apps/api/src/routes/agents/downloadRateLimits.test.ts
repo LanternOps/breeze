@@ -49,6 +49,11 @@ vi.mock('../../services/promotedAgentVersion', () => ({
 class FakeRedis {
   private sets = new Map<string, Map<string, number>>();
 
+  // #13889: rateLimiter sends its sliding window as one EVAL.
+  eval(script: unknown, ...args: Array<string | number>) {
+    return slidingWindowEvalViaMulti(() => this.multi(), script, ...args);
+  }
+
   multi() {
     const ops: Array<() => void> = [];
     const results: Array<[Error | null, unknown]> = [];
@@ -140,6 +145,7 @@ vi.mock('../../services', () => ({
 }));
 
 import { downloadRoutes } from './download';
+import { slidingWindowEvalViaMulti } from '../../__tests__/helpers/slidingWindowEvalViaMulti';
 
 const MASS_ROLLOUT_IP = '203.0.113.50';
 

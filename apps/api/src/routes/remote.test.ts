@@ -188,7 +188,11 @@ vi.mock('../middleware/auth', () => ({
 const turnMintZsets = vi.hoisted(() => new Map<string, number[]>());
 
 vi.mock('../services/redis', () => ({
-  getRedis: () => ({
+  getRedis: () => {
+    const redis: any = {
+    // #13889: rateLimiter sends its sliding window as one EVAL.
+    eval: (script: unknown, ...args: Array<string | number>) =>
+      slidingWindowEvalViaMulti(() => redis.multi(), script, ...args),
     multi() {
       const key = { value: '' };
       const ops: Array<() => unknown> = [];
@@ -231,13 +235,16 @@ vi.mock('../services/redis', () => ({
       return chain;
     },
     zrem: vi.fn().mockResolvedValue(1),
-  }),
+    };
+    return redis;
+  },
 }));
 
 import { db } from '../db';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from './agentWs';
 import { remoteAccessInlineSettingsSchema } from '@breeze/shared/validators';
+import { slidingWindowEvalViaMulti } from '../__tests__/helpers/slidingWindowEvalViaMulti';
 
 /** Helper to build a fluent mock chain for db.select() */
 function mockSelectChain(result: unknown) {

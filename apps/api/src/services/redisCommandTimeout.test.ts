@@ -71,7 +71,8 @@ describe('shared Redis command timeout', () => {
     const sockets = await useSilentRedisServer();
     const client = getSharedRedis()!;
     const presenceRead = vi.spyOn(client, 'get');
-    const bucketTransaction = vi.spyOn(client, 'multi');
+    // #13889: rateLimiter's sliding window is one EVAL, not a MULTI.
+    const bucketTransaction = vi.spyOn(client, 'eval');
     const unhandled: unknown[] = [];
     const recordRejection = (reason: unknown) => { unhandled.push(reason); };
     process.on('unhandledRejection', recordRejection);

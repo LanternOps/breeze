@@ -359,7 +359,11 @@ const { redisState, redisStringState, redisMock } = vi.hoisted(() => {
     // Server-side Lua compare-and-delete used by mtlsRenewalProof.ts's
     // verifyAndConsumeRenewalProof — reimplemented here purely in JS since
     // this is an in-memory stub, not real Redis.
-    async eval(_script: string, _numKeys: number, key: string, expected: string) {
+    async eval(script: string, ...args: Array<string | number>) {
+      // #13889: rateLimiter's sliding-window EVAL replays through multi().
+      const slid = await slidingWindowEvalViaMulti(() => mock.multi(), script, ...args);
+      if (slid !== undefined) return slid;
+      const [, key, expected] = args as [number, string, string];
       const current = stringState.get(key);
       if (current === expected) {
         stringState.delete(key);
@@ -395,6 +399,7 @@ vi.mock('../../services/credentialLookupSourceLimit', () => ({
 import { mtlsRoutes } from './mtls';
 import { terminateDeviceRemoteSessions } from '../../services/remoteSessionTeardown';
 import { buildRenewalProofCanonicalBytes } from '../../services/mtlsRenewalProof';
+import { slidingWindowEvalViaMulti } from '../../__tests__/helpers/slidingWindowEvalViaMulti';
 
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
