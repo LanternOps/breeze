@@ -43,6 +43,7 @@ export function softwareInstalledPreset(name: string, vendor: string | null | un
     operator: 'AND',
     conditions: [{ field: 'software.app.installed', operator: 'equals', value: true }],
   };
+  // The catalog has no "vendor is empty" match, so for an application that reports no vendor the link is a superset.
   const catalog: FilterConditionGroup['conditions'] = [{ field: 'software.installed', operator: 'equals', value: name }];
   if (vendor) catalog.push({ field: 'software.vendor', operator: 'equals', value: vendor });
   return {
@@ -93,8 +94,10 @@ export function readDrawerHash(hash: string): DrawerHashState | null {
 
 /** The hash with the drawer opened on `state` (or closed on null); every other key stays. */
 export function writeDrawerHash(currentHash: string, state: DrawerHashState | null): string {
+  // A hash with no tab token gets the inventory tab, so the page reads the link back as the inventory.
+  const base = parseHashGrammar(currentHash, TABS).tab === null ? `#inventory${currentHash.replace(/^#/, '') ? '&' + currentHash.replace(/^#/, '') : ''}` : currentHash;
   return writeHashKeys(
-    currentHash,
+    base,
     { app: state ? [state.name] : null, vendor: state?.vendor ? [state.vendor] : null },
     TABS,
   );
@@ -105,7 +108,8 @@ const LIST_KEYS = ['filters', 'group', 'q', 'sort', 'page', 'size', 'class'].map
 
 /** The hash with the drawer and its list's keys removed; every other key stays. */
 export function closeDrawerHash(currentHash: string): string {
-  const owned: Record<string, string[] | null> = { app: null, vendor: null };
+  // `filtersV2` and `deviceClass` are the list's mirrors of `devices.filters` and `devices.class`.
+  const owned: Record<string, string[] | null> = { app: null, vendor: null, filtersV2: null, deviceClass: null };
   for (const key of LIST_KEYS) owned[key] = null;
   return writeHashKeys(currentHash, owned, TABS);
 }

@@ -123,12 +123,20 @@ describe('ApplicationDevicesDrawer', () => {
     expect(selection.query.filter.conditions[0].field).toBe('software.app.installed');
   });
 
+  it('sorting by Version sends the projection sort key', async () => {
+    const server = serveDeviceList(listFetch, () => ({ rows: [withSoftware(1, ['1.0'])], total: 1 }));
+    render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+    await screen.findAllByText('host-1');
+    fireEvent.click(within(screen.getByRole('columnheader', { name: /version/i })).getByRole('button'));
+    await waitFor(() => expect(server.queries.at(-1)?.sort).toEqual({ key: 'software.app.version', dir: 'asc' }));
+    expect(server.queries.at(-1)?.include).toEqual([{ name: 'software', args: { name: 'Chrome', vendor: 'Google LLC' } }]);
+  });
+
   it('calls onClose from the drawer close button', async () => {
     serveDeviceList(listFetch, () => ({ rows: [], total: 0 }));
     const onClose = vi.fn();
     render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={onClose} />);
     fireEvent.click(await screen.findByRole('button', { name: /close/i }));
     expect(onClose).toHaveBeenCalled();
-    void uuid;
   });
 });

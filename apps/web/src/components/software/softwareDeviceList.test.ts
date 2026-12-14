@@ -17,6 +17,17 @@ describe('drawer hash', () => {
     expect(readDrawerHash(hash)).toEqual({ name: 'Chrome, Beta', vendor: 'Google LLC' });
   });
 
+  it('round-trips names with separators in them', () => {
+    for (const name of ['Foo & Bar', 'C++ Redistributable', 'a=b', '100% #1']) {
+      expect(readDrawerHash(writeDrawerHash('#inventory', { name, vendor: 'V&W' }))).toEqual({ name, vendor: 'V&W' });
+    }
+  });
+
+  it('adds the inventory tab to a hash without one, and clears the list mirrors on close', () => {
+    expect(writeDrawerHash('', { name: 'Edge', vendor: null })).toBe('#inventory&app=Edge');
+    expect(closeDrawerHash('#inventory&app=Edge&devices.filters=X&filtersV2=X&deviceClass=agent')).toBe('#inventory');
+  });
+
   it('reads no drawer from a bare tab or an unrelated key', () => {
     expect(readDrawerHash('#inventory')).toBeNull();
     expect(readDrawerHash('#deploy=@abc')).toBeNull();
@@ -41,7 +52,9 @@ describe('software preset and projection', () => {
     const preset = softwareInstalledPreset('Chrome', 'Google LLC');
     expect(preset.filter.conditions).toEqual([{ field: 'software.app.installed', operator: 'equals', value: true }]);
     expect(preset.openInDevicesFilter.conditions).toHaveLength(2);
-    expect(softwareInstalledPreset('Chrome', null).openInDevicesFilter.conditions).toHaveLength(1);
+    expect(softwareInstalledPreset('Chrome', null).openInDevicesFilter.conditions).toEqual([
+      { field: 'software.installed', operator: 'equals', value: 'Chrome' },
+    ]);
   });
 });
 

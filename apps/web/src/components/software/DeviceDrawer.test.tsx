@@ -7,7 +7,9 @@ vi.mock('../devices/list/useDeviceListPreview', () => ({
   useDeviceListPreview: () => ({ available: preview.available, settled: preview.settled }),
 }));
 vi.mock('./ApplicationDevicesDrawer', () => ({
-  default: (props: { softwareName: string }) => <div data-testid="new-drawer">{props.softwareName}</div>,
+  default: (props: { softwareName: string; vendor?: string | null }) => (
+    <div data-testid="new-drawer">{props.softwareName}|{props.vendor ?? ''}</div>
+  ),
 }));
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
@@ -34,8 +36,8 @@ describe('DeviceDrawer gate', () => {
 
   it('mounts the shared device list drawer when the preview is on, with no legacy read', () => {
     preview.available = true;
-    render(<DeviceDrawer softwareName="Chrome" onClose={() => {}} />);
-    expect(screen.getByTestId('new-drawer')).toHaveTextContent('Chrome');
+    render(<DeviceDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+    expect(screen.getByTestId('new-drawer')).toHaveTextContent('Chrome|Google LLC');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
