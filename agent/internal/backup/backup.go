@@ -3,6 +3,7 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/layout"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
 	"github.com/breeze-rmm/agent/internal/backup/vss"
 	"github.com/breeze-rmm/agent/internal/config"
@@ -1828,7 +1830,81 @@ func dirNeedsEntry(info os.FileInfo, owner *FileOwner, empty, sdCapture bool) bo
 	return owner.UID != os.Geteuid() || owner.GID != os.Getegid()
 }
 
-func (m *BackupManager) collectBackupFiles() ([]backupFile, error) {
+// inventoryRequest is opt-in. A seed walk streams records to visit without
+// allocating a backupFile slice. No ordinary run supplies this request.
+type inventoryRequest struct {
+	ctx                      context.Context
+	stateDir, layout, filter string
+	shadows                  map[string]string
+	done                     func(string) bool
+	progress                 func(seedinventory.Progress)
+	visit                    func(seedinventory.Record) error
+}
+
+func (m *BackupManager) collectInventory(req *inventoryRequest) error {
+	if _, err := TrustedStateDir(req.stateDir); err != nil {
+		return err
+	}
+	dir := filepath.Join(req.stateDir, fmt.Sprintf("inventory-%x", sha256.Sum256([]byte(req.layout))))
+	if _, err := TrustedStateDir(dir); err != nil {
+		return err
+	}
+	release, err := AcquireFileLock(filepath.Join(dir, "inventory.lock"))
+	if err != nil {
+		return err
+	}
+	defer release()
+	for _, name := range seedinventory.StateFiles() {
+		if _, err := LstatRegularOrMissing(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	roots, _ := rewritePathsForVSS(m.config.Paths, req.shadows, noStagingIdx)
+	for i, root := range roots {
+		if root != "" {
+			roots[i] = cleanBackupRoot(root)
+		}
+	}
+	dirs := []string{req.stateDir}
+	if journal, ok := resolveJournalDir(m.GetStagingDir()); ok {
+		dirs = append(dirs, journal)
+	}
+	shadows, _ := rewritePathsForVSS(dirs, req.shadows, noStagingIdx)
+	return seedinventory.Run(req.ctx, seedinventory.Options{
+		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: req.filter,
+		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(m.config.Excludes).matches,
+		Done: req.done, Progress: req.progress,
+		EnterWalk: func() func() {
+			restore := exposePlaceholdersForWalk()
+			if !m.config.CaptureSecurityDescriptors {
+				return restore
+			}
+			releasePrivileges := enableCaptureSDPrivileges()
+			return func() { releasePrivileges(); restore() }
+		},
+		Skip: func(path string, info os.FileInfo) bool {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return false
+			}
+			if _, skip := notStoredLocally(path, info); skip {
+				return true
+			}
+			if info.IsDir() || info.Mode().IsRegular() {
+				return false
+			}
+			sp, ok := skippedReparsePointFor(path, info)
+			return !ok || !captureAsDataFile(&sp)
+		},
+	}, req.visit)
+}
+
+func (m *BackupManager) collectBackupFiles(inventory ...*inventoryRequest) ([]backupFile, error) {
+	if len(inventory) > 0 {
+		if len(inventory) != 1 || inventory[0] == nil {
+			return nil, errors.New("expected one inventory request")
+		}
+		return nil, m.collectInventory(inventory[0])
+	}
 	return m.collectBackupFilesFromPaths(context.Background(), m.config.Paths, newExcludeMatcher(m.config.Excludes), nil)
 }
 
