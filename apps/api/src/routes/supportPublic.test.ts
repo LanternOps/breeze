@@ -63,14 +63,6 @@ function createFakeRedis() {
         ops.push(() => entries(key).length);
         return chain;
       },
-      zrange(key: string) {
-        ops.push(() => {
-          const first = entries(key).reduce<{ score: number; member: string } | undefined>(
-            (min, e) => (!min || e.score < min.score ? e : min), undefined);
-          return first ? [first.member, String(first.score)] : [];
-        });
-        return chain;
-      },
       zrem(key: string, member: string) {
         ops.push(() => {
           const before = entries(key).length;
@@ -86,9 +78,6 @@ function createFakeRedis() {
   };
   return {
     multi,
-    // #13889: rateLimiter sends its sliding window as one EVAL.
-    eval: (script: unknown, ...args: Array<string | number>) =>
-      slidingWindowEvalViaMulti(multi, script, ...args),
     /** Test-only: how much of the GLOBAL backstop has been spent. */
     missCount: () => (zsets.get('support-code:miss-budget') ?? []).length,
     /** Test-only: how much of one /64 sub-budget has been spent (IPv4 folds to itself). */
@@ -208,7 +197,6 @@ import {
   _resetSupportCodeMissBudgetStateForTests,
 } from '../services/supportCodeMissBudget';
 import { supportPublicRoutes } from './supportPublic';
-import { slidingWindowEvalViaMulti } from '../__tests__/helpers/slidingWindowEvalViaMulti';
 
 // The mint alphabet is digits 2-9 (a code is read aloud over the phone), so
 // the digit form is the ordinary case here. LEGACY_CODE covers the

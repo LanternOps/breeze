@@ -16,7 +16,6 @@ vi.mock('../db', () => ({
 }));
 
 import { rateLimiter } from './rate-limit';
-import { slidingWindowEvalViaMulti } from '../__tests__/helpers/slidingWindowEvalViaMulti';
 
 function makeRedis() {
   const exec = vi.fn().mockResolvedValue([
@@ -31,14 +30,7 @@ function makeRedis() {
     chain[m] = vi.fn(() => chain);
   }
   chain.exec = exec;
-  const redis = {
-    multi: vi.fn(() => chain),
-    // #13889: rateLimiter sends its sliding window as one EVAL.
-    eval: vi.fn((script: unknown, ...args: Array<string | number>) =>
-      slidingWindowEvalViaMulti(() => redis.multi(), script, ...args)),
-    exec,
-  };
-  return redis as unknown as Parameters<typeof rateLimiter>[0] & {
+  return { multi: vi.fn(() => chain), exec } as unknown as Parameters<typeof rateLimiter>[0] & {
     exec: typeof exec;
   };
 }

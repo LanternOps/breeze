@@ -2553,9 +2553,10 @@ describe('auth routes', () => {
         expect(anomalyMetrics.recordFailedLogin).not.toHaveBeenCalledWith('refresh_store_unavailable');
       });
 
-      it('answers a rejected limiter EVAL with a retryable store refusal', async () => {
-        // #13889: the limiter's sliding window is one EVAL, no longer a MULTI.
-        const exec = vi.spyOn(redis, 'eval').mockRejectedValue(new Error('Command timed out'));
+      it('answers a rejected limiter MULTI with a retryable store refusal', async () => {
+        const multi = redis.multi();
+        const exec = vi.spyOn(multi, 'exec').mockRejectedValue(new Error('Command timed out'));
+        vi.spyOn(redis, 'multi').mockReturnValue(multi);
         vi.mocked(getRedis).mockReturnValueOnce(redis);
         vi.mocked(rateLimiter).mockImplementationOnce(rateLimitService.rateLimiter);
 

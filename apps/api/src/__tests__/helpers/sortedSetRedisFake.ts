@@ -3,8 +3,7 @@
  * window limiters use (`services/rate-limit.ts` rateLimiter and
  * `services/agentStorageSessionRateLimit.ts`): a `multi()` pipeline of
  * zremrangebyscore / zadd / zcard / zrange(start, stop, 'WITHSCORES') /
- * expire / pexpire / zrem, plus standalone zrem / zrange / zcard, and the
- * single EVAL rateLimiter sends (#13889), replayed through that chain.
+ * expire / pexpire / zrem, plus standalone zrem / zrange / zcard.
  *
  * Real sliding-window semantics — members are ordered by score (then member,
  * as Redis does), pruning removes every score <= max — so a test against it
@@ -12,8 +11,6 @@
  * Expiry (EXPIRE/PEXPIRE) is accepted and ignored: every limiter here prunes by
  * score before counting, so a stale key never changes a decision.
  */
-import { slidingWindowEvalViaMulti } from './slidingWindowEvalViaMulti';
-
 export class SortedSetRedisFake {
   private sets = new Map<string, Map<string, number>>();
   /**
@@ -122,13 +119,6 @@ export class SortedSetRedisFake {
       exec: async (): Promise<Array<[Error | null, unknown]>> => ops.map((op) => [null, op()]),
     };
     return builder;
-  }
-
-  /** rateLimiter's sliding-window EVAL. Any other script is not modelled and throws, so it cannot pass silently. */
-  async eval(script: string, ...args: Array<string | number>): Promise<unknown> {
-    const reply = await slidingWindowEvalViaMulti(() => this.multi(), script, ...args);
-    if (reply === undefined) throw new Error('SortedSetRedisFake: unmodelled EVAL script');
-    return reply;
   }
 
   async zrem(key: string, ...members: string[]): Promise<number> {

@@ -617,33 +617,38 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
  * #13889 (W06 of #13883): Redis commands and round trips per request, in the
  * same window and on the same steady-state request as the DB budget above
  * (redisRoundTripRecorder.ts says how they are counted). Pinned exactly, for
- * the same reason. Agent auth is 7 round trips on every HTTP route: the
- * credential-lookup source charge, the per-(agent, source) bucket, the
- * per-agent bucket, the org device-count read, the per-org bucket, the tenant
- * state read and the source refund. Each bucket was a seven-frame MULTI/EXEC
- * on main (31 commands for agent auth) and is one EVAL now. The heartbeat
- * adds the two telemetry key writes and, on the policy-cache miss this test
- * measures, a read and a write per cached resolver.
+ * the same reason: one added command or round trip is the regression this
+ * catches.
+ *
+ * Agent auth is 7 round trips and 31 commands on every HTTP route: the
+ * credential-lookup source charge, the per-(agent, source) bucket and the
+ * per-agent bucket (each a MULTI/EXEC of seven frames, one write), the org
+ * device-count read, the per-org bucket (MULTI/EXEC), the tenant state read
+ * and the source refund. The buckets cannot share a round trip: each is
+ * charged only when the one before it admitted the request, and they sit in
+ * different Cluster slots. The heartbeat adds the two telemetry key writes
+ * and, on the policy-cache miss this test measures, a read and a write per
+ * cached resolver.
  */
 const HOT_ROUTE_REDIS_BUDGETS: Record<string, { commands: number; roundTrips: number }> = {
-  [AUTH_ONLY_SELF_MANAGED]: { commands: 7, roundTrips: 7 },
-  [AUTH_ONLY_WRAPPED]: { commands: 7, roundTrips: 7 },
-  'POST /agents/:id/heartbeat': { commands: 22, roundTrips: 22 },
-  'GET /agents/:id/unifi-collectors': { commands: 7, roundTrips: 7 },
-  'POST /agents/:id/process-sample': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/security/status': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/sessions': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/software': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/disks': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/network': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/connections': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/registry-state': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/config-state': { commands: 7, roundTrips: 7 },
-  'PUT /agents/:id/management/posture': { commands: 7, roundTrips: 7 },
+  [AUTH_ONLY_SELF_MANAGED]: { commands: 31, roundTrips: 7 },
+  [AUTH_ONLY_WRAPPED]: { commands: 31, roundTrips: 7 },
+  'POST /agents/:id/heartbeat': { commands: 46, roundTrips: 22 },
+  'GET /agents/:id/unifi-collectors': { commands: 31, roundTrips: 7 },
+  'POST /agents/:id/process-sample': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/security/status': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/sessions': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/software': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/disks': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/network': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/connections': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/registry-state': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/config-state': { commands: 31, roundTrips: 7 },
+  'PUT /agents/:id/management/posture': { commands: 31, roundTrips: 7 },
   // Plus the route's own settings cache read and write, its per-device
-  // limiter (one EVAL) and the device-then-org ingest quota (two MULTIs).
-  'PUT /agents/:id/eventlogs': { commands: 22, roundTrips: 12 },
-  [COMMAND_RESULT_KEY]: { commands: 7, roundTrips: 7 },
+  // limiter (one MULTI/EXEC) and the device-then-org ingest quota (two MULTIs).
+  'PUT /agents/:id/eventlogs': { commands: 52, roundTrips: 12 },
+  [COMMAND_RESULT_KEY]: { commands: 31, roundTrips: 7 },
   // WS frames skip HTTP agent auth. The pong refreshes the presence lease (one
   // EVAL); the command result touches no Redis key.
   [WS_COMMAND_RESULT_KEY]: { commands: 0, roundTrips: 0 },

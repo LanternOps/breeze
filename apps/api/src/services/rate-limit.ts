@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { ReplyError, type Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
 import * as dbModule from '../db';
 
 /**
@@ -120,99 +120,6 @@ export interface RateLimiterOptions {
   onStoreUnavailable?: (cause: unknown) => never;
 }
 
-// The MULTI/EXEC rateLimiter used to send, as one script (#13889):
-// ZREMRANGEBYSCORE, ZADD, ZCARD, ZRANGE 0 0 WITHSCORES, EXPIRE on KEYS[1].
-// ARGV[1] is the window start (ms), ARGV[2] the window in seconds, ARGV[3..]
-// the score/member pairs. Returns ten slots: the five replies, then the five
-// errors (false where there is none).
-//
-// Errors follow EXEC's two kinds exactly:
-//  - Refused before anything runs. EXEC discards the whole transaction when
-//    Redis refuses a queued write: out of memory under noeviction (the
-//    production default), a read-only replica, a failing snapshot (MISCONF),
-//    too few replicas. The `#!lua` line makes this a flagged script (Redis 7+),
-//    which Redis refuses up front in exactly those states. Without it Redis
-//    runs the script, and under OOM its ZADD is even accepted after the trim.
-//  - Failed while running. EXEC reports these per command and runs the rest:
-//    a key of another type (WRONGTYPE), an argument Redis cannot parse. Only
-//    these are recorded per command (under pcall). Any other error, including
-//    an ACL refusal (checked per command inside a script), aborts the script
-//    after removing the members it added, so it leaves the members as the
-//    discarded transaction did and rateLimiter fails closed. The trim of
-//    expired members is not undone: those are outside every window already.
-//    Two known gaps, both failing closed where main decided: an ACL that
-//    allows ZADD but refuses ZREM leaves the members charged, and an EXPIRE
-//    window too large for Redis ('invalid expire time'; no caller is near it)
-//    aborts.
-//
-// ZADD goes out in chunks of 500 pairs to stay inside Lua's unpack limit; a
-// chunk failing ends ZADD with that error, as one ZADD would have failed.
-export const SLIDING_WINDOW_CHARGE_SCRIPT = `#!lua
-local key = KEYS[1]
-local out = {}
-local addedThrough = 2
-local function failedWhileRunning(err)
-  return string.sub(err, 1, 10) == 'WRONGTYPE '
-    or string.sub(err, 1, 13) == 'ERR value is '
-    or string.sub(err, 1, 21) == 'ERR min or max is not'
-end
-local function abort(reply)
-  for first = 3, addedThrough, 1000 do
-    local members = {}
-    for m = first + 1, math.min(first + 999, addedThrough), 2 do
-      members[#members + 1] = ARGV[m]
-    end
-    redis.pcall('ZREM', key, unpack(members))
-  end
-  error(reply)
-end
-local function record(i, reply)
-  if type(reply) == 'table' and reply.err then
-    if not failedWhileRunning(reply.err) then abort(reply) end
-    out[i] = false
-    out[i + 5] = reply.err
-  else
-    out[i] = reply
-    out[i + 5] = false
-  end
-end
-record(1, redis.pcall('ZREMRANGEBYSCORE', key, '-inf', ARGV[1]))
-local added = 0
-local zaddReply = nil
-for first = 3, #ARGV, 1000 do
-  local last = math.min(first + 999, #ARGV)
-  local reply = redis.pcall('ZADD', key, unpack(ARGV, first, last))
-  if type(reply) == 'table' and reply.err then
-    zaddReply = reply
-    break
-  end
-  added = added + reply
-  addedThrough = last
-end
-record(2, zaddReply or added)
-record(3, redis.pcall('ZCARD', key))
-record(4, redis.pcall('ZRANGE', key, 0, 0, 'WITHSCORES'))
-record(5, redis.pcall('EXPIRE', key, ARGV[2]))
-return out
-`;
-
-/**
- * The script's ten slots as EXEC's `[error, reply]` pairs: a command that
- * failed carries a ReplyError with the server's message and no reply, as
- * ioredis reports a failed command inside EXEC. Null for any other shape.
- */
-function slidingWindowChargeResults(reply: unknown): Array<[Error | null, unknown]> | null {
-  if (!Array.isArray(reply) || reply.length !== 10) return null;
-  const results: Array<[Error | null, unknown]> = [];
-  for (let i = 0; i < 5; i += 1) {
-    const error = reply[i + 5];
-    results.push(typeof error === 'string'
-      ? [new ReplyError(error) as Error, undefined]
-      : [null, reply[i]]);
-  }
-  return results;
-}
-
 export async function rateLimiter(
   redis: Redis | null,
   key: string,
@@ -247,19 +154,14 @@ export async function rateLimiter(
   }
 
   try {
-    // One EVAL (#13889): the same five commands, in the same order, on the
-    // same single key, as atomic as the MULTI/EXEC it replaces, in one frame
-    // instead of seven. The script hands back each command's reply and error
-    // separately, so the code below reads them exactly as it read EXEC's.
-    const reply = await redis.eval(
-      SLIDING_WINDOW_CHARGE_SCRIPT,
-      1,
-      key,
-      String(windowStart),
-      String(windowSeconds),
-      ...zaddArgs,
-    );
-    const results = slidingWindowChargeResults(reply);
+    const results = await redis
+      .multi()
+      .zremrangebyscore(key, '-inf', windowStart)
+      .zadd(key, ...zaddArgs)
+      .zcard(key)
+      .zrange(key, 0, 0, 'WITHSCORES')
+      .expire(key, windowSeconds)
+      .exec();
 
     if (!results) {
       throw new Error('Rate limit transaction returned no result');

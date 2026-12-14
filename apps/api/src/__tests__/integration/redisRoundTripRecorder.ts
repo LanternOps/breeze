@@ -1,5 +1,5 @@
 /**
- * #13889 (W06 of #13883) — counts the Redis commands and round trips a request
+ * #13889 (W06 of #13883): counts the Redis commands and round trips a request
  * issues, by wrapping ioredis' `Redis.prototype.sendCommand`.
  *
  * Every command reaches `sendCommand`. A command sent on its own is one round

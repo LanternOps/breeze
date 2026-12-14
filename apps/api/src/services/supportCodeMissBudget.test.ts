@@ -9,7 +9,6 @@ import {
   _resetSupportCodeMissBudgetStateForTests,
   type MissBudgetNamespace,
 } from './supportCodeMissBudget';
-import { slidingWindowEvalViaMulti } from '../__tests__/helpers/slidingWindowEvalViaMulti';
 
 /** One lookup that matched nothing: reserve, then keep the slot as a miss. */
 async function recordSupportCodeMiss(redis: Redis | null, ip: string, namespace?: MissBudgetNamespace) {
@@ -54,14 +53,6 @@ function fakeRedis(seed: Record<string, Array<{ score: number; member: string }>
           return chain;
         },
         zcard(key: string) { ops.push(() => get(key).length); return chain; },
-        zrange(key: string) {
-          ops.push(() => {
-            const first = get(key).reduce<{ score: number; member: string } | undefined>(
-              (min, e) => (!min || e.score < min.score ? e : min), undefined);
-            return first ? [first.member, String(first.score)] : [];
-          });
-          return chain;
-        },
         zrem(key: string, member: string) {
           ops.push(() => { const n = get(key).length; store.set(key, get(key).filter((e) => e.member !== member)); return n - get(key).length; });
           return chain;
@@ -71,9 +62,6 @@ function fakeRedis(seed: Record<string, Array<{ score: number; member: string }>
       };
       return chain;
     },
-    // #13889: rateLimiter sends its sliding window as one EVAL.
-    eval: (script: unknown, ...args: Array<string | number>) =>
-      slidingWindowEvalViaMulti(() => redis.multi(), script, ...args),
     countGlobal: () => get(GLOBAL_KEY).length,
     countSource: (folded: string) => get(sourceKey(folded)).length,
   };
@@ -99,11 +87,7 @@ function brokenRedis() {
     expire: () => chain,
     exec: () => Promise.reject(new Error('CONNRESET')),
   };
-  return {
-    multi: () => chain,
-    // #13889: rateLimiter's EVAL fails the same way, so it still fails closed.
-    eval: () => Promise.reject(new Error('CONNRESET')),
-  } as unknown as Redis;
+  return { multi: () => chain } as unknown as Redis;
 }
 
 const IP_A = '198.51.100.10';
