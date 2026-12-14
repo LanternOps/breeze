@@ -20,7 +20,7 @@
  * closes too.
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { resolveTicketPushPrefs, type TicketPushPreferences } from '@breeze/shared';
+import { semverCompare, resolveTicketPushPrefs, type TicketPushPreferences } from '@breeze/shared';
 import { db } from '../db';
 import { devices, mobileDevices, ticketPushPreferences, users } from '../db/schema';
 import { isApnsConfigured } from './apns';
@@ -37,6 +37,7 @@ export interface PushJob {
 
 /** A recipient the collectors decided SHOULD be pushed, before any transport gate. */
 export interface PendingPush {
+  minAppVersion?: string;
   userId: string;
   spec: PushSpec;
 }
@@ -207,6 +208,7 @@ export function userPushTargetsQuery(userIds: string[]) {
       apns: mobileDevices.apnsToken,
       platform: mobileDevices.platform,
       quietHours: mobileDevices.quietHours,
+      appVersion: mobileDevices.appVersion,
     })
     .from(mobileDevices)
     .where(
@@ -225,6 +227,7 @@ interface DeviceRow {
   /** `device_platform` pg enum — must stay narrowed, TaggedPushToken.platform is not `string`. */
   platform: 'ios' | 'android';
   quietHours: unknown;
+  appVersion: string | null;
 }
 
 function tagTokens(row: DeviceRow): TaggedPushToken[] {
@@ -288,21 +291,24 @@ export async function resolvePushJobs(
   const userIds = [...new Set(pending.map((p) => p.userId))];
   const rows = (await userPushTargetsQuery(userIds)) as DeviceRow[];
 
-  const byUser = new Map<string, TaggedPushToken[]>();
+  const byUser = new Map<string, DeviceRow[]>();
   for (const row of rows) {
     if (isInQuietHours(row.quietHours as QuietHoursConfig | null, now)) continue;
-    const tokens = tagTokens(row);
-    if (tokens.length === 0) continue;
     const existing = byUser.get(row.userId);
-    if (existing) existing.push(...tokens);
-    else byUser.set(row.userId, tokens);
+    if (existing) existing.push(row);
+    else byUser.set(row.userId, [row]);
   }
 
   const jobs: PushJob[] = [];
-  for (const p of pending) {
-    const tokens = byUser.get(p.userId);
-    if (!tokens || tokens.length === 0) continue;
-    jobs.push({ tokens, spec: p.spec });
+  for (const { userId, spec, minAppVersion } of pending) {
+    const tokens = (byUser.get(userId) ?? []).flatMap(row => {
+      if (minAppVersion !== undefined) {
+        const comparison = row.appVersion ? semverCompare(row.appVersion, minAppVersion) : null;
+        if (comparison === null || comparison < 0) return [];
+      }
+      return tagTokens(row);
+    });
+    if (tokens.length) jobs.push({ tokens, spec });
   }
   return jobs;
 }

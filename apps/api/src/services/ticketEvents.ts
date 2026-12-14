@@ -42,6 +42,12 @@ export type TicketEvent = TicketEventEnvelope & (
   // worker's resolved-email branch now reads it from the ticket row instead.
   | { type: 'ticket.status_changed'; payload: { from: TicketStatus; to: TicketStatus } }
   | { type: 'ticket.assigned'; payload: { assigneeId: string | null } }
+  | { type: 'ticket.requester_replied'; payload: {
+      commentId: string | null;
+      previousTicketId: string | null;
+      channel: 'assist' | 'email' | 'portal';
+      liveUserId: string | null;
+    } }
   // `inbound` marks a comment that originated from an inbound customer email. The
   // notify worker's ticket.commented branch skips the requester echo when
   // event.payload.inbound is set (guard: `isPublic && !inbound`), so the email is
