@@ -485,6 +485,16 @@ describe('seed checkpoint health', () => {
       .toEqual({ health, covered: false, recency: 'never' });
   });
 
+  it.each([
+    ['pending', 'healthy'], ['running', 'healthy'], ['completed', 'healthy'],
+    ['completed_with_errors', 'warning'], ['partial', 'warning'], ['failed', 'critical'],
+    ['cancelled', 'warning'], [null, 'critical'],
+  ] as const)('preserves %s with a recent success and no series', (job, health) => {
+    const status = mapBackupJobStatus(job);
+    expect(deriveBackupHealth({ status, errorsCount: 0, lastSuccessAt: ago(1), now: NOW, runIsSupervised: job === 'running' }))
+      .toStrictEqual({ health, covered: true, recency: 'under_24h' });
+  });
+
   it('only offers indexed, promoted checkpoint files for explicit selection', () => {
     const ready = { seedPromotedAt: ago(1), seedDroppedAt: null, fileIndexStatus: 'complete' };
     expect(checkpointRestoreRefusal(ready, 'selective')).toBeNull();

@@ -65,7 +65,7 @@ function isUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_RE.test(value);
 }
 
-// Verification lists intentionally strip details. Use the owning job even
+// Use the owning job even for unlabelled verification rows and
 // after retention removes a checkpoint snapshot. Batch the readiness lookup.
 export async function checkpointJobIds(orgId: string, jobIds: string[]): Promise<Set<string>> {
   const ids = new Set(jobIds);
@@ -862,18 +862,18 @@ export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreT
     from: plannedAt,
     excludeSimulated: true,
   };
-  const since = await listBackupVerifications(target.orgId, { ...filters, limit: 1 });
-  const checkpoints = await checkpointJobIds(target.orgId, [target.backupJobId, ...since.map(row => row.backupJobId)]);
-  if (checkpoints.has(target.backupJobId)) return false;
-  if (since[0]) {
-    if (!checkpoints.has(since[0].backupJobId)) return false;
-    // A manual file-only test can hide a whole-selection test done since planning.
-    const history = await listBackupVerifications(target.orgId, filters);
-    const partial = await checkpointJobIds(target.orgId, history.map(row => row.backupJobId));
-    if (history.some(row => !partial.has(row.backupJobId))) return false;
-  }
-
   try {
+    const since = await listBackupVerifications(target.orgId, { ...filters, limit: 1 });
+    const checkpoints = await checkpointJobIds(target.orgId, [target.backupJobId, ...since.map(row => row.backupJobId)]);
+    if (checkpoints.has(target.backupJobId)) return false;
+    if (since[0]) {
+      if (!checkpoints.has(since[0].backupJobId)) return false;
+      // A manual file-only test can hide a whole-selection test done since planning.
+      const history = await listBackupVerifications(target.orgId, filters);
+      const partial = await checkpointJobIds(target.orgId, history.map(row => row.backupJobId));
+      if (history.some(row => !partial.has(row.backupJobId))) return false;
+    }
+
     await runScheduledBackupVerification({
       orgId: target.orgId,
       deviceId: target.deviceId,

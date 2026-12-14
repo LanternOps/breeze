@@ -185,6 +185,14 @@ describe('manage_backup_verification (W17)', () => {
     expect(service.recalculateReadinessScores).not.toHaveBeenCalled();
   });
 
+  it('shows checkpoint verification scope without copying other details', async () => {
+    const scope = { coverageKind: 'seed_checkpoint', scope: 'listed files only' };
+    service.listBackupVerifications.mockResolvedValueOnce([{ ...ROW, details: { ...scope, restorePath: '/secret' } }]);
+    const out = await run(verification, { action: 'list' });
+    expect(out.verifications[0]).toMatchObject(scope);
+    expect(JSON.stringify(out)).not.toContain('secret');
+  });
+
   it('list output has exactly the allow-listed keys', async () => {
     const out = await run(verification, { action: 'list' });
     expect(Object.keys(out.verifications[0]).sort()).toEqual([

@@ -942,6 +942,14 @@ describe('timeoutStaleVerifications', () => {
 describe('toVerificationListItem', () => {
   const base = { id: 'v1', status: 'failed' } as any;
 
+  it('keeps listed-file scope without leaking agent details or changing ordinary rows', () => {
+    const scope = { coverageKind: 'seed_checkpoint', scope: 'listed files only' };
+    const passed = { ...base, status: 'passed' };
+    expect(toVerificationListItem({ ...passed, details: { ...scope, commandId: 'private', files: ['secret'] } }).details)
+      .toStrictEqual(scope);
+    expect(toVerificationListItem({ ...passed, details: { scope: 'private', coverageKind: 'other' } }).details).toBeNull();
+  });
+
   it('exposes only a bounded failure reason for failed rows', () => {
     const out = toVerificationListItem({
       ...base,

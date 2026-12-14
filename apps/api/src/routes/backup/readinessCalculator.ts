@@ -602,7 +602,12 @@ export async function getBackupHealthSummary(orgId: string, allowedSiteIds?: rea
   let readFailed = false;
   const onDbReadFailure = () => { readFailed = true; };
   const history = await listBackupVerifications(orgId, { excludeSimulated: true, allowedSiteIds, onDbReadFailure });
-  const rows = await withoutCheckpoints(orgId, history);
+  // checkpointJobIds isolates its query in withSystemDbAccessContextIsolated.
+  const rows = await withoutCheckpoints(orgId, history).catch((err) => {
+    reportBackupDbFallback('[BackupReadiness] Failed to classify checkpoint jobs', err);
+    onDbReadFailure();
+    return [];
+  });
   const readiness = await listRecoveryReadiness(orgId, allowedSiteIds, onDbReadFailure);
   const assignedResult = await withDbTransactionIfHeld(() => resolveAllBackupAssignedDevices(orgId))
     .then((assigned) => ({ assigned, failed: false as const }))

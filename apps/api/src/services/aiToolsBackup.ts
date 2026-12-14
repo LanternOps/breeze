@@ -783,14 +783,6 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
       if (dc) deviceConditions.push(dc);
       const [device] = await db.select({
         id: devices.id, orgId: devices.orgId, siteId: devices.siteId,
-        // The shared site-aware loader omits seed columns. Read them under
-        // the target org and use them only after source authorization below.
-        checkpoint: sql<Parameters<typeof checkpointRestoreRefusal>[0] | null>`(
-          select jsonb_build_object('seedPromotedAt', s.seed_promoted_at,
-            'seedDroppedAt', s.seed_dropped_at, 'fileIndexStatus', s.file_index_status)
-          from backup_snapshots s where s.id = ${snapshotId} and s.org_id = devices.org_id
-            and s.coverage_kind = 'seed_checkpoint'
-        )`,
       }).from(devices)
         .where(and(...deviceConditions)).limit(1);
       if (!device) return JSON.stringify({ error: 'Device not found or access denied' });
@@ -821,8 +813,8 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
       const selectedPaths = Array.isArray(input.selectedPaths) ? input.selectedPaths as string[] : undefined;
       const restoreType = selectedPaths && selectedPaths.length > 0 ? 'selective' : 'full';
 
-      if (device.checkpoint) {
-        const refusal = checkpointRestoreRefusal(device.checkpoint, restoreType);
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(snapshot, restoreType);
         if (refusal) return JSON.stringify(refusal);
       }
 

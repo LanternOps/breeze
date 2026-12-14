@@ -447,9 +447,13 @@ describe('backupDevicesPage', () => {
   it('labels seeding without exposing the internal hold reason or claiming a restore point', async () => {
     rows(K.pageCount, [{ count: 1 }]);
     rows(K.pageRows, [pageRow({ lastBackupAt: null })]);
-    health.firstParty.set('d-1', { status: 'in_progress', health: 'warning', lastSuccessAt: null, seeding: true });
+    health.firstParty.set('d-1', { status: 'in_progress', health: 'warning', lastSuccessAt: null, seeding: true, holdReason: 'internal' });
     const page = await backupDevicesPage(ORG_ID, args());
-    expect(page.data[0]).toMatchObject({ seeding: true, health: 'warning', lastRestorePointAt: null });
+    expect(page.data[0]).toStrictEqual({
+      id: 'd-1', name: 'file01', configured: false, lastRestorePointAt: null, lastRestorePointDegraded: false,
+      lastTestRestore: null, openBreaches: [], readinessScore: null, estimatedRtoMinutes: null, estimatedRpoMinutes: null,
+      seeding: true, source: 'breeze', providerLabel: null, status: 'in_progress', health: 'warning', lastSuccessAt: null,
+    });
   });
 
   it('serializes raw-SQL timestamps that postgres-js returns as strings (#4562)', async () => {

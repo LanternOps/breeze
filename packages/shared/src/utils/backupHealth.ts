@@ -7,12 +7,20 @@ import {
 
 // Applies to seed_checkpoint snapshots only. A retained predecessor or an
 // orphan can still serve files without a live series or a current base pointer.
-export function checkpointRestoreRefusal(checkpoint: {
+type CheckpointIndex = {
   seedPromotedAt: Date | string | null;
   seedDroppedAt: Date | string | null;
   fileIndexStatus: string;
-}, restoreType: string) {
-  if (restoreType !== 'selective') {
+};
+
+// Whole-image callers only need the coverage column. File callers must
+// supply all three readiness fields.
+export function checkpointRestoreRefusal(checkpoint: { coverageKind: string | null }, restoreType: 'full'):
+  { code: 'checkpoint_selective_only'; error: string };
+export function checkpointRestoreRefusal(checkpoint: CheckpointIndex, restoreType: string):
+  { code: 'checkpoint_selective_only' | 'checkpoint_not_ready'; error: string } | null;
+export function checkpointRestoreRefusal(checkpoint: CheckpointIndex | { coverageKind: string | null }, restoreType: string) {
+  if (restoreType !== 'selective' || !('seedPromotedAt' in checkpoint)) {
     return { code: 'checkpoint_selective_only', error: 'A seed checkpoint can restore listed files only. Select the files to restore.' };
   }
   if (!checkpoint.seedPromotedAt || checkpoint.seedDroppedAt || checkpoint.fileIndexStatus !== 'complete') {

@@ -120,6 +120,8 @@ function projectVerification(row: BackupVerification & { deviceName?: string | n
     filesVerified: row.filesVerified,
     filesFailed: row.filesFailed,
     sizeBytes: row.sizeBytes ?? null,
+    ...(row.details?.coverageKind === 'seed_checkpoint' && row.details.scope === 'listed files only'
+      ? { coverageKind: row.details.coverageKind, scope: row.details.scope } : {}),
     simulated: row.details?.simulated === true,
     reason: typeof row.details?.reason === 'string' ? row.details.reason : null,
     createdAt: row.createdAt,

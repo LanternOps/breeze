@@ -1472,6 +1472,14 @@ describe('scheduled test restore planning (#13262)', () => {
     expect(targets).toEqual([]);
   });
 
+  it('isolates a failed checkpoint read to one scheduled target', async () => {
+    const target = { orgId: uuid(0xa5, 1), deviceId: uuid(0xd5, 1), backupJobId: uuid(0xb5, 1), plannedAt: new Date(NOW).toISOString() };
+    selectMock.mockImplementationOnce(() => { throw new Error('checkpoint read failed'); });
+    await expect(dispatchScheduledTestRestore(target)).resolves.toBe(false);
+    await expect(dispatchScheduledTestRestore({ ...target, deviceId: uuid(0xd5, 2), backupJobId: uuid(0xb5, 2) })).resolves.toBe(true);
+    expect(runScheduledBackupVerificationMock).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a queued checkpoint target even if the planner was bypassed', async () => {
     const target = { orgId: uuid(0xa5, 1), deviceId: uuid(0xd5, 1), backupJobId: uuid(0xb5, 1), plannedAt: new Date(NOW).toISOString() };
     selectMock.mockReturnValueOnce(selectChain([{ id: target.backupJobId }]));
