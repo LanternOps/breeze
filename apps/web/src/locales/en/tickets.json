@@ -136,6 +136,9 @@
     }
   },
   "ticketComposer": {
+    "pendingSend": "Sending…",
+    "failedSend": "Not sent: {{error}}",
+    "dismissSend": "Dismiss",
     "reply": "Reply",
     "internalNote": "Internal note",
     "internalBanner": "Internal: not visible to requester",
@@ -751,9 +754,17 @@
       "open": "Open {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Keep reply open",
+      "held": "{{name}} is live",
+      "takeOver": "Take over live",
+      "confirmTakeOver": "Take over live from {{name}}?",
+      "elsewhere": "You are live on {{number}}.",
+      "elsewhereUnknown": "You are live on another ticket.",
+      "switchHere": "Leave it and join here",
+      "continueHere": "Continue live here",
       "join": "Join live",
       "joining": "Joining…",
-      "leave": "Leave",
+      "leave": "Leave live",
       "status": "You are live with {{name}}. Your public replies appear in Assist right away.",
       "statusUnnamed": "You are live. Your public replies appear in Assist right away.",
       "internalNote": "Internal notes stay internal.",
@@ -774,6 +785,10 @@
         "unavailable": "You are no longer live: live presence is unavailable right now. Join again in a moment.",
         "connection": "You are no longer live: the connection to Breeze was lost. Join again once it is back.",
         "away": "You are no longer live because this tab was in the background for a while.",
+        "presence_moved": "You continued live on another device.",
+        "scope_changed": "You are no longer live because you changed organizations.",
+        "ticket_merged": "You are no longer live because this ticket was merged.",
+        "ticket_continued": "You are no longer live because the conversation moved to another ticket.",
         "presence_taken": "{{name}} joined live. You are no longer live."
       }
     }

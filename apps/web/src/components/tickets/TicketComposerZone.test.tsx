@@ -1,8 +1,15 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { fetchWithAuth } from '../../stores/auth';
+import { useDockStore } from '../../stores/dockStore';
+import { resetTicketSessionStoreForTests, useTicketSessionStore } from '../../stores/ticketSessionStore';
 import TicketComposerZone from './TicketComposerZone';
 import type { TicketAiDraft, TicketReplyState } from './ticketWorkbenchTypes';
 import type { AssistLive } from './useAssistLive';
+
+vi.mock('../../stores/auth', async importOriginal => ({
+  ...await importOriginal<typeof import('../../stores/auth')>(), fetchWithAuth: vi.fn(),
+}));
 
 // The composer's mode reaches the zone through onModeChange (the Join live line).
 const composerProps = vi.hoisted(() => ({ last: null as null | { onModeChange?: (mode: 'reply' | 'internal') => void } }));
@@ -172,7 +179,11 @@ describe('TicketComposerZone AI reply card', () => {
 const assistInfo = { entryPoint: 'form' as const, wantsPerson: false, blocking: false, ownerDisplayName: 'Pat Doe', deviceHostname: null, contactHint: null, hasConversation: false };
 
 function liveState(overrides: Partial<AssistLive> = {}): AssistLive {
-  return { available: true, joined: false, joining: false, error: null, takenBy: null, tookOverFrom: null, join: vi.fn(), leave: vi.fn(), ...overrides };
+  return {
+    available: true, joined: false, joining: false, error: null, takenBy: null, tookOverFrom: null,
+    heldBy: null, elsewhere: null, carried: false, join: vi.fn(), leave: vi.fn(), takeOver: vi.fn(),
+    switchHere: vi.fn(), keepOpen: vi.fn(), ...overrides,
+  };
 }
 
 function renderLiveZone(live: AssistLive | null, ticketOverrides: Record<string, unknown> = {}) {
@@ -183,7 +194,7 @@ function renderLiveZone(live: AssistLive | null, ticketOverrides: Record<string,
   };
   return render(
     <TicketComposerZone
-      ticket={{ id: 'tk-1', status: 'open', submitterName: 'Pat (form)', assist: assistInfo, ...ticketOverrides } as never}
+      ticket={{ id: 'tk-1', orgId: 'org', subject: 'Help', internalNumber: 'T-1', deviceId: null, status: 'open', submitterName: 'Pat (form)', assist: assistInfo, ...ticketOverrides } as never}
       merged={false}
       config={null}
       categories={[]}
@@ -204,6 +215,76 @@ function renderLiveZone(live: AssistLive | null, ticketOverrides: Record<string,
 }
 
 describe('TicketComposerZone Join live', () => {
+  it('carries a reply in the dock without joining and hides the button once carried', ({ onTestFinished }) => {
+    useTicketSessionStore.getState().registerPage('tk-1', vi.fn());
+    onTestFinished(() => resetTicketSessionStoreForTests());
+    const live = liveState();
+    renderLiveZone(live, { assist: { ...assistInfo, deviceHostname: 'Laptop' } });
+    const button = screen.getByTestId('ticket-keep-reply-open');
+    expect(button).toHaveTextContent('Keep reply open');
+    fireEvent.click(button);
+    expect(useTicketSessionStore.getState().carried).toEqual({
+      ticketId: 'tk-1', orgId: 'org', subject: 'Help', number: 'T-1', deviceId: null,
+      deviceHostname: 'Laptop', osAccount: 'Pat Doe',
+    });
+    expect(useDockStore.getState().active).toBe('ticketReply');
+    expect(screen.queryByTestId('ticket-keep-reply-open')).toBeNull();
+    expect(live.join).not.toHaveBeenCalled();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('asks before taking over from the holder named by a refused join', () => {
+    const live = liveState({ heldBy: 'Sam' });
+    renderLiveZone(live);
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('Sam is live');
+    const toggle = screen.getByTestId('ticket-assist-live-toggle');
+    expect(toggle).toHaveTextContent('Take over live');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Sam');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(live.takeOver).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByTestId('ticket-assist-live-confirm-takeover'));
+    expect(live.takeOver).toHaveBeenCalledTimes(1);
+    expect(live.join).not.toHaveBeenCalled();
+  });
+
+  it('shows the holder from the ticket before a join attempt', () => {
+    renderLiveZone(liveState(), { assist: { ...assistInfo, live: { name: 'Sam', self: false } } });
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('Sam is live');
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Take over live');
+  });
+
+  it('offers to continue a session from another device with a plain join', () => {
+    const live = liveState();
+    renderLiveZone(live, { assist: { ...assistInfo, live: { name: 'Sam', self: true } } });
+    const toggle = screen.getByTestId('ticket-assist-live-toggle');
+    expect(toggle).toHaveTextContent('Continue live here');
+    fireEvent.click(toggle);
+    expect(live.join).toHaveBeenCalledTimes(1);
+    expect(live.takeOver).not.toHaveBeenCalled();
+  });
+
+  it('explains when the claim moved and offers to continue here', () => {
+    renderLiveZone(liveState({ error: 'presence_moved' }));
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You continued live on another device.');
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Continue live here');
+  });
+
+  it.each([
+    { elsewhere: { id: 'tk-2', number: 'T-2' }, elsewhereUnknown: false },
+    { elsewhere: null, elsewhereUnknown: true },
+  ])('offers to switch from another live ticket (unknown: $elsewhereUnknown)', (state) => {
+    const live = liveState(state);
+    renderLiveZone(live);
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent(state.elsewhere?.number ?? 'another ticket');
+    const toggle = screen.getByTestId('ticket-assist-live-toggle');
+    expect(toggle).toHaveTextContent('Leave it and join here');
+    fireEvent.click(toggle);
+    expect(live.switchHere).toHaveBeenCalledTimes(1);
+    expect(live.leave).not.toHaveBeenCalled();
+  });
+
   it('offers Join live on a joinable Assist ticket', () => {
     const live = liveState();
     renderLiveZone(live);
@@ -220,11 +301,13 @@ describe('TicketComposerZone Join live', () => {
     renderLiveZone(null);
     expect(screen.queryByTestId('ticket-assist-live')).toBeNull();
     expect(screen.queryByTestId('ticket-assist-live-toggle')).toBeNull();
+    expect(screen.queryByTestId('ticket-keep-reply-open')).toBeNull();
   });
 
   it('is absent when the ticket cannot be joined (closed, or not an Assist ticket)', () => {
     renderLiveZone(liveState({ available: false }));
     expect(screen.queryByTestId('ticket-assist-live-toggle')).toBeNull();
+    expect(screen.queryByTestId('ticket-keep-reply-open')).toBeNull();
   });
 
   it('while joined reads Leave and says who is live, in a polite live region', () => {
@@ -232,6 +315,7 @@ describe('TicketComposerZone Join live', () => {
     renderLiveZone(live);
     const button = screen.getByTestId('ticket-assist-live-toggle');
     expect(button).toHaveTextContent('Leave');
+    expect(button).toHaveTextContent('Leave live');
     fireEvent.click(button);
     expect(live.leave).toHaveBeenCalledTimes(1);
     const status = screen.getByTestId('ticket-assist-live-status');
@@ -291,6 +375,7 @@ describe('TicketComposerZone Join live', () => {
   it('says why the joined state ended, even once the ticket can no longer be joined', () => {
     renderLiveZone(liveState({ available: false, error: 'ticket_closed' }));
     expect(screen.queryByTestId('ticket-assist-live-toggle')).toBeNull();
+    expect(screen.queryByTestId('ticket-keep-reply-open')).toBeNull();
     expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You are no longer live: the ticket is closed.');
   });
 });

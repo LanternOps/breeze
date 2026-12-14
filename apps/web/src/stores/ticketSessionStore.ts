@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { z } from 'zod';
-import type { TicketDetail } from '../components/tickets/ticketConfig';
+import { getTicketComposerDraft } from '../lib/ticketComposerDrafts';
+import { ticketDisplayNumber, type TicketDetail } from '../components/tickets/ticketConfig';
 import { permanentAttachmentRejection } from '../components/tickets/ticketAttachmentErrors';
 import { getOrgScope } from '../hooks/useOrgScope';
 import { createAssistLiveSession, joinAssistLive, type AssistLiveEnd } from '../lib/assistLiveSession';
@@ -19,6 +20,14 @@ const carriedSchema = z.object({
   deviceId: z.string().nullable(), deviceHostname: z.string().nullable(), osAccount: z.string().nullable(),
 });
 export type CarriedTicket = z.infer<typeof carriedSchema>;
+export function carriedFromTicket(ticket: TicketDetail): CarriedTicket {
+  return {
+    ticketId: ticket.id, orgId: ticket.orgId, number: ticketDisplayNumber(ticket), subject: ticket.subject,
+    deviceId: ticket.deviceId, deviceHostname: ticket.deviceHostname ?? ticket.assist?.deviceHostname ?? null,
+    osAccount: ticket.assist?.ownerDisplayName ?? null,
+  };
+}
+
 export type SessionLive = {
   ticketId: string | null;
   claimId: string | null;
@@ -30,12 +39,26 @@ export type SessionLive = {
 };
 export type PendingAttachment = {
   key: string; ticketId: string; name: string; size: number;
+  replyOnly?: boolean;
   status: 'uploading' | 'done' | 'error'; id?: string; error?: string;
 };
 export type PendingSend = {
   key: string; ticketId: string; content: string; isPublic: boolean;
   attachmentIds: string[]; status: 'sending' | 'error'; error?: string;
 };
+
+// The host uploads the original File. Tag files picked beside a saved internal
+// draft by identity, since public and internal screenshots can share a name.
+const replyFiles = new WeakSet<File>();
+export function markReplyFile(file: File) {
+  replyFiles.add(file);
+}
+
+export function composerAttachments(items: PendingAttachment[], isPublic: boolean, separateReply: boolean) {
+  if (!isPublic) return items.filter(item => !item.replyOnly);
+  if (separateReply) return items.filter(item => item.replyOnly);
+  return items;
+}
 
 type Session = {
   carried: CarriedTicket | null;
@@ -58,6 +81,10 @@ type Session = {
   leave(): Promise<void>;
   send(ticketId: string, content: string, isPublic: boolean): Promise<void>;
   upload(ticketId: string, file: File): Promise<void>;
+  attachmentFile(ticketId: string, key: string): File | undefined;
+  removeAttachment(ticketId: string, key: string): void;
+  dismissSend(ticketId: string, key: string): void;
+  endLive(ticketId: string, end: AssistLiveEnd): void;
   refresh(): Promise<void>;
   registerPage(ticketId: string, reload: () => void): () => void;
 };
@@ -73,7 +100,7 @@ const storedSession = z.object({
   carried: carriedSchema.nullable(),
   attachments: z.array(z.object({
     key: z.string(), ticketId: ticketKey, name: z.string(), size: z.number().nonnegative(),
-    status: z.literal('done'), id: z.string().min(1),
+    replyOnly: z.boolean().optional(), status: z.literal('done'), id: z.string().min(1),
   })),
   interrupted: z.array(ticketKey),
 });
@@ -227,6 +254,15 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     }
   },
 
+  endLive(ticketId, end) {
+    // A terminal ticket cancels its own pending join, never the claim on a different ticket.
+    const { live } = get();
+    if (active?.ticketId === ticketId) stopLive();
+    else if (live.phase === 'joining' && live.ticketId === ticketId) liveRevision++;
+    else return;
+    set({ live: { ...idle, ticketId, phase: 'ended', end } });
+  },
+
   async leave() {
     const revision = ++liveRevision;
     const old = active;
@@ -264,10 +300,29 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     return promise;
   },
 
+  attachmentFile(ticketId, key) {
+    if (get().attachments[ticketId]?.some(item => item.key === key)) return files.get(key);
+  },
+
+  removeAttachment(ticketId, key) {
+    const items = get().attachments[ticketId];
+    if (!items?.some(item => item.key === key)) return;
+    files.delete(key);
+    set({ attachments: { ...get().attachments, [ticketId]: items.filter(item => item.key !== key) } });
+  },
+
+  dismissSend(ticketId, key) {
+    const sends = get().pendingSends[ticketId] ?? [];
+    set({ pendingSends: { ...get().pendingSends, [ticketId]: sends.filter(s => s.key !== key || s.status !== 'error') } });
+  },
+
   async send(ticketId, content, isPublic) {
     const owner = generation;
     const key = crypto.randomUUID();
-    const attachmentIds = (get().attachments[ticketId] ?? []).flatMap(a => a.status === 'done' && a.id ? [a.id] : []);
+    const items = get().attachments[ticketId] ?? [];
+    const sourcePage = page?.ticketId === ticketId ? page : undefined;
+    const separateReply = getTicketComposerDraft(ticketId)?.mode === 'internal';
+    const attachmentIds = composerAttachments(items, isPublic, separateReply).flatMap(a => a.status === 'done' && a.id ? [a.id] : []);
     const payload = { content, isPublic, attachmentIds };
     const pending: PendingSend = { key, ticketId, ...payload, status: 'sending' };
     const sends = () => get().pendingSends[ticketId] ?? [];
@@ -294,6 +349,8 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       pendingSends: { ...get().pendingSends, [ticketId]: sends().filter(s => s.key !== key) },
       attachments: { ...get().attachments, [ticketId]: (get().attachments[ticketId] ?? []).filter(a => !sent.includes(a)) },
     });
+    // A workbench that stayed mounted reconciles through afterMutation().
+    if (sourcePage && sourcePage === page) return;
     // Reconcile after any older read, without delaying the composer after a successful POST.
     const reconcile = () => {
       if (owner !== generation) return;
@@ -309,6 +366,7 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     const retry = items().find(a => a.status === 'error' && files.get(a.key) === file);
     const key = retry?.key ?? crypto.randomUUID();
     const pending: PendingAttachment = { key, ticketId, name: file.name, size: file.size, status: 'uploading' };
+    if (replyFiles.delete(file) || retry?.replyOnly) pending.replyOnly = true;
     files.set(key, file);
     function update(item: PendingAttachment) {
       if (!files.has(key)) return;
@@ -365,13 +423,7 @@ async function loadThread(carried: CarriedTicket) {
       if (!first) added++;
     }
     const end = terminalReason(ticket);
-    const { live } = getState();
-    if (end && (active?.ticketId === ticketId || (live.phase === 'joining' && live.ticketId === ticketId))) {
-      // A terminal ticket cancels its own pending join, never the claim on a different ticket.
-      if (active?.ticketId === ticketId) stopLive();
-      else liveRevision++;
-      setState({ live: { ...idle, ticketId, phase: 'ended', end } });
-    }
+    if (end) getState().endLive(ticketId, end);
     const showing = useDockStore.getState().active === 'ticketReply' && !page;
     setState({
       thread: { ...getState().thread, ticket, loading: false, error: null },
