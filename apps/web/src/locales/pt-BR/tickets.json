@@ -88,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} resposta não lida",
+    "unreadReplies_other": "{{count}} respostas não lidas",
+    "emptyUnreadReplies": "Nenhum chamado tem respostas não lidas.",
+    "clearUnreadReplies": "Mostrar todos os chamados",
     "empty": "Nenhum chamado corresponde.",
     "clearFilters": "Limpar filtros",
     "ariaLabel": "Fila de chamados",
@@ -158,6 +162,10 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Responder a {{name}} · via Breeze Assist",
+      "email": "Responder a {{name}} · por e-mail"
+    },
     "pendingSend": "Enviando…",
     "failedSend": "Não enviado: {{error}}",
     "dismissSend": "Dispensar",
@@ -199,6 +207,13 @@
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-mail",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} iniciou esta solicitação",
+    "startedRequestUnnamed": "Um técnico iniciou esta solicitação",
     "showEarlier": "Mostrar mensagens anteriores",
     "aiReplyBadge": "Assistente de IA",
     "aiReplyApprovedBy": "aprovado por {{name}}",
@@ -380,6 +395,8 @@
     "selectPlaceholder": "Selecionar…"
   },
   "ticketsPage": {
+    "unreadReplies": "Respostas não lidas",
+    "waitingForTechnician": "Aguardando técnico",
     "title": "Chamados",
     "createTicket": "Criar chamado",
     "reviewQueue": "Fila de revisão",
@@ -781,6 +798,7 @@
       "takeOver": "Assumir a sessão ao vivo",
       "confirmTakeOver": "Assumir a sessão ao vivo de {{name}}?",
       "elsewhere": "Você está ao vivo em {{number}}.",
+      "elsewhereLink": "Você está ao vivo em",
       "elsewhereUnknown": "Você está ao vivo em outro chamado.",
       "switchHere": "Sair de lá e entrar aqui",
       "continueHere": "Continuar ao vivo aqui",

@@ -88,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} réponse non lue",
+    "unreadReplies_other": "{{count}} réponses non lues",
+    "emptyUnreadReplies": "Aucun ticket ne contient de réponse non lue.",
+    "clearUnreadReplies": "Afficher tous les tickets",
     "empty": "Match sans tickets.",
     "clearFilters": "Effacer les filtres",
     "ariaLabel": "File d’attente pour les tickets",
@@ -158,6 +162,10 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Répondre à {{name}} · via Breeze Assist",
+      "email": "Répondre à {{name}} · par e-mail"
+    },
     "pendingSend": "Envoi en cours…",
     "failedSend": "Échec de l’envoi : {{error}}",
     "dismissSend": "Fermer",
@@ -199,6 +207,13 @@
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-mail",
+      "portal": "Portail"
+    },
+    "startedRequest": "{{name}} a ouvert cette demande",
+    "startedRequestUnnamed": "Un technicien a ouvert cette demande",
     "showEarlier": "Afficher les messages précédents",
     "aiReplyBadge": "Assistant IA",
     "aiReplyApprovedBy": "approuvé par {{name}}",
@@ -380,6 +395,8 @@
     "selectPlaceholder": "Sélectionner..."
   },
   "ticketsPage": {
+    "unreadReplies": "Réponses non lues",
+    "waitingForTechnician": "En attente d’un technicien",
     "title": "Tickets",
     "createTicket": "Créer un ticket",
     "reviewQueue": "File d’attente pour les révisions",
@@ -781,6 +798,7 @@
       "takeOver": "Prendre le relais en direct",
       "confirmTakeOver": "Prendre le relais de {{name}} en direct ?",
       "elsewhere": "Vous êtes en direct sur {{number}}.",
+      "elsewhereLink": "Vous êtes en direct sur",
       "elsewhereUnknown": "Vous êtes en direct sur un autre ticket.",
       "switchHere": "Quitter ce ticket et rejoindre le direct ici",
       "continueHere": "Continuer en direct ici",
