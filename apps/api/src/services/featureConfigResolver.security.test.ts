@@ -241,7 +241,7 @@ describe('resolveAllSecurityScanScheduledDevices', () => {
         { configPolicyId: policyB, level: 'device', targetId: deviceD },
       ]),
     );
-    // resolveAssignmentDeviceIds for policyA's 'organization' assignment
+    // resolveAssignmentDeviceIdsForCapability for policyA's 'organization' assignment
     selectMock.mockReturnValueOnce(makeChain([{ id: deviceD }]));
     // policyB's 'device' assignment needs no DB read (returns [targetId] directly)
 
@@ -314,7 +314,7 @@ describe('resolveAllSecurityScanScheduledDevices', () => {
     selectMock.mockReturnValueOnce(
       makeChain([{ configPolicyId: policyId, level: 'partner', targetId: partnerId }]),
     );
-    // 3. resolveAssignmentDeviceIds('partner', partnerId) — the partner owns
+    // 3. resolveAssignmentDeviceIdsForCapability('partner', partnerId) — the partner owns
     // two DISTINCT orgs, this is the cross-org fan-out under test.
     selectMock.mockReturnValueOnce(makeChain([{ id: orgA }, { id: orgB }]));
     // 4. devices query scoped to those two orgs — one device per org.

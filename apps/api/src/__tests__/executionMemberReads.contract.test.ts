@@ -79,6 +79,39 @@ const WARNINGS_ONLY = [
   'services/configPolicyGroupGating.ts',
 ];
 
+/**
+ * The two ways a config-policy assignment row expands to devices
+ * (`featureConfigResolver.ts`, #13824 A3a). A feature that installs, removes,
+ * runs or changes something on the device expands through the capability
+ * variant (the shared reader: a reviewed group's admitted devices); a feature
+ * that only restricts, scans or shows keeps every stored member through the
+ * protective variant. Each call site is named here with why, per file, so a
+ * new caller has to choose and say so.
+ */
+const PROTECTIVE_EXPANSION_CALLS: Record<string, { calls: number; why: string }> = {
+  'services/featureConfigResolver.ts': { calls: 1, why: 'security-scan scheduling (resolveAllSecurityScanScheduledDevices): scans only detect' },
+  'services/peripheralLinkReconcileTrigger.ts': { calls: 2, why: 'which devices to re-push peripheral policy to: peripheral control restricts only, and the push resolves each device\'s policy itself' },
+  'services/wakeStatusPanel.ts': { calls: 1, why: 'the wake status panel lists candidates for display; wake_on_lan is protective' },
+};
+const CAPABILITY_EXPANSION_CALLS: Record<string, { calls: number; why: string }> = {
+  'services/featureConfigResolver.ts': { calls: 2, why: 'software policy device sets (resolveSoftwarePolicyCoverage) and the software policies generated from a security_agents link (resolveCandidateDeviceIdsForConfigPolicies): both install and remove software' },
+};
+/** Execution-gated winners in the resolver: each ranks candidates over the device's execution groups. */
+const EXECUTION_GATED_WINNERS = ['resolveSoftwarePolicyWinnerForDevice', 'resolveMaintenanceConfigForDevice'];
+
+/** The source of one top-level function of `source`, up to the next top-level declaration. */
+function functionBody(source: string, name: string): string {
+  const start = source.indexOf(`export async function ${name}(`) >= 0
+    ? source.indexOf(`export async function ${name}(`)
+    : source.indexOf(`async function ${name}(`);
+  if (start < 0) throw new Error(`${name} not found`);
+  const rest = source.slice(start + 1);
+  const next = rest.search(/\n(export |async function |function |const |type |interface )/);
+  return next < 0 ? rest : rest.slice(0, next);
+}
+
+const countCalls = (source: string, fn: string) => (source.match(new RegExp(`\\b${fn}\\s*\\(`, 'g')) ?? []).length;
+
 describe('execution member reads', () => {
   it('scans the API sources', () => {
     expect(files.map(rel)).toContain('services/executionGroupMembers.ts');
@@ -139,5 +172,36 @@ describe('execution member reads', () => {
     expect(SELECTS_MEMBERSHIPS.test("sql`SELECT device_id FROM device_group_memberships`")).toBe(true);
     expect(SELECTS_MEMBERSHIPS.test('import { deviceGroupMemberships } from "../db/schema"')).toBe(false);
     expect(withoutComments('// reads device_group_memberships\n/* and device_group_memberships */ const a = 1;')).not.toMatch(SELECTS_MEMBERSHIPS);
+  });
+  it('every config-policy assignment expansion names its variant, and the old undivided name is gone', () => {
+    const tally = (fn: string) => Object.fromEntries(files
+      .map((path) => [rel(path), countCalls(code(path), fn)] as const)
+      .filter(([, n]) => n > 0)
+      .map(([path, n]) => [path, n]));
+    const definitions = { 'services/featureConfigResolver.ts': 1 };
+    const minusDefinition = (counts: Record<string, number>) => Object.fromEntries(Object.entries(counts)
+      .map(([path, n]) => [path, n - ((definitions as Record<string, number>)[path] ?? 0)] as const)
+      .filter(([, n]) => n > 0));
+    expect(minusDefinition(tally('resolveAssignmentDeviceIdsForProtection')))
+      .toEqual(Object.fromEntries(Object.entries(PROTECTIVE_EXPANSION_CALLS).map(([path, { calls }]) => [path, calls])));
+    expect(minusDefinition(tally('resolveAssignmentDeviceIdsForCapability')))
+      .toEqual(Object.fromEntries(Object.entries(CAPABILITY_EXPANSION_CALLS).map(([path, { calls }]) => [path, calls])));
+    expect(tally('resolveAssignmentDeviceIds')).toEqual({});
+  });
+
+  it('the software policy device sets expand through the capability variant, and the execution-gated winners read execution groups', () => {
+    const resolver = code(join(apiSrc, 'services/featureConfigResolver.ts'));
+    for (const name of ['resolveSoftwarePolicyCoverage', 'resolveCandidateDeviceIdsForConfigPolicies']) {
+      const body = functionBody(resolver, name);
+      expect(countCalls(body, 'resolveAssignmentDeviceIdsForCapability'), `${name} expands for capability`).toBeGreaterThan(0);
+      expect(countCalls(body, 'resolveAssignmentDeviceIdsForProtection'), `${name} does not expand stored members`).toBe(0);
+    }
+    expect(countCalls(functionBody(resolver, 'resolveAllSecurityScanScheduledDevices'), 'resolveAssignmentDeviceIdsForProtection')).toBe(1);
+    for (const name of EXECUTION_GATED_WINNERS) {
+      const body = functionBody(resolver, name);
+      expect(countCalls(body, 'executionGatedHierarchy'), `${name} reads the execution-gated hierarchy`).toBe(1);
+      expect(countCalls(body, 'keepExecutionGroupRows'), `${name} keeps only execution-group rows`).toBe(1);
+    }
+    expect(countCalls(functionBody(resolver, 'resolveSoftwarePolicyWinnersForDevices'), 'executionGroupsForDevices')).toBe(1);
   });
 });

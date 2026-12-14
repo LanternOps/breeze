@@ -18,6 +18,11 @@
  * admission reaches; no answer about an ordinary group changes. To re-record
  * the delta: RECORD_SWITCH_ON_DELTA=1 UPGRADE_SNAPSHOT_OUT=<path>.
  *
+ * Execution-gated config-policy features (software policies, maintenance
+ * windows: the gated.* answers) read stored groups before A3a and execution
+ * groups since, so their answers move whatever the switch: GATED_RULE_DELTA
+ * holds those, and both tests apply it before comparing.
+ *
  * Answers name the seeded devices, groups and policies, never ids, and sets
  * are sorted, so the fixture is stable across runs. To re-record (only on the
  * code before the move): RECORD_UPGRADE_SNAPSHOT=1 UPGRADE_SNAPSHOT_OUT=<path>.
@@ -67,10 +72,12 @@ import {
   configPolicyAutomations,
   configPolicyBackupSettings,
   configPolicyFeatureLinks,
+  configPolicyMaintenanceSettings,
   configPolicyPatchSettings,
   configurationPolicies,
   devices,
   patchPolicies,
+  softwarePolicies,
 } from '../../db/schema';
 import { __testOnly, resolveDeviceIdsForAssignment } from '../../jobs/automationWorker';
 import { resolveRingDeviceIdsWithWarnings } from '../../routes/updateRingsHelpers';
@@ -81,9 +88,12 @@ import { __setReviewedGroupsExecuteForTest, reviewedGroupsExecute } from '../../
 import { resetRefusedExecutionGroupAuditThrottle, type RefusedExecutionGroup } from '../../services/executionTargetGating';
 import {
   resolveAllBackupAssignedDevices,
-  resolveAssignmentDeviceIds,
+  resolveAssignmentDeviceIdsForProtection,
   resolveAutomationAssignmentForDevice,
+  resolveMaintenanceConfigForDevice,
   resolvePatchPolicyWinnersForDevices,
+  resolveSoftwarePolicyCoverage,
+  resolveSoftwarePolicyWinnerForDevice,
 } from '../../services/featureConfigResolver';
 import { resolveFleetFilterOnce } from '../../services/flows/builtins/fleetTargets';
 import { GROUP_CHECK_DOCUMENT_BUDGET_MS, judgeFleetFilterGroups } from '../../services/flows/fleetFilterGroupGate';
@@ -330,7 +340,48 @@ async function seed() {
   await backupPolicy('backupSite', 'device_group', groups.gSite);
   await backupPolicy('backupStatic', 'device_group', groups.gStatic);
 
-  return { partner, orgA, orgB, devices: d, groups, orgGroupIds, pg, everyGroup, automationPolicies, rings, admissionCount: admissions.length };
+  // Software policies (execution-gated: they install and remove software), one config policy each.
+  const softwarePolicy = async (symbol: string, ownedBy: 'org' | 'partner', level: Level, targetId: string) => {
+    const [sp] = await db.insert(softwarePolicies)
+      .values({ ...owner(ownedBy), name: `snapshot-${symbol}`, mode: 'audit', rules: { software: [] } })
+      .returning({ id: softwarePolicies.id });
+    name(sp!.id, symbol);
+    const [policy] = await db.insert(configurationPolicies)
+      .values({ ...owner(ownedBy), name: `snapshot-cp-${symbol}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    name(policy!.id, `cp:${symbol}`);
+    await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'software_policy', featurePolicyId: sp!.id });
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: priority++ });
+    return sp!.id;
+  };
+  const softwarePolicyIds = [
+    await softwarePolicy('swOrgA', 'org', 'organization', orgA),
+    await softwarePolicy('swHost', 'org', 'device_group', groups.gHost),
+    await softwarePolicy('swRefHost', 'org', 'device_group', groups.gRefHost),
+    await softwarePolicy('swSite', 'org', 'device_group', groups.gSite),
+    await softwarePolicy('swStatic', 'org', 'device_group', groups.gStatic),
+    await softwarePolicy('swPgHost', 'partner', 'device_group', pg.pgHost),
+  ];
+
+  // Config-policy maintenance windows (execution-gated: they suppress alerting).
+  const maintenancePolicy = async (symbol: string, level: Level, targetId: string) => {
+    const [policy] = await db.insert(configurationPolicies)
+      .values({ orgId: orgA, name: `snapshot-${symbol}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    const [link] = await db.insert(configPolicyFeatureLinks)
+      .values({ configPolicyId: policy!.id, featureType: 'maintenance' })
+      .returning({ id: configPolicyFeatureLinks.id });
+    const [settings] = await db.insert(configPolicyMaintenanceSettings)
+      .values({ featureLinkId: link!.id, recurrence: 'daily', durationHours: 2 })
+      .returning({ id: configPolicyMaintenanceSettings.id });
+    name(settings!.id, symbol);
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: priority++ });
+  };
+  await maintenancePolicy('maintOrgA', 'organization', orgA);
+  await maintenancePolicy('maintHost', 'device_group', groups.gHost);
+  await maintenancePolicy('maintSite', 'device_group', groups.gSite);
+
+  return { partner, orgA, orgB, devices: d, groups, orgGroupIds, pg, everyGroup, automationPolicies, rings, softwarePolicyIds, admissionCount: admissions.length };
 }
 
 type Seeded = Awaited<ReturnType<typeof seed>>;
@@ -511,7 +562,7 @@ async function answerEverything(f: Seeded): Promise<Record<string, unknown>> {
 
   // Protective reads: stored members whatever the verdict.
   for (const [symbol, groupId] of Object.entries(f.everyGroup)) {
-    out[`protective.assignmentDeviceIds:${symbol}`] = set(await asSystem(() => resolveAssignmentDeviceIds('device_group', groupId)));
+    out[`protective.assignmentDeviceIds:${symbol}`] = set(await asSystem(() => resolveAssignmentDeviceIdsForProtection('device_group', groupId)));
   }
   const patchWinners = await asSystem(() => resolvePatchPolicyWinnersForDevices(deviceIds));
   out['protective.patchWinners'] = Object.fromEntries(deviceIds.map((id) => {
@@ -522,6 +573,24 @@ async function answerEverything(f: Seeded): Promise<Record<string, unknown>> {
   out['protective.backupAssigned'] = Object.fromEntries(backups
     .map((row) => [sym(row.deviceId) as string, sym({ link: row.featureLinkId, config: row.configId })] as const)
     .sort(([a], [b]) => a.localeCompare(b)));
+
+  // Execution-gated config-policy features: software policy device sets and winners, maintenance winners.
+  for (const softwarePolicyId of f.softwarePolicyIds) {
+    const coverage = await asSystem(() => resolveSoftwarePolicyCoverage(softwarePolicyId));
+    out[`gated.softwareCoverage:${sym(softwarePolicyId)}`] = {
+      candidates: set(coverage.candidateDeviceIds), appliesTo: set(coverage.appliesToDeviceIds),
+    };
+  }
+  const softwareWinners: Record<string, unknown> = {};
+  const maintenanceWinners: Record<string, unknown> = {};
+  for (const deviceId of [...deviceIds].sort((a, b) => String(sym(a)).localeCompare(String(sym(b))))) {
+    const software = await asSystem(() => resolveSoftwarePolicyWinnerForDevice(deviceId));
+    softwareWinners[sym(deviceId) as string] = software ? sym({ policy: software.featurePolicyId, level: software.assignmentLevel }) : null;
+    const maintenance = await asSystem(() => resolveMaintenanceConfigForDevice(deviceId));
+    maintenanceWinners[sym(deviceId) as string] = maintenance ? sym(maintenance.id) : null;
+  }
+  out['gated.softwareWinners'] = softwareWinners;
+  out['gated.maintenanceWinners'] = maintenanceWinners;
   return out;
 }
 
@@ -2102,6 +2171,111 @@ const FIXTURE: Record<string, unknown> = {
       "link": "link:backupHost",
       "config": "backupConfig"
     }
+  },
+  // Execution-gated config-policy features, recorded on the code before they read execution groups (2d80bce269):
+  // the software policy and maintenance resolvers read stored groups whatever the switch.
+  "gated.maintenanceWinners": {
+    "kiosk-a4": "maintHost",
+    "office-a3": "maintSite",
+    "office-a5": "maintHost",
+    "office-b2": null,
+    "pos-a1": "maintHost",
+    "pos-a2": "maintHost",
+    "pos-b1": null,
+    "retired-a6": "maintSite"
+  },
+  "gated.softwareCoverage:swHost": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "appliesTo": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ]
+  },
+  "gated.softwareCoverage:swOrgA": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2",
+      "retired-a6"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swPgHost": {
+    "candidates": [
+      "pos-a2",
+      "pos-b1"
+    ],
+    "appliesTo": [
+      "pos-b1"
+    ]
+  },
+  "gated.softwareCoverage:swRefHost": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a5",
+      "pos-a1",
+      "pos-a2"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swSite": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "office-a3",
+      "retired-a6"
+    ]
+  },
+  "gated.softwareCoverage:swStatic": {
+    "candidates": [
+      "office-a3",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareWinners": {
+    "kiosk-a4": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "office-a3": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a5": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "office-b2": null,
+    "pos-a1": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "pos-a2": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "pos-b1": {
+      "policy": "swPgHost",
+      "level": "device_group"
+    },
+    "retired-a6": {
+      "policy": "swSite",
+      "level": "device_group"
+    }
   }
 };
 
@@ -2111,7 +2285,103 @@ beforeEach(() => {
   resetRefusedExecutionGroupAuditThrottle();
 });
 
+// The answers that change because execution-gated config-policy features (software
+// policies, maintenance windows) take a device_group assignment only from the groups
+// the device executes in (#13824 A3a), whatever the switch: with reviewed groups not
+// running, gHost, gRefHost and pgHost are refused and reach nobody, so their software
+// policies cover nobody and their devices fall to the next-ranked assignment
+// (gSite, gStatic, the organization). Recorded on that code and reviewed key by key.
+const GATED_RULE_DELTA: Record<string, unknown> = {
+  "gated.maintenanceWinners": {
+    "kiosk-a4": "maintSite",
+    "office-a3": "maintSite",
+    "office-a5": "maintOrgA",
+    "office-b2": null,
+    "pos-a1": "maintOrgA",
+    "pos-a2": "maintOrgA",
+    "pos-b1": null,
+    "retired-a6": "maintSite"
+  },
+  "gated.softwareCoverage:swHost": {
+    "candidates": [],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swOrgA": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "office-a5",
+      "pos-a1",
+      "pos-a2",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "office-a5",
+      "pos-a2"
+    ]
+  },
+  "gated.softwareCoverage:swPgHost": {
+    "candidates": [],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swRefHost": {
+    "candidates": [],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swSite": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ]
+  },
+  "gated.softwareCoverage:swStatic": {
+    "candidates": [
+      "office-a3",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "pos-a1"
+    ]
+  },
+  "gated.softwareWinners": {
+    "kiosk-a4": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a3": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a5": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "office-b2": null,
+    "pos-a1": {
+      "policy": "swStatic",
+      "level": "device_group"
+    },
+    "pos-a2": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "pos-b1": null,
+    "retired-a6": {
+      "policy": "swSite",
+      "level": "device_group"
+    }
+  }
+};
+
 // The answers switch-on changes (#13824 A3a), recorded on the switch-on code and reviewed key by key.
+// The gated.* entries are relative to FIXTURE with GATED_RULE_DELTA applied.
 const SWITCH_ON_DELTA: Record<string, unknown> = {
   "G1.event:office-b2": "autoPgHost",
   "G1.schedule:autoHost": {
@@ -2633,11 +2903,101 @@ const SWITCH_ON_DELTA: Record<string, unknown> = {
       "ring": "ring:patchSite",
       "level": "device_group"
     }
+  },
+
+  "gated.maintenanceWinners": {
+    "kiosk-a4": "maintSite",
+    "office-a3": "maintHost",
+    "office-a5": "maintOrgA",
+    "office-b2": null,
+    "pos-a1": "maintHost",
+    "pos-a2": "maintOrgA",
+    "pos-b1": null,
+    "retired-a6": "maintSite"
+  },
+  "gated.softwareCoverage:swHost": {
+    "candidates": [
+      "office-a3",
+      "pos-a1"
+    ],
+    "appliesTo": [
+      "office-a3",
+      "pos-a1"
+    ]
+  },
+  "gated.softwareCoverage:swPgHost": {
+    "candidates": [
+      "office-b2",
+      "pos-b1"
+    ],
+    "appliesTo": [
+      "office-b2",
+      "pos-b1"
+    ]
+  },
+  "gated.softwareCoverage:swRefHost": {
+    "candidates": [
+      "pos-a1"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareCoverage:swSite": {
+    "candidates": [
+      "kiosk-a4",
+      "office-a3",
+      "retired-a6"
+    ],
+    "appliesTo": [
+      "kiosk-a4",
+      "retired-a6"
+    ]
+  },
+  "gated.softwareCoverage:swStatic": {
+    "candidates": [
+      "office-a3",
+      "pos-a1",
+      "retired-a6"
+    ],
+    "appliesTo": []
+  },
+  "gated.softwareWinners": {
+    "kiosk-a4": {
+      "policy": "swSite",
+      "level": "device_group"
+    },
+    "office-a3": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "office-a5": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "office-b2": {
+      "policy": "swPgHost",
+      "level": "device_group"
+    },
+    "pos-a1": {
+      "policy": "swHost",
+      "level": "device_group"
+    },
+    "pos-a2": {
+      "policy": "swOrgA",
+      "level": "organization"
+    },
+    "pos-b1": {
+      "policy": "swPgHost",
+      "level": "device_group"
+    },
+    "retired-a6": {
+      "policy": "swSite",
+      "level": "device_group"
+    }
   }
 };
 
 /** A key names a reviewed group (gHost, gRefHost through it, pgHost), or a set that holds one. */
-const NAMES_REVIEWED_GROUP = /gHost|gRefHost|pgHost|allOrgGroups|bothPartnerGroups|:mixed$|patchHost|patchRefHost|autoHost|autoRefHost|autoPgHost/;
+const NAMES_REVIEWED_GROUP = /gHost|gRefHost|pgHost|allOrgGroups|bothPartnerGroups|:mixed$|patchHost|patchRefHost|autoHost|autoRefHost|autoPgHost|swHost|swRefHost|swPgHost/;
 /** The other changed answers, each reached through an admission to a reviewed group. */
 const REACHED_THROUGH_ADMISSION: Record<string, string> = {
   'G1.event:office-b2': 'office-b2 is admitted to pgHost (not a member): pgHost\'s policy is now its closest automation',
@@ -2645,6 +3005,10 @@ const REACHED_THROUGH_ADMISSION: Record<string, string> = {
   'G1g.ring:ring:patchSite': 'office-a3 is admitted to gHost: gHost\'s patch policy outranks gSite\'s for it',
   'protective.patchWinners': 'office-a3 is admitted to gHost: its patch winner is gHost\'s policy, as the scheduler reaches it',
   'G5.save': 'a flow\'s fleet filter may name a reviewed group (gHost, gRefHost)',
+  'gated.maintenanceWinners': 'office-a3 and pos-a1 are admitted to gHost: gHost\'s window is now their closest',
+  'gated.softwareCoverage:swSite': 'office-a3 is admitted to gHost: gHost\'s software policy outranks gSite\'s for it',
+  'gated.softwareCoverage:swStatic': 'pos-a1 is admitted to gHost: gHost\'s software policy outranks gStatic\'s for it',
+  'gated.softwareWinners': 'office-a3, pos-a1 (gHost), office-b2 and pos-b1 (pgHost) are admitted: the reviewed group\'s policy wins them',
 };
 
 describe('execution callers resolve the same devices across the shared member reader upgrade', () => {
@@ -2669,7 +3033,10 @@ describe('execution callers resolve the same devices across the shared member re
       return;
     }
     expect(Object.keys(answers).sort()).toEqual(Object.keys(FIXTURE).sort());
-    expect(answers).toEqual(FIXTURE);
+    for (const changed of Object.keys(GATED_RULE_DELTA)) {
+      expect(changed.startsWith('gated.'), `${changed} is an execution-gated config-policy answer`).toBe(true);
+    }
+    expect(answers).toEqual({ ...FIXTURE, ...GATED_RULE_DELTA });
   }, 180_000);
 
   it('with reviewed groups running (the default), exactly the recorded answers change, each about a reviewed group', async () => {
@@ -2677,8 +3044,9 @@ describe('execution callers resolve the same devices across the shared member re
     const f = await seed();
     const answers = await answerEverything(f);
     expect(JSON.stringify(answers), 'every id in an answer is a seeded one').not.toContain('<unnamed-id>');
-    const delta = Object.fromEntries(Object.keys({ ...FIXTURE, ...answers })
-      .filter((k) => JSON.stringify(answers[k]) !== JSON.stringify(FIXTURE[k]))
+    const baseline = { ...FIXTURE, ...GATED_RULE_DELTA };
+    const delta = Object.fromEntries(Object.keys({ ...baseline, ...answers })
+      .filter((k) => JSON.stringify(answers[k]) !== JSON.stringify(baseline[k]))
       .sort()
       .map((k) => [k, answers[k] ?? null]));
 
@@ -2693,6 +3061,6 @@ describe('execution callers resolve the same devices across the shared member re
       expect(NAMES_REVIEWED_GROUP.test(changed) || changed in REACHED_THROUGH_ADMISSION, `${changed} is about a reviewed group`).toBe(true);
     }
     expect(delta).toEqual(SWITCH_ON_DELTA);
-    expect(answers).toEqual({ ...FIXTURE, ...SWITCH_ON_DELTA });
+    expect(answers).toEqual({ ...baseline, ...SWITCH_ON_DELTA });
   }, 180_000);
 });

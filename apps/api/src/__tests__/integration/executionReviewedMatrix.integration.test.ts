@@ -62,7 +62,9 @@ import {
   configPolicyAssignments,
   configPolicyAutomations,
   configPolicyFeatureLinks,
+  configPolicyMaintenanceSettings,
   configurationPolicies,
+  softwarePolicies,
 } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { __testOnly, resolveDeviceIdsForAssignment } from '../../jobs/automationWorker';
@@ -73,7 +75,13 @@ import { resolveEffectiveConfig } from '../../services/configurationPolicy';
 import { resolveDeploymentTargetsWithWarnings } from '../../services/deploymentTargetResolver';
 import { __setReviewedGroupsExecuteForTest, reviewedGroupsExecute } from '../../services/executionGroupMembers';
 import { resetRefusedExecutionGroupAuditThrottle } from '../../services/executionTargetGating';
-import { createSystemAuthContext, resolveAutomationAssignmentForDevice } from '../../services/featureConfigResolver';
+import {
+  createSystemAuthContext,
+  resolveAutomationAssignmentForDevice,
+  resolveMaintenanceConfigForDevice,
+  resolveSoftwarePolicyCoverage,
+  resolveSoftwarePolicyWinnerForDevice,
+} from '../../services/featureConfigResolver';
 import { resolveFleetFilterOnce, resolveTargetsOnce } from '../../services/flows/builtins/fleetTargets';
 import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { isDeviceInMaintenance } from '../../services/maintenanceService';
@@ -203,6 +211,34 @@ async function seed() {
   const pHelperOrg = await policy('organization', orgId);
   const helperOrgLink = await helperLink(pHelperOrg);
 
+  // Software policies (they install and remove software): on the reviewed group, on the
+  // ordinary group, and a partner-wide one on the partner group.
+  const softwareOn = async (owner: { orgId: string | null; partnerId: string | null }, groupId: string) => {
+    const [sp] = await db.insert(softwarePolicies)
+      .values({ ...owner, name: `matrix-sw-${randomUUID().slice(0, 8)}`, mode: 'audit', rules: { software: [] } })
+      .returning({ id: softwarePolicies.id });
+    const [cp] = await db.insert(configurationPolicies)
+      .values({ ...owner, name: `matrix-sw-cp-${randomUUID().slice(0, 8)}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    await db.insert(configPolicyFeatureLinks).values({ configPolicyId: cp!.id, featureType: 'software_policy', featurePolicyId: sp!.id });
+    await db.insert(configPolicyAssignments).values({ configPolicyId: cp!.id, level: 'device_group', targetId: groupId, priority: priority++ });
+    return sp!.id;
+  };
+  const software = {
+    group: await softwareOn({ orgId, partnerId: null }, gReviewed),
+    ordinary: await softwareOn({ orgId, partnerId: null }, gStatic),
+    partner: await softwareOn({ orgId: null, partnerId }, pgReviewed),
+  };
+
+  // A config-policy maintenance window on the reviewed group (it suppresses alerting).
+  const pMaintenance = await policy('device_group', gReviewed);
+  const [maintenanceLink] = await db.insert(configPolicyFeatureLinks)
+    .values({ configPolicyId: pMaintenance, featureType: 'maintenance' })
+    .returning({ id: configPolicyFeatureLinks.id });
+  const [maintenance] = await db.insert(configPolicyMaintenanceSettings)
+    .values({ featureLinkId: maintenanceLink!.id, recurrence: 'daily', durationHours: 2 })
+    .returning({ id: configPolicyMaintenanceSettings.id });
+
   // A standalone maintenance window on the reviewed group, open now.
   await db.execute(sql`
     INSERT INTO maintenance_windows (org_id, name, start_time, end_time, target_type, group_ids, suppress_alerts, status)
@@ -217,6 +253,8 @@ async function seed() {
       org: { policyId: pOrg, scheduleId: pOrgSchedule, level: 'organization' as const, targetId: orgId },
     },
     helperLinks: { group: helperGroupLink, org: helperOrgLink },
+    software,
+    maintenanceSettingsId: maintenance!.id,
   };
 }
 
@@ -371,6 +409,34 @@ const CAPABILITY_CALLERS: CapabilityCaller[] = [
   {
     name: 'G4 isDeviceInMaintenance, window on the group (device scope)',
     run: (f) => deviceScope(f.d, async (id) => (await isDeviceInMaintenance(id)).active),
+  },
+  // Config-policy software policy: the compliance worker's device set and the per-device winner.
+  {
+    name: 'software policy resolveSoftwarePolicyCoverage (compliance worker device set), org group',
+    run: async (f) => symbols(f.d, (await asSystem(() => resolveSoftwarePolicyCoverage(f.software.group))).appliesToDeviceIds),
+    ordinary: async (f) => symbols(f.d, (await asSystem(() => resolveSoftwarePolicyCoverage(f.software.ordinary))).appliesToDeviceIds),
+  },
+  {
+    name: 'software policy resolveSoftwarePolicyCoverage, partner-wide policy on the partner group',
+    partner: true,
+    run: async (f) => symbols(f.pd, (await asSystem(() => resolveSoftwarePolicyCoverage(f.software.partner))).appliesToDeviceIds),
+  },
+  {
+    name: 'software policy resolveSoftwarePolicyWinnerForDevice (device scope)',
+    run: (f) => deviceScope(f.d, async (id) =>
+      (await asSystem(() => resolveSoftwarePolicyWinnerForDevice(id)))?.featurePolicyId === f.software.group),
+  },
+  {
+    name: 'software policy resolveSoftwarePolicyWinnerForDevice, partner group (device scope)',
+    partner: true,
+    run: (f) => deviceScope(f.pd, async (id) =>
+      (await asSystem(() => resolveSoftwarePolicyWinnerForDevice(id)))?.featurePolicyId === f.software.partner),
+  },
+  // Config-policy maintenance window on the group (device scope).
+  {
+    name: 'G4 resolveMaintenanceConfigForDevice, config-policy window on the group (device scope)',
+    run: (f) => deviceScope(f.d, async (id) =>
+      (await asSystem(() => resolveMaintenanceConfigForDevice(id)))?.id === f.maintenanceSettingsId),
   },
   // G4: the helper level as a grant (group row more permissive than the organization's).
   {
