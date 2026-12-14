@@ -213,4 +213,16 @@ describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
     expect(screen.queryByTestId('filter-add-field-orgId')).toBeNull();
     expect(screen.getByTestId('filter-add-field-siteId')).toBeInTheDocument();
   });
+
+  it('leaves hidden fields out of the Advanced drawer field select too', () => {
+    renderToolbar({
+      hiddenFields: ['orgId'],
+      value: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'srv' }] },
+    });
+    fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+    const select = document.querySelector('[data-testid^="sentence-field-"]') as HTMLSelectElement;
+    const values = Array.from(select.options).map((o) => o.value);
+    expect(values).not.toContain('orgId');
+    expect(values).toContain('siteId');
+  });
 });

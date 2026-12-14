@@ -280,6 +280,25 @@ describe('DeviceListView: the shared list with the device preset', () => {
 });
 
 describe('DeviceListView: actions', () => {
+  it('the bulk bar says why it offers nothing when the user may run no bulk action', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ handlers: {} });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    expect(await screen.findByTestId(`${LIST}-bulk-empty-hint`)).toHaveTextContent(
+      'You do not have permission to run bulk actions on devices.',
+    );
+  });
+
+  it('the bulk bar carries no hint when an action is offered', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ handlers: { 'run-script': vi.fn() } });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    await screen.findByTestId(`${LIST}-bulk`);
+    expect(screen.queryByTestId(`${LIST}-bulk-empty-hint`)).toBeNull();
+  });
+
   it('a bulk action on ticked rows calls the page handler with those rows', async () => {
     serve(() => ({ rows: [summary(1), summary(2), summary(3)], total: 3 }));
     const reboot = vi.fn();

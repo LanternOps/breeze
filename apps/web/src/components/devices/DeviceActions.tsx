@@ -505,6 +505,13 @@ export default function DeviceActions({
   // the watchdog restart is needed.
   const canRecoverAgent =
     can("devices", "recover_agent") && device.status !== "decommissioned";
+  // UX gates; the routes behind these three check the same permission.
+  // Refresh queues `refresh_inventory` (devices.execute); Edit details opens the
+  // Details tab's editors (devices.write); Clear Sessions is DELETE
+  // /remote/sessions/stale (devices.read).
+  const canRefreshInventory = can("devices", "execute");
+  const canEditDetails = can("devices", "write");
+  const canClearSessions = can("devices", "read");
   const canMoveOrg = useCanMoveDeviceOrg();
   // #8729: POST /devices/:id/force-reboot requires devices.execute (plus an
   // interactive session, MFA and a step-up the dialog collects).
@@ -901,6 +908,7 @@ export default function DeviceActions({
                   {t("deviceActions.remoteTools")}{" "}
                 </button>
               )}
+{canRefreshInventory && (
               <button
                 type="button"
                 onClick={() => handleAction("refresh")}
@@ -912,6 +920,7 @@ export default function DeviceActions({
                 <RefreshCw className="h-4 w-4" />
                 <RefreshLabel />{" "}
               </button>
+)}
               {canReboot && (
 <button
                 type="button"
@@ -977,6 +986,7 @@ export default function DeviceActions({
                   {t("deviceActions.installHomebrew")}{" "}
                 </button>
               )}
+{canClearSessions && (
                             <button
                 type="button"
                 onClick={() => handleAction("clear-sessions")}
@@ -987,6 +997,7 @@ export default function DeviceActions({
                 <XCircle className="h-4 w-4" />
                 {t("deviceActions.clearSessions")}{" "}
               </button>
+)}
               {restartAgentMenuItem}
               <hr className="my-1" />
               {canMoveSite && (
@@ -1257,7 +1268,8 @@ export default function DeviceActions({
               reason: queuedReason,
               tone: "destructive",
             })}
-            {sheetItem({
+            {canRefreshInventory &&
+sheetItem({
               action: "refresh",
               label: t("deviceActions.refresh"),
               icon: <RefreshCw className="h-4 w-4" />,
@@ -1291,7 +1303,8 @@ export default function DeviceActions({
                 icon: <Beer className="h-4 w-4" />,
                 testId: "device-install-homebrew",
               })}
-            {sheetItem({
+            {canClearSessions &&
+sheetItem({
               action: "clear-sessions",
               label: t("deviceActions.clearSessions"),
               icon: <XCircle className="h-4 w-4" />,
@@ -1316,7 +1329,8 @@ export default function DeviceActions({
                 icon: <ArrowRightLeft className="h-4 w-4" />,
                 testId: "device-action-move-org",
               })}
-            {sheetItem({
+            {canEditDetails &&
+sheetItem({
               action: "edit-details",
               label: t("deviceActions.editDetails"),
               icon: <Pencil className="h-4 w-4" />,
@@ -1535,6 +1549,7 @@ export default function DeviceActions({
           <DropdownPopup>
               {isolationMenu.item}
               {chatMenuItem}
+{canRefreshInventory && (
               <button
                 type="button"
                 onClick={() => handleAction("refresh")}
@@ -1546,6 +1561,7 @@ export default function DeviceActions({
                 <RefreshCw className="h-4 w-4" />
                 <RefreshLabel />{" "}
               </button>
+)}
               {canMaintenance && (
 <button
                 type="button"
@@ -1584,6 +1600,7 @@ export default function DeviceActions({
                   {t("deviceActions.installHomebrew")}{" "}
                 </button>
               )}
+{canClearSessions && (
                             <button
                 type="button"
                 onClick={() => handleAction("clear-sessions")}
@@ -1594,6 +1611,7 @@ export default function DeviceActions({
                 <XCircle className="h-4 w-4" />
                 {t("deviceActions.clearSessions")}{" "}
               </button>
+)}
               {restartAgentMenuItem}
               {canMoveSite && (
 <button
@@ -1622,6 +1640,7 @@ export default function DeviceActions({
                   {t("deviceActions.moveOrg")}{" "}
                 </button>
               )}
+{canEditDetails && (
               <button
                 type="button"
                 onClick={() => handleAction("edit-details")}
@@ -1632,6 +1651,7 @@ export default function DeviceActions({
                 <Pencil className="h-4 w-4" />
                 {t("deviceActions.editDetails")}{" "}
               </button>
+)}
               {removeOrRestoreMenuItems}
             </DropdownPopup>
         </DropdownRoot>
