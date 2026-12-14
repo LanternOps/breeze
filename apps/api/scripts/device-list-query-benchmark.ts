@@ -13,8 +13,9 @@
  * context (withDbAccessContext), 5 warm-ups then 50 iterations.
  *
  * DEVICE_LIST_BENCHMARK_CONFIRM=1 pnpm --filter @breeze/api device-list-query:benchmark
- * Options: --keep-data, --cleanup (only tagged fixtures), --classes (O1b; not
- * implemented in W1a).
+ * Options: --keep-data, --cleanup (only tagged fixtures), --classes (O1b:
+ * also seeds 50 network and 50 manual assets per large organization and runs
+ * the class and targets cases).
  *
  * Statement count: neither this driver's precedent nor the db module exposes a
  * per-statement hook (the postgres.js client is private and drizzle() is built
@@ -32,6 +33,7 @@ import { buildOrgAccessClosures, type AuthContext } from '../src/middleware/auth
 import { cascadeDeletePartner } from '../src/services/tenantCascade';
 import { runDeviceListQuery } from '../src/services/deviceListQuery/run';
 import { DeviceListQueryError } from '../src/services/deviceListQuery/errors';
+import { resolveMatchingTargets } from '../src/services/deviceListQuery/targets';
 import {
   DEVICE_LIST_BENCHMARK_TARGETS, deviceListFixtureDistribution, evaluateDeviceListBenchmark,
   formatDeviceListReport, parseDeviceListBenchmarkArgs, percentile,
@@ -52,6 +54,8 @@ type Fleet = {
   orgIds: string[];
   largeOrgId: string;
   largeOrgSiteIds: string[];
+  /** The ten organizations of 3,000 and 400 devices. */
+  largeOrgIds: string[];
   partnerUserId: string;
   orgUserId: string;
   /** The update ring the patch fixture approves 200 patches for; null until seedPatchFixtures ran. */
@@ -68,12 +72,26 @@ function requireFirst<T>(rows: T[]): T {
   return row;
 }
 
-/**
- * O1b hook: network assets and manual assets (50 per large org). Skipped in
- * W1a; --classes is accepted only so the run command does not change later.
- */
-async function seedClassFixtures(_fleet: Fleet): Promise<void> {
-  throw new Error('O1b: not implemented in W1a');
+const CLASS_ASSETS_PER_LARGE_ORG = 50;
+
+/** O1b: 50 approved network assets and 50 manual assets in each large organization. */
+async function seedClassFixtures(fleet: Fleet): Promise<void> {
+  for (const [ordinal, orgId] of fleet.largeOrgIds.entries()) {
+    await withSystemDbAccessContext(async () => {
+      await db.execute(sql`
+        INSERT INTO discovered_assets (org_id, site_id, ip_address, hostname, asset_type, approval_status)
+        SELECT ${orgId}::uuid, (SELECT id FROM sites WHERE org_id = ${orgId} ORDER BY id LIMIT 1),
+          ('10.' || ${ordinal} || '.0.' || n)::inet, 'net-' || ${ordinal} || '-' || n, 'printer', 'approved'
+        FROM generate_series(1, ${CLASS_ASSETS_PER_LARGE_ORG}) n
+      `);
+      await db.execute(sql`
+        INSERT INTO manual_assets (org_id, site_id, name, asset_type)
+        SELECT ${orgId}::uuid, (SELECT id FROM sites WHERE org_id = ${orgId} ORDER BY id LIMIT 1),
+          'manual-' || ${ordinal} || '-' || n, 'unknown'
+        FROM generate_series(1, ${CLASS_ASSETS_PER_LARGE_ORG}) n
+      `);
+    }, `${TAG}.seedClasses`);
+  }
 }
 
 export async function seedDeviceListFixture(partnerId: string): Promise<Fleet> {
@@ -166,7 +184,8 @@ export async function seedDeviceListFixture(partnerId: string): Promise<Fleet> {
     `);
   }, `${TAG}.seedUsers`);
   return {
-    partnerId, orgIds: orgs.map(o => o.id), largeOrgId: largeOrg.id, largeOrgSiteIds, partnerUserId, orgUserId, ringId: null,
+    partnerId, orgIds: orgs.map(o => o.id), largeOrgId: largeOrg.id, largeOrgSiteIds,
+    largeOrgIds: orgs.filter(o => (counts[o.ordinal] ?? 0) >= 400).map(o => o.id), partnerUserId, orgUserId, ringId: null,
   };
 }
 
@@ -389,6 +408,28 @@ async function cleanup(partnerId?: string): Promise<void> {
   await query(sql`DELETE FROM patches WHERE external_id LIKE ${`${TAG}:%`}`);
 }
 
+/** O1b: class `all` first and last page, and targets resolution for run-script over the 3,000-device org. */
+async function runClassCases(fleet: Fleet, rows: DeviceListCaseRow[]): Promise<NonNullable<DeviceListBenchmarkResults['classesP95Ms']>> {
+  const partner = partnerActor(fleet);
+  const T = DEVICE_LIST_BENCHMARK_TARGETS.classesP95MsMax;
+  const all = base({ class: 'all' });
+  const first = await run(partner, all) as { pagination: { total: number } };
+  const lastPage = Math.max(1, Math.ceil(first.pagination.total / 50));
+  const firstPage = await measure(() => run(partner, all));
+  rows.push(row("class 'all', page 1", firstPage, `p95 <= ${T.classAllFirstPage} ms`));
+  const last = await measure(() => run(partner, { ...all, page: lastPage }));
+  rows.push(row("class 'all', last page", last, `p95 <= ${T.classAllLastPage} ms`));
+  const targetsQuery = base({ scope: { orgIds: [fleet.largeOrgId] } });
+  const targets = await measure(() => withDbAccessContext(partner.context, () =>
+    resolveMatchingTargets(partner.auth, partner.permissions, { query: targetsQuery, excluded: [], action: 'run-script' })));
+  rows.push(row('targets, run-script, 3,000 matching', targets, `p95 <= ${T.targetsRunScript} ms`));
+  return {
+    classAllFirstPage: percentile(firstPage.samples, 95),
+    classAllLastPage: percentile(last.samples, 95),
+    targetsRunScript: percentile(targets.samples, 95),
+  };
+}
+
 async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; results: DeviceListBenchmarkResults }> {
   const partner = partnerActor(fleet);
   const siteUser = siteRestrictedOrgActor(fleet);
@@ -490,6 +531,7 @@ async function main(): Promise<void> {
     fleet.ringId = await seedPatchFixtures(fleet);
     if (options.classes) await seedClassFixtures(fleet);
     const { rows, results } = await runCases(fleet);
+    if (options.classes) results.classesP95Ms = await runClassCases(fleet, rows);
     console.log(formatDeviceListReport(rows));
     const verdict = evaluateDeviceListBenchmark(results);
     if (!verdict.pass) { console.error(verdict.misses.join('\n')); process.exitCode = 1; }

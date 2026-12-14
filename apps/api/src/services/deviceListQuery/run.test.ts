@@ -12,10 +12,23 @@ const helper = vi.hoisted(() => ({
   statements: [] as string[],
   behaviour: [] as Array<'ok' | 'timeout' | 'dataException' | 'fault'>,
   groupRows: [] as Array<{ id: string; orgId: string | null; partnerId: string | null; siteId: string | null }>,
+  /** Rows the union page statement returns (classes other than agent alone). */
+  unionRows: [] as Array<{ cls: string; row: Record<string, unknown> }>,
+  /** Rows the agent page statement returns. */
+  agentRows: [] as Array<Record<string, unknown>>,
   ringRows: [] as Array<{ partnerId: string; kind: string }>,
-  /** The rendered SQL of each page statement, and of each count statement's WHERE. */
+  /** The rendered SQL of every page statement, and of every count statement, in order. */
   pageSql: [] as string[],
   countSql: [] as string[],
+  reachabilityIds: [] as string[][],
+}));
+
+vi.mock('../assetReachabilityLoader', () => ({
+  loadReachability: vi.fn(async (ids: string[], _now: Date, reader: { execute: (q: unknown) => Promise<unknown> }) => {
+    helper.reachabilityIds.push(ids);
+    await reader.execute('reachability');
+    return new Map();
+  }),
 }));
 
 vi.mock('../filterEngine', async (importOriginal) => {
@@ -47,17 +60,18 @@ function fakeTx(index: number) {
         helper.statements.push(`${index}:jit-off`);
         return [];
       }
-      helper.pageSql.push(new PgDialect().sqlToQuery(query as SQL).sql);
-      return settle('page', []);
+      if (query === 'reachability') return settle('reachability', []);
+      const text = new PgDialect().sqlToQuery(query as SQL).sql;
+      if (text.includes('agent_count')) {
+        helper.countSql.push(text);
+        return settle('count', [{ agent_count: 7, network_count: 2, manual_count: 1 }]);
+      }
+      helper.pageSql.push(text);
+      return settle('page', text.includes('to_jsonb(list_row)') ? helper.unionRows : helper.agentRows);
     },
     select: (shape: Record<string, unknown>) => ({
       from: () => ({
-        where: (condition?: SQL) => {
-          if ('kind' in shape) return settle('ring', helper.ringRows);
-          if (!('total' in shape)) return settle('groups', helper.groupRows);
-          helper.countSql.push(condition ? new PgDialect().sqlToQuery(condition).sql : '');
-          return settle('count', [{ total: 7 }]);
-        },
+        where: () => ('kind' in shape ? settle('ring', helper.ringRows) : settle('groups', helper.groupRows)),
       }),
     }),
   };
@@ -94,9 +108,12 @@ beforeEach(() => {
   helper.statements.length = 0;
   helper.behaviour.length = 0;
   helper.groupRows.length = 0;
+  helper.unionRows.length = 0;
+  helper.agentRows.length = 0;
   helper.ringRows.length = 0;
   helper.pageSql.length = 0;
   helper.countSql.length = 0;
+  helper.reachabilityIds.length = 0;
 });
 
 describe('runDeviceListQuery', () => {
@@ -126,10 +143,48 @@ describe('runDeviceListQuery', () => {
     expect(page.pagination.total).toBeNull();
   });
 
-  it('returns the exact total from the count read', async () => {
+  it('returns the exact total from the count read, with every class counted', async () => {
     const page = await runDeviceListQuery(partnerAuth(1), undefined, baseQuery);
     expect(page.pagination).toEqual({ page: 1, pageSize: 50, total: 7 });
+    expect(page.classCounts).toEqual({ agent: 7, network: 2, manual: 1 });
     expect(page.appliedSort).toBeNull();
+  });
+
+  it("the total of class 'all' is the sum of the class counts; of one class, that class's count", async () => {
+    expect((await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' })).pagination.total).toBe(10);
+    expect((await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'network' })).pagination.total).toBe(2);
+    expect((await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'manual' })).classCounts).toEqual({ agent: 7, network: 2, manual: 1 });
+  });
+
+  it('a single class queries only its branch in the page statement', async () => {
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'network' });
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'manual' });
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' });
+    const [network, manual, all] = helper.pageSql;
+    expect(network).toMatch(/FROM "discovered_assets"/i);
+    expect(network).not.toMatch(/FROM "(devices|manual_assets)"/i);
+    expect(manual).toMatch(/FROM "manual_assets"/i);
+    expect(manual).not.toMatch(/FROM "(devices|discovered_assets)"/i);
+    for (const table of ['devices', 'discovered_assets', 'manual_assets']) expect(all).toMatch(new RegExp(`FROM "${table}"`, 'i'));
+  });
+
+  it("reads the page's network rows' reachability in its own bounded read, between the page and the count", async () => {
+    const netId = '44444444-4444-4444-8444-444444444444';
+    helper.unionRows.push(
+      { cls: 'network', row: { id: netId, org_id: 'o', hostname: 'printer', is_online: true, source: 'scan', last_seen_at: null } },
+      { cls: 'manual', row: { id: '55555555-5555-4555-8555-555555555555', org_id: 'o', name: 'spare' } },
+    );
+    const page = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' });
+    expect(helper.reachabilityIds).toEqual([[netId]]);
+    expect(helper.statements).toEqual(['0:jit-off', '0:page', '1:jit-off', '1:reachability', '2:jit-off', '2:count']);
+    expect(page.data.map((row) => [row.rowId, row.status])).toEqual([[`network:${netId}`, 'online'], ['manual:55555555-5555-4555-8555-555555555555', 'unknown']]);
+  });
+
+  it('a page with no network row reads no reachability', async () => {
+    helper.unionRows.push({ cls: 'manual', row: { id: '55555555-5555-4555-8555-555555555555', org_id: 'o', name: 'spare' } });
+    await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' });
+    expect(helper.reachabilityIds).toEqual([]);
+    expect(helper.calls).toHaveLength(2);
   });
 
   it('runs the count after the page, never concurrently', async () => {
@@ -193,9 +248,25 @@ describe('runDeviceListQuery', () => {
     expect(helper.calls).toHaveLength(1);
   });
 
-  it('refuses a class other than agent before any read', async () => {
-    const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'network' }).catch((e) => e);
-    expect(error).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['class'] } });
+  it("refuses a sort key outside the common projection for class 'all', and a custom field sort for assets, before any read", async () => {
+    for (const query of [
+      { ...baseQuery, class: 'all', sort: { key: 'cpu', dir: 'asc' } },
+      { ...baseQuery, class: 'network', sort: { key: 'assetTag', dir: 'asc' } },
+      { ...baseQuery, class: 'manual', sort: { key: 'custom.cost', dir: 'asc' } },
+    ] as DeviceListQueryInput[]) {
+      const error = await runDeviceListQuery(partnerAuth(1), undefined, query).catch((e) => e);
+      expect(error, JSON.stringify(query.sort)).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } });
+    }
+    expect(helper.calls).toHaveLength(0);
+  });
+
+  it('refuses an organization outside the caller\'s access for an asset class before any read', async () => {
+    const error = await runDeviceListQuery(partnerAuth(1), undefined, {
+      ...baseQuery,
+      class: 'manual',
+      scope: { orgIds: ['33333333-3333-4333-8333-333333333333'] },
+    }).catch((e) => e);
+    expect(error).toMatchObject({ status: 403, errorCode: 'ACCESS_DENIED' });
     expect(helper.calls).toHaveLength(0);
   });
 
@@ -247,6 +318,94 @@ describe('runDeviceListQuery', () => {
     expect(helper.countSql).toHaveLength(1);
     expect(helper.countSql[0]).toContain('"software_inventory" si');
     expect(helper.countSql[0]).not.toContain('list_proj_software');
+  });
+
+  it('an agent row carries each included projection under projections.<name>', async () => {
+    const id = '66666666-6666-4666-8666-666666666666';
+    helper.agentRows.push({ id, org_id: 'o', hostname: 'pc', status: 'online',
+      proj_software: { installed: true, versions: ['2.0'], lastSeen: '2026-12-01T00:00:00.000Z' } });
+    const page = await runDeviceListQuery(partnerAuth(1), undefined, {
+      ...baseQuery, include: [{ name: 'software', args: { name: 'App' } }],
+    });
+    expect(page.data[0]!.projections).toEqual({ software: { installed: true, versions: ['2.0'], lastSeen: '2026-12-01T00:00:00.000Z' } });
+  });
+
+  describe('a projection with the asset classes', () => {
+    const include = [{ name: 'software', args: { name: 'App' } }];
+    const netId = '44444444-4444-4444-8444-444444444444';
+    const manId = '55555555-5555-4555-8555-555555555555';
+    const agentId = '66666666-6666-4666-8666-666666666666';
+
+    it("class 'all': agent rows read the projection, network and manual rows carry its empty value", async () => {
+      helper.unionRows.push(
+        { cls: 'agent', row: { id: agentId, org_id: 'o', hostname: 'pc', status: 'online',
+          proj_software: { installed: true, versions: ['2.0'], lastSeen: null } } },
+        { cls: 'network', row: { id: netId, org_id: 'o', hostname: 'printer', is_online: true, source: 'scan', last_seen_at: null } },
+        { cls: 'manual', row: { id: manId, org_id: 'o', name: 'spare' } },
+      );
+      const page = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all', include });
+      expect(page.data.map((row) => [row.rowId, row.projections])).toEqual([
+        [`agent:${agentId}`, { software: { installed: true, versions: ['2.0'], lastSeen: null } }],
+        [`network:${netId}`, { software: { installed: false, versions: [], lastSeen: null } }],
+        [`manual:${manId}`, { software: { installed: false, versions: [], lastSeen: null } }],
+      ]);
+      // Each asset row gets its own copy, never one shared object.
+      expect(page.data[1]!.projections!.software).not.toBe(page.data[2]!.projections!.software);
+    });
+
+    it("class 'all': the projection's lateral and column sit in the agent row's read only; the count has neither", async () => {
+      await runDeviceListQuery(partnerAuth(1), undefined, {
+        ...baseQuery, class: 'all', include,
+        filter: { operator: 'AND', conditions: [{ field: 'software.app.installed', operator: 'equals', value: true }] },
+      });
+      const page = helper.pageSql[0]!;
+      expect(page.match(/LEFT JOIN LATERAL \(\s*SELECT count\(\*\) > 0 AS installed/g)).toHaveLength(1);
+      expect(page.match(/AS "proj_software"/g)).toHaveLength(1);
+      const agentRead = page.slice(page.indexOf('to_jsonb(list_row)'));
+      expect(agentRead.indexOf('"proj_software"')).toBeLessThan(agentRead.indexOf('"discovered_assets"'));
+      expect(helper.countSql).toHaveLength(1);
+      expect(helper.countSql[0]).toContain('"software_inventory" si');
+      expect(helper.countSql[0]).not.toContain('list_proj_software');
+    });
+
+    it('a network or manual class alone reads no projection join at all', async () => {
+      for (const cls of ['network', 'manual'] as const) {
+        helper.pageSql.length = 0;
+        await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: cls, include, sort: { key: 'software.app.version', dir: 'asc' } });
+        expect(helper.pageSql[0], cls).not.toContain('list_proj_software');
+        expect(helper.pageSql[0], cls).not.toContain('software_inventory');
+      }
+    });
+
+    it("class 'all' sorts by a projection key: the agent branch orders through the lateral, the other branches are typed blanks", async () => {
+      await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all', include, sort: { key: 'software.app.version', dir: 'desc' } });
+      const page = helper.pageSql[0]!;
+      const ordering = page.slice(0, page.indexOf(') list_rows'));
+      expect(ordering).toContain('list_proj_software.version_key');
+      expect(ordering.match(/NULL::numeric\[\]/g)).toHaveLength(2);
+      expect(ordering).toContain('DESC NULLS LAST');
+    });
+
+    it('a projection filter field fails its leaf for network and manual rows, as any field a class lacks', async () => {
+      await runDeviceListQuery(partnerAuth(1), undefined, {
+        ...baseQuery, class: 'network', include,
+        filter: { operator: 'OR', conditions: [
+          { field: 'software.app.installed', operator: 'equals', value: false },
+          { field: 'hostname', operator: 'contains', value: 'printer' },
+        ] },
+      });
+      expect(helper.pageSql[0]).toMatch(/\(FALSE OR coalesce\(/);
+      expect(helper.pageSql[0]).not.toContain('software_inventory');
+    });
+
+    it('a projection sort key without its projection is 400 for every class', async () => {
+      for (const cls of ['all', 'network', 'manual'] as const) {
+        const error = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: cls, sort: { key: 'software.app.version', dir: 'asc' } }).catch((e) => e);
+        expect(error, cls).toMatchObject({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } });
+        expect(error.message, cls).toMatch(/needs its projection/);
+      }
+      expect(helper.calls).toHaveLength(0);
+    });
   });
 
   describe('the patch projection\'s ring', () => {

@@ -314,7 +314,11 @@ Compilation (`apps/api/src/services/deviceListQuery/`, create; one file per conc
   an empty allowlist is `sql\`false\``; without one, requested `siteIds` still narrow the result.
   Decommissioned unless `includeDecommissioned`. W3a1 applies the same function's org and site rules
   inside the network and manual branches (their routes do the same, reported `network.ts:191-244`,
-  `manualAssetOps.ts:203`).
+  `manualAssetOps.ts:203`). W3a1 as built: `orgAndSiteConditions` in `scope.ts` holds those rules for
+  all three branches; `classCounts` is returned on every request that reads a total, whatever its
+  class; a network row's status is its reachability (read for the page's network rows through
+  `loadReachability`, one more bounded read only when the page holds one), so a `status` condition
+  never matches a network row and a `status` sort puts network rows last.
 - `groups.ts` `resolveReadableGroups(auth, permissions, ids): Promise<ReadableGroup[]>`: one batched
   read of every group named in `scope.groupIds` **and** in any `groupId` condition of the filter,
   positive or negated, under the caller's RLS (the partner-wide SELECT branch on `device_groups`,
@@ -376,6 +380,15 @@ export interface DeviceListProjection {
   statement only. A projection adds no read. Projection sort keys are listed in
   `DEVICE_LIST_PROJECTION_SORT_KEYS` (`packages/shared/src/constants/deviceListColumns.ts`) so the
   shared validator accepts them; the API answers 400 when the projection is not included.
+  W3a1 x W4a (merge, the spec and this plan were silent on projections for the asset classes; the
+  conservative reading): a projection reads data only agent devices have, so its lateral joins the
+  agent branch alone. Network and manual rows carry the projection's `empty` value (declared on the
+  projection: for `software`, what the lateral yields for a device without the application); a
+  projection filter field fails its leaf for them like any field the class lacks; a projection sort
+  key is a NULL of its declared `sortKeyTypes` type there, so they sort last in both directions. The
+  count statement still takes no projection join. Targets accept `include` and list a projection
+  filter field declared `deviceReported` in `deviceReportedFields`; export accepts it for filter and
+  sort but never reads or writes a projection value (projections are not column ids).
 
   W6a adds an optional `verifyArgs?(args): DeviceListArgsCheck | undefined` to `DeviceListProjection`,
   with `DeviceListArgsCheck = (tx, auth) => Promise<void>` (as built: a binder, so a projection whose
@@ -383,7 +396,10 @@ export interface DeviceListProjection {
   `compile.ts` collects the checks as `argChecks`; `run.ts`'s `assertCompiledGroupsReadable` runs
   them inside the reference read (the group check's bounded read), and each throws a typed 404 for an
   argument naming something the caller cannot read (`patch`: `PATCH_RING_NOT_FOUND` for the ring).
-  Compilation stays free of reads.
+  Compilation stays free of reads. Targets (resolution and preflight) and export call the same
+  `assertCompiledGroupsReadable`, so they take `patch` like any projection: its filter fields and
+  sort keys choose and order their rows under the list's scope, and a ring the caller cannot read is
+  the same 404 `PATCH_RING_NOT_FOUND` (pinned in `deviceListPatchProjection.integration.test.ts`).
 
 ### C3. Per-list preferences (W1b)
 
@@ -531,19 +547,23 @@ plus either `{ countOnly: true, actions: DeviceBulkActionId[] }` or `{ action: D
 { eligibleIds: string[];          // empty when overCap or blocked
   eligibleCount: number; maxTargets: number; overCap: boolean;
   blockReason: BlockReason | null;
-  skipped: Partial<Record<'notAgent' | 'status' | 'decommissioned' | 'excluded' | 'removed', number>>;
+  skipped: Partial<Record<'notAgent' | 'notManual' | 'status' | 'decommissioned' | 'excluded', number>>;
   moveFacts?: Array<{ id: string; siteId: string }>;   // move-site: the per-device expectedSiteId
   deviceReportedFields: string[];  // field ids; 'group:hidden' when a group's rule is not readable
 }
 ```
 
-An action with `matching: false` is 400 here. `deviceReportedFields` holds the fields of the effective
+An action with `matching: false` is 400 here. W3a1: a row whose class the action does not take is
+`notAgent` (agent actions) or `notManual` (`delete-manual`); nothing eligible is `belowMin`. There is
+no separate `removed` reason: a row outside an action's statuses (restore, permanent delete) is
+`status`, and a decommissioned row an action skips is `decommissioned`. Order: excluded, class, status. `deviceReportedFields` holds the fields of the effective
 filter, of the stored rules of every referenced dynamic group (positive or negated, following nested
-references the way `services/deviceGroupTargetJudge.ts` does, reported :11), and `hostname` when
-`search` is set, for which `isExecutionRefusedFilterField` is true (for example `software.installed`,
+references the way `services/deviceGroupTargetJudge.ts` does, reported :11), and the list search's
+fields when `search` is set (`hostname`, `displayName`, `lastUser`), for which `isExecutionRefusedFilterField` is true (for example `software.installed`,
 verified `filterEngine.ts:141-145`). A partner group whose rule the caller may not read (rules are
-redacted for non-partner callers, verified `routes/groups.ts:360-365`) contributes `'group:hidden'`
-instead of its field ids, and the confirmation shows the generic note "Selected by a device group whose
+redacted for non-partner callers, verified `routes/groups.ts:360-365`), and any referenced group the
+caller could not read through the groups API (organization, partner and site axes, so a group outside a
+site-restricted caller's sites too), contributes `'group:hidden'` instead of its field ids, and the confirmation shows the generic note "Selected by a device group whose
 rule may use values devices report about themselves." (owner answer 1). Exact field labels still appear
 for filters and groups the user can read. Projection filter fields count when their
 `deviceReported` is true (`software.app.*`; every `patch.*` field except `patch.lastScannedAt`, W6a).
@@ -554,9 +574,16 @@ of each projection field the filter uses.
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
 most 10,001 rows inside the request's RLS transaction; more than 10,000 is 422 `EXPORT_TOO_LARGE`
 before any header is sent; the accepted rows are serialized after the read, so nothing streams past
-the transaction (precedent `routes/pamAuditExport.ts`, cited by the advisor, not re-read). Header row
-from the column ids; values raw (ISO 8601 timestamps, plain numbers); cells starting with `= + - @`
-are neutralized the way `deviceCsvExport.ts` does today (not checked).
+the transaction (precedent `routes/pamAuditExport.ts`, cited by the advisor, not re-read). **Format:
+today's Devices export, column by column (owner ruling 2026-12-13)**, so no spreadsheet changes at
+cutover: the Device column first, then the requested columns in request order; header text is the
+Column chooser's English label with the unit for a numeric cell (`deviceListExportHeader`,
+`@breeze/shared`); cells are display labels (class, type, role, OS, OS version, English status, VPN
+provider names with inactive VPNs after active ones), `Yes`/`No` booleans (Pending Reboot `Yes` or
+blank), ISO 8601 timestamps, bare numbers (CPU/RAM one decimal, blank unless the agent is online),
+and an empty cell where the list draws a dash; filename `devices-YYYY-MM-DD.csv`. Pinned by
+`export.parity.test.ts`. Not written by the server: `attention`, `diskUsage` (400) and custom-field
+columns (not in the list row). Cells starting with `= + - @` are neutralized by the shared `csvRow`.
 
 ### C8. Hash keys (W2b codec, W2c writes, W3b stops writing old)
 
@@ -1006,7 +1033,7 @@ W1a's);
 
 - [ ] Red, route test: `returns header and rows for 120 devices`; `10,001 matching is 422
   EXPORT_TOO_LARGE before any header`; `rowIds outside the query's scope are dropped`; `unknown column
-  is 400`; `values are raw ISO timestamps`; `formula-leading cells (= + - @) are neutralized` (match
+  is 400`; `writes today's Devices export format` (parity fixture, owner ruling 2026-12-13); `formula-leading cells (= + - @) are neutralized` (match
   `deviceCsvExport.ts` — not checked).
 - [ ] Implement: one read of at most 10,001 rows with the same compile as `/devices/query`, inside the
   request transaction; serialize after the read.

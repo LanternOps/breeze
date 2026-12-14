@@ -48,10 +48,23 @@ export interface DeviceListProjection {
   /** Becomes `projections.<name>`; each value reads the lateral's alias. */
   select: Record<string, SQL>;
   /**
+   * `projections.<name>` of a row that has none of this projection's data:
+   * what the lateral yields for an agent device with nothing to report, and
+   * the value every network and manual row carries (feature #13852 W3a1: those
+   * classes have no inventory, patch or policy rows).
+   */
+  empty: Readonly<Record<string, unknown>>;
+  /**
    * Join the sort whitelist for this request. Each reads the lateral's alias,
    * so the statement that orders the rows adds the lateral too.
    */
   sortKeys?: Record<string, SQL>;
+  /**
+   * The SQL type of each sort key's value. Class `all` orders a `UNION ALL`
+   * whose network and manual branches have no value for the key, so they carry
+   * a NULL of this type (blanks last in both directions).
+   */
+  sortKeyTypes?: Record<string, string>;
   filterFields?: Record<string, DeviceListProjectionFilterField>;
   /**
    * The read check the parsed args need, or `undefined` when they name

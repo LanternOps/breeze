@@ -35,7 +35,7 @@ import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
 import { createAccessToken } from '../../services/jwt';
 import { assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
-import { insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
+import { insertDevices, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -489,6 +489,95 @@ describe('POST /devices/query: patch projection', () => {
         });
       }
     }
+  });
+});
+
+/**
+ * Targets and export take the same `include` as the list (feature #13852
+ * W3a1): the patch projection's filter fields and sort keys choose and order
+ * their rows under the list's scope, its ring is checked in the same first
+ * read (404 PATCH_RING_NOT_FOUND), and its value is never returned.
+ */
+describe('POST /devices/query/targets and /export: the patch projection', () => {
+  // The test rows hold no comma, quote or newline, so a line split is exact.
+  const parseCsv = (text: string): string[][] =>
+    text.split('\n').map((line) => line.split(',').map((cell) => cell.replace(/^"|"$/g, '')));
+  const pendingAtLeastOne = { field: 'patch.pending', operator: 'greaterThan', value: 0 };
+
+  runDb('a patch filter chooses the set under the caller\'s sites, its sort orders the file, and its value is never written', async () => {
+    const f = await seedTwoPartners();
+    const [two, one, clean, otherSite] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'tp-two' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'tp-one' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'tp-clean' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'tp-other-site' },
+    ]);
+    const [foreignDevice] = await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'tp-foreign' }]);
+    for (const [deviceId, orgId, n] of [[two!, f.p1.orgA, 2], [one!, f.p1.orgA, 1], [otherSite!, f.p1.orgA, 3], [foreignDevice!, f.p2.orgC, 1]] as const) {
+      for (let i = 0; i < n; i++) await devicePatch({ deviceId, orgId, patchId: await catalogPatch() });
+    }
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'tp-net' }]);
+    const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    const partner = await partnerCaller(f.p1.id);
+    const filtered = listQuery({ class: 'all', include: include(), filter: where(pendingAtLeastOne) });
+
+    const targets = await siteUser.post({ query: filtered, excluded: [], action: 'run-script' }, '/query/targets');
+    expect(targets.status).toBe(200);
+    const resolution = await targets.json() as { eligibleIds: string[]; eligibleCount: number; deviceReportedFields: string[] };
+    expect(resolution.eligibleIds.sort()).toEqual([two, one].sort());
+    expect(resolution.eligibleCount).toBe(2);
+    expect(resolution.deviceReportedFields).toEqual(['patch.pending']);
+    expect(JSON.stringify(resolution)).not.toContain('"pending":');
+    const partnerTargets = await (await partner.post({ query: filtered, excluded: [], action: 'run-script' }, '/query/targets')).json() as { eligibleIds: string[] };
+    expect(partnerTargets.eligibleIds.sort()).toEqual([two, one, otherSite].sort());
+    expect(partnerTargets.eligibleIds).not.toContain(foreignDevice);
+    expect(partnerTargets.eligibleIds).not.toContain(clean);
+
+    const file = await siteUser.post({
+      query: listQuery({ class: 'all', include: include(), sort: { key: 'patch.pending', dir: 'desc' } }),
+      columns: ['hostname'],
+    }, '/query/export');
+    expect(file.status).toBe(200);
+    const [header, ...rows] = parseCsv(await file.text());
+    expect(header).toEqual(['Device']);
+    expect(rows.slice(0, 2)).toEqual([['tp-two'], ['tp-one']]);
+    expect(new Set(rows.slice(2).map((row) => row[0]))).toEqual(new Set(['tp-clean', 'tp-net']));
+
+    const column = await partner.post({ query: listQuery({ include: include() }), columns: ['hostname', 'patch.pending'] }, '/query/export');
+    expect(column.status).toBe(400);
+  });
+
+  runDb('a ring the caller cannot read is 404 PATCH_RING_NOT_FOUND on targets, preflight and export; the partner\'s own ring is read', async () => {
+    const f = await seedTwoPartners();
+    const [device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'tp-ring' }]);
+    const ringId = await ring(f.p1.id);
+    const patchId = await catalogPatch();
+    await devicePatch({ deviceId: device!, orgId: f.p1.orgA, patchId });
+    await approve(f.p1.id, patchId, ringId);
+    const partner = await partnerCaller(f.p1.id);
+    const inRing = (id: string) => listQuery({ include: include({ ringId: id }), filter: where(pendingAtLeastOne) });
+
+    for (const id of [await ring(f.p2.id), await ring(f.p1.id, 'legacy'), randomUUID()]) {
+      for (const [body, path] of [
+        [{ query: inRing(id), excluded: [], action: 'run-script' }, '/query/targets'],
+        [{ query: inRing(id), excluded: [], actions: ['run-script'], countOnly: true }, '/query/targets'],
+        [{ query: inRing(id), columns: ['hostname'] }, '/query/export'],
+      ] as const) {
+        const res = await partner.post(body, path);
+        expect(res.status, `${path} ${id}`).toBe(404);
+        expect(await res.json(), `${path} ${id}`).toMatchObject({ code: 'PATCH_RING_NOT_FOUND' });
+      }
+    }
+    // Another partner naming this partner's ring is refused the same way.
+    const foreign = await partnerCaller(f.p2.id);
+    expect((await foreign.post({ query: inRing(ringId), columns: ['hostname'] }, '/query/export')).status).toBe(404);
+
+    const own = await partner.post({ query: inRing(ringId), excluded: [], action: 'run-script' }, '/query/targets');
+    expect(own.status).toBe(200);
+    expect(await own.json()).toMatchObject({ eligibleIds: [device], eligibleCount: 1 });
+    const file = await partner.post({ query: inRing(ringId), columns: ['hostname'] }, '/query/export');
+    expect(file.status).toBe(200);
+    expect(parseCsv(await file.text())).toEqual([['Device'], ['tp-ring']]);
   });
 });
 

@@ -10,7 +10,9 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { devices, softwareInventory } from '../../db/schema';
-import { idsOf, insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
+import {
+  idsOf, insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller,
+} from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -248,5 +250,142 @@ describe('POST /devices/query: software projection', () => {
       expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path } });
     }
     expect((await idsOf(await partner.post(listQuery({ include: include({ name: 'App' }) })))).total).toBe(1);
+  });
+});
+
+/**
+ * The projection with the asset classes (feature #13852 W3a1 x W4a). Network
+ * and manual assets have no software inventory: their rows carry the
+ * projection's empty value, a projection filter field fails its leaf for them
+ * (as any field a class lacks), and a projection sort puts them last in both
+ * directions. The count agrees with the rows in every class.
+ */
+describe('POST /devices/query: software projection with the asset classes', () => {
+  const EMPTY = { installed: false, versions: [], lastSeen: null };
+
+  async function classPage(caller: Caller, body: Record<string, unknown>) {
+    const res = await caller.post(listQuery(body));
+    if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    const json = await res.json() as {
+      data: Array<{ rowId: string; projections?: { software?: SoftwareValue } }>;
+      pagination: { total: number | null };
+      classCounts?: Record<string, number>;
+    };
+    return {
+      rowIds: json.data.map((row) => row.rowId),
+      total: json.pagination.total,
+      classCounts: json.classCounts,
+      software: Object.fromEntries(json.data.map((row) => [row.rowId, row.projections?.software])) as Record<string, SoftwareValue | undefined>,
+    };
+  }
+
+  async function seedMixed() {
+    const f = await seedTwoPartners();
+    const [ten, two, none] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'mx-ten' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'mx-two' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'mx-none' },
+    ]);
+    await installs([
+      { deviceId: ten!, orgId: f.p1.orgA, name: 'App', version: '10.0' },
+      { deviceId: two!, orgId: f.p1.orgA, name: 'App', version: '2.0' },
+    ]);
+    const [net] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'mx-net' }]);
+    const [man] = await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, name: 'mx-man' }]);
+    return {
+      f,
+      rows: { ten: `agent:${ten}`, two: `agent:${two}`, none: `agent:${none}`, net: `network:${net}`, man: `manual:${man}` },
+    };
+  }
+
+  runDb("class 'all': agent rows carry their value, network and manual rows the empty value; the count agrees", async () => {
+    const { f, rows } = await seedMixed();
+    const partner = await partnerCaller(f.p1.id);
+    const all = await classPage(partner, { class: 'all', include: include({ name: 'App' }) });
+    expect(new Set(all.rowIds)).toEqual(new Set(Object.values(rows)));
+    expect(all.software[rows.ten]).toMatchObject({ installed: true, versions: ['10.0'] });
+    expect(all.software[rows.none]).toEqual(EMPTY);
+    expect(all.software[rows.net]).toEqual(EMPTY);
+    expect(all.software[rows.man]).toEqual(EMPTY);
+    expect(all.classCounts).toEqual({ agent: 3, network: 1, manual: 1 });
+    expect(all.total).toBe(all.rowIds.length);
+  });
+
+  runDb("class 'all' with a projection filter: assets never match, and the class counts equal the rows", async () => {
+    const { f, rows } = await seedMixed();
+    const partner = await partnerCaller(f.p1.id);
+    const matching = await classPage(partner, { class: 'all', include: include({ name: 'App' }), filter: where(installed) });
+    expect(new Set(matching.rowIds)).toEqual(new Set([rows.ten, rows.two]));
+    expect(matching.classCounts).toEqual({ agent: 2, network: 0, manual: 0 });
+    expect(matching.total).toBe(2);
+
+    // A negated projection condition fails for assets too (a field a class lacks never matches).
+    const missing = await classPage(partner, {
+      class: 'all', include: include({ name: 'App' }),
+      filter: where({ field: 'software.app.installed', operator: 'equals', value: false }),
+    });
+    expect(missing.rowIds).toEqual([rows.none]);
+    expect(missing.classCounts).toEqual({ agent: 1, network: 0, manual: 0 });
+
+    // The other side of an OR still matches an asset.
+    const either = await classPage(partner, {
+      class: 'all', include: include({ name: 'App' }),
+      filter: { operator: 'OR', conditions: [installed, { field: 'hostname', operator: 'contains', value: 'mx-net' }] },
+    });
+    expect(new Set(either.rowIds)).toEqual(new Set([rows.ten, rows.two, rows.net]));
+    expect(either.total).toBe(3);
+  });
+
+  runDb("class 'all' sorts by the version: assets and agents without one sort last in both directions", async () => {
+    const { f, rows } = await seedMixed();
+    const partner = await partnerCaller(f.p1.id);
+    const blanks = new Set([rows.none, rows.net, rows.man]);
+    const asc = await classPage(partner, { class: 'all', include: include({ name: 'App' }), sort: { key: 'software.app.version', dir: 'asc' } });
+    expect(asc.rowIds.slice(0, 2)).toEqual([rows.two, rows.ten]);
+    expect(new Set(asc.rowIds.slice(2))).toEqual(blanks);
+    const desc = await classPage(partner, { class: 'all', include: include({ name: 'App' }), sort: { key: 'software.app.version', dir: 'desc' } });
+    expect(desc.rowIds.slice(0, 2)).toEqual([rows.ten, rows.two]);
+    expect(new Set(desc.rowIds.slice(2))).toEqual(blanks);
+    // Paging the union by the projection key keeps one place per row.
+    const first = await classPage(partner, { class: 'all', include: include({ name: 'App' }), sort: { key: 'software.app.version', dir: 'asc' }, pageSize: 10, page: 1 });
+    expect(first.rowIds).toEqual(asc.rowIds);
+  });
+
+  runDb('network or manual alone: the projection, its filter field and its sort key never error', async () => {
+    const { f, rows } = await seedMixed();
+    const partner = await partnerCaller(f.p1.id);
+    for (const [cls, rowId] of [['network', rows.net], ['manual', rows.man]] as const) {
+      const listed = await classPage(partner, { class: cls, include: include({ name: 'App' }), sort: { key: 'software.app.version', dir: 'desc' } });
+      expect(listed.rowIds, cls).toEqual([rowId]);
+      expect(listed.software[rowId], cls).toEqual(EMPTY);
+      const filtered = await classPage(partner, { class: cls, include: include({ name: 'App' }), filter: where(installed) });
+      expect({ rows: filtered.rowIds, total: filtered.total }, cls).toEqual({ rows: [], total: 0 });
+    }
+  });
+
+  runDb("scope holds in every class with a projection: another partner, the site allowlist and an empty allowlist", async () => {
+    const { f, rows } = await seedMixed();
+    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'mx-net-other-site' }]);
+    await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, name: 'mx-man-other-site' }]);
+    const [otherSite] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'mx-other-site' }]);
+    await installs([{ deviceId: otherSite!, orgId: f.p1.orgA, name: 'App', version: '5.0' }]);
+    const [foreign] = await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'mx-foreign' }]);
+    await installs([{ deviceId: foreign!, orgId: f.p2.orgC, name: 'App', version: '9.0' }]);
+    await insertNetworkAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'mx-foreign-net' }]);
+    await insertManualAssets([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, name: 'mx-foreign-man' }]);
+    const body = { class: 'all', include: include({ name: 'App' }), sort: { key: 'software.app.version', dir: 'desc' } };
+
+    const restricted = await classPage(await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]), body);
+    expect(new Set(restricted.rowIds)).toEqual(new Set(Object.values(rows)));
+    expect(restricted.total).toBe(5);
+    const noSites = await classPage(await orgCaller(f.p1.id, f.p1.orgA, []), body);
+    expect({ rows: noSites.rowIds, total: noSites.total, classCounts: noSites.classCounts })
+      .toEqual({ rows: [], total: 0, classCounts: { agent: 0, network: 0, manual: 0 } });
+    const partner = await classPage(await partnerCaller(f.p1.id), body);
+    expect(partner.rowIds).not.toContain(`agent:${foreign}`);
+    expect(partner.total).toBe(8);
+    const other = await classPage(await partnerCaller(f.p2.id), body);
+    expect(other.total).toBe(3);
+    expect(other.rowIds[0]).toBe(`agent:${foreign}`);
   });
 });
