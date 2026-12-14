@@ -8,6 +8,7 @@ import { isCustomerReply, resetTicketSessionStoreForTests, useTicketSessionStore
 import { getTicketComposerDraft, setTicketComposerDraft, clearTicketComposerDrafts } from '../lib/ticketComposerDrafts';
 import { runAction } from '../lib/runAction';
 import { showToast } from '../components/shared/Toast';
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
 
 vi.mock('./auth', async () => {
   const { create } = await import('zustand');
@@ -470,6 +471,22 @@ describe('reply notifications', () => {
     finish(reply({ marked: 1 }));
     await vi.advanceTimersByTimeAsync(0);
     expect(state().repliesRead).toBeNull();
+  });
+
+  it('tells the bell to refetch only when a mark actually read something', async () => {
+    const changed = vi.fn();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, changed);
+    try {
+      request.mockResolvedValueOnce(reply({ marked: 0 })).mockResolvedValueOnce(reply({ marked: 2 }));
+      state().noteThreadShown('t1', detail());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(changed).not.toHaveBeenCalled();
+      state().noteThreadShown('t1', detail([comment, newer]));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, changed);
+    }
   });
 
   it('silently retries failed marks on the next show', async () => {

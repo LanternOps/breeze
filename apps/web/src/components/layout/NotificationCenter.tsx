@@ -20,6 +20,7 @@ import { NOTIFICATION_TYPES, type NotificationType } from '@breeze/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { showToast } from '../shared/Toast';
 import { replyHref, replyToastsFor, type ReplyFields } from './replyToast';
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
@@ -407,6 +408,13 @@ export default function NotificationCenter() {
       }, LIVE_REFETCH_DEBOUNCE_MS);
     }
   });
+
+  // Another surface read some of these rows (a thread marking its replies read).
+  useEffect(() => {
+    const refetch = () => { void fetchNotifications(); };
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+  }, [fetchNotifications]);
 
   useEffect(() => {
     fetchNotifications();

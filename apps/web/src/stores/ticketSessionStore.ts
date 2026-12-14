@@ -13,6 +13,7 @@ import { fetchWithAuth, useAuthStore } from './auth';
 import { claimDock, registerDockTool, releaseDock, useDockStore } from './dockStore';
 import { registerLogoutHook } from './logoutHooks';
 import { useOrgStore } from './orgStore';
+import { announceNotificationsChanged } from '@/lib/notificationsChanged';
 
 const ticketKey = z.string().regex(/^[a-zA-Z0-9_-]+$/).refine(id => !Object.hasOwn(Object.prototype, id));
 const carriedSchema = z.object({
@@ -219,6 +220,9 @@ async function markRepliesRead(ticketId: string, replyId: string) {
     // runaction-exempt: marking read is a side effect of viewing, not a user mutation; it must not toast
     const response = await fetchWithAuth(`/tickets/${ticketId}/reply-notifications/read`, { method: 'POST' });
     if (!response.ok) throw new Error();
+    const { marked } = await response.json().catch(() => ({})) as { marked?: unknown };
+    // The bell keeps its own copy of these rows; it refetches instead of waiting for its poll.
+    if (typeof marked === 'number' && marked > 0) announceNotificationsChanged();
     if (current()) setState({
       repliesRead: { ticketId, at: Date.now() },
       ...(getState().carried?.ticketId === ticketId ? { unread: 0 } : {}),

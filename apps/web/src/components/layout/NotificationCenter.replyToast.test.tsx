@@ -25,6 +25,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useDockStore } from '../../stores/dockStore';
 import { resetTicketSessionStoreForTests, useTicketSessionStore, type CarriedTicket } from '../../stores/ticketSessionStore';
 import { navigateTo } from '@/lib/navigation';
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
 
 const metadata = { reason: 'requester_reply', ticketId: 't1', commentId: 'c1' };
 const row = { id: 'n1', type: 'ticket', title: 'Dana replied on T-2026-0042', message: null, metadata };
@@ -94,4 +95,13 @@ it.each(['page', 'dock'])('counts a reply to the ticket in the %s but only toast
   await screen.findByText(other.title, {}, { timeout: 3000 });
   expect(screen.getByTestId('toast')).toHaveTextContent(other.title);
   expect(screen.getByText('3')).toBeInTheDocument();
+});
+
+it('refetches when a thread marks its replies read, so the count drops without waiting for the poll', async () => {
+  vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json([row])).mockResolvedValue(Response.json([{ ...row, read: true }]));
+  render(<NotificationCenter />);
+  expect(await screen.findByRole('button', { name: /1 unread/ })).toBeInTheDocument();
+  act(() => { window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)); });
+  expect(await screen.findByRole('button', { name: 'Notifications' }, { timeout: 3000 })).toBeInTheDocument();
+  expect(fetchWithAuth).toHaveBeenCalledTimes(2);
 });
