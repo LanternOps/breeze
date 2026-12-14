@@ -1148,6 +1148,9 @@ async function processExecuteDevice(data: ExecutePatchJobDeviceData): Promise<un
         }
       }
       const finalCommand = await pollForPatchCommandResult(prep.commandId);
+      if (finalCommand === PATCH_POLL_EXHAUSTED) {
+        return runWithSystemDbAccess(() => handOffRunningDevice(data, prep));
+      }
       return runWithSystemDbAccess(() => recordDeviceExecution(data, prep, finalCommand));
     }
     default:
@@ -1780,7 +1783,7 @@ function synchronousContext(
 async function recordDeviceQueued(
   patchJobId: string,
   deviceId: string,
-  approvedPatches: Awaited<ReturnType<typeof resolveApprovedPatchesForDevice>>,
+  approvedPatches: readonly Pick<ApprovedPatchRef, 'patchId' | 'requiresReboot'>[],
 ): Promise<void> {
   // ONE TRANSACTION, deliberately. The `install_patches` row is ALREADY
   // committed and deliverable by the time this runs, so a partial write here is
@@ -1812,34 +1815,95 @@ async function recordDeviceQueued(
   });
 }
 
+/**
+ * Returned by `pollForPatchCommandResult` when its window closed while the
+ * command was still live (`pending`/`sent`/`running`). That is NOT a timeout:
+ * `install_patches` has a two-hour execution budget (LONG_TIMEOUT_TYPES in
+ * services/commandTimeouts.ts) and a Windows cumulative update plus drivers
+ * routinely runs past 30 minutes. The device is handed to the deferred doors
+ * instead (see handOffRunningDevice).
+ */
+const PATCH_POLL_EXHAUSTED = Symbol('patch-poll-exhausted');
+
+/** How long the per-device task waits for the agent before handing off. */
+const PATCH_POLL_WINDOW_MS = 30 * 60 * 1000;
+
+const TERMINAL_COMMAND_STATUSES = new Set(['completed', 'failed', 'cancelled']);
+
+async function readPatchCommand(commandId: string) {
+  const [row] = await runWithSystemDbAccess(() =>
+    db
+      .select()
+      .from(deviceCommands)
+      .where(eq(deviceCommands.id, commandId))
+      .limit(1),
+  );
+  return row;
+}
+
 async function pollForPatchCommandResult(commandId: string) {
   // Poll for the agent's result OUTSIDE any held transaction: each status check
   // is its own short system context, and the 5s sleeps hold NO pooled connection.
   // Previously this ran inside ONE open transaction for up to 30 min, starving
   // the DB pool under worker concurrency 10 (#1105 conn-hold → user 503s).
-  const timeoutMs = 30 * 60 * 1000;
+  const timeoutMs = PATCH_POLL_WINDOW_MS;
   const pollInterval = 5000;
   let elapsed = 0;
   while (elapsed < timeoutMs) {
     await new Promise((resolve) => setTimeout(resolve, pollInterval));
     elapsed += pollInterval;
 
-    const [updated] = await runWithSystemDbAccess(() =>
-      db
-        .select()
-        .from(deviceCommands)
-        .where(eq(deviceCommands.id, commandId))
-        .limit(1),
-    );
+    const updated = await readPatchCommand(commandId);
 
     if (!updated) return null;
     // `cancelled` is terminal too (a claim-time refusal, an org move, a user
     // cancel): nothing will ever complete it, so stop polling.
-    if (updated.status === 'completed' || updated.status === 'failed' || updated.status === 'cancelled') {
+    if (TERMINAL_COMMAND_STATUSES.has(updated.status)) {
       return updated;
     }
   }
-  return null;
+  return PATCH_POLL_EXHAUSTED;
+}
+
+/**
+ * The poll window closed while the agent still holds the install. Recording a
+ * `timeout` terminal here used to fail the device (and raise "Patch job
+ * failed … Command timed out") at 30 minutes, after which the agent's real
+ * result — success included — was discarded by the finalizer's double-write
+ * fence, because the rows were already terminal.
+ *
+ * Instead, park the device exactly like an offline install: one `queued` row
+ * per approved patch and the device moved from `devices_pending` to
+ * `devices_queued`, so the completion check keeps the job open. The device is
+ * then closed by the doors that already exist for a result that outlives this
+ * task: the agent's result (`handleInstallPatchesResult`), or the stale-command
+ * reaper once the command's own execution budget runs out.
+ *
+ * A result that landed between the last poll read and the rows written here
+ * found no rows, and the finalizer leaves a rowless device to this task — so
+ * read the command once more and record it synchronously if it is terminal.
+ */
+async function handOffRunningDevice(
+  data: ExecutePatchJobDeviceData,
+  prep: PreparedDeviceExecution,
+): Promise<unknown> {
+  await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches);
+
+  const latest = await readPatchCommand(prep.commandId);
+  if (!latest || TERMINAL_COMMAND_STATUSES.has(latest.status)) {
+    return recordDeviceExecution(data, prep, latest ?? null);
+  }
+
+  console.log(
+    `[PatchJobExecutor] device ${data.deviceId} still installing after ${PATCH_POLL_WINDOW_MS / 60_000} min `
+      + `(job ${data.patchJobId}, command ${prep.commandId}); waiting for the agent's result`,
+  );
+  return {
+    deviceId: data.deviceId,
+    patchCount: prep.approvedPatches.length,
+    commandId: prep.commandId,
+    stillRunning: true,
+  };
 }
 
 /**
@@ -1854,7 +1918,7 @@ async function pollForPatchCommandResult(commandId: string) {
 async function recordDeviceExecution(
   data: ExecutePatchJobDeviceData,
   prep: PreparedDeviceExecution,
-  finalCommand: Awaited<ReturnType<typeof pollForPatchCommandResult>>,
+  finalCommand: Awaited<ReturnType<typeof readPatchCommand>> | null,
 ): Promise<unknown> {
   // orgId comes off the job payload and processExecuteDevice has already
   // asserted it matches the patch job's org before we get here, so it is safe to

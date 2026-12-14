@@ -3592,3 +3592,141 @@ describe('install_patches reaches the agent only after the device transaction en
     expect(insertedRows.every((r) => r.status === 'skipped' && r.errorMessage === 'requester_inactive')).toBe(true);
   });
 });
+
+// ============================================================================
+// An install still running when the 30-minute poll closes is handed off, not
+// failed with "Command timed out"
+// ============================================================================
+
+describe('install still running when the poll window closes', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    shared.processorRef = undefined;
+    shared.processorRefs = {};
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(evaluateRebootPolicy).mockResolvedValue({
+      shouldReboot: false,
+      reason: 'Reboot policy is never',
+      deferred: false,
+      windowEndsAt: null,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const POLL_WINDOW_MS = 30 * 60 * 1000;
+
+  async function runPastPollWindow(afterWindow: { status: string; result: unknown }) {
+    const inserted: any[] = [];
+    const updates: any[] = [];
+
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createSelectChain([{
+        id: 'job-1',
+        orgId: 'org-1',
+        status: 'running',
+        patches: { ringId: null, autoApprove: {} },
+        targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'never' } },
+      }]) as any)
+      .mockImplementationOnce(() => createSelectChain([{ id: 'device-1' }]) as any)
+      .mockImplementationOnce(() => createWhereSelectChain(
+        TWO_PATCHES.map((p) => ({ id: p.patchId, source: 'windows_update', externalId: p.externalId, title: p.externalId })),
+      ) as any);
+
+    // Every poll read sees the agent still working. After the window,
+    // device_commands reads return `afterWindow`; the finalizer's read of the
+    // device's patch_job_results returns the queued rows the hand-off wrote.
+    // pollForPatchCommandResult reads once every 5 s for 30 min; the read after
+    // those is the hand-off's re-read.
+    const POLL_READS = POLL_WINDOW_MS / 5_000;
+    let commandReads = 0;
+    vi.mocked(db.select).mockImplementation(((fields?: unknown) => {
+      if (fields) {
+        // The finalizer's read of the device's rows (awaited on .where()), and
+        // checkAndFinalizeJob's job read (.limit()) — no job row, so it returns.
+        const rows = inserted.map((row, i) => ({ id: `r${i}`, patchId: row.patchId, status: row.status, rebootRequired: row.rebootRequired }));
+        const chain: any = {};
+        chain.from = vi.fn(() => chain);
+        chain.where = vi.fn(() => Object.assign(Promise.resolve(rows), { limit: vi.fn(() => Promise.resolve([])) }));
+        return chain;
+      }
+      commandReads += 1;
+      return createSelectChain([commandReads > POLL_READS ? afterWindow : { status: 'sent', result: null }]);
+    }) as any);
+
+    vi.mocked(db.insert).mockImplementation(() => ({
+      values: vi.fn((v: any) => {
+        inserted.push(v);
+        return Promise.resolve();
+      }),
+    }) as any);
+    vi.mocked(db.update).mockImplementation(() => ({
+      set: vi.fn((v: any) => {
+        updates.push(v);
+        return {
+          where: vi.fn(() =>
+            Object.assign(Promise.resolve([{ id: 'w0' }]), {
+              returning: vi.fn(() => Promise.resolve([{ id: 'w0' }])),
+            }),
+          ),
+        };
+      }),
+    }) as any);
+
+    vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce(TWO_PATCHES as any);
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
+      ok: true,
+      command: { id: 'cmd-1' },
+      delivery: 'delivered',
+      deliverBy: null,
+    } as any);
+
+    createPatchJobDeviceWorker();
+    const running = shared.processorRefs['patch-job-devices']({
+      data: { type: 'execute-patch-job-device', patchJobId: 'job-1', deviceId: 'device-1', orgId: 'org-1' },
+    });
+    await vi.advanceTimersByTimeAsync(POLL_WINDOW_MS);
+    return { outcome: await running, inserted, updates };
+  }
+
+  it('parks the device as queued instead of failing it with a timeout', async () => {
+    const { outcome, inserted, updates } = await runPastPollWindow({ status: 'sent', result: null });
+
+    expect(inserted.map((row) => row.status)).toEqual(['queued', 'queued']);
+    expect(inserted.some((row) => row.status === 'failed')).toBe(false);
+    // Moved from pending to queued, so the completion check keeps the job open.
+    expect(updates).toHaveLength(1);
+    expect(Object.keys(updates[0]).sort()).toEqual(['devicesPending', 'devicesQueued']);
+    expect(outcome).toMatchObject({ deviceId: 'device-1', commandId: 'cmd-1', stillRunning: true });
+  });
+
+  it('records a result that landed during the hand-off instead of losing it', async () => {
+    const { outcome, inserted, updates } = await runPastPollWindow({
+      status: 'completed',
+      result: {
+        stdout: JSON.stringify({
+          success: true,
+          installedCount: 2,
+          failedCount: 0,
+          rebootRequired: false,
+          results: [
+            { id: 'patch-1', externalId: 'KB5000001', status: 'installed' },
+            { id: 'patch-2', externalId: 'KB5000002', status: 'installed' },
+          ],
+        }),
+        exitCode: 0,
+      },
+    });
+
+    expect(inserted.map((row) => row.status)).toEqual(['queued', 'queued']);
+    // The finalizer closed the queued device as completed, out of devices_queued.
+    expect(updates.some((u) => 'devicesCompleted' in u && 'devicesQueued' in u)).toBe(true);
+    expect(updates.some((u) => 'devicesFailed' in u)).toBe(false);
+    expect(outcome).toMatchObject({ deviceId: 'device-1', success: true, applied: true });
+  });
+});
