@@ -698,7 +698,7 @@ describe('migration filename conventions', () => {
   it('the migration that adds tables to the start-up pass list is transactional and follows the list function', () => {
     const dir = path.join(__dirname, '../../migrations');
     const canary = '2027-02-18-130100-policy-predicate-canary-functions.sql';
-    const listed = '2027-02-18-140000-policy-predicate-canary-tables-2.sql';
+    const listed = '2027-02-19-120000-policy-predicate-canary-tables-2.sql';
     const text = readFileSync(path.join(dir, listed), 'utf8');
     expect(hasNoTransactionDirective(text)).toBe(false);
     expect(text).toMatch(/CREATE OR REPLACE FUNCTION public\.breeze_policy_predicate_canary_tables\(\)/);
