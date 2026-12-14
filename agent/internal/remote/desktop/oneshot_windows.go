@@ -21,9 +21,11 @@ const (
 // desktop and releases its DC, bitmap and desktop handle on Close, so nothing
 // here pins this goroutine's thread or opens a desktop handle of its own.
 //
-// GDI captures the primary screen only. It is used only for display 0, and
-// its frame must match the DXGI capturer's size with no primary-monitor change
-// across the blit; otherwise the frame is refused.
+// GDI captures the primary screen only. It is used only when the duplicated
+// DXGI output is that screen (its HMONITOR from IDXGIOutput::GetDesc equals
+// the primary HMONITOR before and after the blit) and the frame is exactly
+// the DXGI capturer's size; otherwise the frame is refused. DisplayIndex
+// alone is not trusted: EnumOutputs order does not promise the primary first.
 //
 // While DXGI is already delegating to its own GDI fallback (secure desktop),
 // Capture has just tried GDI, so there is nothing more to try here.
@@ -31,19 +33,23 @@ func (c *dxgiCapturer) captureCurrentFrame() (*image.RGBA, error) {
 	c.mu.Lock()
 	onGDI := c.gdiFallback != nil
 	display := c.config.DisplayIndex
+	outputMonitor := c.outputMonitor
 	w, h := c.width, c.height
 	cfg := c.config
 	c.mu.Unlock()
-	if onGDI || display != 0 || w <= 0 || h <= 0 {
+	if onGDI || outputMonitor == 0 || w <= 0 || h <= 0 {
 		return nil, nil
 	}
 
 	// The tools report this DXGI capturer's bounds (w, h) with the frame, so
-	// a fallback frame is only usable if it is exactly that size. DXGI output
-	// 0 on the default adapter is the primary screen; the primary-monitor
-	// handle is read before and after the blit so a primary switch in between
-	// is refused rather than answered with another monitor's pixels.
+	// a fallback frame is only usable if it is exactly that size and the
+	// duplicated output is the primary screen. The primary-monitor handle is
+	// read before and after the blit so a primary switch in between is
+	// refused rather than answered with another monitor's pixels.
 	primaryBefore := primaryMonitorHandle()
+	if primaryBefore == 0 || primaryBefore != outputMonitor {
+		return nil, nil
+	}
 
 	gdi := &gdiCapturer{config: cfg}
 	defer gdi.Close()
@@ -67,7 +73,7 @@ func (c *dxgiCapturer) captureCurrentFrame() (*image.RGBA, error) {
 			return nil, fmt.Errorf("%w (GDI fallback frame not confirmed on the input desktop: %w)", ErrOneShotNoFrame, warn)
 		}
 		ib := img.Bounds()
-		if ib.Dx() != w || ib.Dy() != h || primaryBefore == 0 || primaryMonitorHandle() != primaryBefore {
+		if ib.Dx() != w || ib.Dy() != h || primaryMonitorHandle() != primaryBefore {
 			captureImagePool.Put(img)
 			slog.Debug("one-shot GDI fallback frame refused: not the requested display",
 				"dxgiW", w, "dxgiH", h, "gdiW", ib.Dx(), "gdiH", ib.Dy())

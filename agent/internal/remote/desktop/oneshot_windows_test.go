@@ -21,14 +21,17 @@ var _ oneShotFallbackCapturer = (*dxgiCapturer)(nil)
 func TestDXGIOneShotFallbackDeclinesWhenNotApplicable(t *testing.T) {
 	onGDI := &gdiCapturer{}
 	defer onGDI.Close()
+	primary := primaryMonitorHandle()
+	notPrimary := ^uintptr(0) // never a live HMONITOR
 	cases := []struct {
 		name string
 		c    *dxgiCapturer
 	}{
-		{"secondary display", &dxgiCapturer{config: CaptureConfig{DisplayIndex: 1}, width: 1920, height: 1080}},
-		{"unknown width", &dxgiCapturer{height: 1080}},
-		{"unknown height", &dxgiCapturer{width: 1920}},
-		{"already on GDI", &dxgiCapturer{width: 1920, height: 1080, gdiFallback: onGDI}},
+		{"output monitor unknown", &dxgiCapturer{width: 1920, height: 1080}},
+		{"output is not the primary monitor", &dxgiCapturer{config: CaptureConfig{DisplayIndex: 0}, width: 1920, height: 1080, outputMonitor: notPrimary}},
+		{"unknown width", &dxgiCapturer{height: 1080, outputMonitor: primary}},
+		{"unknown height", &dxgiCapturer{width: 1920, outputMonitor: primary}},
+		{"already on GDI", &dxgiCapturer{width: 1920, height: 1080, outputMonitor: primary, gdiFallback: onGDI}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -59,7 +62,7 @@ func primaryFrameSizeOrSkip(t *testing.T) (int, int) {
 
 func TestDXGIOneShotFallbackReturnsPrimaryFrame(t *testing.T) {
 	w, h := primaryFrameSizeOrSkip(t)
-	c := &dxgiCapturer{width: w, height: h}
+	c := &dxgiCapturer{width: w, height: h, outputMonitor: primaryMonitorHandle()}
 
 	img, err := c.captureCurrentFrame()
 	if err != nil {
@@ -78,7 +81,7 @@ func TestDXGIOneShotFallbackReturnsPrimaryFrame(t *testing.T) {
 // display's (or a stale mode's) pixels and must be refused, not returned.
 func TestDXGIOneShotFallbackRefusesSizeMismatch(t *testing.T) {
 	w, h := primaryFrameSizeOrSkip(t)
-	c := &dxgiCapturer{width: w + 2, height: h}
+	c := &dxgiCapturer{width: w + 2, height: h, outputMonitor: primaryMonitorHandle()}
 
 	img, err := c.captureCurrentFrame()
 	if img != nil {
@@ -87,5 +90,51 @@ func TestDXGIOneShotFallbackRefusesSizeMismatch(t *testing.T) {
 	}
 	if !errors.Is(err, ErrOneShotNoFrame) {
 		t.Fatalf("err = %v, want ErrOneShotNoFrame", err)
+	}
+}
+
+// End to end through the production constructor and the one-shot entry point,
+// called exactly as the AI tools call it: once, on a fresh capturer. On a host
+// whose desktop is idle, DXGI's first frame is nil and CaptureOneShot must
+// still return a frame at the capturer's own bounds.
+func TestDXGIOneShotEndToEndOnIdleDesktop(t *testing.T) {
+	primaryFrameSizeOrSkip(t) // skip where there is no capturable desktop
+
+	capturer, err := NewScreenCapturer(DefaultConfig())
+	if err != nil {
+		t.Fatalf("NewScreenCapturer: %v", err)
+	}
+	defer capturer.Close()
+	dc, ok := capturer.(*dxgiCapturer)
+	if !ok {
+		t.Fatalf("NewScreenCapturer returned %T, want *dxgiCapturer", capturer)
+	}
+	dc.mu.Lock()
+	onGDI, outputMonitor := dc.gdiFallback != nil, dc.outputMonitor
+	dc.mu.Unlock()
+	if onGDI {
+		t.Skip("DXGI unavailable on this host (capturer is on its GDI fallback)")
+	}
+	if outputMonitor == 0 {
+		t.Fatal("DXGI output monitor was not recorded at init")
+	}
+	t.Logf("display 0 output is primary monitor: %v", outputMonitor == primaryMonitorHandle())
+
+	// No warm-up Capture: the AI tools call CaptureOneShot on a fresh
+	// capturer, and a warm-up would let DXGI's second acquire hide the bug.
+	img, err := CaptureOneShot(capturer)
+	if err != nil {
+		t.Fatalf("CaptureOneShot: %v", err)
+	}
+	if img == nil {
+		t.Fatal("CaptureOneShot returned no frame and no error")
+	}
+	defer captureImagePool.Put(img)
+	w, h, err := capturer.GetScreenBounds()
+	if err != nil {
+		t.Fatalf("GetScreenBounds: %v", err)
+	}
+	if img.Rect.Dx() != w || img.Rect.Dy() != h {
+		t.Fatalf("frame is %dx%d, want capturer bounds %dx%d", img.Rect.Dx(), img.Rect.Dy(), w, h)
 	}
 }
