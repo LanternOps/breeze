@@ -18,7 +18,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { deviceListSortKeyAllowed } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed } from '@breeze/shared';
 import type {
   DeviceBulkActionId,
   DeviceListClass,
@@ -398,9 +398,10 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (!pending || !handler || !isMatchingBulkAction(pending.action.id)) return;
     const { resolution } = pending;
     const ids = new Set(resolution.eligibleIds);
+    const classes: readonly DeviceRowClass[] = DEVICE_BULK_ACTIONS[pending.action.id].classes;
     const knownRows: DeviceRow[] = [];
     for (const row of seenRows.current.values()) {
-      if (row.class !== 'network' && ids.has(row.id)) knownRows.push(row);
+      if (classes.includes(row.class) && ids.has(row.id)) knownRows.push(row);
     }
     await handler(pending.action.id, {
       deviceIds: resolution.eligibleIds,
