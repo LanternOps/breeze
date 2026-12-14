@@ -58,6 +58,23 @@ export interface DeviceFilterToolbarProps {
   onSoftwareSearch?: (q: string) => void;
   // The list's device class segment, for Save as group's "not saved" list.
   deviceClass?: DeviceClassFilter;
+  // Field keys the Add filter picker leaves out (an org-pinned list: orgId).
+  hiddenFields?: readonly string[];
+}
+
+/**
+ * Whether a condition built for a field just added says anything yet: an
+ * empty text, an empty list or a software version without a name does not,
+ * and applying it would filter on nothing (#14049).
+ */
+export function conditionHasValue(cond: FilterCondition): boolean {
+  const { value } = cond;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === "object" && "name" in value) {
+    return typeof value.name === "string" && value.name.trim().length > 0;
+  }
+  return true;
 }
 
 type GroupDialogState = {
@@ -216,6 +233,7 @@ export function DeviceFilterToolbar({
   softwareOptions,
   onSoftwareSearch,
   deviceClass,
+  hiddenFields,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation("devices");
   // Save as group and New group (#13184 W3b): the shared group dialog, opened
@@ -235,6 +253,11 @@ export function DeviceFilterToolbar({
   // fields to be selectable and chip labels to resolve on the real page.
   useSyncCustomFilterFields();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A field just added whose condition has no value yet: drawn with its
+  // editor open, applied when the editor closes with a value, dropped without.
+  const [draft, setDraft] = useState<FilterCondition | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   // Scroll-edge state for the chip row: with the scrollbar hidden, a right/left
   // gradient is the only cue that more chips exist off-screen. Recomputed on
@@ -480,7 +503,12 @@ export function DeviceFilterToolbar({
           <FilterAddDropdown
             align="right"
             onCreateGroup={canCreateGroup ? openGroupDialog : undefined}
-            onSelect={(field) => addCondition(defaultConditionForField(field))}
+            hiddenFields={hiddenFields}
+            onSelect={(field) => {
+              const cond = defaultConditionForField(field);
+              if (conditionHasValue(cond)) addCondition(cond);
+              else setDraft(cond);
+            }}
             renderTrigger={({ open, toggle }) => (
               <button
                 type="button"
@@ -532,8 +560,8 @@ export function DeviceFilterToolbar({
         </div>
       </div>
 
-      {/* Active editable-chip row — only when the group has chips. */}
-      {hasChips && (
+      {/* Active editable-chip row — only when the group has chips or a field is being added. */}
+      {(hasChips || draft) && (
         <div
           data-testid="active-filter-chips"
           className="flex flex-wrap items-center gap-2"
@@ -551,6 +579,25 @@ export function DeviceFilterToolbar({
               onSoftwareSearch={onSoftwareSearch}
             />
           ))}
+          {draft && (
+            <Chip
+              key={`draft-${draft.field}`}
+              condition={draft}
+              defaultOpen
+              onChange={setDraft}
+              onRemove={() => setDraft(null)}
+              onClose={() => {
+                const pending = draftRef.current;
+                setDraft(null);
+                if (pending && conditionHasValue(pending)) addCondition(pending);
+              }}
+              orgs={orgs as NamedRef[]}
+              sites={sites as NamedRef[]}
+              groups={groups as NamedRef[]}
+              softwareOptions={softwareOptions}
+              onSoftwareSearch={onSoftwareSearch}
+            />
+          )}
           {hasAnyActive && (
             <button
               type="button"

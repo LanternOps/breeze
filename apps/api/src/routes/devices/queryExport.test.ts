@@ -75,6 +75,12 @@ vi.mock('../../services/deviceListQuery/run', async (importOriginal) => {
   };
 });
 
+const attention = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock('../../services/deviceAttentionCounts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/deviceAttentionCounts')>();
+  return { ...actual, readDeviceAttentionCounts: attention.read };
+});
+
 import { deviceQueryExportRoutes } from './queryExport';
 import { readDeviceListRows, type CompiledDeviceListQuery } from '../../services/deviceListQuery/run';
 import { listQueryTimeout } from '../../services/deviceListQuery/errors';
@@ -304,7 +310,41 @@ describe('POST /devices/query/export', () => {
     expect(readDeviceListRows).not.toHaveBeenCalled();
   });
 
-  it.each([['attention', 1], ['diskUsage', 2]] as const)('%s is 400 (not exportable)', async (column, index) => {
+  it('writes the Attention column for agent rows, in the old export format, read once under the export budget (#14049)', async () => {
+    const empty = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    attention.read.mockReset().mockResolvedValue({
+      [uuid(1)]: { alerts: { ...empty, critical: 2, low: 1 }, tickets: 3 },
+      [uuid(3)]: { alerts: empty, tickets: 1 },
+    });
+    stubRows([
+      summary(1),
+      summary(2),
+      summary(3),
+      summary(4, { class: 'network', rowId: `network:${uuid(4)}`, hostname: 'printer-4' }),
+    ]);
+    const res = await post({ query: QUERY, columns: ['hostname', 'attention'] });
+    expect(res.status).toBe(200);
+    expect((await res.text()).split('\n')).toEqual([
+      '"Device","Attention"',
+      '"host-1","alerts: critical 2, low 1; tickets: 3"',
+      '"host-2",""',
+      '"host-3","tickets: 1"',
+      '"printer-4",""',
+    ]);
+    expect(attention.read).toHaveBeenCalledTimes(1);
+    expect(attention.read.mock.calls[0]![3]).toEqual([uuid(1), uuid(2), uuid(3)]);
+    expect(vi.mocked(withFilterStatementTimeout).mock.calls.map((call) => call[1])).toEqual([{ timeoutMs: 10_000 }]);
+  });
+
+  it('reads no attention counts when the Attention column is not exported', async () => {
+    attention.read.mockReset();
+    stubRows([summary(1)]);
+    const res = await post({ query: QUERY, columns: ['hostname', 'os'] });
+    expect(res.status).toBe(200);
+    expect(attention.read).not.toHaveBeenCalled();
+  });
+
+  it.each([['diskUsage', 2]] as const)('%s is 400 (not exportable)', async (column, index) => {
     const columns = ['hostname', 'os', 'cpu'];
     columns[index] = column;
     const res = await post({ query: QUERY, columns });

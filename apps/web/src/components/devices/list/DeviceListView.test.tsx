@@ -35,13 +35,20 @@ vi.mock('../DeviceFilterToolbar', () => ({
     onChange,
     listFilters,
     onListFiltersChange,
+    hiddenFields,
   }: {
     value: FilterConditionGroup | null;
     onChange: (next: FilterConditionGroup | null) => void;
     listFilters: { search: string };
     onListFiltersChange: (next: { search: string }) => void;
+    hiddenFields?: readonly string[];
   }) => (
-    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value)} data-search={listFilters.search}>
+    <div
+      data-testid="toolbar-stub"
+      data-filter={JSON.stringify(value)}
+      data-search={listFilters.search}
+      data-hidden-fields={(hiddenFields ?? []).join(',')}
+    >
       <button type="button" data-testid="toolbar-online" onClick={() => onChange(ONLINE)}>
         online
       </button>
@@ -184,6 +191,17 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(within(table()).getByText('host-2')).toBeInTheDocument();
     expect(queries[0]).toMatchObject({ scope: { orgIds: ['org-1'] }, class: 'agent', page: 1 });
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
+  });
+
+  it('an organization-pinned list offers no Organization filter field; the fleet list does (#14049)', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { unmount } = renderView({ context: { scope: 'org', orgId: 'org-1' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'orgId');
+    unmount();
+    renderView({ context: { scope: 'all' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
   });
 
   it('a preset is a locked chip ANDed with the toolbar filter, preset first', async () => {

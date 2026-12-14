@@ -158,6 +158,9 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 
 const LEGACY_LIST_IDS: ReadonlySet<string> = new Set([DEVICES_LIST_ID, ORG_DEVICES_LIST_ID]);
 
+/** Filter fields an org-pinned list leaves out: every row is that organization's. */
+const ORG_SCOPED_HIDDEN_FIELDS: readonly string[] = ['orgId'];
+
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
 
 /** The class the list shows: the URL's, else agents (the page opens on Agent, #5874). */
@@ -500,10 +503,10 @@ export function DeviceListView(props: DeviceListViewProps) {
         const status =
           typeof event.payload.status === 'string' ? event.payload.status : event.type === 'device.online' ? 'online' : 'offline';
         if (onPage) {
-          setLivePatches((prev) => ({
-            ...prev,
-            [deviceId]: { ...prev[deviceId], status, lastSeenAt: new Date().toISOString() },
-          }));
+          // Coming online is a heartbeat now; going offline is the absence of
+          // one, so Last Seen keeps the last heartbeat (#14049).
+          const seen: LivePatch = event.type === 'device.online' ? { lastSeenAt: new Date().toISOString() } : {};
+          setLivePatches((prev) => ({ ...prev, [deviceId]: { ...prev[deviceId], status, ...seen } }));
         }
         if (statusMovesRows(shown?.query)) setListChanged(true);
         return;
@@ -631,6 +634,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         onChange={api.setFilter}
         listFilters={{ search: api.search }}
         onListFiltersChange={(next) => api.setSearch(next.search)}
+        hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
         {...toolbarOptions}
       />
       {preset && (
