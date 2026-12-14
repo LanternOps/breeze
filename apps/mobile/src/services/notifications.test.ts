@@ -339,6 +339,20 @@ describe('parseTimeSuggestionsNotification (#3900)', () => {
 // shipped in the API half (PR #4281): `{ type: 'ticket', ticketId, reason,
 // target?, internalNumber? }`.
 describe('parseTicketData (#4336)', () => {
+  it('parseTicketData accepts requester_reply with commentId', () => {
+    const data = {
+      type: 'ticket', reason: 'requester_reply', ticketId: 't1', commentId: 'c1',
+      body: 'private', text: 'private', message: 'private', preview: 'private',
+    };
+    expect(parseTicketData(data)).toStrictEqual({
+      ticketId: 't1', reason: 'requester_reply', commentId: 'c1',
+    });
+    expect(parseTicketData({ ...data, commentId: 1 })).toStrictEqual({
+      ticketId: 't1', reason: 'requester_reply',
+    });
+    expect(parseTicketData({ ...data, reason: 'bogus' })).toBeNull();
+  });
+
   it('parses assigned and sla_breached payloads', () => {
     expect(parseTicketData({ type: 'ticket', ticketId: 't-1', reason: 'assigned' })).toEqual({
       ticketId: 't-1',

@@ -169,6 +169,18 @@ describe('navigateToTicket composer params (#5366)', () => {
     });
   });
 
+  it('navigateToTicket threads commentId without focusing or copying message text', () => {
+    ref.ready = true;
+    const options = {
+      commentId: 'c1', composeMode: 'reply' as const,
+      body: 'private', text: 'private', message: 'private', preview: 'private',
+    };
+    navigateToTicket('t1', options);
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({
+      ticketId: 't1', commentId: 'c1', composeMode: 'reply',
+    });
+  });
+
   it('omits the composer params entirely for a plain open (push taps unchanged)', () => {
     ref.ready = true;
 

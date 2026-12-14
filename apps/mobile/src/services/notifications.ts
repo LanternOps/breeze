@@ -300,7 +300,8 @@ export function parseApprovalNotification(
  */
 export interface TicketPushData {
   ticketId: string;
-  reason: 'assigned' | 'sla_breached';
+  reason: 'assigned' | 'sla_breached' | 'requester_reply';
+  commentId?: string;
   target?: 'response' | 'resolution';
 }
 
@@ -309,7 +310,7 @@ export interface TicketPushData {
  *
  * Wire contract: `buildTicketPush` in `apps/api/src/services/expoPush.ts`
  * (shipped in the API half of W07, PR #4281) emits
- * `{ type: 'ticket', ticketId, reason, target?, internalNumber? }`.
+ * `{ type: 'ticket', ticketId, reason, commentId?, target?, internalNumber? }`.
  *
  * An unrecognised `target` is dropped rather than rejecting the push: the
  * target is a label, and refusing the whole notification would strand the
@@ -321,6 +322,11 @@ export function parseTicketData(
 ): TicketPushData | null {
   if (!data || data.type !== 'ticket') return null;
   if (typeof data.ticketId !== 'string' || data.ticketId.length === 0) return null;
+  if (data.reason === 'requester_reply') {
+    const reply: TicketPushData = { ticketId: data.ticketId, reason: data.reason };
+    if (typeof data.commentId === 'string' && data.commentId.length > 0) reply.commentId = data.commentId;
+    return reply;
+  }
   if (data.reason !== 'assigned' && data.reason !== 'sla_breached') return null;
   const parsed: TicketPushData = { ticketId: data.ticketId, reason: data.reason };
   if (data.target === 'response' || data.target === 'resolution') parsed.target = data.target;

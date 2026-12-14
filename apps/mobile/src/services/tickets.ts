@@ -26,6 +26,7 @@ export const OPEN_TICKET_STATUSES: readonly TicketStatus[] = [
 ];
 
 export interface TicketSummary {
+  unreadReplies?: number;
   id: string;
   /** Display reference shown in the web queue (nullable varchar, not numeric). */
   internalNumber: string | null;
@@ -112,7 +113,10 @@ interface ListResponse {
 
 export type TicketAssigneeFilter = 'me' | 'all';
 
+export type TicketReplyFilter = 'unread' | 'waiting';
+
 export interface ListTicketsParams {
+  replies?: TicketReplyFilter;
   /** Server-side grouping; omit to list every status. */
   statusGroup?: 'open' | 'closed';
   assignee?: TicketAssigneeFilter;
@@ -133,7 +137,15 @@ export function buildTicketListQuery(params: ListTicketsParams): string {
   const search = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (params.statusGroup) search.set('statusGroup', params.statusGroup);
   if (params.assignee === 'me') search.set('assignee', 'me');
+  if (params.replies === 'unread') search.set('unreadReplies', 'true');
+  if (params.replies === 'waiting') search.set('waitingForTechnician', 'true');
   return search.toString();
+}
+
+export async function markTicketRepliesRead(ticketId: string): Promise<void> {
+  await coreRequest<{ marked: number }>(`/tickets/${ticketId}/reply-notifications/read`, {
+    method: 'POST',
+  });
 }
 
 export async function getTickets(params: ListTicketsParams = {}): Promise<TicketPage> {

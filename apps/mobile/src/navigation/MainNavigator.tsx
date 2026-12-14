@@ -58,6 +58,7 @@ export type SystemsStackParamList = {
  * the same type the screen reads them from.
  */
 export type TicketDetailParams = {
+  commentId?: string;
   ticketId: string;
   composeMode?: CommentMode;
   focusComposer?: boolean;
