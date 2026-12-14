@@ -3,6 +3,7 @@
 package backup
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"syscall"
@@ -22,3 +23,15 @@ func seedScaleRSSBytes() uint64 {
 }
 
 func seedScaleSparse(f *os.File, size int64) error { return f.Truncate(size) }
+
+func seedScaleCapacity(dir string, bytes, inodes uint64) error {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(dir, &stat); err != nil {
+		return err
+	}
+	free := uint64(stat.Bavail) * uint64(stat.Bsize)
+	if free < bytes || uint64(stat.Ffree) < inodes {
+		return fmt.Errorf("%s: need %d bytes and %d free inodes, have %d bytes and %d free inodes", dir, bytes, inodes, free, stat.Ffree)
+	}
+	return nil
+}

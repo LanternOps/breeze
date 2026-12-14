@@ -53,34 +53,6 @@ func TestSeedScaleCounts(t *testing.T) {
 	}
 }
 
-// TestSeedScale runs a real filesystem walk. For a small run, set
-// BREEZE_BACKUP_ACCEPTANCE=1 BREEZE_BACKUP_ACCEPTANCE_FILES=1000
-// BREEZE_BACKUP_ACCEPTANCE_BASE_FILES=400 BREEZE_BACKUP_ACCEPTANCE_OUT=/tmp/scale.json
-// and run go test -count=1 -v -run '^TestSeedScale$' -timeout 3h ./internal/backup.
-func TestSeedScale(t *testing.T) {
-	if os.Getenv("BREEZE_BACKUP_ACCEPTANCE") != "1" {
-		t.Skip("set BREEZE_BACKUP_ACCEPTANCE=1")
-	}
-	results := runSeedScale(t)
-	if len(results) == 0 {
-		t.Fatal("missing scale measurements")
-	}
-	for _, r := range results {
-		if r.Files <= 0 || r.BaseFiles <= 0 || r.JournalEntries != r.Files ||
-			r.ManifestBytes <= 0 || r.JournalBytes <= 0 || r.WalkSeconds <= 0 || r.JournalLoadSeconds <= 0 ||
-			r.PeakHeapBytes == 0 || r.PeakRSSBytes == 0 {
-			t.Fatalf("incomplete measurement: %+v", r)
-		}
-	}
-}
-
-type seedScaleResult struct {
-	Files, BaseFiles, JournalEntries int
-	ManifestBytes, JournalBytes      int64
-	WalkSeconds, JournalLoadSeconds  float64
-	PeakHeapBytes, PeakRSSBytes      uint64
-}
-
 func seedScaleCounts(raw string) ([]int, error) {
 	var counts []int
 	for _, s := range strings.Split(raw, ",") {
@@ -93,10 +65,86 @@ func seedScaleCounts(raw string) ([]int, error) {
 	return counts, nil
 }
 
-// BREEZE_BACKUP_ACCEPTANCE_FILES defaults to 2000000,5000000.
-// BREEZE_BACKUP_ACCEPTANCE_BASE_FILES defaults to min(selection, 2000000).
-// Run each size in a fresh process: the OS high-water mark cannot be reset.
-func runSeedScale(t *testing.T) []seedScaleResult {
+type seedScalePhase struct {
+	HeapBytes    uint64
+	PeakRSSBytes uint64
+}
+
+type seedScaleResult struct {
+	Files, BaseFiles, JournalEntries                              int
+	RootLength, UnchangedPercent                                  int
+	ManifestBytes, JournalBytes                                   int64
+	WalkSeconds, JournalLoadSeconds                               float64
+	PeakHeapBytes, PeakRSSBytes                                   uint64
+	AfterWalk, AfterBaseDecode, AfterSnapshot, AfterJournalReload seedScalePhase
+	BaseManifestShare                                             float64 `json:"baseManifestShare"`
+	HeapLimitBytes, RSSLimitBytes                                 uint64
+	ManifestLimitBytes                                            int64
+	HeapPassed, RSSPassed, ManifestPassed                         bool
+}
+
+func (r seedScaleResult) uploads() int { return r.Files - r.BaseFiles*r.UnchangedPercent/100 }
+
+func (r *seedScaleResult) evaluate(t *testing.T) {
+	t.Helper()
+	if r.PeakHeapBytes == 0 || r.PeakRSSBytes == 0 || r.JournalEntries != r.uploads() || r.ManifestBytes <= 0 || r.JournalBytes <= 0 || r.WalkSeconds <= 0 || r.JournalLoadSeconds <= 0 {
+		t.Fatalf("incomplete measurement: %+v", *r)
+	}
+	for _, phase := range []seedScalePhase{r.AfterWalk, r.AfterBaseDecode, r.AfterSnapshot, r.AfterJournalReload} {
+		if phase.HeapBytes == 0 || phase.PeakRSSBytes == 0 {
+			t.Fatalf("missing phase memory: %+v", *r)
+		}
+	}
+	if !r.withinBudget() && r.Files >= 2_000_000 {
+		t.Fatalf("W08 budget exceeded: %+v", *r)
+	}
+}
+
+func (r *seedScaleResult) withinBudget() bool {
+	if growth := r.AfterBaseDecode.HeapBytes; growth > r.AfterWalk.HeapBytes {
+		r.BaseManifestShare = float64(growth-r.AfterWalk.HeapBytes) / float64(r.PeakHeapBytes)
+	}
+	// Use the 2M budget until 5M. Report the 5M manifest ceiling at every size.
+	r.HeapLimitBytes, r.RSSLimitBytes = 1<<30, 1536<<20
+	if r.Files >= 5_000_000 {
+		r.HeapLimitBytes, r.RSSLimitBytes = 2<<30, 3<<30
+	}
+	r.ManifestLimitBytes = 1536 << 20
+	r.HeapPassed = r.PeakHeapBytes <= r.HeapLimitBytes
+	r.RSSPassed = r.PeakRSSBytes <= r.RSSLimitBytes
+	r.ManifestPassed = r.ManifestBytes <= r.ManifestLimitBytes
+	return r.HeapPassed && r.RSSPassed && r.ManifestPassed
+}
+
+func TestSeedScaleBudgets(t *testing.T) {
+	for _, tc := range []struct {
+		files     int
+		heap, rss uint64
+	}{{2_000_000, 1 << 30, 1536 << 20}, {5_000_000, 2 << 30, 3 << 30}} {
+		r := seedScaleResult{Files: tc.files, PeakHeapBytes: tc.heap, PeakRSSBytes: tc.rss, ManifestBytes: 1536 << 20}
+		r.AfterWalk.HeapBytes = tc.heap / 4
+		r.AfterBaseDecode.HeapBytes = tc.heap * 3 / 4
+		r.AfterJournalReload.HeapBytes = tc.heap * 2
+		if !r.withinBudget() || r.BaseManifestShare != 0.5 {
+			t.Fatalf("at limit: %+v", r)
+		}
+		r.PeakHeapBytes++
+		r.PeakRSSBytes++
+		r.ManifestBytes++
+		if r.withinBudget() || r.HeapPassed || r.RSSPassed || r.ManifestPassed {
+			t.Fatalf("above limit: %+v", r)
+		}
+	}
+}
+
+const seedScaleCommand = "BREEZE_BACKUP_ACCEPTANCE=1 go test -count=1 -v -run '^TestSeedScale$' -timeout 7h ./internal/backup"
+
+// From agent/, allow more than the sum of all child timeouts (default 2 x 3h):
+// BREEZE_BACKUP_ACCEPTANCE=1 go test -count=1 -v -run '^TestSeedScale$' -timeout 7h ./internal/backup
+func TestSeedScale(t *testing.T) {
+	if os.Getenv("BREEZE_BACKUP_ACCEPTANCE") != "1" {
+		t.Skip("parent timeout must exceed total child timeouts; run " + seedScaleCommand)
+	}
 	raw, ok := os.LookupEnv("BREEZE_BACKUP_ACCEPTANCE_FILES")
 	if !ok {
 		raw = "2000000,5000000"
@@ -105,10 +153,27 @@ func runSeedScale(t *testing.T) []seedScaleResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_OUT")
+	timeout := 3 * time.Hour
+	if s, ok := os.LookupEnv("BREEZE_BACKUP_ACCEPTANCE_TIMEOUT"); ok {
+		timeout, err = time.ParseDuration(s)
+		if err != nil || timeout <= 0 {
+			t.Fatalf("invalid child timeout %q", s)
+		}
+	}
+	percent := 0
+	if s, ok := os.LookupEnv("BREEZE_BACKUP_ACCEPTANCE_UNCHANGED_PERCENT"); ok {
+		percent, err = strconv.Atoi(s)
+		if err != nil || percent < 0 || percent > 100 {
+			t.Fatalf("unchanged percentage %q must be in [0,100]", s)
+		}
+	}
+	// One fresh process per size, even for a single size. RSS cannot be reset.
+	child := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_CHILD_DIR")
+	if deadline, ok := t.Deadline(); child == "" && ok && time.Until(deadline)/time.Duration(len(counts)) <= timeout {
+		t.Fatalf("parent -timeout must exceed %d x %s plus cleanup time; default command: %s", len(counts), timeout, seedScaleCommand)
+	}
 	var results []seedScaleResult
-	if len(counts) == 1 {
-		count := counts[0]
+	for _, count := range counts {
 		base := min(count, 2_000_000)
 		if s, ok := os.LookupEnv("BREEZE_BACKUP_ACCEPTANCE_BASE_FILES"); ok {
 			base, err = strconv.Atoi(s)
@@ -116,92 +181,129 @@ func runSeedScale(t *testing.T) []seedScaleResult {
 				t.Fatalf("base count %q must be in [1,%d]", s, count)
 			}
 		}
-		results = append(results, measureSeedScale(t, count, base))
-	} else {
-		exe, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
+		var r seedScaleResult
+		if !t.Run(strconv.Itoa(count), func(t *testing.T) {
+			if child == "" {
+				r = runSeedScaleChild(t, count, base, timeout)
+			} else {
+				t.Chdir(child)
+				r = measureSeedScale(t, count, base, percent)
+			}
+			if r.Files != count || r.BaseFiles != base || r.UnchangedPercent != percent {
+				t.Fatal("wrong child parameters")
+			}
+			if child != "" {
+				r.evaluate(t)
+			}
+		}) {
+			return
 		}
-		for _, n := range counts {
-			tmp := filepath.Join(t.TempDir(), "result.json")
-			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestSeedScale$", "-test.timeout=3h")
-			cmd.Env = append(os.Environ(), fmt.Sprintf("BREEZE_BACKUP_ACCEPTANCE_FILES=%d", n), "BREEZE_BACKUP_ACCEPTANCE_OUT="+tmp)
-			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-			if err := cmd.Run(); err != nil {
-				t.Fatal(err)
-			}
-			data, err := os.ReadFile(tmp)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var one []seedScaleResult
-			if err := json.Unmarshal(data, &one); err != nil || len(one) != 1 || one[0].Files != n {
-				t.Fatalf("invalid result for %d files: %s", n, data)
-			}
-			results = append(results, one[0])
+		if r.Files == 0 {
+			t.Fatal("missing scale measurement")
 		}
+		results = append(results, r)
 	}
 	data, err := json.MarshalIndent(results, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%s", data)
-	if out != "" {
+	if out := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_OUT"); out != "" {
 		if err := os.WriteFile(out, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return results
 }
 
-func measureSeedScale(t *testing.T, count, baseCount int) seedScaleResult {
-	// Scope Chdir to this subtest so relative output paths still work.
-	r := seedScaleResult{Files: count, BaseFiles: baseCount}
-	t.Run(strconv.Itoa(count), func(t *testing.T) {
-		t.Chdir(t.TempDir())
-		provider, att := seedScaleFixture(t, count, baseCount)
-		runtime.GC()
-		stop := make(chan struct{})
-		peak := make(chan uint64, 1)
-		go func() {
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			var high uint64
-			for {
-				select {
-				case <-ticker.C:
-					high = max(high, seedScaleHeap())
-				case <-stop:
-					peak <- high
-					return
-				}
-			}
-		}()
-		defer func() {
-			close(stop)
-			r.PeakHeapBytes = max(r.PeakHeapBytes, <-peak)
-			r.PeakRSSBytes = seedScaleRSSBytes()
-		}()
-		sample := func() { r.PeakHeapBytes = max(r.PeakHeapBytes, seedScaleHeap()) }
-		sample()
-		seedScaleSnapshot(t, provider, att, &r, sample)
-		// Release the live snapshot and writer before measuring resume, as on restart.
-		runtime.GC()
-		info, err := os.Stat("completed.journal")
-		if err != nil {
-			t.Fatal(err)
+func runSeedScaleChild(t *testing.T, count, base int, timeout time.Duration) seedScaleResult {
+	parent := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_DIR")
+	if parent == "" {
+		parent = t.TempDir()
+	}
+	parent, err := filepath.Abs(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(parent, "seedscale-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The parent also cleans up a timed-out child. After a hard kill, remove
+	// only the logged seedscale-* directory once both processes have exited.
+	t.Logf("fixture directory: %s", dir)
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
 		}
-		r.JournalBytes = info.Size()
-		start := time.Now()
-		loaded, err := readJournal("completed.journal")
-		r.JournalLoadSeconds = time.Since(start).Seconds()
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.JournalEntries = len(loaded.entries)
-		sample()
-		runtime.KeepAlive(loaded)
-	})
+	}()
+	// Reserve 4 KiB per sparse file for metadata, 1 KiB per manifest or
+	// journal entry, both base copies, and extra directories and staging space.
+	bytes := uint64(count)*(6<<10) + uint64(base)*(2<<10) + (64 << 20)
+	groups := (count + seedScaleGroupSize - 1) / seedScaleGroupSize
+	if err := seedScaleCapacity(dir, bytes, uint64(count+12*groups+128)); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(dir, "result.json")
+	cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestSeedScale$", "-test.timeout="+timeout.String())
+	cmd.Env = append(os.Environ(), fmt.Sprintf("BREEZE_BACKUP_ACCEPTANCE_FILES=%d", count), "BREEZE_BACKUP_ACCEPTANCE_CHILD_DIR="+dir, "BREEZE_BACKUP_ACCEPTANCE_OUT="+tmp,
+		"TMPDIR="+dir, "TEMP="+dir, "TMP="+dir)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var one []seedScaleResult
+	if err := json.Unmarshal(data, &one); err != nil || len(one) != 1 {
+		t.Fatalf("invalid result for %d files: %s", count, data)
+	}
+	return one[0]
+}
+
+func TestSeedScalePlanning(t *testing.T) {
+	for _, percent := range []int{0, 50, 100} {
+		t.Run(strconv.Itoa(percent), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			r := measureSeedScale(t, 5, 5, percent)
+			r.evaluate(t)
+		})
+	}
+}
+
+func measureSeedScale(t *testing.T, count, baseCount, percent int) seedScaleResult {
+	root, err := filepath.Abs(seedScaleRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Long OS temporary prefixes set a lower bound. Use a short acceptance
+	// directory for a reproducible 40-byte absolute root.
+	root += strings.Repeat("x", max(0, 40-len(root)))
+	r := seedScaleResult{Files: count, BaseFiles: baseCount, RootLength: len(root), UnchangedPercent: percent}
+	att := seedScaleFixture(t, root, count, baseCount, percent)
+	seedScaleSnapshot(t, root, att, &r)
+	// The writer and snapshot have gone out of scope. Reload is a separate
+	// measurement. The OS peak is cumulative, even after a GC.
+	runtime.GC()
+	info, err := os.Stat("completed.journal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.JournalBytes = info.Size()
+	start := time.Now()
+	loaded, err := readJournal("completed.journal")
+	r.JournalLoadSeconds = time.Since(start).Seconds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.JournalEntries = len(loaded.entries)
+	r.AfterJournalReload = seedScaleMemory()
+	runtime.KeepAlive(loaded)
 	return r
 }
 
@@ -210,36 +312,65 @@ func seedScaleHeap() uint64 {
 	runtime.ReadMemStats(&m)
 	return m.HeapInuse
 }
+func seedScaleMemory() seedScalePhase { return seedScalePhase{seedScaleHeap(), seedScaleRSSBytes()} }
 
-func seedScaleSnapshot(t *testing.T, p *seedScaleProvider, att *BaseAttestation, r *seedScaleResult, sample func()) {
-	mgr := NewBackupManager(BackupConfig{Paths: []string{seedScaleRoot}, Provider: p})
+func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedScaleResult) {
+	p := newSeedScaleProvider(t)
+	defer p.Close()
+	mgr := NewBackupManager(BackupConfig{Paths: []string{root}, Provider: p})
+	runtime.GC()
+	stop := make(chan struct{})
+	peak := make(chan uint64, 1)
+	r.PeakHeapBytes = seedScaleHeap()
+	go func() {
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		var high uint64
+		for {
+			select {
+			case <-ticker.C:
+				high = max(high, seedScaleHeap())
+			case <-stop:
+				peak <- high
+				return
+			}
+		}
+	}()
+	defer func() {
+		close(stop)
+		r.PeakHeapBytes = max(r.PeakHeapBytes, <-peak, r.AfterWalk.HeapBytes, r.AfterBaseDecode.HeapBytes, r.AfterSnapshot.HeapBytes)
+		r.PeakRSSBytes = r.AfterSnapshot.PeakRSSBytes
+	}()
 	start := time.Now()
 	files, err := mgr.collectBackupFiles()
 	r.WalkSeconds = time.Since(start).Seconds()
 	if err != nil {
 		t.Fatal(err)
 	}
-	sample()
+	r.AfterWalk = seedScaleMemory()
 	base, reason := fetchServerOwnedBase(t.Context(), p, seedScaleBase, seedScaleIdentity, att)
 	if base == nil || len(base.Files) != r.BaseFiles {
 		t.Fatalf("expected %d base files: %s", r.BaseFiles, reason)
 	}
-	sample()
-	j, _, err := openSnapshotJournal(".", seedScaleIdentity, journalMaxAge)
+	r.AfterBaseDecode = seedScaleMemory()
+	j, _, err := createFreshJournalWithID("seed.journal", seedScaleIdentity, p.SnapshotID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Complete closes the journal before removing it. Save that exact file.
 	restore := setJournalRemoveFnForTest(func(name string) error { return os.Rename(name, "completed.journal") })
 	defer restore()
 	snap, err := createSnapshotWithProgress(t.Context(), p, files, nil, j, base, nil, withRunIdentity(seedScaleIdentity))
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.AfterSnapshot = seedScaleMemory()
+	if p.planned != r.uploads() {
+		t.Fatalf("PrepareUploads planned %d files, want %d", p.planned, r.uploads())
+	}
 	if len(snap.Files) != len(files) || snap.BaseSnapshotID != base.ID {
 		t.Fatal("incomplete snapshot or missing base")
 	}
 	r.ManifestBytes = p.manifestBytes.Load()
-	sample()
 	runtime.KeepAlive(base)
+	runtime.KeepAlive(snap)
 }

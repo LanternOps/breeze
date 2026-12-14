@@ -7,15 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/storagesession"
 )
 
 const (
@@ -23,8 +27,7 @@ const (
 	seedScaleGroupSize = 500
 )
 
-// Use the walker's root label as the relative source root too, so the host's
-// temporary directory length affects neither path in a manifest entry.
+// The manifest uses the walker label, independent of the absolute source root.
 func seedScaleFile(i int) (string, int64) {
 	group := i / seedScaleGroupSize
 	dir := fmt.Sprintf("%s/g%05d/", seedScaleRoot, group) + strings.Repeat("sub/", 10-group%11)
@@ -57,12 +60,10 @@ func seedScaleFile(i int) (string, int64) {
 	return name, int64(size)
 }
 
-// Stream a prior version of each base file to disk. A size change forces
-// uploads and journal records even for a selection entirely in the base.
-func seedScaleFixture(t *testing.T, count, baseCount int) (*seedScaleProvider, *BaseAttestation) {
+// Stream the base to disk. Spread unchanged files evenly, rounding down.
+func seedScaleFixture(t *testing.T, root string, count, baseCount, percent int) *BaseAttestation {
 	t.Helper()
-	p := &seedScaleProvider{basePath: "base.json"}
-	f, err := os.Create(p.basePath)
+	f, err := os.Create("base.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func seedScaleFixture(t *testing.T, count, baseCount int) (*seedScaleProvider, *
 	var zeros [16778 + 49152]byte
 	for i := 0; i < count; i++ {
 		name, size := seedScaleFile(i)
-		local := filepath.FromSlash(name)
+		local := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(name, seedScaleRoot+"/")))
 		if i%seedScaleGroupSize == 0 {
 			if err := os.MkdirAll(filepath.Dir(local), 0755); err != nil {
 				t.Fatal(err)
@@ -91,13 +92,23 @@ func seedScaleFixture(t *testing.T, count, baseCount int) (*seedScaleProvider, *
 			if i > 0 {
 				w.WriteByte(',')
 			}
-			total += size + 1
+			mod := time.Unix(1700000000, 0).UTC()
+			if (i+1)*percent/100 != i*percent/100 {
+				info, err := os.Stat(local)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mod = info.ModTime().UTC()
+			} else {
+				size++
+			}
+			total += size
 			entry := SnapshotFile{
 				SourcePath: local,
 				BackupPath: ensureGzipExtension(path.Join(snapshotRootDir, seedScaleBase, snapshotFilesDir, name)),
-				Size:       size + 1,
-				ModTime:    time.Unix(1700000000, 0).UTC(),
-				Checksum:   digestBytes(zeros[:size+1]).SHA256,
+				Size:       size,
+				ModTime:    mod,
+				Checksum:   digestBytes(zeros[:size]).SHA256,
 				Mode:       0644,
 			}
 			if err := enc.Encode(entry); err != nil {
@@ -109,11 +120,11 @@ func seedScaleFixture(t *testing.T, count, baseCount int) (*seedScaleProvider, *
 	if err := w.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	d, err := digestLocalFile(p.basePath)
+	d, err := digestLocalFile(f.Name())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p, &BaseAttestation{ManifestKey: seedScaleBaseKey, ManifestSHA256: d.SHA256, ManifestSize: d.Size}
+	return &BaseAttestation{ManifestKey: seedScaleBaseKey, ManifestSHA256: d.SHA256, ManifestSize: d.Size}
 }
 
 const (
@@ -122,45 +133,120 @@ const (
 	seedScaleIdentity = "seed-scale"
 )
 
-// Only the input fixture lives on disk. Never retain upload bodies or keys.
+// Keep the real writer's plan copy, key index and batch cache alive through
+// publication. Observe only counts, including an explicit zero-upload plan.
 type seedScaleProvider struct {
-	basePath      string
+	*storagesession.WriteProvider
+	planned       int
 	manifestBytes atomic.Int64
 }
 
+func (p *seedScaleProvider) PrepareUploads(entries []providers.PlannedUpload) {
+	p.planned = len(entries)
+	p.WriteProvider.PrepareUploads(entries)
+}
+
 func (p *seedScaleProvider) UploadWithDigest(ctx context.Context, local, remote string) (providers.UploadDigest, error) {
-	if err := ctx.Err(); err != nil {
-		return providers.UploadDigest{}, err
-	}
-	d, err := digestLocalFile(local)
+	d, err := p.WriteProvider.UploadWithDigest(ctx, local, remote)
 	if err == nil && isManifestPath(remote) {
 		p.manifestBytes.Store(d.Size)
 	}
 	return d, err
 }
 
-func (p *seedScaleProvider) Upload(local, remote string) error {
-	_, err := p.UploadWithDigest(context.Background(), local, remote)
-	return err
+const seedScaleOrigin = "https://seed.invalid"
+
+func newSeedScaleProvider(t *testing.T) *seedScaleProvider {
+	t.Helper()
+	expiry := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
+	d := &storagesession.Descriptor{
+		Version:           storagesession.ProtocolVersion,
+		SessionID:         "0b6f0c7e-3d2a-4f5b-9e1c-8a7d6c5b4a39",
+		Token:             strings.Repeat("s", 43),
+		BaseURL:           seedScaleOrigin,
+		ExpiresAt:         expiry,
+		Deadline:          expiry,
+		Capabilities:      []string{"resolve_batch", "renew", "put", "multipart", "list", "delete", "resume"},
+		MaxBatch:          100,
+		Scope:             storagesession.ScopeSnapshotWrite,
+		SnapshotID:        "snapshot-00000000-0000-4000-8000-000000000002",
+		PartSizeBytes:     64 << 20,
+		ConditionalWrites: true,
+	}
+	creds := storagesession.Credentials{AgentID: "agent-7c1d", AgentToken: "test", ControlPlaneOrigins: []string{seedScaleOrigin}}
+	client := &http.Client{Transport: seedScaleTransport{}}
+	writer, err := storagesession.NewWriteProvider(t.Context(), d, creds, storagesession.Options{
+		ControlClient: client, StorageClient: client, ControlCallsPerMinute: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &seedScaleProvider{WriteProvider: writer, planned: -1}
 }
 
-func (p *seedScaleProvider) Download(remote, local string) error {
-	if remote != seedScaleBaseKey {
-		return providers.ErrObjectNotFound
+// Serve the session protocol in-process without sockets. Only small control
+// replies use a recorder. No requests or uploaded content survive a call.
+type seedScaleTransport struct{}
+
+func (seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		defer req.Body.Close()
 	}
-	in, err := os.Open(p.basePath)
-	if err != nil {
-		return err
+	w := httptest.NewRecorder()
+	switch req.Method {
+	case http.MethodGet:
+		if req.URL.Path != "/base" {
+			return nil, fmt.Errorf("unexpected GET %s", req.URL)
+		}
+		f, err := os.Open("base.json")
+		if err != nil {
+			return nil, err
+		}
+		res := w.Result()
+		res.Body = f
+		res.ContentLength = -1
+		return res, nil
+	case http.MethodPut:
+		if _, err := io.Copy(io.Discard, req.Body); err != nil {
+			return nil, err
+		}
+		w.Header().Set("ETag", `"seed"`)
+		return w.Result(), nil
+	case http.MethodPost:
+	default:
+		return nil, fmt.Errorf("unexpected method %s", req.Method)
 	}
-	defer in.Close()
-	out, err := os.Create(local)
-	if err != nil {
-		return err
+	w.Header().Set("Date", time.Now().UTC().Format(http.TimeFormat))
+	var reply any = struct{}{}
+	switch path.Base(req.URL.Path) {
+	case "renew":
+		reply = map[string]string{"expiresAt": time.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339)}
+	case "objects:resolve":
+		var batch struct{ Requests []map[string]any }
+		if err := json.NewDecoder(req.Body).Decode(&batch); err != nil {
+			return nil, err
+		}
+		for _, obj := range batch.Requests {
+			obj["url"] = seedScaleOrigin + "/object"
+			if obj["key"] == seedScaleBaseKey {
+				obj["url"] = seedScaleOrigin + "/base"
+			}
+			obj["expiresAt"] = time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339)
+			headers := map[string]string{}
+			if size, ok := obj["size"].(float64); ok {
+				headers["content-length"] = strconv.FormatInt(int64(size), 10)
+			}
+			obj["headers"] = headers
+		}
+		reply = map[string]any{"objects": batch.Requests, "denied": []any{}}
+	case "multipart:create":
+		reply = map[string]string{"uploadId": "seed-manifest"}
+	case "multipart:complete", "multipart:abort", "objects:delete":
+	default:
+		return nil, fmt.Errorf("unexpected control request %s", req.URL)
 	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
+	if err := json.NewEncoder(w).Encode(reply); err != nil {
+		return nil, err
+	}
+	return w.Result(), nil
 }
-
-func (*seedScaleProvider) List(string) ([]string, error) { return nil, nil }
-
-func (*seedScaleProvider) Delete(string) error { return nil }

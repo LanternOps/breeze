@@ -3,6 +3,7 @@
 package backup
 
 import (
+	"fmt"
 	"os"
 	"unsafe"
 
@@ -45,4 +46,19 @@ func seedScaleSparse(f *os.File, size int64) error {
 		return err
 	}
 	return f.Truncate(size)
+}
+
+func seedScaleCapacity(dir string, bytes, _ uint64) error {
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	var free uint64
+	if err := windows.GetDiskFreeSpaceEx(p, &free, nil, nil); err != nil {
+		return err
+	}
+	if free < bytes {
+		return fmt.Errorf("%s: need %d free bytes, have %d", dir, bytes, free)
+	}
+	return nil
 }
