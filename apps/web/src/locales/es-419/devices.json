@@ -2994,7 +2994,8 @@
       "bulkWakeLookupFailedSkipped": "{{count}} no se pudieron verificar, inténtalo de nuevo",
       "bulkWakeAllLookupFailed": "No se envió ningún wake: {{count}} no se pudieron verificar, inténtalo de nuevo",
       "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará cuando el dispositivo se reconecte",
-      "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página."
+      "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página.",
+      "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
     },
     "tryAgain": "Intentar otra vez",
     "unknownDevice": "Desconocido",

@@ -2994,7 +2994,8 @@
       "bulkWakeLookupFailedSkipped": "{{count}} n'ont pas pu être vérifiés, réessayez",
       "bulkWakeAllLookupFailed": "Aucun réveil envoyé : {{count}} n'ont pas pu être vérifiés, réessayez",
       "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera à la reconnexion de l'appareil",
-      "matchingOrgUnknown": "Impossible de déterminer l’organisation des appareils correspondants. Cochez plutôt les appareils de la page."
+      "matchingOrgUnknown": "Impossible de déterminer l’organisation des appareils correspondants. Cochez plutôt les appareils de la page.",
+      "matchingBusy": "Une autre action est encore en cours. Réessayez lorsqu’elle sera terminée."
     },
     "tryAgain": "Réessayer",
     "unknownDevice": "Inconnu",

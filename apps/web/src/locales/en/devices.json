@@ -3000,7 +3000,8 @@
       "bulkWakeLookupFailedSkipped": "{{count}} could not be checked, try again",
       "bulkWakeAllLookupFailed": "No wake sent: {{count}} could not be checked, try again",
       "scriptQueuedOneOffline": "Script \"{{script}}\" queued for {{hostname}} — runs when the device reconnects",
-      "matchingOrgUnknown": "The organization of the matching devices could not be determined. Tick the devices on the page instead."
+      "matchingOrgUnknown": "The organization of the matching devices could not be determined. Tick the devices on the page instead.",
+      "matchingBusy": "Another action is still running. Try again when it finishes."
     },
     "tryAgain": "Try again",
     "unknownDevice": "Unknown",

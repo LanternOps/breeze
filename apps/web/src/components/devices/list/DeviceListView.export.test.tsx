@@ -146,6 +146,52 @@ describe('DeviceListView: CSV export', () => {
   });
 });
 
+describe('DeviceListView: CSV export of an all-matching selection', () => {
+  async function selectAllMatching() {
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
+  }
+
+  it('exports the matching set as a query, without row ids', async () => {
+    const server = serve(3214);
+    renderView();
+    await selectAllMatching();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-selection`));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    expect(exportBodies(server)[0]!.rowIds).toBeUndefined();
+  });
+
+  it('with a row unticked since, the selection item is disabled and posts nothing', async () => {
+    const server = serve(3214);
+    renderView();
+    await selectAllMatching();
+    fireEvent.click(within(screen.getByTestId(`${LIST}-table`)).getByTestId(`${LIST}-table-select-agent:${uuid(2)}`));
+    await openExport();
+    const item = await screen.findByTestId(`${LIST}-export-selection`);
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(item);
+    expect(exportBodies(server)).toHaveLength(0);
+  });
+});
+
+describe('DeviceListView: CSV export network failure', () => {
+  it('a network failure says the export failed, not the browser\'s raw message', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }), (url) => {
+      if (url === '/devices/query/export') throw new TypeError('Failed to fetch');
+      return undefined;
+    });
+    renderView();
+    await openExport();
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-page`));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The export failed. Try again.' })),
+    );
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
+});
+
 describe('DeviceListView: grid view', () => {
   it('draws the same page as cards from the same source, with the pager', async () => {
     const server = serve(120);

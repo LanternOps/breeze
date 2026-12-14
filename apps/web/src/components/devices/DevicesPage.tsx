@@ -553,7 +553,8 @@ export default function DevicesPage() {
         : 'selected devices';
 
   const scriptTargetOs = useMemo(() => {
-    const unique = [...new Set(scriptTargetDevices.map(d => d.os))];
+    // A device the new list resolved but never showed has no OS here (#13860).
+    const unique = [...new Set(scriptTargetDevices.map(d => d.os).filter(Boolean))];
     return unique.length > 0 ? unique : undefined;
   }, [scriptTargetDevices]);
 
@@ -2587,6 +2588,15 @@ export default function DevicesPage() {
   // organization, a listed row's, or the site the resolution gave), and for a
   // site move its current site.
   const handleListV2Matching: DeviceMatchingHandler = async (id, { deviceIds, knownRows, moveFacts }) => {
+    // The list's dialog has closed on the user's confirm: never end in silence.
+    if (actionInProgress) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.matchingBusy') });
+      return;
+    }
+    if (deviceIds.length === 0) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyAction') });
+      return;
+    }
     const limits = DEVICE_BULK_ACTIONS[id];
     const known = new Map(knownRows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
     const siteById = new Map((moveFacts ?? []).map((fact) => [fact.id, fact.siteId]));
@@ -2625,6 +2635,10 @@ export default function DevicesPage() {
     listV2MatchingIds.current = new Set(deviceIds);
     if (id === 'delete-manual') {
       setPendingBulkDeleteManual(targets);
+      return;
+    }
+    if (id === 'send-message') {
+      setMessageDevices(targets);
       return;
     }
     // The confirm dialog of the list stood in for the page's own: the server

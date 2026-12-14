@@ -410,6 +410,28 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(await screen.findByTestId('pick-script')).toBeInTheDocument();
   });
 
+  it('a confirmed "all matching" message opens the message dialog for the resolved devices', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('send-message', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a confirmed "all matching" manual-asset delete asks first and sends no agent command', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('delete-manual', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(await screen.findByTestId('confirm-bulk-delete-manual')).toBeInTheDocument();
+    expect(sendBulkCommand).not.toHaveBeenCalled();
+  });
+
   it('a one-organization action whose organization cannot be told says so and runs nothing', async () => {
     setPreview('on');
     render(<DevicesPage />);

@@ -281,4 +281,63 @@ describe('DeviceListView: select all matching', () => {
     expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull();
     expect(onMatchingTargets).not.toHaveBeenCalled();
   });
+
+  it('unticking a row after the count asks the server to count again without it', async () => {
+    const server = serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } } });
+    renderView();
+    await selectAllMatching();
+    await waitFor(() => expect(targetsCalls(server).some((c) => c.countOnly)).toBe(true));
+    fireEvent.click(within(screen.getByTestId(`${LIST}-table`)).getByTestId(`${LIST}-table-select-agent:${uuid(4)}`));
+    await waitFor(() =>
+      expect(targetsCalls(server).some((c) => c.countOnly && c.excluded.includes(`agent:${uuid(4)}`))).toBe(true),
+    );
+  });
+
+  it('the dialog and the page use the resolution, not the earlier count', async () => {
+    serve({
+      counts: { reboot: { eligible: 480, overCap: false, blockReason: null } },
+      resolution: resolution({ eligibleIds: [uuid(1), uuid(2)], eligibleCount: 2 }),
+    });
+    renderView();
+    await selectAllMatching();
+    const reboot = await screen.findByTestId(`${LIST}-bulk-action-reboot`);
+    await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(reboot);
+    expect(await screen.findByTestId(`${LIST}-matching-eligible`)).toHaveTextContent('Included: 2');
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    expect(onMatchingTargets.mock.calls[0]![1].deviceIds).toEqual([uuid(1), uuid(2)]);
+  });
+
+  it.each([
+    ['mixedOrg', { blockReason: 'mixedOrg', eligibleIds: [] }],
+    ['belowMin', { blockReason: 'belowMin', eligibleIds: [], eligibleCount: 0 }],
+    ['nothing eligible', { eligibleIds: [], eligibleCount: 0 }],
+  ])('a set that became blocked (%s) by confirm time is refused in the dialog', async (_name, block) => {
+    serve({
+      counts: { reboot: { eligible: 3, overCap: false, blockReason: null } },
+      resolution: resolution(block as Record<string, unknown>),
+    });
+    renderView();
+    await selectAllMatching();
+    const reboot = await screen.findByTestId(`${LIST}-bulk-action-reboot`);
+    await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(reboot);
+    expect(await screen.findByTestId(`${LIST}-matching-blocked`)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    expect(onMatchingTargets).not.toHaveBeenCalled();
+  });
+
+  it('cancel runs nothing', async () => {
+    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    renderView();
+    await selectAllMatching();
+    const reboot = await screen.findByTestId(`${LIST}-bulk-action-reboot`);
+    await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(reboot);
+    const dialog = await screen.findByTestId(`${LIST}-matching-confirm`);
+    fireEvent.click(within(dialog.parentElement!.parentElement!).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull());
+    expect(onMatchingTargets).not.toHaveBeenCalled();
+  });
 });

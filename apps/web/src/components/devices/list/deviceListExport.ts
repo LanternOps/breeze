@@ -39,12 +39,17 @@ export async function downloadDeviceListCsv(request: {
 }): Promise<void> {
   const body: Record<string, unknown> = { query: request.query, columns: request.columns };
   if (request.rowIds) body.rowIds = request.rowIds;
-  const res = await fetchWithAuth('/devices/query/export', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    skipOrgIdInjection: true, // the org scope is in the query
-  });
+  let res: Response;
+  try {
+    res = await fetchWithAuth('/devices/query/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      skipOrgIdInjection: true, // the org scope is in the query
+    });
+  } catch (err) {
+    throw new Error(i18n.t('devices:deviceListV2.export.failed'), { cause: err });
+  }
   if (!res.ok) {
     let message = i18n.t('devices:deviceListV2.export.failed');
     try {

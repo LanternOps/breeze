@@ -382,6 +382,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       resolution = await resolveMatchingTargets(query, excluded, action.id);
     } catch (err) {
       console.error(`[devices] resolving the matching selection for "${action.id}" failed`, err);
+      if (seq !== matchingSeq.current) return;
       showToast({ type: 'error', message: err instanceof Error && err.message ? err.message : t('deviceListV2.matching.requestFailed') });
       return;
     }
