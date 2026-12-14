@@ -29,6 +29,31 @@ Driver: #13031 (a 2,200-device self-hosted install where the single API process 
   device UPDATE's omitted-column versus explicit-NULL semantics need their own design.
 - W05 Other agent routes by weight.
 - W06 Rate limiter Redis round trips and request-path logging.
+  Measured 2026-12-13 (#13889) on main with the real-Postgres + real-Redis hot-path test, steady state, counted by
+  wrapping ioredis `sendCommand` (a pipeline or MULTI is one round trip). Now pinned in
+  `agentHotPathQueryBudget.integration.test.ts`:
+
+  | Path | Commands / round trips |
+  |---|---|
+  | Agent auth, every HTTP agent route | 31 / 7 |
+  | `POST /heartbeat` (agent auth + route, policy-cache miss) | 46 / 22 |
+  | `PUT /eventlogs` | 52 / 12 |
+  | Other simulator routes and the HTTP command result | 31 / 7 |
+  | WS pong / WS command result | 1 / 1 and 0 / 0 |
+
+  Agent auth's seven round trips: credential-lookup source charge, per-(agent, source) bucket, per-agent bucket, org
+  device-count read, per-org bucket, tenant-state read, source refund. Each bucket's MULTI/EXEC already goes out as one
+  write. The seven round trips come from buckets that depend on each other (a refused request must not charge the next
+  bucket) and sit in different Cluster slots, so they cannot share a script or a round trip without renaming keys.
+  A single-EVAL version of the bucket was built and dropped (#14007): it saved commands, not round trips, and its CPU
+  saving was unmeasured. A cached-script version (EVALSHA through ioredis `defineCommand`) is worth reconsidering only
+  with a matched-load comparison that shows at least 2% lower API CPU per request, no material Redis CPU increase and no
+  p99 regression, plus a capability probe so older or restricted Redis servers keep the MULTI path.
+  `requestPathLogger.ts` builds and prints two lines per request and discards nothing; left alone.
+- W07 Bounded automatic preparation (merged in #13931).
+- W08 Perf lab runs with the flag on (merged in #13939).
+
+W02–W05 were cancelled as superseded by W07.
 
 ## Not planned
 - Preparing every query globally: the driver never deallocates, so the per-connection statement cache is unbounded, and
