@@ -83,7 +83,7 @@ func (l lostAckTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return nil, io.ErrUnexpectedEOF
 }
 

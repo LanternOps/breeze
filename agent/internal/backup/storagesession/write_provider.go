@@ -15,6 +15,7 @@ import (
 	"hash"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -1533,12 +1534,11 @@ func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key stri
 	}
 	if err != nil {
 		err = mapErr(err)
-		var status *storageStatusError
 		var transport *storageTransportError
 		// A proxy may return a 5xx after the store committed the PUT.
 		// Check before retrying, including on non-conditional stores.
 		ambiguous := errors.As(err, &transport)
-		if errors.As(err, &status) {
+		if status, ok := errors.AsType[*storageStatusError](err); ok {
 			ambiguous = status.status == http.StatusPreconditionFailed ||
 				(status.status >= 500 && isRetryableStatus(status.status))
 		}
@@ -1609,9 +1609,7 @@ func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expecte
 					first = err
 					stop()
 				}
-				for k, ok := range matches {
-					results[k] = ok
-				}
+				maps.Copy(results, matches)
 			})
 		}
 		wg.Wait()

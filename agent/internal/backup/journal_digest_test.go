@@ -150,7 +150,7 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 			var published atomic.Bool
 			client := &http.Client{Transport: headTransport(func(r *http.Request) (*http.Response, error) {
 				if mode == "match" && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/objects:resolve") {
-					defer r.Body.Close()
+					defer func() { _ = r.Body.Close() }()
 					var req struct {
 						Requests []struct{ Method, Key, MD5 string }
 					}
@@ -163,7 +163,7 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 				}
 				if mode == "match" && r.Method == http.MethodPut && r.URL.String() == "https://store.example/manifest" {
-					defer r.Body.Close()
+					defer func() { _ = r.Body.Close() }()
 					data, err := io.ReadAll(r.Body)
 					sum := md5.Sum(data)
 					if err != nil || r.Header.Get("Content-MD5") != base64.StdEncoding.EncodeToString(sum[:]) || published.Swap(true) {
@@ -175,7 +175,7 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 					return nil, errors.New("only metadata checks allowed")
 				}
-				defer r.Body.Close()
+				defer func() { _ = r.Body.Close() }()
 				var req struct{ Keys []string }
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Keys) != 2 || req.Keys[0] != keys[0] || req.Keys[1] != keys[1] {
 					t.Errorf("unexpected HEAD keys %v err %v", req.Keys, err)
@@ -227,7 +227,7 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 					t.Fatalf("file %d reuse %v checked %v err %v", i, reuse, checked, err)
 				}
 			}
-			if n := calls.Load(); n != 1 && !(mode == "502" && n == 2) {
+			if n := calls.Load(); n != 1 && (mode != "502" || n != 2) {
 				t.Fatalf("HEAD calls %d", n)
 			}
 			if mode == "match" {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -65,7 +66,11 @@ func (r probeRecord) save(name string) {
 	if err != nil {
 		return
 	}
-	defer os.Remove(f.Name())
+	defer func() {
+		if err := os.Remove(f.Name()); err != nil && !os.IsNotExist(err) {
+			slog.Warn("Failed to remove temporary digest cache file", "error", err)
+		}
+	}()
 	err = json.NewEncoder(f).Encode(r)
 	if closeErr := f.Close(); err == nil && closeErr == nil {
 		_ = os.Rename(f.Name(), name)
