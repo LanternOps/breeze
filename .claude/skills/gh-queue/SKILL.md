@@ -147,7 +147,7 @@ About 1 s per advisory. Do the whole list every round; never only the triage one
 
 **Drafts — not reviewed (Todd, 2026-10-29).** A PR with `isDraft=true` gets no review of any kind: no code review, no design-level COMMENT review, no step-0 screen, no subagents, even when its body asks for early feedback. It enters the queue when the author marks it ready for review. In the report, list open drafts on one line ("Drafts, not reviewed: #A, #B") and do not bucket them. One exception to watch for: if a draft's last comment hands the merge or review decision to me (as on #859, which sat 18 days as a draft after the author had addressed every blocker), flag that draft on the same line so I can decide whether to ask the author to mark it ready. Do not review it.
 
-**Dependabot — "will auto-rebase" is a recurring queue.md lie.** Dependabot only auto-rebases trivial conflicts, NOT lockfile conflicts. For any "auto-rebase pending" PR, check `commits.last.committedDate` vs the note date; if stale, post `@dependabot rebase` explicitly, then merge **sequentially** (10-15s between admin-merges) so GH's mergeability recompute keeps up.
+**Dependabot — "will auto-rebase" is a recurring queue.md lie.** Dependabot only auto-rebases trivial conflicts, NOT lockfile conflicts. For any "auto-rebase pending" PR, check `commits.last.committedDate` vs the note date; if stale, post `@dependabot rebase` explicitly, then wait for the new head to pass review and CI. Enqueue each green PR with `gh pr merge <N>`.
 
 ### 2. Triage round
 
@@ -245,7 +245,7 @@ gh api graphql -f query='mutation($id:ID!,$body:String!){addDiscussionComment(in
 
 ### 5. Closing — rules differ by type
 
-- **PRs:** `main` is behind the merge queue (since 2026-09-07) — a bare `gh pr merge <N> --repo LanternOps/breeze` enqueues; the queue squashes and lands it serially after the full `CI Success` gate. Never `--admin` (bypasses the queue and rebuilds every entry behind it), per CLAUDE.md "PR Merge Process".
+- **PRs:** `main` is behind the merge queue (since 2026-09-07) — a bare `gh pr merge <N> --repo LanternOps/breeze` enqueues; the queue squashes and lands it serially after `CI Success` and the pinned `CI Gate` pass. Never `--admin` (bypasses the queue and rebuilds every entry behind it), per CLAUDE.md "PR Merge Process".
 - **Discussions:** I *can* close my own. Comment first, then close with a reason:
   ```bash
   gh api graphql -f query='mutation($id:ID!){closeDiscussion(input:{discussionId:$id,reason:RESOLVED}){discussion{number closed}}}' -f id="$DID"
