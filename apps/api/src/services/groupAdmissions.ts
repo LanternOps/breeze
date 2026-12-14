@@ -31,6 +31,7 @@ import { auditLogs, deviceGroups } from '../db/schema';
 import { buildAuditLogParams, type RequestLike } from './auditEvents';
 import { markRequestAuditWritten } from './auditRequestTracking';
 import { reviewableGroupIds } from './executionGroupMembers';
+import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
 import { createRuleAloneScan } from './executionTargetGating';
 import { evaluateFilter, type FilterConditionGroup } from './filterEngine';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
@@ -206,6 +207,11 @@ export async function decideGroupAdmissions(
     if (decided.length > 0) {
       await writeDecisions(group, input.action, decided, input.groupRevision, caller);
       await writeDecisionAudit(group, input.action, decided, input.groupRevision, caller);
+      // Admitting, dismissing or removing changes whether a member executes in
+      // the group, and with it how the group's peripheral rule applies to it.
+      if (input.action === 'admit' || input.action === 'dismiss' || input.action === 'remove') {
+        schedulePeripheralReconcileForGroupStanding(group.id, `group_admission_${input.action}`, decided.map((d) => d.id));
+      }
     }
     return { ok: true, results, groupRevision: locked.filter_revision };
   });

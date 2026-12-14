@@ -202,7 +202,12 @@ function monitorActs(definition: { kind: string | null; responses: unknown; recu
 }
 
 /** Cumulative/replace attachment resolution over the RAW links of each assigned policy and its parent. */
-async function monitorsFromAssignments(deviceId: string, assignments: AssignmentRow[], executor: DbExecutor): Promise<MonitorResolution> {
+async function monitorsFromAssignments(
+  deviceId: string,
+  assignments: AssignmentRow[],
+  executor: DbExecutor,
+  everyMonitorActs = false,
+): Promise<MonitorResolution> {
   if (assignments.length === 0) return { kind: 'resolved', monitors: [] };
 
   const policyIds = new Set<string>();
@@ -245,7 +250,7 @@ async function monitorsFromAssignments(deviceId: string, assignments: Assignment
   const inheritanceByPolicy = new Map<string, MonitorsInheritance>();
   const acting = new Set<string>();
   for (const row of attachmentRows) {
-    if (monitorActs(row)) acting.add(row.monitorId);
+    if (everyMonitorActs || monitorActs(row)) acting.add(row.monitorId);
     const list = byPolicy.get(row.configPolicyId) ?? [];
     list.push({ configPolicyId: row.configPolicyId, monitorId: row.monitorId, enabled: row.enabled, overrides: row.overrides ?? null });
     byPolicy.set(row.configPolicyId, list);
@@ -316,7 +321,14 @@ export async function resolveMonitorsForDevice(
   deviceId: string,
   executor: DbExecutor = db,
   opts?: DevicePolicySetOpts,
+  /**
+   * Resolve every monitor as one that acts: a `device_group` assignment
+   * counts only where the device executes in the group. For a caller that
+   * acts because of a monitor's alert (`alertRuleGroupReach.ts`).
+   */
+  resolveOptions: { everyMonitorActs?: boolean } = {},
 ): Promise<MonitorResolution> {
+  const everyMonitorActs = resolveOptions.everyMonitorActs ?? false;
   // #8053 W1a-1: the heartbeat passes its hierarchy; other callers read below.
   const passed = hierarchyFor(deviceId, opts);
   const set = policySetFor(deviceId, opts);
@@ -328,7 +340,7 @@ export async function resolveMonitorsForDevice(
     if (!applicable.some((c) => c.links.monitors)) return { kind: 'resolved', monitors: [] };
     return monitorsFromAssignments(deviceId, applicable.map((c) => ({
       policyId: c.policyId, parentPolicyId: c.parentPolicyId, level: c.level, targetId: c.targetId, priority: c.priority, createdAt: c.assignmentCreatedAt,
-    })), executor);
+    })), executor, everyMonitorActs);
   }
   const [device] = passed
     ? [{ id: passed.deviceId, orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]
@@ -423,7 +435,7 @@ export async function resolveMonitorsForDevice(
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
-  return monitorsFromAssignments(deviceId, assignments, executor);
+  return monitorsFromAssignments(deviceId, assignments, executor, everyMonitorActs);
 }
 
 export async function resolveMonitorOverrideForDevice(
