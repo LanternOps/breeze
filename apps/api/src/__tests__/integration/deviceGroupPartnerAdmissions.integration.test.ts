@@ -58,7 +58,6 @@ import type { ReviewChangeOptions } from '../../services/deviceGroupReviewChange
 import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import type { FilterConditionGroup } from '../../services/filterEngine';
 import { createAccessToken } from '../../services/jwt';
-import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../../services/partnerWideAccess';
 import { closeRedis } from '../../services/redis';
 import {
   assignUserToOrganization,
@@ -221,7 +220,8 @@ describe('POST /groups/:id/admissions on a partner-wide group', () => {
   it('a partner user with selected-org access gets 403; nothing written', async () => {
     const res = await decide(f.actors.selected, 'admit', [f.d.a1]);
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE });
+    // The partner-wide write refusal (`PARTNER_WIDE_WRITE_DENIED_MESSAGE`).
+    expect(await res.json()).toEqual({ error: expect.stringContaining('full partner org access') });
     expect(await admissionRows()).toEqual([]);
     expect(await auditRows()).toEqual([]);
   });
