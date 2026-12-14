@@ -157,12 +157,12 @@ describe('DeviceListView: select all matching', () => {
 
     fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
     await screen.findByTestId(`${LIST}-bulk`);
-    expect(screen.getByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
     expect(screen.queryByTestId(`${LIST}-bulk-action-start-chat`)).toBeNull();
 
     fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
     await waitFor(() => expect(targetsCalls(server).length).toBeGreaterThan(0));
-    expect(screen.getByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
     expect(screen.queryByTestId(`${LIST}-bulk-action-start-chat`)).toBeNull();
     for (const call of targetsCalls(server)) expect(call.actions ?? []).not.toContain('start-chat');
   });
@@ -230,7 +230,7 @@ describe('DeviceListView: select all matching', () => {
     await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(reboot);
     const note = await screen.findByTestId(`${LIST}-matching-device-reported`);
-    expect(note).toHaveTextContent('Selected by Has Software Installed, Hostname, which devices report about themselves.');
+    expect(note).toHaveTextContent('Selected by Software installed, Hostname, which devices report about themselves.');
   });
 
   it('a group whose rule the user cannot read gives the generic note', async () => {

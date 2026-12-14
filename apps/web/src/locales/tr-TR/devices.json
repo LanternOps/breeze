@@ -484,7 +484,7 @@
       },
       "clearSessions": {
         "title": "Oturumları Temizle",
-        "message": "{{hostname}} için tüm etkin uzaktan oturumlar sonlandırılsın mı? Bu, halihazırda terminal, masaüstü veya dosya aktarımı yoluyla bağlı olan tüm kullanıcıların bağlantısını kesecektir.",
+        "message": "{{hostname}} için kendi takılı kalmış uzaktan oturumlarınız sonlandırılsın mı? Bu, sizin başlattığınız ve hiç tamamlanmayan bağlantı denemelerini sonlandırır. Diğer kullanıcıların oturumları ve bağlı oturumlar etkilenmez.",
         "confirm": "Oturumları Temizle"
       },
       "installHomebrew": {
@@ -5704,7 +5704,10 @@
       "edit": "Düzenle",
       "reasons": {
         "manualOnly": "Yalnızca manuel varlıklar için geçerlidir",
-        "removedOnly": "Yalnızca kaldırılmış cihazlar için geçerlidir"
+        "removedOnly": "Yalnızca kaldırılmış cihazlar için geçerlidir",
+        "noBulkAccess": "Cihazlarda toplu eylemleri çalıştırma izniniz yok.",
+        "alreadyOnline": "Zaten çevrimiçi",
+        "notInMaintenance": "Bakım modunda değil"
       }
     },
     "loadError": {

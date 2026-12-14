@@ -480,7 +480,7 @@
       },
       "clearSessions": {
         "title": "Cancella sessioni",
-        "message": "Terminare tutte le sessioni remote attive per {{hostname}}? Verranno disconnessi tutti gli utenti attualmente collegati tramite terminale, desktop o trasferimento file.",
+        "message": "Terminare le tue sessioni remote bloccate per {{hostname}}? Verranno chiusi i tentativi di connessione avviati da te e mai completati. Le sessioni degli altri utenti e quelle connesse non vengono modificate.",
         "confirm": "Cancella sessioni"
       },
       "installHomebrew": {
@@ -5704,7 +5704,10 @@
       "edit": "Modifica",
       "reasons": {
         "manualOnly": "Si applica solo agli asset manuali",
-        "removedOnly": "Si applica solo ai dispositivi rimossi"
+        "removedOnly": "Si applica solo ai dispositivi rimossi",
+        "noBulkAccess": "Non hai l’autorizzazione per eseguire azioni di gruppo sui dispositivi.",
+        "alreadyOnline": "Già online",
+        "notInMaintenance": "Non in manutenzione"
       }
     },
     "loadError": {

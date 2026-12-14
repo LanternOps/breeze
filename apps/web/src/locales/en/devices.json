@@ -484,7 +484,7 @@
       },
       "clearSessions": {
         "title": "Clear Sessions",
-        "message": "End all active remote sessions for {{hostname}}? This will disconnect any users currently connected via terminal, desktop, or file transfer.",
+        "message": "Clear your own stalled remote sessions for {{hostname}}? This ends connection attempts you started that never completed. Other users' sessions and sessions that are connected are not affected.",
         "confirm": "Clear Sessions"
       },
       "installHomebrew": {
@@ -3157,7 +3157,7 @@
         "diskPercent": "Disk %"
       },
       "software": {
-        "installed": "Has Software Installed",
+        "installed": "Software installed",
         "notInstalled": "Missing Software",
         "version": "Software Version",
         "vendor": "Software Vendor"
@@ -3239,7 +3239,7 @@
         "diskPercent": "Disk %"
       },
       "software": {
-        "installed": "Has Software Installed",
+        "installed": "Software installed",
         "notInstalled": "Missing Software",
         "version": "Software Version",
         "vendor": "Software Vendor"
@@ -3333,7 +3333,7 @@
         "diskPercent": "Disk %"
       },
       "software": {
-        "installed": "Has Software Installed",
+        "installed": "Software installed",
         "notInstalled": "Missing Software",
         "version": "Software Version",
         "vendor": "Software Vendor"
@@ -5704,7 +5704,10 @@
       "edit": "Edit",
       "reasons": {
         "manualOnly": "Applies to manual assets only",
-        "removedOnly": "Applies to removed devices only"
+        "removedOnly": "Applies to removed devices only",
+        "noBulkAccess": "You do not have permission to run bulk actions on devices.",
+        "alreadyOnline": "Already online",
+        "notInMaintenance": "Not in maintenance"
       }
     },
     "loadError": {
