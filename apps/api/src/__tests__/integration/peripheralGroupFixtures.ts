@@ -112,7 +112,7 @@ export async function peripheral(t: Tenant, label: string, spec: PolicySpec): Pr
 }
 
 /** A config policy assigned at `level` whose `peripheral_control` link points at a peripheral policy. */
-export async function linkFrom(t: Tenant, level: 'organization' | 'site' | 'device_group', targetId: string, peripheralPolicyId: string): Promise<string> {
+export async function linkFrom(t: Tenant, level: 'organization' | 'site' | 'device_group' | 'device', targetId: string, peripheralPolicyId: string): Promise<string> {
   const db = getTestDb();
   const [policy] = await db.insert(configurationPolicies)
     .values({ orgId: t.orgId, name: `periph-cp-${randomUUID().slice(0, 8)}`, status: 'active' })

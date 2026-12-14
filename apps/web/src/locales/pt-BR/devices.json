@@ -1148,7 +1148,14 @@
         "name_email": "Nome e e-mail",
         "name": "Somente nome",
         "generic": "Genérico"
-      }
+      },
+      "peripheralExplainAdmission": "O dispositivo ainda não foi admitido neste grupo, então até lá a política do grupo se aplica apenas às classes de dispositivo em que é pelo menos tão rígida quanto a regra que o dispositivo recebe de outra forma. A regra do dispositivo por classe:",
+      "peripheralExplain": "Este grupo não é usado para executar nada em seus dispositivos, então a política dele se aplica apenas às classes de dispositivo em que é pelo menos tão rígida quanto a regra que o dispositivo recebe de outra forma. A regra do dispositivo por classe:",
+      "afterAdmission": "Quando o dispositivo for admitido no grupo, esta política se aplicará por completo.",
+      "peripheralRule": "{{action}}, de {{policy}}",
+      "peripheralFromRestriction": "mais rígida, então a política do grupo se aplica",
+      "peripheralNoRule": "Nenhuma classe de dispositivo tem uma regra, então os periféricos são permitidos.",
+      "peripheralClassesUnreadable": "Não foi possível ler a regra do dispositivo por classe de dispositivo. A aba Periféricos mostra as regras que ele recebe."
     }
   },
   "deviceEventLogViewer": {

@@ -1729,7 +1729,10 @@
     "restricting": {
       "line_one": "Gilt als Einschränkung auf {{count}} Gerät",
       "line_other": "Gilt als Einschränkung auf {{count}} Geräten",
-      "detail": "Sie erreicht sie über {{groups}}, eine Gruppe, die sich nach Angaben des Geräts selbst richtet. Hier kann sie Einstellungen nur verschärfen: Jedes Gerät erhält den strengeren Wert dieser Richtlinie und der sonst geltenden."
+      "detail": "Sie erreicht sie über {{groups}}, eine Gruppe, die sich nach Angaben des Geräts selbst richtet. Hier kann sie Einstellungen nur verschärfen: Jedes Gerät erhält den strengeren Wert dieser Richtlinie und der sonst geltenden.",
+      "peripheralDetail": "Sie erreicht sie über {{groups}}, deren Mitglieder sie sind, in der sie aber nicht ausgeführt werden. Dort gilt sie daher nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die sie sonst erhalten.",
+      "awaitingAdmission_one": "{{count}} davon ist noch nicht in die Gruppe aufgenommen; für dieses Gerät gilt sie vollständig, sobald es aufgenommen ist.",
+      "awaitingAdmission_other": "{{count}} davon sind noch nicht in die Gruppe aufgenommen; für diese Geräte gilt sie vollständig, sobald sie aufgenommen sind."
     },
     "copyPolicy": {
       "action": "Kopieren",
