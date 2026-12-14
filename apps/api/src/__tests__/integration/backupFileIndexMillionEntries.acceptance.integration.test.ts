@@ -312,3 +312,12 @@ describe.each(FORMATS)('file index acceptance at 1.1M entries, %s format', (form
     }
   }, 1_800_000);
 });
+
+// #13549 W00b. Select with -t W00b to leave the original 1.1M suite alone.
+const runSeedRows = it.runIf(!!process.env.DATABASE_URL && process.env.BREEZE_BACKUP_ACCEPTANCE === '1' && FORMATS.includes('rows'));
+runSeedRows('W00b hydrates a seed checkpoint and successor as rows', async () => {
+  const { hydrateSeedPair } = await import('./helpers/backupSeedScale');
+  const pair = await hydrateSeedPair('rows');
+  expect(pair.base.rows).toBe(pair.base.entries);
+  expect(pair.successor.rows).toBe(pair.successor.entries);
+}, 7_200_000);
