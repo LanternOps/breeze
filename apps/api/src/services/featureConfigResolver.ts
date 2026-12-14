@@ -1491,13 +1491,35 @@ export async function resolveSoftwarePolicyWinnersForDevices(
 export async function resolvePeripheralControlPolicyForDevice(
   deviceId: string
 ): Promise<string | null> {
+  const candidates = await loadPeripheralControlLinkCandidates(deviceId);
+  return candidates ? peripheralControlLinkWinner(candidates) : null;
+}
+
+/** One `peripheral_control` link that reaches the device through a config-policy assignment. */
+export interface PeripheralControlLinkCandidate {
+  featurePolicyId: string | null;
+  assignmentLevel: string;
+  assignmentTargetId: string;
+  assignmentPriority: number;
+  assignmentCreatedAt: Date;
+}
+
+/**
+ * Every `peripheral_control` link candidate of the device, through its stored
+ * groups among the other levels; null when the device is gone. The winner is
+ * {@link peripheralControlLinkWinner}.
+ */
+export async function loadPeripheralControlLinkCandidates(
+  deviceId: string
+): Promise<PeripheralControlLinkCandidate[] | null> {
   const hierarchy = await loadDeviceHierarchy(deviceId);
   if (!hierarchy) return null;
 
-  const rows = await db
+  return db
     .select({
       featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
       assignmentLevel: configPolicyAssignments.level,
+      assignmentTargetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       assignmentCreatedAt: configPolicyAssignments.createdAt,
     })
@@ -1527,9 +1549,21 @@ export async function resolvePeripheralControlPolicyForDevice(
       configPolicyAssignments.priority,
       configPolicyAssignments.createdAt
     );
+}
 
-  if (rows.length === 0) return null;
-  return sortByHierarchy(rows)[0]!.featurePolicyId;
+/**
+ * The winning peripheral policy id of `candidates` (closest level, then
+ * priority, then createdAt), leaving out `device_group` rows of
+ * `withoutGroupIds`: the winner the device has without those groups.
+ */
+export function peripheralControlLinkWinner(
+  candidates: readonly PeripheralControlLinkCandidate[],
+  withoutGroupIds: ReadonlySet<string> = new Set(),
+): string | null {
+  const kept = candidates.filter((row) =>
+    row.assignmentLevel !== 'device_group' || !withoutGroupIds.has(row.assignmentTargetId.toLowerCase()));
+  if (kept.length === 0) return null;
+  return sortByHierarchy([...kept])[0]!.featurePolicyId;
 }
 
 /**

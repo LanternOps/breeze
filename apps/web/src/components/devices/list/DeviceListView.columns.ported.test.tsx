@@ -225,10 +225,9 @@ describe('column chooser (old columnChooser)', () => {
     expect(screen.queryByTestId(`device-${uuid(1)}-custom-bdr_windows_activation`)).toBeNull();
   });
 
-  // BUG (reported, not fixed): same root cause. normalize() drops a stored column id the
-  // registry does not know at mount, and the custom definitions load after mount, so a
-  // saved choice to show a custom field never comes back after a reload.
-  it.fails('draws the value of a custom field the account has already opted into', async () => {
+  // #14049: a stored column id the registry does not know at mount is kept, so the choice
+  // applies once the custom definitions load.
+  it('draws the value of a custom field the account has already opted into', async () => {
     window.localStorage.setItem(
       'breeze.list.u1.devices',
       JSON.stringify({ v: 1, pageSize: 25, columns: [{ id: 'hostname', visible: true }, { id: 'custom.bdr_windows_activation', visible: true }] }),
@@ -239,11 +238,9 @@ describe('column chooser (old columnChooser)', () => {
     expect((await screen.findByTestId(`device-${uuid(1)}-custom-bdr_windows_activation`)).textContent).toBe('Notification');
   });
 
-  // BUG (reported, not fixed): useListPreferences seeds its column list once from the
-  // registry at mount, and toggleColumn maps over that list, so a custom column whose
-  // definitions arrive after the first render needs a second click. it.fails flips red
-  // when that is fixed, which is the cue to make this a plain `it`.
-  it.fails('ticking a custom field in the picker shows its column on the first click', async () => {
+  // #14049: the preferences are read against the columns known at the toggle, so a custom
+  // column whose definitions arrived after the first render shows on the first click.
+  it('ticking a custom field in the picker shows its column on the first click', async () => {
     serve(withCustomValue, { customDefs: [CUSTOM_DEF] });
     renderView();
     await findRow('host-1');
@@ -252,7 +249,7 @@ describe('column chooser (old columnChooser)', () => {
     expect(await screen.findByTestId(`device-${uuid(1)}-custom-bdr_windows_activation`, {}, { timeout: 500 })).toBeTruthy();
   });
 
-  it('ticking a custom field a second time does show its column (the first click is lost, see above)', async () => {
+  it('ticking a custom field a second time hides its column again', async () => {
     serve(withCustomValue, { customDefs: [CUSTOM_DEF] });
     renderView();
     await findRow('host-1');
@@ -260,8 +257,10 @@ describe('column chooser (old columnChooser)', () => {
     const box = () => within(screen.getByTestId(`${LIST}-columns-option-custom.bdr_windows_activation`)).getByRole('checkbox');
     await screen.findByTestId(`${LIST}-columns-option-custom.bdr_windows_activation`);
     fireEvent.click(box());
-    fireEvent.click(box());
     expect((await screen.findByTestId(`device-${uuid(1)}-custom-bdr_windows_activation`)).textContent).toBe('Notification');
+    fireEvent.click(box());
+    await waitFor(() => expect(screen.queryByTestId(`device-${uuid(1)}-custom-bdr_windows_activation`)).toBeNull());
+    expect(box()).not.toBeChecked();
   });
 });
 

@@ -55,7 +55,14 @@ import { devices, discoveredAssets, manualAssets } from '../../db/schema';
 import { invalidListQuery } from './errors';
 import type { DeviceListField } from './rows';
 import {
+  formatAttentionCell,
+  readDeviceAttentionCounts,
+  type AttentionCountsAuth,
+  type DeviceAttentionCounts,
+} from '../deviceAttentionCounts';
+import {
   assertCompiledGroupsReadable,
+  boundedRead,
   compileDeviceListQuery,
   narrowBranches,
   readDeviceListRows,
@@ -98,12 +105,11 @@ export const deviceListExportBodySchema = z
 export type DeviceListExportBody = z.infer<typeof deviceListExportBodySchema>;
 
 /**
- * Columns the server cannot write: their values are not in the list row.
- * `attention` counts come from a separate endpoint per page; `diskUsage`
- * depends on the browser's volume-scope setting (see `DEVICE_LIST_SORT`).
+ * Columns the server cannot write: `diskUsage` depends on the browser's
+ * volume-scope setting (see `DEVICE_LIST_SORT`). `attention` is not in the
+ * list row either; the export reads its counts after the rows (#14049).
  */
 const NOT_EXPORTABLE = {
-  attention: 'The attention counts are not part of the list row',
   diskUsage: "Disk usage depends on the browser's volume-scope setting",
 } as const satisfies Partial<Record<DeviceListColumnId, string>>;
 
@@ -182,9 +188,16 @@ const isAgent = (row: DeviceSummary) => row.class === 'agent';
 /** CPU, RAM and uptime are live values: blank unless the device is online. */
 const isOnline = (row: DeviceSummary) => row.status === 'online';
 
+/** What a cell may read besides its row: values read after the rows. */
+export interface ExportCellContext {
+  /** Open alerts and tickets by device id, read when the Attention column is exported. */
+  attention?: Readonly<Record<string, DeviceAttentionCounts>>;
+}
+
 /** The value of each column for one row. A new column id fails typecheck until it is mapped here or refused above. */
-const COLUMN_VALUE: Record<ExportableColumn, (row: DeviceSummary) => Cell> = {
+const COLUMN_VALUE: Record<ExportableColumn, (row: DeviceSummary, ctx: ExportCellContext) => Cell> = {
   hostname: (row) => row.displayName || row.hostname,
+  attention: (row, ctx) => (isAgent(row) ? formatAttentionCell(ctx.attention?.[row.id]) : null),
   class: (row) => CLASS_LABELS[row.class],
   type: (row) => (isAgent(row) ? null : deviceRoleLabel(row.assetType ?? 'unknown')),
   organization: (row) => row.orgName || UNKNOWN_ORG_LABEL,
@@ -269,8 +282,15 @@ export function rowIdConditions(rowIds: readonly string[]): Record<DeviceRowClas
 }
 
 /** The CSV text: the header labels, then one line per row. */
-export function devicesToCsv(columns: readonly ExportableColumn[], rows: readonly DeviceSummary[]): string {
-  return [csvRow(columns.map(deviceListExportHeader)), ...rows.map((row) => csvRow(columns.map((column) => COLUMN_VALUE[column](row))))].join('\n');
+export function devicesToCsv(
+  columns: readonly ExportableColumn[],
+  rows: readonly DeviceSummary[],
+  ctx: ExportCellContext = {},
+): string {
+  return [
+    csvRow(columns.map(deviceListExportHeader)),
+    ...rows.map((row) => csvRow(columns.map((column) => COLUMN_VALUE[column](row, ctx)))),
+  ].join('\n');
 }
 
 export type DeviceListExportResult =
@@ -278,7 +298,7 @@ export type DeviceListExportResult =
   | { kind: 'tooLarge'; maxRows: number };
 
 export async function runDeviceListExport(
-  auth: DeviceListAuth,
+  auth: DeviceListAuth & Pick<AttentionCountsAuth, 'allowedSiteIds'>,
   permissions: DeviceListPermissions,
   body: DeviceListExportBody,
   options: { clock?: () => number } = {},
@@ -294,5 +314,19 @@ export async function runDeviceListExport(
   const fields: DeviceListField[] = columns.includes('warranty') ? ['warranty'] : [];
   const rows = await readDeviceListRows(compiled, { fields }, { limit: DEVICE_LIST_EXPORT_MAX_ROWS + 1, offset: 0 }, deadline, clock, DEVICE_LIST_EXPORT_STATEMENT_MS);
   if (rows.length > DEVICE_LIST_EXPORT_MAX_ROWS) return { kind: 'tooLarge', maxRows: DEVICE_LIST_EXPORT_MAX_ROWS };
-  return { kind: 'csv', csv: devicesToCsv(columns, rows), rowCount: rows.length };
+
+  const ctx: ExportCellContext = {};
+  if (columns.includes('attention')) {
+    // The list's own counts (GET /devices/attention-counts), for every agent row of the file in one bounded read.
+    const agentIds = rows.filter(isAgent).map((row) => row.id);
+    if (agentIds.length > 0) {
+      ctx.attention = await boundedRead(
+        deadline,
+        clock,
+        (tx) => readDeviceAttentionCounts(tx, auth, permissions, agentIds),
+        DEVICE_LIST_EXPORT_STATEMENT_MS,
+      );
+    }
+  }
+  return { kind: 'csv', csv: devicesToCsv(columns, rows, ctx), rowCount: rows.length };
 }

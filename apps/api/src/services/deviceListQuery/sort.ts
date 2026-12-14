@@ -26,6 +26,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import {
   DEVICE_LIST_PROJECTION_SORT_KEYS,
   HARDWARE_HEALTH_RANK,
+  type DeviceListAgentSortKey,
   type DeviceListSortDir,
   type DeviceListSortKey,
 } from '@breeze/shared';
@@ -112,10 +113,12 @@ export const nameExpr = (): SQL => naturalName(sql`coalesce(nullif(${devices.dis
 
 /**
  * Agent-device sort expressions. `null` means the value is the same for every
- * agent row (the order falls to the tie-breakers). A key absent here is not
- * valid for agent rows (network and manual columns, W3a1).
+ * agent row (the order falls to the tie-breakers). Typed by the shared
+ * `DeviceListAgentSortKey`, so the keys here are exactly the ones the web
+ * offers as sortable on an agent page; a key absent here (the asset-only
+ * columns) is not valid for agent rows.
  */
-function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
+function buildAgentSort(): Record<DeviceListAgentSortKey, SQL | null> {
   return {
   hostname: nameExpr(),
   class: null,

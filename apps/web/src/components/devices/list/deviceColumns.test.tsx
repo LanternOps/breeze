@@ -269,6 +269,16 @@ describe('metrics', () => {
     expect(screen.getByText('61%')).toBeTruthy();
   });
 
+  it('an online device with no sample shows 0%, as the grid card and the CSV write it (#14049)', () => {
+    cell('cpu', row({ status: 'online', cpuPercent: null }));
+    expect(screen.getByText('0%')).toBeTruthy();
+    cleanup();
+    cell('ram', row({ status: 'online', ramPercent: null }));
+    expect(screen.getByText('0%')).toBeTruthy();
+    expect(col('cpu').exportValue?.(row({ status: 'online', cpuPercent: null }))).toBe(0);
+    expect(col('cpu').exportValue?.(row({ status: 'offline', cpuPercent: 12 }))).toBeNull();
+  });
+
   it('shows a dash instead of a bar for an offline device and the placeholder for a network row', () => {
     cell('cpu', row({ status: 'offline' }));
     expect(cellText()).toContain('—');

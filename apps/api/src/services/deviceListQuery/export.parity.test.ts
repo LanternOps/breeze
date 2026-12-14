@@ -111,6 +111,25 @@ describe("device list CSV matches today's Devices export", () => {
     expect(devicesToCsv(exportableColumns(COLUMNS), FLEET)).toBe(EXPECTED);
   });
 
+  it("writes Attention as today's export does: open alerts by severity then tickets, blank with nothing open or off agents (#14049)", () => {
+    const empty = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    const [frontDesk, mac, srv, printer] = FLEET;
+    const csv = devicesToCsv(exportableColumns(['attention']), [frontDesk!, mac!, srv!, printer!], {
+      attention: {
+        [frontDesk!.id]: { alerts: { ...empty, high: 1, critical: 2 }, tickets: 3 },
+        [srv!.id]: { alerts: { ...empty, info: 4 }, tickets: 0 },
+        [printer!.id]: { alerts: { ...empty, critical: 9 }, tickets: 9 },
+      },
+    });
+    expect(csv).toBe([
+      '"Device","Attention"',
+      '"Front Desk","alerts: critical 2, high 1; tickets: 3"',
+      '"mac-02",""',
+      '"srv-03","alerts: info 4"',
+      '"printer-3f",""',
+    ].join('\n'));
+  });
+
   it('a column order is kept after the forced leading Device column, and Device is never written twice', () => {
     const csv = devicesToCsv(exportableColumns(['status', 'hostname', 'class']), FLEET.slice(0, 1));
     expect(csv).toBe('"Device","Status","Class"\n"Front Desk","Online","Agent"');

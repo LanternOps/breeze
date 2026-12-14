@@ -229,6 +229,14 @@ const COLD_TX = 7;
 const COLD_STATEMENTS = 54;
 const CACHES_MISS_STATEMENTS = 24;
 const CONFIGURED_STEADY_STATEMENTS = 24;
+// #13950: a device whose execution-gated heartbeat features (helper, PAM,
+// OneDrive) come from a device-group assignment judges its groups once per
+// beat, shared by the three features: one savepoint and two reads (the
+// device's stored and admitted rows, the group). The same beat with the policy
+// assigned to the organization measured 20 (3 savepoints); a beat with no
+// group-assigned execution-gated link judges nothing. Only on a device
+// policy-cache miss.
+const GROUP_GATED_STEADY_STATEMENTS = 23;
 
 // Statement buckets (#8053 W1a-1). Each later lever asserts on its own bucket,
 // so a regression names itself instead of showing up as "statements 31 > 26".
@@ -1486,6 +1494,48 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     expect(steady.buckets.policySetLoad).toBe(1);
     expect(steady.buckets.perFeatureAssignmentRead).toBe(0);
     expect(steady.statements).toBeLessThanOrEqual(CONFIGURED_STEADY_STATEMENTS);
+  });
+
+  runDb('execution-gated features assigned to a device group: one judgement of the device\'s groups per beat (#13950)', async () => {
+    const org = await seedOrg('grouped');
+    const device = await enrollDevice(org, 'grouped');
+    const sibling = await enrollDevice(org, 'grouped-sibling');
+    // An ordinary (static) group holding the device; its policy turns on helper, PAM and OneDrive.
+    const [group] = await getTestDb().execute<{ id: string }>(sql`
+      INSERT INTO device_groups (org_id, name, type) VALUES (${org.orgId}::uuid, ${`budget-group-${org.suffix}`}, 'static') RETURNING id
+    `);
+    await getTestDb().execute(sql`
+      INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
+      VALUES (${device.deviceId}::uuid, ${group!.id}::uuid, ${org.orgId}::uuid, 'manual')
+    `);
+    await seedPolicy({ owner: { orgId: org.orgId, partnerId: null }, links: [
+      { featureType: 'helper', inlineSettings: { enabled: true } },
+      { featureType: 'pam', inlineSettings: { uacInterceptionEnabled: true } },
+      { featureType: 'onedrive_helper', orgId: org.orgId, filesOnDemand: true, libraryName: 'Budget Docs' },
+    ], assignments: [{ level: 'device_group', targetId: group!.id }] });
+    expect((await heartbeat(device)).status).toBe(200);
+    advanceClock(NEXT_BEAT_MS);
+    expect((await heartbeat(sibling)).status).toBe(200);
+    await dropDeviceRedisCaches(device.deviceId);
+
+    let body: Record<string, any> = {};
+    const steady = await measure(async () => {
+      const res = await heartbeat(device);
+      body = await res.clone().json() as Record<string, any>;
+      return res;
+    });
+    console.log('[#13950 budget] group-assigned gated features steady:', JSON.stringify(steady));
+
+    // Non-vacuous: each feature resolved from the group's policy.
+    expect(body.helperEnabled).toBe(true);
+    expect(body.uacInterceptionEnabled).toBe(true);
+    expect(body.configUpdate.onedrive_helper_settings.libraries).toHaveLength(1);
+    expect(steady.transactions).toBe(2);
+    expect(steady.buckets.policySetLoad).toBe(1);
+    expect(steady.buckets.perFeatureAssignmentRead).toBe(0);
+    // One judgement for the three features: one savepoint beyond the organization-assigned beat's three.
+    expect(steady.buckets.savepoint).toBe(4);
+    expect(steady.statements).toBeLessThanOrEqual(GROUP_GATED_STEADY_STATEMENTS);
   });
 
   runDb('a device whose only policy is PAM pays no monitoring statement and still gets the explicit clear (#8142)', async () => {

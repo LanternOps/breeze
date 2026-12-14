@@ -152,6 +152,17 @@ describe('loadDevicePage', () => {
     expect(err).toMatchObject({ kind, message: 'server says no', status, code: 'X_CODE' });
   });
 
+  it('marks a 400 that names the sort as a refused sort, and only that one', async () => {
+    const sortErr = await fail(
+      res({ error: 'Sort key type is not valid for agent devices', code: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }, 400),
+    );
+    expect(sortErr).toMatchObject({ kind: 'invalid', refused: 'sort' });
+    const filterErr = await fail(res({ error: 'bad filter', code: 'INVALID_LIST_QUERY', details: { path: ['filter'] } }, 400));
+    expect(filterErr.refused).toBeUndefined();
+    const noPath = await fail(res({ error: 'no', code: 'INVALID_LIST_QUERY' }, 400));
+    expect(noPath.refused).toBeUndefined();
+  });
+
   it('falls back to a translated message when the body has no error string', async () => {
     const err = await fail(res({ error: '' }, 503));
     expect(err).toBeInstanceOf(DeviceListLoadError);

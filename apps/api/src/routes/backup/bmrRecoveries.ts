@@ -3,6 +3,7 @@
 // and public token-authed phase-progress routes. See spec
 // docs/superpowers/specs/backup/2026-09-10-bare-metal-boot-media-recovery-design.md
 // Sec8.1 and plan docs/superpowers/plans/backup/2026-09-10-bare-metal-w04a-recovery-codes-state-machine-checkin.md.
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
@@ -657,6 +658,18 @@ bmrRecoveryPublicRoutes.post(
       // and before any recoveryTokens row is minted.
       const indexState = rec.snapshotId ? await readSnapshotFileIndexState(rec.snapshotId) : null;
       const resolvedSnapshot = rec.snapshotId ? await resolveSnapshotProviderConfig(rec.snapshotId) : null;
+      if (resolvedSnapshot?.snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(resolvedSnapshot.snapshot, 'full');
+        writeAuditEvent(c, {
+          orgId: rec.orgId,
+          action: 'bmr.recovery.exchange',
+          resourceType: 'bare_metal_recovery',
+          resourceId: rec.id,
+          result: 'failure',
+          details: { reason: refusal.code },
+        });
+        return c.json({ error: refusal.code, message: refusal.error }, 409);
+      }
       // Same rationale as bmr.ts's authenticate handler: use
       // resolvedSnapshot.providerConfig directly, not a second independent
       // read through resolvedSnapshot.config?.providerConfig — the two

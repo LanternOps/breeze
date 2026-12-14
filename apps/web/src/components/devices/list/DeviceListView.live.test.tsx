@@ -88,6 +88,29 @@ describe('DeviceListView: live updates', () => {
     expect(screen.queryByTestId(`${LIST}-changed`)).toBeNull();
   });
 
+  it('an offline event keeps the last heartbeat as Last Seen; an online event moves it to now (#14049)', async () => {
+    const lastHeartbeat = '2026-12-01T10:00:00.000Z';
+    serveDeviceList(fetchMock, () => ({
+      rows: [summary(1, { status: 'online', lastSeenAt: lastHeartbeat }), summary(2, { status: 'offline', lastSeenAt: lastHeartbeat })],
+      total: 2,
+    }));
+    const live = liveSource();
+    renderView({
+      liveEvents: live.source,
+      gridCard: (row) => (
+        <div key={row.id} data-testid={`card-${row.id}`} data-status={row.status} data-last-seen={row.lastSeenAt ?? ''} />
+      ),
+    });
+    const card = async (n: number) => screen.findByTestId(`card-${uuid(n)}`);
+    await card(1);
+    live.emit({ type: 'device.offline', payload: { deviceId: uuid(1), status: 'offline' } });
+    await waitFor(async () => expect(await card(1)).toHaveAttribute('data-status', 'offline'));
+    expect(await card(1)).toHaveAttribute('data-last-seen', lastHeartbeat);
+    live.emit({ type: 'device.online', payload: { deviceId: uuid(2), status: 'online' } });
+    await waitFor(async () => expect(await card(2)).toHaveAttribute('data-status', 'online'));
+    expect(Date.parse((await card(2)).getAttribute('data-last-seen')!)).toBeGreaterThan(Date.parse(lastHeartbeat));
+  });
+
   it('an agent version event patches the row in place', async () => {
     serve();
     const live = liveSource();

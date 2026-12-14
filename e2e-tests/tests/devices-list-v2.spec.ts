@@ -7,6 +7,7 @@ import {
   PARTNER_OF_TEMPLATE,
   TEMPLATE_AGENT_ID,
   hashParams,
+  pinTemplateOrg,
   removePreviewIfUnused,
   sql,
   waitForPreviewList,
@@ -63,6 +64,10 @@ test.describe('Devices list v2 (preview device_list_v2)', () => {
     cleanup();
   });
   test.beforeEach(clearRefreshState);
+  // The seeded rows live in the template device's organization; look at that one.
+  test.beforeEach(async ({ authedPage: page }) => {
+    await pinTemplateOrg(page);
+  });
 
   test('filter, sort, page and search are in the hash and survive a reload', async ({ authedPage: page }) => {
     // The API caches partner grants for 60 s; reload until the new list mounts.

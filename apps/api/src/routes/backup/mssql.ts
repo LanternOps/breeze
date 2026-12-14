@@ -1,3 +1,4 @@
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
@@ -557,6 +558,7 @@ mssqlRoutes.post(
     const [snapshot] = await db
       .select({
         id: backupSnapshots.id,
+        coverageKind: backupSnapshots.coverageKind,
         providerSnapshotId: backupSnapshots.snapshotId,
         metadata: backupSnapshots.metadata,
         configId: backupSnapshots.configId,
@@ -572,6 +574,9 @@ mssqlRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
     }
 
     const metadata =

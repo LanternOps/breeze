@@ -87,6 +87,14 @@ describe('device group target judging', () => {
       'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
       // A security-scan sweep's groups scope: protective (every stored member and a reviewed group's admitted devices).
       'apps/api/src/services/securityScanSweepTargets.ts': ['group'],
+      // A message sent to groups: each group's execution members (#13950).
+      'apps/api/src/routes/endpointMessages/resolveTargets.ts': ['group'],
+      // The heartbeat's execution-gated features and acting monitors: one device's own rows (#13950).
+      'apps/api/src/services/executionGatedAssignments.ts': ['device'],
+      // One device's own rows (#14050): the groups that carry a peripheral rule for it, and the
+      // group an alert's rule reached it through.
+      'apps/api/src/services/peripheralEffectivePolicy.ts': ['device'],
+      'apps/api/src/services/alertRuleGroupReach.ts': ['device'],
     });
   });
 

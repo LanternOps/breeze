@@ -36,6 +36,14 @@ For test-writing conventions (Drizzle mock patterns, table-driven Go tests, vali
 
 Matrix job K runs shards 2K−1 and 2K concurrently, each with its own Postgres and Redis containers. Open log group `integration-K-a` for the odd shard or `integration-K-b` for the even shard. Each retries independently and uploads its own flake report if the first attempt failed. A nonzero exit from either retry wrapper fails the step. Job 1 runs its follow-up checks against the odd shard’s database after both finish.
 
+### Integration database resets
+
+Each test still starts with cleared tenant data, Redis and application caches. The first reset in a file and explicit `cleanupDatabase()` calls use `TRUNCATE ... CASCADE`. PostgreSQL's table locks give the test harness the exact set to clear. Before each later test the harness locks those tables and checks that the current foreign keys and partitions still yield that set.
+
+For small fixtures the test owner deletes rows from heaps with storage. Only that reset transaction suppresses ordinary row triggers and foreign key actions, matching the behavior of truncation. Application connections keep their original roles, triggers and transaction boundaries. Changed table sets, unsupported relations, extra truncate or replication triggers, and more than 16 MiB of heap storage use the full reset. Unexpected errors fail the test.
+
+To compare the same files with a full reset before every test, set `BREEZE_TEST_RESET=truncate` on the integration command. For local measurements set `BREEZE_INTEGRATION_PROFILE` to a fresh file in a temporary directory. Each line reports one file's automatic resets (`resets`), the subset using the faster path (`quickResets`), and total reset and catalog times in milliseconds. Explicit cleanup calls are excluded. Vitest's test duration already includes reset time.
+
 ### Integration shard timings (weekly report)
 `.github/ci-timings/integration.json` weights the 32 integration shards; the Lint job (`shard-partition.test.mjs`) fails a PR once it covers under 90% of the integration test files. Nothing refreshes it automatically (a bot PR never receives the required `CI Success` check, and direct pushes to `main` are rejected), so `.github/workflows/integration-timings-report.yml` runs weekly (Mondays) and only reports. It rebuilds the table into a scratch path, writes before/after coverage and the run ids to the job summary, and uploads the refreshed file as the `integration-timings` artifact (14 days). **Red means** either the committed table covers under 93% of the suite (early warning, three points above the 90% lint line) or the refresh could not find 10 usable merge-queue runs. Apply it on a fresh branch from `main`: `node .github/scripts/test-timings.mjs refresh`, then commit `.github/ci-timings/integration.json`. `node .github/scripts/test-timings.mjs coverage` prints the committed table's coverage as JSON.
 
@@ -55,7 +63,7 @@ Queue diagnostics discover file-reading tests when building the import graph. Ke
 
 ## Before opening a PR
 
-Run affected tests, then run `pnpm pre-pr` directly for Lint’s Node contracts, changed-package typechecks and Go agent lint when installed. The command queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait. Run individual tests and builds through `scripts/dev/heavy -- <command>`; exit 75 means retry later. After a green check, run `/pr-review-toolkit:review-pr` on the local branch diff, fix findings and recheck, then push, open the PR, post the review summary and stop. Finalize the title and body at creation. Editing either cancels in-flight CI and leaves a cancelled `CI Success` in the rollup.
+Run affected tests, then run `pnpm pre-pr` directly. It runs ESLint on changed source files, including tests, in packages whose lint script is `eslint src`. CI still lints the full source trees. The local command also runs Lint’s Node contracts, changed-package typechecks and Go agent lint when installed. The command queues its own heavy steps on the shared slots. Never wrap it in `scripts/dev/heavy`, which would hold a slot while its children wait. Run individual tests and builds through `scripts/dev/heavy -- <command>`; exit 75 means retry later. After a green check, run `/pr-review-toolkit:review-pr` on the local branch diff, fix findings and recheck, then push, open the PR, post the review summary and stop. Finalize the title and body at creation. Editing either cancels in-flight CI and leaves a cancelled `CI Success` in the rollup.
 
 ## Running Tests Locally
 ```bash

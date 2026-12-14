@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { DEVICE_LIST_SORT_KEYS, type DeviceListSortKey } from '@breeze/shared';
+import { DEVICE_LIST_CLASS_SORT_KEYS, DEVICE_LIST_SORT_KEYS, type DeviceListSortKey } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
@@ -45,6 +45,10 @@ describe('buildDeviceListOrder', () => {
         expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }),
       );
     }
+  });
+
+  it('accepts exactly the agent keys the shared list gives the web (it disables the other sort headers)', () => {
+    expect([...agentSortKeys()].sort()).toEqual([...DEVICE_LIST_CLASS_SORT_KEYS.agent].sort());
   });
 
   it('puts class then id last, in the sort direction', () => {

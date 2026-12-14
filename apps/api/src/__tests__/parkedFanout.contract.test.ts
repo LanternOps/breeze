@@ -240,6 +240,7 @@ function exemptByPattern(file: string): boolean {
 
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
+  'services/deviceAttentionCounts.ts': "display read (#14049): open alert and ticket counts for the device ids the devices list or its CSV export already returned (the list applies the parked-device visibility rule); narrows by the caller's tenant scope, selects no work targets and dispatches nothing",
   'services/alertSweepScope.ts': 'alert sweep chunk read (#13616): narrows the device ids processEvaluateAll already selected with notParkedDeviceCondition; selects no targets of its own',
   'services/assistRequests/access.ts': 'Assist mutations check the current install of the single assigned device admitted by helperAuth.',
   'services/assistRequests/recipients.ts': 'request path (#13964): joins the ONE device a technician opened (route-checked org and site) to the Breeze Assist credentials bound to its current install, to list who can receive a chat; selects no work targets and dispatches nothing. A parked device lists no one: agentAuth refuses its credential mint (assist-credentials is not a parked-allowed path) and helperAuth refuses its sessions, so no credential exists in the holding org, and credentials are matched by org.',

@@ -7,6 +7,7 @@ import {
   PARTNER_OF_TEMPLATE,
   TEMPLATE_AGENT_ID,
   hashParams,
+  pinTemplateOrg,
   removePreviewIfUnused,
   sql,
   waitForPreviewList,
@@ -64,6 +65,10 @@ test.describe('Devices list (preview device_list_v2)', () => {
     cleanup();
   });
   test.beforeEach(clearRefreshState);
+  // The seeded rows live in the template device's organization; look at that one.
+  test.beforeEach(async ({ authedPage: page }) => {
+    await pinTemplateOrg(page);
+  });
 
   test('the preview list mounts and search narrows it to the seeded rows', async ({ authedPage: page }) => {
     // The API caches a partner's grants for 60 s; reload until the new list mounts.
@@ -130,9 +135,9 @@ test.describe('Devices list (preview device_list_v2)', () => {
     // The server counts what the action would take; until it answers the reason says it is counting.
     await expect.poll(() => devices.listBulkActionReason('run-script'), { timeout: 20_000 }).toContain(String(CAP));
     const runScript = await devices.listBulkActionControl('run-script');
+    // Asserted, not clicked: Playwright waits for an aria-disabled control to become enabled
+    // before it clicks, so a click would only time out (#14049).
     await expect(runScript).toHaveAttribute('aria-disabled', 'true');
-    // Choosing a disabled action runs nothing: no dialog opens and the selection stays.
-    await runScript.click();
     await expect(devices.listBulkBar()).toBeVisible();
     await expect(devices.listBulkCount()).toContainText(String(SEED_COUNT));
   });

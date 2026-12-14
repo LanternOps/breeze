@@ -9,7 +9,7 @@
  * files against an unchanged ledger.
  *
  * The auto-seed inside autoMigrate (step 8) is intentionally NOT re-run per
- * file either: setup.ts's global `beforeEach` TRUNCATEs the core tables
+ * file either: setup.ts's global `beforeEach` clears the core tables
  * before every single test, so rows seeded in a per-file beforeAll were
  * always gone by the time the first test ran. Test files own their fixtures.
  *

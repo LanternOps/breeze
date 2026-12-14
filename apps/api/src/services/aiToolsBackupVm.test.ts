@@ -291,6 +291,30 @@ describe('aiToolsBackupVm handlers', () => {
     expect(() => JSON.parse(result)).not.toThrow();
   });
 
+  it.each(['restore_as_vm', 'instant_boot_vm'])('%s refuses a seed checkpoint before dispatch', async (toolName) => {
+    mockSelectSequence([
+      [{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, coverageKind: 'seed_checkpoint' }],
+      [{ id: DEVICE_ID }],
+    ]);
+    const result = await toolMap.get(toolName)!.handler({
+      snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM',
+      ...(toolName === 'restore_as_vm' ? { hypervisor: 'hyperv' } : {}),
+    }, makeAuth());
+    expect(JSON.parse(result)).toMatchObject({ code: 'checkpoint_selective_only' });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+  });
+
+  it.each(['restore_as_vm', 'instant_boot_vm'])('%s still dispatches ordinary snapshots', async (toolName) => {
+    prepareHandlerMocks(toolName);
+    const result = await toolMap.get(toolName)!.handler({
+      snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM',
+      ...(toolName === 'restore_as_vm' ? { hypervisor: 'hyperv' } : {}),
+    }, makeAuth());
+    expect(JSON.parse(result)).toMatchObject({ success: true, restoreJobId: RESTORE_JOB_ID, commandId: 'cmd-1' });
+    expect(aiQueueCommandForExecution).toHaveBeenCalledOnce();
+  });
+
   it('uses orgCondition for org-scoped backup VM lookups', async () => {
     prepareHandlerMocks('get_vm_restore_estimate');
     const auth = makeAuth();
@@ -377,6 +401,13 @@ describe('restore_as_vm — rebuild engine (W05a)', () => {
     expect(validateToolInput('restore_as_vm', { engine: 'rebuild', snapshotId: SNAPSHOT_ID, outputPath: '/srv/out.vhdx' }).success).toBe(false);
     // legacy Hyper-V input still validates without an engine
     expect(validateToolInput('restore_as_vm', { snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, hypervisor: 'hyperv', vmName: 'VM' })).toEqual({ success: true });
+  });
+
+  it('refuses a seed checkpoint before starting the rebuild engine', async () => {
+    mockSelectSequence([[{ id: SNAPSHOT_ID, orgId: ORG_ID, coverageKind: 'seed_checkpoint' }]]);
+    const result = await toolMap.get('restore_as_vm')!.handler(rebuildInput, makeAuth());
+    expect(JSON.parse(result)).toMatchObject({ error: 'checkpoint_selective_only' });
+    expect(startRebuildEngineVmRestore).not.toHaveBeenCalled();
   });
 
   it('starts the rebuild-engine restore through the shared service with identity forced server-side', async () => {
