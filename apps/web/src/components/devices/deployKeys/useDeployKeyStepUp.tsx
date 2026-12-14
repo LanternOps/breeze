@@ -7,7 +7,11 @@ import type { ReauthTier } from '../../settings/StepUpPrompt';
 import '../../../lib/i18n';
 
 /** The step-up operations of the holding area's key tab (routes/auth/schemas.ts). */
-export type DeployKeyStepUpOperation = 'deploy_key_mint' | 'deploy_key_rotate' | 'pre_assignment_enable';
+export type DeployKeyStepUpOperation =
+  | 'deploy_key_mint'
+  | 'deploy_key_rotate'
+  | 'pre_assignment_enable'
+  | 'holding_area_technician_access_enable';
 
 export interface DeployKeyStepUpRequest {
   operation: DeployKeyStepUpOperation;

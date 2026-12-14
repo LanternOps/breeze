@@ -4511,7 +4511,8 @@
       "signInAgain": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
       "sso": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Ihre Organisation meldet Sie über einen Identitätsanbieter an – bitten Sie Ihren Administrator, MFA-Vertrauen dafür zu aktivieren, oder registrieren Sie einen Faktor in Ihren Profileinstellungen.",
       "action": "Diese Aktion erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich mit Ihrem zweiten Faktor erneut an und versuchen Sie es dann noch einmal."
-    }
+    },
+    "descriptionTechnician": "Dies ist der Wartebereich Ihres Partners. Mit einem Bereitstellungsschlüssel registrierte Geräte warten hier; Sie können sie den Organisationen zuweisen, die Sie verwalten."
   },
   "deployKeys": {
     "title": "Bereitstellungsschlüssel",
@@ -4624,6 +4625,19 @@
       "retry": "Die Prüfung ist abgelaufen. Prüfen Sie erneut.",
       "unavailable": "Die Prüfung konnte nicht gestartet werden. Versuchen Sie es erneut.",
       "twoFactorUnavailable": "Die Zwei-Faktor-Authentifizierung ist auf diesem Server ausgeschaltet, daher kann diese Aktion nicht geprüft werden."
+    },
+    "technicianTriage": {
+      "title": "Techniker-Triage",
+      "on": "Eingeschaltet",
+      "off": "Ausgeschaltet",
+      "turnOn": "Einschalten",
+      "turnOff": "Ausschalten",
+      "turnedOn": "Die Techniker-Triage ist eingeschaltet.",
+      "turnedOff": "Die Techniker-Triage ist ausgeschaltet. Nur vollständige Partneradministratoren können wartende Geräte zuweisen.",
+      "failed": "Die Techniker-Triage konnte nicht geändert werden.",
+      "loadFailed": "Die Einstellung der Techniker-Triage konnte nicht geladen werden.",
+      "description": "Solange dies eingeschaltet ist, können Techniker mit Zugriff auf ausgewählte Organisationen diesen Wartebereich öffnen und wartende Geräte den Organisationen zuweisen oder neu verknüpfen, die sie verwalten. Bereitstellungsschlüssel, Ablauf und beide Schalter bleiben bei vollständigen Partneradministratoren. Das Einschalten erfordert einen zweiten Faktor; das Ausschalten wirkt sofort.",
+      "exposure": "Jeder dieser Techniker sieht alle wartenden Geräte des Partners, einschließlich Hostname und Seriennummer von Geräten, die Kunden gehören können, die er nicht verwaltet."
     }
   },
   "assignParkedDialog": {
@@ -4671,13 +4685,19 @@
       "DEVICE_IDENTITY_COLLISION": "Rechnername existiert am Standort bereits",
       "PARTNER_DEVICE_LIMIT_REACHED": "Gerätelimit erreicht",
       "STEP_UP_REQUIRED": "Bestätigung erforderlich",
-      "ASSIGNMENT_FAILED": "Fehlgeschlagen"
+      "ASSIGNMENT_FAILED": "Fehlgeschlagen",
+      "TARGET_ORG_ACCESS_DENIED": "Keine Ihrer Organisationen",
+      "PARTNER_WIDE_WRITE_DENIED": "Techniker-Triage ist ausgeschaltet"
     },
     "modeLegend": "Was mit diesem Gerät geschehen soll",
     "modeAssign": "Als neues Gerät zuweisen",
     "modeReattach": "Mit {{hostname}} neu verknüpfen (Neuinstallation eines vorhandenen Eintrags)",
     "reattachPending": "Eine Neuverknüpfung dieses Geräts steht aus: Die neue Installation schließt sie ab, sobald sich ihr Agent meldet. Die Anfrage läuft am {{expiresAt}} ab.",
-    "cancelReattachConfirm": "Wenn dieses Gerät als neues Gerät zugewiesen wird, wird seine ausstehende Neuverknüpfung abgebrochen. Ich habe verstanden."
+    "cancelReattachConfirm": "Wenn dieses Gerät als neues Gerät zugewiesen wird, wird seine ausstehende Neuverknüpfung abgebrochen. Ich habe verstanden.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Sie können Geräte nur Organisationen zuweisen, die Sie verwalten.",
+      "PARTNER_WIDE_WRITE_DENIED": "Die Techniker-Triage wurde für Ihren Partner ausgeschaltet. Bitten Sie einen vollständigen Partneradministrator, dieses Gerät zuzuweisen."
+    }
   },
   "timeFleet": {
     "title": "Zeitsynchronisierung",
@@ -5587,7 +5607,8 @@
       "targetKeyChanged": "Der TPM-Schlüssel zählt nicht: Für den alten Eintrag wartet ein Schlüsselwechsel auf Prüfung.",
       "keysDiffer": "Die beiden Einträge haben unterschiedliche TPM-Schlüssel.",
       "keyShared": "Der TPM-Schlüssel zählt nicht: Ein anderes Gerät Ihres Partners hat denselben Schlüssel (zum Beispiel eine geklonte virtuelle Maschine)."
-    }
+    },
+    "technicianHintBlocked": "Dieses Gerät wurde mit einem Bereitstellungsschlüssel registriert, und diese Übereinstimmung beruht nur auf Kennungen, die das Gerät meldet. Eine solche Neuverknüpfung erfordert einen vollständigen Partneradministrator: Bitten Sie einen darum, oder weisen Sie das Gerät als neu zu."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Gerätedaten",

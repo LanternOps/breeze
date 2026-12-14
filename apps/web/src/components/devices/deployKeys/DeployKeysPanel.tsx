@@ -19,6 +19,7 @@ import {
   type DeployKeyState,
 } from '../../../lib/deployKeyResource';
 import DeployKeyIssueDialog from './DeployKeyIssueDialog';
+import TechnicianTriageSwitch from './TechnicianTriageSwitch';
 import { deployKeyIneligibleMessage, deployKeyRefusalMessage } from './deployKeyCopy';
 import { suppressStepUpToast, useDeployKeyStepUp } from './useDeployKeyStepUp';
 import '../../../lib/i18n';
@@ -246,6 +247,8 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
               </p>
             )}
           </section>
+
+          <TechnicianTriageSwitch partnerId={partnerId} resolvedPartnerId={listing.partnerId} />
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>

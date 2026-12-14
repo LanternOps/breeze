@@ -76,8 +76,10 @@ function writeHash(token: string | null) {
 
 /**
  * Devices enrolled with a partner deploy key wait in the partner's holding
- * area until a full partner admin assigns them. Only full partner admins reach
- * this page (the API refuses everyone else with 403). The second tab manages
+ * area until someone assigns them: a full partner admin, or a technician
+ * limited to selected orgs while the partner's technician triage is on
+ * (#8318 §9, wave H). The API refuses everyone else with 403. Only full
+ * partner admins see the second tab. It manages
  * the partner's deploy-key switch and its deploy keys (#8318 wave D-2).
  */
 /**
@@ -114,6 +116,9 @@ function UnassignedDevicesContent() {
   // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.
   const [denial, setDenial] = useState<PreAssignmentDenial | null>(null);
+  // From the list (`access.fullAdmin`). Until it arrives only the device tab
+  // shows; a technician never sees the key tab (§9.2).
+  const [fullAdmin, setFullAdmin] = useState<boolean | null>(null);
   const partner = usePreAssignmentPartner();
   const partnerId = partner.status === 'ready' ? partner.partnerId : null;
   const devices = useMemo(
@@ -146,6 +151,8 @@ function UnassignedDevicesContent() {
       const body = await response.json();
       if (!current()) return;
       const list: ParkedDeviceRow[] = Array.isArray(body?.devices) ? body.devices : [];
+      // An API without `access` (before wave H) answers only full partner admins.
+      setFullAdmin(body?.access ? body.access.fullAdmin === true : true);
       setLoaded({ partnerId: partner.partnerId, rows: list });
       setSelected((prev) => new Set([...prev].filter((id) => list.some((d) => d.id === id))));
     } catch (err) {
@@ -192,7 +199,11 @@ function UnassignedDevicesContent() {
     writeHash(chosen === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : null);
   };
 
-  const onDevicesTab = partner.status === 'ready' && tab !== DEPLOY_KEYS_TAB;
+  // The key tab is a full-partner-admin surface: a technician on
+  // `#deploy-keys` stays on the device list.
+  const keyTabShown = fullAdmin === true;
+  const shownTab: UnassignedTab = keyTabShown ? tab : 'devices';
+  const onDevicesTab = partner.status === 'ready' && shownTab !== DEPLOY_KEYS_TAB;
 
   if (denial) {
     return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;
@@ -202,30 +213,34 @@ function UnassignedDevicesContent() {
     <div className="space-y-4" data-testid="unassigned-devices-page">
       <div>
         <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t('unassignedDevices.description')}</p>
+        <p className="mt-1 text-sm text-muted-foreground" data-testid="unassigned-devices-description">
+          {fullAdmin === false ? t('unassignedDevices.descriptionTechnician') : t('unassignedDevices.description')}
+        </p>
       </div>
 
       <OverflowTabs
         tabs={[
           { id: 'devices', label: t('unassignedDevices.tabs.devices'), icon: <MonitorSmartphone className="h-4 w-4" aria-hidden="true" /> },
-          { id: DEPLOY_KEYS_TAB, label: t('unassignedDevices.tabs.deployKeys'), icon: <KeyRound className="h-4 w-4" aria-hidden="true" /> },
+          ...(keyTabShown
+            ? [{ id: DEPLOY_KEYS_TAB, label: t('unassignedDevices.tabs.deployKeys'), icon: <KeyRound className="h-4 w-4" aria-hidden="true" /> }]
+            : []),
         ]}
-        activeTab={tab}
+        activeTab={shownTab}
         onTabChange={changeTab}
         testIdPrefix={TAB_TEST_ID_PREFIX}
       />
 
       <div
         role="tabpanel"
-        id={overflowPanelId(tab, TAB_TEST_ID_PREFIX)}
-        aria-labelledby={overflowTabId(tab, TAB_TEST_ID_PREFIX)}
+        id={overflowPanelId(shownTab, TAB_TEST_ID_PREFIX)}
+        aria-labelledby={overflowTabId(shownTab, TAB_TEST_ID_PREFIX)}
         className="space-y-4"
       >
       {partner.status === 'needsOrg' ? (
         <OrgRequiredState description={t('unassignedDevices.partnerRequired')} />
       ) : partner.status === 'pending' ? (
         <p className="text-sm text-muted-foreground" data-testid="unassigned-devices-pending">{t('unassignedDevices.loading')}</p>
-      ) : tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : preview.available ? (
+      ) : shownTab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : preview.available ? (
       <>
       <p className="text-xs text-muted-foreground" data-testid="parked-devices-reported-caption">
         {t('unassignedDevices.reportedCaption')}
@@ -360,6 +375,7 @@ function UnassignedDevicesContent() {
           onClose={closeSingle}
           onCompleted={completed}
           offerReattach
+          fullAdmin={fullAdmin !== false}
         />
       )}
       {onDevicesTab && !preview.available && bulkOpen && selectedDevices.length > 1 && (
