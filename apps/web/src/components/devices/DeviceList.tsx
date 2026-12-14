@@ -1,3 +1,4 @@
+import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, useStartChat } from "./startChat/useStartChat";
 import { Fragment, useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { usePermissions } from "../../lib/permissions";
 import { ENABLE_ENDPOINT_MESSAGING } from "../../lib/featureFlags";
@@ -1010,6 +1011,8 @@ export default function DeviceList({
     }
   };
   const { can } = usePermissions();
+  const startChat = useStartChat();
+  const canStartChat = useCanStartChat();
   const canSendMessage = ENABLE_ENDPOINT_MESSAGING && can("endpoint_messages", "send"); // UX gate; POST /endpoint-messages requires endpoint_messages.send; #8968: hidden until the build enables messaging
   const canWake = can("devices", "execute"); // UX gate; POST /devices/:id/commands requires devices.execute
   // UX gate; PATCH /devices/:id and POST /devices/bulk/site (#9796) both require devices.write (+ MFA).
@@ -3141,6 +3144,7 @@ export default function DeviceList({
 
   return (
     <div>
+      {startChat.dialog}
       {/* #9035: one bordered card — header strip (count + list controls),
           optional bulk bar, then the table — instead of a free-standing count
           row and a gap above the table. Not overflow-hidden: the Columns and
@@ -3920,6 +3924,15 @@ export default function DeviceList({
                                     <FileCode className="h-4 w-4" />
                                     {t("deviceList.runScript")}{" "}
                                   </button>
+                                  {canStartChat && device.status !== "decommissioned" && (
+                                    <StartChatMenuItem
+                                      gate={startChat.gateFor(device.id)}
+                                      onSelect={() => {
+                                        startChat.open(startChatDeviceFrom(device));
+                                        setRowMenuOpenId(null);
+                                      }}
+                                    />
+                                  )}
                                   {/* Reboot is ALSO a queued command, so it is
                                       gated like Run Script: the API refuses only
                                       decommissioned, and an offline box reboots

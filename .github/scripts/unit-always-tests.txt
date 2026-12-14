@@ -812,6 +812,7 @@ apps/web/src/components/configurationPolicies/featureTabs/structuralValues.test.
 apps/web/src/components/devices/__tests__/removeSendsUninstallChoice.test.ts
 apps/web/src/components/devices/bulkActionGating.oemUpdates.test.ts
 apps/web/src/components/devices/hardware/ManagementControllerCard.test.tsx
+apps/web/src/components/devices/startChat/startChatHosts.contract.test.tsx
 apps/web/src/components/devices/time/timeSyncManagementDocs.test.ts
 apps/web/src/components/filters/filterFields.apiParity.test.ts
 apps/web/src/components/integrations/ConnectionHealthPanel.test.tsx

@@ -50,6 +50,7 @@ import { useCustomFieldDefinitionsStore } from '../../../stores/customFieldDefin
 import { DeviceClassSegment } from '../DeviceClassSegment';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from '../DeviceFilterToolbar';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
+import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
 import { buildDeviceActions, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
 import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
 import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportColumns } from './deviceListExport';
@@ -235,7 +236,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     hashPrefix,
     context,
     preset,
-    handlers,
+    handlers: pageHandlers,
     pageActions,
     messagingEnabled,
     emptyState,
@@ -352,13 +353,23 @@ export function DeviceListView(props: DeviceListViewProps) {
     [deviceColumns, listClass, sortNotForClass],
   );
 
+  const { can, permissions } = usePermissions();
+  const startChat = useStartChat();
+  const canStartChat = useCanStartChat();
+  // ObjectList computes availability synchronously. The dialog checks recipients on open.
+  const handlers: DeviceListViewProps['handlers'] = {
+    ...pageHandlers,
+    [START_CHAT_ACTION_ID]: canStartChat
+      ? ([row]) => startChat.open(startChatDeviceFrom(row))
+      : undefined,
+  };
+
   // Handlers are read when an action runs, so a page passing a new object each
   // render does not rebuild the actions; the set of ids does.
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
   const handlerIds = (Object.keys(handlers) as DeviceActionId[]).filter((id) => handlers[id]).sort();
   const handlerKey = handlerIds.join(',');
-  const { can, permissions } = usePermissions();
 
   const onMatchingTargetsRef = useRef(onMatchingTargets);
   onMatchingTargetsRef.current = onMatchingTargets;
@@ -641,6 +652,7 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   return (
     <>
+    {startChat.dialog}
     <ObjectList<DeviceRow, DeviceListQuery>
       key={`${refreshKey}:${reloadKey}`}
       listId={listId}
