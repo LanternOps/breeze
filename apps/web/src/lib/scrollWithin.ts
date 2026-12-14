@@ -19,9 +19,12 @@ function nearestScroller(el: HTMLElement): HTMLElement | null {
  * stays shifted with no scrollbar to undo it (#14036). Only an ancestor whose
  * computed `overflow-y` is auto/scroll/overlay is ever touched.
  *
- * Returns false when no ancestor scrolls (nothing moved).
+ * Returns false when nothing moved: the element is not laid out (inside a
+ * `display: none` panel its rect is all zeros and would send an ancestor to an
+ * arbitrary spot), or no ancestor scrolls.
  */
 export function scrollWithinNearest(el: HTMLElement): boolean {
+  if (el.getClientRects().length === 0) return false;
   const scroller = nearestScroller(el);
   if (!scroller) return false;
   const viewport = scroller.clientHeight;

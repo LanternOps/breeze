@@ -8,6 +8,8 @@ const boxes = new Map<Element, Box>();
 
 function box(el: HTMLElement, b: Box): HTMLElement {
   boxes.set(el, b);
+  // Laid out: jsdom reports no client rects for any element.
+  Object.defineProperty(el, 'getClientRects', { configurable: true, value: () => [el.getBoundingClientRect()] });
   Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => b.height });
   Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => b.scrollHeight ?? b.height });
   Object.defineProperty(el, 'scrollTop', {
@@ -109,6 +111,17 @@ describe('scrollWithinNearest (#14036)', () => {
     expect(workbench.scrollTop).toBe(1700);
     expect(idle.scrollTop).toBe(0);
     expect(frame.scrollTop).toBe(0);
+  });
+
+  it('moves nothing for a message that is not laid out (inside a hidden panel)', () => {
+    const { frame, thread } = frameWithThread();
+    const workbench = frame; // any scrolling ancestor must stay put too
+    const hidden = el({ display: 'none' }, thread);
+    const message = el({}, hidden);
+    Object.defineProperty(message, 'getClientRects', { configurable: true, value: () => ({ length: 0 }) });
+    expect(scrollWithinNearest(message)).toBe(false);
+    expect(thread.scrollTop).toBe(0);
+    expect(workbench.scrollTop).toBe(0);
   });
 
   it('moves nothing when no ancestor scrolls', () => {

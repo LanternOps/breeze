@@ -61,9 +61,13 @@ export function useAssistLive({ ticketId, ticket, reloadFeed, reloadTicket }: {
   }, [ticketId, reloadFeed, reloadTicket]);
   // The ticket's presence was last read while this client held the claim, so
   // its `self` names the claim being left, not another tab or device (#14036).
-  // Ignore it from Leave live until the read after the release.
-  const [leavingId, setLeavingId] = useState<string | null>(null);
-  const selfElsewhere = Boolean(current?.assist?.live?.self) && !joined && leavingId !== ticketId;
+  // From Leave live, ignore that presence object until a fresh read replaces it:
+  // every server read parses a new object, while a dropped or failed read, an
+  // unchanged answer (keepIfUnchanged) and a local patch all keep the old one.
+  const [left, setLeft] = useState<{ ticketId: string; presence: object | null | undefined; pending: boolean } | null>(null);
+  const presence = current?.assist?.live;
+  const leftThis = left?.ticketId === ticketId && (left.pending || left.presence === presence);
+  const selfElsewhere = Boolean(presence?.self) && !joined && !leftThis;
 
   // End a closed or detached request immediately, without waiting for renewal.
   useEffect(() => {
@@ -104,14 +108,14 @@ export function useAssistLive({ ticketId, ticket, reloadFeed, reloadTicket }: {
     leave: async () => {
       const session = useTicketSessionStore.getState();
       if (session.claimed !== ticketId) return;
-      setLeavingId(ticketId);
+      // `pending` also covers a 3 s read that left before the DELETE and lands after it.
+      setLeft({ ticketId, presence, pending: true });
       try {
-        // Resolves once the DELETE has answered: the read after it shows the
-        // released claim, or this user's presence still there if it failed.
+        // Resolves once the DELETE has answered, so the read after it is fresh.
         await session.leave();
         if (reload.current?.ticketId === ticketId) await reload.current.reloadFeed();
       } finally {
-        setLeavingId(id => (id === ticketId ? null : id));
+        setLeft(l => (l?.ticketId === ticketId ? { ...l, pending: false } : l));
       }
     },
     keepOpen: () => {

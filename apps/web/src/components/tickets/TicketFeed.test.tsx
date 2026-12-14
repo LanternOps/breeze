@@ -632,6 +632,10 @@ function installThreadGeometry() {
     }
     return at(0, 0);
   });
+  // jsdom lays nothing out; every element counts as rendered here.
+  const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return [this.getBoundingClientRect()] as unknown as DOMRectList;
+  });
   return {
     attach(el: HTMLElement, frame: HTMLElement) {
       thread = el;
@@ -649,7 +653,7 @@ function installThreadGeometry() {
     centeredFor(row: Element) {
       return Math.min(THREAD_DEPTH - THREAD_HEIGHT, Math.max(0, rowOffset(row) - (THREAD_HEIGHT - ROW_HEIGHT) / 2));
     },
-    restore: () => spy.mockRestore(),
+    restore: () => { spy.mockRestore(); rects.mockRestore(); },
   };
 }
 
