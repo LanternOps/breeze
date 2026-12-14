@@ -17,7 +17,7 @@ import (
 func TestSeedScaleDistribution(t *testing.T) {
 	var chars, long, unicode, depth int
 	var sizes [3]int
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		name, size := seedScaleFile(i)
 		n := utf8.RuneCountInString(name)
 		chars += n
@@ -55,7 +55,7 @@ func TestSeedScaleCounts(t *testing.T) {
 
 func seedScaleCounts(raw string) ([]int, error) {
 	var counts []int
-	for _, s := range strings.Split(raw, ",") {
+	for s := range strings.SplitSeq(raw, ",") {
 		n, err := strconv.Atoi(strings.TrimSpace(s))
 		if err != nil || n < 1 || n > 5_000_000 {
 			return nil, fmt.Errorf("expected 1 to 5000000 files, got %q", s)

@@ -67,13 +67,19 @@ func seedScaleFixture(t *testing.T, root string, count, baseCount, percent int) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
 	w := bufio.NewWriter(f)
-	fmt.Fprintf(w, `{"id":%q,"backupIdentity":%q,"files":[`, seedScaleBase, seedScaleIdentity)
+	if _, err := fmt.Fprintf(w, `{"id":%q,"backupIdentity":%q,"files":[`, seedScaleBase, seedScaleIdentity); err != nil {
+		t.Fatal(err)
+	}
 	enc := json.NewEncoder(w)
 	var total int64
 	var zeros [16778 + 49152]byte
-	for i := 0; i < count; i++ {
+	for i := range count {
 		name, size := seedScaleFile(i)
 		local := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(name, seedScaleRoot+"/")))
 		if i%seedScaleGroupSize == 0 {
@@ -90,7 +96,9 @@ func seedScaleFixture(t *testing.T, root string, count, baseCount, percent int) 
 		}
 		if i < baseCount {
 			if i > 0 {
-				w.WriteByte(',')
+				if err := w.WriteByte(','); err != nil {
+					t.Fatal(err)
+				}
 			}
 			mod := time.Unix(1700000000, 0).UTC()
 			if (i+1)*percent/100 != i*percent/100 {
@@ -116,7 +124,9 @@ func seedScaleFixture(t *testing.T, root string, count, baseCount, percent int) 
 			}
 		}
 	}
-	fmt.Fprintf(w, `],"size":%d}`, total)
+	if _, err := fmt.Fprintf(w, `],"size":%d}`, total); err != nil {
+		t.Fatal(err)
+	}
 	if err := w.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +200,7 @@ type seedScaleTransport struct{}
 
 func (seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
-		defer req.Body.Close()
+		defer func() { _ = req.Body.Close() }()
 	}
 	w := httptest.NewRecorder()
 	switch req.Method {
