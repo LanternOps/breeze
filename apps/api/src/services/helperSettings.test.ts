@@ -40,6 +40,25 @@ vi.mock('drizzle-orm', () => ({
   or: vi.fn(() => ({})),
 }));
 
+// The stored/admitted group read and the execution judgement are the shared
+// helpers' own (integration-covered). Here the group read still consumes the
+// queued membership outcome in its old position and every group row is kept, so
+// these tests keep pinning resolution order, caching and revocation.
+vi.mock('./executionGatedAssignments', async () => {
+  const actual = await vi.importActual<typeof import('./devicePolicySet')>('./devicePolicySet');
+  return {
+    candidateGroupIdsForDevice: vi.fn(async (_id: string, passed?: { groupIds: string[]; admittedGroupIds?: string[] }) => {
+      if (passed) return [...passed.groupIds, ...(passed.admittedGroupIds ?? [])];
+      const { db } = await import('../db');
+      const rows = (await (db.select as any)().from({}).where({})) as Array<{ groupId: string }>;
+      return rows.map((r) => r.groupId);
+    }),
+    keepExecutionGroupAssignments: vi.fn(async (_id: string, rows: unknown[]) => [...rows]),
+    executionCandidatesWithLink: vi.fn(async (set: never, featureType: never, rule: never) => actual.candidatesWithLink(set, featureType, rule)),
+    withAdmittedGroups: vi.fn((set: unknown) => set),
+  };
+});
+
 vi.mock('./configPolicyOwnership', () => ({
   policyOwnershipCondition: vi.fn(() => ({})),
 }));
