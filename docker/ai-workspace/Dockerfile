@@ -8,7 +8,7 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 # digest itself, so the pin above still identifies the base layer.
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends bash ca-certificates jq ripgrep sqlite3 poppler-utils fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends bash ca-certificates libatomic1 jq ripgrep sqlite3 poppler-utils fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.lock /opt/breeze-runtime/requirements.lock
 RUN python3 -m pip install --no-cache-dir --only-binary=:all: --require-hashes \
