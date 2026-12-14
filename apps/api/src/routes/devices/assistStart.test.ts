@@ -1,3 +1,5 @@
+import { inspect } from 'node:util';
+import { DbPoolAcquireTimeoutError } from '../../db/prologueDeadline';
 import { Hono, type Context, type Next } from 'hono';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { PERMISSIONS } from '../../services/permissions';
@@ -54,6 +56,14 @@ beforeEach(() => {
   m.rollout.mockReturnValue(true);
   m.settings.mockResolvedValue({ enabled: true, showRequestSupport: true, endpointMessaging: { enabled: true } });
   m.list.mockResolvedValue([{ ...recipient, principalKey: 'private', sid: 'private' }]);
+});
+
+it.each(['ai_agent', 'api_key'])('refuses recipient discovery for %s before looking up the device', async kind => {
+  m.auth.mockReturnValue({ ...auth, principal: { kind } });
+  const response = await get();
+  expect(response.status).toBe(403);
+  expect(await response.json()).toEqual({ error: 'human_session_required' });
+  expect(m.device).not.toHaveBeenCalled();
 });
 
 it('only projects public fields and never spends the send budget on discovery', async () => {
@@ -161,8 +171,31 @@ it.each([true, false])('returns created=%s and audits only new starts with ids',
   });
 });
 
+it('passes the original database timeouts to onError on both routes', async () => {
+  const pool = new DbPoolAcquireTimeoutError({ contextLabel: 'request', elapsedMs: 10, timeoutMs: 10 });
+  const timeout = Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+  const errors: Error[] = [];
+  const isolated = new Hono().route('/devices', assistStartRoutes);
+  isolated.onError((error, c) => {
+    errors.push(error);
+    return c.json({ error: 'busy' }, 503);
+  });
+  m.list.mockRejectedValue(pool);
+  m.start.mockRejectedValue(timeout);
+  const path = '/devices/' + device.id;
+  await isolated.request(path + '/assist-recipients');
+  await isolated.request(path + '/assist-requests', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+  expect(errors[0]).toBe(pool);
+  expect(errors[1]).toBe(timeout);
+});
+
 it('keeps private query parameters out of the global error handler', async () => {
-  const sensitive = new Error('params: ' + input.message + ', ' + input.subject + ', win:S-1-5-21-123');
+  const parameters = [input.message, input.subject, 'win:S-1-5-21-123'];
+  const sensitive = new Error('params: ' + parameters.join(', '), {
+    cause: { code: '23505', constraint_name: 'nonce_uq', parameters, detail: input.message },
+  });
   const errors: Error[] = [];
   const isolated = new Hono().route('/devices', assistStartRoutes);
   isolated.onError((error, c) => {
@@ -176,11 +209,16 @@ it('keeps private query parameters out of the global error handler', async () =>
   expect((await isolated.request(path + '/assist-requests', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   })).status).toBe(500);
+  expect(errors).toHaveLength(2);
   for (const error of errors) {
     expect(error.message).not.toContain(input.message);
     expect(error.message).not.toContain(input.subject);
     expect(error.message).not.toContain('win:');
-    expect(error.cause).toBeUndefined();
+    expect(error.cause).toEqual({ name: 'Error', code: '23505', constraint_name: 'nonce_uq' });
+    for (const secret of [input.message, input.subject, 'win:']) {
+      expect(inspect(error)).not.toContain(secret);
+      expect(inspect(error.cause)).not.toContain(secret);
+    }
   }
 });
 

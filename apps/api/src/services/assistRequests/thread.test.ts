@@ -170,3 +170,12 @@ describe('GET /helper/requests/:id', () => {
     expect(await response.json()).toMatchObject({ live: { name: '' } });
   });
 });
+
+it('pins the person opening in slot zero when startedBy is undefined', async () => {
+  const summary = { ...request, ticketId };
+  Reflect.deleteProperty(summary, 'startedBy');
+  detail.mockResolvedValueOnce(summary);
+  const first = { ...opening, from: 'you' };
+  execute.mockResolvedValueOnce([first, ...Array.from({ length: 500 }, (_, i) => ({ ...opening, id: String(i) }))]);
+  expect((await view())?.messages[0]).toEqual(first);
+});

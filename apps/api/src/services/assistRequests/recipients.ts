@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { AssistRecipient } from '@breeze/shared';
 import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from '../../db';
@@ -15,9 +15,15 @@ type Account = {
   displayName: string;
 };
 
-export function assistRecipientRef(device: RequestDevice, principalKey: string): string {
+type RecipientBinding = Pick<RequestDevice, 'id' | 'agentId' | 'ownershipEpoch'>;
+
+export function assistRecipientRef(device: RecipientBinding, principalKey: string): string {
   const { active } = getSecretDerivedKeyMaterials('assist-recipient:v1');
-  return createHmac('sha256', active.key)
+  return signRecipient(device, principalKey, active.key);
+}
+
+function signRecipient(device: RecipientBinding, principalKey: string, key: Buffer): string {
+  return createHmac('sha256', key)
     .update(JSON.stringify([device.id, device.agentId, device.ownershipEpoch, principalKey]))
     .digest('base64url');
 }
@@ -47,10 +53,12 @@ async function eligibleAccounts(device: RequestDevice) {
   return rows.filter(row => row.revokeReason !== 'device_moved' && row.revokeReason !== 'reenrolled'
     && (row.revokedAt ?? row.expiresAt).getTime() >= cutoff).map(row => {
     const name = assistDisplayName(row.displayUsername);
+    const bareKey = row.principalKey.replace(/^(win|mac|lin):/i, '').toLowerCase();
     return {
       principalKey: row.principalKey,
       ownerKind: row.ownerKind,
-      displayName: name && !/(?:win:|mac:|lin:|S-1-\d)/i.test(name) ? name : 'OS account',
+      displayName: name && !/(?:win:|mac:|lin:|S-1-\d)/i.test(name)
+        && !name.toLowerCase().includes(bareKey) ? name : 'OS account',
       live: row.revokedAt === null && row.expiresAt.getTime() > now,
     };
   });
@@ -90,8 +98,18 @@ export async function listAssistRecipients(device: RequestDevice): Promise<(Assi
     });
 }
 
+/** True when `ref` was minted for this account under this binding with the active or a retained key. */
+export function assistRecipientRefMatches(device: RecipientBinding, principalKey: string, ref: string): boolean {
+  const { active, retained } = getSecretDerivedKeyMaterials('assist-recipient:v1');
+  const supplied = Buffer.from(ref);
+  return [active, ...retained].some(({ key }) => {
+    const expected = Buffer.from(signRecipient(device, principalKey, key));
+    return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+  });
+}
+
 export async function resolveAssistRecipient(device: RequestDevice, ref: string): Promise<Account | null> {
   const accounts = await eligibleAccounts(device);
-  const match = accounts.find(row => assistRecipientRef(device, row.principalKey) === ref);
+  const match = accounts.find(row => assistRecipientRefMatches(device, row.principalKey, ref));
   return match ? { principalKey: match.principalKey, ownerKind: match.ownerKind, displayName: match.displayName } : null;
 }

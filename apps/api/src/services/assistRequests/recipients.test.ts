@@ -14,10 +14,11 @@ vi.mock('../../db', () => ({
     return { rows: query.all(bindings).map(row => Object.values(row)) };
   }),
 }));
+const keys = { active: { key: Buffer.alloc(32, 1) }, retained: [{ key: Buffer.alloc(32, 2) }] };
 vi.mock('../secretCrypto', () => ({
   getSecretDerivedKeyMaterials: (domain: string) => {
     expect(domain).toBe('assist-recipient:v1');
-    return { active: { key: Buffer.alloc(32, 1) }, retained: [] };
+    return keys;
   },
 }));
 
@@ -117,4 +118,21 @@ it.each(['S-1-5-21-1001', 'S-1-5', shared])('hides %s as a display name and reje
   store.exec('UPDATE devices SET ownership_epoch = ownership_epoch + 1');
   expect(await resolveAssistRecipient(device, assistRecipientRef(device, shared))).toBeNull();
   expect(await listAssistRecipients(device)).toEqual([]);
+});
+
+it('accepts a retained signing key and rejects an unrelated one', async () => {
+  credential(shared, 'Pat', 1);
+  const active = keys.active;
+  keys.active = keys.retained[0]!;
+  const retained = assistRecipientRef(device, shared);
+  keys.active = { key: Buffer.alloc(32, 3) };
+  const unrelated = assistRecipientRef(device, shared);
+  keys.active = active;
+  expect(await resolveAssistRecipient(device, retained)).toMatchObject({ principalKey: shared });
+  expect(await resolveAssistRecipient(device, unrelated)).toBeNull();
+});
+
+it.each(['ABCD-1234', 'mac:abcd-1234', 'Pat (AbCd-1234)'])('hides the account identifier in %s', async name => {
+  credential('mac:abcd-1234', name, 1);
+  expect((await listAssistRecipients(device))[0]?.displayName).toBe('OS account');
 });

@@ -20,7 +20,11 @@ vi.mock('../ticketService', () => ({
   }),
 }));
 vi.mock('./access', () => ({ readAssistDeviceBinding: mocks.binding }));
-vi.mock('./recipients', () => ({ resolveAssistRecipient: mocks.resolve }));
+vi.mock('./recipients', () => ({
+  resolveAssistRecipient: mocks.resolve,
+  assistRecipientRefMatches: (binding: typeof device, owner: string, ref: string) =>
+    [binding.id, binding.agentId, binding.ownershipEpoch, owner].join('/') === ref,
+}));
 
 const rows = new Map<unknown, Record<string, unknown>>();
 vi.mock('../../db', () => ({
@@ -45,10 +49,11 @@ vi.mock('../../db', () => ({
 
 const caller = { user: { id: 'tech', name: 'Pat' } } as AuthContext;
 const device = { id: 'device', orgId: 'org', agentId: 'agent', ownershipEpoch: 3 };
-const input = { recipientRef: 'opaque', subject: 'Printer', message: 'Please try again',
+const input = { recipientRef: 'device/agent/3/account', subject: 'Printer', message: 'Please try again',
   clientNonce: '9DA20723-60BC-4B02-A6E2-C2C7AAAA23D3' };
 const result = { ticketId: 'ticket', ticketNumber: 'T-1', requestId: 'request', commentId: 'comment' };
-const replay = { ...result, userId: caller.user.id };
+const replay = { ...result, userId: caller.user.id, content: input.message,
+  originAgentId: device.agentId, originOwnershipEpoch: device.ownershipEpoch, ownerKey: 'account' };
 const dialect = new PgDialect();
 
 beforeEach(() => {
@@ -162,4 +167,23 @@ it('does not register commit work when the savepoint fails to release', async ()
   });
   await expect(start(caller, device, input)).rejects.toThrow('release failed');
   expect(mocks.afterCommit).not.toHaveBeenCalled();
+});
+
+it.each([{ recipientRef: 'different' }, { message: 'Different message' }])(
+  'rejects a nonce reused by the same caller with %j', async change => {
+    mocks.replay.mockResolvedValue([replay]);
+    expect(await start(caller, device, { ...input, ...change })).toEqual({ code: 'nonce_conflict' });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+it('replays the original recipient binding after re-enrollment', async () => {
+  mocks.replay.mockResolvedValue([replay]);
+  const moved = { ...device, agentId: 'new', ownershipEpoch: 4 };
+  expect(await start(caller, moved, input)).toEqual({ ...result, created: false });
+  expect(mocks.resolve).not.toHaveBeenCalled();
+});
+
+it('reports a missing opening comment as an inconsistent request', async () => {
+  mocks.replay.mockResolvedValue([{ ...replay, commentId: null, userId: null }]);
+  await expect(start(caller, device, input)).rejects.toThrow('Technician-started request has no opening comment');
 });

@@ -33,7 +33,7 @@ async function readThreadRows(
   const detail = await getOwnedRequestDetail(device, principal, head);
   if (!detail) return null;
   const { ticketId, ...request } = detail;
-  const technicianStarted = request.startedBy !== null;
+  const technicianStarted = request.startedBy != null;
   const rows = await db.execute<AssistThreadMessage & Record<string, unknown>>(sql`
     WITH RECURSIVE family AS (${ownedRequestFamily(device, principal, head)}), visible AS (
       SELECT t.id, f.id AS request_id, t.description, t.created_at, t.submitter_name,

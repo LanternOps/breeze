@@ -7,6 +7,7 @@ import { spendFromBucket } from '../../middleware/rateLimitBudget';
 import { readAssistDeviceBinding } from '../../services/assistRequests/access';
 import { deviceSignsInPerPerson, requestsFeatureRefusal } from '../../services/assistRequests/availability';
 import { listAssistRecipients } from '../../services/assistRequests/recipients';
+import { redactAssistError } from '../../services/assistRequests/redactAssistError';
 import { startTechnicianAssistRequest } from '../../services/assistRequests/start';
 import { writeAuditEventAsync } from '../../services/auditEvents';
 import { buildHelperConfigUpdate } from '../../services/helperSettings';
@@ -37,6 +38,11 @@ function unavailable(reason: NonNullable<AssistRecipientsResponse['reason']>): A
 assistStartRoutes.get(
   '/:id/assist-recipients',
   authMiddleware,
+  async (c, next) => {
+    const auth = c.get('auth');
+    if (auth && auth.principal?.kind !== 'user_session') return c.json({ error: 'human_session_required' }, 403);
+    await next();
+  },
   requireScope('organization', 'partner', 'system'),
   async c => {
     const auth = c.get('auth');
@@ -53,9 +59,8 @@ assistStartRoutes.get(
     const reason = await startRefusal(device);
     if (reason) return c.json(unavailable(reason));
     // A failed query can include the owner keys in its parameter list.
-    const accounts = await withDbTransaction(() => listAssistRecipients(device)).catch(() => {
-      throw new Error('Assist recipient lookup failed');
-    });
+    const accounts = await withDbTransaction(() => listAssistRecipients(device))
+      .catch(error => redactAssistError(error, 'Assist recipient lookup failed'));
     if (!accounts.length) return c.json(unavailable('no_recipient'));
     return c.json({
       available: true,
@@ -100,7 +105,7 @@ assistStartRoutes.post(
         return c.json({ error: error.message, ...(error.code ? { code: error.code } : {}) }, error.status);
       }
       // Never send query parameters (including the message) to the global logger.
-      throw new Error('Assist request start failed');
+      redactAssistError(error, 'Assist request start failed');
     }
     if ('code' in result) return c.json({ error: result.code }, 409);
     if (result.created) {

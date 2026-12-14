@@ -16,6 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { TICKET_AUTHOR_ROLES, TICKET_COMMENT_CHANNELS } from '@breeze/shared';
 import {
   TICKET_CHILD_TABLES,
   TICKET_CHILD_WRITERS,
@@ -233,6 +234,35 @@ function guardedBefore(body: string, before: number, lockNames: readonly string[
     && (locks.some((l) => l <= g) || wraps.test(body.slice(g))));
 }
 
+function commentProvenanceIssues(row: ts.Expression | undefined): string[] {
+  const fields = new Map<string, string | undefined>();
+  if (row && ts.isObjectLiteralExpression(row)) {
+    for (const prop of row.properties) {
+      if (!prop.name || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) continue;
+      let value = ts.isPropertyAssignment(prop) ? prop.initializer : undefined;
+      while (value && (ts.isAsExpression(value) || ts.isParenthesizedExpression(value) || ts.isSatisfiesExpression(value))) {
+        value = value.expression;
+      }
+      fields.set(prop.name.text, value && ts.isStringLiteralLike(value) ? value.text : undefined);
+    }
+  }
+  const issues: string[] = [];
+  const missing = ['channel', 'authorRole'].filter((key) => !fields.has(key));
+  if (missing.length) issues.push(`missing ${missing.join(', ')}`);
+  const channel = fields.get('channel');
+  const role = fields.get('authorRole');
+  if (channel !== undefined && !TICKET_COMMENT_CHANNELS.some(c => c === channel)) issues.push(`invalid channel '${channel}'`);
+  if (channel === 'assist' && role !== 'requester') issues.push("assist requires authorRole 'requester'");
+  if (role !== undefined) {
+    if (!TICKET_AUTHOR_ROLES.some(r => r === role)) issues.push(`invalid authorRole '${role}'`);
+    const authors = [fields.get('authorType'), fields.get('originPrincipalKind')];
+    const systemComment = ['status_change', 'assignment', 'time_entry', 'system'].includes(fields.get('commentType') ?? '');
+    if ((systemComment || authors.includes('system')) && role !== 'system') issues.push("expected authorRole 'system'");
+    if (authors.includes('ai_agent') && role !== 'ai_assistant') issues.push("expected authorRole 'ai_assistant'");
+  }
+  return issues;
+}
+
 describe('ticket-child writer registry (#8972 W0, spec §3.5)', () => {
   let files: ScannedFile[] = [];
   let writes: WriteHit[] = [];
@@ -291,13 +321,9 @@ describe('ticket-child writer registry (#8972 W0, spec §3.5)', () => {
             const values = node.arguments[0];
             const rows = values && ts.isArrayLiteralExpression(values) ? values.elements : [values];
             for (const row of rows) {
-              const keys = row && ts.isObjectLiteralExpression(row)
-                ? row.properties.flatMap((p) => p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? [p.name.text] : [])
-                : [];
-              const missing = ['channel', 'authorRole'].filter((key) => !keys.includes(key));
-              if (missing.length) {
+              for (const issue of commentProvenanceIssues(row)) {
                 const line = sf.getLineAndCharacterOfPosition((row ?? insert).getStart(sf)).line + 1;
-                gaps.push(`${rel}:${line} missing ${missing.join(', ')}`);
+                gaps.push(`${rel}:${line} ${issue}`);
               }
             }
           }

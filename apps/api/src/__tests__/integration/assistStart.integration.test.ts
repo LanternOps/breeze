@@ -1,5 +1,5 @@
 import './setup';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { AssistRecipientsResponse, AssistRequestStartResult } from '@breeze/shared';
 import { count, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -7,10 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withDbAccessContext } from '../../db';
 import {
   assistRequests, configurationPolicies, configPolicyAssignments, configPolicyFeatureLinks,
-  devices, partnerUsers, ticketComments, ticketPrioritySettings, tickets,
+  devices, helperPrincipalTokens, partnerUsers, ticketComments, ticketPrioritySettings, tickets,
 } from '../../db/schema';
 import { buildDbAccessContext } from '../../middleware/auth';
 import { assistStartRoutes } from '../../routes/devices/assistStart';
+import { ticketsRoutes } from '../../routes/tickets';
+import { createAssistRequest } from '../../services/assistRequests/create';
+import { listAssistRequests } from '../../services/assistRequests/list';
+import { assistRecipientRef } from '../../services/assistRequests/recipients';
+import { replyToAssistRequest } from '../../services/assistRequests/reply';
+import { getAssistRequestThread } from '../../services/assistRequests/thread';
 import { mintPrincipalToken } from '../../services/helperPrincipalTokens';
 import { PERMISSIONS } from '../../services/permissions';
 import { addTicketComment } from '../../services/ticketService';
@@ -19,7 +25,8 @@ import {
 } from './db-utils';
 import { getTestDb } from './setup';
 
-const app = new Hono().route('/api/v1/devices', assistStartRoutes);
+const app = new Hono().route('/api/v1/devices', assistStartRoutes).route('/api/v1/tickets', ticketsRoutes);
+const message = 'Can you try printing again?';
 
 async function fixture() {
   const client = await createIntegrationTestClient(app, {
@@ -65,12 +72,23 @@ async function fixture() {
   }).where(eq(devices.id, deviceId)).returning({
     agentId: devices.agentId, ownershipEpoch: devices.ownershipEpoch,
   });
-  await withDbAccessContext({
-    scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: null,
-  }, () => mintPrincipalToken({
-    ...binding!, deviceId, orgId, principalKind: 'windows_sid', principalKey: 'win:S-1-5-21-101',
-    displayUsername: 'Dana', winSessionId: null,
-  }));
+  const device = { ...binding!, id: deviceId, orgId };
+  const principal = { principalKind: 'windows_sid' as const, principalKey: 'win:S-1-5-21-101', displayUsername: 'Dana' };
+  const inHelper = <T>(fn: () => Promise<T>) => withDbAccessContext({
+    scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [],
+    currentPartnerId: partner.id, userId: null,
+  }, fn);
+  await inHelper(() => mintPrincipalToken({ ...binding!, deviceId, orgId, ...principal, winSessionId: null }));
+
+  async function createForm(owner = principal) {
+    const created = await createAssistRequest(device, owner, {
+      entryPoint: 'form', text: 'Printer offline', blocking: false, wantsPerson: false, clientNonce: randomUUID(),
+    }, inHelper);
+    expect(created?.created).toBe(true);
+    const [row] = await inHelper(() => db.select({ ticketId: assistRequests.ticketId }).from(assistRequests)
+      .where(eq(assistRequests.id, created!.request.id)));
+    return { ticketId: row!.ticketId, number: created!.request.number, subject: created!.request.subject };
+  }
 
   const path = `/api/v1/devices/${deviceId}`;
   const response = await client.get(path + '/assist-recipients');
@@ -81,14 +99,17 @@ async function fixture() {
     available: true, recipients: [{ displayName: 'Dana', signedInNow: true, ref: expect.any(String) }],
   });
   const clientNonce = randomUUID();
-  const start = () => client.post(path + '/assist-requests', {
-    recipientRef: body.recipients[0]!.ref, clientNonce, subject: 'Printer', message: 'Can you try printing again?',
+  const start = (recipientRef = body.recipients[0]!.ref) => client.post(path + '/assist-requests', {
+    recipientRef, clientNonce, subject: 'Printer', message,
   });
   const ticketCount = () => withDbAccessContext(technician, async () => {
     const [row] = await db.select({ n: count() }).from(tickets).where(eq(tickets.orgId, orgId));
     return row!.n;
   });
-  return { technician, otherTechnician, user, orgId, deviceId, clientNonce, start, ticketCount };
+  return {
+    technician, otherTechnician, user, orgId, deviceId, clientNonce, start, ticketCount,
+    device, principal, inHelper, client, path, createForm,
+  };
 }
 
 describe('technician-started Assist requests', () => {
@@ -140,6 +161,83 @@ describe('technician-started Assist requests', () => {
         .where(eq(ticketComments.ticketId, ticketId))).toHaveLength(2);
       expect(await db.select({ firstResponseAt: tickets.firstResponseAt }).from(tickets)
         .where(eq(tickets.id, ticketId))).toEqual([{ firstResponseAt: null }]);
+    });
+  });
+
+  it('shows an unread staff opening once to the recipient and attributes their reply to them', async () => {
+    const f = await fixture();
+    const response = await f.start();
+    expect(response.status).toBe(201);
+    const { requestId, commentId } = await response.json() as AssistRequestStartResult;
+    const [row] = await f.inHelper(() => db.select().from(assistRequests).where(eq(assistRequests.id, requestId)));
+    expect(row!.staffActivitySeq).toBeGreaterThan(row!.readSeq);
+    expect(await f.inHelper(() => listAssistRequests(f.device, f.principal))).toMatchObject([{
+      id: requestId, unread: true, startedBy: { name: f.user.name },
+    }]);
+    const thread = () => getAssistRequestThread(f.device, f.principal, requestId, undefined, f.inHelper);
+    expect((await thread())?.messages).toMatchObject([{ id: commentId, from: 'staff', body: message }]);
+
+    const reply = await replyToAssistRequest(f.device, f.principal, requestId, {
+      body: 'Printing works now.', attachmentIds: [], clientNonce: randomUUID(),
+    }, f.inHelper);
+    expect(reply?.status).toBe(201);
+    expect((await thread())?.messages.at(-1)).toMatchObject({ from: 'you', body: 'Printing works now.' });
+  });
+
+  it('lists only live and recently ended accounts and rejects the newest moved credential', async () => {
+    const f = await fixture();
+    const recent = { ...f.principal, principalKey: 'win:S-1-5-21-102', displayUsername: 'Alex' };
+    const moved = { ...f.principal, principalKey: 'win:S-1-5-21-103', displayUsername: 'Chris' };
+    const stale = { ...f.principal, principalKey: 'win:S-1-5-21-104', displayUsername: 'Lee' };
+    function ended(owner: typeof f.principal, days: number, revokeReason = 'session_ended') {
+      const end = Date.now() - days * 86_400_000;
+      return {
+        ...owner, orgId: f.orgId, deviceId: f.deviceId, agentId: f.device.agentId, ownershipEpoch: f.device.ownershipEpoch,
+        tokenHash: randomBytes(32).toString('hex'), issuedAt: new Date(end - 60_000), expiresAt: new Date(end + 60_000),
+        revokedAt: new Date(end), revokeReason,
+      };
+    }
+    await getTestDb().insert(helperPrincipalTokens).values([
+      ended(recent, 29), ended(moved, 2), ended(moved, 1, 'device_moved'), ended(stale, 31),
+    ]);
+    const open = await f.createForm(recent);
+    const response = await f.client.get(f.path + '/assist-recipients');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      available: true,
+      recipients: [
+        { ref: assistRecipientRef(f.device, f.principal.principalKey), displayName: 'Dana', signedInNow: true, openRequests: [] },
+        { ref: assistRecipientRef(f.device, recent.principalKey), displayName: 'Alex', openRequests: [open] },
+      ],
+    });
+    const refused = await f.start(assistRecipientRef(f.device, moved.principalKey));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'recipient_changed' });
+  });
+
+  it('returns the technician and opening comment provenance on ticket detail', async () => {
+    const f = await fixture();
+    const response = await f.start();
+    expect(response.status).toBe(201);
+    const { ticketId, commentId } = await response.json() as AssistRequestStartResult;
+    const detail = await f.client.get(`/api/v1/tickets/${ticketId}`);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ data: {
+      assist: { entryPoint: 'technician', startedBy: { name: f.user.name } },
+      comments: [{ id: commentId, channel: 'console', authorRole: 'technician' }],
+    } });
+  });
+
+  it('stamps the first public staff response for a person-started form request', async () => {
+    const f = await fixture();
+    const { ticketId } = await f.createForm();
+    await withDbAccessContext(f.technician, async () => {
+      const read = () => db.select({ firstResponseAt: tickets.firstResponseAt }).from(tickets)
+        .where(eq(tickets.id, ticketId));
+      expect(await read()).toEqual([{ firstResponseAt: null }]);
+      await addTicketComment(ticketId, { content: 'Checking the printer.', isPublic: true },
+        { kind: 'user', userId: f.user.id, name: f.user.name, email: f.user.email });
+      expect(await read()).toEqual([{ firstResponseAt: expect.any(Date) }]);
     });
   });
 

@@ -11,24 +11,29 @@ import { lockTicketForWrite } from '../ticketRowLock';
 import { actorAuthorFields, createTicket, type PendingTicketCreateAudit, writeTicketCommentedOutbox } from '../ticketService';
 import { readAssistDeviceBinding, type RequestDevice } from './access';
 import { noteAssistStaffActivity } from './activity';
-import { resolveAssistRecipient } from './recipients';
+import { assistRecipientRefMatches, resolveAssistRecipient } from './recipients';
 
 type StartInput = z.infer<typeof assistRequestStartSchema>;
 type StartResult = AssistRequestStartResult | { code: 'recipient_changed' | 'nonce_conflict' };
 
-async function replay(deviceId: string, nonce: string, userId: string): Promise<StartResult | null> {
+async function replay(device: RequestDevice, input: StartInput, userId: string): Promise<StartResult | null> {
   const [row] = await db.select({
     ticketId: assistRequests.ticketId, requestId: assistRequests.id,
     ticketNumber: sql<string>`coalesce(${tickets.internalNumber}, ${tickets.ticketNumber})`,
-    commentId: ticketComments.id, userId: ticketComments.userId,
+    commentId: ticketComments.id, userId: ticketComments.userId, content: ticketComments.content,
+    originAgentId: assistRequests.originAgentId, originOwnershipEpoch: assistRequests.originOwnershipEpoch,
+    ownerKey: assistRequests.ownerKey,
   }).from(assistRequests)
     .innerJoin(tickets, eq(tickets.id, assistRequests.ticketId))
     .leftJoin(ticketComments, and(eq(ticketComments.ticketId, assistRequests.ticketId),
       eq(ticketComments.clientNonce, assistRequests.clientNonce)))
-    .where(and(eq(assistRequests.originDeviceId, deviceId), eq(assistRequests.entryPoint, 'technician'),
-      eq(assistRequests.clientNonce, nonce))).limit(1);
+    .where(and(eq(assistRequests.originDeviceId, device.id), eq(assistRequests.entryPoint, 'technician'),
+      eq(assistRequests.clientNonce, input.clientNonce))).limit(1);
   if (!row) return null;
-  if (!row.commentId || row.userId !== userId) return { code: 'nonce_conflict' };
+  if (!row.commentId) throw new Error('Technician-started request has no opening comment');
+  const origin = { id: device.id, agentId: row.originAgentId, ownershipEpoch: row.originOwnershipEpoch };
+  if (row.userId !== userId || row.content !== input.message
+    || !assistRecipientRefMatches(origin, row.ownerKey, input.recipientRef)) return { code: 'nonce_conflict' };
   return { ticketId: row.ticketId, ticketNumber: row.ticketNumber, requestId: row.requestId,
     commentId: row.commentId, created: false };
 }
@@ -38,7 +43,7 @@ async function insertStart(
 ): Promise<StartResult | { result: AssistRequestStartResult; audit: PendingTicketCreateAudit; event: TicketEventInput }> {
   const key = JSON.stringify(['assist-request-start', device.id, input.clientNonce.toLowerCase()]);
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
-  const existing = await replay(device.id, input.clientNonce, caller.user.id);
+  const existing = await replay(device, input, caller.user.id);
   if (existing) return existing;
 
   // Keep the install stable through commit, but allow retries after an account change.
@@ -96,6 +101,6 @@ export async function startTechnicianAssistRequest(
   } catch (error) {
     if (!isPgUniqueViolation(error, 'assist_requests_nonce_uq')
       && !isPgUniqueViolation(error, 'ticket_comments_client_nonce_uq')) throw error;
-    return await replay(device.id, input.clientNonce, caller.user.id) ?? { code: 'nonce_conflict' };
+    return await replay(device, input, caller.user.id) ?? { code: 'nonce_conflict' };
   }
 }

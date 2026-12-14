@@ -21,9 +21,11 @@ import { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { portalRoutes } from '../../routes/portal';
+import { withDbAccessContext } from '../../db';
 import { portalUsers } from '../../db/schema';
 import { hashPassword } from '../../services/password';
-import { createOrganization, createPartner } from './db-utils';
+import { mergeTickets } from '../../services/ticketMerge';
+import { createOrganization, createPartner, createUser } from './db-utils';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import { getTestDb } from './setup';
 import { handleTicketCommentedEvent } from '../../services/aiAgents/ticketHelpdeskSubscriber';
@@ -120,6 +122,41 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
     createAndEnqueueAgentRunMock.mockClear();
     outboxFault.on = false;
   });
+
+  runDb('stores and returns requester and participant roles for portal replies', async () => {
+    const s = await seed();
+    const participant = await portalUser(s.org.id, 'b');
+    // A colleague can reply on the survivor when their own ticket was merged into it.
+    const sourceTicketId = await ticket(s.org.id, s.partner.id, participant.id, 'Same printer offline');
+    const staff = await createUser({ partnerId: s.partner.id });
+    await withDbAccessContext({
+      scope: 'partner', orgId: null, accessibleOrgIds: [s.org.id], accessiblePartnerIds: [s.partner.id],
+      currentPartnerId: s.partner.id, userId: staff.id,
+    }, () => mergeTickets(
+      { sourceTicketId, intoTicketId: s.ticketId, notifyRequester: false },
+      { kind: 'user', userId: staff.id, name: 'Tech' },
+    ));
+
+    const token = await login(s.srv, participant.email, s.org.id);
+    expect((await postComment(s, s.ticketId, 'Printer still offline')).status).toBe(201);
+    expect((await postComment({ srv: s.srv, token }, s.ticketId, 'Same here')).status).toBe(201);
+    expect(await all(sql`
+      SELECT portal_user_id, channel, author_role FROM ticket_comments
+      WHERE ticket_id = ${s.ticketId}::uuid AND portal_user_id IS NOT NULL
+    `)).toEqual(expect.arrayContaining([
+      { portal_user_id: s.user.id, channel: 'portal', author_role: 'requester' },
+      { portal_user_id: participant.id, channel: 'portal', author_role: 'participant' },
+    ]));
+
+    const detail = await s.srv.request(`/portal/tickets/${s.ticketId}`, {
+      headers: { Authorization: `Bearer ${s.token}` },
+    });
+    expect(detail.status).toBe(200);
+    expect((await detail.json()).ticket.comments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ senderPortalUserId: s.user.id, authorRole: 'requester' }),
+      expect.objectContaining({ senderPortalUserId: participant.id, authorRole: 'participant' }),
+    ]));
+  }, T);
 
   runDb('a failed outbox insert fails the post and leaves no comment behind', async () => {
     const s = await seed();
