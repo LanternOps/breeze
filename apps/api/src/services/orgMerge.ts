@@ -88,6 +88,7 @@ import { lockPortalEntraOrgMappings } from './portalEntraTenantProof';
 // pattern `tenantCascade.ts` uses for `topologicalCascadeOrder`.
 import * as self from './orgMerge';
 import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
+import { invalidateStatusGroupPresence } from './statusGroupPresence';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -1676,6 +1677,15 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
 
   // Phase B is committed and irreversible from here — never unfence past this
   // point, whatever the stamp does.
+  //
+  // The merge repointed groups and devices without a whole-group evaluation,
+  // so end what was recorded about either org's status groups (#13956): the
+  // survivor may now hold the loser's status groups, and a queued status job
+  // still carries the loser's org id. Never throws.
+  await Promise.all([
+    invalidateStatusGroupPresence(loser.id),
+    invalidateStatusGroupPresence(survivor.id),
+  ]);
   await self.stampTerminalShell(input, loser);
 
 
