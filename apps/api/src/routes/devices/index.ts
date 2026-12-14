@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { assistStartRoutes } from './assistStart';
 import { coreRoutes } from './core';
 import { siteAssignmentConfirmationRoutes } from './siteAssignmentConfirmation';
 import { metricsRoutes } from './metrics';
@@ -83,6 +84,7 @@ deviceRoutes.route('/', customFieldValuesRoutes);
 //    where it is — would be the same #2066 shadowing of the API-key branch that
 //    the comment above exists to prevent.
 deviceRoutes.route('/', customFieldImportRoutes);
+deviceRoutes.route('/', assistStartRoutes);
 
 // Mount the server-backed selector before coreRoutes so the static `/options`
 // path cannot be consumed by core's `GET /:id` matcher.

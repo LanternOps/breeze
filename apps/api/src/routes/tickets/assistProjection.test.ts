@@ -86,6 +86,12 @@ describe('loadAssistBlocks', () => {
     expect(blocks.size).toBe(1);
   });
 
+  it('shows the sanitized family starter even on a continued form ticket', async () => {
+    executeMock.mockResolvedValueOnce([row({ starterName: 'S\u202eam' })]);
+    const blocks = await loadAssistBlocks([T1], unrestricted);
+    expect(blocks.get(T1.id)?.block.startedBy).toEqual({ name: 'Sam' });
+  });
+
   it('projects the public block and keeps the fold marker internal', async () => {
     executeMock.mockResolvedValueOnce([row({ entryPoint: 'chat', conversationSessionId: 'cccccccc-0000-4000-8000-000000000001', foldedIntoRequestId: 'dddddddd-0000-4000-8000-000000000001' })]);
     const blocks = await loadAssistBlocks([T1, T2], unrestricted);
@@ -93,7 +99,7 @@ describe('loadAssistBlocks', () => {
     expect(blocks.get(T1.id)).toEqual({
       block: {
         // A folded row's request lives on another ticket, so this ticket wants no person.
-        entryPoint: 'chat', wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez',
+        entryPoint: 'chat', startedBy: null, wantsPerson: false, blocking: false, ownerDisplayName: 'dlopez',
         deviceHostname: 'DANA-LT-042', contactHint: 'Teams, after 2pm', hasConversation: true,
       },
       folded: true,
