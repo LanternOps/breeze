@@ -58,6 +58,7 @@ import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidat
 import { automationQueueJobDataSchema, type AutomationAssignmentLevel, type AutomationQueueJobData } from './queueSchemas';
 import { attachWorkerObservability } from './workerObservability';
 import { policyWorkflowApplies } from '../services/monitors/conversion/workflows';
+import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../services/alertRuleGroupReach';
 import { recordEpisodeResponse } from '../services/monitors/episodeService';
 import { admitSubjectResponse, drainSubjectResponseOutbox } from '../services/subjectResponseOutbox';
 import { loadOpenTriggerAlert } from '../services/automationTriggerAlert';
@@ -1154,6 +1155,34 @@ async function admitTriggerEvent(
 
     boundDeviceIds = [device.id];
     boundTargetDiagnostics = { warnings: target.warnings, problems: [] };
+  }
+
+  // #13824 A3d — an alert whose rule reached the device through a group (a
+  // rule that targets the group, or a monitor attached through it) starts an
+  // automation only for the group's execution members: an ordinary group's
+  // stored members, a reviewed group's admitted devices
+  // (alertRuleGroupReach.ts). Detection itself keeps the stored members.
+  if (data.eventType.startsWith('alert.') && boundDeviceIds?.length === 1) {
+    const deviceId = boundDeviceIds[0]!;
+    const reach = await alertRuleGroupReach(payload.alertId, deviceId);
+    if (!reach.acts) {
+      // A replay of an event whose run was already committed gets that run
+      // queued again, as the target check above does.
+      const committed = await committedEventOccurrenceRun(automation.id, data.eventId);
+      if (committed) {
+        const context = triggerContext;
+        return {
+          runId: committed.id,
+          afterCommit: () => (context ? enqueueAutomationRun(committed.id, [deviceId], context) : enqueueAutomationRun(committed.id, [deviceId]))
+            .then(() => undefined),
+        };
+      }
+      console.warn(
+        `[AutomationWorker] Skipping automation ${automation.id}: ${ALERT_RULE_GROUP_SKIP_REASON} `
+        + `(device ${deviceId}, rule ${reach.ruleId}, group ${reach.groupId ?? 'via monitor'}, ${reach.why})`,
+      );
+      return { skipped: ALERT_RULE_GROUP_SKIP_REASON };
+    }
   }
 
   // W03 Task 10 — a hardware-subject event routes through the durable
@@ -2335,10 +2364,23 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
     if (deviceId && resolved) {
       const { configPolicyId: cpAssignedPolicyId, automations: cpAutomations } = resolved;
 
+      let alertReach: AlertRuleGroupReach | undefined;
       for (const cpAutomation of cpAutomations) {
         if (!cpAutomation.enabled || cpAutomation.retiredAt) continue;
         if (cpAutomation.triggerType !== 'event') continue;
         if (cpAutomation.eventType !== event.type) continue;
+
+        // #13824 A3d — an alert whose rule reached the device through a group
+        // runs the policy's automation only for the group's execution members
+        // (alertRuleGroupReach.ts); the others get a skipped run in the
+        // policy's run history. Judged once per event.
+        if (event.type.startsWith('alert.')) {
+          alertReach ??= await alertRuleGroupReach(payload.alertId, deviceId);
+          if (!alertReach.acts) {
+            await recordAlertRuleGroupSkip(cpAutomation, cpAssignedPolicyId, event, deviceId, alertReach);
+            continue;
+          }
+        }
 
         // Check maintenance window for this device
         try {
@@ -2391,6 +2433,43 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
       console.error('[AutomationWorker] Failed to queue config policy event triggers:', error);
       throw error; // Propagate so failures are visible to BullMQ
     }
+  }
+}
+
+/**
+ * The skipped run a configuration policy's event automation records when the
+ * alert that started it reached the device through a group the device does
+ * not run in. Best effort, like the scheduled path's records: a failure to
+ * record is logged and reported, and the device is skipped either way.
+ */
+async function recordAlertRuleGroupSkip(
+  cpAutomation: Parameters<typeof recordConfigPolicyAutomationRunNotStarted>[0]['automation'] & { id: string },
+  configPolicyId: string,
+  event: BreezeEvent<Record<string, unknown>>,
+  deviceId: string,
+  reach: Extract<AlertRuleGroupReach, { acts: false }>,
+): Promise<void> {
+  const notAdmitted = reach.why === 'not_admitted';
+  try {
+    await recordConfigPolicyAutomationRunNotStarted({
+      automation: cpAutomation,
+      configPolicyId,
+      triggeredBy: `config-policy-event:${event.type}`,
+      status: 'skipped',
+      skipReason: notAdmitted ? 'no_admitted_members' : 'no_target_devices',
+      devicesNotAdmitted: notAdmitted ? 1 : null,
+      reason: notAdmitted
+        ? 'Skipped: the alert\'s rule reaches this device through a reviewed device group it is not admitted to; admit it from the group\'s review list'
+        : 'Skipped: the alert\'s rule reaches this device through a device group it does not run in',
+      occurrenceKey: `${cpAutomation.id}:event:${deviceId}:${event.id}`,
+      details: { deviceId, ruleId: reach.ruleId, groupId: reach.groupId, eventId: event.id },
+    });
+  } catch (error) {
+    console.error(
+      `[AutomationWorker] Could not record the skipped event ${event.id} of config-policy automation ${cpAutomation.id} (policy ${configPolicyId}):`,
+      error,
+    );
+    captureException(error);
   }
 }
 
