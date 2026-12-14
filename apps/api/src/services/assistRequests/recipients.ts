@@ -3,6 +3,8 @@ import type { AssistRecipient } from '@breeze/shared';
 import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { assistRequests, devices, helperPrincipalTokens as tokens, tickets } from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
+import { ticketCounterpartScopeCondition } from '../../routes/tickets/siteScope';
 import { getSecretDerivedKeyMaterials } from '../secretCrypto';
 import { requestDeviceConditions, type RequestDevice, type RequestPrincipal } from './access';
 import { assistDisplayName } from './displayName';
@@ -64,7 +66,10 @@ async function eligibleAccounts(device: RequestDevice) {
   });
 }
 
-export async function listAssistRecipients(device: RequestDevice): Promise<(AssistRecipient & { principalKey: string })[]> {
+export async function listAssistRecipients(
+  device: RequestDevice,
+  scope: Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>,
+): Promise<(AssistRecipient & { principalKey: string })[]> {
   const accounts = await eligibleAccounts(device);
   if (!accounts.length) return [];
   const requests = await db.select({
@@ -77,6 +82,7 @@ export async function listAssistRecipients(device: RequestDevice): Promise<(Assi
   )).where(and(
     ...requestDeviceConditions(device), inArray(assistRequests.ownerKey, accounts.map(row => row.principalKey)),
     isNull(assistRequests.foldedIntoRequestId), isNull(tickets.deletedAt), isNull(tickets.mergedIntoTicketId),
+    ticketCounterpartScopeCondition(scope),
     notInArray(tickets.status, ['closed', 'resolved']),
   )).orderBy(desc(assistRequests.createdAt));
 

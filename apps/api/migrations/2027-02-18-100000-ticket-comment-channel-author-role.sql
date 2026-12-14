@@ -1,3 +1,6 @@
+-- Limit lock waits to 5s so a busy table cannot stall the migration.
+SET LOCAL lock_timeout = '5s';
+
 -- Existing comments and writers can leave either field unset. Add each
 -- check only once so replay preserves validation by the next migration.
 ALTER TABLE public.ticket_comments

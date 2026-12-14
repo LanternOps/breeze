@@ -66,6 +66,12 @@ it.each(['ai_agent', 'api_key'])('refuses recipient discovery for %s before look
   expect(m.device).not.toHaveBeenCalled();
 });
 
+it('passes the permission site allowlist and session device scope to recipient discovery', async () => {
+  m.auth.mockReturnValue({ ...auth, allowedDeviceIds: [device.id] });
+  expect((await get()).status).toBe(200);
+  expect(m.list).toHaveBeenCalledWith(device, { allowedSiteIds: ['site'], allowedDeviceIds: [device.id] });
+});
+
 it('only projects public fields and never spends the send budget on discovery', async () => {
   const res = await get();
   expect(res.status).toBe(200);

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withDbAccessContext } from '../../db';
 import {
   assistRequests, configurationPolicies, configPolicyAssignments, configPolicyFeatureLinks,
-  devices, helperPrincipalTokens, partnerUsers, ticketComments, ticketPrioritySettings, tickets,
+  devices, helperPrincipalTokens, organizationUsers, partnerUsers, ticketComments, ticketPrioritySettings, tickets,
 } from '../../db/schema';
 import { buildDbAccessContext } from '../../middleware/auth';
 import { assistStartRoutes } from '../../routes/devices/assistStart';
@@ -18,10 +18,12 @@ import { assistRecipientRef } from '../../services/assistRequests/recipients';
 import { replyToAssistRequest } from '../../services/assistRequests/reply';
 import { getAssistRequestThread } from '../../services/assistRequests/thread';
 import { mintPrincipalToken } from '../../services/helperPrincipalTokens';
+import { createAccessToken } from '../../services/jwt';
 import { PERMISSIONS } from '../../services/permissions';
 import { addTicketComment } from '../../services/ticketService';
 import {
-  assignUserToPartner, createDevice, createIntegrationTestClient, createOrganization, createUser,
+  assignUserToPartner, createDevice, createIntegrationTestClient, createOrganization, createRole,
+  createSite, createUser, grantRolePermissions,
 } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -118,6 +120,40 @@ describe('technician-started Assist requests', () => {
     vi.stubEnv('ASSIST_REQUESTS_ROLLOUT', 'on');
   });
   afterEach(() => vi.unstubAllEnvs());
+
+  it('hides open subjects when the ticket device is outside the technician’s sites', async () => {
+    const f = await fixture();
+    const { partner, site } = f.client.env;
+    const { orgId } = f;
+    const open = await f.createForm();
+    const hiddenSite = await createSite({ orgId, name: 'Other site' });
+    const hiddenDevice = await createDevice({ orgId, siteId: hiddenSite.id });
+    // The request still belongs to the original install after the ticket is reassigned.
+    await getTestDb().update(tickets).set({ deviceId: hiddenDevice.id }).where(eq(tickets.id, open.ticketId));
+
+    const path = f.path + '/assist-recipients';
+    const unrestricted = await f.client.get(path);
+    expect(unrestricted.status).toBe(200);
+    expect(await unrestricted.json()).toMatchObject({
+      available: true, recipients: [{ displayName: 'Dana', openRequests: [open] }],
+    });
+
+    const user = await createUser({ partnerId: partner.id, orgId, mfaEnabled: true });
+    const role = await createRole({ scope: 'organization', orgId });
+    await grantRolePermissions(role.id, [
+      PERMISSIONS.ENDPOINT_MESSAGES_SEND, PERMISSIONS.TICKETS_WRITE, PERMISSIONS.TICKETS_READ,
+    ]);
+    await getTestDb().insert(organizationUsers).values({ userId: user.id, orgId, roleId: role.id, siteIds: [site.id] });
+    const token = await createAccessToken({
+      sub: user.id, email: user.email, roleId: role.id, orgId, partnerId: partner.id, scope: 'organization',
+      mfa: true, mfa_src: 'factor', aep: user.authEpoch, mep: user.mfaEpoch, sid: randomUUID(),
+    });
+    const restricted = await app.request(path, { headers: { Authorization: 'Bearer ' + token } });
+    expect(restricted.status).toBe(200);
+    expect(await restricted.json()).toMatchObject({
+      available: true, recipients: [{ displayName: 'Dana', openRequests: [] }],
+    });
+  });
 
   it('creates one org-scoped thread on retry and keeps staff replies outside the first-response SLA', async () => {
     const f = await fixture();

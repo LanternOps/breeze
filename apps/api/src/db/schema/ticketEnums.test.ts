@@ -14,6 +14,15 @@ import {
 import { ticketStatusEnum, ticketPriorityEnum, ticketSourceEnum, ticketTypeEnum } from './portal';
 import { ticketLinkTypeEnum } from './ticketLinks';
 
+it.each([
+  '2027-02-18-100000-ticket-comment-channel-author-role.sql',
+  '2027-02-18-100010-ticket-comment-channel-author-role-validate.sql',
+  '2027-02-18-100100-assist-requests-technician-entry-point.sql',
+])('bounds lock waits before altering tables in %s', file => {
+  const sql = readFileSync(new URL('../../../migrations/' + file, import.meta.url), 'utf8');
+  expect(sql.replace(/--.*$/gm, '').trimStart()).toMatch(/^SET LOCAL lock_timeout = '5s';/);
+});
+
 describe('ticket enum parity (shared validators ↔ DB schema)', () => {
   it('comment channel and role lists match the migration CHECK', () => {
     const comments = readFileSync(new URL('../../../migrations/2027-02-18-100000-ticket-comment-channel-author-role.sql', import.meta.url), 'utf8');

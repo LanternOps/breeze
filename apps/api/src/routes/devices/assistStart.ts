@@ -59,7 +59,10 @@ assistStartRoutes.get(
     const reason = await startRefusal(device);
     if (reason) return c.json(unavailable(reason));
     // A failed query can include the owner keys in its parameter list.
-    const accounts = await withDbTransaction(() => listAssistRecipients(device))
+    const accounts = await withDbTransaction(() => listAssistRecipients(device, {
+      allowedSiteIds: (permissions ?? auth).allowedSiteIds,
+      allowedDeviceIds: auth.allowedDeviceIds,
+    }))
       .catch(error => redactAssistError(error, 'Assist recipient lookup failed'));
     if (!accounts.length) return c.json(unavailable('no_recipient'));
     return c.json({

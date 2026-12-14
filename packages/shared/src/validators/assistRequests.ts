@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TICKET_ATTACHMENT_LIMITS } from '../constants/ticketAttachments';
-import { stripAssistSubjectBidi } from '../utils/assistRequestSubject';
+import { cleanAssistSubject } from '../utils/assistRequestSubject';
 import { semverCompare } from '../utils/semverCompare';
 
 export const ASSIST_REQUEST_ENTRY_POINTS = ['form', 'chat', 'technician'] as const;
@@ -31,7 +31,7 @@ function assistText(max: number) {
 
 export const assistRequestStartSchema = z.object({
   recipientRef: z.string().min(1).max(512),
-  subject: assistText(120),
+  subject: assistText(480).overwrite(cleanAssistSubject).max(120),
   message: assistText(10_000).min(1),
   clientNonce: z.string().uuid(),
 });
@@ -61,7 +61,7 @@ export const assistRequestCreateSchema = z.object({
   entryPoint: z.enum(['form', 'chat']),
   text: assistText(10_000).min(1),
   subject: assistText(120)
-    .overwrite(text => stripAssistSubjectBidi(text).replace(/[\t\r\n\u2028\u2029]+/g, ' ').trim())
+    .overwrite(cleanAssistSubject)
     .min(1).optional(),
   blocking: z.boolean().default(false),
   wantsPerson: z.boolean().default(false),

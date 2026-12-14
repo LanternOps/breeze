@@ -32,6 +32,21 @@ describe('assistRequestCreateSchema', () => {
 });
 
 describe('technician request starts', () => {
+  const input = { recipientRef: 'r', message: 'Help', clientNonce };
+
+  it('cleans technician subjects into a single line', () => {
+    expect(assistRequestStartSchema.parse({ ...input, subject: '  Print\n\tjob\u202e\tstuck  ' }).subject)
+      .toBe('Print job stuck');
+  });
+
+  it('limits the cleaned technician subject to 120 characters', () => {
+    const visible = 's'.repeat(120);
+    const subject = '\u202e\n' + visible + '\n\u202e';
+    expect(assistRequestStartSchema.parse({ ...input, subject }).subject).toBe(visible);
+    expect(assistRequestStartSchema.safeParse({ ...input, subject: visible + 'x' + '\u202e' }).success).toBe(false);
+    expect(assistRequestStartSchema.safeParse({ ...input, subject: '\u202e'.repeat(481) }).success).toBe(false);
+  });
+
   it('start schema keeps the request limits', () => {
     const start = { recipientRef: 'r'.repeat(512), subject: 's'.repeat(120), message: 'm'.repeat(10_000), clientNonce };
     expect(assistRequestStartSchema.parse(start)).toEqual(start);
