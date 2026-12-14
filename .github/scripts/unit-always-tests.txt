@@ -331,6 +331,7 @@ apps/api/src/db/schema/aiToolSearchEvents.contract.test.ts
 apps/api/src/db/schema/aiUnattendedExposure.test.ts
 apps/api/src/db/schema/alerts.ownerKind.test.ts
 apps/api/src/db/schema/backupConfigsProviderConfig.test.ts
+apps/api/src/db/schema/backupSeedSeries.test.ts
 apps/api/src/db/schema/callerVerification.test.ts
 apps/api/src/db/schema/fixMemory.registry.test.ts
 apps/api/src/db/schema/flowConversions.schema.test.ts

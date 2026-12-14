@@ -132,6 +132,7 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   backup_jobs: handled('backup_recovery', 'pending/running jobs are cancelled'),
   backup_provider_devices: configuration('external backup vendor link'),
   backup_restore_authorizations: handled('backup_recovery', 'unused reservations are deleted; the rest die with their binding'),
+  backup_seed_series: history('seed progress and snapshot checkpoints for a backup selection'),
   backup_sla_events: history('SLA events'),
   backup_snapshot_attestations: history('server-side snapshot verification'),
   backup_snapshot_id_reservations: history('settled when the job ends'),
