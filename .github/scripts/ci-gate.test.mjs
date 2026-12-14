@@ -1535,7 +1535,7 @@ test('ci-gate.yml: pinned actions match the ones ci.yml uses', () => {
     assert.ok(pin, action);
     assert.ok(realCi.includes(pin), `${pin} is not the pin ci.yml uses`);
   }
-  assert.match(gateStep('Setup Node.js'), new RegExp(`node-version: '${realCi.match(/node-version: '(22\.[\d.]+)'/)[1].replace(/\./g, '\\.')}'`));
+  assert.match(gateStep('Setup Node.js'), new RegExp(`node-version: '${realCi.match(/node-version: '(\d+\.[\d.]+)'/)[1].replace(/\./g, '\\.')}'`));
 });
 
 test('ci-gate.yml is a policy path, so a change to it never thins its own queue run', async () => {
