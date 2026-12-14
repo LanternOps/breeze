@@ -81,9 +81,8 @@ describe('storedRuleTooDeep (#13435)', () => {
     expect(storedRuleTooDeep(nestedArrays(MAX_STORED_RULE_DEPTH + 1))).toBe(true);
   });
 
-  it('answers for a value far too deep to serialize, without overflowing the stack', () => {
+  it('answers for a value nested far past the bound, without overflowing the stack', () => {
     const deep = nestedArrays(200_000);
-    expect(() => JSON.stringify(deep)).toThrow(RangeError);
     expect(storedRuleTooDeep(deep)).toBe(true);
   });
 
