@@ -260,7 +260,7 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
     keyFor: (label: string) => string,
     args: { limit: number; windowSeconds: number; cost?: number; strict?: boolean; seed?: (key: string) => Promise<void> },
   ) {
-    const seen: Record<string, { result: Observed | null; cause: string | null; state: Awaited<ReturnType<typeof bucketState>> }> = {};
+    const seen = {} as Record<'main' | 'new', { result: Observed | null; cause: string | null; state: Awaited<ReturnType<typeof bucketState>> }>;
     for (const [label, impl] of IMPLS) {
       const key = keyFor(label);
       await args.seed?.(key);
@@ -294,26 +294,29 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
     for (const strict of [false, true]) {
       for (const [label] of IMPLS) await seedExpired(keyFor(strict)(label));
     }
-    let seen: Array<Awaited<ReturnType<typeof oneCallEach>>> = [];
-    await redis.config('SET', 'maxmemory-policy', 'noeviction');
-    await redis.config('SET', 'maxmemory', '1');
+    let plain: Awaited<ReturnType<typeof oneCallEach>>;
+    let strict: Awaited<ReturnType<typeof oneCallEach>>;
     try {
-      seen = [
-        await oneCallEach(() => redis, keyFor(false), { limit: 3, windowSeconds: 60 }),
-        await oneCallEach(() => redis, keyFor(true), { limit: 3, windowSeconds: 60, strict: true }),
-      ];
+      await redis.config('SET', 'maxmemory-policy', 'noeviction');
+      await redis.config('SET', 'maxmemory', '1');
+      plain = await oneCallEach(() => redis, keyFor(false), { limit: 3, windowSeconds: 60 });
+      strict = await oneCallEach(() => redis, keyFor(true), { limit: 3, windowSeconds: 60, strict: true });
     } finally {
-      await redis.config('SET', 'maxmemory', maxmemory);
-      await redis.config('SET', 'maxmemory-policy', policy);
+      // Each restored on its own, so one failing cannot leave the other set.
+      await redis.config('SET', 'maxmemory', maxmemory).catch(() => undefined);
+      await redis.config('SET', 'maxmemory-policy', policy).catch(() => undefined);
     }
-    const [plain, strict] = seen;
-    expect(plain!.main.result).toEqual({ allowed: false, remaining: 0, resetAt: T0 + 60_000, entryCount: null });
-    expect(plain!.new.result).toEqual(plain!.main.result);
-    expect(strict!.main.cause).toMatch(/EXECABORT/);
-    expect(strict!.new.cause).toMatch(/^OOM /);
-    expect(strict!.new.result).toBeNull();
-    expect(strict!.main.result).toBeNull();
-    for (const s of [plain!, strict!]) {
+    expect(await redis.config('GET', 'maxmemory')).toEqual(['maxmemory', maxmemory]);
+    const pick = (seen: Awaited<ReturnType<typeof oneCallEach>>) => ({ main: seen.main!, new: seen.new! });
+    const p = pick(plain);
+    const st = pick(strict);
+    expect(p.main.result).toEqual({ allowed: false, remaining: 0, resetAt: T0 + 60_000, entryCount: null });
+    expect(p.new.result).toEqual(p.main.result);
+    expect(st.main.cause).toMatch(/EXECABORT/);
+    expect(st.new.cause).toMatch(/^OOM /);
+    expect(st.new.result).toBeNull();
+    expect(st.main.result).toBeNull();
+    for (const s of [p, st]) {
       // Nothing ran: not even the trim (EXEC discarded it; Redis refused the flagged script up front).
       expect(s.new.state).toEqual(s.main.state);
       expect(s.main.state.scores).toEqual([String(T0 - 120_000)]);
@@ -332,9 +335,9 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
       restricted.push(c);
       return c;
     };
-    await redis.call('ACL', 'SETUSER', 'w06-no-zadd', 'reset', 'on', '>w06-acl-test', '~w06eq:*', '+@all', '-zadd');
-    await redis.call('ACL', 'SETUSER', 'w06-no-expire', 'reset', 'on', '>w06-acl-test', '~w06eq:*', '+@all', '-expire');
     try {
+      await redis.call('ACL', 'SETUSER', 'w06-no-zadd', 'reset', 'on', '>w06-acl-test', '~w06eq:*', '+@all', '-zadd');
+      await redis.call('ACL', 'SETUSER', 'w06-no-expire', 'reset', 'on', '>w06-acl-test', '~w06eq:*', '+@all', '-expire');
       const noZadd = clientAs('w06-no-zadd');
       const noExpire = clientAs('w06-no-expire');
       const cases = [

@@ -140,6 +140,10 @@ export interface RateLimiterOptions {
 //    after removing the members it added, so it leaves the members as the
 //    discarded transaction did and rateLimiter fails closed. The trim of
 //    expired members is not undone: those are outside every window already.
+//    Two known gaps, both failing closed where main decided: an ACL that
+//    allows ZADD but refuses ZREM leaves the members charged, and an EXPIRE
+//    window too large for Redis ('invalid expire time'; no caller is near it)
+//    aborts.
 //
 // ZADD goes out in chunks of 500 pairs to stay inside Lua's unpack limit; a
 // chunk failing ends ZADD with that error, as one ZADD would have failed.
