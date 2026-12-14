@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withHonestRunVerdict } from './runVerdict';
 import { and, count, eq, gte, inArray, isNotNull, isNull, lt, or, sql, sum } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { AI_AGENT_LIMIT_DEFAULTS, dailyBudgetShareBucket, isAtDailyBudgetShare } from '@breeze/shared';
@@ -39,7 +40,8 @@ import {
 import { resolveAnalysisFrame } from './analysisFrame';
 import { ANALYSIS_SETTLED_STATUSES, chainCommittedCents, chainRootOf } from './analysisContinuation';
 import { aiBudgets } from '../../db/schema/ai';
-import { deviceGroupMemberships, devices } from '../../db/schema/devices';
+import { devices } from '../../db/schema/devices';
+import { executionGroupsAmong } from '../executionGroupMembers';
 import { organizations } from '../../db/schema/orgs';
 import { tickets } from '../../db/schema/portal';
 import {
@@ -276,6 +278,11 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
 
 export interface CreateAgentRunInput {
   orgId: string;
+  /**
+   * Prompt template version stamped on `ai_agent_runs.prompt_version` for runs
+   * that are not task continuations (e.g. triage). `task.promptVersion` wins.
+   */
+  promptVersion?: string;
   kind: AiAgentKind;
   triggerKind: AiAgentTriggerKind;
   deviceId: string | null;
@@ -683,13 +690,13 @@ function inSystemDbContext<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Org-pinned device-group membership lookup shared by every trigger-filter
- * evaluator below (`evaluateAgentTriggerFilters` today; the anomaly path,
- * Task 3, reuses it too). Mirrors `alertService.ts`'s
- * `getApplicableRules` group-membership query, with an explicit `org_id`
- * pin added: this runs inside a SYSTEM db context (see call sites), which
- * bypasses RLS, so the org scoping that RLS would otherwise provide has to
- * be asserted in the WHERE clause itself rather than assumed from context.
+ * Org-pinned device-group lookup shared by every trigger-filter evaluator
+ * below (`evaluateAgentTriggerFilters` today; the anomaly path, Task 3, reuses
+ * it too): whether the device, in `orgId`, executes in one of `groupIds`
+ * (`executionGroupsAmong`, the shared member reader). The org pin is explicit:
+ * this runs inside a SYSTEM db context (see call sites), which bypasses RLS,
+ * so the org scoping that RLS would otherwise provide has to be asserted in
+ * the WHERE clause itself rather than assumed from context.
  *
  * Skipped entirely (no query) when `groupIds` is empty — the common case,
  * and consistent with every other narrowing filter's
@@ -701,14 +708,17 @@ async function deviceMatchesAnyGroup(
   groupIds: readonly string[],
 ): Promise<boolean> {
   if (groupIds.length === 0) return true;
-  const memberships = await inSystemDbContext(() => db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(and(
-      eq(deviceGroupMemberships.deviceId, deviceId),
-      eq(deviceGroupMemberships.orgId, orgId),
-    )));
-  return memberships.some((m) => groupIds.includes(m.groupId));
+  return inSystemDbContext(async () => {
+    // The org pin: a partner-wide group can hold devices of every organization
+    // of its partner, so the device must be in this org.
+    const [device] = await db.select({ id: devices.id }).from(devices)
+      .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).limit(1);
+    if (!device) return false;
+    // A run acts on the device: a group matches only where the device executes
+    // in it (stored member of an ordinary group, admitted to a reviewed one),
+    // never through a refused group.
+    return (await executionGroupsAmong(deviceId, groupIds)).length > 0;
+  });
 }
 
 /**
@@ -2353,7 +2363,7 @@ export async function createAndEnqueueAgentRun(
         taskId: input.task?.taskId ?? null,
         taskStepKey: input.task?.taskStepKey ?? null,
         taskAttemptOrdinal: input.task?.attemptOrdinal ?? null,
-        promptVersion: input.task?.promptVersion ?? null,
+        promptVersion: input.task?.promptVersion ?? input.promptVersion ?? null,
         // Wisp W02: both or none (`ai_agent_runs_grant_link_chk`).
         grantId: grantCeiling ? input.grant!.grantId : null,
         grantRevisionId: grantCeiling ? input.grant!.grantRevisionId : null,
@@ -2623,7 +2633,12 @@ export async function transitionRunStatus(
   const moved = await inSystemDbContext(async () => {
     const rows = await db
       .update(aiAgentRuns)
-      .set({ ...patch, status: to })
+      // #13285: a run that did not finish its review never keeps `no_action`.
+      .set({
+        ...patch,
+        ...(patch.outcome ? { outcome: withHonestRunVerdict(to, patch.outcome as Record<string, unknown>) } : {}),
+        status: to,
+      })
       .where(and(eq(aiAgentRuns.id, runId), inArray(aiAgentRuns.status, fromStatuses), guard))
       .returning({
         id: aiAgentRuns.id,

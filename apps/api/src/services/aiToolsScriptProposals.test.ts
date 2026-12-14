@@ -81,6 +81,23 @@ vi.mock('./scriptProposals', () => ({
   selectProposalExecutions: executionsMock, selectLatestModelReview: latestReviewMock,
 }));
 
+/** While set, the proposal schema refuses only for a spent pattern-check budget. */
+const patternBudget = vi.hoisted(() => ({ spent: false }));
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    proposeScriptInputSchema: {
+      safeParse: (value: unknown) => (patternBudget.spent
+        ? {
+          success: false,
+          error: { issues: [{ message: 'regex must compile and pass pattern-complexity checks', params: { patternCheck: 'pattern_check_budget_exceeded' }, path: ['verification', 'regex'] }] },
+        }
+        : actual.proposeScriptInputSchema.safeParse(value)),
+    },
+  };
+});
+
 import { registerScriptProposalTools } from './aiToolsScriptProposals';
 import type { AiTool } from './aiTools';
 
@@ -138,6 +155,18 @@ beforeEach(() => {
 });
 
 describe('propose_script', () => {
+  it('answers a spent pattern-check budget as busy (retry), not as invalid input', async () => {
+    patternBudget.spent = true;
+    try {
+      const out = JSON.parse(await tools.get('propose_script')!.handler(input, auth));
+      expect(out.error).toBe('pattern_check_busy');
+      expect(JSON.stringify(out)).not.toContain('invalid_input');
+      expect(createMock).not.toHaveBeenCalled();
+    } finally {
+      patternBudget.spent = false;
+    }
+  });
+
   it('is registered at tier 1 alongside get_script_proposal', () => {
     expect(tools.get('propose_script')?.tier).toBe(1);
     expect(tools.get('get_script_proposal')?.tier).toBe(1);

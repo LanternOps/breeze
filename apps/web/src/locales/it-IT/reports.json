@@ -814,6 +814,7 @@
       "emailDistributionList": "Lista di distribuzione email",
       "errors": {
         "generatePreview": "Impossibile generare l'anteprima",
+        "generateReport": "Impossibile generare il report",
         "generic": "Si è verificato un errore",
         "loadLivePreview": "Impossibile caricare l'anteprima live",
         "reportNameRequired": "Il nome del report è obbligatorio.",

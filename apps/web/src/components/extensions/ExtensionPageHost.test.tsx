@@ -141,3 +141,37 @@ describe('ExtensionPageHost', () => {
     await waitFor(() => expect(screen.getByTestId('extension-page-not-found')).toBeInTheDocument());
   });
 });
+
+describe('ExtensionPageHost maturity banner', () => {
+  const resolved = (name: string, path: string) => ({
+    extension: { name, version: '1.0.0', digest: 'abc', moduleUrl: `/x/${name}.js`, pages: [], navigation: [], slots: [] },
+    page: { id: 'p', path, element: `${name}-page` },
+  });
+
+  it.each(['/sources', '/dashboard'])('shows the knowledge_sources banner above workspace %s', async (path) => {
+    findExtensionPage.mockResolvedValue(resolved('workspace', path));
+    render(<ExtensionPageHost extensionName="workspace" path={path} />);
+    const element = await screen.findByTestId('extension-element-host-stub');
+    const banner = screen.getByTestId('maturity-badge-knowledge_sources');
+    expect(banner).toHaveAttribute('data-variant', 'banner');
+    expect(banner.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([
+    ['workspace', '/settings'],
+    ['demo', '/dashboard'],
+    ['demo', '/sources'],
+  ])('shows no banner on %s%s', async (name, path) => {
+    findExtensionPage.mockResolvedValue(resolved(name, path));
+    render(<ExtensionPageHost extensionName={name} path={path} />);
+    await screen.findByTestId('extension-element-host-stub');
+    expect(screen.queryByTestId(/^maturity-badge-/)).toBeNull();
+  });
+
+  it('shows no banner when the workspace page is not found', async () => {
+    findExtensionPage.mockResolvedValue(null);
+    render(<ExtensionPageHost extensionName="workspace" path="/sources" />);
+    await screen.findByTestId('extension-page-not-found');
+    expect(screen.queryByTestId(/^maturity-badge-/)).toBeNull();
+  });
+});

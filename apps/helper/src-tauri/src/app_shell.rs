@@ -19,7 +19,7 @@
 //! `terminate:` through Apple Events, not through the menu.
 
 /// Menu item id for the Cmd+Q "Hide Window" item in the macOS app menu.
-/// Distinct from every tray menu id (`tray_menu_label` in `lib.rs`).
+/// Distinct from every tray menu id (`tray_menu::TRAY_MENU_ORDER`).
 #[cfg(target_os = "macos")]
 pub(crate) const HIDE_WINDOW_MENU_ID: &str = "assist_hide_window";
 

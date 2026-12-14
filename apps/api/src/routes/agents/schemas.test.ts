@@ -431,3 +431,70 @@ describe('agentWarrantyInfoSchema entitlements (#5511 W01, D10)', () => {
     expect(parsed.entitlements).toBeUndefined();
   });
 });
+
+describe('enrollSchema field bounds', () => {
+  const base = {
+    enrollmentKey: 'a'.repeat(64),
+    hostname: 'host-1',
+    osType: 'windows',
+    osVersion: 'Windows 11 Pro',
+    architecture: 'amd64',
+    agentVersion: '0.62.24',
+  };
+
+  it.each([
+    ['hostname', 255],
+    ['osVersion', 100],
+    ['architecture', 20],
+    ['agentVersion', 50],
+    ['enrollmentKey', 256],
+    ['enrollmentSecret', 256],
+  ] as const)('rejects %s longer than the %i characters it may hold, accepts exactly that many', (field, max) => {
+    expect(enrollSchema.safeParse({ ...base, [field]: 'x'.repeat(max) }).success).toBe(true);
+    const over = enrollSchema.safeParse({ ...base, [field]: 'x'.repeat(max + 1) });
+    expect(over.success).toBe(false);
+  });
+
+  it.each([
+    ['cpuModel', 255],
+    ['gpuModel', 255],
+    ['serialNumber', 100],
+    ['manufacturer', 255],
+    ['model', 255],
+    ['motherboardManufacturer', 255],
+    ['motherboardProduct', 255],
+    ['motherboardVersion', 255],
+    ['biosVersion', 100],
+  ] as const)('drops a hardwareInfo.%s longer than its %i-character column instead of failing the enrollment', (field, max) => {
+    const fits = enrollSchema.parse({ ...base, hardwareInfo: { [field]: 'x'.repeat(max) } });
+    expect((fits.hardwareInfo as Record<string, unknown>)[field]).toBe('x'.repeat(max));
+    const over = enrollSchema.parse({ ...base, hardwareInfo: { [field]: 'x'.repeat(max + 1) } });
+    expect((over.hardwareInfo as Record<string, unknown>)[field]).toBeUndefined();
+  });
+
+  // The database counts characters, not UTF-16 units: a character outside
+  // the basic plane is one character in a varchar but two units in JS.
+  const ASTRAL = '\u{1F5A5}';
+
+  it('measures an optional hardware string in characters, as its column does', () => {
+    const fits = enrollSchema.parse({ ...base, hardwareInfo: { cpuModel: ASTRAL.repeat(255) } });
+    expect(fits.hardwareInfo!.cpuModel).toBe(ASTRAL.repeat(255));
+    const over = enrollSchema.parse({ ...base, hardwareInfo: { cpuModel: ASTRAL.repeat(256) } });
+    expect(over.hardwareInfo!.cpuModel).toBeUndefined();
+  });
+
+  it('measures a required field in characters, as its column does', () => {
+    expect(enrollSchema.safeParse({ ...base, hostname: ASTRAL.repeat(255) }).success).toBe(true);
+    expect(enrollSchema.safeParse({ ...base, hostname: ASTRAL.repeat(256) }).success).toBe(false);
+  });
+
+  it('drops an oversized NIC mac or ip, and rejects an interface name past its bound', () => {
+    const parsed = enrollSchema.parse({
+      ...base,
+      networkInfo: [{ name: 'eth0', mac: 'm'.repeat(65), ip: 'i'.repeat(46) }],
+    });
+    expect(parsed.networkInfo![0]).toEqual({ name: 'eth0', mac: undefined, ip: undefined });
+    expect(enrollSchema.safeParse({ ...base, networkInfo: [{ name: 'n'.repeat(1024) }] }).success).toBe(true);
+    expect(enrollSchema.safeParse({ ...base, networkInfo: [{ name: 'n'.repeat(1025) }] }).success).toBe(false);
+  });
+});

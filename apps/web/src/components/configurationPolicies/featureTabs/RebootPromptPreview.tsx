@@ -4,6 +4,7 @@ import {
   REBOOT_PROMPT_COUNTDOWN_PLACEHOLDER,
 } from "@breeze/shared";
 import { resolvedFormattingLocale } from "@/lib/i18n/format";
+import { useHydrated } from "@/hooks/useHydrated";
 
 /**
  * What the person at the computer sees on the restart prompt (#10190 W05,
@@ -117,7 +118,10 @@ export default function RebootPromptPreview({
     minute: "2-digit",
     timeZone,
   });
-  const formatTime = (ms: number) => timeFormat.format(new Date(ms));
+  // #12735: the server's clock and zone are not the browser's, so the wall-clock
+  // times render only after hydration; the server and hydration passes agree on "…".
+  const hydrated = useHydrated();
+  const formatTime = (ms: number) => (hydrated ? timeFormat.format(new Date(ms)) : "…");
 
   const title =
     operatorText(rebootPromptTextSchemas.title, settings.rebootPromptTitle) ??

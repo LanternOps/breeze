@@ -2,7 +2,7 @@
  * Circuit routes: site-scoped technicians (spec 7.2). Auth, permissions and the
  * data layer are mocked; the real route code, site rule and DTO redaction run.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const SITE_A = '11111111-1111-4111-8111-111111111111';
@@ -68,6 +68,13 @@ vi.mock('../services/circuits', async () => ({
 
 import { db } from '../db';
 import { circuitRoutes } from './circuits';
+import { notFoundResponse } from '../middleware/notFoundResponse';
+
+/** What the app answers for a request to `path` that no route matches (index.ts `app.notFound`). */
+async function missingRoute(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await new Hono().notFound(notFoundResponse).request(path);
+  return { status: res.status, body: await res.json() };
+}
 
 const app = new Hono();
 app.route('/circuits', circuitRoutes);
@@ -114,8 +121,34 @@ const json = { 'content-type': 'application/json' };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // asset_circuits is hidden by default; the behavioural cases below run under preview.
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
   m.writableSites = [];
   caller();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('asset_circuits feature gate', () => {
+  it('answers GET /circuits exactly like a missing route and never lists when the feature is hidden', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    m.listCircuitDtos.mockResolvedValue({ items: [circuit(SITE_A)], nextCursor: null });
+    const res = await app.request('/circuits');
+    expect(res.status).toBe(404);
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute('/circuits'));
+    expect(m.listCircuitDtos).not.toHaveBeenCalled();
+  });
+
+  it('answers POST /circuits exactly like a missing route and never creates when the feature is hidden', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    m.createCircuit.mockResolvedValue(circuit(null));
+    const res = await app.request('/circuits', { method: 'POST', headers: json, body: JSON.stringify({ providerName: 'Acme', cid: 'CID-1' }) });
+    expect(res.status).toBe(404);
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute('/circuits'));
+    expect(m.createCircuit).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /circuits', () => {

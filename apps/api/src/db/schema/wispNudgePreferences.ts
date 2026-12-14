@@ -15,6 +15,8 @@ export const wispNudgePreferences = pgTable('wisp_nudge_preferences', {
   quietOverride: text('quiet_override').$type<'never' | 'urgent_only'>().notNull().default('never'),
   digestCadenceMinutes: integer('digest_cadence_minutes').notNull().default(240),
   lastDigestAt: timestamp('last_digest_at', { withTimezone: true }),
+  /** sha256 of the concern ids + severities in the last digest; an unchanged set is not re-sent (#12941). */
+  lastDigestFingerprint: text('last_digest_fingerprint'),
   /** 'HH:MM' local; NULL = brief off (w00 A28). */
   briefTimeLocal: text('brief_time_local').default('08:00'),
   /** IANA zone the user chose; NULL = inferred (resolveBriefTimezone in @breeze/shared). */

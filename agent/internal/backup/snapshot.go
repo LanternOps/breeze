@@ -29,7 +29,13 @@ import (
 // checksum logic — see sha256File, the unexported alias every call site in
 // this package already uses.
 func SHA256File(path string) (string, error) {
-	f, err := os.Open(path)
+	return sha256WithOpener(path, openSourceFile)
+}
+
+func openSourceFile(path string) (io.ReadCloser, error) { return os.Open(path) }
+
+func sha256WithOpener(path string, open func(string) (io.ReadCloser, error)) (string, error) {
+	f, err := open(path)
 	if err != nil {
 		return "", err
 	}
@@ -46,9 +52,6 @@ func SHA256File(path string) (string, error) {
 // no change.
 func sha256File(path string) (string, error) { return SHA256File(path) }
 
-// checksumMatches reports whether the file at path hashes to want. A hashing
-// error counts as a mismatch (fail-closed) so verification never passes a file
-// it could not read.
 // plannedDecision is a dedupe decision made while planning uploads.
 type plannedDecision struct {
 	decided  bool
@@ -64,16 +67,6 @@ func plannedOrDecide(planned []plannedDecision, i int, file backupFile, prevInde
 		return planned[i].decision, planned[i].ref, false
 	}
 	return decideFileHashed(file, prevIndex)
-}
-
-// checksumMatches reports whether the file at path hashes to want. err is set
-// when the file could not be read, in which case match is false.
-func checksumMatches(path, want string) (match bool, err error) {
-	got, err := sha256File(path)
-	if err != nil {
-		return false, err
-	}
-	return got == want, nil
 }
 
 const (
@@ -358,10 +351,10 @@ type SnapshotFile struct {
 	// (see uploadWithDigest), never a separate read of the source. Size is
 	// the length of those same bytes. Verify/restore compare it against the bytes returned by
 	// provider.Download(), which yields the original source bytes for every
-	// provider: the cloud providers (S3/B2/Azure/GCS) store the object verbatim,
+	// provider: the S3 provider stores the object verbatim,
 	// and LocalProvider stores it gzip-compressed (the .gz suffix) but
 	// decompresses on download. Do NOT assume the *stored* object equals the
-	// source bytes — that holds only for the cloud providers, not LocalProvider.
+	// source bytes — that holds only for the S3 provider, not LocalProvider.
 	Checksum string `json:"checksum,omitempty"`
 	// Mode is the file's Unix permission bits (os.FileMode.Perm(), low 9 bits
 	// only — setuid/setgid/sticky are intentionally NOT captured or restored),
@@ -2302,8 +2295,8 @@ func listSnapshotPrefixItems(provider providers.BackupProvider, snapshotID strin
 
 // ensureGzipExtension derives the stored object key for an uploaded file.
 // The ".gz" suffix is a key-namespace convention, NOT a promise that the
-// stored bytes are gzip: the cloud providers (S3/B2/Azure/GCS, legacy and
-// brokered write paths alike) store the original bytes verbatim under the
+// stored bytes are gzip: the S3 provider (legacy and
+// brokered write paths alike) stores the original bytes verbatim under the
 // ".gz" key, and only LocalProvider gzips on it (and gunzips on Download).
 // That layout is a cross-module contract — the BMR recovery client, API
 // presigned downloads, older agents and the stored-digest checks

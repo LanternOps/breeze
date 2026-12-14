@@ -1,11 +1,13 @@
+import { commentAuthorRoleSql, commentChannelSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts } from '../../db/schema';
+import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
+import { unreadRepliesCondition, unreadReplyCounts, waitingForTechnicianCondition } from './replyFilters';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import { ticketSearchCondition } from '../../services/ticketSearch';
 import { checklistCountsForTickets } from '../../services/ticketChecklistService';
@@ -34,6 +36,7 @@ import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/tick
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
 import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
+import { loadAssistBlocks, loadAssistLive, loadContinuedAs, wantsPersonCondition, type TicketAssistDetailBlock } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -353,6 +356,12 @@ ticketsRoutes.get(
     if (!q.showMerged) conditions.push(isNull(tickets.mergedIntoTicketId));
     // #8313: the ticket list's "Imported" filter (`#imported=1` in the web hash).
     if (q.imported) conditions.push(isNotNull(tickets.migrationWindowId));
+    // #13240 W07: the "Wants a person" filter (`#wantsPerson=1` in the web hash).
+    if (q.wantsPerson !== undefined) conditions.push(wantsPersonCondition(q.wantsPerson));
+    if (q.unreadReplies !== undefined) conditions.push(unreadRepliesCondition(auth.user.id, q.unreadReplies));
+    if (q.waitingForTechnician !== undefined) {
+      conditions.push(waitingForTechnicianCondition(OPEN_STATUSES, q.waitingForTechnician));
+    }
     if (q.status) conditions.push(eq(tickets.status, q.status));
     else if (q.statusGroup === 'open') conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
     else if (q.statusGroup === 'closed') conditions.push(inArray(tickets.status, [...CLOSED_STATUSES]));
@@ -440,7 +449,13 @@ ticketsRoutes.get(
       .offset(offset);
     // #8973 W4: business minutes remaining, server-side, only for rows on a
     // calendar (one batch load per page); with none the client counts wall-clock.
-    const data = await withBusinessMinutesRemaining(db, rows);
+    const withRemaining = await withBusinessMinutesRemaining(db, rows);
+    // #13240 W05: the Assist request block, one batched lookup for the page.
+    const assistBlocks = await loadAssistBlocks(withRemaining, auth);
+    const unread = await unreadReplyCounts(auth.user.id, withRemaining.map(t => t.id));
+    const data = withRemaining.map((t) => ({
+      ...t, assist: assistBlocks.get(t.id)?.block ?? null, unreadReplies: unread.get(t.id) ?? 0,
+    }));
 
     const countRows = await db
       .select({ count: sql<number>`count(*)` })
@@ -584,10 +599,22 @@ ticketsRoutes.get(
       .limit(1);
     const { orgName = null, deviceHostname = null, assigneeName = null, statusName = null, statusColor = null } = decorationRows[0] ?? {};
     const { deviceLinkConfirmedByName, requesterContactTrust } = await loadTicketProvenanceDecoration(ticket);
+    // #13240 W05: present only for a ticket with an Assist request row.
+    // continuedAs names the live ticket only when this caller can open it.
+    const assistRow = (await loadAssistBlocks([ticket], auth)).get(ticket.id);
+    const live = assistRow ? await loadAssistLive(ticket.id, auth.user.id) : null;
+    const continuedAs = assistRow?.folded
+      ? await loadContinuedAs(ticket, (headId) => getScopedTicketOr404(auth, headId))
+      : null;
 
     const commentRows = await db
-      .select()
+      .select({
+        ...getTableColumns(ticketComments),
+        channel: commentChannelSql(ticketComments),
+        authorRole: commentAuthorRoleSql(ticketComments, tickets),
+      })
       .from(ticketComments)
+      .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
       .where(eq(ticketComments.ticketId, id))
       .orderBy(asc(ticketComments.createdAt));
     // W08 #3902: one extra query, grouped in memory — a join onto commentRows
@@ -608,8 +635,28 @@ ticketsRoutes.get(
       else attachmentsByComment.set(row.commentId, [row as unknown as TicketAttachmentMeta]);
     }
 
+    // W07: who approved a reviewed AI reply. A second small query (not a join
+    // on the comment select) keyed by the page's reply_intent_ids and pinned to
+    // the ticket's org, returning only the decider's name, so the staff read
+    // never depends on the viewer being able to see the whole intent row.
+    const replyIntentIds = [...new Set(commentRows
+      .filter((row) => row.originPrincipalKind === 'ai_agent' && row.replyIntentId)
+      .map((row) => row.replyIntentId as string))];
+    const approverByIntent = new Map<string, string | null>();
+    if (replyIntentIds.length > 0) {
+      const approverRows = await db
+        .select({ id: actionIntents.id, name: users.name })
+        .from(actionIntents)
+        .leftJoin(users, eq(users.id, actionIntents.decidedByUserId))
+        .where(and(inArray(actionIntents.id, replyIntentIds), eq(actionIntents.orgId, ticket.orgId)));
+      for (const r of approverRows) approverByIntent.set(r.id, r.name ?? null);
+    }
+
     const comments = commentRows.map((row) => ({
       ...row,
+      replyApprovedByName: row.originPrincipalKind === 'ai_agent' && row.replyIntentId
+        ? (approverByIntent.get(row.replyIntentId) ?? null)
+        : null,
       // #8313: who wrote an imported comment in its source (display only).
       originalAuthor: row.originalAuthorKind
         ? { name: row.authorName ?? null, email: row.originalAuthorEmail ?? null, kind: row.originalAuthorKind }
@@ -636,7 +683,7 @@ ticketsRoutes.get(
 
     // #8973 W4: non-null only when the ticket carries a calendar revision.
     const [withRemaining] = await withBusinessMinutesRemaining(db, [ticket]);
-    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, comments, alertLinks } });
+    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, assist: assistRow ? ({ ...assistRow.block, live } satisfies TicketAssistDetailBlock) : null, continuedAs, comments, alertLinks } });
   }
 );
 

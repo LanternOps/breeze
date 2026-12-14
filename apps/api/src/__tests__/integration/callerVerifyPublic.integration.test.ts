@@ -197,13 +197,27 @@ it('an expired number choice is refused by the database predicate', async () => 
   expect((await reload(f.row.id)).status).not.toBe('verified');
 });
 
-it('trips the real global miss budget without touching the support namespace', async () => {
+it('a full deployment-wide counter does not refuse link lookups; the source budget does, on real Redis', async () => {
   const f = await seed();
   const redis = getTestRedis();
   const now = Date.now();
   await redis.zadd('caller-verification:miss-budget', ...Array.from({ length: 500 }, (_, i) => [now, `guess-${i}`]).flat());
+  expect((await app.request(`/verify/${f.token}`)).status).toBe(200);
+  await redis.zadd('caller-verification:miss-budget:src:unknown', ...Array.from({ length: 30 }, (_, i) => [now, `src-${i}`]).flat());
   expect((await app.request(`/verify/${f.token}`)).status).toBe(429);
+  expect(await redis.zcard('caller-verification:miss-budget:src:unknown')).toBe(30);
   expect(await redis.zcard('support-code:miss-budget')).toBe(0);
+});
+
+it('concurrent unknown-token lookups from one source stop at its budget on real Redis', async () => {
+  await seed();
+  const redis = getTestRedis();
+  const now = Date.now();
+  await redis.zadd('caller-verification:miss-budget:src:unknown', ...Array.from({ length: 27 }, (_, i) => [now, `src-${i}`]).flat());
+  const statuses = (await Promise.all(Array.from({ length: 8 }, (_, i) =>
+    app.request(`/verify/${String.fromCharCode(65 + i).repeat(43)}`)))).map((r) => r.status);
+  expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+  expect(await redis.zcard('caller-verification:miss-budget:src:unknown')).toBe(30);
 });
 
 it('records misses only for unknown tokens, in the caller-verification namespace', async () => {
@@ -211,7 +225,7 @@ it('records misses only for unknown tokens, in the caller-verification namespace
   await app.request(`/verify/${'Q'.repeat(43)}`);
   await app.request(`/verify/${f.token}`);
   const redis = getTestRedis();
-  expect(await redis.zcard('caller-verification:miss-budget')).toBe(1);
+  expect(await redis.zcard('caller-verification:miss-budget')).toBe(0);
   expect(await redis.zcard('caller-verification:miss-budget:src:unknown')).toBe(1);
   expect(await redis.zcard('support-code:miss-budget')).toBe(0);
 });

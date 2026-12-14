@@ -938,8 +938,7 @@ describe('hydration telemetry (#11026)', () => {
     arrange();
     const bytes = manifestBytes([{ sourcePath: '/b', backupPath: 'snapshots/snap-current/files/b.gz', size: 20 }]);
     await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: { openManifest: openOf(bytes) } });
-    expect(onSnapshotFileIndex).toHaveBeenCalledTimes(1);
-    expect(onSnapshotFileIndex).toHaveBeenCalledWith('hydration', 'complete', 1);
+    expect(onSnapshotFileIndex.mock.calls.filter(([event]) => event === 'hydration')).toEqual([['hydration', 'complete', 1]]);
   });
 
   it('counts a failure by its code, never its reason text', async () => {
@@ -1206,6 +1205,100 @@ describe('publish format (#11736 step 2)', () => {
     } finally {
       delete process.env.BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS;
     }
+  });
+
+  describe('publish telemetry (#12741)', () => {
+    const onSnapshotFileIndex = vi.fn();
+    const onSnapshotIndexDeltaRatio = vi.fn();
+    beforeEach(() => {
+      onSnapshotFileIndex.mockClear();
+      onSnapshotIndexDeltaRatio.mockClear();
+      setBackupMetricsRecorder({ onSnapshotFileIndex, onSnapshotIndexDeltaRatio });
+    });
+    afterEach(() => setBackupMetricsRecorder(null));
+
+    const publishCalls = () => onSnapshotFileIndex.mock.calls.filter(([event]) => event === 'publish');
+    const run = () => hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: { openManifest: openOf(manifestBytes(entries)) } });
+
+    it('counts a rows publish by the rows it wrote and records no ratio', async () => {
+      delete process.env.BACKUP_INDEX_DELTA_PUBLISH;
+      arrange();
+      fence.override = lineageRow;
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'rows', 300]]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('counts a publisher fallback to rows as rows', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({ format: 'rows', rows: 300, reason: 'unreferenced_checkpoint_bound' });
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'rows', 300]]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('counts a delta publish by adds plus tombstones and records its ratio to the checkpoint', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-1', checkpointWritten: false, adds: 4, tombstones: 6, checkpointEntries: 200,
+      });
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'delta', 10]]);
+      expect(onSnapshotIndexDeltaRatio).toHaveBeenCalledTimes(1);
+      expect(onSnapshotIndexDeltaRatio).toHaveBeenCalledWith(10 / 200);
+    });
+
+    it('counts a publish that wrote a checkpoint by the entries written and records no ratio', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-2', checkpointWritten: true, adds: 0, tombstones: 0, checkpointEntries: 300,
+      });
+      await run();
+      expect(publishCalls()).toEqual([['publish', 'checkpoint', 300]]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('records no ratio when the checkpoint has no entries to divide by', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-3', checkpointWritten: false, adds: 4, tombstones: 0, checkpointEntries: 0,
+      });
+      await run();
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('emits nothing for a run that did not publish', async () => {
+      selectMock.mockReturnValueOnce(chainMock([snapshotRow({ fileIndexStatus: 'complete' })]));
+      selectMock.mockReturnValueOnce(chainMock([{ referencedFiles: 5 }]));
+      await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID);
+      expect(publishCalls()).toEqual([]);
+      expect(onSnapshotIndexDeltaRatio).not.toHaveBeenCalled();
+    });
+
+    it('never fails a committed publish when a metric recorder throws', async () => {
+      process.env.BACKUP_INDEX_DELTA_PUBLISH = 'on';
+      arrange();
+      fence.override = lineageRow;
+      publishDeltaIndexMock.mockResolvedValueOnce({
+        format: 'delta', checkpointId: 'checkpoint-4', checkpointWritten: false, adds: 1, tombstones: 1, checkpointEntries: 100,
+      });
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      setBackupMetricsRecorder({
+        onSnapshotFileIndex: (event: string) => { if (event === 'publish') throw new Error('registry broke'); },
+        onSnapshotIndexDeltaRatio: () => { throw new Error('registry broke'); },
+      });
+      const outcome = await run();
+      consoleError.mockRestore();
+      expect(outcome).toMatchObject({ status: 'complete', rowsWritten: 2 });
+    });
   });
 
   it('a loaded count that is not the manifest\'s fails the publish before the publisher runs', async () => {

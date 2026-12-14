@@ -146,7 +146,7 @@ export async function mergeTickets(
   const dst0 = pre.get(dstId);
   if (!src0 || !dst0) throw new TicketServiceError('Ticket not found', 404);
   const [cheap] = evaluateMergeEligibility(src0, dst0, {
-    orgStatus: null, ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
+    assistReplyNonceConflict: false, assistOwners: new Map(), orgStatus: null, ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
     openOrHiddenWindowIds: new Set(), pendingSourceIntents: 0,
   }, { sourceAccessible: true, survivorAccessible: true }).filter((r) => r.code === 'MERGE_SAME_TICKET' || r.code === 'MERGE_CROSS_ORG');
   if (cheap) throw MergeRefusedError.from(cheap);
@@ -334,6 +334,7 @@ async function mergeInTx(
     {
       ticketId: dstId,
       ...actorAuthorFields(actor),
+      channel: 'console', authorRole: 'system',
       commentType: 'system' as const,
       content,
       isPublic: false,
@@ -343,6 +344,7 @@ async function mergeInTx(
     {
       ticketId: srcId,
       ...actorAuthorFields(actor),
+      channel: 'console', authorRole: 'system',
       commentType: 'system' as const,
       content: `Merged into ${dstNumber}`,
       isPublic: false,

@@ -726,6 +726,11 @@ export interface ActiveSession {
   /** Client org policy writeMode, refreshed on every client message; the
    *  client tool handler rejects mutating tools when 'readonly'. */
   clientWriteMode?: 'readonly' | 'readwrite';
+  /** Client org policy writeApproval, refreshed on every client message and
+   *  tool result, and re-read just before each mutating tool_request
+   *  (clientAiTools.ts); carried on each tool_request so an open pane learns
+   *  of a change to 'ask'. The approval itself is a control in the pane. */
+  clientWriteApproval?: 'ask' | 'allow_auto';
   /** client_ai_org_policies.dlp_config (jsonb, unknown — the DLP engine parses
    *  it itself), refreshed on every client message. */
   clientDlpConfig?: unknown;
@@ -776,6 +781,12 @@ export interface ActiveSession {
    * Computed only for a discovery-eligible session.
    */
   toolSurfaceFingerprint?: string | null;
+}
+
+/** Assist delivers this card on the live stream; only the person can submit it. */
+function isLiveRequestProposal(session: ActiveSession, toolName: string): boolean {
+  return session.turnBinding.surface === 'helper'
+    && (toolName === 'propose_request' || toolName === `${session.mcpPrefix}propose_request`);
 }
 
 /**
@@ -2031,6 +2042,7 @@ export class StreamingSessionManager {
                 // would misattribute the next postToolUse and turn its result
                 // into a #3094 "rejected before execution" drop.
                 && !isSdkBuiltinToolUse(event.content_block.name)
+                && !isLiveRequestProposal(session, event.content_block.name)
               ) {
                 const block = event.content_block;
 
@@ -2151,7 +2163,10 @@ export class StreamingSessionManager {
             // W04 (#11397): persisted exactly as streamed, a constrained
             // profile's refused-batch note included.
             const promptMode = session.toolExposure?.promptMode;
-            const assistantContent = syntheticErrorText ?? message.message.content
+            const transcriptBlocks = message.message.content.filter(block =>
+              block.type !== 'tool_use' || !isLiveRequestProposal(session, block.name));
+            if (transcriptBlocks.length === 0 && message.message.content.length > 0 && syntheticErrorText === null) break;
+            const assistantContent = syntheticErrorText ?? transcriptBlocks
               .filter((b: { type: string }) => b.type === 'text')
               .map((b: { type: string; text?: string }) => presentRefusedToolCallNote(b.text ?? '', promptMode))
               .join('\n\n');
@@ -2170,7 +2185,7 @@ export class StreamingSessionManager {
                     // land here in cleartext.
                     contentBlocks: (syntheticErrorText !== null
                       ? [{ type: 'text', text: syntheticErrorText }]
-                      : message.message.content.map((b) =>
+                      : transcriptBlocks.map((b) =>
                         b.type === 'tool_use'
                           ? { ...b, input: redactSensitiveToolInput(b.input as Record<string, unknown>) }
                           : b.type === 'text'
@@ -2186,7 +2201,7 @@ export class StreamingSessionManager {
               console.error('[StreamingSessionManager] Failed to save assistant message:', err);
             }
 
-            for (const block of message.message.content) {
+            for (const block of transcriptBlocks) {
               // ToolSearch stays in the assistant row's contentBlocks above but
               // gets no tool row or tool card (A-W04).
               if (block.type === 'tool_use' && !isSdkBuiltinToolUse(block.name)) {

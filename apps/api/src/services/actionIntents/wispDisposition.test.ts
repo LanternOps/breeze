@@ -108,6 +108,13 @@ describe('classifyWispDisposition — a device tool other than manage_services (
       .toEqual({ disposition: 'not_dispatched', status: 'failed', errorCode: 'tool_returned_error' });
   });
 
+  // #13017: a call that scheduled nothing returns an error and reports refused_before_send.
+  it('remediate_vulnerability that scheduled nothing (refused_before_send, returned error) is not_dispatched and failed', () => {
+    const refused = report({ provenance: 'refused_before_send', status: 'failed' });
+    expect(classifyWispDisposition(returned('remediate_vulnerability', refused, true)))
+      .toEqual({ disposition: 'not_dispatched', status: 'failed', errorCode: 'tool_returned_error' });
+  });
+
   it('a stderr-only agent failure (no `error` in the string) is dispatched and failed', () => {
     const agentFailed = report({ provenance: 'agent_result', status: 'failed' });
     expect(classifyWispDisposition(returned('execute_command', agentFailed, false)))

@@ -77,13 +77,44 @@ describe('backupSelectionSpecs — Hyper-V staging location (#13128)', () => {
     );
     const file = specs?.find((s) => s.backupMode === 'file');
     const hyperv = specs?.find((s) => s.backupMode === 'hyperv');
-    expect(hyperv?.targets).toEqual({ consistencyType: 'application', excludeVms: [], stagingDir: 'D:\\S' });
+    expect(hyperv?.targets).toEqual({
+      consistencyType: 'application',
+      excludeVms: [],
+      method: 'export',
+      crashConsistentFallback: false,
+      stagingDir: 'D:\\S',
+    });
     expect(file?.targets).not.toHaveProperty('stagingDir');
   });
 
   it('omits it when not given', () => {
     const specs = backupSelectionSpecs({ hyperv: { enabled: true } }, { profileId: 'p1' });
     expect(specs?.[0]?.targets).not.toHaveProperty('stagingDir');
+  });
+});
+
+describe('backupSelectionSpecs — Hyper-V backup method (#13229)', () => {
+  it('copies method and fallback from the profile hyperv selection', () => {
+    const specs = backupSelectionSpecs({
+      hyperv: { enabled: true, consistencyType: 'crash', method: 'checkpoint', crashConsistentFallback: true },
+    });
+    expect(specs?.[0]?.targets).toEqual({
+      consistencyType: 'crash',
+      excludeVms: [],
+      method: 'checkpoint',
+      crashConsistentFallback: true,
+    });
+  });
+
+  it('defaults to export without the fallback when absent or invalid', () => {
+    expect(backupSelectionSpecs({ hyperv: { enabled: true } })?.[0]?.targets).toMatchObject({
+      method: 'export',
+      crashConsistentFallback: false,
+    });
+    expect(
+      backupSelectionSpecs({ hyperv: { enabled: true, method: 'snapshot', crashConsistentFallback: 'yes' } })?.[0]
+        ?.targets,
+    ).toMatchObject({ method: 'export', crashConsistentFallback: false });
   });
 });
 

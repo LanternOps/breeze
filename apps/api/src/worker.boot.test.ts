@@ -211,7 +211,10 @@ vi.mock('./services/auditService', () => ({ drainAuditRetryQueue: mocks.drainAud
 // by Part A's own tests, and stubbing it lets this suite assert exactly
 // which phase NAMES (and in what order) worker.ts hands it, with no need to
 // drive real per-task timing.
-vi.mock('./services/shutdownPhases', () => ({ runShutdownPhases: mocks.runShutdownPhases }));
+vi.mock('./services/shutdownPhases', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/shutdownPhases')>()),
+  runShutdownPhases: mocks.runShutdownPhases,
+}));
 
 type WorkerModule = typeof import('./worker');
 

@@ -295,9 +295,9 @@
       "off": "Disattivata per ogni organizzazione"
     },
     "aiAccessHelp": "Questo è l'interruttore IA dei tuoi clienti, non un'impostazione di budget. Se impostato, sostituisce l'interruttore IA di ogni organizzazione. I campi di budget qui sotto si applicano in ogni caso.",
-    "offWarning": "L'IA è disattivata per ogni organizzazione di questo partner. Chat, helper, componenti aggiuntivi di Office, agenti IA e arricchimento vengono rifiutati finché non modifichi questa impostazione.",
+    "offWarning": "L'IA è disattivata per ogni organizzazione di questo partner. Chat, Breeze Assist, componenti aggiuntivi di Office, agenti IA e arricchimento vengono rifiutati finché non modifichi questa impostazione.",
     "offConfirmTitle": "Disattivare l'IA per ogni organizzazione?",
-    "offConfirmMessage": "Ogni organizzazione di questo partner perde l'IA: chat, helper, componenti aggiuntivi di Office, agenti IA e arricchimento vengono rifiutati e le organizzazioni non possono riattivarla da sole. Non cambia nulla finché non salvi.",
+    "offConfirmMessage": "Ogni organizzazione di questo partner perde l'IA: chat, Breeze Assist, componenti aggiuntivi di Office, agenti IA e arricchimento vengono rifiutati e le organizzazioni non possono riattivarla da sole. Non cambia nulla finché non salvi.",
     "offConfirmAction": "Disattiva IA",
     "monthlyBudget": "Budget mensile ($)",
     "dailyBudget": "Budget giornaliero ($)",
@@ -432,7 +432,7 @@
     },
     "surfaces": {
       "chat": "Chat",
-      "helper": "Helper",
+      "helper": "Breeze Assist",
       "script_builder": "Generatore di script",
       "script_reviewer": "Revisore di script",
       "office_chat": "Chat del componente aggiuntivo di Office",
@@ -632,7 +632,7 @@
         "profileHint": {
           "auto": "Breeze sceglie il profilo più ampio che rientra nella finestra di contesto nota del modello. Finché la finestra è sconosciuta, tutti gli strumenti restano disponibili.",
           "full": "Tutti gli strumenti che ogni funzione offre oggi.",
-          "standard": "Strumenti di assistenza quotidiani e un prompt più breve (circa 40 strumenti nella chat, meno nell’helper, nel generatore di script e in Office).",
+          "standard": "Strumenti di assistenza quotidiani e un prompt più breve (circa 40 strumenti nella chat, meno in Breeze Assist, nel generatore di script e in Office).",
           "minimal": "Circa una dozzina di strumenti di sola lettura e un prompt breve, per i piccoli modelli locali.",
           "custom": "Solo le aree di strumenti e gli strumenti che indichi, su ogni funzione che usa questo modello."
         },
@@ -954,6 +954,7 @@
     "country": "Paese",
     "contact": "Contatto",
     "contactDescription": "Contatto principale per il tuo MSP.",
+    "supportFallback": "Gli utenti vedono il numero di telefono e l’indirizzo email dell’assistenza sui loro dispositivi e nel portale clienti. Se un campo di assistenza è vuoto, i dispositivi mostrano il numero di telefono o l’indirizzo email aziendale per quel campo.",
     "contactName": "Nome contatto",
     "email": "email",
     "phone": "Telefono",
@@ -1009,11 +1010,25 @@
     }
   },
   "partnerBranding": {
+    "trayIcon": "Icona di Assist nell’area di notifica",
+    "trayIconPreview": "Anteprima dell’icona nell’area di notifica",
+    "trayIconDefault": "Icona di Breeze",
+    "uploadTrayIcon": "Carica icona",
+    "removeTrayIcon": "Rimuovi icona dell’area di notifica",
+    "trayIconRule": "PNG, quadrata, da 64 a 1.024 px per lato, al massimo 64 KB.",
+    "trayIconHelp": "Assist mostra questa icona nell’area di notifica dei computer dei tuoi clienti. Si imposta qui, solo per il partner: il logo del portale di un cliente non diventa mai l’icona dell’area di notifica.",
+    "trayIconErrors": {
+      "not_png": "L’icona dell’area di notifica deve essere un file PNG.",
+      "not_square": "L’icona dell’area di notifica deve essere quadrata: stessa larghezza e altezza.",
+      "too_small": "L’icona dell’area di notifica deve essere di almeno 64 × 64 px.",
+      "too_large": "L’icona dell’area di notifica deve essere al massimo di 1.024 × 1.024 px e 64 KB."
+    },
     "notSet": "Non impostato - le organizzazioni configurano singolarmente",
     "imageTooLarge": "Immagine troppo grande dopo la codifica (max 400 KB). Prova con un'immagine più piccola o più semplice.",
     "readError": "Impossibile leggere l'immagine. Prova con un file diverso.",
     "blobError": "Gli URL blob sono temporanei e non possono essere salvati. Carica invece il file.",
     "urlError": "URL non supportato. Usa un URL https:// o carica un file.",
+    "colorError": "Inserisci un colore esadecimale come #2563eb (3 o 6 cifre) oppure svuota il campo.",
     "primaryColor": "Colore primario",
     "secondaryColor": "Colore secondario",
     "theme": "Tema",
@@ -1976,6 +1991,7 @@
       "saved": "Policy di conservazione dell'audit salvata."
     },
     "unconfiguredWarning": "Per questa organizzazione non è ancora configurata una policy di conservazione — i log di audit non vengono mai eliminati finché non ne salvi una.",
+    "pendingReduction": "La conservazione verrà ridotta a {{pendingDays}} giorni il {{date}}. Fino ad allora restano validi {{currentDays}} giorni. Gli amministratori del partner vengono avvisati via email quando possibile.",
     "retentionDays": "Periodo di conservazione (giorni)",
     "readOnly": "Non hai il permesso di modificare questa impostazione.",
     "lastCleanup": "Ultima pulizia eseguita alle {{date}}",
@@ -2408,6 +2424,8 @@
       "email": "email assistenza",
       "phone": "Telefono assistenza",
       "welcomeMessage": "Messaggio di benvenuto",
+      "deviceContact": "I dispositivi mostrano il contatto di assistenza di {{partnerName}} definito nelle impostazioni del partner.",
+      "deviceContactGeneric": "I dispositivi mostrano il contatto di assistenza definito nelle impostazioni del partner.",
       "welcomeMessageHelp": "Mostrato in cima alla pagina iniziale del cliente nel portale e nella pagina di accesso del portale quando l'organizzazione usa un dominio personalizzato verificato. Solo testo; gli a capo vengono mantenuti.",
       "footerText": "Testo footer",
       "footerTextHelp": "Mostrato in fondo al portale clienti e stampato su preventivi e fatture di questa organizzazione, al posto del piè di pagina dei documenti del partner. Lascia vuoto per stampare il piè di pagina del partner.",
@@ -2926,7 +2944,7 @@
     "runNowNoOrg": "Seleziona un'organizzazione per eseguire un piano patch.",
     "disableDialog": {
       "title": "Disattivare {{name}}?",
-      "message": "Le esecuzioni future si fermano, le pianificazioni collegate smettono di attivarsi e le sostituzioni dell’organizzazione per questo agente smettono di applicarsi. Un’esecuzione già in corso prosegue fino al suo limite di tempo.",
+      "message": "Le esecuzioni future si fermano, le pianificazioni collegate smettono di attivarsi e le sostituzioni dell’organizzazione per questo agente smettono di applicarsi. Le esecuzioni in coda e in corso vengono interrotte. Un’esecuzione in attesa di approvazione resta tale finché l’approvazione non viene decisa o scade.",
       "retained": "La cronologia delle esecuzioni e le prove vengono conservate. Puoi riattivare l’agente in seguito dall’elenco dei disattivati; torna spento."
     },
     "unsavedSchedule": {
@@ -3085,7 +3103,11 @@
       "ticketAutonomousWrites": "Scritture autonome dei ticket",
       "ticketAutonomousWritesHint": "Solo override a livello di organizzazione — le scritture autonome dei ticket richiedono la modalità azione e questa attivazione a livello di organizzazione",
       "ticketWorkRuns": "Diagnostica i dispositivi dei ticket",
-      "ticketWorkRunsHint": "Solo override a livello di organizzazione. Quando il dispositivo di un ticket è confermato, l'agente helpdesk legge quel dispositivo e aggiunge una nota privata con i risultati. Non modifica nulla senza un'approvazione.",
+      "ticketWorkRunsHint": "Solo override a livello di organizzazione. Quando il dispositivo di un ticket è confermato, l'agente helpdesk legge quel dispositivo e aggiunge una nota privata con i risultati. Non modifica nulla senza un'approvazione. Le sue note sono visibili a chiunque possa leggere le note private del ticket.",
+      "ticketReplyMode": "Risposte ai clienti",
+      "ticketReplyModeDraft": "Bozza che un tecnico invierà",
+      "ticketReplyModeReview": "Invia come assistente IA dopo l'approvazione di un tecnico",
+      "ticketReplyModeHint": "Solo organizzazione. Un tecnico approva ogni risposta. Il cliente viene informato che l'ha scritta un assistente IA.",
       "alertCategories": "Categorie di avvisi",
       "alertCategoriesHint": "Solo gli avvisi la cui categoria di modello è elencata qui attivano questo agente. Lasciare vuoto per qualsiasi categoria. Gli avvisi di patch portano \"patching\".",
       "alertCategoriesPlaceholder": "es. patching, monitor",
@@ -3157,6 +3179,7 @@
         "needs_attention": "Richiede attenzione",
         "partial": "Parziale",
         "no_action": "Nessuna azione necessaria",
+        "none": "Nessun verdetto",
         "pending": "In sospeso"
       },
       "triggers": {
@@ -3294,6 +3317,7 @@
           "blocked_by_app_rule": "Bloccato da una regola dell'app",
           "blocked_by_feature_update_policy": "Escluso dal criterio dell'anello per gli aggiornamenti delle funzionalità di Windows",
           "awaiting_manual_approval": "In attesa di approvazione manuale",
+          "awaiting_device_report": "In attesa di una nuova segnalazione del dispositivo",
           "explicitly_declined": "Rifiutato esplicitamente",
           "no_ring_resolved": "Il dispositivo non ha un anello di aggiornamento",
           "ring_reference_invalid": "L'anello di aggiornamento del criterio non è valido",
@@ -4276,7 +4300,6 @@
         "manage_processes": "Gestire i processi",
         "manage_quotes": "Gestire i preventivi",
         "manage_recovery_keys": "Gestire le chiavi di ripristino",
-        "manage_saved_filters": "Gestire i filtri salvati",
         "manage_scheduled_tasks": "Gestire le attività pianificate",
         "manage_security_policies": "Gestire le policy di sicurezza",
         "manage_security_recommendations": "Gestire i consigli di sicurezza",
@@ -4854,12 +4877,6 @@
           "list": "Elencare le chiavi di ripristino",
           "rotate": "Ruotare una chiave di ripristino"
         },
-        "manage_saved_filters": {
-          "create": "Creare un filtro salvato",
-          "delete": "Eliminare un filtro salvato",
-          "get": "Dettagli del filtro salvato",
-          "list": "Elencare i filtri salvati"
-        },
         "manage_scheduled_tasks": {
           "disable": "Disabilitare un'attività pianificata",
           "enable": "Abilitare un'attività pianificata",
@@ -5230,7 +5247,8 @@
         "patch": "Si esegue secondo una pianificazione, o quando avviato manualmente, per verificare le patch mancanti.",
         "helpdesk": "Si esegue quando un ticket viene creato, riceve la prima risposta o viene contrassegnato come risolto.",
         "maintenanceWindows": "Attende la fine delle finestre di manutenzione.",
-        "ticketWrites": "Scrive aggiornamenti del ticket senza attendere un tecnico."
+        "ticketWrites": "Scrive aggiornamenti del ticket senza attendere un tecnico.",
+        "ticketReplyReview": "Le risposte ai clienti vengono inviate come assistente IA dopo l'approvazione di un tecnico"
       },
       "canRead": "Dati di dispositivi, avvisi e flotta per {{scope}}: inventario, metriche, log, patch, backup, ticket e cronologia di controllo ({{count}} strumenti di sola lettura, sempre attivi).",
       "mayProposeNone": "Questo agente non propone ancora alcuna operazione.",
@@ -6177,10 +6195,6 @@
     "failedToDeleteRole": "Impossibile eliminare il ruolo",
     "anErrorOccurred": "Si è verificato un errore"
   },
-  "savedFiltersPage": {
-    "savedFilters": "Filtri salvati",
-    "createAndManageReusableFiltersForDevicesTheseFiltersCanB": "Crea e gestisci filtri riutilizzabili per i dispositivi. Questi filtri possono essere usati in elenchi dispositivi, gruppi dinamici e targeting delle distribuzioni."
-  },
   "settingsSectionNav": {
     "settingsSection": "Sezione impostazioni",
     "settingsSections": "Sezioni impostazioni",
@@ -6341,6 +6355,30 @@
     "providerDeleted": "Provider eliminato",
     "providerEnabled": "Provider abilitato",
     "providerDisabled": "Provider disabilitato"
+  },
+  "ssoCallbackAddress": {
+    "title": "URI di reindirizzamento",
+    "registerOwnOnly": "Registra questo URI di reindirizzamento presso il tuo provider di identità. Gli accessi di questo provider tornano solo a questo indirizzo.",
+    "registerBeforeSwitch": "Questo provider ha un proprio URI di reindirizzamento. Registralo presso il tuo provider di identità, esegui un accesso di prova, quindi passa il provider a questo URI.",
+    "stillOnShared": "Gli accessi di questo provider tornano attualmente all'URI di reindirizzamento condiviso:",
+    "afterSwitch": "Dopo il passaggio, l'URI di reindirizzamento condiviso non completa più gli accessi di questo provider e non potrai tornare indietro.",
+    "sharedStopsOn": "L'URI di reindirizzamento condiviso smetterà di funzionare il {{date}}.",
+    "testSignIn": "Accesso di prova",
+    "testing": "Avvio del test…",
+    "testExplainer": "Un accesso di prova usa l'URI di reindirizzamento proprio di questo provider. Verifica il percorso con il tuo provider di identità, non ti fa accedere e non modifica alcun account.",
+    "switch": "Passa a questo URI di reindirizzamento",
+    "confirmTitle": "Passare all'URI di reindirizzamento di questo provider?",
+    "confirmBody": "Conferma che l'URI di reindirizzamento sopra è registrato presso il tuo provider di identità. Gli accessi in corso dovranno ricominciare.",
+    "repointMoves": "Se modifichi l'emittente o il tipo, al salvataggio questo provider passa al proprio URI di reindirizzamento. L'URI di reindirizzamento condiviso non completerà più i suoi accessi e non potrai tornare indietro. URI di reindirizzamento di questo provider:",
+    "confirmSwitch": "Passa",
+    "switched": "Il provider ora usa il proprio URI di reindirizzamento",
+    "switchFailed": "Impossibile cambiare l'URI di reindirizzamento",
+    "testFailedToStart": "Impossibile avviare l'accesso di prova",
+    "copyFailed": "Impossibile copiare l'URI di reindirizzamento",
+    "testPassed": "Accesso di prova riuscito. Il tuo provider di identità ha accettato l'URI di reindirizzamento di questo provider.",
+    "testFailed": "Accesso di prova non riuscito. Verifica che l'URI di reindirizzamento sia registrato presso il tuo provider di identità, poi riprova.",
+    "newProviderNote": "Ogni provider riceve un proprio URI di reindirizzamento. Viene mostrato quando modifichi il provider dopo averlo creato. Registralo presso il tuo provider di identità.",
+    "sharedBadge": "URI di reindirizzamento condiviso"
   },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
@@ -6505,7 +6543,17 @@
     "tDSYNNEXPriceFileSyncQueued": "Sincronizzazione file prezzi TD SYNNEX accodata",
     "tDSYNNEXPriceFileSyncCouldNotBeQueued": "Impossibile accodare la sincronizzazione del file prezzi TD SYNNEX.",
     "tDSYNNEXPriceFileSearchFailed": "Ricerca file prezzi TD SYNNEX non riuscita.",
-    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Ricerca file prezzi TD SYNNEX non riuscita (risposta non valida)."
+    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Ricerca file prezzi TD SYNNEX non riuscita (risposta non valida).",
+    "serverKey": "Chiave del server (SHA256)",
+    "serverKeyPinnedOnFirstConnection": "Fissata alla prima connessione riuscita",
+    "serverKeyChanged": "Il server SFTP ha presentato una chiave diversa da quella fissata. Le connessioni vengono rifiutate finché un amministratore non accetta la nuova chiave.",
+    "serverKeyPinned": "Fissata:",
+    "serverKeyPresented": "Presentata:",
+    "serverKeyAcceptOnlyIfConfirmed": "Accetta la nuova chiave solo se TD SYNNEX ha confermato che la chiave del server è cambiata.",
+    "serverKeyAccept": "Accetta nuova chiave",
+    "serverKeyAccepting": "Accettazione...",
+    "serverKeyAccepted": "Chiave del server TD SYNNEX accettata.",
+    "serverKeyCouldNotBeAccepted": "Impossibile accettare la chiave del server TD SYNNEX."
   },
   "themingSettings": {
     "light": "Chiaro",
@@ -8671,7 +8719,13 @@
       }
     },
     "loadError": "Impossibile caricare il tuo piano.",
-    "retry": "Riprova"
+    "retry": "Riprova",
+    "previews": {
+      "heading": "Funzionalità in anteprima",
+      "description": "Un amministratore della piattaforma ha attivato queste funzionalità per il tuo account prima che fossero complete.",
+      "unsupported": "Anteprima non supportata: potrebbe non funzionare e potrebbe cambiare.",
+      "since": "Dal {{date}}"
+    }
   },
   "ticketRouting": {
     "title": "Instradamento dei ticket",
@@ -8721,7 +8775,8 @@
       "alert": "Avviso",
       "manual": "Manuale",
       "api": "API",
-      "ai": "IA"
+      "ai": "IA",
+      "assist": "Da Breeze Assist"
     },
     "priorities": {
       "low": "Bassa",
@@ -9316,6 +9371,21 @@
       "tenantNotProven": "Dimostra il tenant Microsoft di questa organizzazione prima di creare un token di provisioning.",
       "limit": "Questa organizzazione ha già due token di provisioning attivi. Revocane prima uno.",
       "notFound": "Quel token di provisioning non esiste più."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Informativa sulle risposte IA",
+      "description": "Ogni risposta inviata come assistente IA termina con questa riga. Il prefisso è fisso, così i clienti sanno sempre che ha risposto un assistente IA.",
+      "label": "Frase dell'informativa",
+      "placeholder": "La tua azienda usa un assistente IA per rispondere alle richieste di routine. Rispondi a questo messaggio per contattare il nostro team.",
+      "orgNote": "Si applica a ogni organizzazione",
+      "save": "Salva",
+      "lockedPrefix": "Assistente IA ·",
+      "invalid": "Inserisci una frase semplice di 20-250 caratteri, senza link né parentesi graffe doppie.",
+      "saved": "Informativa salvata",
+      "saveError": "Impossibile salvare l'informativa",
+      "loadFailed": "Impossibile caricare l'informativa"
     }
   }
 }

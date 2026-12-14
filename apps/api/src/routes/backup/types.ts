@@ -106,7 +106,7 @@ export type BackupSnapshot = {
   immutabilityEnforcement?: 'application' | 'provider' | null;
   requestedImmutabilityEnforcement?: 'application' | 'provider' | null;
   immutabilityFallbackReason?: string | null;
-  retentionBlockedReason?: 'legal_hold' | 'immutable_until' | null;
+  retentionBlockedReason?: 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
 };
 
 export type SnapshotTreeItem = {

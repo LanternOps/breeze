@@ -48,6 +48,7 @@ import { db } from '../../db';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { executeCommand } from '../../services/commandQueue';
 import { diagnoseRoutes } from './diagnose';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 /** Fluent mock for db.select(...).from(t).where(...)[.orderBy(...)].limit(n) */
 function mockSelectChain(result: unknown) {
@@ -272,5 +273,29 @@ describe('device diagnose route', () => {
     expect(res.status).toBe(400);
     expect(checkScreenAccessConsentGate).not.toHaveBeenCalled();
     expect(executeCommand).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({
+      id: DEVICE_ID,
+      orgId: 'org-123',
+      hostname: 'macbook-pro',
+      status: 'online',
+    } as never);
+    vi.mocked(executeCommand).mockResolvedValue({
+      status: 'failed',
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+      provenance: 'no_row',
+    } as never);
+
+    const res = await app.request(`/devices/${DEVICE_ID}/diagnose`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(db.select).not.toHaveBeenCalled();
   });
 });

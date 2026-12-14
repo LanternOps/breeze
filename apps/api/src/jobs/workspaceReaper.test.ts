@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { destroy, execute, update, captureException } = vi.hoisted(() => ({
+const { destroy, execute, update, captureException, captureMessage } = vi.hoisted(() => ({
   destroy: vi.fn(async () => undefined),
   execute: vi.fn(),
   update: vi.fn(),
   captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -14,7 +15,7 @@ vi.mock('../db', () => ({
   },
   withSystemDbAccessContext: <T>(fn: () => Promise<T>) => fn(),
 }));
-vi.mock('../services/sentry', () => ({ captureException }));
+vi.mock('../services/sentry', () => ({ captureException, captureMessage }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
 vi.mock('../services/workspace/sandboxBackend', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -83,6 +84,40 @@ describe('reapExpiredWorkspaces', () => {
     );
     expect(okUpdate.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'destroyed' }));
     expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports giving up on the last allowed attempt once that attempt is recorded', async () => {
+    claimReturns([
+      { id: 'w1', org_id: 'o1', run_id: 'r1', backend: 'vercel', provider_ref: 'a', region: 'eu', destroy_attempts: 19 },
+    ]);
+    destroy.mockRejectedValueOnce(new Error('vendor 500'));
+    setBuilder();
+
+    await expect(reapExpiredWorkspaces()).resolves.toEqual({ destroyed: 0, failed: 1 });
+
+    expect(captureMessage).toHaveBeenCalledWith(
+      expect.stringContaining('giving up on workspace w1'),
+      expect.objectContaining({ eventCode: 'workspace_destroy_abandoned' }),
+    );
+  });
+
+  it('does not report giving up when the last attempt could not be recorded: the row is still claimed and will be retried', async () => {
+    claimReturns([
+      { id: 'w1', org_id: 'o1', run_id: 'r1', backend: 'vercel', provider_ref: 'a', region: 'eu', destroy_attempts: 19 },
+    ]);
+    destroy.mockRejectedValueOnce(new Error('vendor 500'));
+    const where = vi.fn(async () => { throw new Error('connection reset'); });
+    update.mockReturnValueOnce({ set: vi.fn(() => ({ where })) });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(reapExpiredWorkspaces()).resolves.toEqual({ destroyed: 0, failed: 1 });
+
+    expect(captureMessage).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventCode: 'workspace_destroy_abandoned' }),
+    );
+    expect(errorSpy.mock.calls.some((c) => String(c[0]).includes('attempt not recorded'))).toBe(true);
+    errorSpy.mockRestore();
   });
 
   it('never throws out of a single bad row', async () => {

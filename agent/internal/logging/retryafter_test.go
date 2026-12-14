@@ -150,7 +150,7 @@ func TestShipBatchHonorsRetryAfterOn429(t *testing.T) {
 		Message:   "rate-limited test",
 	}}
 
-	s.shipBatch(entries)
+	_ = s.shipBatch(entries)
 
 	if attempts.Load() != 2 {
 		t.Fatalf("expected 2 attempts (1 retry), got %d", attempts.Load())
@@ -208,7 +208,7 @@ func TestShipBatchHonorsRetryAfterOn503(t *testing.T) {
 		Message:   "503 test",
 	}}
 
-	s.shipBatch(entries)
+	_ = s.shipBatch(entries)
 
 	mu.Lock()
 	defer mu.Unlock()

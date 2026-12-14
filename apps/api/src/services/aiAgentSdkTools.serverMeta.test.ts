@@ -20,7 +20,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
 });
 
 import { createBreezeMcpServer } from './aiAgentSdkTools';
-import { getAllRegisteredToolNames, getToolSearchHint } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolSearchHint } from './aiTools';
 import { agentDeniedToolNames, ceilingAdmitsTool, ceilingToolTermOf } from './wisp/grantAuthority';
 
 interface CapturedTool { name: string; _meta?: Record<string, unknown> }
@@ -30,7 +30,7 @@ const fakeAuth = () => { throw new Error('createBreezeMcpServer must not invoke 
 
 describe('createBreezeMcpServer attaches registry search metadata to every declared tool', () => {
   it('every captured tool that is in the registry carries the registry searchHint in _meta', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const server = createBreezeMcpServer(fakeAuth as never) as unknown as CapturedServer;
     const inRegistry = server.tools.filter((t) => registered.has(t.name));
 
@@ -46,7 +46,7 @@ describe('createBreezeMcpServer attaches registry search metadata to every decla
   });
 
   it('still attaches the registry metadata when onlyTools restricts the server to a subset', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const onlyTools = new Set(['query_devices', 'get_device_details', 'analyze_metrics']);
     const server = createBreezeMcpServer(
       fakeAuth as never,

@@ -14,7 +14,15 @@ import { commandResultHandlers, type CommandResultHandler } from './commandResul
 import { enqueueSnmpPollResults } from '../jobs/snmpWorker';
 import { isRedisAvailable } from './redis';
 import { snmpDevices } from '../db/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+
+const dialect = new PgDialect();
+/** The compiled WHERE of the n-th status update. */
+function whereOf(call = 0): { sql: string; params: unknown[] } {
+  return dialect.sqlToQuery(whereMock.mock.calls[call]![0] as SQL);
+}
+const COMMAND_ID = '44444444-4444-4444-8444-444444444444';
 
 const SNMP_ID = '11111111-1111-4111-8111-111111111111';
 const DEVICE_ID = '22222222-2222-4222-8222-222222222222';
@@ -42,8 +50,8 @@ describe('SNMP poll command outcomes', () => {
     const error = `SNMP walk failed: ${'x'.repeat(600)}`;
     await commandResultHandlers.snmp_poll!(input({ status, error }));
     expect(updateMock).toHaveBeenCalledWith(snmpDevices);
-    expect(setMock).toHaveBeenCalledWith({ lastError: error.slice(0, 500), lastErrorAt: expect.any(Date), lastStatus: 'warning' });
-    expect(whereMock).toHaveBeenCalledWith(eq(snmpDevices.id, SNMP_ID));
+    expect(setMock).toHaveBeenCalledWith({ lastError: error.slice(0, 500), lastErrorAt: expect.any(Date), lastStatus: 'warning', pendingPollId: null });
+    expect(whereMock).toHaveBeenCalledWith(and(eq(snmpDevices.id, SNMP_ID), eq(snmpDevices.pendingPollId, COMMAND_ID)));
     expect(console.warn).toHaveBeenCalledWith('[AgentWs] SNMP poll failed', {
       deviceId: DEVICE_ID, orgId: ORG_ID, snmpDeviceId: SNMP_ID, error: error.slice(0, 500),
     });
@@ -60,7 +68,11 @@ describe('SNMP poll command outcomes', () => {
     vi.mocked(isRedisAvailable).mockReturnValue(redisAvailable);
     await commandResultHandlers.snmp_poll!(input({ status: 'completed', result: { deviceId: SNMP_ID, metrics, protocol: 2 } }));
     expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ lastError: null, lastErrorAt: null }));
-    if (redisAvailable) expect(enqueueSnmpPollResults).toHaveBeenCalledWith(SNMP_ID, metrics, undefined, 2);
+    // The command id is the poll id the result worker matches against the
+    // device's pending poll.
+    if (redisAvailable) {
+      expect(enqueueSnmpPollResults).toHaveBeenCalledWith(SNMP_ID, metrics, '44444444-4444-4444-8444-444444444444', 2);
+    }
   });
 
   it('provides a short fallback when a failure has no error string', async () => {
@@ -77,7 +89,7 @@ describe('SNMP poll command outcomes', () => {
   it('does not report a persisted failure when the org-scoped update matches no row', async () => {
     returningMock.mockResolvedValueOnce([]);
     await commandResultHandlers.snmp_poll!(input({ status: 'failed', error: 'timeout' }));
-    expect(whereMock).toHaveBeenCalledWith(eq(snmpDevices.id, SNMP_ID));
+    expect(whereMock).toHaveBeenCalledWith(and(eq(snmpDevices.id, SNMP_ID), eq(snmpDevices.pendingPollId, COMMAND_ID)));
     expect(console.warn).not.toHaveBeenCalled();
     expect(enqueueSnmpPollResults).not.toHaveBeenCalled();
   });
@@ -98,6 +110,31 @@ describe('SNMP poll command outcomes', () => {
     await commandResultHandlers.snmp_poll!(input({ status: 'completed', result: { deviceId: SNMP_ID, metrics: [] } }));
     expect(setMock).toHaveBeenCalledWith({ lastError: null, lastErrorAt: null });
     expect(enqueueSnmpPollResults).not.toHaveBeenCalled();
+  });
+
+  describe('writes status only while the poll is the one pending for the device', () => {
+    it('a failure is matched on the pending poll and clears it', async () => {
+      await commandResultHandlers.snmp_poll!(input({ status: 'failed', error: 'timeout' }));
+      const where = whereOf();
+      expect(where.sql).toContain('"pending_poll_id"');
+      expect(where.params).toEqual(expect.arrayContaining([SNMP_ID, COMMAND_ID]));
+      expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ pendingPollId: null }));
+    });
+
+    it('a success clears the previous error only for the pending poll', async () => {
+      await commandResultHandlers.snmp_poll!(input({ status: 'completed', result: { deviceId: SNMP_ID, metrics, protocol: 2 } }));
+      const where = whereOf();
+      expect(where.sql).toContain('"pending_poll_id"');
+      expect(where.params).toEqual(expect.arrayContaining([SNMP_ID, COMMAND_ID]));
+    });
+
+    it('the Redis-unavailable status stamp is matched on the pending poll', async () => {
+      vi.mocked(isRedisAvailable).mockReturnValue(false);
+      await commandResultHandlers.snmp_poll!(input({ status: 'completed', result: { deviceId: SNMP_ID, metrics, protocol: 2 } }));
+      const where = whereOf();
+      expect(where.sql).toContain('"pending_poll_id"');
+      expect(where.params).toEqual(expect.arrayContaining([SNMP_ID, COMMAND_ID]));
+    });
   });
 
   it('keeps an existing error when a completed result has no metrics payload', async () => {

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -170,7 +171,9 @@ export default function IncidentsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('longTail.incidents.IncidentsPage.title')}</h1>
+          <h1 className="text-xl font-semibold tracking-tight">
+            {t('longTail.incidents.IncidentsPage.title')} <MaturityBadge feature="security_incidents" />
+          </h1>
           <p className="text-muted-foreground">
             {t('longTail.incidents.IncidentsPage.description')}
           </p>

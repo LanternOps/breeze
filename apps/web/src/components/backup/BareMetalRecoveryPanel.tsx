@@ -14,6 +14,7 @@ import {
   useUnattestedRestoreStepUp,
   type UnattestedRestoreExtras,
 } from './useUnattestedRestoreStepUp';
+import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { cn } from '@/lib/utils';
@@ -211,6 +212,10 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   // A backup without an integrity attestation is recovered only after the
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
+  // The recovery code is a credential: the server may first ask for a second
+  // factor, confirmed once even when the integrity confirmation follows.
+  const secondFactor = useSecondFactorStepUp();
+  const { run: runWithSecondFactor } = secondFactor;
 
   const submitCreate = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     setCreateError(null);
@@ -221,14 +226,15 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     }
     setCreating(true);
     try {
-      const result = await runAction<CreatedRecovery>({
+      const outcome = await runWithSecondFactor((secondFactorGrant) => runAction<CreatedRecovery>({
         request: () =>
           fetchWithAuth(`/backup/bmr/recoveries?${orgQuery.slice(0, -1)}`, {
             method: 'POST',
-            body: JSON.stringify({ snapshotId: selectedSnapshotId, identity, ...extras }),
+            body: JSON.stringify({ snapshotId: selectedSnapshotId, identity, ...extras, ...(secondFactorGrant ? { secondFactorGrant } : {}) }),
           }),
         errorFallback: t('bareMetalRecovery.createFailed'),
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        suppressErrorToast: (status, code) =>
+          suppressUnattestedRestoreStepUpToast(status, code) || suppressSecondFactorStepUpToast(status, code),
         parseSuccess: (data) => {
           const summary = parseRecoverySummary(data);
           const code = isRecord(data) && typeof data.code === 'string' ? data.code : null;
@@ -236,7 +242,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           return { ...summary, code };
         },
         onUnauthorized,
-      });
+      }));
+      if (!outcome.confirmed) return false;
+      const result = outcome.value;
       setCreated(result);
       setActive(result);
       return true;
@@ -257,7 +265,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     } finally {
       setCreating(false);
     }
-  }, [selectedSnapshotId, identity, orgQuery, t, onUnauthorized]);
+  }, [selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreate = useCallback(
@@ -281,7 +289,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   return (
     <div className="space-y-4 rounded-lg border p-4" data-testid="bare-metal-recovery-panel">
       <div>
-        <h3 className="text-sm font-semibold">{t('bareMetalRecovery.title')}</h3>
+        <h3 className="text-sm font-semibold">
+          {t('bareMetalRecovery.title')}
+        </h3>
         <p className="text-xs text-muted-foreground">{t('bareMetalRecovery.description')}</p>
       </div>
 
@@ -347,6 +357,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             </label>
           </fieldset>
 
+          {secondFactor.prompt}
           {unattestedStepUp.prompt}
           {createError && (
             <div className="text-sm text-destructive" data-testid="bare-metal-recovery-create-error">

@@ -171,6 +171,27 @@ export type TicketWorkNotePost = { posted: boolean; reason?: string };
 const systemContext = <T>(fn: () => Promise<T>): Promise<T> =>
   runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
+type WakeTarget = { orgId: string; ticketId: string; workRunId: string };
+
+/**
+ * W07 Task 7a — after a note has COMMITTED, wake one reply-drafting triage run
+ * (review mode only; `admitTriageAfterWork` decides). Runs OUTSIDE the note's
+ * system context, and a failure only logs: it must never fail or undo the note.
+ * Dynamic import: `ticketHelpdeskSubscriber` reaches `runService`, which reaches
+ * this module through `runLoop`.
+ */
+async function wakeTriageAfterNote(target: WakeTarget | null, purpose: 'findings' | 'result'): Promise<void> {
+  if (!target) return;
+  try {
+    const { admitTriageAfterWork } = await import('./ticketHelpdeskSubscriber');
+    await admitTriageAfterWork({ ...target, purpose });
+  } catch (err) {
+    console.warn('[ticketWorkNotes] triage wake failed', {
+      runId: target.workRunId, purpose, error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 type TicketWorkRun = {
   id: string; orgId: string; agentId: string; profile: string; status: string;
   ticketId: string | null; deviceId: string | null; errorCode: string | null;
@@ -253,7 +274,8 @@ async function recheck(run: TicketWorkRun & { ticketId: string; deviceId: string
  * status has committed; idempotent (a retried write returns the existing row).
  */
 export async function postTicketWorkFindingsNote(runId: string): Promise<TicketWorkNotePost> {
-  return systemContext(async () => {
+  let wake: WakeTarget | null = null;
+  const post = await systemContext<TicketWorkNotePost>(async () => {
     const run = await loadTicketWorkRun(runId);
     if (!run || run.profile !== 'ticket_work') return { posted: false, reason: 'not_ticket_work' };
     if (!run.ticketId || !run.deviceId) return { posted: false, reason: 'run_not_ticket_bound' };
@@ -281,8 +303,11 @@ export async function postTicketWorkFindingsNote(runId: string): Promise<TicketW
       ticketId: scoped.ticketId, runId: run.id, orgId: run.orgId, content, purpose: 'findings',
       agentName: await agentNameFor(run.agentId), agentId: run.agentId,
     });
+    if (created) wake = { orgId: run.orgId, ticketId: scoped.ticketId, workRunId: run.id };
     return created ? { posted: true } : { posted: false, reason: 'already_posted' };
   });
+  if (post.posted) await wakeTriageAfterNote(wake, 'findings');
+  return post;
 }
 
 /**
@@ -300,7 +325,8 @@ const RUN_DONE_STATUSES: ReadonlySet<string> = new Set(['awaiting_approval', 'co
  * callers dedupe on the (run, purpose) index.
  */
 export async function postTicketWorkResultNote(intentId: string): Promise<TicketWorkNotePost> {
-  return systemContext(async () => {
+  const wake: WakeTarget[] = [];
+  const post = await systemContext<TicketWorkNotePost>(async () => {
     const [intent] = await db
       .select({ orgId: actionIntents.orgId, requestingAgentRunId: actionIntents.requestingAgentRunId })
       .from(actionIntents)
@@ -310,20 +336,25 @@ export async function postTicketWorkResultNote(intentId: string): Promise<Ticket
     const run = await loadTicketWorkRun(intent.requestingAgentRunId);
     // The intent's org must be the run's: a mismatch is never this run's card.
     if (!run || run.orgId !== intent.orgId) return { posted: false, reason: 'not_ticket_work' };
-    return resultNoteFor(run);
+    return resultNoteFor(run, wake);
   });
+  if (post.posted) await wakeTriageAfterNote(wake[0] ?? null, 'result');
+  return post;
 }
 
 /** The same, keyed on the run (the finish hook's entry). */
 export async function postTicketWorkResultNoteForRun(runId: string): Promise<TicketWorkNotePost> {
-  return systemContext(async () => {
+  const wake: WakeTarget[] = [];
+  const post = await systemContext<TicketWorkNotePost>(async () => {
     const run = await loadTicketWorkRun(runId);
     if (!run) return { posted: false, reason: 'not_ticket_work' };
-    return resultNoteFor(run);
+    return resultNoteFor(run, wake);
   });
+  if (post.posted) await wakeTriageAfterNote(wake[0] ?? null, 'result');
+  return post;
 }
 
-async function resultNoteFor(run: TicketWorkRun): Promise<TicketWorkNotePost> {
+async function resultNoteFor(run: TicketWorkRun, wake: WakeTarget[]): Promise<TicketWorkNotePost> {
   if (run.profile !== 'ticket_work') return { posted: false, reason: 'not_ticket_work' };
   if (!run.ticketId || !run.deviceId) return { posted: false, reason: 'run_not_ticket_bound' };
   // A run still going can raise another card after this one settles; the
@@ -351,6 +382,7 @@ async function resultNoteFor(run: TicketWorkRun): Promise<TicketWorkNotePost> {
     ticketId: scoped.ticketId, runId: run.id, orgId: run.orgId, content, purpose: 'result',
     agentName: await agentNameFor(run.agentId), agentId: run.agentId,
   });
+  if (created) wake.push({ orgId: run.orgId, ticketId: scoped.ticketId, workRunId: run.id });
   return created ? { posted: true } : { posted: false, reason: 'already_posted' };
 }
 

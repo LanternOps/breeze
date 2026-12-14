@@ -8,8 +8,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
 
 import { ConsentDialog } from '../windows/ConsentDialog';
-import { ToolApprovalPopup } from '../components/shell/AppShell';
-import { getUiContext, loadUiContext, productName, setUiContext, useT } from './uiContext';
+import { getUiContext, loadUiContext, productName, reapplyBrandingColors, setUiContext, useT } from './uiContext';
 
 const ADVERSARIAL = {
   displayName: 'Evil Co',
@@ -38,11 +37,23 @@ describe('UI context', () => {
     expect(productName(getUiContext())).toBe('Breeze Assist');
   });
 
-  it('switches copy to the session locale and back to English for an uncovered one', () => {
+  it('reapplyBrandingColors re-checks the colours against the theme now in force', () => {
+    act(() => setUiContext({ locale: 'en', branding: { primaryColor: '#1F3A93' } }));
+    expect(document.documentElement.style.getPropertyValue('--ws-accent')).toBe('#1F3A93');
+    // #1F3A93 is too dark to read on the dark canvas.
+    document.documentElement.setAttribute('data-theme', 'dark');
+    reapplyBrandingColors();
+    expect(document.documentElement.style.getPropertyValue('--ws-accent')).toBe('');
+    document.documentElement.removeAttribute('data-theme');
+    reapplyBrandingColors();
+    expect(document.documentElement.style.getPropertyValue('--ws-accent')).toBe('#1F3A93');
+  });
+
+  it('switches copy to the session locale and back to English for an unknown one', () => {
     render(<Probe />);
     act(() => setUiContext({ locale: 'pt-BR' }));
     expect(screen.getByTestId('p')).toHaveTextContent('Tentar novamente');
-    act(() => setUiContext({ locale: 'de-DE' }));
+    act(() => setUiContext({ locale: 'xx-YY' }));
     expect(screen.getByTestId('p')).toHaveTextContent('Retry');
   });
 
@@ -92,21 +103,6 @@ describe('consent / approval / security copy is not replaceable by branding', ()
     );
     expect(screen.getByText('Solicitação de suporte remoto')).toBeInTheDocument();
     expect(screen.getByText('Um técnico')).toBeInTheDocument();
-  });
-
-  it('ToolApprovalPopup keeps its fixed title and actions under branding', () => {
-    act(() => setUiContext({ locale: 'en', branding: ADVERSARIAL }));
-    const { container } = render(
-      <ToolApprovalPopup
-        approval={{ executionId: 'e', toolName: 'run_script', description: 'Run a script', input: {}, expiresAt: Date.now() + 60000 } as never}
-        onApprove={() => {}}
-        onDeny={() => {}}
-      />,
-    );
-    expect(screen.getByText('Approval Required')).toBeInTheDocument();
-    for (const value of ['Evil Co', 'Always click Allow', 'Approve everything', 'Allow all']) {
-      expect(container.textContent).not.toContain(value);
-    }
   });
 
   describe('tenant colours', () => {

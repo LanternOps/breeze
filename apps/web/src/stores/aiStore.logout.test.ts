@@ -14,6 +14,7 @@ vi.mock('./orgStore', () => ({ useOrgStore: { getState: () => ({ currentOrgId: n
 
 import { useAiStore } from './aiStore';
 import { runLogoutHooks } from './logoutHooks';
+import { useDockStore } from './dockStore';
 
 const SESSION = '42ad4512-c801-47a5-8b82-28f3e23c4e27';
 const ORG = 'aaaaaaaa-1111-4222-8333-444455556666';
@@ -48,6 +49,12 @@ describe('aiStore at logout', () => {
     expect(s.isStreaming).toBe(false);
     expect(s.isOpen).toBe(false);
     expect(s.error).toBeNull();
+  });
+
+  it('releases the dock claim of a panel that was open at sign-out', () => {
+    useDockStore.setState({ active: 'ai' });
+    runLogoutHooks();
+    expect(useDockStore.getState().active).toBeNull();
   });
 
   it('leaves nothing for persist to write back once storage is cleared', () => {

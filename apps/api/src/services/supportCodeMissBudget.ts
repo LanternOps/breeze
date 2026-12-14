@@ -120,11 +120,21 @@ const GLOBAL_MISS_BUDGET_KEY = 'support-code:miss-budget';
  * (#6354 W03, the public `/verify/:token` card) keeps its own Redis keys so
  * link-token guessing can never exhaust Quick Support (or vice versa); the
  * Quick Support metrics and once-per-window warn stay Quick-Support-only.
+ *
+ * `caller-verification` keeps ONLY the per-source tier. Its link token is 32
+ * random bytes, so a deployment-wide backstop protects nothing there, while it
+ * let enough source networks switch the check off for every partner, silently.
+ * Its refusals are logged (at most once per window) and counted instead.
  */
 export type MissBudgetNamespace = 'support-code' | 'caller-verification';
 
-function globalMissBudgetKey(namespace: MissBudgetNamespace): string {
+function namespaceKey(namespace: MissBudgetNamespace): string {
   return namespace === 'support-code' ? GLOBAL_MISS_BUDGET_KEY : `${namespace}:miss-budget`;
+}
+
+/** The deployment-wide backstop key, or null for a namespace with no such tier. */
+function globalMissBudgetKey(namespace: MissBudgetNamespace): string | null {
+  return namespace === 'support-code' ? GLOBAL_MISS_BUDGET_KEY : null;
 }
 
 /**
@@ -134,19 +144,27 @@ function globalMissBudgetKey(namespace: MissBudgetNamespace): string {
  * IPv4 internet into one bucket — real IPv6 folded to /64).
  */
 function sourceMissBudgetKey(ip: string, namespace: MissBudgetNamespace = 'support-code'): string {
-  return `${globalMissBudgetKey(namespace)}:src:${rateLimitIpKey(ip)}`;
+  return `${namespaceKey(namespace)}:src:${rateLimitIpKey(ip)}`;
 }
+
+/**
+ * Why a caller-verification link lookup was refused: its source's request limit, its source's
+ * miss budget, or the per-link limit.
+ */
+export type CallerVerificationRefusalReason = 'source_limit' | 'source_budget' | 'link_limit';
 
 type SupportCodeMetricsRecorder = {
   onMiss: () => void;
   onGlobalBudgetTrip: () => void;
   onSourceBudgetTrip: () => void;
+  onCallerVerificationRefusal: (reason: CallerVerificationRefusalReason) => void;
 };
 
 const noopRecorder: SupportCodeMetricsRecorder = {
   onMiss: () => {},
   onGlobalBudgetTrip: () => {},
   onSourceBudgetTrip: () => {},
+  onCallerVerificationRefusal: () => {},
 };
 let metricsRecorder: SupportCodeMetricsRecorder = noopRecorder;
 
@@ -162,6 +180,7 @@ export function setSupportCodeMetricsRecorder(
     onMiss: next?.onMiss ?? noopRecorder.onMiss,
     onGlobalBudgetTrip: next?.onGlobalBudgetTrip ?? noopRecorder.onGlobalBudgetTrip,
     onSourceBudgetTrip: next?.onSourceBudgetTrip ?? noopRecorder.onSourceBudgetTrip,
+    onCallerVerificationRefusal: next?.onCallerVerificationRefusal ?? noopRecorder.onCallerVerificationRefusal,
   };
 }
 
@@ -173,17 +192,67 @@ export function setSupportCodeMetricsRecorder(
 // the log spam — they surface only through the per-source trip metric.
 let globalBudgetTripped = false;
 
+// Caller-verification refusals: one warn line per window at most, carrying the
+// number refused since the previous line, so a refused verification is never
+// silent and a flood of them is still one line a minute.
+let callerVerificationRefusalLoggedAt = Number.NEGATIVE_INFINITY;
+let callerVerificationRefusalsSinceLog = 0;
+
 export function _resetSupportCodeMissBudgetStateForTests(): void {
   globalBudgetTripped = false;
   metricsRecorder = noopRecorder;
+  callerVerificationRefusalLoggedAt = Number.NEGATIVE_INFINITY;
+  callerVerificationRefusalsSinceLog = 0;
+}
+
+/** Count, and log at most once per window, one refused caller-verification link lookup. */
+export function noteCallerVerificationRefusal(ip: string, reason: CallerVerificationRefusalReason): void {
+  metricsRecorder.onCallerVerificationRefusal(reason);
+  callerVerificationRefusalsSinceLog += 1;
+  const now = Date.now();
+  if (now - callerVerificationRefusalLoggedAt < MISS_BUDGET_WINDOW_SECONDS * 1000) return;
+  console.warn(
+    `[caller-verification-budget] verification link lookups refused: ${callerVerificationRefusalsSinceLog} `
+    + `since the last line (latest: ${reason} from source ${rateLimitIpKey(ip)}). The person asked to `
+    + `confirm their identity sees "Too many requests". Logged at most once per ${MISS_BUDGET_WINDOW_SECONDS}s.`,
+  );
+  callerVerificationRefusalLoggedAt = now;
+  callerVerificationRefusalsSinceLog = 0;
 }
 
 /**
- * Is this source, or the deployment as a whole, out of miss budget for the
- * current window? Denies when EITHER tier is exhausted.
+ * One lookup's claim on the miss budget, taken BEFORE the lookup runs.
  *
- * Read-only: this never consumes budget, so calling it on every request
- * (including the ones that go on to succeed) is free.
+ * Why a reservation and not "check, look up, then record": with a read before
+ * the lookup and a write after it, every request that reads the counters
+ * before the first of a burst of misses is written goes ahead, so a burst from
+ * many sources overshoots both tiers by however many lookups are in flight.
+ * Reserving the slot in the same Redis transaction that counts it makes the
+ * k-th concurrent reservation see k, so no more than the budget's worth of
+ * lookups can be in flight or recorded in one window.
+ *
+ *  - `refused`: the caller's /64 (or the deployment) is out of budget; answer
+ *    429 and do not look up. The refused reservation is taken back at once.
+ *  - `keepAsMiss()`: the lookup matched no live code; the slot stays counted.
+ *  - `release()`: the lookup found a real code (or the caller lost a claim
+ *    race on one); the slot is given back, so a real code never spends budget.
+ *
+ * A slot that is neither kept nor released (the lookup threw) stays counted
+ * until the window rolls past it: the conservative side for a guess counter.
+ * While a lookup is in flight its slot counts, so at the very edge of a budget
+ * a concurrent lookup of a real code can be refused where the old read-only
+ * check would have let it through; it is the same 429 a spent budget gives.
+ */
+export interface MissBudgetSlot {
+  readonly refused: boolean;
+  keepAsMiss(): void;
+  release(): Promise<void>;
+}
+
+/**
+ * Reserve one miss slot for this source (and for the deployment, where that
+ * tier applies) before a code lookup. See `MissBudgetSlot`. A refused
+ * caller-verification reservation is counted and logged here.
  *
  * FAILS OPEN on a Redis outage, deliberately — for BOTH tiers. Every caller
  * runs the per-IP `rateLimiter` first, and that one fails CLOSED on the same
@@ -191,115 +260,117 @@ export function _resetSupportCodeMissBudgetStateForTests(): void {
  * everyone and a second blanket denial here would add nothing but a confusing
  * second cause.
  */
-export async function isSupportCodeMissBudgetExhausted(
+export async function reserveSupportCodeMissSlot(
   redis: Redis | null,
   ip: string,
   namespace: MissBudgetNamespace = 'support-code',
-): Promise<boolean> {
-  if (!redis) return false;
+): Promise<MissBudgetSlot> {
+  if (!redis) return unreservedSlot(namespace);
   const globalKey = globalMissBudgetKey(namespace);
   const sourceKey = sourceMissBudgetKey(ip, namespace);
-  try {
-    const windowStart = Date.now() - MISS_BUDGET_WINDOW_SECONDS * 1000;
-    const results = await redis
-      .multi()
-      .zremrangebyscore(sourceKey, '-inf', windowStart)
-      .zcard(sourceKey)
-      .zremrangebyscore(globalKey, '-inf', windowStart)
-      .zcard(globalKey)
-      .exec();
-
-    const sourceCount = toCount(results?.[1]?.[1]);
-    const globalCount = toCount(results?.[3]?.[1]);
-
-    // Re-arm the once-per-window global warn as soon as the backstop drains.
-    if (namespace === 'support-code' && globalCount < MISS_BUDGET_GLOBAL_PER_WINDOW) globalBudgetTripped = false;
-
-    return (
-      sourceCount >= MISS_BUDGET_PER_SOURCE_PER_WINDOW
-      || globalCount >= MISS_BUDGET_GLOBAL_PER_WINDOW
-    );
-  } catch (err) {
-    console.error('[support-code-budget] Redis error reading miss budget:', err);
-    return false;
-  }
-}
-
-/**
- * Record one well-formed miss (a syntactically valid code that matched no live
- * session) against BOTH the caller's per-source sub-budget and the global
- * backstop.
- *
- * Best-effort: a Redis failure here loses a count rather than failing the
- * request, for the same reason the check above fails open.
- */
-export async function recordSupportCodeMiss(
-  redis: Redis | null,
-  ip: string,
-  namespace: MissBudgetNamespace = 'support-code',
-): Promise<void> {
-  if (namespace === 'support-code') metricsRecorder.onMiss();
-  if (!redis) return;
-  const globalKey = globalMissBudgetKey(namespace);
-
   const now = Date.now();
   const windowStart = now - MISS_BUDGET_WINDOW_SECONDS * 1000;
-  const sourceKey = sourceMissBudgetKey(ip, namespace);
-  // Unique member per miss — a sorted set scored by timestamp is the same
-  // rolling-window shape `services/rate-limit.ts` uses, so the counters age out
-  // identically and share Redis eviction behavior. The two keys are distinct,
-  // so one member value is safe to reuse across them.
+  // Unique member per reservation — a sorted set scored by timestamp is the
+  // same rolling-window shape `services/rate-limit.ts` uses, so the counters
+  // age out identically and share Redis eviction behavior. The two keys are
+  // distinct, so one member value is safe to reuse across them.
   const member = `${now}-${Math.random().toString(36).slice(2, 10)}`;
 
+  let sourceCount: number;
+  let globalCount = 0;
   try {
-    const results = await redis
+    let tx = redis
       .multi()
       .zremrangebyscore(sourceKey, '-inf', windowStart)
       .zadd(sourceKey, now, member)
       .zcard(sourceKey)
-      .expire(sourceKey, MISS_BUDGET_WINDOW_SECONDS)
-      .zremrangebyscore(globalKey, '-inf', windowStart)
-      .zadd(globalKey, now, member)
-      .zcard(globalKey)
-      .expire(globalKey, MISS_BUDGET_WINDOW_SECONDS)
-      .exec();
-
-    const sourceCount = toCount(results?.[2]?.[1]);
-    const globalCount = toCount(results?.[6]?.[1]);
-    // Metrics, latch and warn below are Quick Support's alone.
-    if (namespace !== 'support-code') return;
-
-    // Per-source trip: fire the metric on the crossing miss only (the record
-    // that brings this /64 to its limit), so it counts ~once per window per
-    // attacking source without an in-memory per-source latch. No warn — that
-    // would be one line per attacking /64. A drained-and-refilled window
-    // crosses again and re-counts, which is the desired per-window signal.
-    if (sourceCount === MISS_BUDGET_PER_SOURCE_PER_WINDOW) {
-      metricsRecorder.onSourceBudgetTrip();
+      .expire(sourceKey, MISS_BUDGET_WINDOW_SECONDS);
+    if (globalKey) {
+      tx = tx
+        .zremrangebyscore(globalKey, '-inf', windowStart)
+        .zadd(globalKey, now, member)
+        .zcard(globalKey)
+        .expire(globalKey, MISS_BUDGET_WINDOW_SECONDS);
     }
-
-    // Global backstop: once-per-window warn + trip metric, latched per process.
-    if (globalCount < MISS_BUDGET_GLOBAL_PER_WINDOW) {
-      globalBudgetTripped = false;
-      return;
-    }
-    if (globalBudgetTripped) return;
-
-    globalBudgetTripped = true;
-    metricsRecorder.onGlobalBudgetTrip();
-    console.warn(
-      `[support-code-budget] deployment-wide Quick Support miss backstop EXHAUSTED: `
-      + `${globalCount} well-formed code lookups missed across all sources in the last `
-      + `${MISS_BUDGET_WINDOW_SECONDS}s (backstop ${MISS_BUDGET_GLOBAL_PER_WINDOW}). Reaching this `
-      + `requires many distinct source networks guessing in concert — a distributed online attack `
-      + `against the one-time code space. /support/check, /support/download and /support/redeem now `
-      + `return 429 to ALL callers until the rolling window drains; minting codes is unaffected. `
-      + `Further trips are logged at most once per window. (Per-source sub-budget trips, which affect `
-      + `only the attacking network, are not logged — see the per-source trip metric.)`,
-    );
+    const results = await tx.exec();
+    sourceCount = toCount(results?.[2]?.[1]);
+    if (globalKey) globalCount = toCount(results?.[6]?.[1]);
   } catch (err) {
-    console.error('[support-code-budget] Redis error recording miss:', err);
+    console.error('[support-code-budget] Redis error reserving a miss slot:', err);
+    return unreservedSlot(namespace);
   }
+
+  // Re-arm the once-per-window global warn as soon as the backstop drains.
+  if (namespace === 'support-code' && globalCount <= MISS_BUDGET_GLOBAL_PER_WINDOW) globalBudgetTripped = false;
+
+  let settled = false;
+  const giveBack = async (): Promise<void> => {
+    if (settled) return;
+    settled = true;
+    try {
+      const tx = redis.multi().zrem(sourceKey, member);
+      await (globalKey ? tx.zrem(globalKey, member) : tx).exec();
+    } catch (err) {
+      // The slot then ages out with the window: it stays counted, never lost.
+      console.error('[support-code-budget] Redis error releasing a miss slot:', err);
+    }
+  };
+
+  if (sourceCount > MISS_BUDGET_PER_SOURCE_PER_WINDOW || globalCount > MISS_BUDGET_GLOBAL_PER_WINDOW) {
+    await giveBack();
+    if (namespace === 'caller-verification') noteCallerVerificationRefusal(ip, 'source_budget');
+    return { refused: true, keepAsMiss: () => {}, release: async () => {} };
+  }
+
+  return {
+    refused: false,
+    keepAsMiss: () => {
+      if (settled) return;
+      settled = true;
+      if (namespace === 'support-code') noteQuickSupportMiss(sourceCount, globalCount);
+    },
+    release: giveBack,
+  };
+}
+
+/** No Redis (or a Redis error): nothing reserved, but a Quick Support miss still counts on the metric. */
+function unreservedSlot(namespace: MissBudgetNamespace): MissBudgetSlot {
+  const onMiss = namespace === 'support-code' ? () => metricsRecorder.onMiss() : () => {};
+  return { refused: false, keepAsMiss: onMiss, release: async () => {} };
+}
+
+/** Metrics, latch and warn for one kept Quick Support miss. */
+function noteQuickSupportMiss(sourceCount: number, globalCount: number): void {
+  metricsRecorder.onMiss();
+
+  // Per-source trip: fire the metric on the crossing miss only (the miss that
+  // brings this /64 to its limit), so it counts ~once per window per
+  // attacking source without an in-memory per-source latch. No warn — that
+  // would be one line per attacking /64. A drained-and-refilled window
+  // crosses again and re-counts, which is the desired per-window signal.
+  if (sourceCount === MISS_BUDGET_PER_SOURCE_PER_WINDOW) {
+    metricsRecorder.onSourceBudgetTrip();
+  }
+
+  // Global backstop: once-per-window warn + trip metric, latched per process.
+  if (globalCount < MISS_BUDGET_GLOBAL_PER_WINDOW) {
+    globalBudgetTripped = false;
+    return;
+  }
+  if (globalBudgetTripped) return;
+
+  globalBudgetTripped = true;
+  metricsRecorder.onGlobalBudgetTrip();
+  console.warn(
+    `[support-code-budget] deployment-wide Quick Support miss backstop EXHAUSTED: `
+    + `${globalCount} well-formed code lookups missed across all sources in the last `
+    + `${MISS_BUDGET_WINDOW_SECONDS}s (backstop ${MISS_BUDGET_GLOBAL_PER_WINDOW}). Reaching this `
+    + `requires many distinct source networks guessing in concert — a distributed online attack `
+    + `against the one-time code space. /support/check, /support/download and /support/redeem now `
+    + `return 429 to ALL callers until the rolling window drains; minting codes is unaffected. `
+    + `Further trips are logged at most once per window. (Per-source sub-budget trips, which affect `
+    + `only the attacking network, are not logged — see the per-source trip metric.)`,
+  );
 }
 
 function toCount(raw: unknown): number {

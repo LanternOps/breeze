@@ -17,10 +17,10 @@ export const MAX_DELTA_MERGES = 40;
 export const CLASSIFIER_KEYS = ['code', 'docs', 'agent', 'app', 'api', 'web', 'portal', 'addins', 'm365', 'rust',
   'topology_browser', 'agent_code', 'integration', 'path_readers', 'reader_tests'];
 const AREAS = ['api', 'web', 'portal', 'addins', 'm365', 'rust', 'agent_code'];
-const PATH_AREAS = { viewer: 'apps/viewer/', mobile: 'apps/mobile/', shared: 'packages/shared/', document_ui: 'packages/document-ui/' };
+const PATH_AREAS = { viewer: 'apps/viewer/', helper: 'apps/helper/', mobile: 'apps/mobile/', shared: 'packages/shared/', document_ui: 'packages/document-ui/' };
 const unit = {
   'test-api': 'api', 'test-web': 'web', 'test-portal': 'portal',
-  'test-mobile': 'mobile', 'test-viewer': 'viewer', 'test-shared': 'shared', 'test-document-ui': 'document_ui',
+  'test-mobile': 'mobile', 'test-viewer': 'viewer', 'test-helper': 'helper', 'test-shared': 'shared', 'test-document-ui': 'document_ui',
   'test-office-addin-core': 'addins', 'test-excel-addin': 'addins', 'test-word-addin': 'addins',
   'test-powerpoint-addin': 'addins', 'test-outlook-addin': 'addins',
   'test-m365-graph-read-executor': 'm365', 'test-m365-graph-actions-executor': 'm365',
@@ -140,7 +140,7 @@ export function routeOwnTest(path, context) {
   }
   if (path.startsWith('agent/')) return { jobs: ['test-agent', 'test-agent-windows'] };
   const prefixJobs = {
-    'apps/web/': 'test-web', 'apps/portal/': 'test-portal', 'apps/viewer/': 'test-viewer',
+    'apps/web/': 'test-web', 'apps/portal/': 'test-portal', 'apps/viewer/': 'test-viewer', 'apps/helper/': 'test-helper',
     'apps/mobile/': 'test-mobile', 'packages/shared/': 'test-shared', 'packages/document-ui/': 'test-document-ui',
     'packages/extension-sdk/': 'test-api', 'ee/workspace/': 'test-api',
     'packages/office-addin-core/': 'test-office-addin-core',

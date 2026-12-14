@@ -206,6 +206,17 @@ export async function getRebootCandidates(): Promise<RebootCandidate[]> {
   return rows as RebootCandidate[];
 }
 
+/**
+ * Serialises the reboot decision for one device across sweeps: two worker
+ * processes can run the sweep at the same time, and the recent-reboot read
+ * below is a plain read. The lock is transaction-scoped, taken inside the
+ * candidate's system context, so the second sweep waits until the first has
+ * committed its command row and then sees it.
+ */
+export async function lockRebootDecision(deviceId: string): Promise<void> {
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`maintenance-reboot:${deviceId}`}, 0))`);
+}
+
 export async function hasRecentRebootCommand(deviceId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: deviceCommands.id })
@@ -229,11 +240,13 @@ export async function processRebootCandidate(
   deps = {
     resolveMaintenanceConfigForDevice,
     isInMaintenanceWindow,
+    lockRebootDecision,
     hasRecentRebootCommand,
     queueCommandForExecution,
     resolveRebootPlan,
     rebootWarranted,
     decideRebootCommand,
+    runAfterCommit: dbModule.runAfterDbContextCommit,
   },
 ): Promise<{ issued: boolean; reason: string }> {
   const settings = await deps.resolveMaintenanceConfigForDevice(device.id);
@@ -247,6 +260,7 @@ export async function processRebootCandidate(
   };
   if (!deps.rebootWarranted(gate)) return { issued: false, reason: 'no-action' };
 
+  await deps.lockRebootDecision(device.id);
   if (await deps.hasRecentRebootCommand(device.id)) {
     return { issued: false, reason: 'recent-reboot-command' };
   }
@@ -263,10 +277,21 @@ export async function processRebootCandidate(
   });
   if (!decision) return { issued: false, reason: 'no-action' };
 
+  // The row is written through the candidate's transaction; the push to a
+  // live socket waits for that transaction to commit, so a rollback sends
+  // nothing to the agent.
   const result = await deps.queueCommandForExecution(device.id, decision.type, decision.payload, {
     expectedOrgId: device.orgId,
+    deferDelivery: true,
   });
   if (result.error) {
+    // A tenant that is not active is an expected skip on every sweep, not a
+    // fault: debug only, no warning line and no tracker event. The device stays
+    // a candidate and is issued on a later sweep once its tenant is active.
+    if (result.refusal === 'tenant_inactive') {
+      console.debug(`[MaintenanceReboot] skipped device ${device.id}: organization or partner not active`);
+      return { issued: false, reason: result.error };
+    }
     // A refusal, not a throw: report it and let the sweep move on. The device
     // stays a candidate and is re-evaluated on a later sweep. The device id and
     // the free-text reason go to the console only: scrubEvent redacts every
@@ -282,6 +307,9 @@ export async function processRebootCandidate(
       tags: { org_id: device.orgId, command_dispatch_refusal: result.refusal ?? 'unclassified' },
     });
     return { issued: false, reason: result.error };
+  }
+  if (result.deliver) {
+    deps.runAfterCommit(`maintenance reboot for device ${device.id}: deliver command`, result.deliver);
   }
   console.log(`[MaintenanceReboot] issued ${decision.type} to device ${device.id} (${device.osType})`);
   return { issued: true, reason: 'issued' };

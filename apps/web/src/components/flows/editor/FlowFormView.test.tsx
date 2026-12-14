@@ -12,6 +12,7 @@ const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
 
 import { FlowFormView } from './FlowFormView';
+import { resetFlowLookups } from '../flowLookups';
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -42,6 +43,7 @@ const base: FlowFormValues = {
 };
 
 beforeEach(() => {
+  resetFlowLookups();
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation(async (url: string) =>
     url.startsWith('/scripts')
@@ -109,6 +111,11 @@ describe('FlowFormView', () => {
     await waitFor(() => expect(screen.getByTestId('flow-form-onfailure-notify')).not.toBeDisabled());
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
+  });
+
+  it('requests the script list with built-in scripts included', async () => {
+    render(<Harness initial={base} onValues={() => {}} />);
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => /^\/scripts\?.*includeSystem=true/.test(u))).toBe(true));
   });
 
   it('read-only renders every field disabled', () => {

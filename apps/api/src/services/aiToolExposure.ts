@@ -32,6 +32,9 @@ export const HUMAN_ONLY_TOOLS: ReadonlyMap<string, string> = new Map<string, str
   ['ticket_ai_reply', 'Reply-authorisation carrier minted only by createTicketReplyIntent under the reply run; releasing it posts one customer-visible comment the database binds to this approval, so it is never declared to chat, Helper or agents (AI-run helpdesk spec §4.4).'],
 ]);
 
+/** Tools refused on every AI surface. */
+export const BLOCKED_TOOLS: ReadonlySet<string> = new Set<string>();
+
 /**
  * Tools the `ai_agent` principal may NEVER call, whatever its allowlist says.
  *

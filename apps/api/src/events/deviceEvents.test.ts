@@ -38,7 +38,6 @@ vi.mock('../db', () => ({
 
 
 import {
-  getGroupsFilteringOnFields,
   createDeviceChangeEvent,
   emitDeviceChange,
   initializeDeviceEventHandlers,
@@ -317,26 +316,3 @@ describe('mapChangedFieldsToFilterFields', () => {
 });
 
 
-describe('getGroupsFilteringOnFields ownership', () => {
-  beforeEach(() => vi.clearAllMocks());
-  it('includes the eligible org partner and excludes Quick Support/holding orgs from that branch', async () => {
-    const orgWhere = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ partnerId: 'partner-1' }]) });
-    const groupsWhere = vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) });
-    mockSelect.mockReturnValueOnce({ from: () => ({ where: orgWhere }) })
-      .mockReturnValueOnce({ from: () => ({ where: groupsWhere }) });
-    await getGroupsFilteringOnFields(ORG_ID, ['hostname']);
-    const orgQuery = new PgDialect().sqlToQuery(orgWhere.mock.calls[0]?.[0]);
-    expect(orgQuery.params).toEqual([ORG_ID, 'quick_support', 'unassigned_pool']);
-    const groupsQuery = new PgDialect().sqlToQuery(groupsWhere.mock.calls[0]?.[0]);
-    expect(groupsQuery.sql).toContain('"device_groups"."org_id" is null');
-    expect(groupsQuery.sql).toContain('"device_groups"."partner_id" =');
-    expect(groupsQuery.params).toContain('partner-1');
-  });
-  it('does not include a partner branch for an excluded org', async () => {
-    const groupsWhere = vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) });
-    mockSelect.mockReturnValueOnce({ from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }) })
-      .mockReturnValueOnce({ from: () => ({ where: groupsWhere }) });
-    await getGroupsFilteringOnFields(ORG_ID, ['hostname']);
-    expect(new PgDialect().sqlToQuery(groupsWhere.mock.calls[0]?.[0]).sql).not.toContain('"device_groups"."partner_id"');
-  });
-});

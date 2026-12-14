@@ -79,6 +79,8 @@ type MonitoringAsset = {
   reachability?: Reachability | null;
   id: string;
   hostname: string | null;
+  /** The name entered on Add network asset (#11824). */
+  label?: string | null;
   ipAddress: string;
   assetType: string;
   lastSeenAt: string | null;
@@ -129,9 +131,11 @@ function formatInterval(seconds: number | null) {
 type Props = {
   initialAssetId?: string | null;
   onOpenChecks?: () => void;
+  /** Start on "all discovered assets", e.g. after adding an unmonitored one (#11824). */
+  showAllInitially?: boolean;
 };
 
-export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks }: Props) {
+export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks, showAllInitially = false }: Props) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
@@ -145,7 +149,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
   const [assets, setAssets] = useState<MonitoringAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(showAllInitially);
 
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string>();
@@ -531,7 +535,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                       <td className="px-4 py-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">
-                            {asset.hostname || asset.ipAddress || '—'}
+                            {asset.label || asset.hostname || asset.ipAddress || '—'}
                           </p>
                         </div>
                       </td>
@@ -563,7 +567,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                 <DataCard key={asset.id}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{asset.hostname || asset.ipAddress || '—'}</p>
+                      <p className="truncate font-medium">{asset.label || asset.hostname || asset.ipAddress || '—'}</p>
                     </div>
                     {renderOverallBadge(asset)}
                   </div>

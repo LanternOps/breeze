@@ -814,6 +814,7 @@
       "emailDistributionList": "E-Mail-Verteilerliste",
       "errors": {
         "generatePreview": "Vorschau konnte nicht erstellt werden",
+        "generateReport": "Der Bericht konnte nicht erstellt werden",
         "generic": "Es ist ein Fehler aufgetreten",
         "loadLivePreview": "Live-Vorschau konnte nicht geladen werden",
         "reportNameRequired": "Der Berichtsname ist erforderlich.",

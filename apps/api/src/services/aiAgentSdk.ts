@@ -24,6 +24,7 @@ import { eq, and } from 'drizzle-orm';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { AiPageContext, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import { DIAGNOSTIC_STATES } from '@breeze/shared/validators/topology';
+import { buildApprovalCardDetail } from './approvalCardDetail';
 import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirements, describeSpecialistRequest, type GuardrailContext } from './aiGuardrails';
 import {
   attachProposalToSession, loadProposalGuardrailContext, loadProposalGuardrailContextInReach, resolveProposalOrgInReach,
@@ -2712,12 +2713,17 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       const ticketContext = cardTicketId
         ? await resolveApprovalTicketContext(cardTicketId, intentOrgId, callReach(session, wispCall.current))
         : null;
-      const cardDescription = nameApprovalCardTargets(description, {
+      const namedCardDescription = nameApprovalCardTargets(description, {
         deviceId: deviceId ?? null,
         deviceName: deviceContext?.displayName ?? deviceContext?.hostname ?? null,
         ticketId: cardTicketId,
         ticketNumber: ticketContext?.ticketNumber ?? null,
       });
+      // A headline that leaves its detail to the impact text (a device group
+      // rule) carries that text on the card too, in full. Card only: the
+      // description stays the short headline the stored label is cut from.
+      const cardDetail = buildApprovalCardDetail(toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>);
+      const cardDescription = cardDetail ? `${namedCardDescription} ${cardDetail}` : namedCardDescription;
 
       if (guardrailCheck.tier >= 3) {
         // Hoisted above the try below (unlike `intent`, which stays

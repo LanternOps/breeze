@@ -31,7 +31,7 @@ import { envFlag } from '../config/env';
 import { resolveActOperation } from './aiAgents/actManifest';
 import { warrantyHpCmslRequested } from '@breeze/shared/validators';
 import { getCachedAiKillStateSnapshot } from './aiKillState';
-import { AGENT_COORDINATOR_CARRIER_TOOLS, AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS } from './aiToolExposure';
+import { BLOCKED_TOOLS, AGENT_COORDINATOR_CARRIER_TOOLS, AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS } from './aiToolExposure';
 // Leaf data module (no imports) — the specialist kind table, so the tier
 // tables below derive from it instead of re-typing kind names.
 import {
@@ -53,23 +53,19 @@ import { ONBOARDING_ORG_LIMIT } from './wisp/assessableOrgs';
 import { iocHuntFourEyesDeviceThreshold } from './securityScanSweepConfig';
 import { IOC_HUNT_RUN_ACTION } from './iocHuntActions';
 import { PORTAL_TOOL_SENSITIVE_LABELS } from './portal/portalSensitiveParents';
+import { describeGroupSaveHeadline } from './deviceGroupRuleText';
+import { versionCreateChangesInstaller, versionUpdateChangesInstaller } from './softwareInstallerChange';
 
 // Re-exported so every existing importer of AGENT_HUMAN_ONLY_TOOLS keeps
 // working unchanged after the move to aiToolExposure.ts (W01 quorum
 // amendment WQ4, #6755): the two agent-denial registries now live in one
 // data-only file, enforced here.
-export { AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS };
+export { BLOCKED_TOOLS, AGENT_HUMAN_ONLY_ACTIONS, AGENT_HUMAN_ONLY_TOOLS, AGENT_DENIED_READ_TOOLS };
 // Re-exported for the tier-parity contract tests, which read every tier table
 // from this module.
 export { LIVE_READ_INPUT_FLAGS, requestsLiveDeviceRead };
 
 type AiToolTier = 1 | 2 | 3 | 4;
-
-// Tools that are always blocked (Tier 4)
-export const BLOCKED_TOOLS: ReadonlySet<string> = new Set<string>([
-  // No tools are explicitly blocked at the tool level —
-  // cross-org access is enforced by orgCondition in each handler
-]);
 
 // TOOL_ACTION_INPUT_KEYS and resolveActionForTool live in the import-free
 // leaf ./aiToolActionKey (#12774) and are re-exported here unchanged.
@@ -289,13 +285,11 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
   // create stays here as the base class and escalates through
   // isInputAwareTier3 when ownerScope === 'partner'.
   manage_backup_profiles: ['create'],
-  // Notification channel & saved filter tools — Tier 2 actions.
   // manage_notification_channels `test` stays tier 2 ONLY because the AI
   // handler is a lookup stub that sends nothing (W02-D9, pinned by
   // aiToolsAlerts.channelSecrets.test.ts); create/update/delete are tier 3
   // below (W02, #6756).
   manage_notification_channels: ['test'],
-  manage_saved_filters: ['create', 'delete'],
 };
 
 // #3130: Tier-2 entries that are strictly READ-ONLY. Tier 2 as a whole means
@@ -499,7 +493,6 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   // manage_processes:list and manage_scheduled_tasks:list are NOT here: they
   // run a live command on the device, so they sit in TIER2_ACTIONS (+ the
   // read-only allowlist) with file_operations:list / manage_services:list.
-  manage_saved_filters: ['list', 'get'],
   manage_service_monitors: ['list'],
   manage_software_policies: ['list', 'get'],
   manage_ticket_checklist: ['list', 'list_templates', 'get_template'],
@@ -1704,9 +1697,11 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     get: { resource: 'tickets', action: 'read' },
     // #11431: read-only (id + name of active partner work types, Tier-1 read);
     // implemented and in the schema enum but unmapped, so it was refused as an
-    // unknown action. Gated like GET /work-types and the sibling
-    // manage_billing_profiles.list_work_types: billing_profiles:read.
-    list_work_types: { resource: 'billing_profiles', action: 'read' },
+    // unknown action. #13584: it feeds log_time_entry / start_timer, so it needs
+    // what logging time needs, as GET /billing-profiles/work-types does for its
+    // id + name read (this action returns only that projection, so it is not in
+    // the route-binding contract). Full rows stay on manage_billing_profiles.list_work_types.
+    list_work_types: { resource: 'time_entries', action: 'write' },
     create: { resource: 'tickets', action: 'write' },
     comment: { resource: 'tickets', action: 'write' },
     assign: { resource: 'tickets', action: 'write' },
@@ -2494,13 +2489,6 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     update: { resource: 'alerts', action: 'write' },
     delete: { resource: 'alerts', action: 'write' },
   },
-  // Saved filter tools
-  manage_saved_filters: {
-    list: { resource: 'devices', action: 'read' },
-    get: { resource: 'devices', action: 'read' },
-    create: { resource: 'devices', action: 'write' },
-    delete: { resource: 'devices', action: 'write' },
-  },
   // CIS hardening tools
   get_cis_compliance: { resource: 'devices', action: 'read' },
   get_cis_device_report: { resource: 'devices', action: 'read' },
@@ -3149,6 +3137,16 @@ export const TOOL_ACTION_EXTRA_PERMISSIONS: Record<
   string,
   Record<string, { resource: string; action: string }[]>
 > = {
+  // POST /software/catalog/:id/versions/:versionId/promote needs devices:execute in its handler (a promote changes
+  // what armed auto-install and `latest` deployments run; services/softwareInstallerChange.ts).
+  manage_software_catalog: {
+    promote_version: [{ resource: 'devices', action: 'execute' }],
+    // POST/PATCH/DELETE /software/catalog/:id/install-methods require devices:execute: the auto-install resolver
+    // takes an enabled install method before the latest version, so each write changes what armed auto-install runs.
+    add_install_method: [{ resource: 'devices', action: 'execute' }],
+    update_install_method: [{ resource: 'devices', action: 'execute' }],
+    delete_install_method: [{ resource: 'devices', action: 'execute' }],
+  },
   // Full-control W18 PR B (#6789, Decision 5): a recipient add or convert is a scheduled delivery of report data out
   // of Breeze, the bulk output reports:export gates on the download and generate paths (recipientGate.ts). REST
   // requires it only on a series child's add; the tool requires it on every add and convert (tool-only, declared).
@@ -4188,6 +4186,30 @@ function automationPermissionDenial(auth: Pick<AuthContext, 'principal'>): strin
     : 'AI agent principals are never granted user permissions';
 }
 
+/** The refusal a service key gets while the user recorded as its creator is not an active member. */
+export const SERVICE_KEY_OWNER_INACTIVE_DENIAL =
+  'The user recorded as this service key\'s owner is no longer an active member of the organization, '
+  + 'so tools that need a permission are refused. An administrator can adopt the key '
+  + '(POST /service-principals/:id/migrate-key), which issues a new secret under their own account.';
+
+/**
+ * An org service-principal key acts over MCP with the role of the user recorded
+ * as its creator (who adopted or last rotated it). Authentication does not ask
+ * about that user (a service key outlives its people), so the role is used only
+ * while the user is an active member of the key's organization: the same test
+ * that lets an administrator adopt the key. A failed read throws; every caller
+ * of the permission check already refuses on a throw.
+ */
+async function serviceKeyOwnerDenial(auth: AuthContext): Promise<string | null> {
+  const principal = auth.principal;
+  if (principal?.kind !== 'api_key' || !principal.servicePrincipalId) return null;
+  if (!auth.orgId) return SERVICE_KEY_OWNER_INACTIVE_DENIAL;
+  // Loaded on use: keeps the database modules out of this module's import graph.
+  const { readApiKeyCreatorActiveMember } = await import('./apiKeyAuthorization');
+  const active = await readApiKeyCreatorActiveMember({ createdBy: auth.user.id, orgId: auth.orgId });
+  return active ? null : SERVICE_KEY_OWNER_INACTIVE_DENIAL;
+}
+
 export async function checkPermissionRequirements(
   auth: AuthContext,
   requirements: Array<{ resource: string; action: string }>
@@ -4199,6 +4221,16 @@ export async function checkPermissionRequirements(
     return automationPermissionDenial(auth);
   }
   if (requirements.length === 0) return null;
+  const ownerDenial = await serviceKeyOwnerDenial(auth);
+  if (ownerDenial) return ownerDenial;
+  return checkRoleRequirements(auth, requirements);
+}
+
+/** The role half of checkPermissionRequirements, once the principal checks have passed. */
+async function checkRoleRequirements(
+  auth: AuthContext,
+  requirements: Array<{ resource: string; action: string }>
+): Promise<string | null> {
   if (!auth.token) {
     const described = requirements.map((r) => `${r.resource}.${r.action}`).join(', ');
     console.warn(
@@ -4251,6 +4283,15 @@ function inputConditionalExtraPermissions(
     if (typeof patch === 'object' && patch !== null && !Array.isArray(patch)
       && changesOrgBillingContact(patch as Record<string, unknown>)) {
       return [{ resource: 'billing', action: 'manage' }];
+    }
+  }
+  // POST/PATCH /software/catalog/:id/versions (services/softwareCatalogOps.ts): a version write that changes what
+  // runs needs devices:execute. Every create does (it becomes latest); for an edit the resolver runs before the
+  // version row is loaded, so any installer field counts.
+  if (toolName === 'manage_software_catalog') {
+    if ((action === 'add_version' && versionCreateChangesInstaller(input))
+      || (action === 'update_version' && versionUpdateChangesInstaller(input))) {
+      return [{ resource: 'devices', action: 'execute' }];
     }
   }
   return [];
@@ -4346,6 +4387,10 @@ export async function checkToolPermission(
   if (isAutomationPrincipal(auth)) {
     return automationPermissionDenial(auth);
   }
+  // Before the token fallbacks below, so it never depends on the token's shape.
+  // Every tool that reaches this check has at least one requirement.
+  const ownerDenial = await serviceKeyOwnerDenial(auth);
+  if (ownerDenial) return ownerDenial;
   // Helper sessions use a synthetic auth with no roleId — tool access is
   // governed by the helper whitelist (helperToolFilter), not user RBAC.
   if (!auth.token) {
@@ -4360,7 +4405,7 @@ export async function checkToolPermission(
   // One getUserPermissions resolution covers the base requirement and every
   // extra permission; denials keep the same first-failure ordering as the
   // old per-requirement loop.
-  return checkPermissionRequirements(auth, resolution.requirements);
+  return checkRoleRequirements(auth, resolution.requirements);
 }
 
 /** Check a tool against an already-fresh permission resolution. */
@@ -4929,7 +4974,8 @@ export function buildApprovalDescription(
       break;
 
     case 'manage_groups':
-      if (action === 'create') parts.push(`Create ${input.type ?? 'static'} device group "${input.name}"`);
+      // The action and the group; the rule is in the impact text and on the chat card.
+      if (action === 'create' || action === 'update') parts.push(describeGroupSaveHeadline(action, input));
       else if (action === 'delete') parts.push(`Delete device group ${(input.groupId as string)?.slice(0, 8)}...`);
       else if (action === 'add_devices' || action === 'remove_devices') {
         const count = Array.isArray(input.deviceIds) ? input.deviceIds.length : 0;

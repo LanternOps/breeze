@@ -1,0 +1,25 @@
+{
+  "state": "set",
+  "scopeId": "bad7313391508e4129c338752b2cc809",
+  "partnerName": "Example IT Services",
+  "primaryColor": "#1F5FAD",
+  "logo": {
+    "sha256": "c96253573225f1fa2044af43896a96056903b359eed7af9fad90bd626127ba99",
+    "mime": "image/png",
+    "bytes": 69
+  },
+  "support": {
+    "phone": "+1 555 0100",
+    "email": "help@example.test",
+    "hours": {
+      "timezone": "America/Chicago",
+      "days": [
+        { "day": 1, "open": "08:00", "close": "17:00" },
+        { "day": 2, "open": "08:00", "close": "17:00" },
+        { "day": 3, "open": "08:00", "close": "17:00" },
+        { "day": 4, "open": "08:00", "close": "17:00" },
+        { "day": 5, "open": "08:00", "close": "16:00" }
+      ]
+    }
+  }
+}

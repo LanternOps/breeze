@@ -16,6 +16,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { listAgents } from './aiAgents/agentService';
 import { buildRunTrace } from './aiAgents/runTrace';
+import { runVerdictSql } from './aiAgents/runVerdict';
 import { runSiteScopeCondition } from './aiAgentRunSiteScope';
 import { resolveSiteAllowedDeviceIds } from './aiToolsSiteScope';
 import { registerAiAgentGovernanceTools } from './aiToolsAiAgentGovernance';
@@ -236,7 +237,11 @@ describe('AI-agent reads', () => {
     expect(page.limit).toHaveBeenCalledWith(50);
     const projection = vi.mocked(db.select).mock.calls[0]![0]!;
     expect(Object.keys(projection).sort()).toEqual(['id', 'agentId', 'orgId', 'status', 'profile', 'startedAt', 'finishedAt', 'resolvedModel', 'costCents', 'runVerdict'].sort());
-    expect(projection.runVerdict).toEqual(sql`${aiAgentRuns.outcome}->>'runVerdict'`);
+    // #13285: status-gated, so a failed run never lists as "no_action".
+    expect(new PgDialect().sqlToQuery(projection.runVerdict as SQL).sql).toBe(
+      new PgDialect().sqlToQuery(runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status)).sql,
+    );
+    expect(new PgDialect().sqlToQuery(projection.runVerdict as SQL).sql).toContain(`'awaiting_approval'`);
   });
   it('returns runs and defaults limit to 25', async () => {
     page = query([{ id: RUN, runVerdict: 'no_action' }]);

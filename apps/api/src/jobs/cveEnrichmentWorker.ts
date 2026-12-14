@@ -21,9 +21,24 @@ type CveEnrichmentJobData = {
   limit?: number;
 };
 
+/** Rows per run; a job's own `limit` can only lower it. */
+const MAX_BATCH_LIMIT = DEFAULT_BATCH_LIMIT;
+
+export function clampCveEnrichmentLimit(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_BATCH_LIMIT;
+  return Math.min(MAX_BATCH_LIMIT, Math.max(1, Math.trunc(value)));
+}
+
+/**
+ * One short system context per statement. The OSV calls between them hold no
+ * database connection: a run is a sequential loop of network calls, and a
+ * context held across it pins a pooled connection for the whole run.
+ */
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
-  return typeof withSystem === 'function' ? withSystem(fn) : fn();
+  const outside = dbModule.runOutsideDbContext;
+  const run = () => (typeof withSystem === 'function' ? withSystem(fn) : fn());
+  return typeof outside === 'function' ? outside(run) : run();
 };
 
 let enrichmentQueue: Queue<CveEnrichmentJobData> | null = null;
@@ -53,33 +68,41 @@ export interface CveEnrichmentSummary {
 }
 
 export async function runCveEnrichmentBatch(
-  { limit = 100 }: { limit?: number } = {}
+  { limit }: { limit?: unknown } = {}
 ): Promise<CveEnrichmentSummary> {
   const summary: CveEnrichmentSummary = { scanned: 0, updated: 0, errors: 0 };
+  const rowLimit = clampCveEnrichmentLimit(limit);
 
-  const rows = await db
+  // The shared `patches.severity` is read by every tenant, so nothing a
+  // device reported may drive it. The row is matched to its curated entry by
+  // the marker set from the row's key (`curated_catalog_id`), not by the
+  // device-written `package_id`; the package name and version queried are the
+  // catalog's own (`package_id`, `last_tested_version`, kept by the release
+  // test worker), not the device-written `version`. A row with no curated
+  // entry, or an entry with no tested version, is not enriched: its shared
+  // severity stays the curated default or 'unknown', and each tenant reads
+  // its own device's reported severity on top (patchSeverityOverlay.ts).
+  const rows = await runWithSystemDbAccess(() => db
     .select({
       patchId: patches.id,
-      packageId: patches.packageId,
+      catalogId: patches.curatedCatalogId,
+      packageId: thirdPartyPackageCatalog.packageId,
       currentSeverity: patches.severity,
+      currentCveIds: patches.cveIds,
+      defaultSeverity: thirdPartyPackageCatalog.defaultSeverity,
       ecosystem: thirdPartyPackageCatalog.osvEcosystem,
-      version: patches.version,
+      version: thirdPartyPackageCatalog.lastTestedVersion,
     })
     .from(patches)
-    .innerJoin(
-      thirdPartyPackageCatalog,
-      and(
-        eq(thirdPartyPackageCatalog.source, patches.source),
-        eq(thirdPartyPackageCatalog.packageId, patches.packageId)
-      )
-    )
+    .innerJoin(thirdPartyPackageCatalog, eq(thirdPartyPackageCatalog.id, patches.curatedCatalogId))
     .where(
       and(
         eq(patches.source, 'third_party'),
-        isNotNull(thirdPartyPackageCatalog.osvEcosystem)
+        isNotNull(thirdPartyPackageCatalog.osvEcosystem),
+        isNotNull(thirdPartyPackageCatalog.lastTestedVersion)
       )
     )
-    .limit(limit);
+    .limit(rowLimit));
 
   let consecutiveServerErrors = 0;
 
@@ -107,20 +130,37 @@ export async function runCveEnrichmentBatch(
 
       consecutiveServerErrors = 0;
 
-      if (osv.cveIds.length === 0) continue;
-
-      const currentRank = SEVERITY_RANK[row.currentSeverity ?? 'unknown'] ?? 0;
+      // The row's CVEs and severity are those of the catalog's tested version
+      // as it stands now: the curated default raised by that version's CVEs.
+      // The version can change between runs, so the previous values (another
+      // version's) are replaced, not kept or ratcheted; a version with no CVEs
+      // clears them.
+      const defaultSeverity = row.defaultSeverity ?? 'unknown';
+      const defaultRank = SEVERITY_RANK[defaultSeverity] ?? 0;
       const osvRank = osv.maxSeverity ? (SEVERITY_RANK[osv.maxSeverity] ?? 0) : 0;
-      const nextSeverity = osvRank > currentRank ? osv.maxSeverity : row.currentSeverity;
+      const nextSeverity = osv.maxSeverity && osvRank > defaultRank ? osv.maxSeverity : defaultSeverity;
+      const nextCveIds = osv.cveIds.length > 0 ? osv.cveIds : null;
 
-      await db
+      const currentCveIds = row.currentCveIds && row.currentCveIds.length > 0 ? row.currentCveIds : null;
+      const sameCves = (currentCveIds ?? []).join('\0') === (nextCveIds ?? []).join('\0');
+      if (sameCves && row.currentSeverity === nextSeverity) continue;
+
+      // Only while the row is still marked with the entry it was read with:
+      // deleting the entry during the lookup clears the marker and the
+      // classification it supplied, which this write must not put back.
+      const catalogId = row.catalogId;
+      if (!catalogId) continue;
+      await runWithSystemDbAccess(() => db
         .update(patches)
         .set({
-          cveIds: osv.cveIds,
+          cveIds: nextCveIds,
           severity: nextSeverity,
           updatedAt: new Date(),
         })
-        .where(eq(patches.id, row.patchId));
+        .where(and(
+          eq(patches.id, row.patchId),
+          eq(patches.curatedCatalogId, catalogId),
+        )));
       summary.updated++;
     } catch (err) {
       // eslint-disable-next-line no-console
@@ -160,9 +200,9 @@ export function createCveEnrichmentWorker(): Worker<CveEnrichmentJobData> {
         return { scanned: 0, updated: 0, errors: 0, skipped: true };
       }
 
-      return runWithSystemDbAccess(() =>
-        runCveEnrichmentBatch({ limit: job.data.limit ?? DEFAULT_BATCH_LIMIT })
-      );
+      // No context wrapper: the batch opens one short context per statement
+      // and calls OSV with none held. The job's limit is clamped there.
+      return runCveEnrichmentBatch({ limit: job.data?.limit });
     },
     {
       connection: getBullMQConnection(),

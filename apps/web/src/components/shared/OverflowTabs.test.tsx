@@ -580,4 +580,29 @@ describe('OverflowTabs', () => {
       expect(screen.getAllByRole('tab').length).toBe(manyTabs.length);
     });
   });
+
+  describe('feature maturity tag', () => {
+    it('shows the Beta tag in the strip and, once overflowed, in the More menu', () => {
+      // jsdom measures 0 widths, so only the first tab fits and the rest overflow.
+      const featureTabs: OverflowTab[] = [
+        { id: 'a', label: 'Playbooks', icon: <span />, feature: 'playbooks' },
+        { id: 'b', label: 'Analytics', icon: <span />, feature: 'analytics' },
+        { id: 'c', label: 'Plain', icon: <span /> },
+      ];
+      render(<OverflowTabs tabs={featureTabs} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" />);
+      const strip = screen.getByTestId('t-a');
+      expect(strip.querySelector('[data-testid="maturity-badge-playbooks"]')).not.toBeNull();
+      fireEvent.click(screen.getByTestId('t-more'));
+      const menuItem = screen.getByTestId('t-b');
+      expect(menuItem.getAttribute('role')).toBe('menuitem');
+      expect(menuItem.querySelector('[data-testid="maturity-badge-analytics"]')).not.toBeNull();
+      expect(screen.getByTestId('t-c').querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+    });
+
+    it('shows no tag for a hidden feature that is not previewed (visibility stays the caller\'s job)', () => {
+      const featureTabs: OverflowTab[] = [{ id: 'a', label: 'Circuits', icon: <span />, feature: 'asset_circuits' }];
+      render(<OverflowTabs tabs={featureTabs} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" />);
+      expect(screen.getByTestId('t-a').querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
+    });
+  });
 });

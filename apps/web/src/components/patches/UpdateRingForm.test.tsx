@@ -558,6 +558,32 @@ describe('UpdateRingForm — Windows feature updates', () => {
     expect((onSubmit.mock.calls[0][0] as UpdateRingFormValues).featureUpdates)
       .toEqual({ mode: 'pin', product: 'windows-10', targetVersion: '22H2' });
   });
+
+  // #13529: the feature-update policy and a Feature Updates override apply to
+  // Windows; the form says macOS major upgrades always need manual approval.
+  const WINDOWS_ONLY = 'These apply to Windows. macOS major upgrades always need manual approval.';
+
+  it('the feature-update section says it applies to Windows only', () => {
+    render(<UpdateRingForm onSubmit={vi.fn()} />);
+    expect(screen.getByTestId('ring-feature-updates-windows-only')).toHaveTextContent(WINDOWS_ONLY);
+  });
+
+  it('a Feature Updates override row carries the same note; other categories do not', () => {
+    render(
+      <UpdateRingForm
+        onSubmit={vi.fn()}
+        defaultValues={{
+          name: 'Pilot',
+          categoryRules: [
+            { category: 'security', autoApprove: true, autoApproveSeverities: ['critical'] },
+            { category: 'feature', autoApprove: true, autoApproveSeverities: ['critical'] },
+          ],
+        }}
+      />
+    );
+    expect(screen.queryByTestId('ring-category-0-windows-only')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ring-category-1-windows-only')).toHaveTextContent(WINDOWS_ONLY);
+  });
 });
 
 // #9565: a new ring defaulted to rollout order 0 no matter which rings already

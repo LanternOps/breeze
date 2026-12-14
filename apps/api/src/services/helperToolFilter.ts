@@ -7,6 +7,9 @@
  * extended (includes destructive operations with approval).
  */
 
+import { BLOCKED_TOOLS } from './aiToolExposure';
+import { isAllowedForSession } from './mcpToolNames';
+
 export type HelperPermissionLevel = 'basic' | 'standard' | 'extended';
 
 // Every tool at every level MUST be single-device: it needs a
@@ -65,20 +68,39 @@ const TOOL_WHITELIST: Record<HelperPermissionLevel, readonly string[]> = {
   extended: EXTENDED_TOOLS,
 };
 
+/** Helper-local tools run outside the pre/post tool hooks by design. They may only display content. */
+export const HELPER_LOCAL_TOOL_TIERS = { propose_request: 1 } as const;
+
+export function helperSupportsRequestProposal(capabilities: readonly string[] | undefined): boolean {
+  return capabilities?.includes('request_proposal') === true;
+}
+
+/** Only offered tier-one helper tools may use the display-only dispatch path. */
+export function helperDisplayToolAllowed(
+  toolName: keyof typeof HELPER_LOCAL_TOOL_TIERS,
+  allowedTools: readonly string[] | undefined,
+  capabilities: readonly string[] | undefined,
+): boolean {
+  return helperSupportsRequestProposal(capabilities)
+    && HELPER_LOCAL_TOOL_TIERS[toolName] === 1
+    && !BLOCKED_TOOLS.has(toolName)
+    && isAllowedForSession(toolName, allowedTools ?? []);
+}
+
 const MCP_PREFIX = 'mcp__breeze__';
 
 /**
  * Get the list of allowed bare tool names for a permission level.
  */
-export function getHelperAllowedTools(level: HelperPermissionLevel): string[] {
-  return [...TOOL_WHITELIST[level]];
+export function getHelperAllowedTools(level: HelperPermissionLevel, requestsAvailable = false): string[] {
+  return [...TOOL_WHITELIST[level], ...(requestsAvailable ? Object.keys(HELPER_LOCAL_TOOL_TIERS) : [])];
 }
 
 /**
  * Get MCP-prefixed tool names for use with the SDK's allowedTools option.
  */
-export function getHelperAllowedMcpToolNames(level: HelperPermissionLevel): string[] {
-  return TOOL_WHITELIST[level].map(name => `${MCP_PREFIX}${name}`);
+export function getHelperAllowedMcpToolNames(level: HelperPermissionLevel, requestsAvailable = false): string[] {
+  return getHelperAllowedTools(level, requestsAvailable).map(name => `${MCP_PREFIX}${name}`);
 }
 
 /**
@@ -88,12 +110,13 @@ export function getHelperAllowedMcpToolNames(level: HelperPermissionLevel): stri
 export function validateHelperToolAccess(
   toolName: string,
   level: HelperPermissionLevel,
+  requestsAvailable = false,
 ): string | null {
   const bareName = toolName.startsWith(MCP_PREFIX)
     ? toolName.slice(MCP_PREFIX.length)
     : toolName;
 
-  const allowed = TOOL_WHITELIST[level];
+  const allowed = getHelperAllowedTools(level, requestsAvailable);
   if (!allowed.includes(bareName)) {
     return `Tool '${bareName}' is not available at the '${level}' permission level`;
   }

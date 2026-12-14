@@ -3,6 +3,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Membership writers take the org export lock first; it is a database call
 // this file's mocked db cannot run. Each writer's lock order is checked on
 // real Postgres by its own race in groupMembershipWriteOrder.integration.test.ts.
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('../../services/deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../services/deviceGroupOwnership')>(),
   acquireMembershipExportOrgLock: vi.fn(async () => {}),
@@ -38,6 +47,8 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: mockSelect,
     insert: mockInsert,
@@ -45,6 +56,16 @@ vi.mock('../../db', () => ({
     delete: mockDelete,
     transaction: mockTransaction,
   },
+}));
+
+// Review-change reads and row locks hit the database, which this unit test mocks
+// with ordered queues; stub them so they consume nothing.
+vi.mock('../../services/deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('../../services/deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  clearGroupAdmissions: vi.fn(async () => new Map()),
+  auditAppliedReviewChanges: vi.fn(),
 }));
 
 vi.mock('../../db/schema', () => ({
@@ -55,6 +76,8 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('../../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((_c: any, next: any) => next()),
   requireScope: vi.fn(() => (_c: any, next: any) => next()),
   requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
@@ -607,7 +630,8 @@ describe('Device Groups routes — multi-tenant isolation', () => {
         SITE_ID,
         ORG_A,
         expect.anything(),
-        { deferPeripheralReconciliation: true },
+        // The updated row is passed along, so the prune does not re-read it.
+        { deferPeripheralReconciliation: true, group: expect.objectContaining({ id: GROUP_ID, siteId: SITE_ID, orgId: ORG_A }) },
       );
       expect(mockSchedulePeripheralPolicyDevice).toHaveBeenCalledWith(
         DEVICE_1,

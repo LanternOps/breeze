@@ -81,6 +81,18 @@ describe('DeviceVaultStatus — failures are surfaced (#3531)', () => {
     expect(await screen.findByText("Couldn't start the sync. Please try again.")).toBeTruthy();
   });
 
+  it('labels the local vault card with the backup_local_vault Beta badge', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.includes('/backup/vault')) return json({ data: [vault] });
+      return json({}, false, 404);
+    });
+
+    render(<DeviceVaultStatus deviceId="dev-1" />);
+    await screen.findByText('Sync Now');
+
+    expect(screen.getByTestId('maturity-badge-backup_local_vault').dataset.variant).toBe('badge');
+  });
+
   it('does not surface an inline error on a 401 (session expiry redirects instead)', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (input.includes('/sync') && init?.method === 'POST') return json({}, false, 401);

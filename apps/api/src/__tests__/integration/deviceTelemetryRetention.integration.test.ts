@@ -164,12 +164,14 @@ describe('device telemetry retention (#4342 W1, real Postgres)', () => {
       expect(left.has(inside)).toBe(true);
     });
 
-    it('never runs below the 90-day install lookback, even when the payload asks for less', async () => {
+    it('keeps the server window (never below the 90-day install lookback) when the payload asks for less', async () => {
       expect(commandKnobs.MIN_RETENTION_DAYS).toBe(90);
-      const inside = await command({ type: 'install_patches', status: 'failed', createdAt: daysAgo(60) });
-      const outside = await command({ type: 'install_patches', status: 'failed', createdAt: daysAgo(100) });
+      const serverDays = commandKnobs.DEFAULT_RETENTION_DAYS;
+      expect(serverDays).toBeGreaterThanOrEqual(90);
+      const inside = await command({ type: 'install_patches', status: 'failed', createdAt: daysAgo(serverDays - 10) });
+      const outside = await command({ type: 'install_patches', status: 'failed', createdAt: daysAgo(serverDays + 10) });
       const result = await runDeviceCommandRetention({ ...KNOBS, retentionDays: 30 });
-      expect(result.retentionDays).toBe(90);
+      expect(result.retentionDays).toBe(serverDays);
       const left = await surviving([inside, outside]);
       expect(left.has(inside)).toBe(true);
       expect(left.has(outside)).toBe(false);

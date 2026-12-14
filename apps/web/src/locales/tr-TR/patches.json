@@ -570,6 +570,7 @@
     "featureUpdates": {
       "title": "Windows özellik güncellemeleri",
       "description": "Bu halkadaki cihazların Windows özellik sürümlerini (örneğin 25H2) alıp almayacağı. Breeze bunları yalnızca aşağıdaki onay kurallarıyla yükler; otomatik onaylamak için bir Özellik Güncellemeleri geçersiz kılması ekleyin.",
+      "windowsOnly": "Bunlar Windows için geçerlidir. macOS ana sürüm yükseltmeleri her zaman elle onay gerektirir.",
       "modeBlock": "Engelle",
       "modeAllow": "En yeni sürüme izin ver",
       "modePin": "Bir sürüme sabitle",

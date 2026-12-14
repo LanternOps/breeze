@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 
 // Phase C, Task 5 (2026-09-01-quickbooks-phase-c-invoice-push) — manual/bulk
 // invoice push, remote-candidate search, on routes/accounting/index.ts.
@@ -118,6 +120,16 @@ vi.mock('../../services/accounting/accountingConnectionService', async (importOr
   resolveActiveConnectionRef: resolveActiveConnectionRefMock,
 }));
 
+// The bulk route records each operator request against the company the live
+// connection row points at (provider, environment, realm fingerprint), read
+// once per request.
+const { readOperatorPushDestinationMock } = vi.hoisted(() => ({ readOperatorPushDestinationMock: vi.fn() }));
+const LIVE_DESTINATION = { connectionId: 'c1', provider: 'quickbooks', environment: 'production', company: 'fp1:legacy:00aa' };
+const RECORDED = { provider: 'quickbooks', environment: 'production', company: 'fp1:legacy:00aa' };
+vi.mock('../../services/accounting/accountingOperatorPushRequest', () => ({
+  readOperatorPushDestination: readOperatorPushDestinationMock,
+}));
+
 // Not exercised by these tests, but imported transitively by routes/accounting/index.ts.
 vi.mock('../../services/accounting/accountingCustomerImport', () => ({
   listAccountingCustomersAnnotated: vi.fn(),
@@ -222,6 +234,7 @@ function pushOutcome(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   resolveActiveConnectionRefMock.mockResolvedValue({ id: 'c1', partnerId: 'p1', provider: 'quickbooks', status: 'connected' });
+  readOperatorPushDestinationMock.mockResolvedValue(LIVE_DESTINATION);
   authState.scope = 'partner';
   authState.permissions = new Set(['accounting:read', 'accounting:manage', 'invoices:write']);
   authState.mfa = true;
@@ -390,8 +403,8 @@ describe('POST /accounting/:provider/invoices/push-bulk', () => {
     // #7251: every bulk job carries the operator marker — the worker's
     // pushMode gate drops unmarked (automatic) jobs in manual mode, which made
     // bulk push a silent no-op in exactly the mode that needs it.
-    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', 'c1', { requestedBy: 'operator' });
-    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith(INVOICE_ID_2, 'p1', 'c1', { requestedBy: 'operator' });
+    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', 'c1', { requestedBy: 'operator', requestedByUserId: 'u1', destination: RECORDED });
+    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith(INVOICE_ID_2, 'p1', 'c1', { requestedBy: 'operator', requestedByUserId: 'u1', destination: RECORDED });
     expect(enqueueAccountingInvoicePushMock).not.toHaveBeenCalledWith(INVOICE_ID_FOREIGN, 'p1', 'c1', expect.anything());
     expect(writeRouteAuditMock).toHaveBeenCalledWith(
       expect.anything(),
@@ -460,7 +473,7 @@ describe('POST /accounting/:provider/invoices/push-bulk', () => {
     });
     const res = await pushBulk([INVOICE_ID], `?partnerId=${OTHER_PARTNER_ID}`);
     expect(res.status).toBe(200);
-    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith(INVOICE_ID, OTHER_PARTNER_ID, 'c1', { requestedBy: 'operator' });
+    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith(INVOICE_ID, OTHER_PARTNER_ID, 'c1', { requestedBy: 'operator', requestedByUserId: 'u1', destination: RECORDED });
   });
 
   // Xero W01 capability gate (spec: routes return 409 capability_unavailable).
@@ -473,6 +486,58 @@ describe('POST /accounting/:provider/invoices/push-bulk', () => {
     expect(resolveActiveConnectionRefMock).toHaveBeenCalledTimes(1);
     expect(resolveActiveConnectionRefMock).toHaveBeenCalledWith(expect.anything(), 'p1');
     expect(enqueueAccountingInvoicePushMock.mock.calls.map((call) => call[2])).toEqual(['c1', 'c1']);
+  });
+
+  it('records each request against the company the live connection points at, read once for this partner', async () => {
+    selectMock.mockReturnValue({
+      from: () => ({ where: () => Promise.resolve([{ id: INVOICE_ID }, { id: INVOICE_ID_2 }]) }),
+    });
+    const res = await pushBulk([INVOICE_ID, INVOICE_ID_2]);
+    expect(res.status).toBe(200);
+    expect(readOperatorPushDestinationMock).toHaveBeenCalledTimes(1);
+    expect(readOperatorPushDestinationMock).toHaveBeenCalledWith(expect.anything(), 'p1');
+    expect(enqueueAccountingInvoicePushMock.mock.calls.map((call) => call[3].destination)).toEqual([RECORDED, RECORDED]);
+  });
+
+  it('enqueues nothing, and counts the owned invoices as failed, when the live row names no company to record', async () => {
+    readOperatorPushDestinationMock.mockResolvedValue(null);
+    selectMock.mockReturnValue({ from: () => ({ where: () => Promise.resolve([{ id: INVOICE_ID }]) }) });
+    const res = await pushBulk([INVOICE_ID, INVOICE_ID_FOREIGN]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ enqueued: 0, skipped: 1, failed: 1 });
+    expect(enqueueAccountingInvoicePushMock).not.toHaveBeenCalled();
+  });
+
+  it('enqueues nothing when the company was read from another connection than the one the jobs name', async () => {
+    readOperatorPushDestinationMock.mockResolvedValue({ ...LIVE_DESTINATION, connectionId: 'c-other' });
+    selectMock.mockReturnValue({ from: () => ({ where: () => Promise.resolve([{ id: INVOICE_ID }]) }) });
+    const res = await pushBulk([INVOICE_ID]);
+    expect(await res.json()).toEqual({ enqueued: 0, skipped: 0, failed: 1 });
+    expect(enqueueAccountingInvoicePushMock).not.toHaveBeenCalled();
+  });
+
+  it('gives an invoice of another partner no recorded request and no job (the ownership select filters by partner)', async () => {
+    // The select honours the partner predicate the route passes: without it,
+    // every requested id comes back, the other partner's invoice included.
+    const rows = [{ id: INVOICE_ID, partnerId: 'p1' }, { id: INVOICE_ID_FOREIGN, partnerId: OTHER_PARTNER_ID }];
+    const dialect = new PgDialect();
+    selectMock.mockReturnValue({
+      from: () => ({
+        where: (predicate: SQL) => {
+          const query = dialect.sqlToQuery(predicate);
+          const match = /"invoices"\."partner_id" = \$(\d+)/.exec(query.sql);
+          const partner = match ? query.params[Number(match[1]) - 1] : undefined;
+          return Promise.resolve(rows.filter((r) => partner === undefined || r.partnerId === partner).map(({ id }) => ({ id })));
+        },
+      }),
+    });
+
+    const res = await pushBulk([INVOICE_ID, INVOICE_ID_FOREIGN]);
+
+    expect(await res.json()).toEqual({ enqueued: 1, skipped: 1, failed: 0 });
+    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledTimes(1);
+    expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', 'c1', expect.anything());
+    expect(enqueueAccountingInvoicePushMock).not.toHaveBeenCalledWith(INVOICE_ID_FOREIGN, expect.anything(), expect.anything(), expect.anything());
   });
 
   it('409 capability_unavailable when the connected provider is not the one in the URL', async () => {

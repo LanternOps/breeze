@@ -10,6 +10,7 @@ import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY } from '../../
 import { onboardingServerUrl } from '../../services/onboardingServerUrl';
 import { invalidateOrgDeviceCount } from '../../services/agentOrgRateLimit';
 import { CLEARED_AGENT_CREDENTIALS } from '../../services/agentCredentialHashes';
+import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { reliabilityProvisionalSql } from '../../services/reliabilityBaselineQueries';
 import {
   devices,
@@ -100,7 +101,7 @@ import { decommissionDeviceInTransaction } from '../../services/deviceDecommissi
 import { NetworkIsolationUnresolvedError } from '../../services/networkIsolation/lifecycle';
 import { getDeviceUninstallStatus } from '../../services/deviceUninstallState';
 import { getGlobalEnrollmentSecret } from '../agents/enrollment';
-import { assertTtlWithinCap } from '../../services/enrollmentDefaults';
+import { assertTtlWithinCap, clampTtlToCap } from '../../services/enrollmentDefaults';
 import {
   withExtensionDeviceOrgDenormalized,
   withExtensionDeviceOrgMoveDelete,
@@ -119,6 +120,7 @@ import {
 
 
 import { notParkedDeviceCondition } from '../../services/unassignedPool/selectorPredicate';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 import { deriveLogShipping } from '../../services/logShippingHealth';
 import { logsNotArriving as checkLogsNotArriving } from '../../services/logsNotArriving';
 import { deriveWatchdogInstallBanner } from '../../services/watchdogInstallHealth';
@@ -271,10 +273,14 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // org_id trigger breeze_learned_networks_device_moved deletes the device's rows on a cross-org move, and it is in
   // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, which the restamp loop skips.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04): listed for the coverage contract, but never restamped. It is in
+  // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, and the BEFORE UPDATE OF org_id trigger
+  // breeze_helper_principal_tokens_device_moved deletes the rows on a cross-org move.
+  'helper_principal_tokens',
   'agent_health_observations', 'agent_logs', 'ai_screenshots', 'ai_sessions', 'alerts', 'asset_checkouts', 'asset_physical_placements',
   'audit_baseline_results', 'audit_policy_states',
   'automation_action_results', 'automation_run_device_results',
-  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
+  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_seed_series', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
   'backup_snapshot_retirements', 'backup_snapshots', 'backup_storage_session_uploads', 'backup_storage_sessions', 'backup_tree_checkpoints',
   'backup_verifications', 'bare_metal_recoveries',
   'brain_device_context', 'browser_extensions', 'browser_policy_violations',
@@ -287,7 +293,7 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'device_filesystem_cleanup_runs', 'device_filesystem_scan_state',
   'device_filesystem_snapshots',
   'device_function_assessments',
-  'device_group_memberships', 'device_hardware',
+  'device_group_admissions', 'device_group_memberships', 'device_hardware',
   'device_hardware_components', 'device_hardware_events', 'device_hardware_health',
   'device_ip_history', 'device_memory_modules',
   'device_metrics', 'device_mtls_certificates', 'device_network', 'device_patches',
@@ -445,12 +451,18 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // the next attachment report rebuilds the memberships in the target org. The BEFORE UPDATE OF org_id trigger
   // breeze_learned_networks_device_moved deletes them first; this loop is the fallback.
   'learned_network_devices',
+  // Breeze Assist credentials (#13240 W04): a restamp is representable but wrong. A credential is minted for one
+  // org and must not follow the device into another (spec §4: revoked on a device move). The BEFORE UPDATE OF
+  // org_id trigger breeze_helper_principal_tokens_device_moved deletes them first; this loop is the fallback.
+  // Reviewed exception in moveOrg.coverage.test.ts (MOVE_DELETE_WITHOUT_SOURCE_ORG_FK).
+  'helper_principal_tokens',
   // #11736: (config_id, org_id) names a SOURCE-org backup config, so a restamp would 23503; the device's moved
   // snapshots re-hydrate and build a new checkpoint in the target org. The header is excluded from
   // breeze_device_child_orgid_tables(), so the database never restamps it. The AFTER UPDATE OF org_id trigger
   // breeze_device_moved_backup_tree_checkpoints deletes it once the devices UPDATE's database cascade has
   // restamped backup_snapshots (whose tenancy reset clears every pointer to it), so this loop is the fallback.
   'backup_tree_checkpoints',
+  'backup_seed_series', // The config stays with the source org.
 ];
 
 export function getDeviceOrgMoveDeleteTables(): readonly string[] {
@@ -489,6 +501,7 @@ export const CUSTOM_ORG_REWRITE_TABLES = [
   'ticket_parts',
   'ticket_alert_links',
   'ticket_outbox',
+  'assist_requests',
   'ticket_attachments',
   'ticket_email_links',
   // ticket_checklist_items (#5783 W01): rewritten through the tickets join,
@@ -700,6 +713,10 @@ coreRoutes.post(
     if (!orgId) {
       return c.json({ error: 'Organization ID required. Provide orgId query parameter.' }, 400);
     }
+    // No key in an org Breeze manages (a partner member's only reachable org
+    // can be the partner's Quick Support org): it would enroll devices there.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     // This convenience route chooses a site on the caller's behalf. An empty
     // allowlist is therefore an explicit denial, not permission to fall back
@@ -783,8 +800,10 @@ coreRoutes.post(
       siteId = site.id;
     }
 
+    // An omitted TTL takes the shared default, bounded by the partner cap (the
+    // same clamp the console key-create route applies to its default).
     const ttlMinutes = explicitTtlMinutes
-      ?? envInt('ENROLLMENT_KEY_DEFAULT_TTL_MINUTES', 60 * 24 * 30);
+      ?? await clampTtlToCap(orgId, envInt('ENROLLMENT_KEY_DEFAULT_TTL_MINUTES', 60 * 24 * 30));
 
     const key = `enroll_${randomBytes(24).toString('hex')}`;
     const keyHash = hashEnrollmentKey(key);
@@ -2230,6 +2249,10 @@ coreRoutes.post(
       })
       .where(eq(devices.id, deviceId))
       .returning();
+
+    if (!updated) return c.json({ error: 'Device not found' }, 404);
+    // The device update holds the mint lock through this request transaction.
+    await revokePrincipalTokens(updated.id, { reason: 'rotated' });
 
     // The DB generation check in agentWs is cluster-authoritative; this local
     // close is the low-latency path for a socket owned by this API instance.

@@ -181,14 +181,19 @@ describe('Outlook draft_reply mutating round-trip (mcp__outlook__ seam proof)', 
     const handler = makeClientToolHandler('outlook', 'draft_reply', () => session);
     const handlerPromise = handler({ body: 'Thanks — confirmed for Tuesday.', replyAll: false });
 
-    // The bridge published the tool_request with the bare tool name + mutating:true.
-    expect(publish).toHaveBeenCalledWith({
-      type: 'tool_request',
-      toolUseId: 'toolu_outlook_reply',
-      toolName: 'draft_reply',
-      input: { body: 'Thanks — confirmed for Tuesday.', replyAll: false },
-      mutating: true,
-    });
+    // The bridge published the tool_request with the bare tool name + mutating:true,
+    // carrying the write approval read from the org policy when the write was
+    // requested (no policy row here, so the default 'ask').
+    await vi.waitFor(() =>
+      expect(publish).toHaveBeenCalledWith({
+        type: 'tool_request',
+        toolUseId: 'toolu_outlook_reply',
+        toolName: 'draft_reply',
+        input: { body: 'Thanks — confirmed for Tuesday.', replyAll: false },
+        mutating: true,
+        writeApproval: 'ask',
+      }),
+    );
     expect(_pendingCountForTests()).toBe(1); // genuinely parked, awaiting the pane
 
     // 2) The Outlook add-in POSTs the tool-result for the parked request.
@@ -220,7 +225,7 @@ describe('Outlook draft_reply mutating round-trip (mcp__outlook__ seam proof)', 
     const { session } = makeOutlookSession();
     const handler = makeClientToolHandler('outlook', 'draft_reply', () => session);
     const handlerPromise = handler({ body: 'x', replyAll: true });
-    expect(_pendingCountForTests()).toBe(1);
+    await vi.waitFor(() => expect(_pendingCountForTests()).toBe(1));
 
     // A POST scoped to a DIFFERENT session id can't see THIS session's parked
     // request — loadClientSession resolves it but resolveClientToolResult is

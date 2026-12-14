@@ -157,6 +157,8 @@ vi.mock('../middleware/bearerTokenAuth', () => ({
     throw new Error('should not be called without a Bearer header');
   },
   resolvePartnerAccessibleOrgIds: async () => [],
+  // No organization blocks the client in these suites.
+  filterBlockedOAuthClientOrgIds: async (orgIds: string[]) => orgIds,
 }));
 
 vi.mock('../services/tenantStatus', () => ({

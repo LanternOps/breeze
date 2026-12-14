@@ -53,7 +53,7 @@ describe('legacy collector-absence delete cause (D5)', () => {
 
     await withSystemDbAccessContext(async () => {
       // A walked switch (192.0.2.30) reporting no neighbours ages its lldp edge out…
-      await reconcileTopology(scope.orgId, scope.siteId, [], [{ sourceDeviceIp: '192.0.2.30', lldp: [], cdp: [], fdb: [] }]);
+      await reconcileTopology(scope.orgId, scope.siteId, [{ ip: '192.0.2.30', assetType: 'network_device', methods: [] }], [{ sourceDeviceIp: '192.0.2.30', lldp: [], cdp: [], fdb: [] }], { includedTargets: ['192.0.2.0/24'], excludedTargets: [] });
       await cleanupSpeculativeTopologyLinks(scope.orgId, scope.siteId);
       // …and the cause never leaks to a later delete in the same transaction.
       await db.delete(networkTopology).where(eq(networkTopology.id, edges.removed.id));

@@ -37,15 +37,17 @@ async function seed(orgId: string, siteId: string, osType: 'windows' | 'linux' =
     lastSeenAt: new Date(),
     enrolledAt: new Date(),
   }).returning({ id: devices.id });
+  const title = `caught-${randomUUID().slice(0, 8)}`;
   const [patch] = await getTestDb().insert(patches).values({
     source: 'microsoft',
     externalId: `microsoft:${randomUUID()}`,
-    title: `caught-${randomUUID().slice(0, 8)}`,
+    title,
     severity: 'important',
     osTypes: [osType],
   }).returning({ id: patches.id });
+  // The device reported the update's title, as every current agent does.
   await getTestDb().insert(devicePatches).values({
-    deviceId: device!.id, orgId, patchId: patch!.id, status: 'pending', lastCheckedAt: new Date(),
+    deviceId: device!.id, orgId, patchId: patch!.id, status: 'pending', lastCheckedAt: new Date(), reportedTitle: title,
   });
   return { deviceId: device!.id, patchId: patch!.id };
 }

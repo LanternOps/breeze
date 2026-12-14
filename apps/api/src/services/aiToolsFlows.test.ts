@@ -86,6 +86,19 @@ describe('flow AI tools', () => {
     expect(out).toEqual({ valid: false, effectiveTier: null, steps: [], issues: [{ code: 'schema', severity: 'error', message: 'bad' }] });
   });
 
+  it('validate_flow checks references against the caller\'s sites only when the caller is site-limited', async () => {
+    const owner = { orgId: 'o', partnerId: 'p' };
+    vi.mocked(resolveFlowOwnerForCaller).mockResolvedValue({ owner });
+    vi.mocked(validateFlowDocument).mockResolvedValue({ valid: true, effectiveTier: 1, steps: [], issues: [] });
+
+    await call('validate_flow', { document: {} });
+    expect(validateFlowDocument).toHaveBeenLastCalledWith({}, { owner });
+
+    const siteLimited = { ...auth, allowedSiteIds: ['s1'] } as unknown as AuthContext;
+    await tools().get('validate_flow')!.handler({ document: {} }, siteLimited);
+    expect(validateFlowDocument).toHaveBeenLastCalledWith({}, { owner, callerReach: { allowedSiteIds: ['s1'], allowedDeviceIds: undefined } });
+  });
+
   it('draft_flow maps a saved result with reviewPath', async () => {
     vi.mocked(saveDraftFlow).mockResolvedValue({ saved: true, flow: { id: FLOW_ID } as never, validation: { valid: true } as never });
     const out = await call('draft_flow', { document: { a: 1 }, ownerScope: 'organization' });

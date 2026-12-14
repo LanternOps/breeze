@@ -308,19 +308,27 @@ func writeCheckpointJournal(path string, entries []checkpointJournalEntry) error
 	if err != nil {
 		return err
 	}
+	return writeHypervStateFile(path, data, "the Hyper-V checkpoint journal")
+}
+
+// writeHypervStateFile replaces path, a file in the private checkpoint state
+// folder, with data through a 0600 temp file in the same folder and a rename,
+// so a crash leaves the old or the new file, never half of one. what names
+// the file in errors.
+func writeHypervStateFile(path string, data []byte, what string) error {
 	// The folder is created private, or verified, before the temp file.
 	if err := trustCheckpointStateFile(path); err != nil {
-		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
+		return fmt.Errorf("write %s: %w", what, err)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".journal-*.tmp")
 	if err != nil {
-		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
+		return fmt.Errorf("write %s: %w", what, err)
 	}
 	tmpName := tmp.Name()
 	fail := func(err error) error {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
+		return fmt.Errorf("write %s: %w", what, err)
 	}
 	if err := tmp.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
 		return fail(err)
@@ -333,11 +341,11 @@ func writeCheckpointJournal(path string, entries []checkpointJournalEntry) error
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("write the Hyper-V checkpoint journal: %w", err)
+		return fmt.Errorf("write %s: %w", what, err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("replace the Hyper-V checkpoint journal: %w", err)
+		return fmt.Errorf("replace %s: %w", what, err)
 	}
 	return nil
 }

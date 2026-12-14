@@ -16,9 +16,15 @@ import {
   DCR_STALE_CLIENT_TTL_MS,
   OAUTH_LIFECYCLE_ROW_RETENTION_MS,
 } from './provider';
+import * as providerModule from './provider';
 
 vi.mock('../db', () => ({
   db: { delete: vi.fn() },
+}));
+
+const { pruneInCtidBatchesMock } = vi.hoisted(() => ({ pruneInCtidBatchesMock: vi.fn() }));
+vi.mock('../jobs/retentionBatch', () => ({
+  pruneInCtidBatches: (...args: unknown[]) => pruneInCtidBatchesMock(...args),
 }));
 
 const deleteMock = vi.mocked(db.delete);
@@ -160,5 +166,29 @@ describe('OAuth cleanup helpers', () => {
     expect(collectSqlStrings(deletes[4]!.where.mock.calls[0]![0])).toContain('IS NOT NULL');
     expect(deletes.every((d) => d.returning.mock.calls.length === 1)).toBe(true);
     expect(expectedCutoff.toISOString()).toBe('2026-04-25T12:00:00.000Z');
+  });
+
+  it('removes interaction rows already past their expiry in bounded batches, with no retention', async () => {
+    const cleanupInteractions = (providerModule as unknown as {
+      cleanupExpiredOauthInteractions: (now?: Date) => Promise<{ deleted: number; batches: number; hasMore: boolean }>;
+    }).cleanupExpiredOauthInteractions;
+    pruneInCtidBatchesMock.mockResolvedValueOnce({ deleted: 7, batches: 1, hasMore: false });
+    const now = new Date('2026-05-02T12:00:00.000Z');
+
+    await expect(cleanupInteractions(now)).resolves.toEqual({ deleted: 7, batches: 1, hasMore: false });
+
+    // One bounded ctid batch at a time, each in its own transaction, with a
+    // per-run cap; never one unbounded DELETE returning every id.
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(pruneInCtidBatchesMock).toHaveBeenCalledTimes(1);
+    const options = pruneInCtidBatchesMock.mock.calls[0]![0] as {
+      table: string; where: SQL; batchSize: number; maxBatches: number; label: string;
+    };
+    expect(options.table).toBe('oauth_interactions');
+    expect(options.batchSize).toBe(5000);
+    expect(options.maxBatches).toBe(20);
+    const rendered = new PgDialect().sqlToQuery(options.where);
+    expect(rendered.sql).toMatch(/expires_at\s*<\s*\$1::timestamptz/);
+    expect(rendered.params).toEqual([now.toISOString()]);
   });
 });

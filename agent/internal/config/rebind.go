@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/spf13/viper"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Reinstall reattach, the bounded rebind (#8318 wave 1b, spec §6.3, §6.6).

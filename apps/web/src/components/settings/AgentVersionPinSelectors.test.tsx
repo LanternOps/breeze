@@ -11,6 +11,18 @@ const pinnable: PinnableVersions = {
 };
 
 describe('AgentVersionPinSelectors', () => {
+  it('badges the section on the organization screen only; the partner screen badges the policy field', () => {
+    const { unmount } = render(
+      <AgentVersionPinSelectors context="partner" value={{}} onChange={vi.fn()} pinnable={pinnable} />,
+    );
+    expect(screen.queryByTestId('maturity-badge-agent_update_policy')).toBeNull();
+    unmount();
+    render(
+      <AgentVersionPinSelectors context="organization" value={{}} onChange={vi.fn()} pinnable={pinnable} />,
+    );
+    expect(screen.getAllByTestId('maturity-badge-agent_update_policy')).toHaveLength(1);
+  });
+
   it('partner: offers Latest promoted plus each registered version', () => {
     render(
       <AgentVersionPinSelectors context="partner" value={{}} onChange={vi.fn()} pinnable={pinnable} />,

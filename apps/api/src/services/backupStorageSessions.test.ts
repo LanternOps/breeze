@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
-import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
@@ -128,6 +127,9 @@ function baseSnapshot(overrides: Partial<StorageSnapshotRow> = {}): StorageSnaps
     storageIdentity: IDENTITY,
     keyLayout: 'legacy_flat',
     keyPrefix: null,
+    coverageKind: null,
+    seedPromotedAt: null,
+    seedDroppedAt: null,
     fileIndexStatus: 'complete',
     fileIndexManifestSha256: MANIFEST_SHA,
     fileIndexError: null,
@@ -296,6 +298,28 @@ beforeEach(() => {
 });
 
 describe('brokered read delivery', () => {
+  it.each(['backup_restore', 'vm_restore_from_backup', 'vm_instant_boot', 'hyperv_restore', 'mssql_restore'])(
+    'blocks queued %s of a checkpoint before minting a session', async (type) => {
+      const state = makeState();
+      state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW })];
+      const deps = makeDeps(state);
+      await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ type }), deps)).rejects.toThrow('listed files only');
+      expect(deps.recordDispatch).toHaveBeenCalledWith(type, 'refused', 'checkpoint_selective_only');
+      expect(state.sessions.size).toBe(0);
+    },
+  );
+
+  it('rechecks dropped checkpoints at delivery of a listed-file restore', async () => {
+    const state = makeState();
+    state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW, seedDroppedAt: NOW })];
+    const deps = makeDeps(state);
+    const payload = { ...restorePayload(), selectedPaths: ['/file'] };
+    await expect(deliverBrokeredReadCommand(payload, ctx(), deps)).rejects.toThrow('promotion');
+    expect(deps.recordDispatch).toHaveBeenCalledWith('backup_restore', 'refused', 'checkpoint_not_ready');
+    state.snapshots[0]!.seedDroppedAt = null;
+    await expect(deliverBrokeredReadCommand(payload, ctx(), deps)).resolves.toMatchObject({ selectedPaths: ['/file'] });
+  });
+
   it.each(['backup_restore', 'mssql_restore'])(
     'refuses %s for a snapshot written in a key layout this server cannot read',
     async (type) => {
@@ -387,7 +411,7 @@ describe('brokered read delivery', () => {
       ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'sessionId', 'token', 'version'],
     );
     expect(session.controlRate).toEqual({
-      perMinute: AGENT_STORAGE_SESSION_RATE_LIMIT,
+      perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
       burst: STORAGE_SESSION_CALL_BURST,
     });
     expect(session.token).toMatch(/^[A-Za-z0-9_-]{43,}$/);

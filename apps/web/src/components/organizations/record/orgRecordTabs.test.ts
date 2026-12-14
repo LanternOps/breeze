@@ -25,6 +25,12 @@ describe('tabFromHash', () => {
   it('keeps the owning tab for a nested in-tab deep link', () => {
     expect(tabFromHash('#contacts/11111111-1111-4111-8111-111111111111/verification')).toBe('contacts');
   });
+
+  it('keeps the owning tab when a list writes its own keys after it (#devices&devices.page=2)', () => {
+    expect(tabFromHash('#devices&devices.page=2')).toBe('devices');
+    expect(tabFromHash('#devices&devices.page=2&devices.class=agent')).toBe('devices');
+    expect(tabFromHash('#&devices.page=2')).toBeUndefined();
+  });
 });
 
 describe('visibleTabs — permissions', () => {

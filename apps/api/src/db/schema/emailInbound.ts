@@ -9,6 +9,7 @@ import { partners } from './orgs';
 import { tickets } from './portal';
 import { users } from './users';
 import type { DomainVerificationEvidence } from '../../services/portalDomainVerification/types';
+import type { InboundLoopFacts } from '../../services/inboundEmail/loopFacts';
 
 // Shape 3 (partner-axis). Audit trail + dead-letter/review queue for inbound mail.
 // partner_id is nullable: rows whose recipient resolves to no partner are logged
@@ -28,10 +29,20 @@ export const ticketEmailInbound = pgTable('ticket_email_inbound', {
   ticketId: uuid('ticket_id').references(() => tickets.id, { onDelete: 'set null' }),
   error: text('error'),
   raw: jsonb('raw'),
+  // W07 (#4176): normalized loop signals {v:1,...} kept at intake; NULL =
+  // ingested before W07, which an AI reply treats as unknown (a hold).
+  loopHeaders: jsonb('loop_headers').$type<InboundLoopFacts | null>(),
+  // W07 (#4176): true when intake's sender verdict names the sender
+  // (`verdictNamesSender`: verified AND a provenance that authenticated the From
+  // domain). NULL = not recorded, which an AI reply treats as unknown (a hold).
+  // 2027-02-11-100730-ticket-email-inbound-sender-verified.sql
+  senderVerified: boolean('sender_verified'),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (t) => [
   uniqueIndex('ticket_email_inbound_provider_msg_uq').on(t.partnerId, t.providerMessageId),
-  index('ticket_email_inbound_review_idx').on(t.partnerId, t.parseStatus, t.createdAt)
+  index('ticket_email_inbound_review_idx').on(t.partnerId, t.parseStatus, t.createdAt),
+  // W07 (#4176): 2027-02-11-100710-ticket-email-inbound-ticket-idx.sql
+  index('ticket_email_inbound_ticket_created_idx').on(t.ticketId, t.createdAt).where(sql`ticket_id IS NOT NULL`)
 ]);
 
 // Model-B seam: empty in v1; the custom-domain wizard manages it later.

@@ -17,7 +17,7 @@ import { initializeWakeAttemptRetention, runWakeAttemptRetention } from './wakeA
 import { jobSchedule } from './scheduleRegistry';
 describe('wake attempt retention', () => {
   beforeEach(() => { vi.clearAllMocks(); prune.mockResolvedValue({ deleted: 2, batches: 1, hasMore: false }); });
-  it.each([[undefined, 90], [900, 365], [0, 90], [NaN, 90], [30, 30]])('retention %s uses %s days and excludes open attempts', async (retentionDays, expectedDays) => {
+  it.each([[undefined, 90], [900, 365], [0, 90], [NaN, 90], [30, 90], [120, 120]])('retention %s uses %s days and excludes open attempts', async (retentionDays, expectedDays) => {
     const before = Date.now();
     expect(await runWakeAttemptRetention({ retentionDays })).toMatchObject({ deleted: 2, retentionDays: expectedDays });
     const options = prune.mock.calls[0]![0];

@@ -677,6 +677,10 @@ describe('history retention (#4342 W5, real Postgres)', () => {
         unreadApprovalOld: await note({ type: 'approval', read: false, createdAt: daysAgo(400) }),
         unreadSystemOld: await note({ type: 'system', read: false, createdAt: daysAgo(400) }),
         readApprovalOld: await note({ type: 'approval', read: true, readAt: daysAgo(10), createdAt: daysAgo(400) }),
+        // Unread but carrying an old read_at (no constraint ties read_at to
+        // `read`), inside the all-target window: the read target, which enforces
+        // by default, must keep it because it is unread.
+        unreadStaleReadAt: await note({ type: 'system', read: false, readAt: daysAgo(200), createdAt: daysAgo(200) }),
       };
       const all = Object.values(ids);
 
@@ -688,7 +692,7 @@ describe('history retention (#4342 W5, real Postgres)', () => {
       for (const k of ['readOld', 'unreadSystemOld', 'readApprovalOld'] as const) {
         expect(left.has(ids[k]), `${k} should be deleted`).toBe(false);
       }
-      for (const k of ['readFresh', 'unreadApprovalOld'] as const) {
+      for (const k of ['readFresh', 'unreadApprovalOld', 'unreadStaleReadAt'] as const) {
         expect(left.has(ids[k]), `${k} should survive`).toBe(true);
       }
       expect(affected(enforce[IDX.notificationsRead])).toBe(1);

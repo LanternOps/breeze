@@ -6,6 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import { backupJobs, devices, hypervVms } from '../db/schema';
 import { eq, and, desc, inArray, SQL } from 'drizzle-orm';
@@ -14,6 +15,8 @@ import type { AiTool } from './aiTools';
 import { CommandTypes } from './commandQueue';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { hypervStagingDirFromSettings, resolveBackupConfigForDevice } from './featureConfigResolver';
+import { hypervMethodFromResolvedConfig, hypervMethodPayload } from './hypervBackupMethod';
+import { hypervRestoreRouting } from './hypervRestoreRouting';
 import { deviceSiteDenied, deviceIdSiteDenied, resolveSiteAllowedDeviceIds, runFrozenDeviceIds } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore } from './aiToolsRestoreAuthorization';
@@ -341,6 +344,10 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
       const { destination } = destinationResult;
       // The device policy's Hyper-V staging location (#13125 W03).
       const stagingDir = hypervStagingDirFromSettings(resolvedConfig.settings);
+      // The device policy's backup method (#13125 W07a). The tool has no
+      // method input: `{}` unless the policy chose checkpoint and the
+      // rollout flag allows the VM's org.
+      const methodPayload = hypervMethodPayload(hypervMethodFromResolvedConfig(resolvedConfig), vm.orgId);
 
       const [backupJob] = await db
         .insert(backupJobs)
@@ -367,6 +374,9 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
         vm.deviceId,
         CommandTypes.HYPERV_BACKUP,
         {
+          // The agent attests the snapshot only when the payload carries
+          // `jobId`; `backupJobId` stays for the stale-command reaper.
+          jobId: backupJob?.id,
           backupJobId: backupJob?.id,
           configId: resolvedConfig.configId,
           // A reference only: resolved when the command is delivered.
@@ -374,6 +384,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
           vmName: vm.vmName,
           consistencyType,
           ...(stagingDir ? { stagingDir } : {}),
+          ...methodPayload,
         },
         { userId: auth.user?.id }
       );
@@ -451,19 +462,19 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
       const snapshotResult = await loadSnapshotWithSiteAccess(auth, snapshotId);
       if ('error' in snapshotResult) return JSON.stringify({ error: snapshotResult.error });
       const snapshot = snapshotResult.snapshot;
-      const metadata =
-        snapshot.metadata && typeof snapshot.metadata === 'object' && !Array.isArray(snapshot.metadata)
-          ? snapshot.metadata as Record<string, unknown>
-          : {};
-      if (metadata.backupKind !== 'hyperv_export') {
-        return JSON.stringify({ error: 'Snapshot is not a Hyper-V export artifact' });
-      }
+      // Either Hyper-V kind restores, whatever the checkpoint rollout flag
+      // says (#13125 W07a); same routing as POST /backup/hyperv/restore.
+      const routing = snapshot.coverageKind === 'seed_checkpoint' ? null : hypervRestoreRouting(snapshot, deviceId);
+      if (routing && !routing.ok) return JSON.stringify({ error: routing.error });
       // The host must be in the snapshot's org (a multi-org caller can reach
       // both), and a host at another site than the backup source needs
       // backup:cross_site_restore — the same check as POST /backup/hyperv/restore.
       const restoreAuthorization = await authorizeAiRestore(auth, { snapshot, targetDeviceId: deviceId });
       if (!restoreAuthorization.ok) {
         return JSON.stringify({ error: restoreAuthorization.error, ...(restoreAuthorization.code ? { code: restoreAuthorization.code } : {}) });
+      }
+      if (!routing) {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
       }
 
       // D20b follow-up: the helper builds its read provider from THIS
@@ -506,6 +517,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
               : true,
           ...backupReadCredentialPayload(snapshot.configId!, snapshot.orgId, backupProviderConfig.provider),
           ...(stagingDir ? { stagingDir } : {}),
+          ...routing.kindPayload,
         },
         { userId: auth.user?.id }
       );
@@ -519,6 +531,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
         deviceId,
         snapshotId: snapshot.id,
         providerSnapshotId: snapshot.providerSnapshotId,
+        ...(routing.warnings.length > 0 ? { warnings: routing.warnings } : {}),
       });
     }),
   });

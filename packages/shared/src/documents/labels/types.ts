@@ -50,6 +50,8 @@ export interface DocumentLabels {
     from: string;
     taxId(id: string): string;
     payOnline: string;
+    /** Printed on a refunded invoice (terminal: nothing is due). */
+    refundedNotice: string;
     category(name: string): string;
   };
   // ---- W2a (#9418): quote document ----

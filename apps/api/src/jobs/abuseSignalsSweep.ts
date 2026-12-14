@@ -65,6 +65,20 @@ export function createAbuseSignalsWorker(): Worker<AbuseJobData> {
   return new Worker<AbuseJobData>(
     ABUSE_QUEUE,
     async (job: Job<AbuseJobData>) => {
+      // The worker also runs for partner-trust jobs, so a sweep or digest job
+      // (a repeat key a previous boot left, or any other producer) can reach
+      // it while abuse signals are off. The setting is read per job. The repeat
+      // key is not removed here: a processor cannot tell a key a previous boot
+      // left from one a correctly configured sibling replica just scheduled, so
+      // removal stays with the boot path, which does it only on an explicit
+      // opt-out (see initializeAbuseSignalsWorker).
+      if ((job.name === SWEEP_JOB || job.name === DIGEST_JOB) && !abuseSignalsEnabled()) {
+        const hint = abuseSignalsExplicitlyDisabled()
+          ? ''
+          : '; set ABUSE_SIGNALS_ENABLED=false and restart to remove its schedule';
+        console.warn(`[AbuseSignals] Skipping ${job.name}: abuse signals are off on this deployment${hint}`);
+        return { skipped: 'abuse_signals_disabled' };
+      }
       try {
         if (job.name === SWEEP_JOB) {
           const result = await runAbuseSweep();

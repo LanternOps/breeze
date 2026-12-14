@@ -7,6 +7,7 @@ import { eq, and, desc } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requireScope, requirePermission } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { executeCommand } from '../../services/commandQueue';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { alertTopologySiteGate } from '../alerts/helpers';
 import { checkScreenAccessConsentGate } from '../remote/screenAccessConsentGate';
@@ -57,6 +58,7 @@ diagnoseRoutes.post(
       }, { userId: auth.user.id, timeoutMs: 30000 });
 
       if (screenshotResult.status !== 'completed') {
+        if (isTenantInactiveRefusal(screenshotResult)) return tenantInactiveRefusalResponse(c);
         // 500, not 502: Cloudflare replaces an origin 502 body with its own
         // branded page, which would blank the agent's reason on hosted deployments.
         return jsonError(c, 500, ERROR_CODES.AGENT_EXECUTION_FAILED, screenshotResult.error || 'Screenshot capture failed');

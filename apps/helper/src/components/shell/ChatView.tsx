@@ -8,6 +8,11 @@ import ChatFileCard, {
 } from '../workspace/ChatFileCard';
 import { productName, useT, useUiContext } from '../../i18n/uiContext';
 import { SafeMarkdownImage, SafeMarkdownLink } from '../../lib/safeMarkdown';
+import { SuggestedPrompts } from '../../assistant/SuggestedPrompts';
+import { RequestProposalCard } from '../../assistant/RequestProposalCard';
+import { useCapabilitiesStore } from '../../shell/capabilitiesStore';
+import { usePartnerName } from '../../shell/identity';
+import { greetingName, useOsAccount } from '../../home/osAccount';
 
 // Extracted from App.tsx's default return (messages map, composer,
 // ThinkingIndicator). Reads the chat store directly, as App did. The composer
@@ -170,14 +175,15 @@ function buildToolCallStates(
 }
 
 function ToolCallIndicator({ toolName, state }: { toolName?: string; state: ToolCallState }) {
+  const t = useT();
   const name = toolName?.replace(/_/g, ' ');
   // The label carries the outcome; the status glyph below is aria-hidden.
   const label =
     state === 'running'
-      ? name ? `Using ${name}...` : 'Checking your system...'
+      ? name ? t('chat.tool.running', { tool: name }) : t('chat.tool.runningGeneric')
       : state === 'failed'
-        ? name ? `Couldn't use ${name}` : "Couldn't check your system"
-        : name ? `Used ${name}` : 'Checked your system';
+        ? name ? t('chat.tool.failed', { tool: name }) : t('chat.tool.failedGeneric')
+        : name ? t('chat.tool.done', { tool: name }) : t('chat.tool.doneGeneric');
   return (
     <div
       className="helper-tool-indicator text-ws-secondary"
@@ -197,13 +203,14 @@ function ToolCallIndicator({ toolName, state }: { toolName?: string; state: Tool
 }
 
 function ThinkingIndicator() {
+  const t = useT();
   return (
     <div className="helper-message helper-message-assistant bg-ws-surface rounded-surface">
       <div className="helper-thinking">
         <span className="helper-thinking-dot" />
         <span className="helper-thinking-dot" />
         <span className="helper-thinking-dot" />
-        <span className="helper-thinking-label text-ws-secondary">Thinking</span>
+        <span className="helper-thinking-label text-ws-secondary">{t('chat.thinking')}</span>
       </div>
     </div>
   );
@@ -216,10 +223,17 @@ export default function ChatView({
   draft: string;
   setDraft: (value: string) => void;
 }) {
-  const { messages, isStreaming, username, sendMessage } = useChatStore();
+  const { messages, isStreaming, username, sendMessage, approvalNeeded } = useChatStore();
+  // The same name Home and Welcome greet by; the chat's own username (the OS
+  // username) is the last fallback, while the account is still loading.
+  const greetName = greetingName(useOsAccount()) ?? username;
+  const partner = usePartnerName();
+  // Request proposals show only while requests are on (the Requests tab's rule).
+  const requestsOn = useCapabilitiesStore((s) => s.server?.requests === 'on');
   const t = useT();
   const uiContext = useUiContext();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileResolutionMap = useMemo(() => buildFileResolutionMap(messages), [messages]);
   const toolCallStates = useMemo(
     () => buildToolCallStates(messages, isStreaming),
@@ -251,15 +265,26 @@ export default function ChatView({
         {messages.length === 0 && (
           <div className="helper-empty text-ws-secondary">
             <p>
-              {username
-                ? t('chat.greetingNamed', { user: username, name: productName(uiContext) })
+              {greetName
+                ? t('chat.greetingNamed', { user: greetName, name: productName(uiContext) })
                 : t('chat.greeting', { name: productName(uiContext) })}
             </p>
             <p>{t('chat.greetingHint')}</p>
+            <SuggestedPrompts onPick={(text) => void sendMessage(text)} />
           </div>
         )}
 
         {messages.map((msg) => {
+          if (msg.role === 'request_proposal') {
+            return requestsOn && msg.proposalId ? (
+              <RequestProposalCard
+                key={msg.id}
+                proposalId={msg.proposalId}
+                onDismissed={() => composerRef.current?.focus()}
+              />
+            ) : null;
+          }
+
           if (msg.role === 'tool_use') {
             return (
               <ToolCallIndicator
@@ -312,6 +337,12 @@ export default function ChatView({
           );
         })}
 
+        {approvalNeeded && (
+          <p className="ws-approval-line" role="status">
+            {partner ? t('chat.approvalNeeded', { partnerName: partner }) : t('chat.approvalNeededGeneric')}
+          </p>
+        )}
+
         {isStreaming && messages[messages.length - 1]?.role !== 'assistant' && (
           <ThinkingIndicator />
         )}
@@ -322,6 +353,7 @@ export default function ChatView({
       {/* Input */}
       <form onSubmit={handleSubmit} className="helper-input-form bg-ws-surface border-ws-border-subtle">
         <textarea
+          ref={composerRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -335,7 +367,7 @@ export default function ChatView({
           disabled={isStreaming || !draft.trim()}
           className="helper-btn helper-btn-send bg-ws-accent text-[var(--ws-accent-contrast)]"
         >
-          Send
+          {t('chat.send')}
         </button>
       </form>
     </>

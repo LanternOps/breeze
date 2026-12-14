@@ -3,7 +3,8 @@
  * spec 2026-10-12 §10). Mounted by routes/preAssignment.ts under
  * /pre-assignment/deploy-keys, behind its authMiddleware:
  *
- *   GET  /pre-assignment/deploy-keys              keys of one partner (never the hash)
+ *   GET  /pre-assignment/deploy-keys              keys of one partner (never the hash), with
+ *                                                 parked counts, the switch, eligibility and limits
  *   POST /pre-assignment/deploy-keys              mint (plaintext returned once)
  *   POST /pre-assignment/deploy-keys/:deployKeyId/rotate  mint a successor (plaintext returned once)
  *   POST /pre-assignment/deploy-keys/:deployKeyId/revoke  revoke + expire everything the key parked
@@ -122,7 +123,13 @@ preAssignmentDeployKeyRoutes.get('/', ...gates, zValidator('query', partnerQuery
   if (!partner.ok) return partner.response;
   const listed = await listDeployKeys({ auth, partnerId: partner.partnerId });
   if (!listed.ok) return refusalResponse(c, listed);
-  return c.json({ deployKeys: listed.keys });
+  return c.json({
+    partnerId: partner.partnerId,
+    deployKeys: listed.keys,
+    holdingArea: listed.holdingArea,
+    enrollment: listed.enrollment,
+    limits: listed.limits,
+  });
 });
 
 preAssignmentDeployKeyRoutes.post(

@@ -80,3 +80,61 @@ describe('PatchesPage patch details drawer (#9544)', () => {
     expect(await screen.findByTestId('patch-details-drawer')).toBeTruthy();
   });
 });
+
+// #13576: GET /patches now sends the caller's effective category (device
+// report as fallback), so a drawer opened from the catalog list ("All rings")
+// keeps a macOS major upgrade manual. Windows projections are unchanged.
+describe('PatchesPage patch details drawer — catalog category (#13576)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState({}, '', '/#patches');
+    vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') {
+        return json({
+          data: [
+            { id: 'ring-now', name: 'Pilot', enabled: true, ringOrder: 0, deferralDays: 0, gracePeriodHours: 0,
+              autoApprove: { enabled: true, severities: ['critical'], deferralDays: 0 } },
+          ],
+        });
+      }
+      if (url === '/patches?limit=200') {
+        return json({
+          data: [
+            { id: 'mac-major', title: 'macOS Tahoe 26', severity: 'critical', source: 'apple', os: 'macos',
+              category: 'feature', createdAt: '2026-04-03T00:00:00.000Z', approvalStatus: 'pending' },
+            { id: 'mac-point', title: 'macOS Sequoia 15.7.1', severity: 'critical', source: 'apple', os: 'macos',
+              category: 'system', createdAt: '2026-04-03T00:00:00.000Z', approvalStatus: 'pending' },
+            { id: 'win-feature', title: 'Windows 11, version 25H2', severity: 'critical', source: 'microsoft',
+              os: 'windows', category: 'feature', createdAt: '2026-04-03T00:00:00.000Z', approvalStatus: 'pending' },
+          ],
+        });
+      }
+      return json({});
+    });
+  });
+
+  async function ringText(patchId: string): Promise<string> {
+    const btn = await waitFor(() => desktop().getByTestId(`patch-row-${patchId}-details`));
+    fireEvent.click(btn);
+    const drawer = await screen.findByTestId('patch-details-drawer');
+    return within(drawer).getByTestId('patch-details-ring-ring-now').textContent ?? '';
+  }
+
+  it('a macOS major upgrade from the catalog list needs manual approval', async () => {
+    render(<PatchesPage />);
+    const text = await ringText('mac-major');
+    expect(text).toContain('needs manual approval');
+    expect(text).not.toContain('Auto-approves');
+  });
+
+  it('control: a macOS point update still auto-approves', async () => {
+    render(<PatchesPage />);
+    expect(await ringText('mac-point')).toContain('Auto-approves immediately');
+  });
+
+  it('control: a Windows feature update still auto-approves', async () => {
+    render(<PatchesPage />);
+    expect(await ringText('win-feature')).toContain('Auto-approves immediately');
+  });
+});

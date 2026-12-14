@@ -305,5 +305,20 @@ describe('flow conversion routes', () => {
         expect(body).toEqual({ error: (result as { error: string }).error });
       }
     });
+
+    it('a Job whose actions the caller may not turn on answers 403 (400 for an unusable script) with its code', async () => {
+      const cases: Array<[string, number]> = [
+        ['SCRIPTS_EXECUTE_REQUIRED', 403],
+        ['SOFTWARE_DEPLOY_EXECUTE_REQUIRED', 403],
+        ['MFA_REQUIRED', 403],
+        ['SCRIPT_NOT_ACCESSIBLE', 400],
+      ];
+      for (const [error, status] of cases) {
+        vi.mocked(revertConversion).mockResolvedValueOnce({ ok: false, error, message: `m-${error}` } as never);
+        const res = await post(`/conversions/${CONV}/revert`, {});
+        expect(res.status, error).toBe(status);
+        expect(await res.json()).toEqual({ error: `m-${error}`, code: error });
+      }
+    });
   });
 });

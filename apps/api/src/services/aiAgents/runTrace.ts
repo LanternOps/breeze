@@ -13,6 +13,7 @@
  * rows, so this file is unit-testable against fixtures with no DB.
  */
 
+import { effectiveRunVerdict } from './runVerdict';
 import type {
   ActionIntentApprovalScope,
   ActionIntentStatus,
@@ -342,6 +343,8 @@ export interface RunTraceIntentRowInput {
   /** W2 #11085 — the caller's own pending approval row, when the route joined one. */
   actionLabel?: string | null;
   approvalRequestId?: string | null;
+  /** That row's impact text (`approval_requests.risk_summary`), as the Approvals inbox shows it. */
+  riskSummary?: string | null;
 }
 
 /**
@@ -545,7 +548,17 @@ function mapIntentRow(row: RunTraceIntentRowInput): AiAgentRunIntentSummaryDto {
     decidedVia: row.decidedVia,
     actionLabel: row.actionLabel ?? null,
     approvalRequestId: row.approvalRequestId ?? null,
+    riskSummary: row.riskSummary ?? null,
   };
+}
+
+/**
+ * The run page's intent projection, shared with the ticket-scoped run read
+ * (#4176 W05, routes/tickets/aiWork.ts) so both surfaces return the same
+ * fields, including the caller's own `approvalRequestId`.
+ */
+export function projectRunTraceIntents(rows: readonly RunTraceIntentRowInput[]): AiAgentRunIntentSummaryDto[] {
+  return rows.map(mapIntentRow);
 }
 
 const WORKSPACE_STEP_LANGUAGES = new Set(['bash', 'python', 'node']);
@@ -715,7 +728,7 @@ export function buildRunTrace(
     modeAtStart: run.modeAtStart,
     status: run.status,
     summary: run.summary,
-    runVerdict: outcome.runVerdict ?? null,
+    runVerdict: effectiveRunVerdict(run.status, outcome.runVerdict),
     // The SAME helper the runs list and the agents list use — not a second
     // count derived from `trace`/`sweep` below. `runVerdict` alone understates
     // a run (a sweep that found six problems and could execute none of them
@@ -734,7 +747,7 @@ export function buildRunTrace(
     maxTurnsExceeded: outcome.maxTurnsExceeded ?? false,
     trace: buildTraceEntries(outcome),
     ledger: ledgerRows.map(mapLedgerRow),
-    intents: intents.map(mapIntentRow),
+    intents: projectRunTraceIntents(intents),
     ticketProposal: outcome.ticketProposal
       ? mapTicketProposal(outcome.ticketProposal, run.intentIds, draftRows, outcome.ticketTriageSkipped)
       : null,

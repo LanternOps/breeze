@@ -43,8 +43,12 @@ x-api-env: &api-env
   DB_POOL_ACQUIRE_TIMEOUT_MS: ${DB_POOL_ACQUIRE_TIMEOUT_MS:-}
   # Per-statement limit for user-facing API requests (0 = off).
   DB_REQUEST_STATEMENT_TIMEOUT_MS: ${DB_REQUEST_STATEMENT_TIMEOUT_MS:-}
+  # Start-up policy pass switch (unset = on).
+  DB_POLICY_STATEMENT_CONTEXT_DISABLED: ${DB_POLICY_STATEMENT_CONTEXT_DISABLED:-}
   # #8143 — one grace period for a DB budget timer that fired >= 1 s late.
   DB_TIMER_LAG_GRACE_MS: ${DB_TIMER_LAG_GRACE_MS:-}
+  # #11732 — database storage limit in GB (or "host") for the storage alerts.
+  DB_STORAGE_LIMIT_GB: ${DB_STORAGE_LIMIT_GB:-}
   # #8839 — agent request bodies are received before the org DB context opens.
   AGENT_BODY_RECEIVE_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TIMEOUT_MS:-}
   AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS:-}
@@ -86,6 +90,7 @@ x-api-env: &api-env
   BREEZE_ADMISSION_WS_MAX_SETUPS: ${BREEZE_ADMISSION_WS_MAX_SETUPS:-}
   REDIS_HOST: redis
   REDIS_PORT: 6379
+  REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS-5000}
   REDIS_PASSWORD_FILE: /run/secrets/redis_password
   REMOTE_ACCESS_ADMISSION_MODE: ${REMOTE_ACCESS_ADMISSION_MODE:?Set REMOTE_ACCESS_ADMISSION_MODE to open or closed}
   REMOTE_WS_AUTH_MODE: ${REMOTE_WS_AUTH_MODE:?Set REMOTE_WS_AUTH_MODE to post_upgrade or pre_upgrade}
@@ -112,6 +117,9 @@ x-api-env: &api-env
   # must be a different registrable domain from BREEZE_DOMAIN.
   TUNNEL_ORIGIN_TEMPLATE: ${TUNNEL_ORIGIN_TEMPLATE:-}
   TUNNEL_FRAME_ANCESTOR: ${TUNNEL_FRAME_ANCESTOR:-}
+  # Network Proxy rewrite size bound (both modes); empty = defaults.
+  TUNNEL_REWRITE_MAX_BYTES: ${TUNNEL_REWRITE_MAX_BYTES:-}
+  TUNNEL_REWRITE_OVERSIZE: ${TUNNEL_REWRITE_OVERSIZE:-}
   # Customer-portal origin for emailed links (quotes, invoices). Portal is
   # served under /portal on the main domain.
   PUBLIC_PORTAL_URL: ${PUBLIC_PORTAL_URL:-https://${BREEZE_DOMAIN}/portal}
@@ -122,6 +130,10 @@ x-api-env: &api-env
   # boot refuses to start without it (see that var's comment). Must be set
   # here AND in .env; compose only interpolates vars listed in this block.
   APP_ENCRYPTION_KEY_ID: ${APP_ENCRYPTION_KEY_ID:-}
+  # Optional JSON map of key id -> previous APP_ENCRYPTION_KEY values kept for
+  # reading after a key change. Without it only the current key is accepted, so
+  # changing APP_ENCRYPTION_KEY also ends outstanding reset links and invites.
+  APP_ENCRYPTION_KEYRING: ${APP_ENCRYPTION_KEYRING:-}
   MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
   ENROLLMENT_KEY_PEPPER: ${ENROLLMENT_KEY_PEPPER:?Set ENROLLMENT_KEY_PEPPER in .env}
   # Enrollment link / bootstrap token lifetimes + the expired-key sweep
@@ -168,6 +180,14 @@ x-api-env: &api-env
   # Snapshot file index format for new hydrations: off (default) | canary | on (api + worker).
   BACKUP_INDEX_DELTA_PUBLISH: ${BACKUP_INDEX_DELTA_PUBLISH:-off}
   BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: ${BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS:-}
+  # Breeze Assist per-person credentials and requests: off (default) | canary | on.
+  ASSIST_IDENTITY_ROLLOUT: ${ASSIST_IDENTITY_ROLLOUT:-off}
+  ASSIST_IDENTITY_PARTNER_IDS: ${ASSIST_IDENTITY_PARTNER_IDS:-}
+  ASSIST_REQUESTS_ROLLOUT: ${ASSIST_REQUESTS_ROLLOUT:-off}
+  ASSIST_REQUESTS_PARTNER_IDS: ${ASSIST_REQUESTS_PARTNER_IDS:-}
+  # Hyper-V checkpoint backup method: off (default) | canary | on (api + worker).
+  BACKUP_HYPERV_CHECKPOINT: ${BACKUP_HYPERV_CHECKPOINT:-off}
+  BACKUP_HYPERV_CHECKPOINT_ORG_IDS: ${BACKUP_HYPERV_CHECKPOINT_ORG_IDS:-}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   LOG_JSON: "true"
   # Agent diagnostic log retention (worker role; all optional, see .env.example).
@@ -191,6 +211,7 @@ x-api-env: &api-env
   LLM_EGRESS_EVENTS_RETENTION_MAX_BATCHES: ${LLM_EGRESS_EVENTS_RETENTION_MAX_BATCHES:-}
   AGENT_LOG_RETENTION_BATCH_SIZE: ${AGENT_LOG_RETENTION_BATCH_SIZE:-}
   AGENT_LOG_RETENTION_MAX_BATCHES: ${AGENT_LOG_RETENTION_MAX_BATCHES:-}
+  AGENT_LOG_RETENTION_MAX_FOLLOW_UPS: ${AGENT_LOG_RETENTION_MAX_FOLLOW_UPS:-}
   METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-}
   SENTRY_DSN: ${SENTRY_DSN:-}
   SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
@@ -364,6 +385,13 @@ x-api-env: &api-env
   # Set it to an empty value (not just unset) to turn the exemption off.
   INTERNAL_SERVICE_CIDRS: ${INTERNAL_SERVICE_CIDRS-${BREEZE_DOCKER_SUBNET:-172.30.0.0/24}}
   INTERNAL_API_HOSTS: ${INTERNAL_API_HOSTS:-api:3001}
+  # The customer portal relays the visitor's address on the API calls it makes
+  # while rendering pages, so they are rate-limited per visitor instead of in
+  # one shared bucket. The API accepts that relay only from the portal: the
+  # addresses or names listed here (the `portal` service name resolves to the
+  # portal container's current address). Unset in .env: `portal` (this
+  # default). Set it to an empty value in .env to turn the relay off.
+  PORTAL_SSR_RELAY_HOSTS: ${PORTAL_SSR_RELAY_HOSTS-portal}
   # This reference stack is fronted by Cloudflare (cloudflared → Caddy), so
   # CF-Connecting-IP is authoritative. Self-hosters NOT behind Cloudflare
   # must leave this unset — see the base docker-compose.yml note.
@@ -465,6 +493,8 @@ x-api-env: &api-env
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}
   # Browser remote desktop rollout flag (#9557). Off by default; temporary.
   BREEZE_BROWSER_DESKTOP_ENABLED: ${BREEZE_BROWSER_DESKTOP_ENABLED:-false}
+  # Unsupported preview of hidden features (feature maturity registry). Empty by default.
+  BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
   BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST: ${BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST:-}
   BREEZE_OEM_UPDATES_DISABLED_LANES: ${BREEZE_OEM_UPDATES_DISABLED_LANES:-}
   OEM_UPDATES_MAX_DISPATCH_PER_TICK: ${OEM_UPDATES_MAX_DISPATCH_PER_TICK:-}
@@ -521,6 +551,7 @@ x-api-env: &api-env
   CF_ACCESS_TRUSTS_MFA: ${CF_ACCESS_TRUSTS_MFA:-}
   CSP_REPORT_URI: ${CSP_REPORT_URI:-}
   EMAIL_SUPPORT_ADDRESS: ${EMAIL_SUPPORT_ADDRESS:-}
+  EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
   GOOGLE_WORKSPACE_ENABLED: ${GOOGLE_WORKSPACE_ENABLED:-}
   M365_ENABLED: ${M365_ENABLED:-}
   HP_WARRANTY_ENABLED: ${HP_WARRANTY_ENABLED:-}
@@ -538,6 +569,7 @@ x-api-env: &api-env
   NVD_API_KEY: ${NVD_API_KEY:-}
   PARTNER_MEETING_URL: ${PARTNER_MEETING_URL:-}
   PARTNER_TRUST_MODE: ${PARTNER_TRUST_MODE:-}
+  SAVED_FILTER_CONVERSION_MODE: ${SAVED_FILTER_CONVERSION_MODE:-}
   PARTNER_TRUST_FRAUD_FLAGS_ENABLED: ${PARTNER_TRUST_FRAUD_FLAGS_ENABLED:-}
   SENTRY_PROFILES_SAMPLE_RATE: ${SENTRY_PROFILES_SAMPLE_RATE:-}
   STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED: ${STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED:-}
@@ -572,6 +604,12 @@ x-api-env: &api-env
   # Per-source-IP agent enrollment limit (#7472). Empty === default 10 per 60s.
   AGENT_ENROLL_RATE_LIMIT: ${AGENT_ENROLL_RATE_LIMIT:-}
   AGENT_ENROLL_RATE_WINDOW_SECONDS: ${AGENT_ENROLL_RATE_WINDOW_SECONDS:-}
+  # Public installer/binary download responses in flight at once. Empty === 256.
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT: ${PUBLIC_DOWNLOAD_MAX_IN_FLIGHT:-}
+  # Of those, per client address. Empty === 64.
+  PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE: ${PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE:-}
+  # Bytes a download must deliver per minute or be ended. Empty === 1048576; 0 === off.
+  PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE: ${PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE:-}
   AGENT_AUTO_PROMOTE: ${AGENT_AUTO_PROMOTE:-}
   # Apple App Attest (#1374). Empty === unset for both readers, so an unset
   # value keeps the compiled defaults (the shipped appId, and the PRODUCTION
@@ -756,6 +794,7 @@ x-api-env: &api-env
   SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0}
   SESSION_SECRET: ${SESSION_SECRET:-}
   SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-}
   SMTP_SECURE: ${SMTP_SECURE:-}
   STRIPE_SESSION_REVOCATION_MODE: ${STRIPE_SESSION_REVOCATION_MODE:-enforce}
   TICKETS_INBOUND_DOMAIN: ${TICKETS_INBOUND_DOMAIN:-}
@@ -780,6 +819,9 @@ x-api-env: &api-env
   AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY: ${AGENT_LOG_MAX_BYTES_PER_ORG_PER_DAY:-}
   AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY: ${AGENT_LOG_MAX_ROWS_PER_DEVICE_PER_DAY:-}
   AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY: ${AGENT_LOG_MAX_ROWS_PER_ORG_PER_DAY:-}
+  IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY: ${IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY:-}
+  PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY: ${PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY:-}
+  PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY: ${PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY:-}
   AGENT_ORG_RATE_LIMIT_MAX: ${AGENT_ORG_RATE_LIMIT_MAX:-}
   AGENT_ORG_RATE_LIMIT_PER_DEVICE: ${AGENT_ORG_RATE_LIMIT_PER_DEVICE:-}
   AGENT_ORG_RATE_LIMIT_PER_MIN: ${AGENT_ORG_RATE_LIMIT_PER_MIN:-}
@@ -813,6 +855,9 @@ x-api-env: &api-env
   SECURITY_SWEEP_RUNNING_GRACE_MINUTES: ${SECURITY_SWEEP_RUNNING_GRACE_MINUTES:-}
   IOC_HUNT_FOUR_EYES_DEVICE_THRESHOLD: ${IOC_HUNT_FOUR_EYES_DEVICE_THRESHOLD:-}
   DB_POOL_MAX: ${DB_POOL_MAX:-}
+  DB_AUTO_PREPARE: ${DB_AUTO_PREPARE:-}
+  DB_AUTO_PREPARE_MIN_HITS: ${DB_AUTO_PREPARE_MIN_HITS:-}
+  DB_AUTO_PREPARE_MAX_STATEMENTS: ${DB_AUTO_PREPARE_MAX_STATEMENTS:-}
   DEVICE_METRICS_RETENTION_DAYS: ${DEVICE_METRICS_RETENTION_DAYS:-}
   HELPER_SCREENSHOT_RATE_LIMIT: ${HELPER_SCREENSHOT_RATE_LIMIT:-}
   HELPER_SCREENSHOT_RATE_WINDOW_SECONDS: ${HELPER_SCREENSHOT_RATE_WINDOW_SECONDS:-}
@@ -847,6 +892,7 @@ x-api-env: &api-env
   NETWORK_CHANGE_EVENT_RETENTION_DAYS: ${NETWORK_CHANGE_EVENT_RETENTION_DAYS:-}
   NETWORK_CHANGE_EVENT_RETENTION_ENFORCE: ${NETWORK_CHANGE_EVENT_RETENTION_ENFORCE:-}
   SSO_SESSION_RETENTION_DAYS: ${SSO_SESSION_RETENTION_DAYS:-}
+  SSO_SHARED_CALLBACK_CUTOFF: ${SSO_SHARED_CALLBACK_CUTOFF:-}
   C2C_CONSENT_SESSION_RETENTION_DAYS: ${C2C_CONSENT_SESSION_RETENTION_DAYS:-}
   TUNNEL_SESSION_RETENTION_DAYS: ${TUNNEL_SESSION_RETENTION_DAYS:-}
   UNIFI_SYNC_RUN_RETENTION_DAYS: ${UNIFI_SYNC_RUN_RETENTION_DAYS:-}
@@ -1098,6 +1144,10 @@ services:
       HOST: 0.0.0.0
       PORT: 4321
       PUBLIC_API_URL: https://${BREEZE_DOMAIN}
+      # Server-side rendering reaches the API over the internal network, as the
+      # portal does: the login page resolves partner branding before it is sent
+      # (#13209). Unset, the page falls back to the browser-side lookup.
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://api:3001}
       PUBLIC_BILLING_URL: https://${BREEZE_DOMAIN}
       PUBLIC_SENTRY_DSN_WEB: ${PUBLIC_SENTRY_DSN_WEB:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
@@ -1109,6 +1159,10 @@ services:
       # Network Proxy host mode (#11300): the dashboard CSP frame-src must allow
       # the tunnel origin, and the image is built without it.
       TUNNEL_ORIGIN_TEMPLATE: ${TUNNEL_ORIGIN_TEMPLATE:-}
+      # Unsupported preview of hidden features (feature maturity registry). The same
+      # value the API gets: a hidden feature's pages answer "not found" unless the
+      # web server lists it too. Empty by default.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
     depends_on:
       api:
         condition: service_healthy
@@ -1186,7 +1240,23 @@ services:
       fi;
       umask 077;
       printf "%s\n" "appendonly yes" "maxmemory ${REDIS_MAXMEMORY:-256mb}" "maxmemory-policy noeviction" "maxclients 10000" "requirepass $$password" > /tmp/redis.conf;
-      exec redis-server /tmp/redis.conf'
+      metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
+      sq="$$(printf "\047")"; dq="$$(printf "\042")"; bs="$$(printf "\134")";
+      case "$$metrics_password" in
+        "") ;;
+        *[[:space:]]*|*"$$sq"*|*"$$dq"*|*"$$bs"*) echo "[redis] REDIS_METRICS_PASSWORD contains whitespace, a quote or a backslash; the read-only metrics user was not created." >&2 ;;
+        *) printf "%s\n" "user breeze-metrics on >$$metrics_password resetkeys resetchannels -@all +ping +info +client|setname +client|getname +slowlog|len +latency|latest +latency|histogram +cluster|info" >> /tmp/redis.conf ;;
+      esac;
+      chown root:redis /tmp/redis.conf; chmod 0640 /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf'
+    environment:
+      # Optional. When set, Redis adds the read-only `breeze-metrics` user the
+      # monitoring overlay's exporter authenticates with (no key access); when
+      # unset or empty, no such user is created. Deliberately not a Compose
+      # secret: Compose refuses to start a service whose environment-sourced
+      # secret names an unset variable, and an .env from before this setting
+      # must keep starting Redis. Guided setup generates it (install and
+      # --upgrade). The wrapper unsets it before redis-server starts.
+      REDIS_METRICS_PASSWORD: ${REDIS_METRICS_PASSWORD:-}
     secrets:
       - redis_password
     volumes:
@@ -1226,7 +1296,7 @@ services:
     secrets:
       - turn_secret
     volumes:
-      # #6163 — TURN over TLS is opt-in. coturn skips the 5349 listener SILENTLY
+      # #6163 — TURN over TLS is opt-in. coturn skips the TLS listener SILENTLY
       # when it has no --cert/--pkey, so the flags were advertised but dead. A
       # static `command:` list cannot make a flag conditional, so the pair is
       # mounted here and the entrypoint wrapper below appends the flags only
@@ -1248,7 +1318,7 @@ services:
         umask 077
         printf 'static-auth-secret=%s\n' "$$(cat /run/secrets/turn_secret)" > /tmp/turn-secret.conf
         if [ -r /etc/coturn/tls/cert.pem ] && [ -r /etc/coturn/tls/privkey.pem ]; then
-          echo 'coturn: TLS certificate found — TURNS will listen on 5349.' >&2
+          echo "coturn: TLS certificate found — TURNS will listen on ${TURN_TLS_PORT:-5349}." >&2
           # Readability is checked as the uid this shell runs as, which is the
           # uid the server process inherits — so `-r` is exactly the right test.
           # Expiry is not fatal (coturn still binds), but it must not pass
@@ -1260,13 +1330,16 @@ services:
           fi
           set -- "$$@" --cert=/etc/coturn/tls/cert.pem --pkey=/etc/coturn/tls/privkey.pem
         else
-          echo 'coturn: no readable certificate at /etc/coturn/tls — TURNS (5349) is disabled; only 3478 will listen.' >&2
+          echo "coturn: no readable certificate at /etc/coturn/tls — TURNS (${TURN_TLS_PORT:-5349}) is disabled; only 3478 will listen." >&2
           echo 'Set TURN_TLS_DIR to a directory holding cert.pem + privkey.pem readable by uid 65534 (nobody). See /deploy/turn-server/.' >&2
         fi
         exec turnserver -c /tmp/turn-secret.conf "$$@"
       - turnserver
       - --listening-port=3478
-      - --tls-listening-port=5349
+      # Follows TURN_TLS_PORT, the port the API advertises in `turns:` URLs.
+      # 443 is the value for clients on networks that allow only 80/443
+      # (#11838); it needs this host's 443 free (no web server on the same IP).
+      - --tls-listening-port=${TURN_TLS_PORT:-5349}
       - --fingerprint
       - --use-auth-secret
       - --relay-threads=4

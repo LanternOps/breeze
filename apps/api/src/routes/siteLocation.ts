@@ -9,7 +9,6 @@ import { zValidator } from '../lib/validation';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { writeRouteAudit } from '../services/auditEvents';
 import { isHiddenOrgType } from '../services/unassignedPool/visibility';
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
 import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
 import { pinSiteLocation } from '../services/siteLocationPin';
 import { ensureOrgAccess } from './devices/helpers';
@@ -62,11 +61,6 @@ siteLocationRoutes.post(
     }
     // Quick Support / holding orgs are hidden and not user-managed.
     if (isHiddenOrgType(org.type)) {
-      return c.json(PROTECTED_ORG_ERROR, 409);
-    }
-
-    // The unassigned-device holding org is managed by Breeze.
-    if (await isHoldingOrg(site.orgId)) {
       return c.json(PROTECTED_ORG_ERROR, 409);
     }
 

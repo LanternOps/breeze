@@ -47,6 +47,7 @@ import { listFilesystemVolumes } from '../../services/filesystemVolumes';
 import { captureException } from '../../services/sentry';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 
 export const filesystemRoutes = new Hono();
 
@@ -346,6 +347,7 @@ filesystemRoutes.post(
     );
 
     if (!queued.command) {
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       // 500, not 502: Cloudflare replaces an origin 502 body with its own branded
       // page, which would blank the queue's reason on hosted deployments.
       return c.json({ success: false, error: queued.error || 'Failed to queue filesystem analysis', code: ERROR_CODES.AGENT_EXECUTION_FAILED }, 500);
@@ -575,6 +577,10 @@ filesystemRoutes.post(
     const requested = Array.from(new Set(paths));
     let outcome: CleanupExecutionOutcome;
     let dispatchError: string | null = null;
+    // How many dispatches ran, and how many of them were refused because the
+    // device's organization or partner is not active.
+    let dispatchCount = 0;
+    let tenantInactiveDispatchCount = 0;
     try {
       outcome = await runCleanupExecution({
         os: toCleanupOs((device as { osType?: unknown }).osType),
@@ -583,12 +589,17 @@ filesystemRoutes.post(
         previewedAt,
         // The payload already carries the path; the first argument is only the
         // key the service iterates on.
-        dispatch: (_path, payload) => executeCommandWithSystemPrecheck(
-          deviceId,
-          CommandTypes.FILE_DELETE,
-          { ...payload, cleanupRunId },
-          { userId: auth.user.id, timeoutMs: 30_000, expectedOrgId: device.orgId },
-        ),
+        dispatch: async (_path, payload) => {
+          const result = await executeCommandWithSystemPrecheck(
+            deviceId,
+            CommandTypes.FILE_DELETE,
+            { ...payload, cleanupRunId },
+            { userId: auth.user.id, timeoutMs: 30_000, expectedOrgId: device.orgId },
+          );
+          dispatchCount += 1;
+          if (isTenantInactiveRefusal(result)) tenantInactiveDispatchCount += 1;
+          return result;
+        },
         budgetMs: CLEANUP_EXECUTE_BUDGET_MS,
       });
     } catch (error) {
@@ -736,6 +747,11 @@ filesystemRoutes.post(
         bytesReclaimed: Number(terminalRow.bytesReclaimed ?? 0), actions: Array.isArray(recorded) ? recorded : recorded?.actions ?? [] });
     }
     if (runStatus === 'failed') {
+      // Every dispatch was refused because the device's organization or
+      // partner is not active: the run and its audit are already recorded above.
+      if (!dispatchError && dispatchCount > 0 && tenantInactiveDispatchCount === dispatchCount) {
+        return tenantInactiveRefusalResponse(c);
+      }
       return failJson(c, dispatchError ? 'cleanup_dispatch_failed' : 'all cleanup actions failed', 500, responseData);
     }
     return okJson(c, responseData);

@@ -30,6 +30,11 @@ API connects to Postgres as unprivileged `breeze_app`. Every tenant-scoped table
 - **Do not add a savepoint where the rollback is the safety.** If a failed write means the action must not stand (an approval mirror, a PAM audit row, a payload erasure, a credential record), the commit failing is what keeps it fail-closed, even when the catch only logs. A savepoint would let the action commit without the write. These sites carry a "Deliberately no savepoint" comment and `caughtQueryKeptFailClosed.integration.test.ts` pins them. Also read a loop before converting its catch: surviving a failed write can turn a batch that re-selects its unfinished rows into an endless one (`c2cSecrets`).
 - **Mocked-Drizzle unit tests cannot see any of this.** Prove a degraded path or a mapped 4xx through the real router on real Postgres: `caughtQueryRequestTransaction.integration.test.ts`, `caughtQueryAgentPaths.integration.test.ts`, `caughtQueryHeldOrNot.integration.test.ts`, `tunnel-allowlist-duplicate-savepoint.integration.test.ts`. `caughtQueryFaults.ts` forces real statement failures for these.
 
+**Tenant context inside a statement.** Policies may evaluate the caller's tenant context once per statement, so a context changed partway through a statement, or a cursor held across a context change, would not be seen by that statement. Two source contracts follow:
+
+- A database function that changes a tenant context setting (`breeze.scope`, `breeze.org_id`, `breeze.accessible_org_ids`, `breeze.accessible_partner_ids`) sets it transaction-locally (`set_config(…, true)`) and restores the saved value before every return. `apps/api/src/db/tenantContextRestore.test.ts` pins the set of such functions (`TENANT_CONTEXT_SETTERS`); add a new one there.
+- API and extension code does not open database cursors. `apps/api/src/db/dbCursorUsage.test.ts` enforces it.
+
 **Intentionally system-scoped:** `device_commands` (agent WS path). Anything else flagged `INTENTIONAL_UNSCOPED` in a plan doc.
 
 **Workflow for a new tenant-scoped table:**
@@ -81,7 +86,7 @@ Why this list exists: missing a cascade list is a **latent GDPR org-erasure bug*
 
 **Check the FK direction, not just membership.** Ordering is children-before-parents. An FK declared without an explicit `ON DELETE` defaults to `NO ACTION`, so a referencing table must be deleted *first* or the cascade raises an FK violation. Alphabetical order often satisfies this by luck (`api_keys` < `service_principals`) — verify, don't assume. `tenantCascade.integration.test.ts` asserts five properties: alphabetised by `localeCompare` with `organizations` last; every `org_id` table present; no entry naming a non-existent table; every cascade table exactly once; FK children before parents.
 
-Only the device-side lists fail in the **Test API** unit job (they read the Drizzle schema statically). The org cascade list and both export-policy suites only fail under **Integration Tests**, so a PR on a stale base can go green and then red main after merge. Worse for a **stacked** PR: `ci.yml` triggers on `pull_request: branches: [main]`, so a PR based on a sibling branch runs *no* CI at all — only the two `smoke-binary-source-*` workflows, which makes `gh pr checks` read as green. Dispatch it per branch before merging: `gh workflow run CI --ref <branch>`.
+Only the device-side lists fail in the **Test API** unit job (they read the Drizzle schema statically). The org cascade list and both export-policy suites only fail under **Integration Tests**, so a PR on a stale base can go green and then red main after merge. A plain sibling-based PR outside a native stack is worse: `ci.yml` triggers on `pull_request: branches: [main]`, so it runs *no* CI at all, only the two `smoke-binary-source-*` workflows, which makes `gh pr checks` read as green. Dispatch it per branch before merging: `gh workflow run CI --ref <branch>` (see [native stacks](stacked-prs.md)).
 
 For production backfills of `org_id` on hot tables (>1M rows), batch via `UPDATE ... WHERE ctid IN (... LIMIT N)` loops before `SET NOT NULL`. Full narrative and rationale: `docs/superpowers/plans/tenancy-rls/2026-04-11-rls-coverage-gaps.md`.
 

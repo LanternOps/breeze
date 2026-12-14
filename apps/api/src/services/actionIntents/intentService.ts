@@ -122,6 +122,7 @@ import { isSecretBearingTool } from './secretBearingTools';
 import { callerAction, type CallerBackend } from './callerTarget';
 import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
+import { describeGroupSaveImpact } from '../deviceGroupRuleText';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
 } from '../callerVerification/errors';
@@ -760,6 +761,11 @@ function describeTicketFieldUpdate(fieldsValue: unknown): string | null {
  * fallback below.
  */
 const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
+  // The rule in words, so the approver sees which devices the group will hold.
+  manage_groups: (input) => {
+    const action = input.action;
+    return action === 'create' || action === 'update' ? describeGroupSaveImpact(action, input) : null;
+  },
   // #12956 W03a (review B-3): a Wisp-lane promotion records a two-person trust
   // decision and arms nothing; the approver reads what it changes today
   // (nothing) and later. The ordinary grant keeps the generic line (it is in

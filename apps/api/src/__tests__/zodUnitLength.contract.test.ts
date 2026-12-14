@@ -57,6 +57,8 @@ const PINNED: Record<string, string> = {
 
 /** Discovered by SINK_MARKER, reviewed: code points are the right unit. */
 const REVIEWED_CODE_POINT_OK: Record<string, string> = {
+  'apps/api/src/routes/agentVersions.ts::downloadParamsSchema.version::20':
+    'bounds agent_versions.version varchar(20), which counts characters; the "NUL byte" comment is about the control-character refusal, not a length sink',
   'apps/api/src/routes/agents/schemas.ts::heartbeatSchema.onedriveDeviceState.signedInUpns::320':
     'inbound agent report; the agent caps at 320 bytes, so anything it sends fits 320 code points',
   'apps/api/src/routes/agents/schemas.ts::restorePointOutcomeSchema.attemptedAt::64': 'inbound agent clock string, parsed at ingest',

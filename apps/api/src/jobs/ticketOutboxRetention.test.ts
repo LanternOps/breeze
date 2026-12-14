@@ -282,4 +282,20 @@ describe('Ticket outbox retention worker', () => {
     const ageDays = (before - new Date(iso!).getTime()) / 86_400_000;
     expect(ageDays).toBeGreaterThan(14 - 0.1);
   });
+  // The window and the batch bounds belong to the server: a queued job can
+  // lengthen the window or shrink a batch, never shorten or enlarge.
+  it('ignores a job payload that asks for a shorter window or larger batches', async () => {
+    createTicketOutboxRetentionWorker();
+    const before = Date.now();
+
+    const result = await capturedWorkerProcessor.current!({ data: { retentionDays: 1, batchSize: 1_000_000, maxBatches: 1_000_000 } });
+
+    expect(result).toMatchObject({ retentionDays: __testOnly.DEFAULT_RETENTION_DAYS });
+    const { params } = renderCalls(dbExecuteMock.mock.calls as unknown[][]);
+    expect(params).toContain(__testOnly.BATCH_SIZE);
+    expect(params).not.toContain(1_000_000);
+    const iso = params.map(String).find((p) => /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(p));
+    const ageDays = (before - new Date(iso!).getTime()) / 86_400_000;
+    expect(ageDays).toBeGreaterThan(__testOnly.DEFAULT_RETENTION_DAYS - 0.1);
+  });
 });

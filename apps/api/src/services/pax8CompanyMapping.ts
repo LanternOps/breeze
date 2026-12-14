@@ -10,7 +10,7 @@ import {
 } from './externalTenantMapping';
 import { loadMappableOrgs } from './mappableOrgs';
 import { mapPax8Company, Pax8MapRefusedError } from './pax8SyncService';
-import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { isHiddenOrgType } from './unassignedPool/visibility';
 
 /**
  * Pax8 company -> org suggestions. Matching never writes: a person confirms each
@@ -234,13 +234,13 @@ export async function mapPax8CompaniesBulk(input: {
     const invalid = items
       .filter((item) => {
         const org = targetById.get(item.orgId);
-        return !org || org.partnerId !== partnerId || isUnassignedPoolOrgType(org.type);
+        return !org || org.partnerId !== partnerId || isHiddenOrgType(org.type);
       })
       .map((item) => item.pax8CompanyId);
     if (invalid.length > 0) {
       throw new Pax8BulkMapError(
         'INVALID_TARGET',
-        'A target organization does not belong to this partner or is the unassigned-device holding area',
+        'A target organization does not belong to this partner, or is one Breeze manages (the unassigned-device holding area or the Quick Support organization)',
         invalid,
       );
     }

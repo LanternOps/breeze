@@ -157,3 +157,31 @@ describe('EdrProviderConnectionCard response-action / push switches', () => {
     expect(document.body.textContent ?? '').not.toMatch(/instant|real-time|realtime/i);
   });
 });
+
+describe('EdrProviderConnectionCard stream last-sync label for a failed first sync (#13360)', () => {
+  const msg = 'GravityZone inventory failed: HTTP 401 Unauthorized';
+
+  it('never synced + error: marks the label failed, destructive, error visible', () => {
+    mount(conn({ lastInventorySyncStatus: 'error', lastInventorySyncError: msg }));
+    const last = screen.getByTestId('edr-connection-inventory-c1-last');
+    expect(last).toHaveTextContent(/Never synced/);
+    expect(last).toHaveTextContent(/failed/);
+    expect(last).toHaveClass('text-destructive');
+    expect(screen.getByTestId('edr-connection-inventory-c1')).toHaveTextContent(msg);
+  });
+
+  it('never synced + no error status: keeps the plain neutral label', () => {
+    mount(conn());
+    const last = screen.getByTestId('edr-connection-inventory-c1-last');
+    expect(last).toHaveTextContent('Never synced');
+    expect(last).not.toHaveTextContent(/failed/);
+    expect(last).not.toHaveClass('text-destructive');
+  });
+
+  it('synced before + error: keeps the relative time, no never-synced suffix', () => {
+    mount(conn({ lastInventorySyncAt: new Date().toISOString(), lastInventorySyncStatus: 'error', lastInventorySyncError: msg }));
+    const last = screen.getByTestId('edr-connection-inventory-c1-last');
+    expect(last).toHaveTextContent(/Last sync/);
+    expect(last).not.toHaveTextContent(/Never synced/);
+  });
+});

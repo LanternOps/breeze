@@ -54,6 +54,7 @@ export const RETENTION_JOB_NAMES = [
   'filesystem_snapshot_retention',
   'fleet_remediation_run_retention',
   'flow_run_retention',
+  'helper_principal_token_retention',
   'intent_outbox_retention',
   'ip_history_retention',
   'llm_egress_retention',

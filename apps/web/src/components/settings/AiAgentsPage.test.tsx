@@ -1140,6 +1140,11 @@ describe('AiAgentsPage first run and drawer (#4187 UI critique)', () => {
     const glossary = within(empty).getByTestId('ai-agents-kind-glossary');
     expect(glossary.tagName).toBe('DL');
 
+    // Only the help desk term carries the ai_helpdesk Beta badge.
+    const badges = within(glossary).getAllByTestId(/^maturity-badge-/);
+    expect(badges.map((el) => el.getAttribute('data-testid'))).toEqual(['maturity-badge-ai_helpdesk']);
+    expect(badges[0].closest('dt')).toHaveTextContent(/^Help desk/);
+
     // One create affordance while the empty state is showing, not two.
     expect(screen.queryByTestId('ai-agent-create-button')).toBeNull();
 

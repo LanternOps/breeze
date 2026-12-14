@@ -4,6 +4,9 @@ description: Predefined and custom playbooks for automated incident response, re
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="playbooks" />
 
 Playbooks are structured, multi-step remediation workflows that run against a single device. Each playbook defines an ordered sequence of steps -- diagnose, act, wait, verify, rollback -- that execute tools on the target device and evaluate the results. Playbooks codify your standard operating procedures so that incident response is consistent, auditable, and repeatable regardless of who triggers it.
 

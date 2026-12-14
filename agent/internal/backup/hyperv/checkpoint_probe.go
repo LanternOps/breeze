@@ -45,6 +45,11 @@ type CheckpointProbe struct {
 	Generation           int
 	VTPM                 bool
 	MemoryAssigned       int64
+	// Checkpoints is the number of checkpoints Hyper-V lists for the VM
+	// (Get-VMSnapshot). A VM with any is refused (CheckpointRefusal): the
+	// backed-up configuration would name a parent checkpoint the restore
+	// cannot recreate (W06 lab, Step 0).
+	Checkpoints int
 	// PassThroughDisks, SharedVHDX and VHDSets count current hard disk
 	// drives of each unsupported kind; Disks holds only the others.
 	PassThroughDisks int
@@ -158,6 +163,7 @@ try {
 $vtpm = $false
 if ([int]$vm.Generation -ge 2) { $vtpm = [bool](Get-VMSecurity -VM $vm).TpmEnabled }
 $isVhd = { param($d) ([string]$d.Path) -match '\.a?vhd[xs]?$' }
+$checkpoints = @(Get-VMSnapshot -VM $vm)
 $drives = @(Get-VMHardDiskDrive -VM $vm)
 $passThrough = @($drives | Where-Object { ($null -ne $_.DiskNumber) -or (([string]$_.Path) -and -not (& $isVhd $_)) })
 $shared = @($drives | Where-Object { $_.SupportPersistentReservations })
@@ -216,6 +222,7 @@ try {
   generation = [int]$vm.Generation
   vtpm = $vtpm
   memoryAssigned = [int64]$vm.MemoryAssigned
+  checkpoints = $checkpoints.Count
   passThroughDisks = $passThrough.Count
   sharedVhdx = $shared.Count
   vhdSets = $vhdSets.Count
@@ -273,6 +280,7 @@ type checkpointProbeJSON struct {
 	Generation           int                `json:"generation"`
 	VTPM                 bool               `json:"vtpm"`
 	MemoryAssigned       int64              `json:"memoryAssigned"`
+	Checkpoints          *int               `json:"checkpoints"`
 	PassThroughDisks     int                `json:"passThroughDisks"`
 	SharedVHDX           int                `json:"sharedVhdx"`
 	VHDSets              int                `json:"vhdSets"`
@@ -372,7 +380,10 @@ func checkpointProbeFromJSON(raw checkpointProbeJSON) (CheckpointProbe, error) {
 			return CheckpointProbe{}, fmt.Errorf("checkpoint probe of VM %s reported no %s", raw.VMID, field)
 		}
 	}
-	if raw.MemoryAssigned < 0 || raw.PassThroughDisks < 0 || raw.SharedVHDX < 0 || raw.VHDSets < 0 {
+	if raw.Checkpoints == nil {
+		return CheckpointProbe{}, fmt.Errorf("checkpoint probe of VM %s reported no checkpoint count", raw.VMID)
+	}
+	if *raw.Checkpoints < 0 || raw.MemoryAssigned < 0 || raw.PassThroughDisks < 0 || raw.SharedVHDX < 0 || raw.VHDSets < 0 {
 		return CheckpointProbe{}, fmt.Errorf("checkpoint probe of VM %s reported a negative count or size", raw.VMID)
 	}
 	p := CheckpointProbe{
@@ -380,7 +391,7 @@ func checkpointProbeFromJSON(raw checkpointProbeJSON) (CheckpointProbe, error) {
 		ReplicationMode: raw.ReplicationMode, ConfigurationVersion: raw.ConfigurationVersion,
 		ConfigurationFile: raw.ConfigurationFile, GuestOS: raw.GuestOS,
 		SnapshotFileLocation: raw.SnapshotFileLocation, Generation: raw.Generation, VTPM: raw.VTPM,
-		MemoryAssigned: raw.MemoryAssigned, PassThroughDisks: raw.PassThroughDisks,
+		MemoryAssigned: raw.MemoryAssigned, Checkpoints: *raw.Checkpoints, PassThroughDisks: raw.PassThroughDisks,
 		SharedVHDX: raw.SharedVHDX, VHDSets: raw.VHDSets,
 	}
 	disks, err := parseProbeDisks(raw.Disks)
@@ -466,7 +477,8 @@ func refuseCheckpoint(format string, args ...any) error {
 // first match wins: pass-through disks, shared virtual hard disk (shared VHDX
 // or VHD Set), Hyper-V Replica, checkpoints disabled, VM state other than
 // Running or Off, XML configuration (version below 6.2 or a configuration
-// file that is not .vmcx). The order puts what the operator cannot change by
+// file that is not .vmcx), checkpoints (any listed, or a checkpoint disk
+// file in a current disk's chain). The order puts what the operator cannot change by
 // a VM setting first, so the message names the deepest obstacle.
 func CheckpointRefusal(p CheckpointProbe) error {
 	switch {
@@ -482,6 +494,11 @@ func CheckpointRefusal(p CheckpointProbe) error {
 		return refuseCheckpoint("VM %q is %s; a checkpoint backup needs it Running or Off. Start or shut down the VM, or back it up with the export method.", p.Name, p.State)
 	case !configVersionAtLeast(p.ConfigurationVersion, 6, 2) || !strings.HasSuffix(strings.ToLower(p.ConfigurationFile), ".vmcx"):
 		return refuseCheckpoint("VM %q uses configuration version %s, which stores its configuration as XML; checkpoint backups need version 6.2 or later. Upgrade its configuration version, or back it up with the export method.", p.Name, p.ConfigurationVersion)
+	case p.Checkpoints > 0:
+		return refuseCheckpoint("VM %q has %d checkpoint(s). A checkpoint backup of a VM that has its own checkpoints could not be restored, so none was taken. Delete the VM's checkpoints in Hyper-V Manager, or back it up with the export method.", p.Name, p.Checkpoints)
+	}
+	if f := checkpointDiskInChains(p.Disks); f != "" {
+		return refuseCheckpoint("VM %q runs on the checkpoint disk file %q although Hyper-V lists no checkpoint for it (a hidden checkpoint of another backup product, or a merge that has not finished). A checkpoint backup of it could not be restored, so none was taken. Let the merge finish or remove the other product's checkpoint, or back it up with the export method.", p.Name, f)
 	}
 	return nil
 }
@@ -505,4 +522,26 @@ func configVersionAtLeast(v string, major, minor int) bool {
 		return maj > major
 	}
 	return min >= minor
+}
+
+// checkpointDiskInChains returns the first file of any current disk's chain
+// whose extension is a checkpoint disk's (.avhdx, .avhd), or "". Hyper-V
+// names every checkpoint differencing disk that way; a VM that runs on one,
+// or whose chain passes through one, has (or had) a checkpoint.
+func checkpointDiskInChains(disks []ProbeDisk) string {
+	for _, d := range disks {
+		for _, f := range d.Chain {
+			if IsCheckpointDiskName(f.Path) {
+				return f.Path
+			}
+		}
+	}
+	return ""
+}
+
+// IsCheckpointDiskName reports whether a disk file name or path has a
+// checkpoint differencing disk's extension (.avhdx or .avhd, any case).
+func IsCheckpointDiskName(name string) bool {
+	l := strings.ToLower(name)
+	return strings.HasSuffix(l, ".avhdx") || strings.HasSuffix(l, ".avhd")
 }

@@ -552,7 +552,7 @@
       },
       "partner_wide_group_target": {
         "title": "Auftrag für alle Organisationen zielt auf Gruppen",
-        "line": "Gerätegruppen gehören zu einer Organisation, daher kann ein Auftrag für alle Organisationen sie nicht als Ziel nutzen."
+        "line": "Organisationsübergreifende Abläufe können noch keine Gerätegruppen als Ziel haben, daher kann dieser Auftrag nicht zu einem Ablauf werden."
       },
       "run_as_elevated": {
         "title": "Läuft mit erhöhten Rechten",

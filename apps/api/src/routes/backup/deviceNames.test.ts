@@ -26,6 +26,14 @@ describe('attachDeviceNames (#7213)', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
+  it('names nothing for a row with no device, and skips the query when no row has one (#13447)', async () => {
+    selectMock.mockReturnValueOnce(chain([{ id: 'd1', displayName: 'Front Desk', hostname: 'fd-01' }]));
+    const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: null }]);
+    expect(out.map((r) => r.deviceName)).toEqual(['Front Desk', null]);
+    expect(await attachDeviceNames('org-1', [{ deviceId: null }])).toEqual([{ deviceId: null, deviceName: null }]);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
   it('skips the query when there are no rows', async () => {
     expect(await attachDeviceNames('org-1', [])).toEqual([]);
     expect(selectMock).not.toHaveBeenCalled();

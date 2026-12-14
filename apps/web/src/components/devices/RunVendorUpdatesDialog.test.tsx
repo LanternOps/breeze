@@ -30,6 +30,7 @@ const REFUSAL_REASONS: Record<Exclude<OemDispatchRefusal, 'device_not_found' | '
   no_open_categories: /reboot when finished/i,
   decommissioned: /decommissioned/i,
   cancelled_at_claim: /cancelled/i,
+  tenant_inactive: /organization or partner is not active/i,
 };
 
 const DEVICE = { id: 'device-1', hostname: 'LAPTOP-07' };
@@ -145,6 +146,14 @@ describe('RunVendorUpdatesDialog', () => {
     expect(toastMock).not.toHaveBeenCalled();
     expect(onCompleted).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('the TENANT_INACTIVE wire code shows the same reason as tenant_inactive', async () => {
+    fetchMock.mockResolvedValue(respond(409, { error: 'server prose', code: 'TENANT_INACTIVE' }));
+    renderDialog();
+    await userEvent.click(whenFinished());
+    await userEvent.click(confirm());
+    expect(await screen.findByTestId('run-vendor-updates-error')).toHaveTextContent(/organization or partner is not active/i);
   });
 
   it('agent_too_old names the version the server asked for', async () => {

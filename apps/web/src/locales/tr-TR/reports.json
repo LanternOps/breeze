@@ -814,6 +814,7 @@
       "emailDistributionList": "E-posta dağıtım listesi",
       "errors": {
         "generatePreview": "Önizleme oluşturulamadı",
+        "generateReport": "Rapor oluşturulamadı",
         "generic": "Bir hata oluştu",
         "loadLivePreview": "Canlı önizleme yüklenemedi",
         "reportNameRequired": "Rapor adı gerekli.",

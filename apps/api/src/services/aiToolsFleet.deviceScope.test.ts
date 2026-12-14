@@ -44,8 +44,12 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: deleteSpy, transaction: vi.fn() },
 }));
+const summarizeMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => new Map<string, unknown>()));
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: summarizeMock, UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 const resolverMock = vi.hoisted(() => vi.fn());
 vi.mock('./monitors/monitorResolver', () => ({ resolveMonitorsForDevice: resolverMock }));
 // Tool Catalog W06 (#5221): list/get/history carry each automation's conversion summary;
@@ -72,6 +76,11 @@ vi.mock('./filterEngine', async (importOriginal) => {
   return { ...actual, evaluateFilterWithPreview: (...args: unknown[]) => (previewMock as any)(...args) };
 });
 vi.mock('../routes/patches/helpers', () => patchHelperMocks);
+// Catalog visibility has its own tests (aiToolsFleet.test.ts); every requested
+// patch is visible here.
+vi.mock('../routes/patches/catalogVisibility', () => ({
+  visibleCatalogIds: vi.fn(async (_auth: unknown, ids: readonly string[]) => new Set(ids)),
+}));
 
 import { db } from '../db';
 import { registerFleetTools } from './aiToolsFleet';
@@ -326,7 +335,7 @@ describe('manage_automations — run/enable carry the device axis', () => {
 
   function mockAutomation() {
     mockDb.select.mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([AUTOMATION]) }) }),
+      from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve([AUTOMATION]), { for: () => Promise.resolve([AUTOMATION]) }) }) }),
     });
     mockDb.update.mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) });
     mockDb.insert.mockReturnValue({ values: () => ({ returning: () => Promise.resolve([{ id: 'run-1' }]) }) });
@@ -396,6 +405,35 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
     const body = JSON.parse(await handlerFor('manage_groups')({ action: 'membership_log', groupId: 'g1' }, deviceLessRunAuth()));
     expect(body.log.map((m: any) => m.deviceId)).toEqual(['dev-1']);
     expect(body.showing).toBe(1);
+  });
+
+  it('get labels a reviewed group\'s count: stored members, proposals included, and what runs', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }, { deviceId: 'dev-2', hostname: 'sibling' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', {
+      source: 'admissions', fields: ['hostname'], causeGroupId: 'g1', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1,
+    }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, unrestrictedAuth()));
+    expect(body.memberCount).toBe(2);
+    expect(body.execution).toEqual({ source: 'admissions', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1 });
+    expect(body.countsNote).toBe(
+      'memberCount counts the members listed here; execution.memberCount counts every stored member, proposals included. '
+      + 'Jobs on this group run only on the devices a person admitted (execution.admitted).',
+    );
+  });
+
+  it('get answers an ordinary group\'s execution source with no note', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', { source: 'members', memberCount: 1 }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, unrestrictedAuth()));
+    expect(body.execution).toEqual({ source: 'members', memberCount: 1 });
+    expect(body.countsNote).toBeUndefined();
+  });
+
+  it('get gives a device-bound run the execution source only, no group-wide counts', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }, { deviceId: 'dev-2', hostname: 'sibling' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', { source: 'admissions', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1 }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, deviceBoundAuth()));
+    expect(body.execution).toEqual({ source: 'admissions' });
   });
 
   it('unrestricted caller sees every member (no regression)', async () => {
@@ -790,7 +828,11 @@ describe('manage_groups update/delete — the device axis covers the membership'
       }
       return { from: () => ({ where: () => Promise.resolve(memberIds.map((deviceId) => ({ deviceId }))) }) };
     });
-    mockDb.update.mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) });
+    // An update goes through the group save path: one row update in a
+    // transaction, returning the saved row.
+    const saved = { id: 'g1', name: 'renamed', orgId: 'org-1', siteId: 'site-1', type: 'static', filterConditions: null };
+    mockDb.update.mockReturnValue({ set: () => ({ where: () => ({ returning: () => Promise.resolve([saved]) }) }) });
+    (mockDb as any).transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockDb));
   }
 
   it('denies delete when the group holds a sibling device at the same site', async () => {

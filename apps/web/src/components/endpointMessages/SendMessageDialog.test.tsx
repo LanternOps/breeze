@@ -211,6 +211,28 @@ describe('SendMessageDialog', () => {
     fireEvent.click(screen.getByTestId('send-message-close'));
   });
 
+  it('explains a device whose organization or partner is not active in the result list', async () => {
+    fetchMock.mockResolvedValue(
+      json({
+        batchId: 'b',
+        deviceCount: 2,
+        results: [
+          { deviceId: 'd1', orgId: 'o', status: 'queued', commandId: 'c' },
+          { deviceId: 'd2', orgId: 'o', status: 'failed', errorCode: 'TENANT_INACTIVE' },
+        ],
+      }),
+    );
+    const ds = devices(2);
+    render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
+    await compose();
+    await userEvent.click(screen.getByTestId('send-message-submit'));
+    const row = await screen.findByTestId('send-message-result-d2');
+    expect(row.getAttribute('data-error-code')).toBe('TENANT_INACTIVE');
+    expect(row.textContent).toContain('organization or partner is not active');
+    expect(row.textContent).not.toContain('Try again');
+    fireEvent.click(screen.getByTestId('send-message-close'));
+  });
+
   it.each([
     ['in_progress', 409, 'already being sent'],
     ['unavailable', 503, 'temporarily unavailable'],

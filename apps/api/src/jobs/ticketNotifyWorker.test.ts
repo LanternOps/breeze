@@ -49,6 +49,7 @@ vi.mock('../db', () => ({
 }));
 vi.mock('../db/schema', () => ({
   tickets: { id: 'id' },
+  ticketComments: { id: 'id', ticketId: 'ticketId', authorName: 'authorName' },
   partners: { id: 'id', slug: 'slug', name: 'name', settings: 'settings' },
   organizations: { id: 'id', name: 'name' },
   devices: { id: 'id', orgId: 'org_id', displayName: 'display_name', hostname: 'hostname' },
@@ -60,7 +61,7 @@ vi.mock('../db/schema', () => ({
   ticketApprovalRequests: { id: 'id' },
   portalBranding: { orgId: 'org_id', enableTickets: 'enable_tickets' },
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 // M365 mailbox routing: default to "no connected mailbox" so these existing tests
 // exercise the unchanged EmailService path (and don't consume a selectMock read).
@@ -82,7 +83,8 @@ vi.mock('../services/inboundEmail/commentNotificationPortalHref', () => ({
 const push = vi.hoisted(() => ({
   createNotification: vi.fn(async (_input: { userId: string; dedupeKey?: string }) => 'n-1' as string | null),
   loadUserCandidate: vi.fn(async (id: string) => ({ userId: id, partnerId: 'p-1', status: 'active', email: 'tech@msp.example' })),
-  loadTicketPushPrefs: vi.fn(async () => ({ assignedEnabled: true, slaScope: 'owned' as 'off' | 'owned' | 'any' })),
+  loadTicketPushPrefs: vi.fn(async (): Promise<Partial<import('@breeze/shared').TicketPushPreferences>> =>
+    ({ assignedEnabled: true, slaScope: 'owned' })),
   listAnySlaSubscribers: vi.fn(async () => ({ users: [] as unknown[], truncated: false })),
   isAuthorisedForTicket: vi.fn(async (_userId: string, _partnerId: string, _orgId: string, _deviceId?: string | null) => true),
   // The worker's gate is the canonical `isEligibleTicketRecipient`. `../db` is
@@ -1618,5 +1620,44 @@ describe('held customer mail (#12249)', () => {
     const job = fakeJob();
     await expect(processTicketEventJob(job as never, 'lock-token')).rejects.toThrow('smtp down');
     expect(job.moveToDelayed).not.toHaveBeenCalled();
+  });
+});
+
+const presence = vi.hoisted(() => vi.fn());
+vi.mock('../services/assistRequests/presence', () => ({ readAssistPresenceHolder: presence }));
+
+describe('ticket.requester_replied', () => {
+  const reply = {
+    type: 'ticket.requester_replied', ticketId: 't-1', orgId: 'o-1', partnerId: null, eventId: 'evt',
+    payload: { commentId: 'c', channel: 'assist', previousTicketId: null, liveUserId: 'live' },
+  } as const;
+
+  beforeEach(() => {
+    resetPushMocks();
+    presence.mockResolvedValue({ userId: 'live', name: 'Lee' });
+    selectMock
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', assignedTo: 'tech' }])
+      .mockResolvedValueOnce([{ authorName: 'Sam' }])
+      .mockResolvedValueOnce([{ name: 'Org' }]);
+    push.loadTicketPushPrefs.mockResolvedValue({ assignedEnabled: false, repliesEnabled: true, slaScope: 'off' });
+  });
+
+  it('reads presence before collection and sends only the other technician a reply', async () => {
+    await handleTicketEvent(reply);
+    expect(presence).toHaveBeenCalledWith('t-1');
+    expect(presence.mock.invocationCallOrder[0]!).toBeLessThan(withSystemDbAccessContextMock.mock.invocationCallOrder[0]!);
+    expect(push.createNotification).toHaveBeenCalledTimes(1);
+    expect(push.createNotification).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: 'ticket:t-1:reply:evt:tech' }));
+    expect(push.dispatchPushToTokens).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['replay', 'opt-out'])('writes through the bell dedupe key but sends no push on %s', async mode => {
+    if (mode === 'replay') push.createNotification.mockResolvedValue(null);
+    else push.loadTicketPushPrefs.mockResolvedValue({ assignedEnabled: true, repliesEnabled: false, slaScope: 'owned' });
+    await handleTicketEvent(reply);
+    expect(push.createNotification).toHaveBeenCalledTimes(1);
+    expect(push.dispatchPushToTokens).not.toHaveBeenCalled();
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });

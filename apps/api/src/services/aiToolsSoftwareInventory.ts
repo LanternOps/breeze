@@ -22,7 +22,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
 import { mfaGatedToolError } from './aiToolMfaGate';
-import { isHoldingOrg } from './unassignedPool/protectedOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY } from './softwarePolicyCoverage';
 import {
   approveInventorySoftware, clearInventorySoftware, denyInventorySoftware, listInventory, listInventoryDevices,
@@ -114,7 +114,9 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
         const resolved = resolveWritableToolOrgId(auth, str(input.orgId));
         if (resolved.error || !resolved.orgId) return jsonError(resolved.error ?? 'orgId is required', 'VALIDATION_ERROR');
         const orgId = resolved.orgId;
-        if (await isHoldingOrg(orgId)) return jsonError('This organization is protected and cannot be changed', 'ACCESS_DENIED');
+        // Neither Breeze-managed org (holding, Quick Support) takes a write.
+        const managedRefusal = await managedOrgRefusal(orgId);
+        if (managedRefusal) return jsonError(managedRefusal.error, managedRefusal.code);
         const softwareName = String(input.softwareName);
         const vendor = str(input.vendor);
         const actorUserId = await verifiedUserIdOrNull(auth);

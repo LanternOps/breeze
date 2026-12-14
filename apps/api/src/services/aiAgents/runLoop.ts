@@ -3751,6 +3751,19 @@ export async function executeAgentRun(runId: string): Promise<void> {
     return;
   }
 
+  // #12954 — a sweep whose every check matched nothing has nothing for the
+  // model to analyse. Same `skipped` terminal; no spend. A loader failure
+  // throws instead, so this is never a failed read.
+  if (ctx.sweep && Object.values(ctx.sweep.evidence.kinds).every((kind) => !kind || kind.total === 0)) {
+    await transitionRunStatus(runId, 'running', 'skipped', {
+      errorCode: 'no_evidence',
+      summary: 'no_evidence',
+      finishedAt: new Date(),
+    });
+    await safePublish('ai.agent.run.skipped', run.orgId, { runId, agentId: run.agentId, reason: 'no_evidence' });
+    return;
+  }
+
   const effective = run.policySnapshot.effective;
 
   // Tracks what to log the ledger session as closing under (see

@@ -334,6 +334,12 @@ const ORG_ID_COLUMN_UPDATE_REPOINT_TABLES: Readonly<Record<string, string>> = {
 
 /** BENIGN = fires on the repoint but does not obstruct it. Reason per entry. */
 const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
+  // #3792 (2027-02-10-100510-invoice-refunds-terminal-guards.sql): refunded-terminal guards.
+  // Each RAISEs only on a status move off 'refunded', a payment amount/invoice change on a
+  // refunded invoice, or a payment re-linked to a refunded mapping. A repoint writes org_id only.
+  'invoices.invoices_refunded_terminal_guard': 'fires only on UPDATE OF status and raises only when status leaves refunded; a repoint does not write status',
+  'invoice_payments.invoice_payments_not_refunded_guard': 'fires only on UPDATE OF invoice_id, amount; a repoint writes org_id only',
+  'invoice_stripe_payments.invoice_stripe_payments_refunded_terminal_guard': 'raises only when a refunded mapping changes status or gains invoice_payment_id; a repoint writes neither',
   // AI-run helpdesk loop W03 (#4176, 2027-02-08-100300-ticket-link-provenance.sql):
   // reads only device_id, the device-link columns and the requester columns. It
   // RAISEs only on a device_link_source change with the device unchanged or a
@@ -413,6 +419,7 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   'devices.breeze_network_isolation_device_moved': 'no-op while OLD.org_id is merging (the merge repoints the episodes with the device); outside a merge deletes resolved isolation history and refuses an unresolved episode; writes nothing on devices, never reverts org_id',
   // Learned networks W01a (#12370, 2027-01-29-100000): returns at once while the source org is 'merging'; only a
   // plain device org move deletes the device's learned_network_devices rows and clears NEW's attachment columns.
+  'devices.breeze_helper_principal_tokens_device_moved': 'deletes credentials on a device move and leaves them for the registry to repoint during a merge; returns NEW with its org_id intact',
   'devices.breeze_learned_networks_device_moved': 'no-op while OLD.org_id is merging (the merge folds learned_network_devices with its fingerprints); outside a merge deletes the device\'s learned_network_devices rows and nulls the network_attachment_* columns; never RAISEs or reverts org_id',
   // Topology site location W3 (#7887, 2026-12-26-190000): clears NEW.site_assignment_confirmed_at on a site/org
   // change; touches no other column, never RAISEs.
@@ -954,6 +961,91 @@ describe('Org merge policy registry contract', () => {
     expect(
       violations,
       'these tables are classified with a policy that UPDATEs org_id, but a BEFORE UPDATE trigger stops an org_id change — the merge would abort (or silently no-op) mid-walk. Reclassify them `leave-for-erasure`: there is no bypass available to breeze_app',
+    ).toEqual([]);
+  });
+
+  /**
+   * The third way a policy can be physically impossible (#13217).
+   *
+   * A row the merge leaves with the loser (`leave-for-erasure`,
+   * `epoch-frozen`) keeps its `org_id`. If it also holds a composite
+   * `(x_id, org_id) -> parent(id, org_id)` FK, and the merge moves that parent
+   * to the survivor, the pair can never match again. Deferral only moves the
+   * 23503 to COMMIT. Something has to clear or restamp the pointer first.
+   *
+   * `action_intents_scope_ticket_org_fk` was this shape: intents stay, tickets
+   * repoint, and any merge of an org with a single ticket-scoped intent
+   * aborted. The two guards above look at one table at a time, so neither
+   * could see it.
+   *
+   * Parents that are `devices` are exempt. `breeze_cascade_device_org_id()`
+   * restamps every `(device_id, org_id)` child with its device, whatever the
+   * child's registry policy says.
+   *
+   * `custom` parents count as moving unless they are listed in
+   * CUSTOM_PARENT_STAYS: an executor that leaves the loser's rows where they
+   * are cannot strand a child that also stays.
+   *
+   * A new FK of this shape fails here until it names what discharges it.
+   */
+  it('every composite org FK from a stay-behind row into a moving parent is discharged', async () => {
+    const STAYS = new Set(['leave-for-erasure', 'epoch-frozen']);
+    const MOVES = new Set(['repoint', 'repoint-dedupe', 'keep-survivor', 'custom']);
+    const CUSTOM_PARENT_STAYS: Record<string, string> = {
+      ai_operator_tasks: 'fenced, then left with the loser (moveAiOperatorTasks is a no-op)',
+      script_proposals: 'fenced, then left with the loser (moveScriptProposals is a no-op)',
+      org_autopay_enrollments: 'cancelled and kept on the loser (autopay/merge.ts)',
+      org_payment_methods: 'removed and kept on the loser (autopay/merge.ts)',
+      elevation_requests: 'actuated rows stay at their epoch (moveElevationRequests is a no-op); un-actuated rows follow their device, and no stay-behind child points at those',
+    };
+    const DISCHARGED: Record<string, string> = {
+      'action_intents.action_intents_scope_ticket_org_fk':
+        'detachLoserTicketScopedIntents (orgMergeIntentScope.ts) clears scope_ticket_id before the walk (#13217)',
+      'agent_rollback_events.agent_rollback_events_rollback_identity_fk':
+        'the key includes device_id: breeze_cascade_device_org_id() restamps the event with its device and agent_rollback_directives is a plain repoint, so both sides land on the survivor (checked with a real merge while fixing #13217)',
+      'ai_operator_task_targets.ai_operator_task_targets_contact_org_fk':
+        'fenceAiOperatorTasks nulls contact_id in the resolve phase, before contacts moves',
+      'ai_operator_task_target_accounts.ai_operator_task_target_accounts_m365_conn_org_fk':
+        'fenceAiOperatorTasks nulls m365_connection_id in the resolve phase',
+      'ai_operator_task_target_accounts.ai_operator_task_target_accounts_google_conn_org_fk':
+        'fenceAiOperatorTasks nulls google_connection_id in the resolve phase',
+    };
+
+    const rows = (await db.execute(sql`
+      SELECT child.relname AS child_table, parent.relname AS parent_table, c.conname AS constraint_name
+        FROM pg_constraint c
+        JOIN pg_class child  ON child.oid  = c.conrelid
+        JOIN pg_class parent ON parent.oid = c.confrelid
+       WHERE c.contype = 'f'
+         AND c.conrelid <> c.confrelid
+         AND EXISTS (SELECT 1 FROM unnest(c.conkey) k
+                       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k
+                      WHERE a.attname = 'org_id')
+         AND EXISTS (SELECT 1 FROM unnest(c.confkey) k
+                       JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k
+                      WHERE a.attname = 'org_id')
+       ORDER BY 1, 3`)) as unknown as Array<{ child_table: string; parent_table: string; constraint_name: string }>;
+
+    const shaped = rows
+      .filter((r) => r.parent_table !== 'devices')
+      .filter((r) => !(r.parent_table in CUSTOM_PARENT_STAYS))
+      .filter((r) => STAYS.has(policies.get(r.child_table)?.kind ?? '')
+        && MOVES.has(policies.get(r.parent_table)?.kind ?? ''))
+      .map((r) => `${r.child_table}.${r.constraint_name}`);
+
+    // The query must actually reach the known cases, or an empty result proves nothing.
+    expect(shaped).toContain('action_intents.action_intents_scope_ticket_org_fk');
+    expect(
+      shaped.filter((k) => !(k in DISCHARGED)),
+      'these FKs tie a row the merge leaves with the loser to a parent the merge moves. The merge will abort with 23503 at COMMIT unless something clears or restamps the pointer before the walk. Add that step, then list it here',
+    ).toEqual([]);
+    expect(
+      Object.keys(DISCHARGED).filter((k) => !shaped.includes(k)),
+      'stale DISCHARGED entries: the FK or the classification changed — remove or update them',
+    ).toEqual([]);
+    expect(
+      Object.keys(CUSTOM_PARENT_STAYS).filter((t) => policies.get(t)?.kind !== 'custom'),
+      'CUSTOM_PARENT_STAYS names a table that is no longer `custom` — recheck where its loser rows go',
     ).toEqual([]);
   });
 

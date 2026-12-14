@@ -39,7 +39,7 @@ const existingIntegration = {
   isActive: true,
   lastSyncAt: "2026-06-18T12:00:00.000Z",
   lastSyncStatus: "success",
-  lastSyncError: null,
+  lastSyncError: null as string | null,
   hasClientId: true,
   hasClientSecret: true,
   hasWebhookSecret: false,
@@ -132,8 +132,8 @@ describe("Pax8Integration", () => {
     expect(screen.getByTestId("pax8-has-client-id")).toBeTruthy();
     expect(screen.getByTestId("pax8-has-client-secret")).toBeTruthy();
     expect(screen.getByTestId("pax8-sync-status")).toBeTruthy();
-    expect(screen.getByTestId("pax8-sync-status-value").textContent).toContain(
-      "success",
+    expect(screen.getByTestId("pax8-sync-status-value").textContent).toBe(
+      "Succeeded",
     );
     // Secrets are never re-populated into the inputs.
     expect(
@@ -142,6 +142,29 @@ describe("Pax8Integration", () => {
     expect(
       (screen.getByTestId("pax8-client-secret") as HTMLInputElement).value,
     ).toBe("");
+  });
+
+  it("shows the failed sync on the header badge, with a readable status (#11607)", async () => {
+    mockLoad({
+      integration: { ...existingIntegration, lastSyncStatus: "failed", lastSyncError: "invalid_client" },
+    });
+    render(<Pax8Integration />);
+
+    const badge = await screen.findByTestId("pax8-status-sync-failed");
+    expect(badge.textContent).toContain("Last sync failed");
+    expect(screen.queryByTestId("pax8-status-connected")).toBeNull();
+    expect(screen.getByTestId("pax8-sync-status-value").textContent).toBe("Failed");
+  });
+
+  it.each([
+    ["configured", "Not yet run"],
+    ["running", "Running"],
+  ])("labels the %s sync status as %s", async (status, label) => {
+    mockLoad({ integration: { ...existingIntegration, lastSyncStatus: status } });
+    render(<Pax8Integration />);
+
+    await screen.findByTestId("pax8-status-connected");
+    expect(screen.getByTestId("pax8-sync-status-value").textContent).toBe(label);
   });
 
   it("connects a fresh integration via runAction with both credentials", async () => {

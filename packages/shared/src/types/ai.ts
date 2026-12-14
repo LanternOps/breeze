@@ -276,6 +276,16 @@ export type AiStreamErrorCode =
   | 'topology_limit'
   | 'topology_failed';
 
+export interface AssistRequestProposalEvent {
+  type: 'request_proposal';
+  proposalId: string;
+  subject: string;
+  summary: string;
+  wantsPerson: boolean;
+}
+
+export type HelperAiStreamEvent = AiStreamEvent | AssistRequestProposalEvent;
+
 export type AiStreamEvent =
   | { type: 'message_start'; messageId: string }
   /**
@@ -400,7 +410,15 @@ export type AiStreamEvent =
   //    services/clientSessionTools.ts when the model calls a client-declared tool.
   | { type: 'client_tool_request'; toolUseId: string; toolName: string; input: Record<string, unknown> }
   // ── AI for Office (client sessions) — published by the client tool bridge/handlers ──
-  | { type: 'tool_request'; toolUseId: string; toolName: string; input: Record<string, unknown>; mutating: boolean }
+  | {
+      type: 'tool_request';
+      toolUseId: string;
+      toolName: string;
+      input: Record<string, unknown>;
+      mutating: boolean;
+      /** The organization's write approval as last read for this session; the pane turns Auto-apply off on anything but 'allow_auto'. */
+      writeApproval?: 'ask' | 'allow_auto';
+    }
   | {
       type: 'tool_completed';
       toolUseId: string;

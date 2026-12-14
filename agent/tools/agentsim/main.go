@@ -39,6 +39,7 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	fs.StringVar(&cfg.OSType, "os", cfg.OSType, "linux, windows or macos")
 	fs.StringVar(&start, "start", string(cfg.StartMode), "warm (steady-state phases) or cold (startup fan-out)")
 	fs.BoolVar(&cfg.WSEnabled, "ws", cfg.WSEnabled, "hold an agent WebSocket per agent")
+	fs.StringVar(&cfg.CadenceProfile, "cadence-profile", cfg.CadenceProfile, "polling cadences to simulate: "+strings.Join(sim.CadenceProfileNames(), " (agents today, the default) | ")+" (agents before v0.123.0: fixed 30 s unifi-collectors and 60 s crawl-config)")
 	fs.StringVar(&cadence, "cadence", "", "overrides, e.g. heartbeat=30s,inventory=0 (names: "+strings.Join(sim.CadenceNames(), ", ")+")")
 	fs.IntVar(&cfg.Retry.MaxRetries, "retries", cfg.Retry.MaxRetries, "httputil retries per request (agent default 3)")
 	fs.DurationVar(&cfg.CommandDelay, "command-delay", cfg.CommandDelay, "simulated command execution time")
@@ -63,6 +64,11 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	}
 	cfg.StartMode = sim.StartMode(start)
 	cfg.ScrapeToken = getenv("METRICS_SCRAPE_TOKEN")
+	profileCadence, ok := sim.CadenceForProfile(cfg.CadenceProfile)
+	if !ok {
+		return cfg, fmt.Errorf("--cadence-profile must be one of %s, got %q", strings.Join(sim.CadenceProfileNames(), ", "), cfg.CadenceProfile)
+	}
+	cfg.Cadence = profileCadence
 	if err := sim.ParseCadenceOverrides(cadence, &cfg.Cadence); err != nil {
 		return cfg, err
 	}

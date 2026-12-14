@@ -79,9 +79,21 @@ export const fileTargetsSchema = z.object({
   excludes: backupExcludePatternsSchema.optional(),
 });
 
+// Hyper-V backup method (#13125 W07a). `export` is today's Export-VM path and
+// the default; `checkpoint` takes a production checkpoint and uploads the
+// disks in place. The server dispatches `checkpoint` only when the
+// BACKUP_HYPERV_CHECKPOINT rollout flag allows the device's organization and
+// the helper reports the checkpoint capability; otherwise `export` runs.
+export const HYPERV_BACKUP_METHODS = ['export', 'checkpoint'] as const;
+export type HypervBackupMethod = (typeof HYPERV_BACKUP_METHODS)[number];
+
 export const hypervTargetsSchema = z.object({
   consistencyType: z.enum(['application', 'crash']).default('application'),
   excludeVms: z.array(z.string()).default([]),
+  method: z.enum(HYPERV_BACKUP_METHODS).default('export'),
+  // Checkpoint method only: permit a crash-consistent (Standard) checkpoint
+  // when the guest refuses a production one. Ignored by the export method.
+  crashConsistentFallback: z.boolean().default(false),
 });
 
 // Hyper-V staging location set on a backup policy (#13125 W03): where the
@@ -269,6 +281,8 @@ export const backupProfileSelectionsSchema = z
         enabled: z.boolean().default(false),
         consistencyType: z.enum(['application', 'crash']).default('application'),
         excludeVms: z.array(z.string()).default([]),
+        method: z.enum(HYPERV_BACKUP_METHODS).default('export'),
+        crashConsistentFallback: z.boolean().default(false),
       })
       .optional(),
     mssql: z

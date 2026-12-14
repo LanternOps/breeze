@@ -12,7 +12,9 @@ describe('ticket reply contracts (AI-run helpdesk loop W06, W00 C8/C9)', () => {
     expect(TICKET_REPLY_HOLD_CODES).toEqual([
       'reply_requester_unverified', 'reply_sensitive_topic', 'reply_class_not_allowed', 'reply_recipient_mismatch',
       'reply_consecutive_limit', 'reply_daily_cap', 'reply_loop_suspected', 'reply_multi_requester_ticket',
-      'reply_claim_unsupported', 'reply_intent_invalid']);
+      'reply_claim_unsupported', 'reply_intent_invalid',
+      // W07 (#4176, W00 C9) appends these three.
+      'reply_mode_inactive', 'reply_channel_unpinned', 'reply_content_disallowed']);
   });
 
   it('pins the carrier name and the human decider set the SQL guard repeats', () => {

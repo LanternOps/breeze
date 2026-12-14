@@ -18,6 +18,8 @@ import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 import { conversionErrorMessage } from './conversion/conversionApi';
+import { AutomationSaveWarnings } from './AutomationSaveWarnings';
+import { parseGroupTargetWarnings } from '@/lib/groupExecutionVerdicts';
 
 type Site = { id: string; name: string };
 type Group = { id: string; name: string };
@@ -190,6 +192,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [scripts, setScripts] = useState<Script[]>([]);
   const [notificationChannels, setNotificationChannels] = useState<NotificationChannel[]>([]);
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
+  // #13871: a save answered with warnings (a chosen group runs on no device)
+  // stays on the page to show them instead of returning to the list.
+  const [savedWarnings, setSavedWarnings] = useState<{ warnings: string[]; groupIds: string[] } | null>(null);
 
   // Ownership axis (#2133, mirrors software/ComplianceDashboard #2126):
   // partner-scope creators may own an automation partner-wide.
@@ -408,18 +413,33 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       const url = isNew ? '/automations' : `/automations/${automationId}`;
       const method = isNew ? 'POST' : 'PUT';
 
-      await runAction({
+      const warnings = await runAction({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
+        parseSuccess: parseGroupTargetWarnings,
         errorFallback: t('automationEditPage.errors.save'),
         successMessage: t('common:states.saved'),
         // #8599: the API names the offending groups/devices; put that behind a
         // sentence that says what is wrong rather than a bare id list.
-        friendly: (code, message) =>
-          code === 'INVALID_TARGET'
-            ? t('automationEditPage.errors.invalidTarget', { detail: message })
-            : conversionErrorMessage(code),
+        // PARTNER_GROUP_TARGET_UNSUPPORTED has an `errors:` text written for
+        // configuration policies, which runAction puts in `message`; on this
+        // form the server's own `error` is the true reason.
+        friendly: (code, message, body) => {
+          if (code === 'INVALID_TARGET') return t('automationEditPage.errors.invalidTarget', { detail: message });
+          if (code === 'PARTNER_GROUP_TARGET_UNSUPPORTED') {
+            const serverError = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+            return t('automationEditPage.errors.invalidTarget', {
+              detail: typeof serverError === 'string' && serverError ? serverError : message,
+            });
+          }
+          return conversionErrorMessage(code);
+        },
       });
 
+      if (warnings.length > 0) {
+        const target = payload.conditions as Partial<DeploymentTargetConfig> | undefined;
+        setSavedWarnings({ warnings, groupIds: target?.type === 'groups' ? target.groupIds ?? [] : [] });
+        return;
+      }
       void navigateTo('/jobs');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -492,7 +512,14 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       )}
 
-      {movedToFlowId ? (
+      {savedWarnings ? (
+        <AutomationSaveWarnings
+          warnings={savedWarnings.warnings}
+          groupIds={savedWarnings.groupIds}
+          groupName={(id) => groups.find((group) => group.id === id)?.name}
+          onDone={handleCancel}
+        />
+      ) : movedToFlowId ? (
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-moved-notice">
           <div className="flex items-center gap-2">
             <ArrowRightLeft className="h-5 w-5 text-primary" />

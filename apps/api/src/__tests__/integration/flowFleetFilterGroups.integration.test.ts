@@ -173,6 +173,37 @@ describe('a group named by a fleetFilter resolves from its definition (#12418 W0
     }
   });
 
+  runDb('a legacy condition that names a refused group is refused at save and at resolve, whatever its operator', async () => {
+    const hostnames = await group({ filterConditions: all(rule('hostname', 'contains', 'h-')), filterFieldsUsed: ['hostname'] });
+    await member(hostnames, win1, { addedBy: 'dynamic_rule' });
+    const outer = await group({ filterConditions: all(rule('groupId', 'equals', hostnames)), filterFieldsUsed: ['groupId'] });
+    const allowed = await group({ type: 'static' });
+    await member(allowed, win1);
+    const conditionStep = (operator: string, value: string) => ({
+      id: 's1', tool: 'run_script_on_targets', approval: 'default', onFailure: 'stop', timeoutSec: 60,
+      input: { scriptId: randomUUID(), whenOffline: 'queue', conditions: [{ type: 'group', operator, value }] },
+    });
+    const conditionSaveIssues = async (operator: string, value: string) => (await validateBuiltinStep(
+      conditionStep(operator, value) as never, 0, { owner: { orgId, partnerId }, catalog: new Map() },
+    )).filter((i) => i.pointer === '/steps/0/input/conditions/0/value').map((i) => i.code);
+    const resolveConditions = (operator: string, value: string) => resolveFleetSelection(
+      conditionStep(operator, value).input as unknown as RunScriptOnTargetsInput,
+      { run: { id: randomUUID(), orgId }, auth: { partnerId } } as unknown as BuiltinContext,
+      undefined, { maxTargets: FLEET_MAX_TARGETS },
+    );
+    const refusedCondition = { kind: 'outcome', outcome: { kind: 'failed', code: 'targets_unresolvable', policy: true, message: expect.stringContaining('refused as an execution target') } };
+
+    for (const id of [hostnames, outer]) {
+      for (const operator of ['is', 'is_not']) {
+        expect(await conditionSaveIssues(operator, id), `${operator} ${id}`).toEqual(['input_invalid']);
+        expect(await resolveConditions(operator, id), `${operator} ${id}`).toEqual(refusedCondition);
+      }
+    }
+    expect(await conditionSaveIssues('is', allowed)).toEqual([]);
+    expect(await resolveConditions('is', allowed)).toEqual(set(win1));
+    expect(await resolveConditions('is_not', allowed)).toEqual(set(win2, linux1));
+  });
+
   runDb('a static group member counts as added by hand from its latest add', async () => {
     const g = await group({ type: 'static' });
     await member(g, win1);

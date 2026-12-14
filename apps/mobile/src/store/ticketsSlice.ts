@@ -1,10 +1,11 @@
-import { createSlice, createAsyncThunk, type PayloadAction } from '@reduxjs/toolkit';
+import { createSelector, createSlice, createAsyncThunk, type PayloadAction } from '@reduxjs/toolkit';
 
 import {
   getTickets,
   type ListTicketsParams,
   type TicketAssigneeFilter,
   type TicketSummary,
+  type TicketReplyFilter,
 } from '../services/tickets';
 
 export type TicketQueueFilter = 'open' | 'closed';
@@ -15,6 +16,7 @@ interface TicketsState {
   isLoading: boolean;
   error: string | null;
   queue: TicketQueueFilter;
+  replies: TicketReplyFilter | null;
   assignee: TicketAssigneeFilter;
   lastFetched: string | null;
   /**
@@ -31,6 +33,7 @@ const initialState: TicketsState = {
   isLoading: false,
   error: null,
   queue: 'open',
+  replies: null,
   assignee: 'me',
   lastFetched: null,
   currentRequestId: null,
@@ -56,7 +59,8 @@ export const fetchTickets = createAsyncThunk(
 function matchesCurrentFilters(state: TicketsState, params: ListTicketsParams): boolean {
   const forQueue = params.statusGroup ?? state.queue;
   const forAssignee = params.assignee ?? state.assignee;
-  return forQueue === state.queue && forAssignee === state.assignee;
+  return forQueue === state.queue && forAssignee === state.assignee
+    && (params.replies ?? null) === state.replies;
 }
 
 /** True when this action belongs to the newest in-flight fetch. */
@@ -73,6 +77,13 @@ const ticketsSlice = createSlice({
     },
     setAssignee: (state, action: PayloadAction<TicketAssigneeFilter>) => {
       state.assignee = action.payload;
+    },
+    setReplies: (state, action: PayloadAction<TicketReplyFilter | null>) => {
+      state.replies = action.payload;
+    },
+    markRepliesRead: (state, action: PayloadAction<string>) => {
+      const ticket = state.tickets.find(t => t.id === action.payload);
+      if (ticket) ticket.unreadReplies = 0;
     },
     clearError: (state) => {
       state.error = null;
@@ -167,8 +178,9 @@ const ticketsSlice = createSlice({
   },
 });
 
-export const { setQueue, setAssignee, clearError, applyStatusChange, syncTicketFromDetail } =
-  ticketsSlice.actions;
+export const {
+  setQueue, setAssignee, setReplies, markRepliesRead, clearError, applyStatusChange, syncTicketFromDetail,
+} = ticketsSlice.actions;
 
 export default ticketsSlice.reducer;
 
@@ -178,4 +190,8 @@ export const selectTicketsLoading = (state: { tickets: TicketsState }) => state.
 export const selectTicketsError = (state: { tickets: TicketsState }) => state.tickets.error;
 export const selectTicketQueue = (state: { tickets: TicketsState }) => state.tickets.queue;
 export const selectTicketAssignee = (state: { tickets: TicketsState }) => state.tickets.assignee;
+export const selectTicketListParams = createSelector(
+  [selectTicketQueue, selectTicketAssignee, (state: { tickets: TicketsState }) => state.tickets.replies],
+  (statusGroup, assignee, replies) => ({ statusGroup, assignee, ...(replies ? { replies } : {}) })
+);
 export const selectTicketTotal = (state: { tickets: TicketsState }) => state.tickets.total;

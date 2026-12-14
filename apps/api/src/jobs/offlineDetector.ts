@@ -11,7 +11,7 @@ import { findDueOfflineEffects, persistOfflineTransition, pruneOfflineEffects } 
 import { processOfflineEffect } from '../services/offlineTransitionEffects';
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
-import { eq, and, lt, gt, asc, inArray, or, isNull, notInArray, sql } from 'drizzle-orm';
+import { eq, and, lt, gt, asc, inArray, or, isNull, notInArray, sql, getTableColumns } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
@@ -22,7 +22,7 @@ import { DEFAULT_OFFLINE_THRESHOLD_MINUTES } from '../services/deviceLiveness';
 import { captureMessage } from '../services/sentry';
 import { throttledReporter } from '../services/sentryThrottle';
 import { EDITION_MIGRATION_SETTLE_INTERVAL } from '../services/editionMigrationWindow';
-import { requestDeviceGroupReevaluation } from './deviceGroupJobs';
+import { previousDeviceStatus, requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from './deviceGroupJobs';
 import { scheduleReinstallLinkClear } from '../services/reinstallCandidates/clearLinks';
 
 const { db } = dbModule;
@@ -106,6 +106,23 @@ export interface MarkOfflineJobData {
   deviceId: string;
   orgId: string;
   observedLastSeenAt: string;
+  /** The queuing sweep's threshold; jobs queued before it was carried use the default. */
+  thresholdMinutes?: number;
+}
+
+/**
+ * Floor for any offline threshold a job carries. There is no per-tenant
+ * offline threshold setting; the product threshold is the liveness default,
+ * so nothing legitimate ever asks for a shorter one.
+ */
+export const MIN_OFFLINE_THRESHOLD_MINUTES = DEFAULT_OFFLINE_THRESHOLD_MINUTES;
+
+function requireOfflineThreshold(thresholdMinutes: number | undefined): number {
+  const value = thresholdMinutes ?? DEFAULT_OFFLINE_THRESHOLD_MINUTES;
+  if (!Number.isInteger(value) || value < MIN_OFFLINE_THRESHOLD_MINUTES) {
+    throw new Error(`Invalid offline threshold: must be an integer of at least ${MIN_OFFLINE_THRESHOLD_MINUTES} minutes`);
+  }
+  return value;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -282,12 +299,19 @@ export async function processDetectOffline(data: DetectOfflineJobData): Promise<
   durationMs: number;
 }> {
   const startTime = Date.now();
-  const thresholdMinutes = data.thresholdMinutes ?? DEFAULT_OFFLINE_THRESHOLD_MINUTES;
+  // The job's threshold and cutoff only ever widen the staleness window: a
+  // threshold below the product's offline threshold, or a cutoff newer than
+  // that threshold allows, would mark devices offline that are still
+  // heartbeating. Refuse the job before any device is read.
+  const thresholdMinutes = requireOfflineThreshold(data.thresholdMinutes);
   const sweepId = data.sweepId || randomUUID();
   const cutoffAt = data.cutoffAt
     ? canonicalTimestamp(data.cutoffAt, 'cutoffAt')
     : new Date(Date.now() - thresholdMinutes * 60 * 1000).toISOString();
   const thresholdTime = new Date(cutoffAt);
+  if (thresholdTime.getTime() > Date.now() - MIN_OFFLINE_THRESHOLD_MINUTES * 60 * 1000) {
+    throw new Error(`Invalid offline cutoff: must be at least ${MIN_OFFLINE_THRESHOLD_MINUTES} minutes in the past`);
+  }
 
   // Env tunables — same shape as alertWorker. cap=0 means unlimited per run.
   const cap = envInt('OFFLINE_DETECTOR_MAX_DEVICES_PER_RUN', 5000);
@@ -364,6 +388,7 @@ export async function processDetectOffline(data: DetectOfflineJobData): Promise<
               deviceId: device.id,
               orgId: device.orgId,
               observedLastSeenAt,
+              thresholdMinutes,
             },
             opts: {
               jobId: transitionId,
@@ -422,25 +447,50 @@ export async function processMarkOffline(data: MarkOfflineJobData): Promise<{
   const observedLastSeenAt = canonicalTimestamp(data.observedLastSeenAt, 'observedLastSeenAt');
   const expectedTransitionId = offlineTransitionId(data.orgId, data.deviceId, observedLastSeenAt);
   if (data.transitionId !== expectedTransitionId) throw new Error('Invalid transitionId');
+  const thresholdMinutes = requireOfflineThreshold(data.thresholdMinutes);
 
+  const observationStillCurrent = and(
+    eq(devices.id, data.deviceId), eq(devices.orgId, data.orgId),
+    inArray(devices.status, ['online', 'updating']),
+    // The observation and transition ID have JS millisecond precision, while
+    // SQL-side writes (e.g. now()) can leave microseconds in last_seen_at.
+    sql`date_trunc('milliseconds', ${devices.lastSeenAt}) = ${observedLastSeenAt}`,
+  );
   const outcome = await runWithSystemDbAccess(async () => {
     // own-device-row-allowlisted: offline-sweep-mark-offline
-    const [device] = await db.update(devices).set({ status: 'offline' }).where(and(
-      eq(devices.id, data.deviceId), eq(devices.orgId, data.orgId),
-      inArray(devices.status, ['online', 'updating']),
-      // The observation and transition ID have JS millisecond precision, while
-      // SQL-side writes (e.g. now()) can leave microseconds in last_seen_at.
-      sql`date_trunc('milliseconds', ${devices.lastSeenAt}) = ${observedLastSeenAt}`,
-    )).returning();
-    if (!device) return { transitioned: false, effectIds: [] as string[] };
+    const [row] = await db.update(devices).set({ status: 'offline' }).where(and(
+      observationStillCurrent,
+      // The job's observation is not proof of staleness on its own: the device
+      // must still be past the sweep's offline threshold when the write runs.
+      sql`${devices.lastSeenAt} < now() - ${thresholdMinutes}::int * interval '1 minute'`,
+    )).returning({ ...getTableColumns(devices), previousStatus: previousDeviceStatus() });
+    if (!row) {
+      // No write: either the device was seen again (nothing owed), or the
+      // sweep, which picks devices by the worker's clock, ran ahead of the
+      // database clock this check uses.
+      const [unchanged] = await db.select({ id: devices.id }).from(devices).where(observationStillCurrent).limit(1);
+      return { transitioned: false, effectIds: [] as string[], notYetStale: Boolean(unchanged) };
+    }
+    const { previousStatus, ...device } = row;
+    // Dynamic groups whose rule uses `status`; enqueued after this commits.
+    requestStatusTransitionReevaluation({ deviceId: device.id, orgId: device.orgId, from: previousStatus, to: 'offline' });
     // The status write IS the transition. A device parked in a holding org
     // persists no effects (no event, no alert plan), so the effect list can be
     // empty for a real transition.
     return {
       transitioned: true,
       effectIds: await persistOfflineTransition(device, data.transitionId, observedLastSeenAt),
+      notYetStale: false,
     };
   });
+  if (outcome.notYetStale) {
+    // Completing would keep this deterministic job id and with it suppress the
+    // same observation on every later sweep. Failing lets the job retry, and
+    // once its attempts run out `removeOnFail` releases the id.
+    throw new Error(
+      `Device ${data.deviceId} is not yet past the offline threshold by the database clock; retrying the transition`,
+    );
+  }
   // The database has already admitted the work durably. Failed immediate fan-out
   // is retried by the independent periodic recovery scan, even after a restart.
   await enqueueOfflineEffects(outcome.effectIds);
@@ -517,15 +567,19 @@ export async function transitionDeviceOffline(
     // carried here: `agent_id` = the id this row was just read by. A socket
     // of a superseded install closing after a reattach confirm matches 0 rows.
     // own-device-row-allowlisted: transition-device-offline-agent-id
-    const [device] = await db.update(devices).set({ status: 'offline', updatedAt: new Date() }).where(and(
+    const [row] = await db.update(devices).set({ status: 'offline', updatedAt: new Date() }).where(and(
       eq(devices.id, current.id), eq(devices.orgId, current.orgId),
       eq(devices.agentId, agentId),
       inArray(devices.status, fromStatuses),
       // Same ms-precision CAS guard as processMarkOffline (#6024): the write
       // must be against the exact heartbeat observation just read.
       sql`date_trunc('milliseconds', ${devices.lastSeenAt}) = ${observedLastSeenAt}`,
-    )).returning();
-    if (!device) return { transitioned: false, effectIds: [] as string[] };
+    )).returning({ ...getTableColumns(devices), previousStatus: previousDeviceStatus() });
+    if (!row) return { transitioned: false, effectIds: [] as string[] };
+    const { previousStatus, ...device } = row;
+    // Registered on this system transaction, not the caller's ambient one: the
+    // status write commits here even if the caller's transaction rolls back.
+    requestStatusTransitionReevaluation({ deviceId: device.id, orgId: device.orgId, from: previousStatus, to: 'offline' });
 
     // Same as processMarkOffline: the status write is the transition, even
     // when (for a parked device) no effect is persisted.
@@ -876,7 +930,7 @@ export async function triggerOfflineDetection(thresholdMinutes?: number): Promis
     {
       jobId,
       removeOnComplete: true,
-      removeOnFail: false
+      removeOnFail: { age: 7 * 24 * 3600, count: 1000 },
     }
   );
 

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { ticketReplyApprovalDetail } from '../services/ticketReply/approvalDetail';
 import { reportSuspiciousMcpOrigin } from '../services/mcpIntentCreation';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
@@ -10,6 +11,7 @@ import {
 } from '../services/aiToolHandoff';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { lookupTicketWorkRefs } from '../services/aiAgents/ticketWorkApprovalRefs';
 import { authMiddleware, hasSatisfiedMfa, isInteractiveUserSession } from '../middleware/auth';
 import { approvalRequests } from '../db/schema/approvals';
 import { diagnosticAccessGrants } from '../db/schema/diagnosticAccess';
@@ -36,9 +38,14 @@ import {
 import { dispatchApprovalPush } from '../services/expoPush';
 import { revokeUserOauthClient } from './lifecycle';
 import { recordActionIntentEvent } from '../services/actionIntents/metrics';
-import { isAgentIntentDecideAuthorized } from '../services/actionIntents/intentApprovers';
-import { userCanDecideApprovals, canAccessOrg, canAccessSite, hasPermission, PERMISSIONS } from '../services/permissions';
+import { canAccessOrg, canAccessSite, hasPermission, PERMISSIONS } from '../services/permissions';
 import { getDeciderPermissionsForOrg } from '../services/approvals/deciderPermissions';
+import {
+  isIntentRowLiveAuthorized,
+  isIntentRowVisibleToUser,
+  makeAgentDecideAuthorizer,
+  makeOrgDecideAuthorizer,
+} from '../services/approvals/liveAuthorization';
 import { elevationRequests } from '../db/schema/elevations';
 import {
   recordDecisionMfaVerification,
@@ -59,6 +66,7 @@ import {
   resolveTargetDevices,
   serialize,
   SESSION_MFA_REQUIRED_BODY,
+  targetRemovedRefusal,
   toIntentAttribution,
   toIntentTargetRef,
   type DecideApprovalResult,
@@ -72,6 +80,7 @@ import {
   loadHomogeneousBatch,
 } from '../services/approvals/batchDecide';
 import {
+  TICKET_REPLY_INTENT_ACTION,
   WISP_UNATTENDED_AUTHORIZED,
   acknowledgedPatternsSchema,
   assertionProofSchema,
@@ -147,33 +156,6 @@ function isAfterPendingCursor(
   return row.id < cursor.id;
 }
 
-/** The only fields of a linked intent the live-authorization rule reads.
- * Wave 3b: agent-originated intents (`requestingAgentRunId` set) are
- * authorized per-user via `isAgentIntentDecideAuthorized`, which needs the
- * intent's id (memoization key + run lookup), actionName and arguments. */
-type LiveAuthzIntent = Pick<
-  ActionIntent,
-  | 'id'
-  | 'status'
-  | 'approvalScope'
-  | 'orgId'
-  | 'requestedByUserId'
-  | 'requestingAgentRunId'
-  // Tool catalog W04 (#5219): a FLOW-originated intent is the other
-  // requester-less shape. `isAgentIntentDecideAuthorized` dispatches on
-  // `requestingFlowRunId` and reads `toolSourceToolId` for a tenant-tool step.
-  | 'requestingFlowRunId'
-  | 'toolSourceToolId'
-  | 'actionName'
-  | 'arguments'
-  // P2-2 (#4189): `isAgentIntentDecideAuthorized` resolves the intent's
-  // target through these two before it looks at the run at all — a
-  // tombstoned scope means nobody is decide-authorized.
-  | 'scopeKind'
-  | 'scopeDeviceId'
-  | 'scopeTicketId'
->;
-
 /** An approval row paired with its linked intent's scope (null when the row
  * has no intent). The scope is what lets a client tell a supervised row —
  * decided with a plain click — from a four_eyes one that may demand a
@@ -194,32 +176,6 @@ interface AuthorizedApproval {
    * terminal outcome to report.
    */
   intent?: typeof actionIntents.$inferSelect | null;
-}
-
-/**
- * "Does `userId` STILL hold `approvals:decide` + access for `orgId`?", memoised
- * per org for the lifetime of one request. A caller can have several pending
- * rows against the same org, and `getUserPermissions` is cached internally, but
- * there's no reason to redo the canAccessOrg/userCanDecideApprovals pairing per
- * row.
- *
- * Resolved in the partner that owns `orgId` (`getDeciderPermissionsForOrg`),
- * the same rule the decide core applies, so the list never offers a row the
- * decide would refuse for lack of authority.
- */
-function makeOrgDecideAuthorizer(
-  userId: string,
-): (orgId: string) => Promise<boolean> {
-  const cache = new Map<string, Promise<boolean>>();
-  return (orgId: string) => {
-    let resolved = cache.get(orgId);
-    if (!resolved) {
-      resolved = getDeciderPermissionsForOrg(userId, orgId)
-        .then((perms) => !!perms && canAccessOrg(perms, orgId) && userCanDecideApprovals(perms));
-      cache.set(orgId, resolved);
-    }
-    return resolved;
-  };
 }
 
 /** The org and site of a PAM elevation, as the decide rules read them. */
@@ -337,7 +293,9 @@ function makeDiagnosticDecideAuthorizer(
  *   - a row whose target was removed (`targetRemovedAt` set: its PAM
  *     elevation, grant or execution was deleted, which cleared the link) is
  *     refused for everyone, because nobody can be shown to hold authority
- *     over a target that no longer exists;
+ *     over a target that no longer exists (the challenge route answers the
+ *     owner of such a pending row with the decide route's 410 before it gets
+ *     here, #13572);
  *   - any other row (one linked to an AI tool execution, a dev seed or test
  *     approval) concerns only the caller and is allowed.
  * A row whose linked target cannot be read when this runs is refused.
@@ -371,100 +329,8 @@ async function makeIntentlessRowAuthorizer(
 }
 
 /**
- * Per-user live authority over a SUPERVISED AGENT-originated intent (wave 3b
- * Task 6), memoised per intent id for the lifetime of one request — the
- * pending list is already per-user rows, so this runs once per visible agent
- * intent. Delegates to `isAgentIntentDecideAuthorized` (action-and-target
- * authority: the tool's full RBAC mapping AND reach over the intent's
- * concrete target — never `approvals:decide`, never requester identity, which
- * is NULL for a requester-less intent).
- */
-function makeAgentDecideAuthorizer(
-  userId: string,
-): (intent: LiveAuthzIntent) => Promise<boolean> {
-  const cache = new Map<string, Promise<boolean>>();
-  return (intent: LiveAuthzIntent) => {
-    let resolved = cache.get(intent.id);
-    if (!resolved) {
-      resolved = isAgentIntentDecideAuthorized(userId, intent);
-      cache.set(intent.id, resolved);
-    }
-    return resolved;
-  };
-}
-
-/**
- * THE live-authorization rule for an intent-linked approval row (spec
- * docs/superpowers/specs/ai-mcp/2026-08-05-tier3-supervised-four-eyes-split-design.md
- * §4.2). Deliberately one function shared by every read surface that can hand
- * back a row's contents — `GET /pending`, `GET /pending/count`, `GET /:id` and
- * `POST /:id/assertion-challenge` — so a demoted approver can never be filtered
- * out of the list yet still fetch the same row's `actionArguments` (script
- * bodies, target user emails, device identifiers) from the detail endpoint, or
- * burn a WebAuthn challenge against it.
- *
- * A row is authorized only when its intent is still 'pending_approval' AND
- * either:
- *   - supervised: the caller is still the intent's requester (the row is
- *     always fanned out to the requester for a supervised intent, but this
- *     re-derives identity rather than trusting row ownership alone); or
- *   - four_eyes: the caller currently still holds `approvals:decide` + org
- *     access for the intent's org — an approver demoted after fan-out must
- *     stop seeing (and being able to act on) the row, exactly like the
- *     decide handler's own stale-approver re-check.
- */
-async function isIntentRowLiveAuthorized(
-  intent: LiveAuthzIntent | null,
-  userId: string,
-  orgDecideAuthorizer: (orgId: string) => Promise<boolean>,
-  agentDecideAuthorizer: (intent: LiveAuthzIntent) => Promise<boolean>,
-): Promise<boolean> {
-  if (!intent || intent.status !== 'pending_approval') return false;
-  return isIntentRowVisibleToUser(intent, userId, orgDecideAuthorizer, agentDecideAuthorizer);
-}
-
-/**
- * The IDENTITY/PERMISSION half of the rule above, with the
- * `status === 'pending_approval'` gate lifted.
- *
- * Split out for the #6022 "Recent" view: a terminal intent (failed, rejected,
- * expired, cancelled, completed) can never be decided again, so the pending
- * gate is not what protects it — the identity and permission checks are, and
- * they are unchanged here. `isIntentRowLiveAuthorized` remains the ONLY rule
- * used by every decide-capable surface (`GET /pending`, `/pending/count`,
- * `GET /:id`, `POST /:id/assertion-challenge`); this function is used solely
- * by the read-only recent listing, so widening visibility to already-decided
- * rows can never widen the ability to act on one.
- */
-async function isIntentRowVisibleToUser(
-  intent: LiveAuthzIntent | null,
-  userId: string,
-  orgDecideAuthorizer: (orgId: string) => Promise<boolean>,
-  agentDecideAuthorizer: (intent: LiveAuthzIntent) => Promise<boolean>,
-): Promise<boolean> {
-  if (!intent) return false;
-  // Wave 3b: an AGENT-originated intent has no requester, so the supervised
-  // identity rule below can never authorize anyone for it. Supervised agent
-  // rows are fanned out to action-and-target-eligible humans and re-checked
-  // per user here; four_eyes agent rows keep the unchanged org
-  // approvals:decide rule. (`!= null` on purpose: never routes a legacy row
-  // whose projection lacks the column into the agent branch.)
-  //
-  // Tool catalog W04 (#5219): a FLOW-originated intent (`requestingFlowRunId`
-  // set) is the same requester-less shape and takes the same branch —
-  // supervised → the action-and-target pool (the decide core's own branch,
-  // decideApprovalRequest.ts), four_eyes → org approvals:decide. Left on the
-  // human rule it matched `requestedByUserId (NULL) === userId` for nobody.
-  if (intent.requestingAgentRunId != null || intent.requestingFlowRunId != null) {
-    if (intent.approvalScope !== 'supervised') return orgDecideAuthorizer(intent.orgId);
-    return agentDecideAuthorizer(intent);
-  }
-  if (intent.approvalScope === 'supervised') return intent.requestedByUserId === userId;
-  return orgDecideAuthorizer(intent.orgId);
-}
-
-/**
- * Single-row form of the rule above, for the surfaces that read ONE
+ * Single-row form of `isIntentRowLiveAuthorized`
+ * (`services/approvals/liveAuthorization.ts`), for the surfaces that read ONE
  * already-owned approval row rather than the caller's whole queue. Loads the
  * linked intent under system scope (same reason the pending join does) and
  * returns both the verdict and the intent's scope so the caller can serialize
@@ -483,10 +349,11 @@ async function resolveRowLiveAuthorization(
   approvalScope: ActionIntentApprovalScope | null;
   attribution: IntentAttribution;
   targetRef: IntentTargetRef | null;
+  actionName: string | null;
 }> {
   if (!row.intentId) {
     const authorized = await (await makeIntentlessRowAuthorizer(userId, [row]))(row);
-    return { authorized, approvalScope: null, attribution: null, targetRef: null };
+    return { authorized, approvalScope: null, attribution: null, targetRef: null, actionName: null };
   }
   const intentId = row.intentId;
   const intent = await runOutsideDbContext(() =>
@@ -509,6 +376,7 @@ async function resolveRowLiveAuthorization(
     approvalScope: intent?.approvalScope ?? null,
     attribution: toIntentAttribution(intent),
     targetRef: toIntentTargetRef(intent),
+    actionName: intent?.actionName ?? null,
   };
 }
 
@@ -795,6 +663,13 @@ async function serializePage(page: AuthorizedApproval[]) {
   const executionOrgs = await lookupExecutionOrgs(page.map((r) => r.approval));
   // W03b (D2, D11): the read-only line of a Wisp attempt Breeze's policy decided.
   const wispLines = await wispHandledLines(page);
+  // #4176 W05: a diagnosis card (a ticket_work run's intent) links to its
+  // ticket. One query per page.
+  const ticketRefs = await lookupTicketWorkRefs(page.map(({ approval, targetRef }) => ({
+    key: approval.id,
+    runId: targetRef?.requestingAgentRunId ?? null,
+    orgId: targetRef?.orgId ?? null,
+  })));
   return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
     const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
     const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
@@ -816,6 +691,7 @@ async function serializePage(page: AuthorizedApproval[]) {
         outcome && wispHandled?.state === 'ended' ? { ...outcome, reason: wispHandled.sentence } : outcome,
       ),
       wispHandled,
+      ticket: ticketRefs.get(approval.id) ?? null,
     };
   });
 }
@@ -1113,6 +989,29 @@ approvalRoutes.get('/:id', async (c) => {
   });
 });
 
+// W07 (#4176): the exact text of an AI reply card, for the approver to read
+// before deciding. Same ownership + live-authorization rule as GET /:id; a row
+// the caller cannot see, or one that is not a ticket reply, is an
+// indistinguishable 404.
+approvalRoutes.get('/:id/ticket-reply', async (c) => {
+  const userId = c.get('auth').user.id;
+  const id = c.req.param('id');
+  if (!id) return c.json({ error: 'Bad request' }, 400);
+  const [row] = await db
+    .select()
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.id, id), eq(approvalRequests.userId, userId)));
+  if (!row || !row.intentId) return c.json({ error: 'Not found' }, 404);
+
+  const live = await resolveRowLiveAuthorization(row, userId);
+  if (!live.authorized || live.actionName !== TICKET_REPLY_INTENT_ACTION) {
+    return c.json({ error: 'Not found' }, 404);
+  }
+  const orgId = live.targetRef?.orgId;
+  if (!orgId) return c.json({ error: 'Not found' }, 404);
+  return c.json({ data: await ticketReplyApprovalDetail(row.intentId, orgId) });
+});
+
 // Phase 2: issue a short-lived (120s) WebAuthn assertion challenge bound to
 // {approvalId,userId} so the technician can satisfy a Windows-Hello / Touch-ID
 // step-up before approving. allowCredentials is the caller's active platform
@@ -1134,6 +1033,21 @@ approvalRoutes.post('/:id/assertion-challenge', async (c) => {
       ),
     );
   if (!existing) return c.json({ error: 'Not found' }, 404);
+
+  // #13572: the caller's own pending row whose target was removed. The
+  // live-authorization rule below refuses such a row for everyone (there is no
+  // target left to hold authority over), so this would be a bare 404 and the
+  // web would report a failed verification for an approve that can never
+  // succeed. Answer what the decide route answers for the same row instead,
+  // behind the same gates it passes first: an interactive session, and the
+  // caller's own row, still pending (the lookup above). A caller who does not
+  // own the row, or is not an interactive session, still gets the 404, so
+  // this tells nobody more than the decide route already tells them. Nothing
+  // is minted.
+  if (existing.targetRemovedAt) {
+    if (!isInteractiveUserSession(c.get('auth'))) return c.json({ error: 'Not found' }, 404);
+    return respond(c, targetRemovedRefusal());
+  }
 
   // Same live-authorization filter `/pending` and `GET /:id` apply. Ordered
   // BEFORE the challenge is minted for the same reason the decide handler

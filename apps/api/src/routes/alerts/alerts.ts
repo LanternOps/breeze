@@ -461,6 +461,8 @@ alertsRoutes.get(
         resolvedAt: alerts.resolvedAt,
         resolvedBy: alerts.resolvedBy,
         resolutionNote: alerts.resolutionNote,
+        // #13577 — lets the drawer say "Automatically" vs a person.
+        resolutionReason: alerts.resolutionReason,
         suppressedUntil: alerts.suppressedUntil,
         createdAt: alerts.createdAt,
         deviceHostname: devices.hostname,

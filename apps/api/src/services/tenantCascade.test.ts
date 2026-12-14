@@ -207,17 +207,34 @@ vi.mock('./patchReportFiles', () => ({
   removePatchReportFiles: removePatchReportFilesMock,
 }));
 
+// Live AI sandboxes are destroyed before the walk deletes their rows; the
+// teardown itself is unit-tested in workspace/orgSandboxTeardown.test.ts.
+const { destroyOrgLiveSandboxesMock, countOrgSandboxesPendingDestroyMock } = vi.hoisted(() => ({
+  destroyOrgLiveSandboxesMock: vi.fn(async (_orgId: string) => ({ destroyed: 0, failed: 0 })),
+  countOrgSandboxesPendingDestroyMock: vi.fn(async (_orgId: string) => 0),
+}));
+vi.mock('./workspace/orgSandboxTeardown', () => ({
+  destroyOrgLiveSandboxes: destroyOrgLiveSandboxesMock,
+  countOrgSandboxesPendingDestroy: countOrgSandboxesPendingDestroyMock,
+}));
+
 import {
   getOrgCascadeDeleteOrder,
   cascadeDeleteOrg,
   assertIsolationErasureSafe,
   topologicalCascadeOrder,
   TenantCascadeRefusalError,
+  __tenantCascadeTestHooks,
   __testOnly,
 } from './tenantCascade';
 import { db, withDbTransaction, withSystemDbAccessContext } from '../db';
 
 const cascadeOrder = getOrgCascadeDeleteOrder();
+/** Drops any queued pending-sandbox count a case did not use, back to none pending. */
+function resetPendingCount(): void {
+  countOrgSandboxesPendingDestroyMock.mockReset();
+  countOrgSandboxesPendingDestroyMock.mockImplementation(async () => 0);
+}
 // Captured before any test swaps it out, so a later suite can delegate to it.
 const defaultExecuteImpl = vi.mocked(db.execute).getMockImplementation()!;
 const defaultSystemContextImpl = vi.mocked(withSystemDbAccessContext).getMockImplementation()!;
@@ -366,6 +383,8 @@ describe('topologicalCascadeOrder', () => {
 });
 
 describe('cascadeDeleteOrg', () => {
+  afterEach(resetPendingCount);
+
   beforeEach(() => {
     mockState.executeResponses = [];
     mockState.executedSql = [];
@@ -419,6 +438,128 @@ describe('cascadeDeleteOrg', () => {
         resourceId: '00000000-0000-0000-0000-000000000001',
       }),
     );
+  });
+
+  it('marks a refusal raised mid-walk with the progress already committed', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    let steps = 0;
+    __tenantCascadeTestHooks.afterTableStep = async () => {
+      steps += 1;
+      if (steps === 3) throw new TenantCascadeRefusalError('legal_hold_active' as never, 'held mid-walk');
+    };
+    try {
+      const err = await cascadeDeleteOrg(
+        '00000000-0000-0000-0000-000000000001',
+        '00000000-0000-0000-0000-000000000002',
+      ).then(() => null, (e: unknown) => e);
+
+      expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+      const progress = (err as TenantCascadeRefusalError).progress;
+      expect(progress).not.toBeNull();
+      expect(Object.keys(progress!.tablesDeleted).length).toBeGreaterThanOrEqual(3);
+      expect(typeof progress!.totalRowsDeleted).toBe('number');
+    } finally {
+      delete __tenantCascadeTestHooks.afterTableStep;
+    }
+  });
+
+  it('destroys the org\'s live AI sandboxes before the walk deletes any row', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    let deletesBeforeTeardown = -1;
+    destroyOrgLiveSandboxesMock.mockImplementationOnce(async () => {
+      deletesBeforeTeardown = mockState.executedSql.filter((text) => /^\s*delete/i.test(text)).length;
+      return { destroyed: 1, failed: 0 };
+    });
+
+    await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    );
+
+    expect(destroyOrgLiveSandboxesMock).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
+    expect(deletesBeforeTeardown).toBe(0);
+  });
+
+  it('refuses straight after the sandbox teardown, before anything is deleted, while a sandbox is still to destroy', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    deleteObjectKeysMock.mockClear();
+    destroyOrgLiveSandboxesMock.mockClear();
+    countOrgSandboxesPendingDestroyMock.mockClear();
+    countOrgSandboxesPendingDestroyMock.mockResolvedValueOnce(1);
+
+    const err = await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    ).then(() => null, (e: unknown) => e);
+
+    expect(countOrgSandboxesPendingDestroyMock).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
+    expect(countOrgSandboxesPendingDestroyMock.mock.invocationCallOrder[0]!)
+      .toBeGreaterThan(destroyOrgLiveSandboxesMock.mock.invocationCallOrder.at(-1)!);
+    expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as TenantCascadeRefusalError).code).toBe('sandbox_destroy_pending');
+    expect((err as TenantCascadeRefusalError).progress, 'nothing was deleted').toBeNull();
+    expect(mockState.executedSql.some((text) => /^\s*delete/i.test(text))).toBe(false);
+    expect(deleteObjectKeysMock).not.toHaveBeenCalled();
+    expect(createAuditLogMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'tenant.erasure.refused_sandbox_pending',
+      details: expect.objectContaining({ reason: 'sandbox_destroy_pending', tablesDeleted: {}, totalRowsDeleted: 0 }),
+      result: 'failure',
+    }));
+  });
+
+  it('still stops before the ai_run_workspaces step when a sandbox appears after the teardown, as a partial erasure', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    countOrgSandboxesPendingDestroyMock.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+
+    const err = await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    ).then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as TenantCascadeRefusalError).code).toBe('sandbox_destroy_pending');
+    expect((err as TenantCascadeRefusalError).progress).not.toBeNull();
+    expect(mockState.executedSql.some((text) => /delete\s+from\s+"?ai_run_workspaces/i.test(text))).toBe(false);
+    expect(mockState.executedSql.some((text) => /delete\s+from\s+"?organizations/i.test(text))).toBe(false);
+  });
+
+  it('a survivor whose held shells this run already erased reports a failed sandbox destroy as a failure, not a refusal', async () => {
+    mockState.legalHoldRows = [];
+    mockState.isolationRows = [];
+    mockState.executeResponses = [];
+    const survivor = '00000000-0000-0000-0000-000000000001';
+    const shell = '00000000-0000-0000-0000-0000000000c1';
+    const { listHoldsBySurvivor } = await import('./orgEvidenceHold');
+    vi.mocked(listHoldsBySurvivor).mockResolvedValueOnce([
+      { loserOrgId: shell, survivorOrgId: survivor, mergeEventId: 'merge-1', reason: 'merge' } as never,
+    ]);
+    countOrgSandboxesPendingDestroyMock.mockImplementation(async (orgId: string) => (orgId === survivor ? 1 : 0));
+
+    const err = await cascadeDeleteOrg(survivor, '00000000-0000-0000-0000-000000000002')
+      .then(() => null, (e: unknown) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err, 'a held shell is already gone, so this is not a clean refusal').not.toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as Error).message).toContain('held shell');
+    expect(mockState.executedSql.some((text) => /delete\s+from\s+"?ai_run_workspaces/i.test(text) && text.includes(survivor))).toBe(false);
+  });
+
+  it('a refusal at entry carries no progress', async () => {
+    mockState.legalHoldRows = [{ id: 'snap-1' }];
+    const err = await cascadeDeleteOrg(
+      '00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+    ).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(TenantCascadeRefusalError);
+    expect((err as TenantCascadeRefusalError).progress).toBeNull();
   });
 
   it('proceeds normally when no backup snapshot is under legal hold', async () => {

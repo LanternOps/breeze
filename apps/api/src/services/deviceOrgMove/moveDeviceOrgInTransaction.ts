@@ -9,7 +9,8 @@
  *
  *   SET CONSTRAINTS (by name) → users(actor, when a step-up grant is passed)
  *   → organizations(source, target ascending, FOR SHARE) → device FOR UPDATE
- *   → org flip → children.
+ *   → org flip → children (the discovered assets linking the device are locked
+ *   at their link clear, after the device: services/deviceAssetLockOrder.ts).
  *
  * The statement order below is load-bearing and pinned by
  * routes/devices/moveOrg.test.ts and moveOrg.coverage.test.ts; read the
@@ -31,7 +32,9 @@ import { propagateCancelledDeviceCommands } from '../commandCancelPropagation';
 import { consumeStepUpGrant, type StepUpGrantBinding } from '../mfaStepUpGrant';
 import { lockActorAssurance } from '../stepUpActorAssurance';
 import { dissolveLinkGroupIfBelowMinimum } from '../deviceLinkGroups';
+import { detachLinkedDiscoveredAssetsOutsideOrg } from '../deviceAssetLockOrder';
 import { readOrgStampingDefaultsMany } from '../orgCurrencyCore';
+import { deleteDeviceAdmissions, type EndedAdmission } from '../deviceGroupAdmissionEnd';
 import {
   assertTicketMoveCurrencyCompatible,
   type MoveCurrencyGuardDetails,
@@ -134,8 +137,16 @@ export interface MoveDeviceOrgInput {
   /**
    * A step-up grant to consume as the FIRST row lock of the transaction, or
    * null when the caller has already consumed one itself (or 2FA is off).
+   * `consumption` is shared across a caller's attempts at one move: the grant
+   * is spent in the shared store, outside the transaction, so a retry after a
+   * rolled-back attempt re-checks the actor but does not spend it again.
    */
-  stepUp: { grantId: string; binding: StepUpGrantBinding; auth: AuthContext } | null;
+  stepUp: {
+    grantId: string;
+    binding: StepUpGrantBinding;
+    auth: AuthContext;
+    consumption?: { consumed: boolean };
+  } | null;
   via: PoolMembershipVia;
 }
 
@@ -164,6 +175,12 @@ export interface MoveDeviceOrgResult {
   expiredElevationRequests: number;
   /** #12491: device-level assignments of policies that cannot follow the device. */
   removedConfigPolicyAssignments: RemovedConfigPolicyAssignment[];
+  /**
+   * #13824 — group admissions the move ended. The caller passes them to
+   * auditEndedAdmissions once the move is final (never from inside the
+   * transaction body: a retried or refused attempt rolls its delete back).
+   */
+  endedAdmissions: EndedAdmission[];
 }
 
 export interface RemovedConfigPolicyAssignment {
@@ -219,7 +236,7 @@ export async function moveDeviceOrgInTransaction(
   // Safe to precede the org lock below: SET CONSTRAINTS takes no table
   // locks, so it does not participate in this transaction's lock order.
   await tx.execute(
-    sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED`,
+    sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_org_partner_fk, tickets_merged_into_org_fk DEFERRED`,
   );
   // #7900 W02: the source org's ticket_links lock, SHARED, before any row
   // lock (an advisory lock, so the step-up row lock below is still the first
@@ -244,9 +261,16 @@ export async function moveDeviceOrgInTransaction(
   // move rolled back. Accepted: the currency retry needs a NEW grant
   // anyway (acceptCurrencyMismatch is part of the digest), the PAM and
   // pin blocks do not clear on retry, and a vanished org is a race.
-  if (input.stepUp && (!(await lockActorAssurance(tx, input.stepUp.auth, input.stepUp.binding))
-    || !(await consumeStepUpGrant(input.stepUp.grantId, input.stepUp.binding)))) {
-    throw new MoveOrgStepUpConsumedError();
+  if (input.stepUp) {
+    if (!(await lockActorAssurance(tx, input.stepUp.auth, input.stepUp.binding))) {
+      throw new MoveOrgStepUpConsumedError();
+    }
+    if (!input.stepUp.consumption?.consumed) {
+      if (!(await consumeStepUpGrant(input.stepUp.grantId, input.stepUp.binding))) {
+        throw new MoveOrgStepUpConsumedError();
+      }
+      if (input.stepUp.consumption) input.stepUp.consumption.consumed = true;
+    }
   }
   // Creation barrier / cross-org move lock order (#3778): BOTH organizations
   // FOR SHARE, ascending UUID, as the first statement after the step-up
@@ -570,6 +594,16 @@ export async function moveDeviceOrgInTransaction(
   // Site-owned alert mappings remain at the source site, like external refs.
   await detachPsaMappingsForDeviceMove(tx, deviceId, targetOrgId);
 
+  // #13824 — a move, also within one partner, ends every group admission of
+  // the device: a person admitted it in its source org, and coming back is a
+  // new proposal. Deleted BEFORE the flip and returned, so the caller audits
+  // them once the move is final. breeze_cascade_device_org_id() deletes the
+  // same rows, without an audit row, for any devices.org_id writer that
+  // bypasses this engine, and finds none left here. Unfenced like the
+  // membership detach below: an org merge never reaches this engine and
+  // repoints admissions instead (services/orgMergeRegistry.ts).
+  const endedAdmissions = await deleteDeviceAdmissions(tx, deviceId);
+
   // #12491: the database refuses, on purpose, a device-level assignment of a
   // policy that cannot own a device in the target org
   // (config_policy_assignments_target_owner_fk; partnerApiRls.integration.test.ts
@@ -609,6 +643,22 @@ export async function moveDeviceOrgInTransaction(
     .where(eq(devices.id, deviceId))
     .returning();
   updated = row;
+
+  // A discovered asset is the scanned org's network inventory; its
+  // linked_device_id says "this host is that managed device". The FK is
+  // single-column (devices.id), so the move does not fail on it, but once
+  // the device leaves the org the link names a device of another org: the
+  // network-check and baseline alert resolvers would anchor the source org's
+  // network alerts on the moved device, and those alerts would then travel
+  // with it. Clear the link; the ROW and its manual-unlink suppression stay
+  // with the source org. The auto-linker in the target org re-links the
+  // device to that org's own asset on its next scan.
+  //
+  // Placed after the flip: nothing checks this single-column link at
+  // statement end, so it has no ordering constraint against the flip. The
+  // device row is held FOR UPDATE above, so the asset rows are locked after
+  // it, in ascending id, in this one statement (services/deviceAssetLockOrder.ts).
+  await detachLinkedDiscoveredAssetsOutsideOrg(tx, deviceId, targetOrgId);
 
   // #5128 — cancel this device's queued work in the SAME transaction as
   // the org flip. Claim-time eligibility already refuses to deliver a row
@@ -1187,14 +1237,12 @@ export async function moveDeviceOrgInTransaction(
     sql`UPDATE ${sql.identifier('ticket_outbox')} SET org_id = ${targetOrgId}::uuid WHERE ticket_id IN (SELECT id FROM tickets WHERE device_id = ${deviceId}::uuid)`,
   );
 
-  // ticket_attachments (W08 #3902) denormalizes org_id from its ticket and
-  // has no device_id; tickets bound to this device move org, so their
-  // attachment rows follow via the tickets join. Placed LAST to extend —
-  // not reorder — the documented global lock order (tickets ->
-  // time_entries -> ticket_parts -> ticket_alert_links -> ticket_outbox ->
-  // ticket_attachments); the moveTicketOrg loop appends it last for the
-  // same reason. S3 objects are keyed by attachment id only (spec D8) and
-  // are not touched.
+  // Request ownership stays bound to the original install as the ticket moves.
+  await tx.execute(
+    sql`UPDATE ${sql.identifier('assist_requests')} SET org_id = ${targetOrgId}::uuid WHERE ticket_id IN (SELECT id FROM tickets WHERE device_id = ${deviceId}::uuid)`,
+  );
+
+  // Attachments follow their ticket. The attachment id remains the S3 object key.
   await tx.execute(
     sql`UPDATE ${sql.identifier('ticket_attachments')} SET org_id = ${targetOrgId}::uuid WHERE ticket_id IN (SELECT id FROM tickets WHERE device_id = ${deviceId}::uuid)`,
   );
@@ -1529,5 +1577,6 @@ export async function moveDeviceOrgInTransaction(
     removedTicketLinks,
     expiredElevationRequests,
     removedConfigPolicyAssignments,
+    endedAdmissions,
   };
 }

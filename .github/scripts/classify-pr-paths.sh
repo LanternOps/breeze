@@ -278,6 +278,8 @@ while IFS= read -r path; do
     apps/api/src/services/monitors/*) web=true ;;
     # executionRefusedFields.test.ts reads filterEngine.ts to catch drift in its refused-field list.
     apps/api/src/services/filterEngine.ts) web=true ;;
+    # filters/filterFields.apiParity.test.ts reads the API field catalog to keep the web copy in step.
+    apps/api/src/services/filterFieldCatalog.ts) web=true ;;
   esac
   case "${path}" in
     .github/workflows/ci.yml|.github/scripts/classify-pr-paths.sh|.github/scripts/qemu-gate-paths.txt) agent=true ;;
@@ -307,6 +309,7 @@ while IFS= read -r path; do
     # and its types are checked by typecheck through that config (W07a).
     .github/scripts/shard-partition.mjs) app=true ;;
     .github/scripts/shard-partition.d.mts) app=true ;;
+    .github/scripts/run-integration-pair.py) app=true ;;
     .github/scripts/*) : ;;
     scripts/security/check-agent-binary-signatures.sh) app=true ;;
     scripts/security/*) : ;;

@@ -56,6 +56,8 @@ func printProtocolInfo(w io.Writer) error {
 		BackupReadProtocolVersion:      storagesession.ProtocolVersion,
 		BackupIntegrityProtocolVersion: backup.IntegrityProtocolVersion,
 		BackupWriteProtocolVersion:     storagesession.WriteProtocolVersion,
+		// Advertised only by a build that restores what it backs up.
+		BackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolVersion,
 	})
 }
 

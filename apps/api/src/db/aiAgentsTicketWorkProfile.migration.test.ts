@@ -48,7 +48,10 @@ describe(`${FILE}`, () => {
   it('adds ai_note_purpose with a NOT VALID CHECK over AI_NOTE_PURPOSES, on AI-origin rows only', () => {
     const c = code(FILE).replace(/\s+/g, ' ');
     expect(c).toContain('ALTER TABLE public.ticket_comments ADD COLUMN IF NOT EXISTS ai_note_purpose text;');
-    expect(listed(/ai_note_purpose IN \(([^)]*)\)/, c)).toEqual([...AI_NOTE_PURPOSES]);
+    // The W04 definition: every purpose but W07's 'reply', which
+    // 2027-02-11-100700-ticket-reply-review-send.sql adds (see
+    // ticketReplyReviewSend.migration.test.ts).
+    expect(listed(/ai_note_purpose IN \(([^)]*)\)/, c)).toEqual(AI_NOTE_PURPOSES.filter((p) => p !== 'reply'));
     expect(c).toMatch(/CHECK \(ai_note_purpose IS NULL OR \(ai_note_purpose IN \([^)]*\) AND origin_principal_kind = 'ai_agent'\)\) NOT VALID/);
     // Guarded add: a re-run never re-adds (or un-validates) the constraint.
     expect(c).toMatch(/IF NOT EXISTS \( SELECT 1 FROM pg_constraint WHERE conname = 'ticket_comments_ai_note_purpose_chk'/);

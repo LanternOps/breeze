@@ -13,10 +13,17 @@
  * What an AI-origin ticket note is for (W00 C7). One note per run per purpose:
  * `ticket_comments_one_ai_note_per_run_purpose_uq` is on
  * `(agent_run_id, COALESCE(ai_note_purpose, 'triage'))`, so a legacy AI note
- * with no purpose counts as `triage`. W07 adds `reply`.
+ * with no purpose counts as `triage`. W07 added `reply`, so a customer-visible
+ * AI reply never takes its run's triage slot.
  */
-export const AI_NOTE_PURPOSES = ['triage', 'findings', 'result'] as const;
+export const AI_NOTE_PURPOSES = ['triage', 'findings', 'result', 'reply'] as const;
 export type AiNotePurpose = (typeof AI_NOTE_PURPOSES)[number];
+/**
+ * The purposes of a PRIVATE AI note (`addAiTicketNote`). `reply` is the
+ * customer-visible AI reply (W07), written only through `addTicketComment`
+ * with an approved reply intent, never as a private note.
+ */
+export type AiPrivateNotePurpose = Exclude<AiNotePurpose, 'reply'>;
 
 /** `observed`: a tool this run called showed it. `inferred`: everything else. */
 export const TICKET_WORK_FINDING_BASES = ['observed', 'inferred'] as const;
