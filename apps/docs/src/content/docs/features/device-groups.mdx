@@ -307,10 +307,12 @@ The same holds, from the next release (unreleased), for:
 - **Assist, PAM and OneDrive settings** a policy assigns through the group reach the agent of an admitted device; the group's other members take them from the next assignment that applies.
 - **Monitors** that act on the device (a script monitor, or a monitor with responses or recurrence actions) apply to admitted devices; the group's other members take such a monitor from the next assignment that applies. A monitor that only detects applies to every member, admitted or not.
 - **AI agents** scoped to the group act on a device, or start for its alert, only when the device is admitted.
+- **Peripheral control.** A peripheral rule that reaches the device through the group (a peripheral policy that targets the group, or a configuration policy assigned to it) applies in full to an admitted device. To a member that is not admitted it applies, one device class at a time, only where it is at least as strict as the rule the device gets without the group; see [Peripheral control](/features/peripheral-control/#device-groups-that-need-review).
+- **Automations started by an alert.** An alert rule that targets a group, and a monitor that reaches the device only through a group, raise alerts for every member as before. An automation, a configuration policy's event automation or an event flow that such an alert starts runs only for a device that runs in the group: an admitted device of a reviewed group, any member of an ordinary group, no device of a group skipped as an execution target. For the others, a configuration policy's automation records a skipped run, with the reason `no_admitted_members` for a member waiting for admission and `no_target_devices` otherwise.
 
-Lists, counts and protective features (patch, backup, peripheral control, time sync, warranty, vendor updates and the others marked protective) keep every member.
+Lists, counts and protective features (patch, backup, time sync, warranty, vendor updates and the others marked protective) keep every member.
 
-A device that matches the rule but is not admitted yet is still restricted by the group, as [above](#dynamic-groups-as-execution-targets): a containment, remote-access or Assist policy assigned through the group can narrow what it gets, but grants it nothing until it is admitted.
+A device that matches the rule but is not admitted yet is still restricted by the group, as [above](#dynamic-groups-as-execution-targets): a containment, remote-access, Assist or peripheral policy assigned through the group can narrow what it gets, but grants it nothing until it is admitted.
 
 ### The review list
 

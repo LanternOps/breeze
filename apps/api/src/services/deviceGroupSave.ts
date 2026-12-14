@@ -78,6 +78,7 @@ import {
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
+import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
 import { deviceGroupIdsTakenByAnyOwner, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
 import { pgErrorCode } from '../utils/pgErrors';
@@ -690,6 +691,7 @@ export async function applyOrgGroupUpdate(
   // Registered once the save is final, so a refused save audits nothing.
   auditEndedAdmissions(saved.endedAdmissions, 'group_site_change');
   auditAppliedReviewChanges(saved.reviewChanges, options.review?.actor);
+  for (const change of saved.reviewChanges) schedulePeripheralReconcileForGroupStanding(change.groupId, 'group_review_changed');
 
   await Promise.all(saved.prunedDeviceIds.map((deviceId) =>
     schedulePeripheralPolicyDevice(deviceId, 'dynamic_membership_changed').catch((error) => {
@@ -1105,6 +1107,7 @@ export async function updatePartnerDeviceGroup(
     return refused(404, { error: 'Group not found' });
   }
   auditAppliedReviewChanges(saved.reviewChanges, review?.actor);
+  for (const change of saved.reviewChanges) schedulePeripheralReconcileForGroupStanding(change.groupId, 'group_review_changed');
   if (rule.filter) requestPartnerGroupEvaluationAfterCommit(group.id, 'filter_updated');
   return { ok: true, group: updated, deviceCount: 0, addedDeviceIds: [] };
 }

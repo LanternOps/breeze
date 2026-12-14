@@ -20,7 +20,7 @@
  * DB helper; the queue and resolver modules load only after the request's
  * transaction has committed.
  */
-import { and, eq, inArray, isNotNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   configPolicyAssignments,
@@ -191,5 +191,88 @@ export function schedulePeripheralLinkReconcile(scope: PeripheralLinkReconcileSc
     });
   } catch (error) {
     console.error(`[peripheralLinkReconcile] could not schedule after ${trigger}:`, error);
+  }
+}
+
+/**
+ * Whether a peripheral rule reaches devices through `groupId`: an active
+ * standalone peripheral policy that targets the group, or a
+ * `peripheral_control` link of an active config policy assigned to it.
+ */
+export async function groupCarriesPeripheralRule(groupId: string): Promise<boolean> {
+  const [standalone] = await db
+    .select({ id: peripheralPolicies.id })
+    .from(peripheralPolicies)
+    .where(and(
+      eq(peripheralPolicies.isActive, true),
+      eq(peripheralPolicies.targetType, 'group'),
+      sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${peripheralPolicies.targetIds} -> 'groupIds') = 'array'
+               THEN ${peripheralPolicies.targetIds} -> 'groupIds' ELSE '[]'::jsonb END) AS g(id)
+               WHERE lower(g.id) = lower(${groupId}))`,
+    ))
+    .limit(1);
+  if (standalone) return true;
+  const [linked] = await db
+    .select({ id: configPolicyAssignments.id })
+    .from(configPolicyAssignments)
+    .innerJoin(
+      configurationPolicies,
+      and(eq(configPolicyAssignments.configPolicyId, configurationPolicies.id), eq(configurationPolicies.status, 'active')),
+    )
+    .innerJoin(
+      configPolicyEffectiveFeatureLinks,
+      and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'peripheral_control'),
+        isNotNull(configPolicyEffectiveFeatureLinks.featurePolicyId),
+      ),
+    )
+    .where(and(eq(configPolicyAssignments.level, 'device_group'), eq(configPolicyAssignments.targetId, groupId)))
+    .limit(1);
+  return Boolean(linked);
+}
+
+/**
+ * Enqueues peripheral reconciliation, once the caller's transaction has
+ * COMMITTED, for devices whose standing in a group changed without their
+ * membership changing: a person admitted, dismissed or removed them, or the
+ * group moved into or out of review. A group's peripheral rule applies in
+ * full to a device that executes in the group and only where it is stricter
+ * otherwise (`peripheralEffectivePolicy.ts`), so such a change can change the
+ * device's rule. `deviceIds` omitted: the group's stored members. Only a
+ * group that carries a peripheral rule enqueues anything. Never throws; the
+ * periodic peripheral reconciliation sweep converges the same devices.
+ */
+export function schedulePeripheralReconcileForGroupStanding(
+  groupId: string,
+  trigger: string,
+  deviceIds?: readonly string[],
+): void {
+  try {
+    runAfterDbContextCommit(`peripheralGroupStanding.${trigger}`, async () => {
+      try {
+        const targets = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+          if (!(await groupCarriesPeripheralRule(groupId))) return [];
+          if (deviceIds) return [...new Set(deviceIds)].sort();
+          const { storedDeviceIdsForGroups } = await import('./executionGroupMembers');
+          return [...((await storedDeviceIdsForGroups([groupId])).get(groupId) ?? [])].sort();
+        }));
+        if (targets.length === 0) return;
+        const { schedulePeripheralPolicyDevice } = await import('../jobs/peripheralJobs');
+        const results = await Promise.allSettled(targets.map((deviceId) => schedulePeripheralPolicyDevice(deviceId, trigger)));
+        const failed = results.filter((r) => r.status === 'rejected');
+        if (failed.length > 0) {
+          console.error(
+            `[peripheralGroupStanding] ${failed.length}/${targets.length} device enqueue(s) failed after ${trigger} `
+              + `(group=${groupId}); the periodic sweep will converge:`,
+            (failed[0] as PromiseRejectedResult).reason,
+          );
+        }
+      } catch (error) {
+        console.error(`[peripheralGroupStanding] could not reconcile after ${trigger} (group=${groupId}); the periodic sweep will converge:`, error);
+      }
+    });
+  } catch (error) {
+    console.error(`[peripheralGroupStanding] could not schedule after ${trigger}:`, error);
   }
 }

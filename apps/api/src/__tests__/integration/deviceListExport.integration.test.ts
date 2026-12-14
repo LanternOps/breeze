@@ -114,7 +114,7 @@ describe('POST /devices/query/export', () => {
     const partner = await partnerCaller(f.p1.id);
     const denied = await partner.post({ query: listQuery({ scope: { orgIds: [f.p2.orgC] } }), columns: ['hostname'] }, '/query/export');
     expect(denied.status).toBe(403);
-    const refused = await partner.post({ query: listQuery(), columns: ['hostname', 'attention'] }, '/query/export');
+    const refused = await partner.post({ query: listQuery(), columns: ['hostname', 'diskUsage'] }, '/query/export');
     expect(refused.status).toBe(400);
     expect(await refused.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['columns', 1] } });
   });

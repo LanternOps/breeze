@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_LIST_COLUMN_IDS,
   DEVICE_LIST_SORT,
+  deviceListSortKeyAllowed,
   type DeviceListQuery,
   type DeviceSummary,
   type FilterConditionGroup,
@@ -419,7 +420,7 @@ describe('ported: sortable columns (the header asks the server to sort)', () => 
     await waitFor(() => expect(lastSort(queries)).toEqual({ key: 'status', dir: 'asc' }));
   });
 
-  it('every sortable catalog column is a sort button that sends its own key; only the lost-sort ones are plain headers', async () => {
+  it('every column an agent page can sort is a sort button that sends its own key; the lost-sort and asset-only ones are not', async () => {
     window.localStorage.setItem(
       'breeze.list.u1.devices',
       JSON.stringify({ v: 1, columns: DEVICE_LIST_COLUMN_IDS.map((id) => ({ id, visible: true })), pageSize: 50 }),
@@ -437,6 +438,12 @@ describe('ported: sortable columns (the header asks the server to sort)', () => 
       const button = screen.queryByTestId(`${LIST}-table-sort-${id}`);
       if ('lostSort' in rule) {
         expect(button, `${id} is not sortable`).toBeNull();
+        continue;
+      }
+      if (!deviceListSortKeyAllowed('agent', rule.key)) {
+        // An asset-only column (Type, Asset tag, Location, Source): the agent page refuses its key (#14049).
+        expect(button, `${id} is not sortable on agents`).toBeNull();
+        expect(screen.getByTestId(`${LIST}-table-sort-disabled-${id}`)).toBeInTheDocument();
         continue;
       }
       expect(button, `${id} sorts`).not.toBeNull();

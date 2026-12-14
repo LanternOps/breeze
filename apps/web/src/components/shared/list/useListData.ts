@@ -16,6 +16,10 @@ export interface ListData<Row, Q> {
   error: ListLoadError | null;
   /** The server query of the rows shown, as sent. Null for a static source. */
   query: Q | null;
+  /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
+  shownState: ListQueryState | null;
+  /** The list state of the request `error` answers; null without an error. */
+  errorState: ListQueryState | null;
   retry(): void;
 }
 
@@ -23,9 +27,13 @@ const LOAD_ERROR_KINDS = new Set<ListLoadError['kind']>(['forbidden', 'timeout',
 
 function toLoadError(err: unknown): ListLoadError {
   if (typeof err === 'object' && err !== null) {
-    const { kind, message } = err as { kind?: unknown; message?: unknown };
+    const { kind, message, refused } = err as { kind?: unknown; message?: unknown; refused?: unknown };
     if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
-      return { kind: kind as ListLoadError['kind'], message: typeof message === 'string' ? message : '' };
+      return {
+        kind: kind as ListLoadError['kind'],
+        message: typeof message === 'string' ? message : '',
+        ...(refused === 'sort' ? { refused: 'sort' as const } : {}),
+      };
     }
   }
   // Not a typed load error: a fault in the source itself, so keep a trace of it.
@@ -102,9 +110,16 @@ export function useListData<Row, Q>({
 }): ListData<Row, Q> {
   const settled = useSettledState(state, enabled);
   const [reloadToken, setReloadToken] = useState(0);
-  const [result, setResult] = useState<{ rows: Row[]; total: number | null; query: Q | null; scopeKey: string } | null>(null);
+  const [result, setResult] = useState<{
+    rows: Row[];
+    total: number | null;
+    query: Q | null;
+    state: ListQueryState;
+    scopeKey: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<ListLoadError | null>(null);
+  const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
+  const error = failure?.error ?? null;
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -124,20 +139,20 @@ export function useListData<Row, Q>({
     const query = current.toServerQuery({ ...settled, includeTotal: !reuse });
     const controller = new AbortController();
     setLoading(true);
-    setError(null);
+    setFailure(null);
     current.load(query, controller.signal).then(
       (page) => {
         if (controller.signal.aborted) return;
         let total = page.total;
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
-        setResult({ rows: page.rows, total, query, scopeKey });
-        setError(null);
+        setResult({ rows: page.rows, total, query, state: settled, scopeKey });
+        setFailure(null);
         setLoading(false);
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
-        setError(toLoadError(err));
+        setFailure({ error: toLoadError(err), state: settled });
         setLoading(false);
       },
     );
@@ -184,7 +199,17 @@ export function useListData<Row, Q>({
   };
 
   if (staticPage) {
-    return { rows: staticPage.rows, total: staticPage.total, loaded: true, loading: false, error: null, query: null, retry };
+    return {
+      rows: staticPage.rows,
+      total: staticPage.total,
+      loaded: true,
+      loading: false,
+      error: null,
+      query: null,
+      shownState: state,
+      errorState: null,
+      retry,
+    };
   }
   // Rows of another organization scope are never shown as this one's.
   const current = result !== null && result.scopeKey === scopeKey ? result : null;
@@ -195,6 +220,8 @@ export function useListData<Row, Q>({
     loading: enabled && loading,
     error,
     query: current?.query ?? null,
+    shownState: current?.state ?? null,
+    errorState: failure?.state ?? null,
     retry,
   };
 }

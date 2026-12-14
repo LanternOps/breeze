@@ -31,6 +31,12 @@
  * device a reviewed group holds or admitted; a remediate preview is its
  * policy's coverage.
  *
+ * Peripheral rules and alert-started automations (#14050, the `A3d.*`
+ * answers) follow the same rule since A3d, whatever the switch:
+ * A3D_RULE_DELTA holds those, and both tests apply it. Detection
+ * (`A3d.alertDetection:*`) does not change, and no answer about an ordinary
+ * group changes.
+ *
  * Answers name the seeded devices, groups and policies, never ids, and sets
  * are sorted, so the fixture is stable across runs. To re-record (only on the
  * code before the move): RECORD_UPGRADE_SNAPSHOT=1 UPGRADE_SNAPSHOT_OUT=<path>.
@@ -74,6 +80,10 @@ vi.mock('../../services/eventBus', async (importOriginal) => ({
 
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
+  alertRules,
+  alertTemplates,
+  alerts,
+  automations,
   automationRuns,
   backupConfigs,
   configPolicyAssignments,
@@ -89,6 +99,7 @@ import {
   configPolicyMonitors,
   monitorDefinitions,
   softwareComplianceStatus,
+  peripheralPolicies,
 } from '../../db/schema';
 import { __testOnly, resolveDeviceIdsForAssignment } from '../../jobs/automationWorker';
 import { resolveRingDeviceIdsWithWarnings } from '../../routes/updateRingsHelpers';
@@ -118,6 +129,8 @@ import { loadDevicePolicySet, withPolicySet } from '../../services/devicePolicyS
 import { resolveDeviceHelperSettings } from '../../services/helperSettings';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { queryRemediationPreview } from '../../services/softwarePolicyRemediationPreview';
+import { loadAndResolveEffectivePeripheralPolicySet } from '../../services/peripheralEffectivePolicy';
+import { getApplicableRules } from '../../services/alertService';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -440,7 +453,62 @@ async function seed() {
     }
   }
 
-  return { partner, orgA, orgB, devices: d, groups, orgGroupIds, pg, everyGroup, automationPolicies, rings, softwarePolicyIds, monitors, admissionCount: admissions.length };
+  // #14050: peripheral rules on the organization, the partner, ordinary, reviewed and
+  // referencing groups, and a peripheral_control link through the reviewed group; alert
+  // rules on every org group and on the organization, with one standalone automation
+  // started by their alerts.
+  const peripheral = async (symbol: string, ownedBy: 'org' | 'partner', deviceClass: 'storage' | 'all_usb' | 'bluetooth' | 'thunderbolt',
+    action: 'block' | 'allow', target: { type: 'organization' } | { type: 'group'; groupId: string }) => {
+    const [row] = await db.insert(peripheralPolicies).values({
+      ...owner(ownedBy), name: `snapshot-${symbol}`, deviceClass, action, targetType: target.type,
+      targetIds: target.type === 'group' ? { groupIds: [target.groupId] } : {}, exceptions: [],
+    }).returning({ id: peripheralPolicies.id });
+    return name(row!.id, symbol);
+  };
+  await peripheral('periphOrgStorageBlock', 'org', 'storage', 'block', { type: 'organization' });
+  await peripheral('periphPartnerStorageBlock', 'partner', 'storage', 'block', { type: 'organization' });
+  await peripheral('periphHostStorageAllow', 'org', 'storage', 'allow', { type: 'group', groupId: groups.gHost });
+  await peripheral('periphPgHostStorageAllow', 'partner', 'storage', 'allow', { type: 'group', groupId: pg.pgHost });
+  await peripheral('periphOrgBtBlock', 'org', 'bluetooth', 'block', { type: 'organization' });
+  await peripheral('periphRefHostBtAllow', 'org', 'bluetooth', 'allow', { type: 'group', groupId: groups.gRefHost });
+  await peripheral('periphOrgTbBlock', 'org', 'thunderbolt', 'block', { type: 'organization' });
+  await peripheral('periphStaticTbAllow', 'org', 'thunderbolt', 'allow', { type: 'group', groupId: groups.gStatic });
+  await peripheral('periphSiteTbBlock', 'org', 'thunderbolt', 'block', { type: 'group', groupId: groups.gSite });
+  const linkedUsbBlock = await peripheral('periphLinkedUsbBlock', 'org', 'all_usb', 'block', { type: 'organization' });
+  const linkedUsbAllow = await peripheral('periphLinkedUsbAllow', 'org', 'all_usb', 'allow', { type: 'organization' });
+  for (const [symbol, level, targetId, peripheralPolicyId] of [
+    ['periphLinkOrgA', 'organization', orgA, linkedUsbBlock],
+    ['periphLinkHost', 'device_group', groups.gHost, linkedUsbAllow],
+  ] as const) {
+    const [policy] = await db.insert(configurationPolicies)
+      .values({ orgId: orgA, name: `snapshot-${symbol}`, status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    name(policy!.id, symbol);
+    await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'peripheral_control', featurePolicyId: peripheralPolicyId });
+    await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: priority++ });
+  }
+
+  const [alertTemplate] = await db.insert(alertTemplates).values({
+    orgId: orgA, name: 'snapshot-alert-template', conditions: {}, severity: 'high', titleTemplate: 'High', messageTemplate: 'High',
+  }).returning({ id: alertTemplates.id });
+  const alertRuleIds: Record<string, string> = {};
+  for (const [symbol, targetType, targetId] of [
+    ...Object.entries(groups).map(([groupSymbol, groupId]) => [`alertRule:${groupSymbol}`, 'group', groupId] as const),
+    ['alertRule:orgA', 'org', orgA] as const,
+  ]) {
+    const [rule] = await db.insert(alertRules).values({ orgId: orgA, templateId: alertTemplate!.id, name: `snapshot-${symbol}`, targetType, targetId })
+      .returning({ id: alertRules.id });
+    alertRuleIds[symbol] = name(rule!.id, symbol);
+  }
+  const [alertAutomation] = await db.insert(automations).values({
+    orgId: orgA, name: 'snapshot-alert-automation', enabled: true, trigger: { type: 'event', eventType: 'alert.triggered' },
+    conditions: {}, actions: [{ type: 'execute_command', command: 'snapshot' }], onFailure: 'stop',
+  }).returning({ id: automations.id });
+
+  return {
+    partner, orgA, orgB, devices: d, groups, orgGroupIds, pg, everyGroup, automationPolicies, rings, softwarePolicyIds, monitors,
+    admissionCount: admissions.length, alertRuleIds, alertAutomationId: alertAutomation!.id,
+  };
 }
 
 type Seeded = Awaited<ReturnType<typeof seed>>;
@@ -651,6 +719,47 @@ async function answerEverything(f: Seeded): Promise<Record<string, unknown>> {
   out['gated.softwareWinners'] = softwareWinners;
   out['gated.maintenanceWinners'] = maintenanceWinners;
   Object.assign(out, await answerRemainingReaders(f, orgADevices));
+  Object.assign(out, await answerPeripheralAndAlertAutomations(f, deviceIds, orgADevices));
+  return out;
+}
+
+/**
+ * #14050: each device's peripheral rule per class; per alert rule, the devices
+ * detection raises its alert for (stored members, unchanged) and those a
+ * standalone automation started by that alert acts on.
+ */
+async function answerPeripheralAndAlertAutomations(f: Seeded, deviceIds: string[], orgADevices: string[]): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  const bySymbol = (ids: string[]) => [...ids].sort((a, b) => String(sym(a)).localeCompare(String(sym(b))));
+  const peripheral: Record<string, unknown> = {};
+  for (const deviceId of bySymbol(deviceIds)) {
+    const resolved = await loadAndResolveEffectivePeripheralPolicySet(deviceId);
+    peripheral[sym(deviceId) as string] = Object.fromEntries(['all_usb', 'bluetooth', 'storage', 'thunderbolt']
+      .map((c) => [c, sym(resolved?.effectivePolicies.find((p) => p.effectiveClass === c)?.policyId ?? null)]));
+  }
+  out['A3d.peripheral'] = peripheral;
+
+  // Alerts only where detection raises them: the devices whose applicable rules include the rule.
+  const detects = new Map<string, Set<string>>();
+  for (const deviceId of orgADevices) {
+    detects.set(deviceId, new Set((await asSystem(() => getApplicableRules(deviceId))).map((applicable) => applicable.rule.id)));
+  }
+  for (const [symbol, ruleId] of Object.entries(f.alertRuleIds)) {
+    const detected = bySymbol(orgADevices).filter((deviceId) => detects.get(deviceId)!.has(ruleId));
+    out[`A3d.alertDetection:${symbol.slice('alertRule:'.length)}`] = set(detected);
+    const acting: string[] = [];
+    for (const deviceId of detected) {
+      const [alert] = await getTestDb().insert(alerts).values({
+        ruleId, deviceId, orgId: f.orgA, severity: 'high', title: 'High', message: 'High', status: 'active',
+      }).returning({ id: alerts.id });
+      const result = await runOutsideDbContext(() => __testOnly.processTriggerEvent({
+        type: 'trigger-event', automationId: f.alertAutomationId, eventType: 'alert.triggered', eventId: randomUUID(),
+        eventOrgId: f.orgA, eventTimestamp: new Date().toISOString(), eventPayload: { deviceId, alertId: alert!.id, severity: 'high' },
+      })) as { runId?: string };
+      if (result.runId) acting.push(deviceId);
+    }
+    out[`A3d.alertAutomation:${symbol.slice('alertRule:'.length)}`] = set(acting);
+  }
   return out;
 }
 
@@ -2567,6 +2676,141 @@ const FIXTURE: Record<string, unknown> = {
     "pos-a2",
     "pos-b1",
     "retired-a6"
+  ],
+  // #14050, recorded on the code before peripheral rules and alert-started automations followed the reviewed-group rule (origin/main 1da8bb66e2).
+  "A3d.peripheral": {
+    "kiosk-a4": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a3": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a5": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "office-b2": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "pos-a1": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphStaticTbAllow"
+    },
+    "pos-a2": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "pos-b1": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPgHostStorageAllow",
+      "thunderbolt": null
+    },
+    "retired-a6": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    }
+  },
+  "A3d.alertDetection:gStatic": [
+    "office-a3",
+    "pos-a1",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:gStatic": [
+    "office-a3",
+    "pos-a1",
+    "retired-a6"
+  ],
+  "A3d.alertDetection:gStaticSite": [
+    "office-a5",
+    "pos-a1"
+  ],
+  "A3d.alertAutomation:gStaticSite": [
+    "office-a5",
+    "pos-a1"
+  ],
+  "A3d.alertDetection:gSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:gSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertDetection:gOs": [
+    "office-a3"
+  ],
+  "A3d.alertAutomation:gOs": [
+    "office-a3"
+  ],
+  "A3d.alertDetection:gHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertAutomation:gHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertDetection:gRefHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertAutomation:gRefHost": [
+    "kiosk-a4",
+    "office-a5",
+    "pos-a1",
+    "pos-a2"
+  ],
+  "A3d.alertDetection:gRefSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:gRefSite": [
+    "kiosk-a4",
+    "office-a3",
+    "retired-a6"
+  ],
+  "A3d.alertDetection:orgA": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "pos-a1",
+    "pos-a2",
+    "retired-a6"
+  ],
+  "A3d.alertAutomation:orgA": [
+    "kiosk-a4",
+    "office-a3",
+    "office-a5",
+    "pos-a1",
+    "pos-a2",
+    "retired-a6"
   ]
 };
 
@@ -2741,6 +2985,71 @@ const READER_RULE_DELTA: Record<string, unknown> = {
   "A3c.remediation:swStatic": [
     "pos-a1"
   ]
+};
+
+/**
+ * #14050: peripheral rules and alert-started automations, whatever the switch.
+ * A reviewed group the device is not admitted to, or a refused group (with
+ * reviewed groups not running every reviewed group is refused), gives a
+ * peripheral rule only where it is at least as strict as the rule without the
+ * group, and an automation started by its alert rule acts on no device that
+ * does not run in the group.
+ * Detection (`A3d.alertDetection:*`) is unchanged, and no answer about an
+ * ordinary group changes (asserted below). Applied in both tests.
+ */
+const A3D_RULE_DELTA: Record<string, unknown> = {
+  "A3d.alertAutomation:gHost": [],
+  "A3d.alertAutomation:gRefHost": [],
+  "A3d.peripheral": {
+    "kiosk-a4": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a3": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a5": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "office-b2": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "pos-a1": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphStaticTbAllow"
+    },
+    "pos-a2": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "pos-b1": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "retired-a6": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    }
+  }
 };
 
 const SWITCH_ON_DELTA: Record<string, unknown> = {
@@ -3422,7 +3731,64 @@ const SWITCH_ON_DELTA: Record<string, unknown> = {
     "kiosk-a4",
     "retired-a6"
   ],
-  "A3c.remediation:swStatic": []
+  "A3c.remediation:swStatic": [],
+  // #14050: pos-a1 is admitted to gHost (and gRefHost) and pos-b1 to pgHost: their groups' peripheral rules and alert-started automations apply to them.
+  "A3d.alertAutomation:gHost": [
+    "pos-a1"
+  ],
+  "A3d.alertAutomation:gRefHost": [
+    "pos-a1"
+  ],
+  "A3d.peripheral": {
+    "kiosk-a4": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a3": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    },
+    "office-a5": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "office-b2": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPartnerStorageBlock",
+      "thunderbolt": null
+    },
+    "pos-a1": {
+      "all_usb": "periphLinkedUsbAllow",
+      "bluetooth": "periphRefHostBtAllow",
+      "storage": "periphHostStorageAllow",
+      "thunderbolt": "periphStaticTbAllow"
+    },
+    "pos-a2": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphOrgTbBlock"
+    },
+    "pos-b1": {
+      "all_usb": null,
+      "bluetooth": null,
+      "storage": "periphPgHostStorageAllow",
+      "thunderbolt": null
+    },
+    "retired-a6": {
+      "all_usb": "periphLinkedUsbBlock",
+      "bluetooth": "periphOrgBtBlock",
+      "storage": "periphOrgStorageBlock",
+      "thunderbolt": "periphSiteTbBlock"
+    }
+  }
 };
 
 /** A key names a reviewed group (gHost, gRefHost through it, pgHost), or a set that holds one. */
@@ -3445,6 +3811,7 @@ const REACHED_THROUGH_ADMISSION: Record<string, string> = {
   'A3c.monitors.script': 'pos-a1 is admitted to gHost: gHost\'s script monitor runs on it; its unadmitted members fall to the organization\'s',
   'A3c.remediation:swSite': 'office-a3 is admitted to gHost: gHost\'s software policy covers it, so swSite\'s remediation does not select it',
   'A3c.remediation:swStatic': 'pos-a1 is admitted to gHost: gHost\'s software policy covers it, so swStatic\'s remediation does not select it',
+  'A3d.peripheral': 'pos-a1 is admitted to gHost and gRefHost, pos-b1 to pgHost: those groups\' peripheral rules apply to them in full',
 };
 
 /**
@@ -3461,6 +3828,40 @@ function changedDevices(a: unknown, b: unknown): string[] {
   const right = (b ?? {}) as Record<string, unknown>;
   return [...new Set([...Object.keys(left), ...Object.keys(right)])]
     .filter((device) => JSON.stringify(left[device]) !== JSON.stringify(right[device]));
+}
+
+/** The peripheral policies that reach devices through a reviewed group (gHost, gRefHost, pgHost, and the link on gHost). */
+const REVIEWED_PERIPHERAL_RULES = new Set(['periphHostStorageAllow', 'periphRefHostBtAllow', 'periphPgHostStorageAllow', 'periphLinkedUsbAllow']);
+
+/**
+ * #14050 invariants: detection is unchanged; an alert-started automation acts
+ * on a subset of what detection raises, changed only for a reviewed group; a
+ * device's peripheral rule changes only for a device a reviewed group holds or
+ * admitted, and only where a reviewed group's rule is involved.
+ */
+function expectPeripheralAndAlertInvariants(answers: Record<string, unknown>): void {
+  for (const key of Object.keys(FIXTURE).filter((k) => k.startsWith('A3d.alertDetection:'))) {
+    expect(answers[key], `${key}: detection is unchanged`).toEqual(FIXTURE[key]);
+    const automationKey = key.replace('alertDetection', 'alertAutomation');
+    const acting = answers[automationKey] as string[];
+    for (const device of acting) expect(FIXTURE[key] as string[], `${automationKey} acts only where detection raises the alert`).toContain(device);
+    if (JSON.stringify(acting) !== JSON.stringify(FIXTURE[automationKey])) {
+      expect(NAMES_REVIEWED_GROUP.test(automationKey), `${automationKey} changed: it must be about a reviewed group`).toBe(true);
+    }
+  }
+  const before = FIXTURE['A3d.peripheral'] as Record<string, Record<string, string | null>>;
+  const after = answers['A3d.peripheral'] as Record<string, Record<string, string | null>>;
+  expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+  for (const device of Object.keys(before)) {
+    for (const deviceClass of Object.keys(before[device]!)) {
+      const was = before[device]![deviceClass] ?? null;
+      const is = after[device]![deviceClass] ?? null;
+      if (was === is) continue;
+      expect(REVIEWED_REACH.has(device), `A3d.peripheral changed for ${device}, which no reviewed group holds or admitted`).toBe(true);
+      expect(REVIEWED_PERIPHERAL_RULES.has(String(was)) || REVIEWED_PERIPHERAL_RULES.has(String(is)),
+        `A3d.peripheral ${device} ${deviceClass}: ${was} -> ${is} involves no reviewed group's rule`).toBe(true);
+    }
+  }
 }
 
 /** #13950 invariants of the remaining readers, for one run's answers against the baseline before them. */
@@ -3511,8 +3912,12 @@ describe('execution callers resolve the same devices across the shared member re
     for (const changed of Object.keys(READER_RULE_DELTA)) {
       expect(changed.startsWith('A3c.'), `${changed} is a remaining reader's answer`).toBe(true);
     }
+    for (const changed of Object.keys(A3D_RULE_DELTA)) {
+      expect(changed.startsWith('A3d.'), `${changed} is a peripheral or alert-started automation answer`).toBe(true);
+    }
     expectRemainingReaderInvariants(answers, FIXTURE);
-    expect(answers).toEqual({ ...FIXTURE, ...GATED_RULE_DELTA, ...READER_RULE_DELTA });
+    expectPeripheralAndAlertInvariants(answers);
+    expect(answers).toEqual({ ...FIXTURE, ...GATED_RULE_DELTA, ...READER_RULE_DELTA, ...A3D_RULE_DELTA });
   }, 180_000);
 
   it('with reviewed groups running (the default), exactly the recorded answers change, each about a reviewed group', async () => {
@@ -3520,7 +3925,7 @@ describe('execution callers resolve the same devices across the shared member re
     const f = await seed();
     const answers = await answerEverything(f);
     expect(JSON.stringify(answers), 'every id in an answer is a seeded one').not.toContain('<unnamed-id>');
-    const baseline = { ...FIXTURE, ...GATED_RULE_DELTA, ...READER_RULE_DELTA };
+    const baseline = { ...FIXTURE, ...GATED_RULE_DELTA, ...READER_RULE_DELTA, ...A3D_RULE_DELTA };
     const delta = Object.fromEntries(Object.keys({ ...baseline, ...answers })
       .filter((k) => JSON.stringify(answers[k]) !== JSON.stringify(baseline[k]))
       .sort()
@@ -3537,6 +3942,7 @@ describe('execution callers resolve the same devices across the shared member re
       expect(NAMES_REVIEWED_GROUP.test(changed) || changed in REACHED_THROUGH_ADMISSION, `${changed} is about a reviewed group`).toBe(true);
     }
     expectRemainingReaderInvariants(answers, FIXTURE);
+    expectPeripheralAndAlertInvariants(answers);
     expect(delta).toEqual(SWITCH_ON_DELTA);
     expect(answers).toEqual({ ...baseline, ...SWITCH_ON_DELTA });
   }, 180_000);

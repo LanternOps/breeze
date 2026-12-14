@@ -59,9 +59,16 @@ describe('DEVICE_LIST_SORT', () => {
 });
 
 describe('deviceListSortKeyAllowed', () => {
-  it('agents sort by every column key; network, manual and all by their own subset', () => {
-    for (const key of DEVICE_LIST_SORT_KEYS) expect(deviceListSortKeyAllowed('agent', key)).toBe(true);
+  it('agents sort by every column key but the asset-only ones; network, manual and all by their own subset', () => {
+    const assetOnly = ['type', 'assetTag', 'location', 'source'];
+    for (const key of DEVICE_LIST_SORT_KEYS) {
+      expect(deviceListSortKeyAllowed('agent', key), key).toBe(!assetOnly.includes(key));
+    }
+    expect([...DEVICE_LIST_CLASS_SORT_KEYS.agent].sort()).toEqual(
+      DEVICE_LIST_SORT_KEYS.filter((key) => !assetOnly.includes(key)).sort(),
+    );
     expect(deviceListSortKeyAllowed('agent', 'custom.cost_center')).toBe(true);
+    expect(deviceListSortKeyAllowed('agent', 'software.app.version')).toBe(true);
     expect(deviceListSortKeyAllowed('all', 'hostname')).toBe(true);
     expect(deviceListSortKeyAllowed('all', 'os')).toBe(false);
     expect(deviceListSortKeyAllowed('all', 'custom.cost_center')).toBe(false);

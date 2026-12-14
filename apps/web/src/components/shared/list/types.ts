@@ -52,6 +52,12 @@ export interface Page<Row> {
 export interface ListLoadError {
   kind: 'forbidden' | 'timeout' | 'invalid' | 'network';
   message: string;
+  /**
+   * Set with `invalid` when the server named the query's sort as what it
+   * refused: the list then falls back to its default order once instead of
+   * showing the error.
+   */
+  refused?: 'sort';
 }
 
 export type ListSource<Row, Q> =
