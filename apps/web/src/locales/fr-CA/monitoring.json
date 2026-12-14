@@ -185,7 +185,8 @@
       "orgRule": "Règle de l’organisation : {{name}}",
       "partnerDefault": "Valeur par défaut du partenaire : {{name}}",
       "orgDefault": "Valeur par défaut de l’organisation : {{name}}",
-      "noRow": "Aucune ligne de livraison n’est configurée.",
+      "everythingElse": "Tout le reste",
+      "inboxOnly": "Boîte de réception seulement",
       "monitorOverride": "Réglage propre au moniteur",
       "escalation": "Escalade via {{name}}",
       "withoutSite": "Aucun site sélectionné ; les règles propres à un site sont exclues.",
@@ -387,6 +388,7 @@
     "selectMonitor": "Sélectionnez un moniteur",
     "noMonitorsForPartnerGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe à l’échelle du partenaire n’accepte que des moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
     "noMonitorsForOrganizationGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe d’organisation n’accepte que les moniteurs de cette organisation et les moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
+    "partnerWideMonitorsHidden": "Les moniteurs à l’échelle du partenaire ne sont pas listés : leur déploiement exige un accès complet au partenaire.",
     "existingPolicy": "Joindre à une politique de configuration existante",
     "newPolicy": "Créer une politique pour",
     "levels": {

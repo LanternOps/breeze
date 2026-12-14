@@ -1210,6 +1210,7 @@
       "sso_provider": "SSO sağlayıcısı",
       "sso_verified_domain": "SSO doğrulanmış alan adı",
       "system": "Sistem",
+      "td_synnex_sftp_integration": "TD SYNNEX SFTP entegrasyonu",
       "tenant_variable": "Kiracı değişkeni",
       "ticket": "Destek talebi",
       "ticket_approval_request": "Talep onay isteği",
@@ -1529,6 +1530,10 @@
       "remote_multi_monitor": {
         "name": "Ekran seçici (görüntüleyici)",
         "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
+      },
+      "device_list_v2": {
+        "name": "Yeni cihaz listesi",
+        "description": "Sunucuda filtreleyen, sıralayan ve sayfalayan Cihazlar sayfası listesi."
       }
     }
   }

@@ -18,11 +18,12 @@ vi.mock('../../stores/auth', () => ({
   // Selector hook stub — the composer reads the signed-in agent's name for the
   // {{agent_name}} canned-response variable; usePermissions reads user.permissions;
   // useJwtClaims reads tokens.accessToken (null = unresolved, as on a cold load).
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
     selector({
       user: { name: 'Test Agent', permissions: authState.permissions },
       tokens: authState.accessToken ? { accessToken: authState.accessToken } : null,
-    })
+    }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 
 // Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.
@@ -2833,6 +2834,7 @@ describe('TicketWorkbench requester editing + device link', () => {
     await screen.findByTestId('ticket-workbench');
     fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
     fireEvent.change(screen.getByTestId('ticket-workbench-requester-email'), { target: { value: 'shared@example.com' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-save-requester-contact'));
     fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({
       type: 'warning', message: expect.stringContaining('unique accessible contact'),
@@ -2894,7 +2896,7 @@ describe('TicketWorkbench requester editing + device link', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1', expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ submittedBy: null, submitterName: 'Jane Doe', submitterEmail: 'bob@acme.test', saveRequesterContact: true })
+        body: JSON.stringify({ submittedBy: null, submitterName: 'Jane Doe', submitterEmail: 'bob@acme.test', requesterContactId: null })
       }));
     });
   });

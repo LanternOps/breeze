@@ -46,7 +46,7 @@ concurrency:
 
 env:
   PNPM_VERSION: '10.34.5'
-  GO_VERSION: '1.26.11'
+  GO_VERSION: '1.26.12'
 
 # SR-007: least-privilege default. CI runs on every PR (including forks) and
 # only needs to read the repo. Any job needing more must opt in per-job.
@@ -565,8 +565,10 @@ jobs:
       # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
       # default heap. The old single api program needed ~9.9 GB and OOMed at
       # 8 GB (2026-09-18); since #6270 it is split into two project-reference
-      # programs of ~7.2 GB each, which also pass at 8 GB. 12 GB is headroom.
-      NODE_OPTIONS: --max-old-space-size=12288
+      # programs of ~7.2 GB each, which also passed at 8 GB. By 2026-12 the
+      # build peaked at ~12 GB of heap and ran out of memory at a 12 GB cap,
+      # so the cap is 14 GB (peak resident memory ~13.5 GB at this cap).
+      NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1004,6 +1006,12 @@ jobs:
 
       - name: Shipped-migration immutability guard
         run: bash scripts/check-migration-immutability.sh
+
+      # Migrations listed in scripts/migration-release-order.tsv must ship one
+      # release after another: while the later file is in the tree, a stable
+      # release tag reachable from HEAD must already carry the earlier one.
+      - name: Migration release-order guard
+        run: bash scripts/check-migration-release-order.sh
 
       # Non-bypassable backstop for the pre-commit hook of the same name
       # (`git commit --no-verify` skips that one).
@@ -2689,6 +2697,13 @@ jobs:
       # compiles _test.go), which is the exact gap this job was added to close.
       # When adding a package with //go:build windows tests, add it here.
       #
+      # ./internal/agentfile runs in full here: its folder-opened-as-a-file
+      # test discriminates only on Windows. ./internal/config stays on the -run
+      # filtered steps below (in full it has two tests a hosted runner cannot
+      # pass: a darwin path case built with Windows separators, and a reset that
+      # assigns a SYSTEM owner without SeRestorePrivilege); its Windows-only
+      # data-root tests have their own step.
+      #
       # ./internal/logging was the second instance of exactly that gap
       # (rotation_windows_test.go, added by the wave-06 log-rotation hardening,
       # executed on no platform for the same reason). Verified: with
@@ -2824,7 +2839,7 @@ jobs:
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -2848,6 +2863,30 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the absent-account tests SKIPPED - the runner could not reach the never-provisioned state they assert against, so the #4587 netapi32 fix has no live coverage here" }
+          if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # The MSI's EnrollAgent custom action is a VBScript
+      # (agent/installer/scripts/enroll-agent.vbs) that runs the agent as
+      # LocalSystem, and VBScript runs only on Windows. ./installer is not in
+      # the package list above (its other tests read the WiX sources and run in
+      # test-agent on Linux), so this step runs only the script tests: the real
+      # script under cscript.exe, with a stand-in MSI Session and a recording
+      # stand-in for the agent, checking which program it starts and with what.
+      # They fail rather than skip when cscript.exe is missing; the count guard
+      # keeps a renamed test from silently dropping out of the filter.
+      - name: Run Windows MSI enrollment script tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./installer -run '^TestEnrollAgentScript' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the enrollment script tests SKIPPED" }
           if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #12827: a restart the agent had scheduled survives an agent restart.
@@ -3073,6 +3112,25 @@ jobs:
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the reclaim tests SKIPPED - the runner token is not elevated" }
           if ($passes -ne 20) { throw "expected exactly 20 top-level PASS lines, got $passes - a reclaim test was renamed, removed, or added without updating this count" }
+
+      # The agent data folder's set-aside of rollback records: the data root
+      # keeps its destination after a clock step back, and the rollback records
+      # are set aside together. Both are Windows-only tests that no filtered
+      # step above selects. Assert each one PASSED.
+      - name: Run Windows data folder set-aside tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/config -run '^Test(DataRootAsideKeepsItsDestinationAfterAClockStepBack|ResetProgramDataTreeSetsAsideRollbackRecordsTogether)$' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the data folder set-aside tests SKIPPED" }
+          if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a data folder set-aside test was renamed or removed without updating this step" }
 
       # The helper-scoped token must never sit in a file a standard Windows user
       # can read: it reaches the console-session Breeze Assist over IPC only,
@@ -3455,6 +3513,9 @@ jobs:
       # TestRewritePathsForVSS_DriveRelativePathIsNotRewritten (`C:foo` must
       # not be glued onto a shadow device root), counted here, not in the
       # whole-machine capture path step below.
+      # The three TestRewritePathsForVSS_* tests in vss_volume_case_windows_test.go
+      # (#13803: one VSS add per volume, either spelling reads the shadow copy)
+      # are counted here too.
       - name: Run Windows backup error-classification and VSS path-rewrite tests
         working-directory: agent
         env:
@@ -3466,7 +3527,7 @@ jobs:
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 14) { throw "expected exactly 14 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 17) { throw "expected exactly 17 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Junctions backed up as links and recreated on restore (#7325). These
       # plant real junctions with `mklink /J` and restore one to another
@@ -4281,7 +4342,7 @@ jobs:
           DATABASE_URL_APP: postgresql://breeze_app:breeze_test@localhost:5433/breeze_test
           BREEZE_APP_DB_PASSWORD: breeze_test
           POSTGRES_PASSWORD: breeze_test
-          REDIS_URL: redis://localhost:6380
+          REDIS_URL: redis://:breeze_test@localhost:6380
           JWT_SECRET: ci-smoke-k7x9Qm4pR2vL8nW5jT3yF6hB0cA1dE4gI7
           APP_ENCRYPTION_KEY: ci-smoke-Xz9Lm3Kp7Wn2Qr5Tv8Yb0Hd4Fg6Jc1Ae3
           MFA_ENCRYPTION_KEY: ci-smoke-Nm4Rp8Ws2Kv6Tq0Yh3Bd7Fg1Jc5Le9Ax2
@@ -4362,7 +4423,7 @@ jobs:
           DATABASE_URL_APP: postgresql://breeze_app:breeze_test@localhost:5433/breeze_test
           BREEZE_APP_DB_PASSWORD: breeze_test
           POSTGRES_PASSWORD: breeze_test
-          REDIS_URL: redis://localhost:6380
+          REDIS_URL: redis://:breeze_test@localhost:6380
           JWT_SECRET: ci-smoke-k7x9Qm4pR2vL8nW5jT3yF6hB0cA1dE4gI7
           APP_ENCRYPTION_KEY: ci-smoke-Xz9Lm3Kp7Wn2Qr5Tv8Yb0Hd4Fg6Jc1Ae3
           MFA_ENCRYPTION_KEY: ci-smoke-Nm4Rp8Ws2Kv6Tq0Yh3Bd7Fg1Jc5Le9Ax2
@@ -4671,8 +4732,12 @@ jobs:
           FORCE_HTTPS=false
           EOF
 
+      - name: Pull smoke dependencies
+        shell: bash
+        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci config --format json | node scripts/smoke-pull.mjs
+
       - name: Start containers from shared images
-        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci up --no-build -d
+        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci up --no-build -d --pull never
 
       - name: Wait for API ready (DB + Redis)
         run: |
@@ -4920,7 +4985,8 @@ jobs:
   guided-setup-smoke:
     name: Guided Setup Smoke (self-host installer)
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, changes, build-smoke-images]
+    # The installer consumes the images. CI Success checks lint and typecheck independently.
+    needs: [changes, build-smoke-images]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.portal == 'true')
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
@@ -4975,14 +5041,17 @@ jobs:
           # first (as the guided smoke's own login() helper does) and carry it
           # through the login via a cookie jar.
           COOKIE_JAR=$(mktemp)
-          BOOTSTRAP_STATUS=$(curl -sk -o /dev/null -w '%{http_code}' -c "${COOKIE_JAR}" \
+          # Keep the actual localhost origin while using the host port Docker assigned after reboot.
+          CADDY_HTTPS=$(docker port breeze-caddy 443/tcp)
+          [[ "${CADDY_HTTPS}" =~ ^127\.0\.0\.1:[0-9]+$ ]] || exit 1
+          BOOTSTRAP_STATUS=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -sk -o /dev/null -w '%{http_code}' -c "${COOKIE_JAR}" \
             -H 'Origin: https://localhost' \
             -X POST https://localhost/api/v1/auth/browser-binding/bootstrap)
           if [ "${BOOTSTRAP_STATUS}" != "204" ]; then
             echo "ERROR: auth binding bootstrap failed with ${BOOTSTRAP_STATUS} (expected 204)"
             exit 1
           fi
-          LOGIN_BODY=$(curl -skf -X POST https://localhost/api/v1/auth/login \
+          LOGIN_BODY=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -skf -X POST https://localhost/api/v1/auth/login \
             -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" \
             -H 'Content-Type: application/json' \
             -H 'Origin: https://localhost' \
@@ -4992,7 +5061,7 @@ jobs:
             exit 1
           }
           TOKEN=$(jq -er '.tokens.accessToken' <<<"${LOGIN_BODY}")
-          RESPONSE=$(curl -sk -o /tmp/guided-trust-response -w '%{http_code}' \
+          RESPONSE=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -sk -o /tmp/guided-trust-response -w '%{http_code}' \
             -X POST https://localhost/api/v1/remote/sessions \
             -H "Authorization: Bearer ${TOKEN}" \
             -H 'Content-Type: application/json' \

@@ -1991,6 +1991,7 @@
       "saved": "Audit retention policy saved."
     },
     "unconfiguredWarning": "No retention policy is configured for this organization yet — audit logs are never pruned until you save one.",
+    "pendingReduction": "Retention will be shortened to {{pendingDays}} days on {{date}}. Until then, {{currentDays}} days still applies. The partner's admins are notified by email where possible.",
     "retentionDays": "Retention period (days)",
     "readOnly": "You do not have permission to change this setting.",
     "lastCleanup": "Last cleanup ran at {{date}}",
@@ -2941,7 +2942,7 @@
     "runNowNoOrg": "Select an organization to run a patch plan.",
     "disableDialog": {
       "title": "Disable {{name}}?",
-      "message": "Future runs stop, attached schedules stop firing, and organization overrides of this agent stop applying. A run already in flight continues to its time limit.",
+      "message": "Future runs stop, attached schedules stop firing, and organization overrides of this agent stop applying. Queued and running runs are stopped. A run waiting for approval stays until its approval is decided or expires.",
       "retained": "Run history and evidence are kept. You can re-enable the agent later from the Disabled list; it comes back switched off."
     },
     "unsavedSchedule": {
@@ -3314,6 +3315,7 @@
           "blocked_by_app_rule": "Blocked by an app rule",
           "blocked_by_feature_update_policy": "Excluded by the ring's Windows feature-update policy",
           "awaiting_manual_approval": "Awaiting manual approval",
+          "awaiting_device_report": "Waiting for the device to report the update again",
           "explicitly_declined": "Explicitly declined",
           "no_ring_resolved": "The device has no update ring",
           "ring_reference_invalid": "Policy's update ring is invalid",
@@ -6356,6 +6358,30 @@
     "providerEnabled": "Provider enabled",
     "providerDisabled": "Provider disabled"
   },
+  "ssoCallbackAddress": {
+    "title": "Redirect URI",
+    "registerOwnOnly": "Register this redirect URI at your identity provider. Sign-ins for this provider return only to this address.",
+    "registerBeforeSwitch": "This provider has its own redirect URI. Register it at your identity provider, run a test sign-in, then switch the provider to it.",
+    "stillOnShared": "Sign-ins for this provider currently return to the shared redirect URI:",
+    "afterSwitch": "After you switch, the shared redirect URI no longer completes sign-ins for this provider, and you cannot switch back.",
+    "sharedStopsOn": "The shared redirect URI stops working on {{date}}.",
+    "testSignIn": "Test sign-in",
+    "testing": "Starting test…",
+    "testExplainer": "A test sign-in uses this provider's own redirect URI. It checks the round trip with your identity provider and does not sign you in or change any account.",
+    "switch": "Switch to this redirect URI",
+    "confirmTitle": "Switch to this provider's redirect URI?",
+    "confirmBody": "Confirm the redirect URI above is registered at your identity provider. Sign-ins already in progress will need to start again.",
+    "repointMoves": "Changing the issuer or type moves this provider to its own redirect URI when you save. The shared redirect URI then no longer completes its sign-ins, and you cannot switch back. This provider's redirect URI:",
+    "confirmSwitch": "Switch",
+    "switched": "Provider switched to its own redirect URI",
+    "switchFailed": "Failed to switch the redirect URI",
+    "testFailedToStart": "Failed to start the test sign-in",
+    "copyFailed": "Could not copy the redirect URI",
+    "testPassed": "Test sign-in succeeded. Your identity provider accepted this provider's redirect URI.",
+    "testFailed": "Test sign-in failed. Check that the redirect URI is registered at your identity provider, then try again.",
+    "newProviderNote": "Each provider gets its own redirect URI. It appears when you edit the provider after creating it. Register it at your identity provider.",
+    "sharedBadge": "Shared redirect URI"
+  },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "tDSYNNEXSettingsFailedToLoad": "TD SYNNEX settings failed to load.",
@@ -6519,7 +6545,17 @@
     "tDSYNNEXPriceFileSyncQueued": "TD SYNNEX Price File sync queued",
     "tDSYNNEXPriceFileSyncCouldNotBeQueued": "TD SYNNEX Price File sync could not be queued.",
     "tDSYNNEXPriceFileSearchFailed": "TD SYNNEX Price File search failed.",
-    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "TD SYNNEX Price File search failed (invalid response)."
+    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "TD SYNNEX Price File search failed (invalid response).",
+    "serverKey": "Server key (SHA256)",
+    "serverKeyPinnedOnFirstConnection": "Pinned on the first successful connection",
+    "serverKeyChanged": "The SFTP server presented a different key than the pinned one. Connections are refused until an administrator accepts the new key.",
+    "serverKeyPinned": "Pinned:",
+    "serverKeyPresented": "Presented:",
+    "serverKeyAcceptOnlyIfConfirmed": "Accept the new key only if TD SYNNEX has confirmed that its server key changed.",
+    "serverKeyAccept": "Accept new key",
+    "serverKeyAccepting": "Accepting...",
+    "serverKeyAccepted": "TD SYNNEX server key accepted.",
+    "serverKeyCouldNotBeAccepted": "TD SYNNEX server key could not be accepted."
   },
   "themingSettings": {
     "light": "Light",

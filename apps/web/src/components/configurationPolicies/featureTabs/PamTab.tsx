@@ -8,6 +8,9 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { hasPermission } from "@/lib/permissions";
+import { useAuthStore } from "../../../stores/auth";
+import { FeatureReadOnlyContext, useFeatureReadOnly } from "./featureEditing";
 type PamSettings = {
   uacInterceptionEnabled: boolean;
 };
@@ -24,6 +27,14 @@ export default function PamTab({
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  // These settings decide elevation capture on every device the policy
+  // reaches; the API takes them only from a user with pam.manage_policy. For
+  // anyone else the tab is read-only (the policy's other tabs save their own
+  // links as before). An unknown permission list is left to the server, as
+  // the page's own devices.write rule does (page/viewerAccess.ts).
+  const permissions = useAuthStore((s) => s.user?.permissions);
+  const lacksManagePolicy = Array.isArray(permissions) && !hasPermission(permissions, "pam", "manage_policy");
+  const readOnly = useFeatureReadOnly() || lacksManagePolicy;
   const isInherited = !!parentLink && !existingLink;
   const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
@@ -61,6 +72,7 @@ export default function PamTab({
   };
   const meta = FEATURE_META.pam;
   return (
+    <FeatureReadOnlyContext.Provider value={readOnly}>
     <FeatureTabShell
       featureType="pam"
       title={meta.label}
@@ -75,6 +87,11 @@ export default function PamTab({
       {...change.shellProps}
     >
       <div className="space-y-6">
+        {lacksManagePolicy && (
+          <p data-testid="pam-tab-manage-policy-notice" className="text-xs text-muted-foreground">
+            {i18n.t("policies:configurationPolicies.featureTabs.pamTab.requiresManagePolicy")}
+          </p>
+        )}
         {/* UAC interception toggle */}
         <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
           <div>
@@ -92,6 +109,7 @@ export default function PamTab({
           <button
             type="button"
             data-testid="pam-tab-capture-toggle"
+            disabled={readOnly}
             onClick={() =>
               setSettings((prev) => ({
                 ...prev,
@@ -130,5 +148,6 @@ export default function PamTab({
         </div>
       </div>
     </FeatureTabShell>
+    </FeatureReadOnlyContext.Provider>
   );
 }

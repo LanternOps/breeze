@@ -9,7 +9,7 @@ describe('renderEnvTest', () => {
     expect(body).toContain('DATABASE_URL_APP=postgresql://breeze_app:breeze_test@localhost:54321/breeze_test');
     expect(body).toContain('BREEZE_APP_DB_PASSWORD=breeze_test');
     expect(body).toContain('POSTGRES_PASSWORD=breeze_test');
-    expect(body).toContain('REDIS_URL=redis://localhost:61234');
+    expect(body).toContain('REDIS_URL=redis://:breeze_test@localhost:61234');
     expect(body.endsWith('\n')).toBe(true);
   });
 

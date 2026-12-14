@@ -6,8 +6,12 @@
 //
 //   drift  node scripts/prod/caddy-route-parity.mjs drift --running <file|-> [--repo <file>] [--allow @a,@b]
 //          Every named matcher in the repo file must exist in the running file
-//          (extra hosted-only matchers are fine), and every /billing/<page>
-//          web carve-out must route to web:4321 ahead of the /billing sidecar.
+//          (extra hosted-only matchers are fine), every client request header
+//          the repo file strips (`request_header -Name`) must be stripped there
+//          too (at the site level of every forwarding site block, outside any
+//          handler other than a sole matcherless `route`, for headers every
+//          repo site block strips there), and every /billing/<page> web carve-out must route to web:4321
+//          ahead of the /billing sidecar.
 //   smoke  node scripts/prod/caddy-route-parity.mjs smoke --url https://<host> [--repo <file>]
 //          Unauthenticated GET of /billing and of each carve-out page; a page
 //          whose response is byte-identical to /billing is being served by
@@ -88,6 +92,110 @@ export function webBillingCarveouts(text) {
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/**
+ * Request headers the file removes from client requests (`request_header -Name`),
+ * keyed by lower-case name with the spelling first seen.
+ */
+export function strippedRequestHeaders(text) {
+  const out = new Map();
+  for (const m of stripComments(text).matchAll(/^[ \t]*request_header[ \t]+-([\w-]+)[ \t]*$/gm)) {
+    const key = m[1].toLowerCase();
+    if (!out.has(key)) out.set(key, m[1]);
+  }
+  return out;
+}
+
+/**
+ * Top-level site blocks that forward requests (contain a `reverse_proxy`):
+ * address line and body. The global options block and snippets are skipped.
+ */
+export function proxySiteBlocks(text) {
+  const clean = stripComments(text);
+  const out = [];
+  let depth = 0;
+  let lineStart = 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (ch === '\n') lineStart = i + 1;
+    else if (ch === '{') {
+      if (depth === 0) {
+        const address = clean.slice(lineStart, i).trim();
+        const body = blockBody(clean, i);
+        if (address && !address.startsWith('(') && /^\s*reverse_proxy\b/m.test(body)) out.push({ address, body });
+        i += body.length + 1;
+        continue;
+      }
+      depth += 1;
+    } else if (ch === '}') depth = Math.max(0, depth - 1);
+  }
+  return out;
+}
+
+/**
+ * The directives written directly in a block body, with every nested block
+ * (`handle`, `route`, matcher blocks, ...) left out. A directive inside a
+ * handler applies only to the requests that handler takes, not to the site.
+ */
+export function siteLevelText(body) {
+  let out = '';
+  let depth = 0;
+  for (const ch of body) {
+    if (ch === '{') depth += 1;
+    else if (ch === '}') depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += ch;
+  }
+  return out;
+}
+
+/**
+ * Top-level nested blocks of a block body: the opener text before `{` and the
+ * block's own body.
+ */
+function nestedBlocks(body) {
+  const out = [];
+  let depth = 0;
+  let lineStart = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (ch === '\n') lineStart = i + 1;
+    else if (ch === '{') {
+      if (depth === 0) {
+        const inner = blockBody(body, i);
+        out.push({ opener: body.slice(lineStart, i).trim(), body: inner });
+        i += inner.length + 1;
+        continue;
+      }
+      depth += 1;
+    } else if (ch === '}') depth = Math.max(0, depth - 1);
+  }
+  return out;
+}
+
+/**
+ * Request headers a site strips from every request it forwards: the strips
+ * written at its site level, plus, when the site's only forwarding path is
+ * one matcherless `route` block (whose directives run in written order for
+ * every request), the strips that block writes before its first
+ * `reverse_proxy`. A strip in a matched or exclusive handler covers only part
+ * of the site and does not count.
+ */
+export function siteWideStrips(body) {
+  const strips = strippedRequestHeaders(siteLevelText(body));
+  if (/^\s*reverse_proxy\b/m.test(siteLevelText(body))) return strips;
+  const forwarding = nestedBlocks(body).filter(block => /^\s*reverse_proxy\b/m.test(block.body));
+  if (forwarding.length !== 1 || forwarding[0].opener !== 'route') return strips;
+  // Every forwarding path of the route must be a top-level `reverse_proxy` of
+  // it: one inside a nested handler may run before the strip.
+  if (nestedBlocks(forwarding[0].body).some(block => /^\s*reverse_proxy\b/m.test(block.body))) return strips;
+  const routeText = siteLevelText(forwarding[0].body);
+  const firstProxy = routeText.search(/^[ \t]*reverse_proxy\b/m);
+  if (firstProxy < 0) return strips;
+  for (const [key, name] of strippedRequestHeaders(routeText.slice(0, firstProxy))) {
+    if (!strips.has(key)) strips.set(key, name);
+  }
+  return strips;
+}
+
 /** Human-readable drift problems; empty array = parity. */
 export function checkDrift(repoText, runningText, { allow = [] } = {}) {
   const problems = [];
@@ -101,6 +209,28 @@ export function checkDrift(repoText, runningText, { allow = [] } = {}) {
   for (const name of [...new Set(routes(repoText).map(h => h.name))].sort()) {
     if (running.has(name) && !runningHandles.has(name) && !allow.includes(name)) {
       problems.push(`missing handle ${name}: the running Caddyfile defines the matcher but never routes it`);
+    }
+  }
+  const runningStrips = strippedRequestHeaders(runningText);
+  for (const [key, name] of [...strippedRequestHeaders(repoText)].sort()) {
+    if (!runningStrips.has(key) && !allow.includes(name)) {
+      problems.push(`missing header strip ${name}: the repo Caddyfile removes this client-supplied request header, the running one never does`);
+    }
+  }
+  // Per site: a header every forwarding site of the repo file strips must be
+  // stripped by every forwarding site of the running file, so a copy that
+  // strips it in one site block but not another is drift. Only strips that
+  // cover the whole site count (`siteWideStrips`): one moved into a single
+  // handler no longer covers the site's other routes.
+  const repoSites = proxySiteBlocks(repoText).map(site => siteWideStrips(site.body));
+  const everySiteStrips = repoSites.length === 0 ? [] : [...repoSites[0]]
+    .filter(([key]) => repoSites.every(strips => strips.has(key)));
+  for (const site of proxySiteBlocks(runningText)) {
+    const strips = siteWideStrips(site.body);
+    for (const [key, name] of everySiteStrips.sort()) {
+      if (runningStrips.has(key) && !strips.has(key) && !allow.includes(name)) {
+        problems.push(`missing header strip ${name} in site ${site.address}: every site block of the repo Caddyfile removes it, this one does not`);
+      }
     }
   }
   const repoCarveouts = webBillingCarveouts(repoText);

@@ -178,7 +178,7 @@ func TestRollbackSwapJournalRecoversEveryInterruptedBoundary(t *testing.T) {
 	for failAfter := 0; failAfter < 2; failAfter++ {
 		t.Run(string(rune('1'+failAfter)), func(t *testing.T) {
 			dir := t.TempDir()
-			set := RollbackSwapSet{DirectiveID: "rollback-id", JournalPath: filepath.Join(dir, "rollback.json")}
+			set := RollbackSwapSet{DirectiveID: "rollback-id", DirectiveDigest: testRollbackDigest, JournalPath: filepath.Join(dir, "rollback.json")}
 			for _, name := range []string{"agent", "backup"} {
 				live := filepath.Join(dir, name)
 				staged := filepath.Join(dir, name+".staged")
@@ -202,7 +202,7 @@ func TestRollbackSwapJournalRecoversEveryInterruptedBoundary(t *testing.T) {
 			if _, err := os.Stat(set.JournalPath); err != nil {
 				t.Fatalf("recoverable journal missing: %v", err)
 			}
-			if err := RecoverRollbackSwap(set.JournalPath); err != nil {
+			if err := RecoverRollbackSwap(set.JournalPath, bindingForSet(set)); err != nil {
 				t.Fatalf("recover: %v", err)
 			}
 			for _, name := range []string{"agent", "backup"} {
@@ -220,7 +220,7 @@ func TestRollbackSwapJournalRecoversEveryInterruptedBoundary(t *testing.T) {
 
 func TestRollbackSwapCommitsCompleteTargetSet(t *testing.T) {
 	dir := t.TempDir()
-	set := RollbackSwapSet{DirectiveID: "rollback-id", JournalPath: filepath.Join(dir, "rollback.json")}
+	set := RollbackSwapSet{DirectiveID: "rollback-id", DirectiveDigest: testRollbackDigest, JournalPath: filepath.Join(dir, "rollback.json")}
 	for _, name := range []string{"agent", "backup"} {
 		live := filepath.Join(dir, name)
 		staged := filepath.Join(dir, name+".staged")
@@ -252,7 +252,7 @@ func TestRollbackSwapCommitsCompleteTargetSet(t *testing.T) {
 func TestRollbackSwapRetainsOldSetUntilHealthCommit(t *testing.T) {
 	newSet := func(t *testing.T) RollbackSwapSet {
 		dir := t.TempDir()
-		set := RollbackSwapSet{DirectiveID: "rollback-id", JournalPath: filepath.Join(dir, "rollback.json")}
+		set := RollbackSwapSet{DirectiveID: "rollback-id", DirectiveDigest: testRollbackDigest, JournalPath: filepath.Join(dir, "rollback.json")}
 		for _, name := range []string{"agent", "backup"} {
 			live := filepath.Join(dir, name)
 			staged := filepath.Join(dir, name+".staged")
@@ -274,7 +274,7 @@ func TestRollbackSwapRetainsOldSetUntilHealthCommit(t *testing.T) {
 		if _, err := os.Stat(set.JournalPath); err != nil {
 			t.Fatal("recoverable journal was not retained")
 		}
-		if err := RecoverRollbackSwap(set.JournalPath); err != nil {
+		if err := RecoverRollbackSwap(set.JournalPath, bindingForSet(set)); err != nil {
 			t.Fatal(err)
 		}
 		for _, artifact := range set.Artifacts {
@@ -289,7 +289,7 @@ func TestRollbackSwapRetainsOldSetUntilHealthCommit(t *testing.T) {
 		if err := SwapRollbackArtifactsRetainingJournal(set); err != nil {
 			t.Fatal(err)
 		}
-		if err := CommitRollbackSwap(set.JournalPath); err != nil {
+		if err := CommitRollbackSwap(set.JournalPath, bindingForSet(set)); err != nil {
 			t.Fatal(err)
 		}
 		for _, artifact := range set.Artifacts {
@@ -316,9 +316,10 @@ func TestPrepareRollbackArtifactsLeavesLiveSetUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	journal, err := prepareRollbackArtifacts(RollbackSwapSet{
-		DirectiveID: "rollback-id",
-		JournalPath: journalPath,
-		Artifacts:   []RollbackSwapArtifact{{Component: RollbackComponentAgent, StagedPath: staged, LivePath: live}},
+		DirectiveID:     "rollback-id",
+		DirectiveDigest: testRollbackDigest,
+		JournalPath:     journalPath,
+		Artifacts:       []RollbackSwapArtifact{{Component: RollbackComponentAgent, StagedPath: staged, LivePath: live}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +337,7 @@ func TestPrepareRollbackArtifactsLeavesLiveSetUntouched(t *testing.T) {
 	if _, err := os.Stat(journal.Artifacts[0].NewPath); err != nil {
 		t.Fatalf("detached target copy missing: %v", err)
 	}
-	if err := recoverRollbackSwapInline(journalPath); err != nil {
+	if err := recoverRollbackSwapInline(journalPath, journal); err != nil {
 		t.Fatal(err)
 	}
 }

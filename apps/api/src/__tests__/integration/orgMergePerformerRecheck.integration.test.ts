@@ -28,6 +28,7 @@ import { auditLogs, organizations, partnerUsers, users } from '../../db/schema';
 import { createOrganization, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 import { processOrgMergeJob } from '../../jobs/orgMerge';
+import { createOrgJobRequest } from '../../services/orgJobRequests';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL && !!process.env.DATABASE_URL_APP);
 
@@ -36,6 +37,15 @@ async function fixture() {
   const loser = await withSystemDbAccessContext(() =>
     createOrganization({ partnerId: env.partner.id, name: 'Synthetic merge loser' }),
   );
+  const request = await createOrgJobRequest({
+    kind: 'org_merge',
+    subjectOrgId: loser.id,
+    survivorOrgId: env.organization.id,
+    subjectPartnerId: env.partner.id,
+    requestedBy: env.user.id,
+    basis: 'org_merge',
+    confirmation: 'Synthetic merge loser',
+  });
   const job = {
     name: 'org-merge',
     id: `org-merge-${loser.id}`,
@@ -43,6 +53,7 @@ async function fixture() {
       loserOrgId: loser.id,
       survivorOrgId: env.organization.id,
       partnerId: env.partner.id,
+      requestId: request.id,
       performedBy: env.user.id,
       performedByEmail: env.user.email,
     },
@@ -78,6 +89,31 @@ describe('org merge job re-checks the requesting user at execution time', () => 
 
     await expect(processOrgMergeJob(job)).resolves.toMatchObject({ jobId: job.id });
     expect(executeOrgMergeMock).toHaveBeenCalledOnce();
+  });
+
+  runDb('refuses a merge job that names no request record, for a requester who would otherwise qualify', async () => {
+    const { loser, job } = await fixture();
+    const { requestId: _omit, ...withoutRequest } = job.data;
+
+    await expect(processOrgMergeJob({ ...job, data: withoutRequest })).rejects.toMatchObject({ name: 'UnrecoverableError' });
+
+    expect(executeOrgMergeMock).not.toHaveBeenCalled();
+    expect(await loserRow(loser.id)).toEqual({ status: 'active', deletedAt: null });
+    const audits = await failedAudit(loser.id);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.details).toMatchObject({ reason: 'request_missing' });
+  });
+
+  runDb('refuses a merge job whose request names another survivor', async () => {
+    const { env, loser, job } = await fixture();
+    const other = await withSystemDbAccessContext(() =>
+      createOrganization({ partnerId: env.partner.id, name: 'Synthetic other survivor' }),
+    );
+
+    await expect(processOrgMergeJob({ ...job, data: { ...job.data, survivorOrgId: other.id } }))
+      .rejects.toMatchObject({ name: 'UnrecoverableError' });
+    expect(executeOrgMergeMock).not.toHaveBeenCalled();
+    expect(await loserRow(loser.id)).toEqual({ status: 'active', deletedAt: null });
   });
 
   runDb('refuses a queued merge whose requester was deactivated, without touching the organization', async () => {

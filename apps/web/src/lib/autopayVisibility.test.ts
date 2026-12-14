@@ -1,69 +1,87 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
 
-const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../stores/auth', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../stores/auth')>()),
-  fetchWithAuth,
+const { jwt, perms, fetchWithAuthMock } = vi.hoisted(() => ({
+  jwt: { current: { scope: null } as { scope: string | null }, token: null as string | null },
+  perms: { current: undefined as Array<{ resource: string; action: string }> | undefined },
+  fetchWithAuthMock: vi.fn(),
 }));
 
-import { useAuthStore } from '../stores/auth';
+vi.mock('./authScope', () => ({ getJwtClaims: () => jwt.current }));
+vi.mock('../stores/auth', () => ({
+  fetchWithAuth: fetchWithAuthMock,
+  useAuthStore: (select: (s: {
+    user: { permissions: typeof perms.current } | null; tokens: { accessToken: string } | null;
+  }) => unknown) => select({ user: { permissions: perms.current }, tokens: jwt.token ? { accessToken: jwt.token } : null }),
+}));
+
 import { useAutopayEnabled } from './autopayVisibility';
 
-function makeToken(payload: Record<string, unknown>): string {
-  const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const body = btoa(JSON.stringify(payload)).replace(/=/g, '');
-  return `${header}.${body}.sig`;
-}
-
-function signIn(payload: Record<string, unknown>) {
-  useAuthStore.setState({ tokens: { accessToken: makeToken(payload), expiresInSeconds: 900 } as never });
-}
-
-const PAYMENT_SETTINGS = '/partner/billing/payment-settings';
+const settingsResponse = (autopayEnabled: boolean) =>
+  new Response(JSON.stringify({ autopayEnabled }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 beforeEach(() => {
-  fetchWithAuth.mockReset();
-  fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ autopayEnabled: true }), { status: 200 }));
-  useAuthStore.setState({ tokens: null });
+  fetchWithAuthMock.mockReset().mockResolvedValue(settingsResponse(true));
+  jwt.current = { scope: 'partner' };
+  jwt.token = 'token-1';
+  perms.current = [{ resource: 'billing', action: 'manage' }];
 });
 
-afterEach(() => {
-  useAuthStore.setState({ tokens: null });
-});
-
-// #13578: GET /partner/billing/payment-settings is requireScope('partner'), so
-// any other scope is refused with a 403 on every page that renders the sidebar.
 describe('useAutopayEnabled', () => {
-  it('reads payment settings for a partner-scoped user', async () => {
-    signIn({ scope: 'partner', partnerId: 'p-1' });
+  it('asks for the payment settings when a partner session can manage billing, and reports the answer', async () => {
     const { result } = renderHook(() => useAutopayEnabled());
     await waitFor(() => expect(result.current).toBe(true));
-    expect(fetchWithAuth).toHaveBeenCalledWith(PAYMENT_SETTINGS);
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/partner/billing/payment-settings');
   });
 
-  it('does not request partner payment settings for an organization-scoped user', async () => {
-    signIn({ scope: 'organization', orgId: 'o-1', partnerId: 'p-1' });
+  it('asks for an admin holding every permission', async () => {
+    perms.current = [{ resource: '*', action: '*' }];
     const { result } = renderHook(() => useAutopayEnabled());
-    await act(async () => { await Promise.resolve(); });
-    expect(fetchWithAuth).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current).toBe(true));
+  });
+
+  it.each([
+    ['a partner technician (no billing grant)', [{ resource: 'devices', action: 'read' }]],
+    ['billing staff who only read invoices', [{ resource: 'invoices', action: 'read' }]],
+    ['permissions not loaded yet', undefined],
+  ])('does not ask for %s, since nothing it unlocks is open to them', async (_who, granted) => {
+    perms.current = granted;
+    const { result } = renderHook(() => useAutopayEnabled());
+    await Promise.resolve();
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
     expect(result.current).toBe(false);
   });
 
-  it('does not request partner payment settings for a system-scoped user', async () => {
-    signIn({ scope: 'system' });
+  it.each([
+    ['an organization session', 'organization'],
+    ['a session whose token has not arrived', null],
+  ])('does not ask for %s', async (_who, scope) => {
+    jwt.current = { scope };
+    jwt.token = scope ? 'token-1' : null;
     renderHook(() => useAutopayEnabled());
-    await act(async () => { await Promise.resolve(); });
-    expect(fetchWithAuth).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
   });
 
-  it('waits for the token on a cold load, then reads once it lands as partner', async () => {
-    const { result } = renderHook(() => useAutopayEnabled());
-    await act(async () => { await Promise.resolve(); });
-    expect(fetchWithAuth).not.toHaveBeenCalled();
-
-    act(() => signIn({ scope: 'partner', partnerId: 'p-1' }));
+  it('asks once the partner token arrives after the first render', async () => {
+    jwt.current = { scope: null };
+    jwt.token = null;
+    const { result, rerender } = renderHook(() => useAutopayEnabled());
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
+    jwt.current = { scope: 'partner' };
+    jwt.token = 'token-2';
+    rerender();
     await waitFor(() => expect(result.current).toBe(true));
-    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuthMock).toHaveBeenCalledOnce();
+  });
+
+  it('asks once the grant arrives after the first render', async () => {
+    perms.current = undefined;
+    const { result, rerender } = renderHook(() => useAutopayEnabled());
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
+    perms.current = [{ resource: 'billing', action: 'manage' }];
+    rerender();
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(fetchWithAuthMock).toHaveBeenCalledOnce();
   });
 });

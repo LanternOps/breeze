@@ -36,7 +36,7 @@ process.env.DATABASE_URL ||= 'postgresql://breeze_test:breeze_test@localhost:543
 process.env.DATABASE_URL_APP ||= 'postgresql://breeze_app:breeze_test@localhost:5433/breeze_test';
 process.env.BREEZE_APP_DB_PASSWORD ||= 'breeze_test';
 process.env.POSTGRES_PASSWORD ||= 'breeze_test';
-process.env.REDIS_URL ||= 'redis://localhost:6380';
+process.env.REDIS_URL ||= 'redis://:breeze_test@localhost:6380';
 process.env.JWT_SECRET ||= 'test-jwt-secret-must-be-at-least-32-characters-long';
 process.env.NODE_ENV ||= 'test';
 

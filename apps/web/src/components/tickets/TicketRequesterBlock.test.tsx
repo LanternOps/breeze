@@ -63,7 +63,7 @@ describe('TicketRequesterBlock requester contact trust', () => {
     it('sends a contact link, not a portal login or stale snapshot, when the requester changes', async () => {
       const onSave = vi.fn();
       renderBlock(null, vi.fn(), onSave);
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      expect(fetchMock).not.toHaveBeenCalled();
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
       await screen.findByRole('option', { name: 'Contact Two (two@example.com)' });
       expect(screen.getByRole('option', { name: 'Portal User (portal@example.com)' })).toBeTruthy();
@@ -81,17 +81,59 @@ describe('TicketRequesterBlock requester contact trust', () => {
       expect(onSave).not.toHaveBeenCalled();
     });
 
-    it.each(['new@example.com', ''])('opts into contact creation only for a newly saved email (%s)', async (email) => {
+    it.each([
+      { email: 'new@example.com', optIn: false },
+      { email: 'new@example.com', optIn: true },
+      { email: '', optIn: false },
+    ])('creates a contact only after explicit opt-in: %o', async ({ email, optIn }) => {
       const onSave = vi.fn();
       renderBlock(null, vi.fn(), onSave);
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
       fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: '__manual__' } });
       fireEvent.change(screen.getByTestId('ticket-workbench-requester-name'), { target: { value: 'New Person' } });
       fireEvent.change(screen.getByTestId('ticket-workbench-requester-email'), { target: { value: email } });
+      const checkbox = screen.getByTestId('ticket-workbench-save-requester-contact');
+      expect(checkbox).not.toBeChecked();
+      if (optIn) fireEvent.click(checkbox);
+      if (!email) expect(checkbox).toBeDisabled();
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
       expect(onSave).toHaveBeenCalledWith({
         submittedBy: null, submitterName: 'New Person', submitterEmail: email || null,
-        ...(email ? { saveRequesterContact: true } : { requesterContactId: null }),
+        ...(optIn ? { saveRequesterContact: true } : { requesterContactId: null }),
+      });
+    });
+
+    it('clears opt-in when changing the email, changing the selection, or reopening the editor', () => {
+      renderBlock(null);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: '__manual__' } });
+      const checkbox = () => screen.getByTestId('ticket-workbench-save-requester-contact');
+      fireEvent.click(checkbox());
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-email'), { target: { value: 'other@example.com' } });
+      expect(checkbox()).not.toBeChecked();
+      fireEvent.click(checkbox());
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: '' } });
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: '__manual__' } });
+      expect(checkbox()).not.toBeChecked();
+      fireEvent.click(checkbox());
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-cancel'));
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: '__manual__' } });
+      expect(checkbox()).not.toBeChecked();
+    });
+
+    it('saves an otherwise unchanged manual requester when contact creation is explicitly selected', () => {
+      const onSave = vi.fn();
+      render(<TicketRequesterBlock ticket={{
+        id: 'tk-1', orgId: 'org-1', submittedBy: null, requesterContactId: null,
+        submitterName: 'Pat', submitterEmail: 'pat@example.com',
+      } as never} merged={false}
+        callerRevision={0} onCallerChanged={vi.fn()} onSave={onSave} onContactConfirmed={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      fireEvent.click(screen.getByTestId('ticket-workbench-save-requester-contact'));
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+      expect(onSave).toHaveBeenCalledWith({
+        submittedBy: null, submitterName: 'Pat', submitterEmail: 'pat@example.com', saveRequesterContact: true,
       });
     });
   });

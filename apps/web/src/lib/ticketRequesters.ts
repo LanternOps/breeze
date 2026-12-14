@@ -32,12 +32,9 @@ export async function loadTicketRequesters(orgId: string): Promise<TicketRequest
   const contacts = async (): Promise<TicketRequesterOption[]> => {
     const options: TicketRequesterOption[] = [];
     try {
-      for (let page = 1; ; page += 1) {
-        const result = await contactsPage(orgId, page);
-        for (const contact of result.data) {
-          options.push({ ...contact, id: contactRequesterValue(contact.id), contactId: contact.id });
-        }
-        if (result.data.length === 0 || options.length >= result.total) break;
+      const result = await contactsPage(orgId, 1);
+      for (const contact of result.data.slice(0, 100)) {
+        options.push({ ...contact, id: contactRequesterValue(contact.id), contactId: contact.id });
       }
     } catch (error) {
       // Contact access is separately permission-gated; portal/manual choices remain usable.

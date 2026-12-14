@@ -76,11 +76,44 @@ export function parentAliases(pred: string | null, parent: string): string[] {
   return aliases;
 }
 
+// `SELECT [public.]<fn>() [AS <name>]` wrapped in parentheses: one lookup of
+// the caller's tenant context, evaluated once per statement.
+function contextLookupSource(fn: string): string {
+  return `\\(\\s*SELECT\\s+(?:public\\.)?${fn}\\(\\s*\\)(?:\\s+AS\\s+[A-Za-z_][A-Za-z0-9_]*)?\\s*\\)`;
+}
+
+/**
+ * Regex source for an org-access call on `argSource` in either stored form:
+ *   [public.]breeze_has_org_access(<arg>)
+ *   [public.]breeze_has_org_access(<arg>, (SELECT breeze_current_scope()),
+ *                                         (SELECT breeze_accessible_org_ids()))
+ * The second form evaluates the caller's tenant context once per statement;
+ * it counts only with exactly those two lookups. Spacing, the `public.`
+ * prefixes and each lookup's ` AS <name>` are optional. The helper itself is
+ * accepted only bare or qualified by `public.`: it may not follow a dot or an
+ * identifier character. Adds no capture groups of its own, so a caller's
+ * groups in `argSource` keep their numbers.
+ */
+export function orgAccessCallSource(argSource: string): string {
+  const lookups =
+    `\\s*,\\s*${contextLookupSource('breeze_current_scope')}` +
+    `\\s*,\\s*${contextLookupSource('breeze_accessible_org_ids')}`;
+  return `(?<![.\\w$])(?:public\\.)?breeze_has_org_access\\(\\s*(?:${argSource})(?:${lookups})?\\s*\\)`;
+}
+
+/** True when `pred` calls breeze_has_org_access(<column>) in either stored form. */
+export function predicateCallsOrgAccessOn(pred: string | null, column: string): boolean {
+  const text = normalizePredicate(pred);
+  if (text === '') return false;
+  return new RegExp(orgAccessCallSource(escapeRegExp(column)), 'i').test(text);
+}
+
+// The partner-access call has one stored form.
+const PARTNER_CALL_PREFIX = '\\bbreeze_has_partner_access\\(\\s*';
+
 function helperOnAlias(text: string, alias: string): boolean {
-  const re = new RegExp(
-    `\\bbreeze_has_(?:org|partner)_access\\(\\s*${escapeRegExp(alias)}\\.(?:org_id|partner_id)\\s*\\)`,
-    'i',
-  );
+  const arg = `${escapeRegExp(alias)}\\.(?:org_id|partner_id)`;
+  const re = new RegExp(`${orgAccessCallSource(arg)}|${PARTNER_CALL_PREFIX}${arg}\\s*\\)`, 'i');
   return re.test(text);
 }
 
@@ -111,7 +144,7 @@ export function predicateCoversOrgAxis(pred: string | null, table: string, idKey
   if (text === '') return false;
   const column = idKeyed ? 'id' : 'org_id';
   const re = new RegExp(
-    `\\bbreeze_has_org_access\\(\\s*(?:(?:public\\.)?${escapeRegExp(table)}\\.)?${column}\\s*\\)`,
+    orgAccessCallSource(`(?:(?:public\\.)?${escapeRegExp(table)}\\.)?${column}`),
     'i',
   );
   return re.test(text);
@@ -173,8 +206,10 @@ export function predicateHasParentOrgCheck(pred: string | null): boolean {
     const alias = m[2] && !NOT_AN_ALIAS.has(m[2].toLowerCase()) ? m[2].toLowerCase() : table;
     aliasToTable.set(alias, table);
   }
-  for (const m of text.matchAll(/\bbreeze_has_(?:org|partner)_access\(\s*([A-Za-z_][A-Za-z0-9_]*)\.(?:org_id|partner_id)\s*\)/gi)) {
-    const table = aliasToTable.get(m[1]!.toLowerCase());
+  const aliasArg = '([A-Za-z_][A-Za-z0-9_]*)\\.(?:org_id|partner_id)';
+  const call = new RegExp(`${orgAccessCallSource(aliasArg)}|${PARTNER_CALL_PREFIX}${aliasArg}\\s*\\)`, 'gi');
+  for (const m of text.matchAll(call)) {
+    const table = aliasToTable.get((m[1] ?? m[2])!.toLowerCase());
     if (table !== undefined && table !== 'users') return true;
   }
   return false;

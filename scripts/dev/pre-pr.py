@@ -107,9 +107,9 @@ def typecheck_env():
                 size = tokens[index + 1]
             if size.isdecimal():
                 heap = int(size)
-    if heap < 12288:
+    if heap < 14336:
         # Node uses the last value. Preserve quoting and unrelated caller options.
-        env["NODE_OPTIONS"] = (options + " --max-old-space-size=12288").strip()
+        env["NODE_OPTIONS"] = (options + " --max-old-space-size=14336").strip()
     return env
 
 

@@ -115,7 +115,7 @@ describe('SNMP metrics retention worker', () => {
     createSnmpRetentionWorker();
 
     const result = await capturedWorkerProcessor.current!({
-      data: { retentionDays: 7, batchSize: 4, maxBatches: 5 },
+      data: { retentionDays: 60, batchSize: 4, maxBatches: 5 },
     });
 
     // ONE short context per batch, not one spanning the whole sweep:
@@ -137,7 +137,7 @@ describe('SNMP metrics retention worker', () => {
       deletedCount: 10,
       batches: 3,
       hasMore: false,
-      retentionDays: 7,
+      retentionDays: 60,
     });
     expect(warnSpy).not.toHaveBeenCalled();
   });
@@ -149,7 +149,7 @@ describe('SNMP metrics retention worker', () => {
     createSnmpRetentionWorker();
 
     const result = await capturedWorkerProcessor.current!({
-      data: { retentionDays: 7, batchSize: 4, maxBatches: 2 },
+      data: { retentionDays: 60, batchSize: 4, maxBatches: 2 },
     });
 
     expect(dbExecuteMock).toHaveBeenCalledTimes(2);

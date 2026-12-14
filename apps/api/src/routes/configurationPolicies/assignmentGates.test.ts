@@ -14,8 +14,12 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
 vi.mock('../../middleware/auth', () => ({
   hasSatisfiedMfa: vi.fn(() => mfaState.satisfied),
 }));
+const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForceMock: vi.fn() }));
+vi.mock('../../services/configPolicyExecutableRules', () => ({
+  softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
+}));
 
-import { checkAddArming, checkAddLevel, checkPolicyAssignableBy } from './assignmentGates';
+import { checkAddArming, checkAddLevel, checkPolicyAssignableBy, policyArmsGatedFeature } from './assignmentGates';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../../services/configurationPolicy';
 import { HP_CMSL_EULA_ID } from '@breeze/shared/validators';
 
@@ -46,6 +50,17 @@ const ARMED_OEM = {
   },
 };
 
+const ENABLED_AGENTS = {
+  id: 'agents-link',
+  featureType: 'security_agents',
+  inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: true }] },
+};
+const DISABLED_AGENTS = {
+  id: 'agents-own',
+  featureType: 'security_agents',
+  inlineSettings: { version: 1, agents: [{ vendor: 'huntress', enabled: false }] },
+};
+
 function policy(over: Record<string, unknown> = {}): any {
   return {
     id: 'policy-1', orgId: ORG_ID, partnerId: null, name: 'P',
@@ -58,6 +73,7 @@ describe('assignment gates (one module for the single POST and Apply)', () => {
     vi.clearAllMocks();
     mfaState.satisfied = true;
     canManagePartnerWideMock.mockReturnValue(true);
+    executableRulesInForceMock.mockReset().mockResolvedValue(false);
   });
 
   describe('checkPolicyAssignableBy', () => {
@@ -97,52 +113,124 @@ describe('assignment gates (one module for the single POST and Apply)', () => {
   });
 
   describe('checkAddArming', () => {
-    it('admits a policy that arms nothing for a write-only caller', () => {
-      expect(checkAddArming(AUTH, WRITE_ONLY, policy())).toEqual({ ok: true });
+    it('admits a policy that arms nothing for a write-only caller', async () => {
+      expect(await checkAddArming(AUTH, WRITE_ONLY, policy())).toEqual({ ok: true });
     });
 
-    it('refuses an own HP CMSL collecting link without execute', () => {
-      const result = checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [COLLECTING_LINK] }));
+    it('refuses an own HP CMSL collecting link without execute', async () => {
+      const result = await checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [COLLECTING_LINK] }));
       expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'HP_CMSL_EXECUTE_REQUIRED' } });
     });
 
-    it('refuses an inherited HP CMSL collecting link without execute', () => {
-      const result = checkAddArming(AUTH, WRITE_ONLY, policy({
+    it('refuses an inherited HP CMSL collecting link without execute', async () => {
+      const result = await checkAddArming(AUTH, WRITE_ONLY, policy({
         parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [COLLECTING_LINK] },
       }));
       expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'HP_CMSL_EXECUTE_REQUIRED' } });
     });
 
-    it('an own collection-off warranty link overrides a collecting parent', () => {
+    it('an own collection-off warranty link overrides a collecting parent', async () => {
       const own = { id: 'own', featureType: 'warranty', inlineSettings: { hpCmsl: { enabled: false } } };
-      expect(checkAddArming(AUTH, WRITE_ONLY, policy({
+      expect(await checkAddArming(AUTH, WRITE_ONLY, policy({
         parentPolicyId: 'parent', featureLinks: [own], parentPolicy: { id: 'parent', featureLinks: [COLLECTING_LINK] },
       }))).toEqual({ ok: true });
     });
 
-    it('an unresolvable parent fails closed', () => {
-      const result = checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: null }));
+    it('an unresolvable parent fails closed', async () => {
+      const result = await checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: null }));
       expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'HP_CMSL_EXECUTE_REQUIRED' } });
     });
 
-    it('refuses armed oem_updates without execute', () => {
-      const result = checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [ARMED_OEM] }));
+    it('refuses armed oem_updates without execute', async () => {
+      const result = await checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [ARMED_OEM] }));
       expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'oem_updates_execute_required' } });
     });
 
-    it('refuses armed oem_updates with execute but no MFA', () => {
+    it('refuses armed oem_updates with execute but no MFA', async () => {
       mfaState.satisfied = false;
-      const result = checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [ARMED_OEM] }));
+      const result = await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [ARMED_OEM] }));
       expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'MFA_REQUIRED' } });
     });
 
-    it('admits armed oem_updates and HP CMSL with execute and MFA', () => {
-      expect(checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [ARMED_OEM, COLLECTING_LINK] }))).toEqual({ ok: true });
+    it('admits armed oem_updates and HP CMSL with execute and MFA', async () => {
+      expect(await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [ARMED_OEM, COLLECTING_LINK] }))).toEqual({ ok: true });
     });
 
-    it('fails closed when permissions were never resolved', () => {
-      const result = checkAddArming(AUTH, undefined, policy({ featureLinks: [ARMED_OEM] }));
+    it('fails closed when permissions were never resolved', async () => {
+      const result = await checkAddArming(AUTH, undefined, policy({ featureLinks: [ARMED_OEM] }));
       expect(result).toMatchObject({ ok: false, status: 403 });
+    });
+
+    describe('security agents (an enabled vendor installs on every device reached)', () => {
+      it('refuses an own link with an enabled vendor without execute', async () => {
+        const result = await checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [ENABLED_AGENTS] }));
+        expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'security_agents_execute_required' } });
+      });
+
+      it('refuses an inherited link with an enabled vendor without execute', async () => {
+        const result = await checkAddArming(AUTH, WRITE_ONLY, policy({
+          parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [ENABLED_AGENTS] },
+        }));
+        expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'security_agents_execute_required' } });
+      });
+
+      it('an own link with every vendor disabled overrides an enabled parent', async () => {
+        expect(await checkAddArming(AUTH, WRITE_ONLY, policy({
+          parentPolicyId: 'parent', featureLinks: [DISABLED_AGENTS], parentPolicy: { id: 'parent', featureLinks: [ENABLED_AGENTS] },
+        }))).toEqual({ ok: true });
+      });
+
+      it('an own link with every vendor disabled arms nothing', async () => {
+        expect(await checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [DISABLED_AGENTS] }))).toEqual({ ok: true });
+      });
+
+      it('refuses with execute but no MFA', async () => {
+        mfaState.satisfied = false;
+        const result = await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [ENABLED_AGENTS] }));
+        expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'MFA_REQUIRED' } });
+      });
+
+      it('admits with execute and MFA', async () => {
+        expect(await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [ENABLED_AGENTS] }))).toEqual({ ok: true });
+      });
+    });
+
+    describe('a linked software policy whose executable rules are in force (they decide elevation requests)', () => {
+      const SW_ID = '77777777-7777-7777-7777-777777777777';
+      const swLink = (featurePolicyId: string | null) => ({ id: 'sw-link', featureType: 'software_policy', featurePolicyId });
+      const PAM = { permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'pam', action: 'manage_policy' }] } as any;
+
+      it('refuses a caller with devices.execute but no pam.manage_policy', async () => {
+        executableRulesInForceMock.mockResolvedValue(true);
+        const result = await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [swLink(SW_ID)] }));
+        expect(result).toMatchObject({ ok: false, status: 403, body: { code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+        expect(executableRulesInForceMock).toHaveBeenCalledWith(SW_ID);
+      });
+
+      it('refuses a link inherited from the parent, and fails closed on an unresolvable parent', async () => {
+        executableRulesInForceMock.mockResolvedValue(true);
+        expect(await checkAddArming(AUTH, EXECUTE, policy({
+          parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [swLink(SW_ID)] },
+        }))).toMatchObject({ ok: false, body: { code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+        executableRulesInForceMock.mockResolvedValue(false);
+        expect(await checkAddArming(AUTH, EXECUTE, policy({ parentPolicyId: 'parent', parentPolicy: null })))
+          .toMatchObject({ ok: false, body: { code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+      });
+
+      it('admits a linked policy whose executable rules are not in force, and never reads without a link', async () => {
+        expect(await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [swLink(SW_ID)] }))).toEqual({ ok: true });
+        executableRulesInForceMock.mockClear();
+        expect(await checkAddArming(AUTH, EXECUTE, policy())).toEqual({ ok: true });
+        expect(executableRulesInForceMock).not.toHaveBeenCalled();
+      });
+
+      it('admits pam.manage_policy with MFA; without MFA it is refused', async () => {
+        executableRulesInForceMock.mockResolvedValue(true);
+        expect(await checkAddArming(AUTH, PAM, policy({ featureLinks: [swLink(SW_ID)] }))).toEqual({ ok: true });
+        mfaState.satisfied = false;
+        expect(await checkAddArming(AUTH, PAM, policy({ featureLinks: [swLink(SW_ID)] })))
+          .toMatchObject({ ok: false, body: { code: 'MFA_REQUIRED' } });
+      });
     });
 
     // Strix finding (round 2) on #13626: an assignment is how a policy's
@@ -157,37 +245,99 @@ describe('assignment gates (one module for the single POST and Apply)', () => {
       const RUNS = auto([command]);
       const NOTIFY = auto([{ type: 'send_notification', notificationChannelId: 'chan-1' }]);
 
-      it('refuses an own enabled device-acting automation without execute', () => {
-        expect(checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [RUNS] })))
+      it('refuses an own enabled device-acting automation without execute', async () => {
+        expect(await checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks: [RUNS] })))
           .toMatchObject({ ok: false, status: 403, body: { code: 'AUTOMATION_EXECUTE_REQUIRED' } });
       });
 
-      it('refuses an inherited one without execute', () => {
-        expect(checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [RUNS] } })))
+      it('refuses an inherited one without execute', async () => {
+        expect(await checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [RUNS] } })))
           .toMatchObject({ ok: false, status: 403, body: { code: 'AUTOMATION_EXECUTE_REQUIRED' } });
       });
 
-      it('refuses with execute but no MFA', () => {
+      it('refuses with execute but no MFA', async () => {
         mfaState.satisfied = false;
-        expect(checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [RUNS] })))
+        expect(await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [RUNS] })))
           .toMatchObject({ ok: false, status: 403, body: { code: 'MFA_REQUIRED' } });
       });
 
-      it('admits with execute and MFA', () => {
-        expect(checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [RUNS] }))).toEqual({ ok: true });
+      it('admits with execute and MFA', async () => {
+        expect(await checkAddArming(AUTH, EXECUTE, policy({ featureLinks: [RUNS] }))).toEqual({ ok: true });
       });
 
-      it('admits a disabled, notify-only or absent automation, own or inherited, for a write-only caller', () => {
+      it('admits a disabled, notify-only or absent automation, own or inherited, for a write-only caller', async () => {
         for (const featureLinks of [[auto([command], { enabled: false })], [NOTIFY], []]) {
-          expect(checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks }))).toEqual({ ok: true });
-          expect(checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks } })))
+          expect(await checkAddArming(AUTH, WRITE_ONLY, policy({ featureLinks }))).toEqual({ ok: true });
+          expect(await checkAddArming(AUTH, WRITE_ONLY, policy({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks } })))
             .toEqual({ ok: true });
         }
         // An own notify-only link shields the inherited device-acting one.
-        expect(checkAddArming(AUTH, WRITE_ONLY, policy({
+        expect(await checkAddArming(AUTH, WRITE_ONLY, policy({
           parentPolicyId: 'parent', featureLinks: [NOTIFY], parentPolicy: { id: 'parent', featureLinks: [RUNS] },
         }))).toEqual({ ok: true });
       });
     });
+  });
+});
+
+describe('assigning or activating a policy that carries a pam link (it decides elevation capture on every device reached)', () => {
+  const WRITE = { permissions: [{ resource: 'devices', action: 'write' }] } as any;
+  const PAM = { permissions: [{ resource: 'devices', action: 'write' }, { resource: 'pam', action: 'manage_policy' }] } as any;
+  const pamLink = (uacInterceptionEnabled: boolean) => ({ id: 'pam-link', featureType: 'pam', featurePolicyId: null, inlineSettings: { uacInterceptionEnabled } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mfaState.satisfied = true;
+    canManagePartnerWideMock.mockReturnValue(true);
+    executableRulesInForceMock.mockReset().mockResolvedValue(false);
+  });
+
+  it('refuses a caller with devices.write and MFA but no pam.manage_policy, whichever way the link is set', async () => {
+    for (const on of [true, false]) {
+      expect(await checkAddArming(AUTH, WRITE, policy({ featureLinks: [pamLink(on)] })))
+        .toMatchObject({ ok: false, status: 403, body: { code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+    }
+  });
+
+  it('refuses a pam link inherited from the parent, and fails closed on an unresolvable parent', async () => {
+    expect(await checkAddArming(AUTH, WRITE, policy({
+      parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [pamLink(true)] },
+    }))).toMatchObject({ ok: false, status: 403, body: { code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+    expect(await checkAddArming(AUTH, WRITE, policy({ parentPolicyId: 'parent', parentPolicy: null })))
+      .toMatchObject({ ok: false, status: 403 });
+  });
+
+  it('admits pam.manage_policy with MFA; without MFA it is refused', async () => {
+    expect(await checkAddArming(AUTH, PAM, policy({ featureLinks: [pamLink(true)] }))).toEqual({ ok: true });
+    mfaState.satisfied = false;
+    expect(await checkAddArming(AUTH, PAM, policy({ featureLinks: [pamLink(true)] })))
+      .toMatchObject({ ok: false, body: { code: 'MFA_REQUIRED' } });
+  });
+
+  it('a policy with no pam link, own or inherited, is unaffected for the same caller', async () => {
+    const lifecycle = { id: 'l', featureType: 'device_lifecycle', inlineSettings: {} };
+    expect(await checkAddArming(AUTH, WRITE, policy({ featureLinks: [lifecycle] }))).toEqual({ ok: true });
+    expect(await checkAddArming(AUTH, WRITE, policy({
+      parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [lifecycle] },
+    }))).toEqual({ ok: true });
+  });
+
+  it('a setup door with no person behind it treats a pam link as gated', async () => {
+    expect(await policyArmsGatedFeature(policy({ featureLinks: [pamLink(false)] }))).toBe(true);
+    expect(await policyArmsGatedFeature(policy({ parentPolicyId: 'parent', parentPolicy: { featureLinks: [pamLink(true)] } }))).toBe(true);
+    expect(await policyArmsGatedFeature(policy())).toBe(false);
+  });
+
+  it('a setup door with no person behind it treats a device-acting automation as gated', async () => {
+    const automationLink = (actions: unknown[]) => ({
+      id: 'auto-link',
+      featureType: 'automation',
+      inlineSettings: { items: [{ name: 'A', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions }] },
+    });
+    const runs = automationLink([{ type: 'execute_command', command: 'whoami', shell: 'powershell' }]);
+    const notify = automationLink([{ type: 'send_notification', notificationChannelId: 'chan-1' }]);
+    expect(await policyArmsGatedFeature(policy({ featureLinks: [runs] }))).toBe(true);
+    expect(await policyArmsGatedFeature(policy({ parentPolicyId: 'parent', parentPolicy: { featureLinks: [runs] } }))).toBe(true);
+    expect(await policyArmsGatedFeature(policy({ featureLinks: [notify] }))).toBe(false);
   });
 });

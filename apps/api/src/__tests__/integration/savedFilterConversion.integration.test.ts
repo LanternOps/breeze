@@ -12,7 +12,7 @@
 import './setup';
 
 import { randomUUID } from 'crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -21,15 +21,44 @@ import { auditLogs, deviceGroupMemberships, deviceGroups, organizationUsers, org
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { executeOrgMerge } from '../../services/orgMerge';
 import {
+  processSavedFilterConversion,
   runSavedFilterConversion,
   type ConversionStateStore,
   type SavedFilterConversionOptions,
   type SavedFilterConversionReport,
 } from '../../jobs/savedFilterConversion';
 import { createOrganization, createPartner, createUser, setupTestEnvironment } from './db-utils';
-import { HAS_DB, WEB_RULE, WINDOWS_RULE, groupRow, memberOf, members, seedDevice, sorted, unique } from './deviceGroupSaveFixtures';
+import { HAS_DB, WEB_RULE, WINDOWS_RULE, call, groupRow, memberOf, members, seedDevice, setup, sorted, unique } from './deviceGroupSaveFixtures';
 
 const runDb = it.runIf(HAS_DB);
+
+/**
+ * `dropped`: an audit row written through `writeAuditEvent` (after the
+ * caller's transaction, on its own connection) is dropped, as if the process
+ * had died right after the conversion committed.
+ * `failConversionRow`: the conversion's success audit row is built with no
+ * action, so its insert fails (NOT NULL) inside the conversion's transaction.
+ */
+const deferredAudits = vi.hoisted(() => ({ dropped: false, failConversionRow: false }));
+vi.mock('../../services/auditEvents', async (original) => {
+  const actual = await original<typeof import('../../services/auditEvents')>();
+  return {
+    ...actual,
+    writeAuditEvent: (...args: Parameters<typeof actual.writeAuditEvent>) => {
+      if (!deferredAudits.dropped) actual.writeAuditEvent(...args);
+    },
+    buildAuditLogParams: (...args: Parameters<typeof actual.buildAuditLogParams>) => {
+      const params = actual.buildAuditLogParams(...args);
+      return deferredAudits.failConversionRow && params.action === 'device_group.converted_from_saved_filter'
+        ? { ...params, action: null as unknown as string }
+        : params;
+    },
+  };
+});
+
+const conversionAudits = (id: string) => sys(() => db.select({
+  id: auditLogs.id, orgId: auditLogs.orgId, actorType: auditLogs.actorType, result: auditLogs.result, details: auditLogs.details,
+}).from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, 'device_group.converted_from_saved_filter'))));
 
 function memoryStore(): ConversionStateStore & { keys: Map<string, string> } {
   const keys = new Map<string, string>();
@@ -304,10 +333,55 @@ describe('saved filter conversion (enforce)', () => {
     expect(report).toMatchObject({ converted: 0, changedDuringRun: 1, retryNextRun: 0 });
     expect(await groupRow(row.id)).toBeUndefined();
     expect((await filterRow(row.id))!.convertedAt).toBeNull();
+    // The success audit row was written in the conversion's transaction and rolled back with it.
+    expect(await conversionAudits(row.id)).toEqual([]);
 
     const next = await run('enforce', [o.orgId]);
     expect(next.converted).toBe(1);
     expect((await groupRow(row.id))!.filterConditions).toEqual(WINDOWS_RULE);
+    expect(await conversionAudits(row.id)).toHaveLength(1);
+  });
+
+  runDb('a success audit row that cannot be inserted rolls back the group and the mark; the row converts next run', async () => {
+    const o = await org();
+    const row = await savedFilter(o.orgId);
+    deferredAudits.failConversionRow = true;
+    let report: SavedFilterConversionReport;
+    try {
+      report = await run('enforce', [o.orgId]);
+    } finally {
+      deferredAudits.failConversionRow = false;
+    }
+    expect(report).toMatchObject({ converted: 0 });
+    expect(report.skipped.evaluation_failed).toBe(1);
+    expect(await groupRow(row.id)).toBeUndefined();
+    expect(await members(row.id)).toEqual([]);
+    expect((await filterRow(row.id))!.convertedAt).toBeNull();
+    expect(await conversionAudits(row.id)).toEqual([]);
+
+    // Its backoff is in the store `run` was given; a fresh store converts it.
+    const next = await run('enforce', [o.orgId]);
+    expect(next.converted).toBe(1);
+    expect(await conversionAudits(row.id)).toHaveLength(1);
+  });
+
+  runDb('the success audit row commits with the conversion: it is there when the run returns, even if nothing is written after commit', async () => {
+    const o = await org();
+    const row = await savedFilter(o.orgId);
+    deferredAudits.dropped = true;
+    try {
+      const report = await run('enforce', [o.orgId]);
+      expect(report.converted).toBe(1);
+    } finally {
+      deferredAudits.dropped = false;
+    }
+    expect(await groupRow(row.id)).toBeDefined();
+    const audits = await conversionAudits(row.id);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      orgId: o.orgId, actorType: 'system', result: 'success',
+      details: { savedFilterId: row.id, savedFilterName: row.name, deviceCount: 2 },
+    });
   });
 
   runDb('an organization whose erasure or merge has started converts nothing and its rows are left alone', async () => {
@@ -379,6 +453,78 @@ describe('saved filter conversion (enforce)', () => {
     const next = await run('enforce', [o.orgId], { perOrgLimit: 1 });
     expect(next.skipped.invalid_filter).toBe(1);
     expect(bucketSum(next)).toBe(next.rows);
+  });
+
+  runDb('reads an organization a page at a time up to the bound, and resumes after it: a row behind more refused rows than the bound converts on the next run (#13435)', async () => {
+    const o = await org();
+    const ids = Array.from({ length: 8 }, () => randomUUID()).sort();
+    const refusedRule = { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] };
+    for (const id of ids.slice(0, 7)) await savedFilter(o.orgId, { id, conditions: refusedRule });
+    await savedFilter(o.orgId, { id: ids[7] });
+    const store = memoryStore();
+    const options = { store, examinePageSize: 2, maxExaminedPerOrg: 4 };
+
+    const first = await run('enforce', [o.orgId], options);
+    expect(first).toMatchObject({ rows: 8, converted: 0, notExamined: 4 });
+    expect(first.skipped.invalid_filter).toBe(4);
+    expect(bucketSum(first)).toBe(first.rows);
+    expect(store.keys.get(`saved-filter-conversion:resume:${o.orgId}`)).toBe(ids[3]);
+
+    const second = await run('enforce', [o.orgId], options);
+    expect(second).toMatchObject({ rows: 8, converted: 1, notExamined: 4 });
+    expect(bucketSum(second)).toBe(second.rows);
+    expect((await groupRow(ids[7]!))!.type).toBe('dynamic');
+
+    // Without a position (no store), a run starts at the beginning and does not reach the rows behind the bound.
+    const fresh = await org();
+    for (const id of Array.from({ length: 4 }, () => randomUUID()).sort()) await savedFilter(fresh.orgId, { id: `00000000${id.slice(8)}`, conditions: refusedRule });
+    const behind = await savedFilter(fresh.orgId, { id: `ffffffff${randomUUID().slice(8)}` });
+    for (let i = 0; i < 2; i++) {
+      const report = await run('enforce', [fresh.orgId], { store: null, examinePageSize: 2, maxExaminedPerOrg: 4 });
+      expect(report).toMatchObject({ converted: 0, notExamined: 1 });
+    }
+    expect(await groupRow(behind.id)).toBeUndefined();
+  });
+
+  runDb('wraps round: from a stored position to the end, then from the beginning up to it, reaching a row with a lower id (#13435)', async () => {
+    const o = await org();
+    const ids = Array.from({ length: 8 }, () => randomUUID()).sort();
+    const refusedRule = { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] };
+    await savedFilter(o.orgId, { id: ids[0] });
+    for (const id of ids.slice(1)) await savedFilter(o.orgId, { id, conditions: refusedRule });
+    const store = memoryStore();
+    await store.set(`saved-filter-conversion:resume:${o.orgId}`, ids[4]!, 60);
+
+    const report = await run('enforce', [o.orgId], { store, examinePageSize: 2, maxExaminedPerOrg: 4 });
+
+    // ids[5..7] (three refused rows), then from the beginning: ids[0], which converts.
+    expect(report).toMatchObject({ rows: 8, converted: 1, notExamined: 4 });
+    expect(report.skipped.invalid_filter).toBe(3);
+    expect(bucketSum(report)).toBe(report.rows);
+    expect((await groupRow(ids[0]!))!.type).toBe('dynamic');
+    // The due row was the first row of the second lap: the next run starts at the beginning.
+    expect(store.keys.get(`saved-filter-conversion:resume:${o.orgId}`)).toBe('');
+  });
+
+  runDb('a stored rule nested deeper than a rule may be is invalid_filter in report and enforce, and the run completes (#13435)', async () => {
+    const o = await org();
+    const partnerUser = await createUser({ partnerId: o.env.partner.id, orgId: null });
+    const levels = 4000;
+    const deepText = '{"operator":"AND","conditions":['.repeat(levels) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(levels);
+    const deepId = randomUUID();
+    await sys(() => db.execute(sql`INSERT INTO saved_filters (id, org_id, name, conditions, created_by) VALUES (${deepId}, ${o.orgId}, ${unique('deep')}, ${deepText}::jsonb, ${partnerUser.id})`));
+    const valid = await savedFilter(o.orgId, { createdBy: partnerUser.id });
+
+    const report = await run('report', [o.orgId]);
+    expect(report).toMatchObject({ rows: 2, wouldConvert: 1, createdByPartnerUsers: 2, partnerUserRowsQualifyingForPartnerWide: 1 });
+    expect(report.skipped.invalid_filter).toBe(1);
+
+    const enforced = await run('enforce', [o.orgId]);
+    expect(enforced).toMatchObject({ rows: 2, converted: 1 });
+    expect(enforced.skipped.invalid_filter).toBe(1);
+    expect(bucketSum(enforced)).toBe(enforced.rows);
+    expect((await groupRow(valid.id))!.type).toBe('dynamic');
+    expect(await groupRow(deepId)).toBeUndefined();
   });
 
   runDb('a rule with a group condition that is not a UUID does not stop the report, and converts like any rule the engine evaluates', async () => {
@@ -464,5 +610,36 @@ describe('saved filter conversion (report)', () => {
     expect(report).toMatchObject({
       rows: 4, createdBySiteRestrictedUsers: 1, createdByPartnerUsers: 2, partnerUserRowsQualifyingForPartnerWide: 1,
     });
+  });
+});
+
+describe('saved filter conversion on by default (#13194 W6a)', () => {
+  runDb('with SAVED_FILTER_CONVERSION_MODE unset, the scheduled entry point converts a valid row and leaves a refused one unconverted and listed', async () => {
+    vi.stubEnv('SAVED_FILTER_CONVERSION_MODE', undefined);
+    try {
+      expect(process.env.SAVED_FILTER_CONVERSION_MODE).toBeUndefined();
+      const f = await setup();
+      const orgId = f.env.organization.id;
+      const valid = await savedFilter(orgId);
+      const unknownField = { operator: 'AND', conditions: [{ field: 'noSuchField', operator: 'equals', value: 1 }] };
+      const refused = await savedFilter(orgId, { conditions: unknownField });
+
+      // The worker's job handler: mode from the environment, every organization.
+      const report = await processSavedFilterConversion();
+
+      expect(report).toMatchObject({ mode: 'enforce', converted: 1 });
+      expect(report!.skipped.invalid_filter).toBe(1);
+      expect(await groupRow(valid.id)).toMatchObject({ id: valid.id, orgId, type: 'dynamic', filterConditions: WEB_RULE });
+      expect((await filterRow(valid.id))!.convertedAt).not.toBeNull();
+      expect(await members(valid.id)).toEqual(sorted([f.web1, f.web2]));
+
+      expect(await groupRow(refused.id)).toBeUndefined();
+      expect((await filterRow(refused.id))!.convertedAt).toBeNull();
+      const res = await call(f, 'GET', '/groups/unconverted-saved-filters');
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.data).toEqual([expect.objectContaining({ id: refused.id, orgId, reason: 'invalid_filter' })]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -8,7 +8,7 @@
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { devices, deviceMetrics, organizations } from '../db/schema';
-import { eq, ne, and, gte, gt, desc, asc, inArray } from 'drizzle-orm';
+import { eq, and, gte, gt, desc, asc, inArray } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import {
   evaluateDeviceAlerts,
@@ -27,9 +27,9 @@ import {
 } from '../services/monitors/networkCheckAlertSweep';
 import { evaluateDiskRunwayAlertsForOrg } from '../services/monitors/diskRunway/orgSweep';
 import { drainSubjectAlertOutbox } from '../services/subjectAlertOutbox';
+import { alertEligibleDeviceCondition, alertEligibleOrgCondition } from '../services/alertSweepEligibility';
 import { selectDevicesWithAlertWork } from '../services/alertSweepScope';
 import { trackAlertOutboxStaging } from '../services/alertOutboxStaging';
-import { notHoldingOrgCondition, notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>, label?: string): Promise<T> => {
@@ -121,7 +121,6 @@ export function getAlertQueue(): Queue {
 // Job data types
 interface EvaluateAllJobData {
   type: 'evaluate-all';
-  batchSize?: number;
 }
 
 interface EvaluateDeviceJobData {
@@ -266,7 +265,7 @@ export function createAlertWorker(): Worker<AlertJobData> {
  * computed once so the eligibility window does not drift between pages, and a
  * device whose status flips mid-sweep is simply picked up on the next 60s cycle.
  */
-export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
+export async function processEvaluateAll(_data: EvaluateAllJobData): Promise<{
   queued: number;
   /** #13616 — online devices not enqueued: nothing to evaluate this tick. */
   skipped: number;
@@ -303,15 +302,15 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
     console.warn('[AlertWorker] Alert outbox has a backlog; device evaluations will drain their own device this tick');
   }
 
-  // Caller-supplied batchSize takes precedence (back-compat). Otherwise read the
-  // env override; default 5000. Setting the env to 0 means "unlimited per run".
-  const cap = data.batchSize ?? envInt('ALERT_WORKER_MAX_DEVICES_PER_RUN', 5000);
+  // Per-run cap from configuration only (default 5000; 0 means "unlimited per
+  // run"). Nothing in the job payload can change it.
+  const cap = envInt('ALERT_WORKER_MAX_DEVICES_PER_RUN', 5000);
   const chunkSize = Math.max(1, envInt('ALERT_WORKER_CHUNK_SIZE', 500));
   const staggerWindowMs = resolveAlertStaggerWindowMs();
 
   // Get all active organizations.
   //
-  // Quick Support exclusion: the hidden per-partner 'quick_support' org and the
+  // Quick Support exclusion: the hidden per-partner Quick Support org and the
   // ephemeral devices inside it are a stranger's personal machine borrowed for a
   // single ~20-minute session. That org stays inside technicians' accessibleOrgIds
   // for RLS reasons, so it is NOT filtered out for us — every fleet sweep has to
@@ -321,12 +320,9 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
     db
       .select({ id: organizations.id })
       .from(organizations)
-      .where(and(
-        eq(organizations.status, 'active'),
-        ne(organizations.type, 'quick_support'),
-        // Nor the holding org: parked devices raise no alerts.
-        notHoldingOrgCondition()
-      ))
+      // Live org, not Quick Support, not the holding org (parked devices
+      // raise no alerts): the one definition the evaluator re-checks.
+      .where(alertEligibleOrgCondition())
   );
 
   if (orgs.length === 0) {
@@ -373,8 +369,7 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
 
     const conditions = [
       inArray(devices.orgId, orgIds),
-      eq(devices.isEphemeral, false),
-      notParkedDeviceCondition(),
+      alertEligibleDeviceCondition(),
       eq(devices.status, 'online'),
       gte(devices.lastSeenAt, recentThreshold)
     ];
@@ -728,7 +723,8 @@ export async function triggerDeviceEvaluation(deviceId: string, orgId: string): 
     {
       jobId,
       removeOnComplete: true,
-      removeOnFail: false
+      // Failed evaluations stay for inspection, bounded so Redis cannot grow without limit.
+      removeOnFail: { age: 7 * 24 * 3600, count: 1000 },
     }
   );
 
@@ -760,7 +756,8 @@ export async function triggerFullEvaluation(): Promise<string> {
     {
       jobId,
       removeOnComplete: true,
-      removeOnFail: false
+      // Failed evaluations stay for inspection, bounded so Redis cannot grow without limit.
+      removeOnFail: { age: 7 * 24 * 3600, count: 1000 },
     }
   );
 

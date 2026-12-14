@@ -142,6 +142,7 @@
     "verificationActions": "Verification Actions",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Run checks to validate backup integrity and recoverability.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Device is offline. Verification requires a connected agent.",
+    "verificationStartsOnlyWhenOnline": "Verification starts only when the device's status is Online. Try again when it is.",
     "integrityCheck": "Integrity Check",
     "testRestore": "Test Restore",
     "refresh": "Refresh",
@@ -160,6 +161,8 @@
     "noBackupConfigured": "No backup configured",
     "assignABackupPolicyToProtectThisDevice": "Assign a backup policy to protect this device.",
     "lastBackup": "Last backup",
+    "lastBackupEnded": "ended {{time}}",
+    "lastBackupNoneFinished": "No finished backup yet",
     "policyAssigned": "Policy assigned",
     "awaitingFirstBackupRun": "Awaiting first backup run",
     "lastSuccess": "Last success:",
@@ -168,7 +171,10 @@
     "starting": "Starting...",
     "backupStartedForThisDevice": "Backup started for this device.",
     "aBackupIsAlreadyRunningForThisDevice": "A backup is already running for this device.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "A backup is already queued or running for this device.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Device is offline. Backups require a connected agent.",
+    "backupsStartOnlyWhenOnline": "Backups start only when the device's status is Online. Try again when it is.",
+    "fullLog": "Full log",
     "refresh": "Refresh",
     "jobHistory": "Job History",
     "type": "Type",
@@ -209,8 +215,6 @@
     "reason": "Reason:",
     "protectionControls": "Protection Controls",
     "theseActionsApplyOnlyToTheSelectedRestore": "These actions apply only to the selected restore point. Application protection is enforced by Breeze retention cleanup. Releasing protection can make an expired snapshot eligible for deletion immediately.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Retention cleanup is currently blocked by",
-    "forThisRestorePoint": "for this restore point.",
     "reason2": "Reason",
     "reasonForApplyingOrReleasingProtection": "Reason for applying or releasing protection",
     "immutableForDays": "Immutable for (days)",
@@ -233,6 +237,7 @@
       "waiting_for_device": "Sent to the device, waiting for it to start",
       "queued_on_device": "Waiting for another backup on this device to finish",
       "waiting_for_previous_run": "Waiting for an interrupted run to be released",
+      "checking": "Checking data already uploaded",
       "resuming": "Resuming an interrupted backup",
       "scanning": "Scanning files",
       "backing_up": "Backing up"
@@ -241,6 +246,9 @@
       "title": "Backup in progress",
       "processedOfTotal": "{{done}} of {{total}} processed",
       "processed": "{{done}} processed",
+      "checked": "{{done}} checked",
+      "checkedWithFiles_one": "{{done}} checked · {{files}} file",
+      "checkedWithFiles_other": "{{done}} checked · {{files}} files",
       "lastHeard": "Last heard from the device {{relative}}",
       "mode": {
         "file": "File backup",
@@ -665,8 +673,6 @@
     "reason": "Reason:",
     "protectionControls": "Protection Controls",
     "theseActionsApplyToTheSelectedSnapshotOnly": "These actions apply to the selected snapshot only. Application protection is enforced by Breeze retention cleanup. Releasing protection can make an expired snapshot eligible for deletion immediately.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Retention cleanup is currently blocked by",
-    "forThisSnapshot": "for this snapshot.",
     "reason2": "Reason",
     "reasonForApplyingOrReleasingProtection": "Reason for applying or releasing protection",
     "applicationImmutabilityDays": "Application immutability days",
@@ -1323,6 +1329,10 @@
     "helper_stopped": {
       "hint": "The backup process on the device was stopped mid-run, commonly because the device slept, restarted or shut down. Keep it awake and on during the backup window."
     },
+    "agent_restarted": {
+      "label": "Interrupted by an agent restart",
+      "hint": "The agent was updated or restarted while this backup ran, so the run stopped. Nothing is wrong with the device. The next run continues from where this one stopped."
+    },
     "run_cancelled_on_device": {
       "hint": "The run was interrupted on the device, commonly by a restart or shutdown."
     },
@@ -1367,5 +1377,12 @@
     "explainer": "Only new or changed files are uploaded. Unchanged files are reused from earlier backups made by this device to the same destination.",
     "learnMore": "How incremental backups work",
     "resumedAt": "This run resumed an interrupted backup at {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "Retention cleanup is blocked by this snapshot's legal hold.",
+    "policyLegalHold": "Retention cleanup is blocked by a legal hold set in a policy that applies to this device. Releasing the hold on this snapshot alone does not lift it.",
+    "immutable": "Retention cleanup is blocked by this snapshot's immutability window.",
+    "lastRestorePoint": "Retention keeps this snapshot past its expiry because it is the last restore point for this device and configuration.",
+    "unknown": "Retention cleanup is currently blocked for this snapshot."
   }
 }

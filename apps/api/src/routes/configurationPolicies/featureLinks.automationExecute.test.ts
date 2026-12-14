@@ -161,7 +161,8 @@ describe('automation feature links: device-acting actions need devices:execute +
       const inlineSettings = settings(item([command(), notify]));
       const res = await send(app, 'POST', { featureType: 'automation', inlineSettings });
       expect(res.status).toBe(201);
-      expect(addFeatureLinkMock).toHaveBeenCalledWith(POLICY_ID, 'automation', undefined, inlineSettings, { userId: 'user-1' });
+      // The last argument carries the writer's code authority for the shared write path's own check.
+      expect(addFeatureLinkMock).toHaveBeenCalledWith(POLICY_ID, 'automation', undefined, inlineSettings, { userId: 'user-1' }, undefined, expect.anything());
     });
 
     it('saves a notification and alert automation with devices:write only', async () => {

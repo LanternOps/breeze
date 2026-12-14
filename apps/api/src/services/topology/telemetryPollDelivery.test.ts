@@ -65,7 +65,7 @@ const arm = {
   id: binding.armId, orgId: binding.orgId, siteId: binding.siteId, authorityKey: binding.authorityKey,
   state: 'armed', expiresAt: new Date(Date.now() + 86_400_000), collectorDeviceId: DEVICE,
   credentialProfileId: PROFILE, credentialDigest: topologyCredentialDigest(profile), authorityActor,
-  authorityPermissionVersion: STAMPED, targetNodeId: NODE, generation: 1n, effectDigest: 'e'.repeat(64),
+  authorityPermissionVersion: STAMPED, targetNodeId: NODE, targetAddress: '192.0.2.10', generation: 1n, effectDigest: 'e'.repeat(64),
   interfaces: [{ interfaceId: iface.interfaceId, interfaceEpoch: iface.interfaceEpoch, ifIndex: iface.ifIndex }],
 };
 const root = { producerEpoch: 'p'.repeat(64), configurationRevision: 'r'.repeat(64), revokedAt: null };
@@ -91,6 +91,7 @@ function intactDeliveryReads(over: { arm?: unknown } = {}) {
     [{ createdAt: new Date(Date.now() - 1_000) }], // the command row
     [over.arm ?? arm], // the arm
     [{ orgId: binding.orgId, siteId: binding.siteId }], // the collector device
+    [{ ip: '192.0.2.10' }], // the target node's current address
     [profile], // the credential profile
     [{ status: 'active', authEpoch: 3, mfaEpoch: 1, partnerId: null, orgId: binding.orgId }], // the frozen actor
     [{ id: iface.interfaceId, epoch: iface.interfaceEpoch, osIndex: String(iface.ifIndex), retiredAt: null }], // armed interfaces

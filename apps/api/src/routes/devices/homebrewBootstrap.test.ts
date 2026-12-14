@@ -84,6 +84,7 @@ import {
   HOMEBREW_INSTALLER_SHA256,
   HOMEBREW_INSTALLER_URL,
 } from '../../services/homebrewBootstrap';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 const macDevice = {
   id: 'device-1',
@@ -221,5 +222,19 @@ describe('POST /devices/:id/homebrew-bootstrap', () => {
 
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe('agent offline');
+  });
+
+  it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+    (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue(macDevice);
+    queueCommandForExecutionMock.mockResolvedValue({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 });

@@ -270,6 +270,12 @@
       "searchPlaceholder": "Saat dilimlerini arayın…",
       "noResults": "Eşleşen saat dilimi yok",
       "invalidStored": "“{{value}}” tanınan bir saat dilimi değil. Listeden birini seçin; siz bunu yapana kadar bu ayar kaydedilemez."
+    },
+    "sortableTh": {
+      "ascending": "Artan",
+      "descending": "Azalan",
+      "sortBy": "Şuna göre sırala: {{label}}",
+      "sortByWithDirection": "Şuna göre sırala: {{label}}, {{direction}}"
     }
   },
   "dashboard": {
@@ -510,7 +516,6 @@
       "noGroups": "Kullanılabilir cihaz grubu yok",
       "deviceCount": "{{count}} cihazlar",
       "dynamic": "Dinamik",
-      "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
       "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
       "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir."
@@ -575,6 +580,30 @@
       },
       "softwareName": "Yazılım adı",
       "softwareVersion": "Yazılım sürümü"
+    },
+    "groupExecution": {
+      "skip": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak.",
+      "skipFields": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "skipFieldsReferenced": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "reasons": {
+        "unavailable": "Bu grup çözümlenemedi: artık yok veya burada görünmüyor.",
+        "unavailableReferenced": "Bu grubun kurallarının başvurduğu bir grup çözümlenemedi: artık yok veya aynı kuruluşta değil. Başvuruyu kaldırın veya aynı kuruluştaki bir gruba yönlendirin.",
+        "unavailableUnnamed": "Bu grup çözümlenemiyor: grubun kendisi veya kurallarının başvurduğu bir grup burada sizin için kullanılabilir değil. Kurallarının başvurduğu grupları gözden geçirin.",
+        "cycle": "Bu grubun kuralları, gruplardan birine geri dönen bir zincir oluşturuyor. Başvurulardan birini kaldırın.",
+        "limit": "Bu grubun kuralları, doğrudan veya başka gruplar üzerinden, bir hedefin izin verdiğinden fazla cihaz grubuna başvuruyor. Grupların birbirine başvurma derinliğini azaltın.",
+        "unexplainedMembers": "Bu grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unexplainedMembersReferenced": "Başvurulan bir grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unreadableRules": "Bu grubun kuralları okunamıyor. Grubu açın ve kurallarını yeniden kaydedin.",
+        "unreadableRulesReferenced": "Başvurulan bir grubun kuralları okunamıyor. O grubu açın ve kurallarını yeniden kaydedin."
+      },
+      "policy": {
+        "fields": "Bu grubun kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "fieldsReferenced": "Bu grubun kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "skips_one": "{{features}} bu grubu atlayacak.",
+        "skips_other": "{{features}} bu grubu atlayacak.",
+        "applies_one": "{{features}} yine uygulanır.",
+        "applies_other": "{{features}} yine uygulanır."
+      }
     }
   },
   "account": {
@@ -676,7 +705,6 @@
   "layout": {
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
-    "redirectingToLogin": "Oturum açmaya yönlendiriliyorsunuz…",
     "scope": {
       "catalogLine": "Katalog — her kuruluş için aynı",
       "fleetLine": "Tüm kuruluşlar gösteriliyor · {{count}}",
@@ -700,8 +728,8 @@
         "switched": "{{name}} olarak değiştirildi",
         "linkedOrgUnavailable": "Bağlantıdaki kuruluş kullanılamıyor. Bunun yerine geçerli seçiminiz gösteriliyor."
       },
-      "fleetView_one": "Filo görünümü \u00b7 {{count}} kuruluş",
-      "fleetView_other": "Filo görünümü \u00b7 {{count}} kuruluş",
+      "fleetView_one": "Filo görünümü · {{count}} kuruluş",
+      "fleetView_other": "Filo görünümü · {{count}} kuruluş",
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",
@@ -729,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Yardım ve dokümanlar",
+      "ticketReply": "Bilet yanıtı",
       "helpTitle": "Yardım ve Belgeler (Cmd+Shift+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -808,6 +837,9 @@
       "partnerWide": "Tüm iş ortağı"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Aç"
+      },
       "title": "Bildirimler",
       "ariaUnread": "Bildirimler, {{count}} okunmamış",
       "ariaUnread_one": "Bildirimler, {{count}} okunmamış",
@@ -2499,7 +2531,8 @@
         "errors": {
           "requestFailed": "İstek başarısız oldu ({{status}})",
           "submissionFailed": "Gönderim başarısız oldu ({{status}})",
-          "network": "Ağ hatası"
+          "network": "Ağ hatası",
+          "notThisBrowser": "Bu yetkilendirme isteği bu tarayıcıda tamamlanamıyor. İstek başka bir tarayıcıda başlatıldı, bu tarayıcıda başlatılan daha yeni bir istekle değiştirildi ya da başlatıldığı oturum sona erdi veya değişti. Bağlantıyı bu tarayıcıdan yeniden başlatın."
         },
         "loading": "Yetkilendirme isteği yükleniyor…",
         "signInTitle": "Devam etmek için oturum açın",
@@ -2523,6 +2556,8 @@
         "approving": "Onaylanıyor…",
         "approve": "Onayla",
         "deny": "Reddet",
+        "mfaNextStep": "Onaylamak için ikinci faktörünüzle yeniden oturum açın veya önce bir tane ayarlayın:",
+        "mfaSetupAction": "İkinci faktör ayarlayın",
         "revokeHint": "Bu erişimi istediğiniz zaman Ayarlar → Bağlı uygulamalar'dan iptal edebilirsiniz.",
         "scopeIntro": "Bu, uygulamanın şunları yapmasına olanak tanır:",
         "scopes": {
@@ -2965,5 +3000,92 @@
   },
   "inheritChoice": {
     "inherit": "Devral — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Bu sayfadaki tümünü seç",
+      "selectRow": "{{name}} öğesini seç",
+      "selectAllMatching": "Eşleşen {{formatted}} satırın tümünü seç",
+      "selectAllMatching_one": "Eşleşen {{formatted}} satırı seç",
+      "selectAllMatching_other": "Eşleşen {{formatted}} satırın tümünü seç",
+      "pageSelected": "Bu sayfadaki {{formatted}} satırın tümü seçili.",
+      "pageSelected_one": "Bu sayfadaki {{formatted}} satır seçili.",
+      "pageSelected_other": "Bu sayfadaki {{formatted}} satırın tümü seçili.",
+      "clear": "Seçimi temizle",
+      "announceSelected": "{{formatted}} seçili",
+      "announceSelected_one": "{{formatted}} seçili",
+      "announceSelected_other": "{{formatted}} seçili",
+      "announceAllMatching": "Eşleşen {{formatted}} satırın tümü seçildi",
+      "announceCleared": "Filtre değiştiği için seçim temizlendi"
+    },
+    "bulk": {
+      "toolbarLabel": "Toplu eylemler",
+      "more": "Diğer toplu eylemler",
+      "overCap": "{{action}} en fazla {{max}} satıra uygulanabilir; {{eligible}} satır uygun. Filtreyi daraltın.",
+      "belowMin": "{{action}} için en az {{min}} uygun satır gerekir.",
+      "noneEligible": "{{action}} seçili satırların hiçbirine uygulanamaz.",
+      "skipped": "Seçili {{selected}} satırdan {{skipped}} tanesi atlanacak.",
+      "mixedOrg": "Seçim birden fazla kuruluşu kapsıyor.",
+      "unavailable": "Toplu eylemler liste yüklenene kadar kullanılamaz.",
+      "counting": "Uygun satırlar sayılıyor…",
+      "countFailed": "Uygun satır sayısı yüklenemedi. Seçimi temizleyip yeniden seçin."
+    },
+    "row": {
+      "actionsHeader": "Satır eylemleri",
+      "menuLabel": "{{name}} için eylemler"
+    },
+    "columns": {
+      "trigger": "Sütunlar",
+      "title": "Sütunlar",
+      "searchLabel": "Sütunları filtrele",
+      "searchPlaceholder": "Sütunları filtrele…",
+      "noMatches": "“{{query}}” ile eşleşen sütun yok",
+      "shown": "Gösterilenler, sırasıyla",
+      "hidden": "Gizlenenler",
+      "showColumn": "{{column}} sütununu göster",
+      "hideColumn": "{{column}} sütununu gizle",
+      "alwaysShown": "Her zaman gösterilir",
+      "moveUp": "{{column}} sütununu yukarı taşı",
+      "moveDown": "{{column}} sütununu aşağı taşı",
+      "reset": "Varsayılanlara sıfırla"
+    },
+    "pager": {
+      "label": "Sayfalama",
+      "range": "{{from}}–{{to}} / {{total}}",
+      "pageOnly": "Sayfa {{page}}",
+      "first": "İlk sayfa",
+      "previous": "Önceki sayfa",
+      "next": "Sonraki sayfa",
+      "last": "Son sayfa",
+      "goTo": "Sayfa {{page}}",
+      "pageSize": "Sayfa başına satır"
+    },
+    "states": {
+      "loading": "Yükleniyor…",
+      "emptyTitle": "Henüz burada bir şey yok",
+      "noMatchTitle": "Eşleşen sonuç yok",
+      "noMatchDescription": "Başka bir filtre veya arama deneyin.",
+      "clearFilters": "Filtreleri temizle",
+      "errorTitle": "Liste yüklenemedi",
+      "retry": "Yeniden dene",
+      "timeoutTitle": "Listenin yüklenmesi çok uzun sürdü",
+      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin.",
+      "orgRequiredTitle": "Bir kuruluş seçin",
+      "orgRequiredDescription": "Bu liste aynı anda tek bir kuruluşu gösterir. Sayfanın üstündeki kuruluş seçiciyle birini seçin."
+    },
+    "sort": {
+      "label": "Sıralama ölçütü",
+      "none": "Varsayılan sıra",
+      "optionAsc": "{{column}}, artan",
+      "optionDesc": "{{column}}, azalan",
+      "refused": "Liste burada bu şekilde sıralanamıyor, bu yüzden varsayılan sırasıyla gösteriliyor."
+    },
+    "preset": {
+      "locked": "Bu filtre listenin bir parçasıdır ve kaldırılamaz."
+    },
+    "preferences": {
+      "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor."
+    },
+    "actionFailed": "İşlem tamamlanamadı."
   }
 }

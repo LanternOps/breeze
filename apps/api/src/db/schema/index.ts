@@ -191,6 +191,7 @@ export * from './vulnerabilityManagement';
 export * from './partnerLoginBranding';
 export * from './recoveryKeys';
 export * from './abuseSignals';
+export * from './systemOneTimeTasks';
 export * from './servicePrincipals';
 export * from './partnerServicePrincipals';
 export * from './partnerApiIdempotencyKeys';
@@ -248,6 +249,7 @@ export * from './autopay';
 export * from './autopaySetupAttempts';
 export * from './deviceOwnershipEpochs';
 export * from './pamEpochTransferConfig';
+export * from './policyPredicateLedger';
 export * from './assetPhysicalPlacements';
 export * from './serviceCatalogs';
 export * from './connectionHealth';
@@ -267,3 +269,5 @@ export * from './wispOperationPromotions';
 export * from './aiMemoryBlocks';
 
 export * from './deviceWake';
+
+export * from './orgJobRequests';

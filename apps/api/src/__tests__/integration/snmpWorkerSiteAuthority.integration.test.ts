@@ -30,6 +30,8 @@ vi.mock('../../services/agentCommandRelay', () => ({
 
 vi.mock('../../services/snmpSecrets', () => ({ decryptSnmpSecret: decryptMock }));
 vi.mock('../../services/redis', () => ({
+  // No Redis: the dispatch-time tenant re-read goes to the database.
+  getRedis: vi.fn(() => null),
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
 }));
 vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi.fn() }));

@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull, lte, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 import { db } from '../../db';
@@ -23,6 +23,50 @@ export const tokenRoutes = new Hono();
  * staged credentials authenticate, so no crash point can strand the endpoint.
  */
 const PENDING_ROTATION_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+/**
+ * Shortest time between two rotations of one device: a new set is not staged
+ * within this long of the last staging or of the last promotion. A working
+ * agent never comes close. The server asks for a rotation once the current
+ * token is days old, or while the row has no watchdog credential (after an
+ * operator token reset; see lastRotationAt), and never while a staged set is
+ * live (heartbeatCredentialMaintenance.ts). Promotion resets the token's issue
+ * time. The limit is what keeps one credential from turning a request loop
+ * into a staged credential set and an audit row per request.
+ *
+ * Kept in the device row rather than in Redis: this route runs inside the
+ * request's database transaction, and the compare-and-swap below applies the
+ * staging rule again, so two concurrent requests cannot both stage. A
+ * promotion between the read and the write changes the current token hash,
+ * which the same compare-and-swap is bound to.
+ */
+export const ROTATION_MIN_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * When the device last staged or promoted a rotation; null when never known.
+ *
+ * The token's issue time does not count while the row has no watchdog
+ * credential. That is the state an operator token reset leaves (a fresh agent
+ * token, no watchdog or helper credential), and the heartbeat asks for a
+ * rotation on every beat until one completes (heartbeatTokenRotation.ts). The
+ * state ends with that rotation: promotion writes the staged watchdog
+ * credential, which staging always mints, and from then on the issue time
+ * counts again. Inside the state the staging time still counts, here and in
+ * the compare-and-swap below, so it allows one staging per interval.
+ */
+function lastRotationAt(device: {
+  tokenIssuedAt: Date | null;
+  pendingTokenExpiresAt: Date | null;
+  watchdogTokenHash: string | null;
+}): number | null {
+  const stagedAt = device.pendingTokenExpiresAt
+    ? device.pendingTokenExpiresAt.getTime() - PENDING_ROTATION_TTL_MS
+    : null;
+  const issuedAt = device.tokenIssuedAt && device.watchdogTokenHash ? device.tokenIssuedAt.getTime() : null;
+  if (stagedAt === null) return issuedAt;
+  if (issuedAt === null) return stagedAt;
+  return Math.max(stagedAt, issuedAt);
+}
 
 /**
  * Issue #2894 — machine-readable conflict codes for the rotation routes.
@@ -178,6 +222,8 @@ tokenRoutes.post('/:id/rotate-token', async (c) => {
       agentTokenHash: devices.agentTokenHash,
       watchdogTokenHash: devices.watchdogTokenHash,
       helperTokenHash: devices.helperTokenHash,
+      tokenIssuedAt: devices.tokenIssuedAt,
+      pendingTokenExpiresAt: devices.pendingTokenExpiresAt,
     })
     .from(devices)
     .where(
@@ -192,7 +238,23 @@ tokenRoutes.post('/:id/rotate-token', async (c) => {
     return c.json({ error: 'Device not found' }, 404);
   }
 
+  // One rotation per device per ROTATION_MIN_INTERVAL_MS, refused before any
+  // credential is minted, written or audited.
   const rotatedAt = new Date();
+  const lastRotation = lastRotationAt({
+    tokenIssuedAt: device.tokenIssuedAt ?? null,
+    pendingTokenExpiresAt: device.pendingTokenExpiresAt ?? null,
+    watchdogTokenHash: device.watchdogTokenHash ?? null,
+  });
+  if (lastRotation !== null && rotatedAt.getTime() - lastRotation < ROTATION_MIN_INTERVAL_MS) {
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil((lastRotation + ROTATION_MIN_INTERVAL_MS - rotatedAt.getTime()) / 1000),
+    );
+    c.header('Retry-After', String(retryAfterSeconds));
+    return c.json({ error: 'Token rotated too recently; retry later', retryAfterSeconds }, 429);
+  }
+
   const pendingExpiresAt = new Date(rotatedAt.getTime() + PENDING_ROTATION_TTL_MS);
   const authToken = generateApiKey();
   const watchdogAuthToken = generateApiKey();
@@ -241,7 +303,21 @@ tokenRoutes.post('/:id/rotate-token', async (c) => {
         pendingTokenExpiresAt: pendingExpiresAt,
         updatedAt: rotatedAt,
       },
-      { where: eq(devices.agentTokenHash, authTokenHash) },
+      {
+        // The interval rule again, in the write: a concurrent request that
+        // staged after the read above makes this match nothing (answered as
+        // the retryable conflict below).
+        where: and(
+          eq(devices.agentTokenHash, authTokenHash),
+          or(
+            isNull(devices.pendingTokenExpiresAt),
+            lte(
+              devices.pendingTokenExpiresAt,
+              new Date(rotatedAt.getTime() - ROTATION_MIN_INTERVAL_MS + PENDING_ROTATION_TTL_MS),
+            ),
+          ),
+        ),
+      },
     );
   } catch (error) {
     console.error('[agents] token rotation staging DB update failed:', {
@@ -253,7 +329,8 @@ tokenRoutes.post('/:id/rotate-token', async (c) => {
   }
 
   // Zero rows => the current-token hash moved out from under us (concurrent
-  // rotation / stale token). Do NOT return any freshly-minted plaintext tokens;
+  // rotation / stale token), or a concurrent request staged a set first (the
+  // interval rule above). Do NOT return any freshly-minted plaintext tokens;
   // they were never persisted because the CAS matched nothing.
   if (rotatedRows.length !== 1) {
     console.warn('[agents] token rotation compare-and-swap matched no rows:', {

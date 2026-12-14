@@ -259,7 +259,9 @@ describe('#9387 — GET /patches resolves severity from device reports (org scop
     expect(await listIds(client, `orgId=${orgId}&severity=critical`)).toEqual([]);
   });
 
-  it('shows only the trusted value when the user can see no sites at all', async () => {
+  it('lists no catalog rows when the user can see no sites at all', async () => {
+    // A catalog row is listed only when a device the caller can see reported
+    // it; with no sites the caller sees no devices, so nothing is listed.
     const reported = await seedPatch();
     const trusted = await seedPatch({ source: 'third_party', severity: 'moderate' });
     const deviceId = await seedDevice(orgId, siteId, 'ws-1');
@@ -267,8 +269,7 @@ describe('#9387 — GET /patches resolves severity from device reports (org scop
     await seedDevicePatch({ orgId, deviceId, patchId: trusted, reportedSeverity: 'critical' });
     await restrictToSites(client, orgId, []);
 
-    expect(await severityOf(client, reported)).toBe('unknown');
-    expect(await severityOf(client, trusted)).toBe('moderate');
+    expect(await listIds(client, `orgId=${orgId}`)).toEqual([]);
     expect(await listIds(client, `orgId=${orgId}&severity=critical`)).toEqual([]);
     const sorted = await client.get(`/patches?orgId=${orgId}&sortBy=severity&sortDir=asc`);
     expect(sorted.status).toBe(200);
@@ -430,7 +431,9 @@ describe('#13576 — GET /patches resolves category from device reports', () => 
     expect(await categoryOf(client, patchId)).toBe('system');
   });
 
-  it('shows only the shared category when the user can see no sites at all', async () => {
+  it('lists neither patch when the user can see no sites at all', async () => {
+    // The catalog lists only patches a device in the caller's scope reported,
+    // so a user who sees no site sees neither row (and no category of either).
     const reported = await seedPatch({ source: 'apple' });
     const shared = await seedPatch({ source: 'third_party', category: 'application' });
     const deviceId = await seedDevice(orgId, siteId, 'mac-1');
@@ -438,7 +441,10 @@ describe('#13576 — GET /patches resolves category from device reports', () => 
     await seedDevicePatch({ orgId, deviceId, patchId: shared, reportedSeverity: null, reportedCategory: 'feature' });
     await restrictToSites(client, orgId, []);
 
-    expect(await categoryOf(client, reported)).toBeNull();
-    expect(await categoryOf(client, shared)).toBe('application');
+    const res = await client.get('/patches?limit=200');
+    expect(res.status).toBe(200);
+    const ids = ((await res.json()).data as Array<{ id: string }>).map((p) => p.id);
+    expect(ids).not.toContain(reported);
+    expect(ids).not.toContain(shared);
   });
 });

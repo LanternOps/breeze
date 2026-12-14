@@ -315,14 +315,23 @@ describe('alertWorker.processEvaluateAll cursor fan-out', () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  it('caller-supplied batchSize overrides env cap (back-compat)', async () => {
+  it('takes the per-run cap from configuration only, never from the job payload', async () => {
+    process.env.ALERT_WORKER_MAX_DEVICES_PER_RUN = '5000';
+    process.env.ALERT_WORKER_CHUNK_SIZE = '500';
+    fleetState.fleet = buildFleet(6000);
+
+    // A payload batchSize of 0 used to mean "unlimited" and widen the sweep.
+    const widened = await processEvaluateAll({ type: 'evaluate-all', batchSize: 0 } as never);
+    expect(widened.queued).toBe(5000);
+  });
+
+  it('ignores a smaller payload batchSize too', async () => {
     process.env.ALERT_WORKER_MAX_DEVICES_PER_RUN = '5000';
     process.env.ALERT_WORKER_CHUNK_SIZE = '500';
     fleetState.fleet = buildFleet(1000);
 
-    const result = await processEvaluateAll({ type: 'evaluate-all', batchSize: 200 });
-
-    expect(result.queued).toBe(200);
+    const narrowed = await processEvaluateAll({ type: 'evaluate-all', batchSize: 200 } as never);
+    expect(narrowed.queued).toBe(1000);
   });
 
   it('returns 0 queued when no devices match', async () => {

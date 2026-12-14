@@ -62,6 +62,7 @@ export default function CreateTicketPage() {
   const [requesterId, setRequesterId] = useState('');
   const [requesterName, setRequesterName] = useState('');
   const [requesterEmail, setRequesterEmail] = useState('');
+  const [saveRequesterContact, setSaveRequesterContact] = useState(false);
   const [forms, setForms] = useState<AvailableTicketForm[]>([]);
   const [formId, setFormId] = useState('');
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
@@ -156,6 +157,7 @@ export default function CreateTicketPage() {
   // be submitted — the API rejects a cross-org requester, but clear it up front.
   useEffect(() => {
     setRequesterId(''); setRequesterName(''); setRequesterEmail('');
+    setSaveRequesterContact(false);
     setRequesters([]);
     if (!orgId) return;
     // `cancelled` guards against a late response from a previous org clobbering
@@ -243,7 +245,10 @@ export default function CreateTicketPage() {
             ...(pickedRequester?.contactId ? { requesterContactId: pickedRequester.contactId }
               : requesterId && requesterId !== MANUAL_REQUESTER ? { submittedBy: requesterId } : {}),
             ...(requesterId === MANUAL_REQUESTER && requesterName.trim() ? { submitterName: requesterName.trim() } : {}),
-            ...(requesterId === MANUAL_REQUESTER && requesterEmail.trim() ? { submitterEmail: requesterEmail.trim(), saveRequesterContact: true } : {}),
+            ...(requesterId === MANUAL_REQUESTER && requesterEmail.trim() ? {
+              submitterEmail: requesterEmail.trim(),
+              ...(saveRequesterContact ? { saveRequesterContact: true } : {}),
+            } : {}),
             ...(selectedForm ? { formId: selectedForm.id, formResponses: responses } : {})
           })
         }),
@@ -260,7 +265,7 @@ export default function CreateTicketPage() {
     } finally {
       setSaving(false);
     }
-  }, [orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, requesters, selectedForm, formValues, t, deviceOptions.canSubmit]);
+  }, [orgId, subject, description, deviceId, categoryId, priority, priorityTouched, ticketType, requesterId, requesterName, requesterEmail, saveRequesterContact, requesters, selectedForm, formValues, t, deviceOptions.canSubmit]);
 
   const selectCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 
@@ -346,7 +351,7 @@ export default function CreateTicketPage() {
         <select
           id="ct-requester"
           value={requesterId}
-          onChange={(e) => setRequesterId(e.target.value)}
+          onChange={(e) => { setRequesterId(e.target.value); setSaveRequesterContact(false); }}
           disabled={!orgId}
           className={selectCls}
           data-testid="create-ticket-requester-input"
@@ -355,9 +360,9 @@ export default function CreateTicketPage() {
           <TicketRequesterOptions options={requesters} />
           <option value={MANUAL_REQUESTER}>{t('createTicketPage.someoneElse')}</option>
         </select>
+        <p className="mt-1 text-xs text-muted-foreground">{t('requesterPicker.limitHint')}</p>
         {requesterId === MANUAL_REQUESTER && (
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <p className="text-xs text-muted-foreground sm:col-span-2">{t('requesterPicker.saveContactHint')}</p>
             <input
               value={requesterName}
               onChange={(e) => setRequesterName(e.target.value)}
@@ -370,13 +375,27 @@ export default function CreateTicketPage() {
             <input
               type="email"
               value={requesterEmail}
-              onChange={(e) => setRequesterEmail(e.target.value)}
+              onChange={(e) => { setRequesterEmail(e.target.value); setSaveRequesterContact(false); }}
               maxLength={255}
               placeholder={t('createTicketPage.emailOptional')}
               aria-label={t('createTicketPage.requesterEmail')}
               className={selectCls}
               data-testid="create-ticket-requester-email-input"
             />
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={saveRequesterContact}
+                onChange={(e) => setSaveRequesterContact(e.target.checked)}
+                disabled={!requesterEmail.trim()}
+                data-testid="create-ticket-save-requester-contact"
+                className="mt-1"
+              />
+              <span>
+                {t('requesterPicker.saveContact')}
+                <span className="block text-xs text-muted-foreground">{t('requesterPicker.saveContactHint')}</span>
+              </span>
+            </label>
           </div>
         )}
       </div>

@@ -11,6 +11,11 @@ import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services
 import { buildVaultConfigurePayload, resolveVaultSyncSource } from '../../services/vaultDeviceCommands';
 import { createLocalVault, updateVaultWithinCurrentSite } from '../../services/localVaultUpdate';
 import { UnsupportedLocalStoreTargetError } from '../../services/localStoreTargets';
+import {
+  isTenantInactiveRefusal,
+  tenantInactiveRefusalResponse,
+  TENANT_INACTIVE_COMMAND_REFUSAL_CODE,
+} from '../../services/tenantWorkEligibility';
 import { resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
@@ -47,7 +52,9 @@ function isEmptySiteCeiling(permissions: UserPermissions | undefined): boolean {
   return allowedSiteIds !== undefined && (!Array.isArray(allowedSiteIds) || allowedSiteIds.length === 0);
 }
 
-type DeviceConfigOutcome = { status: 'queued' } | { status: 'failed'; error: string };
+type DeviceConfigOutcome =
+  | { status: 'queued' }
+  | { status: 'failed'; error: string; code?: typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE };
 
 /**
  * Push the device's vault configuration (#8385) after a vault row changed.
@@ -70,7 +77,9 @@ async function pushDeviceVaultConfig(
     );
     if ('error' in result && result.error) {
       console.error(`[Vault] vault_configure for device ${deviceId} was not queued: ${result.error}`);
-      return { status: 'failed', error: result.error };
+      return isTenantInactiveRefusal(result)
+        ? { status: 'failed', error: result.error, code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE }
+        : { status: 'failed', error: result.error };
     }
     return { status: 'queued' };
   } catch (err) {
@@ -344,6 +353,7 @@ vaultRoutes.post(
       ));
 
     // Dispatch vault_sync command to the device
+    let tenantInactive = false;
     try {
       const result = await queueCommandForExecution(
         vault.deviceId,
@@ -354,6 +364,7 @@ vaultRoutes.post(
         { userId: auth.user?.id, expectedOrgId: orgId }
       );
       if ('error' in result) {
+        tenantInactive = isTenantInactiveRefusal(result);
         throw new Error(result.error);
       }
     } catch (err) {
@@ -367,6 +378,7 @@ vaultRoutes.post(
         eq(localVaults.orgId, orgId),
         eq(localVaults.deviceId, vault.deviceId),
       ));
+      if (tenantInactive) return tenantInactiveRefusalResponse(c);
       return c.json({ error: 'Failed to dispatch sync command to agent' }, 502);
     }
 

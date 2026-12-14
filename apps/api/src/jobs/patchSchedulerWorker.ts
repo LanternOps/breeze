@@ -39,6 +39,7 @@ import {
 } from './patchJobExecutor';
 import { captureException } from '../services/sentry';
 import { buildPatchesSnapshot } from '../services/patchJobSnapshot';
+import { insertScheduledOccurrenceJob } from '../services/patchScheduleOccurrence';
 import { finalizePatchJobDevice } from '../services/patchJobFinalizer';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
 import {
@@ -713,10 +714,13 @@ async function scanAndCreateJobs(): Promise<{
         // supersede it anyway.
         const nextOccurrenceAt = getNextOccurrenceAt(policyLocal.settings, group.timezone, now);
 
-        const [job] = await runWithSystemDbAccess(() =>
-          db
-          .insert(patchJobs)
-          .values({
+        // The occurrence key is unique in the database
+        // (patch_jobs_schedule_occurrence_unique, over rows the insert marks):
+        // the existence read above is a plain read in its own transaction, so
+        // a scan in another process can pass it too. The insert that loses
+        // does nothing and returns no row.
+        const job = await runWithSystemDbAccess(() =>
+          insertScheduledOccurrenceJob({
             orgId: group.orgId,
             configPolicyId: row.configPolicyId,
             ringId: policyLocal.ring.ringId,
@@ -731,13 +735,16 @@ async function scanAndCreateJobs(): Promise<{
               scheduleOccurrenceKey: group.occurrenceKey,
               scheduleNextOccurrenceAt: nextOccurrenceAt ? nextOccurrenceAt.toISOString() : null,
             },
-            status: 'scheduled',
             scheduledAt: now,
-            devicesTotal: eligibleDeviceIds.length,
-            devicesPending: eligibleDeviceIds.length,
+            deviceCount: eligibleDeviceIds.length,
           })
-          .returning()
         );
+
+        if (!job) {
+          console.log(
+            `[PatchScheduler] Config policy ${row.configPolicyId} occurrence ${group.occurrenceKey} (${group.timezone}) in ${group.orgId} was already created by another scan`
+          );
+        }
 
         if (job) {
           enqueueJobIds.push(job.id);

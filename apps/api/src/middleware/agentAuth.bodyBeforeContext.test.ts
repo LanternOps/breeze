@@ -41,8 +41,16 @@ vi.mock('../services', async () => {
   return {
     getRedis: vi.fn(() => redisHolder.current),
     rateLimiter: actual.rateLimiter,
+    refundRateLimitEntries: actual.refundRateLimitEntries,
   };
 });
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
+}));
 
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: vi.fn(async () => undefined) }));
 
@@ -95,16 +103,25 @@ const AGENT = 'agent-1';
 const ROUTE_LIMIT = 1024;
 const ROUTE_TOO_LARGE = 'Connections report too large (route limit)';
 
+/**
+ * The device auth select ends `.limit(1).prepare(name).execute()` (#13884).
+ * The joined chain's `.limit()` returns no promise, so a lookup that skipped
+ * `.prepare` fails here instead of passing.
+ */
+function preparedLookup(rows: unknown[]) {
+  return { prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(rows) })) };
+}
+
 function mockDeviceLookup() {
-  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{
+  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue(preparedLookup([{
     id: 'device-1', agentId: AGENT, orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-1',
     agentTokenHash: createHash('sha256').update(TOKEN).digest('hex'),
     previousTokenHash: null, previousTokenExpiresAt: null, watchdogTokenHash: null,
     previousWatchdogTokenHash: null, previousWatchdogTokenExpiresAt: null,
     status: 'active', hostname: 'box-1', lastSeenIp: '203.0.113.5',
-  }]) }) };
+  }])) }) };
   vi.mocked(db.select).mockReturnValue({
-    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal), ...terminal }),
+    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal) }),
   } as never);
 }
 

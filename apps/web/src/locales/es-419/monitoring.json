@@ -185,7 +185,8 @@
       "orgRule": "Regla de la organización: {{name}}",
       "partnerDefault": "Valor predeterminado del partner: {{name}}",
       "orgDefault": "Valor predeterminado de la organización: {{name}}",
-      "noRow": "No hay ninguna fila de entrega configurada.",
+      "everythingElse": "Todo lo demás",
+      "inboxOnly": "Solo bandeja de entrada",
       "monitorOverride": "Configuración propia del monitor",
       "escalation": "Escala mediante {{name}}",
       "withoutSite": "Sin sitio seleccionado; se excluyen las reglas específicas de sitio.",
@@ -387,6 +388,7 @@
     "selectMonitor": "Seleccione un monitor",
     "noMonitorsForPartnerGroup": "Ningún monitor puede vigilar este grupo. Un grupo de todo el socio solo acepta monitores de todo el socio, y no hay ninguno.",
     "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
+    "partnerWideMonitorsHidden": "Los monitores de todo el socio no se muestran: implementarlos requiere acceso completo al socio.",
     "existingPolicy": "Adjuntar a una política de configuración existente",
     "newPolicy": "Crear una política para",
     "levels": {

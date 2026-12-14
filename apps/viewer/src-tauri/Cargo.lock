@@ -317,6 +317,7 @@ dependencies = [
 name = "breeze-viewer"
 version = "0.10.0"
 dependencies = [
+ "gtk",
  "reqwest",
  "rustls",
  "serde",

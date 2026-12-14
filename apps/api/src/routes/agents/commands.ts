@@ -30,6 +30,7 @@ import { ingestRestorePointOutcome } from '../../services/restorePointIngest';
 import { markCommandResultProcessingFailed } from '../../services/commandResultProcessingFailure';
 import { processCollectedAuditPolicyCommandResult } from '../../services/auditBaselineService';
 import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
+import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -850,7 +851,10 @@ commandsRoutes.post(
             )
           )
         );
-        if (!collectResult.command) {
+        if (!collectResult.command && isTenantInactiveRefusal(collectResult)) {
+          // Expected while the device's organization or partner is not active.
+          console.debug(`[agents] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
+        } else if (!collectResult.command) {
           const errMsg = `failed to enqueue post-apply audit policy collection for ${commandId}: ${collectResult.error ?? 'unknown error'}`;
           console.error(`[agents] ${errMsg}`);
           captureException(new Error(errMsg));

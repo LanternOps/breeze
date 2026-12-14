@@ -73,7 +73,13 @@ async function seedPolicy(owner: Owner, automation: Record<string, unknown> | nu
     // Children first so the afterEach delete never trips the parent FK.
     if (parentPolicyId) createdPolicies.unshift(policy!.id);
     else createdPolicies.push(policy!.id);
-    if (automation) await addFeatureLink(policy!.id, 'automation', null, automation);
+    // The shared write path checks the writer's authority for code an
+    // automation runs; this seed writes as a writer who holds it.
+    if (automation) {
+      await addFeatureLink(policy!.id, 'automation', null, automation, undefined, undefined, {
+        codeAuthority: { scriptsExecute: true, devicesExecute: true, mfaSatisfied: true, canAccessOrg: () => true },
+      });
+    }
     return policy!.id;
   });
 }

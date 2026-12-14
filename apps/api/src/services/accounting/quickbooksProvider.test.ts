@@ -9,9 +9,9 @@ const { slotMock } = vi.hoisted(() => ({
 vi.mock('./accountingRateLimit', () => ({ withProviderCallSlot: slotMock }));
 import {
   quickbooksProvider, mapQboCustomer, mapQboAddress, mapQboHomeCurrency, mapQboCdcPayment, QBO_PREFERENCES_TIMEOUT_MS,
-  QBO_CDC_CURSOR_SLACK_MS,
+  QBO_CDC_CURSOR_SLACK_MS, qboCompanyInfoPath,
 } from './quickbooksProvider';
-import { AccountingProviderError } from './accountingProviderError';
+import { AccountingProviderError, AccountingCompanyNotConfirmedError } from './accountingProviderError';
 import type { AccountingConnection } from './accountingConnectionService';
 import type { AccountingPaymentPayload } from './types';
 import { isQboPaymentLinkedRefusal } from './quickbooksFault';
@@ -73,6 +73,17 @@ function mockFetchJsonOnce(body: unknown, status = 200) {
 function lastFetchInit(fetchMock: ReturnType<typeof vi.spyOn>) {
   const calls = fetchMock.mock.calls as unknown as [unknown, RequestInit][];
   return calls[calls.length - 1]![1];
+}
+
+/** A 200 whose headers arrive and whose body never completes, unless the request's abort signal fires. */
+function stalledBodyResponse(init: RequestInit | undefined): Response {
+  const signal = init?.signal;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal?.addEventListener('abort', () => controller.error(signal.reason));
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
 describe('mapQboAddress', () => {
@@ -639,6 +650,52 @@ describe('pushInvoice', () => {
     expect(result.docNumber).toBe('INV-9001');
   });
 
+  describe('the caller rechecks its destination before each retried write', () => {
+    const duplicate = () => new Response(JSON.stringify({ Fault: { Error: [{ Message: 'Duplicate Document Number Error' }] } }), { status: 400 });
+    const stale = () => new Response(JSON.stringify({ Fault: { Error: [{ code: '5010', Message: 'Stale Object Error' }] } }), { status: 400 });
+
+    it('runs the recheck before the DocNumber-less retry, not before the first write', async () => {
+      const order: string[] = [];
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        order.push('fetch');
+        return order.filter((e) => e === 'fetch').length === 1
+          ? duplicate()
+          : jsonResponse({ Invoice: { Id: '311', SyncToken: '0', DocNumber: 'INV-9001' } });
+      });
+      const beforeRetry = vi.fn(async () => { order.push('recheck'); });
+
+      await quickbooksProvider.pushInvoice(taxConn, invoicePayload({ docNumber: 'INV-2026-0042' }), [], { beforeRetry });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(order).toEqual(['fetch', 'recheck', 'fetch']);
+    });
+
+    it('sends no retry when the recheck refuses', async () => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(duplicate());
+      const beforeRetry = vi.fn(async () => { throw new Error('reconnected to a different company'); });
+
+      await expect(quickbooksProvider.pushInvoice(taxConn, invoicePayload({ docNumber: 'INV-2026-0042' }), [], { beforeRetry }))
+        .rejects.toThrow(/different company/);
+      expect(beforeRetry).toHaveBeenCalledOnce();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs the recheck before the fresh-SyncToken retry, and sends no retry when it refuses', async () => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(stale())
+        .mockResolvedValueOnce(jsonResponse({ Invoice: { Id: '310', SyncToken: '4' } }));
+      const beforeRetry = vi.fn(async () => { throw new Error('reconnected to a different company'); });
+
+      await expect(quickbooksProvider.pushInvoice(taxConn, invoicePayload({
+        mapping: { remoteEntityId: '310', remoteSyncToken: '0' },
+      }), [], { beforeRetry })).rejects.toThrow(/different company/);
+      expect(beforeRetry).toHaveBeenCalledOnce();
+      // The first write and the SyncToken read; the retry write never went out.
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect((fetchMock.mock.calls[1]![1] as RequestInit).method ?? 'GET').toBe('GET');
+    });
+  });
+
   // Review finding 4 (Phase C Task 3 fix round): a network-level retry of a
   // create that actually landed must not mint a second QuickBooks invoice.
   it('stamps a CREATE request with a &requestid derived from the Breeze invoice id, stable across the DocNumber retry', async () => {
@@ -880,18 +937,121 @@ describe('QuickbooksProvider OAuth + webhook', () => {
   });
 
   it('exchangeCode posts grant_type=authorization_code and parses expiry', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
-      access_token: 'at',
-      refresh_token: 'rt',
-      expires_in: 3600,
-      x_refresh_token_expires_in: 8640000,
-    }), { status: 200 }));
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        access_token: 'at',
+        refresh_token: 'rt',
+        expires_in: 3600,
+        x_refresh_token_expires_in: 8640000,
+      }), { status: 200 }))
+      .mockResolvedValueOnce(jsonResponse({ CompanyInfo: { Id: '1', CompanyName: 'Synthetic Co' } }));
 
-    const tokens = await quickbooksProvider.exchangeCode('the-code', 'realm-9');
-    expect(tokens.realmId).toBe('realm-9');
+    const tokens = await quickbooksProvider.exchangeCode('the-code', '9130000000000009');
+    expect(tokens.realmId).toBe('9130000000000009');
     const body = String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body ?? '');
     expect(body).toContain('grant_type=authorization_code');
     expect(body).toContain('code=the-code');
+  });
+
+  describe('exchangeCode confirms the company with the token it just obtained', () => {
+    const tokenResponse = () => new Response(JSON.stringify({
+      access_token: 'fresh-at', refresh_token: 'rt', expires_in: 3600, x_refresh_token_expires_in: 8640000,
+    }), { status: 200 });
+
+    it('reads the company information of that company with the new token before returning', async () => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(tokenResponse())
+        .mockResolvedValueOnce(jsonResponse({ CompanyInfo: { Id: '1', CompanyName: 'Synthetic Co' } }));
+
+      const tokens = await quickbooksProvider.exchangeCode('the-code', '9130000000000001');
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+      expect(url).toMatch(/\/v3\/company\/9130000000000001\/companyinfo\/9130000000000001\?/);
+      expect((init.headers as Record<string, string>).Authorization).toBe('Bearer fresh-at');
+      expect(tokens.realmId).toBe('9130000000000001');
+    });
+
+    it.each([401, 403])('refuses a company the token is not authorized for (%s) and returns no tokens', async (status) => {
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(tokenResponse())
+        .mockResolvedValueOnce(jsonResponse({ Fault: { Error: [{ code: '3100', Message: 'ApplicationAuthorizationFailed' }] } }, status));
+
+      const err = await quickbooksProvider.exchangeCode('the-code', '9130000000000002').catch((e) => e);
+
+      expect(err).toBeInstanceOf(AccountingCompanyNotConfirmedError);
+      expect(err).toMatchObject({ reason: 'refused', httpStatus: status });
+    });
+
+    it('refuses an answer that is not the company information', async () => {
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(tokenResponse())
+        .mockResolvedValueOnce(jsonResponse({ QueryResponse: {} }));
+
+      const err = await quickbooksProvider.exchangeCode('the-code', '9130000000000003').catch((e) => e);
+
+      expect(err).toBeInstanceOf(AccountingCompanyNotConfirmedError);
+      expect(err).toMatchObject({ reason: 'unexpected_response' });
+    });
+
+    it.each([
+      ['dot segments', '..'],
+      ['a single dot', '.'],
+      ['a slash', '123/456'],
+      ['a question mark', '123?x=1'],
+      ['a percent sign', '123%2e'],
+      ['letters', '9130abc'],
+      ['an empty value', ''],
+      ['more than 32 digits', '1'.repeat(33)],
+    ])('refuses a company id with %s before any request to QuickBooks', async (_label, realmId) => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch');
+
+      const err = await quickbooksProvider.exchangeCode('the-code', realmId).catch((e) => e);
+
+      expect(err).toBeInstanceOf(AccountingCompanyNotConfirmedError);
+      expect(err).toMatchObject({ reason: 'invalid_company_id' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('encodes the company id as one path segment in the confirmation address', () => {
+      const path = qboCompanyInfoPath('12/3?x=1#y %');
+
+      expect(path).toBe('/v3/company/12%2F3%3Fx%3D1%23y%20%25/companyinfo/12%2F3%3Fx%3D1%23y%20%25');
+    });
+
+    it('keeps the confirmation deadline running while the company answer is read', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(tokenResponse())
+          .mockImplementationOnce(async (_url, init) => stalledBodyResponse(init));
+
+        let settled = false;
+        const pending = quickbooksProvider.exchangeCode('the-code', '9130000000000005');
+        const outcome = pending.then(() => 'resolved', (e: unknown) => e).finally(() => { settled = true; });
+        await vi.advanceTimersByTimeAsync(QBO_PREFERENCES_TIMEOUT_MS + 1);
+
+        expect(settled, 'the exchange is still waiting on a body that never completes').toBe(true);
+        const err = await outcome;
+        expect(err).toBeInstanceOf(AccountingProviderError);
+        expect(err).not.toBeInstanceOf(AccountingCompanyNotConfirmedError);
+        expect(String((err as Error).message)).toMatch(/timed out/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails the exchange as a provider error, not a refusal, when the company read fails for another reason', async () => {
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(tokenResponse())
+        .mockResolvedValueOnce(new Response('upstream', { status: 503 }));
+
+      const err = await quickbooksProvider.exchangeCode('the-code', '9130000000000004').catch((e) => e);
+
+      expect(err).toBeInstanceOf(AccountingProviderError);
+      expect(err).not.toBeInstanceOf(AccountingCompanyNotConfirmedError);
+      expect(err).toMatchObject({ httpStatus: 503 });
+    });
   });
 
   it('verifies webhook signatures with HMAC-SHA256', () => {
@@ -1038,6 +1198,23 @@ describe('fetchRealmSettings', () => {
 
     const init = fetchMock.mock.calls[0]![1] as RequestInit;
     expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('keeps the preferences deadline running while the body is read', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (_url, init) => stalledBodyResponse(init));
+
+      let settled = false;
+      const outcome = quickbooksProvider.fetchRealmSettings(conn())
+        .then(() => 'resolved', (e: unknown) => e).finally(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(QBO_PREFERENCES_TIMEOUT_MS + 1);
+
+      expect(settled, 'the preferences read is still waiting on a body that never completes').toBe(true);
+      expect(String(((await outcome) as Error).message)).toMatch(/timed out/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('aborts the preferences request well inside undici\'s ~300s headers timeout', async () => {
@@ -1863,8 +2040,9 @@ describe('rate limiting — slot coverage, refusal pass-through and catch audit 
     const tokenBody = { access_token: 'a', refresh_token: 'r', expires_in: 3600, x_refresh_token_expires_in: 8_640_000 };
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify(tokenBody), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ CompanyInfo: { Id: '1' } }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify(tokenBody), { status: 200 }));
-    await quickbooksProvider.exchangeCode('code', 'realm123');
+    await quickbooksProvider.exchangeCode('code', '9130000000000123');
     await quickbooksProvider.refresh('r');
     expect(slotMock).not.toHaveBeenCalled();
   });

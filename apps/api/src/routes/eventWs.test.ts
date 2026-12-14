@@ -23,6 +23,8 @@ type LiveUserRow = {
   partnerId: string;
   orgId: string | null;
   isPlatformAdmin?: boolean;
+  authEpoch?: number;
+  mfaEpoch?: number;
 };
 
 let userStatusRow: LiveUserRow | undefined = {
@@ -50,6 +52,8 @@ function setUserStatusRow(row: Partial<LiveUserRow> | undefined) {
         permissionsEpoch: 7,
         partnerId: 'partner-1',
         orgId: 'org-1',
+        authEpoch: 3,
+        mfaEpoch: 2,
         ...row,
       }
     : undefined;
@@ -144,6 +148,7 @@ import {
   isEventWsUserActive,
   resolveLiveEventAuthorization,
   createEventWsHandlers,
+  createEventWsRoutes,
   _clearTicketStore,
   _storeLegacyTicketForTests,
 } from './eventWs';
@@ -308,6 +313,57 @@ describe('event WS mid-session revocation (handler interval)', () => {
     }
   });
 
+  it.each([
+    ['a password change (auth epoch moved)', () => setUserStatusRow({ authEpoch: 4 })],
+    ['an MFA factor change (MFA epoch moved)', () => setUserStatusRow({ mfaEpoch: 3 })],
+  ])('ends an open stream after %s', async (_label, change) => {
+    const { getEventDispatcher } = await import('../services/eventDispatcher');
+    const dispatcher = getEventDispatcher() as any;
+
+    vi.useFakeTimers();
+    try {
+      const ws = makeWs();
+      await openConnection(ws);
+      expect(ws.close).not.toHaveBeenCalled();
+
+      change();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(ws.close).toHaveBeenCalledWith(4003, 'Access revoked');
+      expect(dispatcher.unregister).toHaveBeenCalledWith('org-1', expect.anything());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the stream open across ticks while the auth and MFA epochs are unchanged', async () => {
+    vi.useFakeTimers();
+    try {
+      const ws = makeWs();
+      await openConnection(ws);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(ws.close).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses a ticket minted before a password change', async () => {
+    const { getEventDispatcher } = await import('../services/eventDispatcher');
+    const dispatcher = getEventDispatcher() as any;
+    const ws = makeWs();
+    const { ticket } = await createEventWsTicket('user-1', 'org-1', null);
+    setUserStatusRow({ authEpoch: 4 });
+
+    await createEventWsHandlers(ticket).onOpen(undefined, ws);
+
+    expect(dispatcher.register).not.toHaveBeenCalled();
+    expect(ws.close).toHaveBeenCalled();
+  });
+
   it('does not extend the DB close bound when Redis pub/sub is absent', async () => {
     const { getRedis } = await import('../services/redis');
     vi.mocked(getRedis).mockReturnValue(null);
@@ -375,6 +431,79 @@ describe('event WS mid-session revocation (handler interval)', () => {
 // Tests: ticket creation & consumption
 // -------------------------------------------------------------------
 
+describe('event WS upgrade checks the ticket before the handshake', () => {
+  function makeUpgradeHarness() {
+    const upgraded: Array<ReturnType<typeof createEventWsHandlers>> = [];
+    // Stands in for @hono/node-ws: reaching this middleware completes the
+    // handshake, so a refused request must never get here.
+    const upgradeWebSocket = (createEvents: (c: any) => any) => async (c: any) => {
+      upgraded.push(await createEvents(c));
+      return c.text('upgraded', 200);
+    };
+    const app = createEventWsRoutes(upgradeWebSocket);
+    const request = (query: string) =>
+      app.request(`/ws${query}`, {
+        headers: { upgrade: 'websocket', connection: 'Upgrade' },
+      });
+    return { upgraded, request };
+  }
+
+  function makeWs() {
+    return { send: vi.fn(), close: vi.fn(), readyState: 1 } as any;
+  }
+
+  it('refuses a missing ticket with no completed handshake', async () => {
+    const { upgraded, request } = makeUpgradeHarness();
+
+    const res = await request('');
+
+    expect(res.status).toBe(401);
+    expect(upgraded).toHaveLength(0);
+  });
+
+  it('refuses an unknown ticket with no completed handshake', async () => {
+    const { upgraded, request } = makeUpgradeHarness();
+
+    const res = await request('?ticket=not-a-real-ticket');
+
+    expect(res.status).toBe(401);
+    expect(upgraded).toHaveLength(0);
+  });
+
+  it('refuses a ticket whose user lost access before the upgrade', async () => {
+    const { upgraded, request } = makeUpgradeHarness();
+    const { ticket } = await createEventWsTicket('user-1', 'org-1', null);
+    setUserStatusRow({ status: 'suspended' });
+
+    const res = await request(`?ticket=${encodeURIComponent(ticket)}`);
+
+    expect(res.status).toBe(401);
+    expect(upgraded).toHaveLength(0);
+  });
+
+  it('upgrades a valid ticket once, and the opened stream registers for delivery', async () => {
+    const { getEventDispatcher } = await import('../services/eventDispatcher');
+    const dispatcher = getEventDispatcher() as any;
+    const { upgraded, request } = makeUpgradeHarness();
+    const { ticket } = await createEventWsTicket('user-1', 'org-1', null);
+
+    const res = await request(`?ticket=${encodeURIComponent(ticket)}`);
+    expect(res.status).toBe(200);
+    expect(upgraded).toHaveLength(1);
+
+    const ws = makeWs();
+    await upgraded[0]!.onOpen(undefined, ws);
+    expect(dispatcher.register).toHaveBeenCalledWith('org-1', expect.anything());
+    expect(ws.close).not.toHaveBeenCalled();
+    upgraded[0]!.onClose(undefined, ws);
+
+    // One-time use: the same ticket cannot open a second stream.
+    const replay = await request(`?ticket=${encodeURIComponent(ticket)}`);
+    expect(replay.status).toBe(401);
+    expect(upgraded).toHaveLength(1);
+  });
+});
+
 describe('createEventWsTicket', () => {
   it('returns a ticket and expiry in seconds', async () => {
     const result = await createEventWsTicket('user-1', 'org-1');
@@ -382,6 +511,31 @@ describe('createEventWsTicket', () => {
     expect(typeof result.ticket).toBe('string');
     expect(result.ticket.length).toBeGreaterThan(20);
     expect(result.expiresInSeconds).toBe(30);
+  });
+
+  it('refuses to mint when the presented token epochs differ from the live user', async () => {
+    setUserStatusRow({ authEpoch: 4, mfaEpoch: 2 });
+    await expect(createEventWsTicket('user-1', 'org-1', null, {
+      authEpoch: 3,
+      mfaEpoch: 2,
+    })).rejects.toThrow('Event WS authorization is unavailable');
+    setUserStatusRow({ authEpoch: 3, mfaEpoch: 5 });
+    await expect(createEventWsTicket('user-1', 'org-1', null, {
+      authEpoch: 3,
+      mfaEpoch: 2,
+    })).rejects.toThrow('Event WS authorization is unavailable');
+  });
+
+  it('stamps the presented token epochs when they match the live user', async () => {
+    const { ticket } = await createEventWsTicket('user-1', 'org-1', null, {
+      authEpoch: 3,
+      mfaEpoch: 2,
+    });
+    await expect(consumeTicket(ticket)).resolves.toMatchObject({
+      version: 3,
+      authEpoch: 3,
+      mfaEpoch: 2,
+    });
   });
 
   it('binds a signed mobile installation into a version-three ticket', async () => {
@@ -805,6 +959,44 @@ describe('createEventWsTicketRoute', () => {
       version: 3,
       mobileDeviceId: 'signed-mobile-installation',
     });
+  });
+
+  it('mints no ticket when the token epochs differ from the live user', async () => {
+    const { Hono } = await import('hono');
+    const app = new Hono();
+    setUserStatusRow({ orgId: 'org-xyz', authEpoch: 4, mfaEpoch: 2 });
+    app.use('*', async (c, next) => {
+      c.set('auth', {
+        user: { id: 'user-abc', email: 'a@b.com', name: 'A' },
+        orgId: 'org-xyz',
+        token: { aep: 3, mep: 2 },
+      } as any);
+      await next();
+    });
+    app.route('/events', createEventWsTicketRoute());
+
+    const res = await app.request('/events/ws-ticket', { method: 'POST' });
+    expect(res.status).not.toBe(200);
+  });
+
+  it('stamps the token epochs into the ticket', async () => {
+    const { Hono } = await import('hono');
+    const app = new Hono();
+    setUserStatusRow({ orgId: 'org-xyz', authEpoch: 3, mfaEpoch: 2 });
+    app.use('*', async (c, next) => {
+      c.set('auth', {
+        user: { id: 'user-abc', email: 'a@b.com', name: 'A' },
+        orgId: 'org-xyz',
+        token: { aep: 3, mep: 2 },
+      } as any);
+      await next();
+    });
+    app.route('/events', createEventWsTicketRoute());
+
+    const res = await app.request('/events/ws-ticket', { method: 'POST' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    await expect(consumeTicket(body.ticket)).resolves.toMatchObject({ authEpoch: 3, mfaEpoch: 2 });
   });
 
   it('returns 401 when auth context is missing', async () => {

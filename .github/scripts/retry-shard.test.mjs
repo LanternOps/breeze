@@ -313,6 +313,7 @@ test('decide: quarantine never applies without a real failing second attempt', (
     { code: null },
     { buildFailed: true },
     { raceDetected: true },
+    { schemaDrift: true },
     { unattributed: true },
     { failures: [] },
   ]) {
@@ -323,7 +324,7 @@ test('decide: quarantine never applies without a real failing second attempt', (
 });
 
 test('decide: quarantine never stops a no-retry first attempt from failing', () => {
-  for (const first of [{ buildFailed: true }, { raceDetected: true }, { timedOut: true }, { code: null }]) {
+  for (const first of [{ buildFailed: true }, { raceDetected: true }, { timedOut: true }, { schemaDrift: true }, { code: null }]) {
     const d = decide({
       first: { code: 1, failures: [QF], buildFailed: false, raceDetected: false, ...first },
       second: null,
@@ -479,9 +480,60 @@ test('CLI vitest: fail then pass → exit 0, report attempts 2, flaky warning, s
     exitCode: 0,
   });
   assert.match(r.stdout, /^::warning title=Flaky test::src\/a\.test\.ts > suite > flaky one$/m);
+  assert.doesNotMatch(r.stdout, /integration-profile:/);
   // The child's own output still reaches the log.
   assert.match(r.stdout, / FAIL {2}src\/a\.test\.ts > suite > flaky one/);
   assert.match(readFileSync(join(cwd, 'summary.md'), 'utf8'), /\| api-3 \| 2 \|/);
+});
+
+const profiles = (output) => [...output.matchAll(/^integration-profile: (.+)$/gm)].map((m) => JSON.parse(m[1]));
+
+test('CLI vitest: shared schema drift stops a retry even with an unrelated failing test', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'retry-shard-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const guard = 'Error: This file left 2 \x1b[31mshared schema object(s)\x1b[39m different from how it found them (#12773).';
+  const script = 'console.error(' + JSON.stringify(guard) + ');\n' + FLAKY_VITEST;
+  const r = cli(['--runner', 'vitest', '--label', 'integration-1-a', '--', process.execPath, '-e', script], { cwd, env: { N: '3' } });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(readFileSync(join(cwd, 'count'), 'utf8'), '1');
+  const report = JSON.parse(readFileSync(join(cwd, 'flake-report-integration-1-a.json'), 'utf8'));
+  assert.equal(report.noRetry, 'schema_drift');
+  assert.equal(report.first.schemaDrift, true);
+  assert.equal(report.second, null);
+  assert.match(r.stdout, /::error title=Shared schema drift::/);
+  assert.deepEqual(profiles(r.stdout), [{
+    schema: 1, label: 'integration-1-a', attempt: 1, resetMs: null, resets: null,
+    catalogMs: null, snapshots: null, importMs: null, testsMs: null, durationMs: null,
+  }]);
+});
+
+test('CLI vitest: isolated hook totals per integration attempt with Vitest import, tests and duration', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'retry-shard-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const row = { resetMs: 404.4, resets: 2, catalogMs: 12.15, snapshots: 2 };
+  const script = [
+    "require('fs').appendFileSync(process.env.BREEZE_INTEGRATION_PROFILE, " + JSON.stringify((JSON.stringify(row) + '\n').repeat(2)) + ');',
+    "console.log('   \\x1b[32mDuration\\x1b[0m  2.51s (transform 30ms, setup 47ms, import 25ms, tests 1.70s, environment 0ms)');",
+    FLAKY_VITEST,
+  ].join('\n');
+  const r = cli(['--runner', 'vitest', '--label', 'integration-3-b', '--', process.execPath, '-e', script], { cwd });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(profiles(r.stdout), [1, 2].map((attempt) => ({
+    schema: 1, label: 'integration-3-b', attempt, resetMs: 809, resets: 4,
+    catalogMs: 24, snapshots: 4, importMs: 25, testsMs: 1700, durationMs: 2510,
+  })));
+});
+
+test('CLI vitest: a malformed profile never fails the tests or invents zero timings', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'retry-shard-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const script = "require('fs').appendFileSync(process.env.BREEZE_INTEGRATION_PROFILE, '{'); console.log(' Duration 98ms (tests 15ms)');";
+  const r = cli(['--runner', 'vitest', '--label', 'integration-1', '--', process.execPath, '-e', script], { cwd });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(profiles(r.stdout), [{
+    schema: 1, label: 'integration-1', attempt: 1, resetMs: null, resets: null,
+    catalogMs: null, snapshots: null, importMs: null, testsMs: 15, durationMs: 98,
+  }]);
 });
 
 test('CLI vitest: exit 2 with nothing parsed → runs once, exit 2, no flake (Review Focus 1)', () => {
@@ -1162,7 +1214,7 @@ const pairScript = fileURLToPath(new URL('./run-integration-pair.py', import.met
 const stackA = {
   DATABASE_URL: 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test',
   DATABASE_URL_APP: 'postgresql://breeze_app:breeze_test@localhost:5433/breeze_test',
-  REDIS_URL: 'redis://localhost:6380',
+  REDIS_URL: 'redis://:breeze_test@localhost:6380',
 };
 
 // Exercise the actual entry point, including the wait status of a signalled child.
@@ -1172,6 +1224,9 @@ test('integration pair exits zero only when both processes succeed', () => {
     const odd = label === 'integration-16-a';
     const urls = ['DATABASE_URL', 'DATABASE_URL_APP', 'REDIS_URL'].map(k => new URL(process.env[k]).port);
     require('node:assert/strict').deepEqual(urls, odd ? ['5433','5433','6380'] : ['5434','5434','6381']);
+    // The second stack keeps the job's credentials (the test Redis has a password).
+    const creds = ['DATABASE_URL', 'DATABASE_URL_APP', 'REDIS_URL'].map(k => { const u = new URL(process.env[k]); return u.username + ':' + u.password; });
+    require('node:assert/strict').deepEqual(creds, ['breeze_test:breeze_test', 'breeze_app:breeze_test', ':breeze_test']);
     require('node:assert/strict').equal(shard, odd ? '--shard=31/32' : '--shard=32/32');
     const mode = process.env[odd ? 'ODD' : 'EVEN'];
     if (mode === 'signal') process.kill(process.pid, 'SIGTERM');

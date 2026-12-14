@@ -90,6 +90,7 @@ An open `[QA] Environment change on main needs upgrade notes` lists every runtim
 1. Read the newest `docs/testing/release-sweeps/*.md` and its **"Before the release cut"** list, plus `docs/release-notes/next-release-draft.md` → "Release to-do". Any sweep fix PR named there merges before the tag.
 2. **Rows a sweep left `BLOCKED` / `PARTIAL` for want of a live agent are run on the SSH lab rigs before tagging — not deferred to after the cut, and not left for a reporter to find.** Use the non-prod rigs (the second Windows Server VM and the lab-hyperv-host `lab-ubuntu-src` VM are lab-enrolled against a local stack; the first Windows VM and the Ubuntu KVM rig are prod-enrolled — leave those alone unless the row is about prod upgrade behaviour). Recipe: `pnpm wt-stack up` at the commit to be tagged → cross-compile the agent family from that commit (`GOOS=… CGO_ENABLED=0 go build -ldflags "-X main.version=<v>"`) → back up the rig's agent config → re-point `server_url` at the Mac's Tailscale/LAN address and re-enroll → run the rows → restore the config. Record results in the sweep doc.
 3. A row that still cannot be run (no hardware for it) is carried into the release body's known-gaps note with the exact prerequisite, by name.
+4. At the commit to be tagged, `bash scripts/check-migration-release-order.sh` passes (it needs full history and tags). It fails when a migration listed in `scripts/migration-release-order.tsv` would ship in the same release as the one it must follow; take the later change out of the release instead of cutting both.
 
 ## Step 0.25 — macOS upgrade-in-place gate: no re-prompt, desktop still works
 
@@ -554,6 +555,28 @@ git diff v$PREV..v$NEW -- deploy/docker-compose.prod.yml | grep -E '^\+\s+[A-Z_]
 and port each line into the droplet's compose for the right service, then set the value in `.env`. Per-release ledger of the ones that need an operator decision (append as releases add them):
 - **v0.123.0 — operator abuse/security contacts (#8872, `web` service):** `PUBLIC_ABUSE_CONTACT`, `PUBLIC_SECURITY_CONTACT`, `PUBLIC_SECURITY_POLICY_URL` render the login-page "Report abuse / Security" footer and `/.well-known/security.txt`; unset = nothing published (self-hoster default). Hosted values: `security@breezermm.com` (exists), `abuse@breezermm.com` (**reserved alias in Google Workspace** — it can't be created as a user/alias; Google accepts the mail and it is read only if an admin *subscribes* to it: Admin console → Apps → Google Workspace → Gmail → "abuse and postmaster" subscription. Do that before publishing the address, or reports vanish), policy URL = the trust center page once live, else leave unset (Security then falls back to the mailto). Verify after `up -d web`: `curl -s https://<region>.2breeze.app/.well-known/security.txt` returns the Contact lines, and `/login` shows the footer. Reason this exists: the hosted domain was listed as Malicious by reputation feeds and hijacked by ISP gateway filters on 2026-10-15; a visible abuse channel is one of the signals reviewers check (#8868).
 
+**MCP OAuth host check: run on each region BEFORE its deploy, every release.** The consent page's requests carry a host-only cookie that the `OAUTH_ISSUER` host sets, so they must go to exactly that host. A separate consent origin (`OAUTH_CONSENT_URL_BASE`) must be on the same site as it. A droplet where they differ returns 403 for every MCP connection approval. The repo's compose meets the rule (`PUBLIC_API_URL` is `https://${BREEZE_DOMAIN}`), but the droplets run a hand-copied compose, so read the running containers:
+```bash
+ssh root@<droplet> 'sh -s' <<'EOF'
+cenv() { docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(docker ps --format '{{.Names}} {{.Image}}' | awk -v s="/breeze/$1[:@]" '$2 ~ s {print $1; exit}')" | sed -n "s/^$2=//p" | tail -1; }
+host() { printf %s "$1" | sed -E 's#^[a-z]+://##; s#[/:].*$##' | tr 'A-Z' 'a-z'; }
+site() { printf %s "$1" | awk -F. '{print (NF>1 ? $(NF-1) "." $NF : $0)}'; }
+[ "$(cenv api MCP_OAUTH_ENABLED)" = true ] || { echo "SKIP  MCP OAuth is off"; exit 0; }
+ih=$(host "$(cenv api OAUTH_ISSUER)"); ah=$(host "$(cenv web PUBLIC_API_URL)"); ch=$(host "$(cenv api OAUTH_CONSENT_URL_BASE)")
+[ -n "$ih" ] || { echo "FAIL  OAUTH_ISSUER is empty"; exit 1; }
+rc=0; callhost=${ah:-${ch:-$ih}}
+[ "$callhost" = "$ih" ] && echo "OK    consent API calls go to the issuer host ($ih)" || { echo "FAIL  consent API calls go to $callhost, issuer host is $ih"; rc=1; }
+if [ -n "$ch" ] && [ "$ch" != "$ih" ]; then
+  [ "$(site "$ch")" = "$(site "$ih")" ] && echo "OK    consent page host $ch shares the last two labels with $ih (confirm they are one site)" || { echo "FAIL  consent page host $ch is not on the same site as $ih"; rc=1; }
+fi
+exit $rc
+EOF
+# Every line must be OK or SKIP. On FAIL do not deploy that region: fix OAUTH_ISSUER,
+# the web service's PUBLIC_API_URL or OAUTH_CONSENT_URL_BASE first, then re-run.
+# After the deploy, approve one MCP connection in a browser on that region.
+```
+The rule is in the MCP server docs page (`features/mcp-server`, "Deployment requirement").
+
 **Then assert version parity across EVERY first-party container — `/health` does NOT cover this.**
 
 `/health` is served by the API, so it reports the new version even when a sibling container was never rolled. Don't eyeball the service list; enumerate what is actually running and compare each tag to `BREEZE_VERSION`:
@@ -743,6 +766,7 @@ Record in the release summary: store version, iOS build present (yes / not check
 - [ ] Discord announcement drafted, shown to Todd
 - [ ] **Email update** (Step 5b) drafted in Sequenzy from `updates@hello.breezermm.com` to the Breeze list, shown to Todd, sent only on his go — after the marketing page is deployed and hosted is on the new version
 - [ ] Confirmed rollout with Todd
+- [ ] **MCP OAuth host check** (Step 6) run on each region before its deploy: every line OK or SKIP; one MCP connection approved in a browser after the deploy
 - [ ] DB backed up per region (encrypted off-region dump) **immediately before that region's deploy** — verified non-trivial dump size (not the `defaultdb` 4K trap)
 - [ ] Droplets deployed — **night region first** (back up → deploy → verify), then the other + `/health` green
 - [ ] Deploy lines recorded and pushed for EU and US

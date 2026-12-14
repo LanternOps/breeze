@@ -4,7 +4,7 @@ import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { createGuardedS3Client } from './guardedS3Client';
 import { openApiLocalBackupObject } from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
+import { checkpointRestoreRefusal, coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
 import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { backupSnapshotOrigins, backupSnapshots, recoveryTokens } from '../db/schema';
@@ -295,6 +295,7 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     .select({
       orgId: backupSnapshots.orgId,
       deviceId: backupSnapshots.deviceId,
+      coverageKind: backupSnapshots.coverageKind,
       keyLayout: backupSnapshots.keyLayout,
       keyPrefix: backupSnapshots.keyPrefix,
     })
@@ -306,6 +307,9 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     .limit(1);
   if (!lineage || lineage.orgId !== tokenRow.orgId || lineage.deviceId !== tokenRow.deviceId) {
     return { unavailable: true, reason: 'Recovery snapshot lineage is unavailable.' } as const;
+  }
+  if (lineage.coverageKind === 'seed_checkpoint') {
+    return { unavailable: true, reason: checkpointRestoreRefusal(lineage, 'full').code } as const;
   }
   // Object keys are derived from the snapshot's recorded key root (#7081);
   // one this server does not understand is refused rather than guessed.

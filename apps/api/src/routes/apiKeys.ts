@@ -22,6 +22,7 @@ import {
   DELEGATION_CEILING_DENIED_MESSAGE,
   checkDelegationCeiling,
 } from '../services/delegationCeiling';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 
 export const apiKeyRoutes = new Hono();
 
@@ -144,12 +145,13 @@ async function enforceApiKeyDelegationCeiling(
   let credentialSiteIds: string[] | undefined;
 
   if (!isServicePrincipalKey) {
-    // Resolve the KEY ORG's owning partner, never the caller's. Org-session
-    // JWTs deliberately carry partnerId = null (middleware/auth.ts), and a
-    // Partner Admin creator has no `organization_users` row — so passing
-    // `auth.partnerId` leaves the partner axis unresolved for every org-scoped
-    // caller, and `getUserPermissions` reports a perfectly healthy
-    // partner-admin key as `no_membership`. That misclassification is what
+    // Resolve the KEY ORG's owning partner, never the caller's: the key's org
+    // decides which partner membership applies. A Partner Admin creator has no
+    // `organization_users` row, so without that partner axis
+    // `getUserPermissions` reports a perfectly healthy partner-admin key as
+    // `no_membership`. (Organization sessions do carry their partner since
+    // #12246, services/userSession.ts, but the caller's axis is still not the
+    // key's.) That misclassification is what
     // hands the revocation carve-out below a LIVE org-wide credential. The
     // request path resolves the same way (middleware/apiKeyAuth.ts →
     // getActiveOrgTenant().partnerId), so this is the axis the key actually
@@ -436,6 +438,10 @@ apiKeyRoutes.post(
     }
     // System scope can create keys for any org
 
+    // An org key is standing access to the org; a Breeze-managed org takes none.
+    const managedRefusal = await managedOrgRefusal(orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
+
     const scopeValidation = validateRequestedScopes(c, data.scopes);
     if ('response' in scopeValidation) {
       return scopeValidation.response;
@@ -626,6 +632,11 @@ apiKeyRoutes.patch(
       return c.json({ error: 'Access denied' }, 403);
     }
 
+    // Widening or renaming a key keeps standing access alive; revoking it
+    // (DELETE) stays allowed on a Breeze-managed org.
+    const managedRefusal = await managedOrgRefusal(existingKey.orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
+
     // Cannot update revoked or expired keys
     if (existingKey.status !== 'active') {
       return c.json({ error: `Cannot update ${existingKey.status} API key` }, 400);
@@ -796,6 +807,10 @@ apiKeyRoutes.post(
     if (!hasAccess) {
       return c.json({ error: 'Access denied' }, 403);
     }
+
+    // A rotated key is a fresh secret into the org.
+    const managedRefusal = await managedOrgRefusal(existingKey.orgId);
+    if (managedRefusal) return c.json(managedRefusal, 409);
 
     // Cannot rotate non-active keys
     if (existingKey.status !== 'active') {

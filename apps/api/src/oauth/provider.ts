@@ -1,4 +1,5 @@
 import { Provider, type Configuration } from 'oidc-provider';
+import { OIDC_PROVIDER_ROUTES } from './providerRoutes';
 import * as Sentry from '@sentry/node';
 import {
   OAUTH_COOKIE_SECRET,
@@ -40,6 +41,7 @@ import { createGrantErrorLogger, grantErrorContext } from './grantErrorLog';
 import { installRotationSuccessorIds } from './refreshRotationGrace';
 import { recordRefreshRetry } from '../services/connectionHealth/oauthRetryCounter';
 import { assertActiveTenantContext } from '../services/tenantStatus';
+import { pruneInCtidBatches, type BatchedPruneResult } from '../jobs/retentionBatch';
 
 let providerInstance: Provider | null = null;
 // The hook feeds the connection-health "still retrying" detail (W4).
@@ -65,6 +67,10 @@ export const REFRESH_TOKEN_TTL_SECONDS = 14 * 24 * 60 * 60;
 // is not bound to a partner is considered abandoned after this many ms.
 export const DCR_STALE_CLIENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const OAUTH_LIFECYCLE_ROW_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+// An interaction only bridges /oauth/auth to the consent page and back; 15
+// minutes covers signing in and deciding. Each anonymous authorize request
+// for a valid client writes one row, so it must not outlive its purpose.
+export const OAUTH_INTERACTION_TTL_SECONDS = 15 * 60;
 
 /**
  * Garbage-collect DCR-registered OAuth clients that were never used.
@@ -156,6 +162,28 @@ export async function cleanupStaleOauthClients(
     )
     .returning({ id: oauthClients.id });
   return deleted.length;
+}
+
+// Per-run bound on the interaction sweep: 20 batches of 5,000 rows. A larger
+// backlog is left for the next run, ten minutes later.
+const OAUTH_INTERACTION_CLEANUP_BATCH_SIZE = 5_000;
+const OAUTH_INTERACTION_CLEANUP_MAX_BATCHES = 20;
+
+/**
+ * Delete interaction rows already past their expiry. Unlike the daily
+ * lifecycle prune there is no retention window: an expired interaction can
+ * never be resumed. Run every few minutes by jobs/oauthCleanup.ts, in bounded
+ * ctid batches that each commit on their own (jobs/retentionBatch.ts); the
+ * caller must not wrap it in a DB context.
+ */
+export async function cleanupExpiredOauthInteractions(now: Date = new Date()): Promise<BatchedPruneResult> {
+  return pruneInCtidBatches({
+    table: 'oauth_interactions',
+    where: sql`expires_at < ${now.toISOString()}::timestamptz`,
+    batchSize: OAUTH_INTERACTION_CLEANUP_BATCH_SIZE,
+    maxBatches: OAUTH_INTERACTION_CLEANUP_MAX_BATCHES,
+    label: 'oauthCleanup.interactions',
+  });
 }
 
 export type OauthLifecycleCleanupCounts = {
@@ -605,7 +633,7 @@ export function buildOidcProviderConfiguration(
     AuthorizationCode: 600,
     RefreshToken: REFRESH_TOKEN_TTL_SECONDS,
     Session: 14 * 24 * 60 * 60,
-    Interaction: 60 * 60,
+    Interaction: OAUTH_INTERACTION_TTL_SECONDS,
     Grant: 14 * 24 * 60 * 60,
   },
   claims: {
@@ -618,20 +646,8 @@ export function buildOidcProviderConfiguration(
   // with the right path. Without this, _interaction_resume's path would
   // be /auth/<uid> and the browser would never send it back to
   // /oauth/auth/<uid>, breaking the flow on consent submission.
-  routes: {
-    authorization: '/oauth/auth',
-    backchannel_authentication: '/oauth/backchannel',
-    code_verification: '/oauth/device',
-    device_authorization: '/oauth/device/auth',
-    end_session: '/oauth/session/end',
-    introspection: '/oauth/token/introspection',
-    jwks: '/oauth/jwks',
-    pushed_authorization_request: '/oauth/par',
-    registration: '/oauth/reg',
-    revocation: '/oauth/token/revocation',
-    token: '/oauth/token',
-    userinfo: '/oauth/me',
-  },
+  // Exact spellings only: routes/oauth.ts refuses any other spelling.
+  routes: { ...OIDC_PROVIDER_ROUTES },
   interactions: {
     url: (_ctx: any, interaction: any) =>
       `${consentUrlBase}/oauth/consent?uid=${interaction.uid}`,

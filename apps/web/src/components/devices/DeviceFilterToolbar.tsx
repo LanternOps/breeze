@@ -58,6 +58,23 @@ export interface DeviceFilterToolbarProps {
   onSoftwareSearch?: (q: string) => void;
   // The list's device class segment, for Save as group's "not saved" list.
   deviceClass?: DeviceClassFilter;
+  // Field keys the Add filter picker leaves out (an org-pinned list: orgId).
+  hiddenFields?: readonly string[];
+}
+
+/**
+ * Whether a condition built for a field just added says anything yet: an
+ * empty text, an empty list or a software version without a name does not,
+ * and applying it would filter on nothing (#14049).
+ */
+export function conditionHasValue(cond: FilterCondition): boolean {
+  const { value } = cond;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === "object" && "name" in value) {
+    return typeof value.name === "string" && value.name.trim().length > 0;
+  }
+  return true;
 }
 
 type GroupDialogState = {
@@ -212,10 +229,11 @@ export function DeviceFilterToolbar({
   onListFiltersChange,
   orgs = [],
   sites = [],
-  groups = [],
+  groups: pageGroups = [],
   softwareOptions,
   onSoftwareSearch,
   deviceClass,
+  hiddenFields,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation("devices");
   // Save as group and New group (#13184 W3b): the shared group dialog, opened
@@ -223,6 +241,10 @@ export function DeviceFilterToolbar({
   // starts from the list as it is then.
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
+  // A group created here is missing from the page's list until it reloads;
+  // the chips name it from here meanwhile (#13568).
+  const [createdGroups, setCreatedGroups] = useState<Array<{ id: string; name: string }>>([]);
+  const groups = [...pageGroups, ...createdGroups.filter((g) => !pageGroups.some((p) => p.id === g.id))];
   // Creating a group needs devices.write, as the group routes check.
   const canCreateGroup = usePermissions().can("devices", "write");
   // #6594 — this toolbar, not <FilterChipBar>, is the surface actually
@@ -231,6 +253,11 @@ export function DeviceFilterToolbar({
   // fields to be selectable and chip labels to resolve on the real page.
   useSyncCustomFilterFields();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // A field just added whose condition has no value yet: drawn with its
+  // editor open, applied when the editor closes with a value, dropped without.
+  const [draft, setDraft] = useState<FilterCondition | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   // Scroll-edge state for the chip row: with the scrollbar hidden, a right/left
   // gradient is the only cue that more chips exist off-screen. Recomputed on
@@ -363,14 +390,15 @@ export function DeviceFilterToolbar({
 
   // The list switches to the new group by reference, the same set every
   // feature that targets the group sees.
-  const handleGroupSaved = (group: { id: string }) => {
+  const handleGroupSaved = (group: { id: string; name: string }) => {
     setGroupDialog(null);
+    setCreatedGroups((prev) => [...prev, group]);
     setGroupsReloadKey((key) => key + 1);
     rawOnChange(groupReference(group.id));
   };
 
   return (
-    <div data-testid="device-filter-toolbar" className="flex flex-col gap-2">
+    <div data-testid="device-filter-toolbar" className="flex min-w-0 flex-col gap-2">
       {/* Unified filter bar — one surface holding the live device search, the
           quick-preset chips, and the "+ Add filter" picker. The bar itself owns
           the border + focus ring; everything inside is borderless/chip-light so
@@ -390,6 +418,7 @@ export function DeviceFilterToolbar({
             aria-label={t("deviceFilterToolbar.searchDevices")}
             value={listFilters.search}
             onChange={(e) => patch({ search: e.target.value })}
+            data-testid="device-filter-search"
             className="w-full appearance-none border-0 bg-transparent p-0 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
           />
         </div>
@@ -474,7 +503,12 @@ export function DeviceFilterToolbar({
           <FilterAddDropdown
             align="right"
             onCreateGroup={canCreateGroup ? openGroupDialog : undefined}
-            onSelect={(field) => addCondition(defaultConditionForField(field))}
+            hiddenFields={hiddenFields}
+            onSelect={(field) => {
+              const cond = defaultConditionForField(field);
+              if (conditionHasValue(cond)) addCondition(cond);
+              else setDraft(cond);
+            }}
             renderTrigger={({ open, toggle }) => (
               <button
                 type="button"
@@ -526,8 +560,8 @@ export function DeviceFilterToolbar({
         </div>
       </div>
 
-      {/* Active editable-chip row — only when the group has chips. */}
-      {hasChips && (
+      {/* Active editable-chip row — only when the group has chips or a field is being added. */}
+      {(hasChips || draft) && (
         <div
           data-testid="active-filter-chips"
           className="flex flex-wrap items-center gap-2"
@@ -545,6 +579,25 @@ export function DeviceFilterToolbar({
               onSoftwareSearch={onSoftwareSearch}
             />
           ))}
+          {draft && (
+            <Chip
+              key={`draft-${draft.field}`}
+              condition={draft}
+              defaultOpen
+              onChange={setDraft}
+              onRemove={() => setDraft(null)}
+              onClose={() => {
+                const pending = draftRef.current;
+                setDraft(null);
+                if (pending && conditionHasValue(pending)) addCondition(pending);
+              }}
+              orgs={orgs as NamedRef[]}
+              sites={sites as NamedRef[]}
+              groups={groups as NamedRef[]}
+              softwareOptions={softwareOptions}
+              onSoftwareSearch={onSoftwareSearch}
+            />
+          )}
           {hasAnyActive && (
             <button
               type="button"

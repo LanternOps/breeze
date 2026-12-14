@@ -38,15 +38,24 @@ import {
   type CommandRevalidationRow,
 } from './commandClaimEligibility';
 import { CommandTypes } from './commandTypes';
-import { loadRequesterScriptPermissions, requesterMayRunScriptOn } from './scriptRequesterAuthority';
+import { loadRequesterScriptPermissions } from './scriptRequesterAuthority';
+import { canAccessOrg, canAccessSite, hasPermission, PERMISSIONS, type Permission } from './permissions';
 
 // The rule and the resolver mapping live in scriptRequesterAuthority.ts, shared
 // with the admission-time check (#13624) so the two cannot drift.
 export { toRequesterPermissions } from './scriptRequesterAuthority';
 
-export async function revalidateScriptCommandAuthority(
+/**
+ * Re-derives, from live rows, whether the command's requester still holds
+ * `permission` for the device's org and site. Shared by every command type
+ * whose delivery re-checks its requester (scripts here; device actions and
+ * software installs in deviceActionCommandRevalidation.ts). A row with no
+ * requester is left alone.
+ */
+export async function revalidateRequesterPermission(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
+  permission: Permission,
 ): Promise<ClaimCancelReason | null> {
   if (!row.createdBy) return null;
 
@@ -57,8 +66,22 @@ export async function revalidateScriptCommandAuthority(
     .limit(1);
   if (!device) return 'scope_changed';
 
+  // The same reader as the admission check (scriptRequesterAuthority.ts); the
+  // permission is the one this command type needs.
   const perms = await loadRequesterScriptPermissions(reader, row.createdBy, device.orgId);
-  return requesterMayRunScriptOn(perms, device) ? null : 'scope_changed';
+  if (!perms) return 'scope_changed';
+  if (!hasPermission(perms, permission.resource, permission.action)) return 'scope_changed';
+  if (!canAccessOrg(perms, device.orgId)) return 'scope_changed';
+  if (!canAccessSite(perms, device.siteId)) return 'scope_changed';
+
+  return null;
+}
+
+export async function revalidateScriptCommandAuthority(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+): Promise<ClaimCancelReason | null> {
+  return revalidateRequesterPermission(reader, row, PERMISSIONS.SCRIPTS_EXECUTE);
 }
 
 registerCommandRevalidation(CommandTypes.SCRIPT, revalidateScriptCommandAuthority);

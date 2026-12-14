@@ -36,8 +36,30 @@ For test-writing conventions (Drizzle mock patterns, table-driven Go tests, vali
 
 Matrix job K runs shards 2K−1 and 2K concurrently, each with its own Postgres and Redis containers. Open log group `integration-K-a` for the odd shard or `integration-K-b` for the even shard. Each retries independently and uploads its own flake report if the first attempt failed. A nonzero exit from either retry wrapper fails the step. Job 1 runs its follow-up checks against the odd shard’s database after both finish.
 
+### Integration database resets
+
+Each test still starts with cleared tenant data, Redis and application caches. The first reset in a file and explicit `cleanupDatabase()` calls use `TRUNCATE ... CASCADE`. PostgreSQL's table locks give the test harness the exact set to clear. Before each later test the harness locks those tables and checks that the current foreign keys and partitions still yield that set.
+
+For small fixtures the test owner deletes rows from heaps with storage. Only that reset transaction suppresses ordinary row triggers and foreign key actions, matching the behavior of truncation. Application connections keep their original roles, triggers and transaction boundaries. Changed table sets, unsupported relations, extra truncate or replication triggers, and more than 16 MiB of heap storage use the full reset. Unexpected errors fail the test.
+
+To compare the same files with a full reset before every test, set `BREEZE_TEST_RESET=truncate` on the integration command. For local measurements set `BREEZE_INTEGRATION_PROFILE` to a fresh file in a temporary directory. Each line reports one file's automatic resets (`resets`), the subset using the faster path (`quickResets`), and total reset and catalog times in milliseconds. Explicit cleanup calls are excluded. Vitest's test duration already includes reset time.
+
 ### Integration shard timings (weekly report)
 `.github/ci-timings/integration.json` weights the 32 integration shards; the Lint job (`shard-partition.test.mjs`) fails a PR once it covers under 90% of the integration test files. Nothing refreshes it automatically (a bot PR never receives the required `CI Success` check, and direct pushes to `main` are rejected), so `.github/workflows/integration-timings-report.yml` runs weekly (Mondays) and only reports. It rebuilds the table into a scratch path, writes before/after coverage and the run ids to the job summary, and uploads the refreshed file as the `integration-timings` artifact (14 days). **Red means** either the committed table covers under 93% of the suite (early warning, three points above the 90% lint line) or the refresh could not find 10 usable merge-queue runs. Apply it on a fresh branch from `main`: `node .github/scripts/test-timings.mjs refresh`, then commit `.github/ci-timings/integration.json`. `node .github/scripts/test-timings.mjs coverage` prints the committed table's coverage as JSON.
+
+The same artifact contains `profile.json`. For each clean sample it records the commit, file count and digest, passed and total test counts, queue selection, time from CI creation to CI Success, runner wait per job and total integration runner seconds. Each process reports database resets, schema snapshots, imports and test time. Test time includes hooks. Missing measurements appear as null. A shared schema drift failure (#12773) blocks retry, quarantine and automatic requeue. Fix the leak and verify against a fresh database.
+
+Compare repeated runs of the same commit with the same file digest, test counts and 16 paired jobs. Separate runner wait from execution time and compare runner minutes at the applicable rates before changing runner size. To inspect explicit runs without changing the committed weights, use a scratch directory.
+
+```bash
+scratch=$(mktemp -d)
+node .github/scripts/test-timings.mjs refresh --run-ids "$run_a,$run_b" \
+  --out "$scratch/integration.json" --profile "$scratch/profile.json"
+```
+
+### Related unit tests
+
+Queue diagnostics discover file-reading tests when building the import graph. Keep `.github/scripts/unit-always-tests.txt` for reviewed exceptions. A test mapped in `path-reader-map.txt` follows that map unless explicitly pinned. Both related unit tests and named integration suites remain in shadow mode. Their estimates never remove tests.
 
 ## Before opening a PR
 
@@ -63,6 +85,12 @@ cd apps/api && npx vitest run src/routes/auth.test.ts
 # They need real Postgres+Redis. Per-worktree copy (safe alongside other sessions):
 pnpm test-stack up       # private pg+redis for this worktree (docker-compose.test.yml under -p)
 pnpm test-stack down     # tear it down when finished — nothing does this for you
+# The test Redis requires the fixed test password `breeze_test` (docker-compose.test.yml):
+# REDIS_URL=redis://:breeze_test@localhost:<port>. `pnpm test-stack up` writes it into
+# .env.test and CI passes it; a hand-written .env.test or an exported REDIS_URL without it
+# fails with NOAUTH, and any suite that sets IS_HOSTED fails on the API's password refusal.
+# An old shared :6380 container started before the password was added must be recreated
+# (`docker compose -f docker-compose.test.yml up -d --force-recreate redis-test`).
 
 # The RLS COVERAGE contract (rls-coverage.integration.test.ts) has its OWN config and is
 # EXCLUDED from both of the others — pointing either at it prints "No test files found"

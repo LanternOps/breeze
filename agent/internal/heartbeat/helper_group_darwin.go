@@ -3,44 +3,45 @@
 package heartbeat
 
 import (
-	"os/user"
-
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
-// ensureDarwinHelperIPCGroupMembership puts every logged-in GUI user in the
-// breeze group so their desktop helper can dial the 0660 root:breeze IPC socket.
+// ensureDarwinHelperIPCGroupMembership keeps the breeze group in line with the
+// accounts that own a graphical login session, so their desktop helper can dial
+// the 0660 root:breeze IPC socket (#3133/#3134/#3137).
 //
-// The socket half of #3133/#3134/#3137 (group-owning the socket) is useless on
-// its own: an admin installs the agent, then a Standard user logs in, and that
-// user is in no group the socket grants. The installers add users who are logged
-// in at install time, which misses every later login — hence this runs from the
-// daemon whenever it touches the helper LaunchAgents (login, session switch,
-// self-update kickstart), so a user who logs in for the first time months after
-// install still gets membership.
+// Which accounts qualify is decided in one place,
+// sessionbroker.ReconcileIPCGroupMembers, shared with `breeze-agent service
+// install` and (in shell) the installers: the console owner and the system's
+// list of graphical login sessions. Accounts are added at once. An account the
+// agent added is removed only after two complete answers, at least
+// sessionbroker.IPCGroupRemovalConfirmInterval apart, show it without a
+// graphical session.
 //
-// Deliberately called BEFORE any launchctl kickstart/bootstrap: a helper process
-// picks up its group list when it starts, so membership must exist first.
-func ensureDarwinHelperIPCGroupMembership() {
-	for _, uid := range findGUIUserUIDs() {
-		if _, ok := guiUIDEligibleForIPCGroup(uid); !ok {
-			continue
-		}
-		u, err := user.LookupId(uid)
-		if err != nil {
-			log.Warn("could not resolve GUI uid to a username for IPC group membership",
-				"uid", uid, "group", sessionbroker.IPCGroupName, "error", err.Error())
-			continue
-		}
-		added, err := sessionbroker.EnsureIPCGroupMember(u.Username)
-		if err != nil {
-			log.Warn("could not add console user to IPC group; that user's desktop helper will be denied the agent socket",
-				"user", u.Username, "group", sessionbroker.IPCGroupName, "error", err.Error())
-			continue
-		}
-		if added {
-			log.Info("added console user to IPC group for desktop-helper socket access",
-				"user", u.Username, "group", sessionbroker.IPCGroupName)
-		}
-	}
+// The installers add users who are logged in at install time, which misses
+// every later login, hence this runs from the daemon whenever it touches the
+// helper LaunchAgents (login, session switch, self-update kickstart, desktop
+// requests), so a user who logs in for the first time months after install
+// still gets membership.
+//
+// hostIPCGroupNotices is the daemon's record of warnings already logged.
+var hostIPCGroupNotices = &ipcGroupNotices{}
+
+// Called before the daemon's own launchctl kickstart/bootstrap so that a
+// helper the daemon starts carries the group. At login, launchd starts the
+// user's helper itself before the daemon notices the session (the daemon
+// polls the console every 5 s and waits 750 ms more); a helper started that
+// way before its account was added keeps the groups it started with. The
+// daemon therefore restarts the helper of every account a reconcile adds
+// (applyIPCGroupReconcile) and returns those uids, so the caller does not
+// restart them again.
+//
+// While a removal waits for its confirming answer, a timer runs the reconcile
+// again one sessionbroker.IPCGroupRemovalConfirmInterval later
+// (runDarwinIPCGroupReconcile).
+func ensureDarwinHelperIPCGroupMembership() map[string]bool {
+	return runDarwinIPCGroupReconcile(sessionbroker.ReconcileIPCGroupMembersOnHost, hostIPCGroupNotices, defaultLaunchAgentReviver, hostIPCGroupConfirm)
 }
+
+// hostIPCGroupConfirm holds the daemon's pending confirming reconcile.
+var hostIPCGroupConfirm = &ipcGroupConfirmTimer{}

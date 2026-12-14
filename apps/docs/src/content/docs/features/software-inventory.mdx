@@ -149,6 +149,8 @@ The package-manager option is usually the least work to maintain: there is no in
 
 Search the catalog by name or enter an ID directly (for example `Google.Chrome` for winget). If the package index is unreachable, the form says so and falls back to manual entry rather than leaving you with an empty result list.
 
+Auto-install policies use a package's enabled install method before its latest version, so changing what an existing package installs needs the `devices:execute` permission: adding, changing or removing an install method, adding a version (a new version becomes the package's latest, even with no installer), uploading an installer, editing a version's download URL or silent arguments, and promoting a version. Site-restricted users cannot make these changes.
+
 ### Sharing packages across customers
 
 A package can be scoped to **All organizations** (partner-wide) or to a single organization. Partner-wide packages let you define software once and deploy it to every customer you manage, which is usually what you want for standard applications.
@@ -264,7 +266,7 @@ The database schema also supports associating a deployment with a **maintenance 
 | `targetIds` | JSON | Array of target identifiers based on `targetType`. |
 | `scheduleType` | string | Scheduling mode (immediate, scheduled, maintenance_window). Max 30 characters. |
 | `scheduledAt` | timestamp | When the deployment should execute (for scheduled deployments). |
-| `maintenanceWindowId` | UUID | Optional reference to a maintenance window. |
+| `maintenanceWindowId` | UUID | Optional reference to a maintenance window. It must be a window of the deployment's own organization; any other id is refused with 400. |
 | `options` | JSON | Additional deployment options. |
 | `createdBy` | UUID | The user who created the deployment. |
 | `createdAt` | timestamp | When the deployment was created. |

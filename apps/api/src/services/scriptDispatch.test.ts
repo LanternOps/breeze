@@ -109,6 +109,7 @@ import {
 } from './scriptSecretDelivery';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import type { ResolvedVariable, TenantVariableScope } from './tenantVariableResolution';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const savedScript = (o = {}) => ({
   id: 'script-1', orgId: 'org-a', partnerId: null, isSystem: false,
@@ -280,6 +281,34 @@ describe('dispatchScriptToDevice — invariants', () => {
     } finally {
       parkedDeviceIds.clear();
     }
+  });
+
+  it.each([null, 'draining'] as const)(
+    'refuses a device whose tenant state is %s before any row is written or payload sealed',
+    async (state) => {
+      const target = device();
+      tenantStateByDevice.set(target.id, state);
+      try {
+        const r = await dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } });
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.code).toBe('tenant_inactive');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+        expect(queueCommand).not.toHaveBeenCalled();
+      } finally {
+        tenantStateByDevice.clear();
+      }
+    },
+  );
+
+  it('lets a failed tenant read reject, as the parked read beside it does, writing no execution or command row', async () => {
+    const target = device();
+    tenantReadErrorByDevice.set(target.id, new Error('status read failed'));
+    await expect(dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } }))
+      .rejects.toThrow('status read failed');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
   });
 
   it('rejects offline device under a reject policy (snapshot and live read agree)', async () => {

@@ -54,7 +54,7 @@ const (
 // nothing is minted. The API stamps enforcement on the first beat that claims
 // 1, and that stamp is never cleared, so set this only together with the
 // Assist release that contains Task 19.
-const minPrincipalCapableAssistVersion = ""
+const minPrincipalCapableAssistVersion = "0.132.0"
 
 // assistPrincipalProtocolFor is the claim for an installed Assist version:
 // 1 when it is a valid SemVer at or above minCapable, else 0.

@@ -14,6 +14,8 @@ import { listNameSuggestions, RemapEdrTenantError, remapEdrTenant } from '../../
 import { enqueueEdrSync } from '../../jobs/edrProviderSync';
 import {
   EDR_TENANT_PUBLIC_SELECT,
+  edrTenantOrgReach,
+  edrTenantOrgReachCondition,
   isGateFailure,
   requireEdrPartnerAdmin,
   resolveEdrPartnerId,
@@ -38,7 +40,8 @@ edrTenantRoutes.get(
   zValidator('param', idParamSchema),
   async (c) => {
     const { id } = c.req.valid('param');
-    const gate = resolveEdrPartnerId(c.get('auth'));
+    const auth = c.get('auth');
+    const gate = resolveEdrPartnerId(auth);
     if (isGateFailure(gate)) return c.json({ error: gate.error }, gate.status);
 
     const [connection] = await db
@@ -52,10 +55,18 @@ edrTenantRoutes.get(
       .select({ ...EDR_TENANT_PUBLIC_SELECT, orgName: organizations.name })
       .from(edrTenants)
       .leftJoin(organizations, eq(edrTenants.orgId, organizations.id))
-      .where(and(eq(edrTenants.connectionId, id), eq(edrTenants.partnerId, gate.partnerId)))
+      .where(and(
+        eq(edrTenants.connectionId, id),
+        eq(edrTenants.partnerId, gate.partnerId),
+        edrTenantOrgReachCondition(auth),
+      ))
       .orderBy(edrTenants.vendorTenantName);
 
-    const suggestions = await listNameSuggestions(db, id);
+    // A selected-access member is shown suggestions only for orgs in reach.
+    const reach = edrTenantOrgReach(auth);
+    const reachSet = reach === null ? null : new Set(reach);
+    const suggestions = (await listNameSuggestions(db, id))
+      .filter((s) => reachSet === null || reachSet.has(s.orgId));
 
     // Endpoints of an unmapped tenant are counted, never stored (D5): without
     // this summary a partner-wide view silently implies complete coverage.

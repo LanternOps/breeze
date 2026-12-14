@@ -114,7 +114,11 @@ describe('CreateTicketPage', () => {
     expect(body).not.toHaveProperty('saveRequesterContact');
   });
 
-  it.each(['new@example.com', ''])('saves a manual requester as a contact only with an email (%s)', async (email) => {
+  it.each([
+    { email: 'new@example.com', optIn: false },
+    { email: 'new@example.com', optIn: true },
+    { email: '', optIn: false },
+  ])('saves a manual requester as a contact only after explicit opt-in: %o', async ({ email, optIn }) => {
     mockOptionsApi();
     render(<CreateTicketPage />);
     await screen.findByRole('option', { name: 'Org A' });
@@ -123,12 +127,40 @@ describe('CreateTicketPage', () => {
     fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
     fireEvent.change(screen.getByTestId('create-ticket-requester-name-input'), { target: { value: 'New Person' } });
     fireEvent.change(screen.getByTestId('create-ticket-requester-email-input'), { target: { value: email } });
+    const checkbox = screen.getByTestId('create-ticket-save-requester-contact');
+    expect(checkbox).not.toBeChecked();
+    if (optIn) fireEvent.click(checkbox);
+    if (!email) expect(checkbox).toBeDisabled();
     fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Manual request' } });
     await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('create-ticket-submit'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalled());
     const post = fetchMock.mock.calls.find(([url, init]) => url === '/tickets' && init?.method === 'POST');
-    expect(JSON.parse(String(post?.[1]?.body)).saveRequesterContact).toBe(email ? true : undefined);
+    expect(JSON.parse(String(post?.[1]?.body)).saveRequesterContact).toBe(optIn ? true : undefined);
+  });
+
+  it('resets contact opt-in when the organization, requester choice or email changes', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    const manual = () => fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
+    const email = (value: string) => fireEvent.change(screen.getByTestId('create-ticket-requester-email-input'), { target: { value } });
+    const checkbox = () => screen.getByTestId('create-ticket-save-requester-contact');
+    manual();
+    email('new@example.com');
+    fireEvent.click(checkbox());
+    email('other@example.com');
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '' } });
+    manual();
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    manual();
+    expect(checkbox()).not.toBeChecked();
+    expect(checkbox()).toBeDisabled();
   });
 
   it('pre-fills the organization from a #orgId= deep link (the org record\'s Tickets tab)', async () => {

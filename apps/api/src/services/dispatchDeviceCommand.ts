@@ -32,6 +32,7 @@ import {
   isParkedDevice,
   PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE,
 } from './unassignedPool/deliveryEligibility';
+import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { decryptCommandForDelivery, toAgentCommandFrame } from './sensitiveCommandPayload';
 
 import type { AiOriginRef } from '@breeze/shared';
@@ -107,6 +108,8 @@ export type DispatchDeviceCommandResult =
         | 'device_decommissioned'
         /** The device is parked in a holding org: lifecycle removal only. */
         | 'device_pending_assignment'
+        /** The device's organization or partner is not active: removal and teardown only. */
+        | 'tenant_inactive'
         | 'trust_denied'
         | 'backup_helper_update_required'
         /** #12321: the payload carries the server-only BitLocker-suspend key. */
@@ -237,6 +240,12 @@ async function prepareDeviceCommand(
   // instead of `queueCommand`'s thrown refusal.
   if (!isParkedDeliverableCommandType(input.type) && (await isParkedDevice(db, input.deviceId))) {
     return { ok: false, code: 'device_pending_assignment', error: PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE };
+  }
+
+  // A device of a tenant that is not active receives removal and teardown
+  // only. Same place and reason as the parked refusal above.
+  if (!(await deviceTenantAcceptsCommand({ deviceId: input.deviceId, commandType: input.type }))) {
+    return { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
   }
 
   // OFFLINE-REJECT COMES BEFORE TRUST, deliberately (#5128 review round 2, M).

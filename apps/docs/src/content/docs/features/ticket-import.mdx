@@ -81,6 +81,8 @@ The bulk and delta steps list the contacts this source created. **Remove created
 
 The bottom of the page lists every migration window of your partner, with the tickets, comments and files it imported per organization. Any partner administrator with access to all organizations can close an open window. A closed window cannot be reopened; a later import opens a new one.
 
+A window stops accepting imported tickets as soon as the administrator who opened it no longer has access to all organizations, or their role no longer grants what opening a window needs. Breeze then closes it within a minute, with the reason `opener_inactive`.
+
 ## Revoking and deleting a source
 
 - **Revoke token** deletes the stored token. The source, its mappings and its run history stay, so you can reconnect with a new token and resume.

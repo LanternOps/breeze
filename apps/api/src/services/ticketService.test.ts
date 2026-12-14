@@ -255,6 +255,7 @@ vi.mock('../db', () => ({
   }
 }));
 vi.mock('../db/schema', () => ({
+  assistRequests: { ticketId: 'ticketId', entryPoint: 'entryPoint' },
   auditLogs: { id: 'auditId' },
   tickets: {
     id: 'id',
@@ -4354,13 +4355,21 @@ describe('portalCommentMutable', () => {
       deletedAt: null,
       createdAt: new Date('2026-01-01T10:00:00Z')
     };
-    const laterPortalComment = { authorType };
+    // The later-reply check filters in SQL: customer replies match nothing.
     dbMocks.selectResult
       .mockResolvedValueOnce([portalComment])
-      .mockResolvedValueOnce([laterPortalComment]);
+      .mockResolvedValueOnce([]);
 
     const result = await portalCommentMutable('c1', 'pu-42');
     expect(result).toEqual({ ok: true });
+    // One existence query that excludes the customer's own reply kinds (and
+    // keeps rows with no author type), not a bounded page filtered in code.
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const q = new PgDialect().sqlToQuery(selectWhereMock.mock.calls.at(-1)![0] as never);
+    expect(q.sql).toMatch(/is null or .* not in \(\$\d+, \$\d+\)/);
+    expect(q.params).toEqual(expect.arrayContaining(['portal', 'assist']));
+    expect(selectLimitMock).toHaveBeenLastCalledWith(1);
+    void authorType;
   });
 });
 
@@ -5790,6 +5799,20 @@ describe('SLA deadlines — createTicket stamps due/warn (#8973)', () => {
     });
   });
 
+  it('responseTarget none pins the absent response target and keeps the policy resolution deadline', async () => {
+    configMocks.getPartnerPrioritySla.mockResolvedValue({ responseMinutes: 60, resolutionMinutes: 480 });
+    dbMocks.selectResult.mockResolvedValue([{ id: 'o-1', partnerId: 'p-1' }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 't-1', orgId: 'o-1', internalNumber: 'T-2026-0042', status: 'new' }]);
+
+    await createTicket({ orgId: 'o-1', subject: 'Printer', source: 'assist', responseTarget: 'none', ticketType: 'problem' }, actor);
+
+    expect(valuesMock.mock.calls[0]![0]).toMatchObject({
+      responseSlaMinutes: null, responseDueAt: null, responseWarnAt: null,
+      resolutionSlaMinutes: 480, resolutionDueAt: new Date('2026-06-11T18:00:00Z'),
+      fieldProvenance: { responseSlaMinutes: 'user', ticketType: 'user' },
+    });
+  });
+
   it('null targets store null deadlines', async () => {
     dbMocks.selectResult.mockResolvedValue([{ id: 'o-1', partnerId: 'p-1' }]);
     dbMocks.insertReturning.mockResolvedValue([{ id: 't-1', orgId: 'o-1', internalNumber: 'T-2026-0042', status: 'new' }]);
@@ -5927,6 +5950,28 @@ describe('SLA deadlines — live first-response writers freeze the response dead
     vi.setSystemTime(new Date('2026-06-11T08:30:00Z'));
   });
   afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['technician', 'comment', false],
+    ['technician', 'draft', false],
+    ['form', 'comment', true],
+  ] as const)('Assist %s with a public staff %s sets firstResponseAt only on a requester-started ticket', async (entryPoint, method, expected) => {
+    const assistTicket = { ...ticket, source: 'assist', responseSlaMinutes: null };
+    dbMocks.selectResult.mockResolvedValueOnce([assistTicket]);
+    if (method === 'draft') {
+      dbMocks.selectResult.mockResolvedValueOnce([{ id: 'draft-1', ticketId: 't-1', kind: 'reply', state: 'active', content: 'Draft body' }]);
+      dbMocks.updateReturning.mockResolvedValue([{ id: 'draft-1' }]);
+    }
+    dbMocks.selectResult.mockResolvedValueOnce([assistTicket]).mockResolvedValue([{ entryPoint }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic: true, originPrincipalKind: 'user' }]);
+
+    const result = method === 'draft'
+      ? await sendTicketDraft('t-1', 'draft-1', undefined, actor)
+      : await addTicketComment('t-1', { content: 'On it', isPublic: true }, actor);
+
+    expect(result.firstResponseStamped).toBe(expected);
+    expect(setMock.mock.calls.some(([payload]) => payload.firstResponseAt instanceof Date)).toBe(expected);
+  });
 
   it('addTicketComment: the freeze rides the firstResponseAt stamp', async () => {
     dbMocks.selectResult.mockResolvedValue([ticket]);

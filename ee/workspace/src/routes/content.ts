@@ -14,7 +14,7 @@ import type { createIngestJobRunner } from '../services/ingestJobRunner';
 import { DEFAULT_DLP_CONFIG, getOrgSettings, putOrgSettings, type DetectorId, type DlpConfig } from '../services/orgSettingsService';
 import { isTransientIngestError } from '../services/ingestErrors';
 import { adminGate, contentSubpath, WORKSPACE_RESOURCE, type WorkspaceRouteEnv } from './adminGate';
-import { DLP_MAX_CUSTOM_RULES, validateDlpPattern } from '@breeze/shared/validators';
+import { DLP_MAX_CUSTOM_RULES, isRetryablePatternCheckReason, validateDlpPattern } from '@breeze/shared/validators';
 
 // Paths exempt from the content-enabled 404 gate below: the settings switch
 // itself, and (W3) the admin job API — job visibility (and the ability to
@@ -251,6 +251,13 @@ export function createContentRoutes(deps: ContentRouteDeps): Hono<WorkspaceRoute
       for (const p of customPatterns) {
         const result = validateDlpPattern(p.pattern);
         if (!result.ok) invalid.push({ name: p.name, reason: result.reason });
+      }
+      // The checks share a per-turn time budget across requests. When every
+      // refusal is only because it was spent, the patterns may well be fine:
+      // answer "try again" rather than a validation error.
+      if (invalid.length > 0 && invalid.every((entry) => isRetryablePatternCheckReason(entry.reason))) {
+        c.header('Retry-After', '1');
+        return c.json({ error: 'Pattern checks are busy. Try again in a moment.', code: 'pattern_check_busy' }, 503);
       }
       if (invalid.length > 0) {
         return c.json({ error: 'one or more custom DLP patterns are unsafe or invalid', details: invalid }, 400);

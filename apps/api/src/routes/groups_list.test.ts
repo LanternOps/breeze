@@ -12,6 +12,10 @@ const DEVICE_ID_2 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const SITE_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 
 vi.mock('../services', () => ({}));
+vi.mock('../services/groupExecutionSummary', () => ({
+  summarizeGroupExecution: vi.fn(async () => new Map()),
+  UNAVAILABLE_EXECUTION: { source: 'unavailable' },
+}));
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
@@ -105,6 +109,8 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -122,6 +128,7 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 import { db } from '../db';
+import { summarizeGroupExecution } from '../services/groupExecutionSummary';
 import { authMiddleware } from '../middleware/auth';
 import { validateFilter } from '../services/filterEngine';
 
@@ -312,6 +319,19 @@ describe('groups routes', () => {
         for (const group of Object.values(byName) as any[]) {
           expect(group).not.toHaveProperty('createdBy');
         }
+      });
+
+      it('carries each group\'s execution summary, from one call over the unredacted page; a redacted group gets null', async () => {
+        const reviewed = { source: 'admissions', fields: ['hostname'], causeGroupId: GROUP_ID, memberCount: 9, admitted: 2, proposed: 6, removalProposed: 1 };
+        vi.mocked(summarizeGroupExecution).mockResolvedValueOnce(new Map<string, unknown>([[GROUP_ID, reviewed], [GROUP_ID_2, { source: "members" }]]) as never);
+        const byName = await listAs('user-123');
+        expect(summarizeGroupExecution).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(summarizeGroupExecution).mock.calls[0]![0]).toEqual([GROUP_ID, GROUP_ID_2, 'dddddddd-dddd-4ddd-8ddd-dddddddddd01']);
+        expect(byName['Test Group'].execution).toEqual(reviewed);
+        expect(byName['Second Group'].execution).toEqual({ source: 'members' });
+        // No answer for it (the summary could not be read): unavailable, never a guess.
+        expect(byName['No creator'].execution).toEqual({ source: 'unavailable' });
+        expect(byName['Partner'].execution).toBeNull();
       });
 
       it('is false for an API-key caller whose key was minted by the creator', async () => {

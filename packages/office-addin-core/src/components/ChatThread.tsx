@@ -90,7 +90,9 @@ export function ChatThread({
           className={`flex items-start justify-between gap-2 rounded-md border p-2 text-xs ${
             state.banner.kind === 'blocked'
               ? 'border-purple-300 bg-purple-50 text-purple-800'
-              : 'border-red-300 bg-red-50 text-red-700'
+              : state.banner.kind === 'notice'
+                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                : 'border-red-300 bg-red-50 text-red-700'
           }`}
           data-testid="chat-banner"
         >

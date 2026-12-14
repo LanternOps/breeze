@@ -144,6 +144,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     if (typeof totalMinutes === 'number') onTotalRef.current?.(totalMinutes);
   }, [totalMinutes]);
   const [entries, setEntries] = useState<EntryRow[]>([]);
+  // Both time routes need time_entries:read; a ticket reader without it gets
+  // 403 and sees a note here rather than an unexplained empty block.
+  const [timeAccessDenied, setTimeAccessDenied] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [timerWorkTypeId, setTimerWorkTypeId] = useState<string | null | undefined>(undefined);
   const [startingTimer, setStartingTimer] = useState(false);
@@ -158,21 +161,28 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const refresh = useCallback(async () => {
     if (orgScope) return;
     const requested = ticketId;
+    const load = (url: string) =>
+      fetchWithAuth(url)
+        .then(async (r) => ({ forbidden: r.status === 403, body: r.ok ? await r.json() : null }))
+        .catch(() => ({ forbidden: false, body: null }));
     const [sumRes, listRes] = await Promise.all([
-      fetchWithAuth(`/tickets/${ticketId}/billing-summary`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-      fetchWithAuth(`/tickets/${ticketId}/time-entries?limit=5`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+      load(`/tickets/${ticketId}/billing-summary`),
+      load(`/tickets/${ticketId}/time-entries?limit=5`),
     ]);
     // The workbench swaps this component's ticketId prop without remounting, so
     // a response for the PREVIOUSLY selected ticket can land after the switch.
     // Applying it would prefill the rate box with another org's number under
     // another org's currency (#5321 review) — drop it instead.
     if (requested !== latestTicketId.current) return;
-    if (sumRes?.data) setSummary(sumRes.data as BillingSummary);
-    if (listRes?.data) setEntries(listRes.data as EntryRow[]);
+    const denied = sumRes.forbidden || listRes.forbidden;
+    setTimeAccessDenied(denied);
+    if (denied) {
+      setSummary(null);
+      setEntries([]);
+      return;
+    }
+    if (sumRes.body?.data) setSummary(sumRes.body.data as BillingSummary);
+    if (listRes.body?.data) setEntries(listRes.body.data as EntryRow[]);
   }, [ticketId, orgScope]);
 
   useEffect(() => {
@@ -240,6 +250,12 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   return (
     <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-time-billing">
       {!embedded && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketTimeBilling.title')}</p>}
+
+      {timeAccessDenied && (
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="ticket-billing-no-access">
+          {t('ticketTimeBilling.noTimeAccess')}
+        </p>
+      )}
 
       {summary && (
         <dl className="mt-2 space-y-1">

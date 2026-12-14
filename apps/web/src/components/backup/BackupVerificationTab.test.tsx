@@ -238,6 +238,15 @@ describe('BackupVerificationTab', () => {
     expect(screen.getByRole('button', { name: /test restore/i }).hasAttribute('disabled')).toBe(true);
   });
 
+  it('does not call an updating device offline (#13805)', async () => {
+    render(<BackupVerificationTab deviceId={deviceId} deviceStatus="updating" />);
+
+    await screen.findByText("Verification starts only when the device's status is Online. Try again when it is.");
+    expect(screen.queryByText(/Device is offline/)).toBeNull();
+    // The API refuses verification for any status but online, so the actions stay disabled.
+    expect(screen.getByRole('button', { name: /integrity check/i }).hasAttribute('disabled')).toBe(true);
+  });
+
   it('shows an explicit dispatch failure message and keeps retry actions available', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);

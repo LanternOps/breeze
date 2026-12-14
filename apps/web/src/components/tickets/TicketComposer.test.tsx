@@ -7,13 +7,163 @@ const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 
 import TicketComposer from './TicketComposer';
-import { apiLogout, useAuthStore } from '@/stores/auth';
+import { resetTicketSessionStoreForTests, useTicketSessionStore } from '@/stores/ticketSessionStore';
+vi.mock('@/stores/auth', async (original) => ({
+  ...await original<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn(),
+}));
+import { apiLogout, fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { ActionError } from '../../lib/runAction';
-import { clearTicketComposerDrafts, getTicketComposerDraft } from '@/lib/ticketComposerDrafts';
+import { clearTicketComposerDrafts, getTicketComposerDraft, setTicketComposerDraft } from '@/lib/ticketComposerDrafts';
 
 describe('TicketComposer', () => {
   const onSend = vi.fn().mockResolvedValue(undefined);
   beforeEach(() => onSend.mockClear());
+
+  describe('shared reply', () => {
+    const draftKey = 'shared';
+    const session = useTicketSessionStore.getState;
+    const props = {
+      draftKey, requesterName: 'Pat',
+      onSend: (content: string, isPublic: boolean) => session().send(draftKey, content, isPublic),
+      onUploadAttachment: (file: File) => session().upload(draftKey, file),
+    };
+    beforeEach(() => {
+      resetTicketSessionStoreForTests();
+      clearTicketComposerDrafts();
+      vi.mocked(fetchWithAuth).mockReset();
+    });
+
+    it('keeps only public reply, recipient and attachments in compact mode', async () => {
+      render(<TicketComposer {...props} compact onSend={onSend} requesterEmail="pat@example.com"
+        toolbarExtra={<button>Ask AI</button>} onLogTime={vi.fn()} focusRequest={{ mode: 'internal', token: 1 }}
+        templates={[{ id: '1', name: 'Greeting', body: 'Hi', category: null, sortOrder: 0, isActive: true }]} />);
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      expect(screen.queryByTestId('canned-picker-button')).toBeNull();
+      expect(screen.queryByTestId('ticket-composer-log-time')).toBeNull();
+      expect(screen.queryByText('Ask AI')).toBeNull();
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to Pat · via email');
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveAttribute('title', 'pat@example.com');
+      expect(screen.getByTestId('ticket-composer-attach')).toBeEnabled();
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hi' } });
+      expect(getTicketComposerDraft(draftKey)).toEqual({ content: 'Hi', mode: 'reply' });
+      fireEvent.click(screen.getByTestId('ticket-composer-send'));
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('Hi', true, []));
+    });
+
+    it('never reveals, overwrites or deletes an internal draft in compact mode', async () => {
+      const draft = { content: 'Private', mode: 'internal' as const, attachmentNames: ['private.png'] };
+      setTicketComposerDraft(draftKey, draft);
+      vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ data: { id: 'internal' } }));
+      await session().upload(draftKey, new File(['x'], 'private.png'));
+      vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ success: true }));
+      const view = render(<TicketComposer {...props} compact />);
+      expect(screen.getByRole('textbox')).toHaveValue('');
+      expect(screen.queryByTestId('ticket-composer-chip-private.png')).toBeNull();
+      expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
+      for (const value of ['Hi', '', draft.content]) {
+        fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+        expect(getTicketComposerDraft(draftKey)).toEqual(draft);
+      }
+      fireEvent.click(screen.getByTestId('ticket-composer-send'));
+      await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+      expect(getTicketComposerDraft(draftKey)).toEqual(draft);
+      expect(fetchWithAuth).toHaveBeenLastCalledWith('/tickets/shared/comments', {
+        method: 'POST', body: JSON.stringify({ content: draft.content, isPublic: true, attachmentIds: [] }),
+      });
+      view.unmount();
+      render(<TicketComposer {...props} />);
+      expect(screen.getByTestId('ticket-composer-tab-internal')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('textbox')).toHaveValue(draft.content);
+      expect(screen.getByTestId('ticket-composer-chip-private.png')).toBeVisible();
+    });
+
+    it('keeps the visible attachment when the page explicitly switches a note to reply', async () => {
+      setTicketComposerDraft(draftKey, { mode: 'internal', content: 'Note', attachmentNames: ['file.png'] });
+      vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ data: { id: 'attachment' } }));
+      await session().upload(draftKey, new File(['image'], 'file.png'));
+      render(<TicketComposer {...props} />);
+      fireEvent.click(screen.getByTestId('ticket-composer-tab-reply'));
+      expect(screen.getByTestId('ticket-composer-chip-file.png')).toBeVisible();
+    });
+
+    it('keeps same-named public and internal files separate', async () => {
+      setTicketComposerDraft(draftKey, { content: 'Private', mode: 'internal', attachmentNames: ['image.png'] });
+      vi.mocked(fetchWithAuth)
+        .mockResolvedValueOnce(Response.json({ data: { id: 'internal' } }))
+        .mockResolvedValueOnce(Response.json({ data: { id: 'public' } }))
+        .mockResolvedValueOnce(Response.json({ success: true }));
+      await session().upload(draftKey, new File(['private'], 'image.png'));
+      const dock = render(<TicketComposer {...props} compact />);
+      fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files: [new File(['public'], 'image.png')] } });
+      await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).toBeEnabled());
+      dock.unmount();
+      const page = render(<TicketComposer {...props} />);
+      expect(screen.getAllByTestId('ticket-composer-chip-image.png')).toHaveLength(1);
+      page.unmount();
+      render(<TicketComposer {...props} compact />);
+      await act(async () => { fireEvent.click(screen.getByTestId('ticket-composer-send')); });
+      expect(fetchWithAuth).toHaveBeenLastCalledWith('/tickets/shared/comments', {
+        method: 'POST', body: JSON.stringify({ content: '', isPublic: true, attachmentIds: ['public'] }),
+      });
+      expect(session().attachments.shared).toMatchObject([{ id: 'internal' }]);
+    });
+
+    it('shares chips and pending sends across remounts and keeps the text after failure', async () => {
+      let finish!: (response: Response) => void;
+      vi.mocked(fetchWithAuth)
+        .mockResolvedValueOnce(Response.json({ data: { id: 'a1' } }))
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      const page = render(<TicketComposer {...props} />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hi' } });
+      fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files: [new File(['a'], 'a.png')] } });
+      await waitFor(() => expect(session().attachments.shared?.[0]?.status).toBe('done'));
+      fireEvent.click(screen.getByTestId('ticket-composer-send'));
+      page.unmount();
+      const dock = render(<TicketComposer {...props} compact />);
+      expect(screen.getByTestId('ticket-composer-chip-a.png')).toBeVisible();
+      expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
+      expect(screen.getByTestId('ticket-composer-pending-send')).toHaveTextContent('Sending…');
+      expect(screen.getByTestId('ticket-composer-send')).toBeDisabled();
+      await act(async () => finish(Response.json({ error: 'Unavailable' }, { status: 503 })));
+      dock.unmount();
+      render(<TicketComposer {...props} />);
+      expect(screen.getByText(/Not sent: Unavailable/)).toBeVisible();
+      expect(screen.getByRole('textbox')).toHaveValue('Hi');
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(session().pendingSends.shared).toEqual([]);
+      fireEvent.click(screen.getByTestId('ticket-composer-chip-remove-a.png'));
+      expect(session().attachments.shared).toEqual([]);
+      expect(screen.getByTestId('ticket-composer-send')).toBeEnabled();
+    });
+
+    it('clears a successful send that finished after remount', async () => {
+      let finish!: (response: Response) => void;
+      vi.mocked(fetchWithAuth).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      const page = render(<TicketComposer {...props} />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hi' } });
+      fireEvent.click(screen.getByTestId('ticket-composer-send'));
+      page.unmount();
+      render(<TicketComposer {...props} compact />);
+      expect(screen.getByRole('textbox')).toBeDisabled();
+      await act(async () => finish(Response.json({ success: true })));
+      expect(screen.getByRole('textbox')).toHaveValue('');
+      expect(getTicketComposerDraft(draftKey)).toBeUndefined();
+    });
+
+    it('retries the same file after remount and removes a permanent refusal', async () => {
+      vi.mocked(fetchWithAuth)
+        .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+        .mockResolvedValueOnce(Response.json({ code: 'ATTACHMENT_TOO_LARGE' }, { status: 413 }));
+      const view = render(<TicketComposer {...props} />);
+      fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files: [new File(['a'], 'a.png')] } });
+      await screen.findByTestId('ticket-composer-chip-retry-a.png');
+      view.unmount();
+      render(<TicketComposer {...props} compact />);
+      fireEvent.click(screen.getByTestId('ticket-composer-chip-retry-a.png'));
+      await waitFor(() => expect(session().attachments.shared).toEqual([]));
+      expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('a.png') }));
+    });
+  });
 
   // Reply / Internal note pick the visibility of the one message being
   // written; there is no second panel, so they are a radio group, not tabs
@@ -57,17 +207,37 @@ describe('TicketComposer', () => {
   });
 
   describe('recipient line', () => {
+    it.each([false, true])('names the Assist recipient in plain text (compact=%s)', compact => {
+      render(<TicketComposer compact={compact} replyChannel="assist" requesterName="Dana" requesterEmail="d@example.com" onSend={onSend} />);
+      const line = screen.getByTestId('ticket-composer-recipient');
+      expect(line.tagName).toBe('P');
+      expect(line.childElementCount).toBe(0);
+      expect(line).toHaveAttribute('data-recipient', 'assist');
+      expect(line).toHaveTextContent('Reply to Dana · via Breeze Assist');
+      if (!compact) {
+        fireEvent.click(screen.getByTestId('ticket-composer-tab-internal'));
+        expect(screen.queryByTestId('ticket-composer-recipient')).toBeNull();
+      }
+    });
+
+    it('uses the requester fallback for unnamed Assist replies without an email', () => {
+      render(<TicketComposer replyChannel="assist" requesterName={null} onSend={onSend} />);
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to requester · via Breeze Assist');
+    });
+
     it('in public mode, says who the reply emails, above Send', () => {
       render(<TicketComposer requesterName="Pat Smith" requesterEmail="pat@example.com" onSend={onSend} />);
       const line = screen.getByTestId('ticket-composer-recipient');
-      expect(line).toHaveTextContent('Emails Pat Smith <pat@example.com>');
+      expect(line).toHaveTextContent('Reply to Pat Smith · via email');
+      expect(line).toHaveAttribute('title', 'pat@example.com');
+      expect(line).toHaveAttribute('data-recipient', 'email');
       // Reads before the Send button in DOM (and so in reading) order.
       expect(line.compareDocumentPosition(screen.getByTestId('ticket-composer-send')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('names the address alone when the requester has no name', () => {
       render(<TicketComposer requesterName={null} requesterEmail="pat@example.com" onSend={onSend} />);
-      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Emails pat@example.com');
+      expect(screen.getByTestId('ticket-composer-recipient')).toHaveTextContent('Reply to pat@example.com · via email');
     });
 
     it('says plainly that nobody is emailed when there is no requester email on file', () => {
@@ -350,19 +520,32 @@ describe('TicketComposer', () => {
     const png = (name: string) => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type: 'image/png' });
     const upload = (files: File[]) =>
       fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files } });
-    const okUpload = () => vi.fn(async () => ({ id: 'att-1' }));
+    const sessionProps = (draftKey: string) => ({
+      draftKey,
+      onUploadAttachment(file: File) {
+        vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ data: { id: 'att-1' } }));
+        return useTicketSessionStore.getState().upload(draftKey, file);
+      },
+      onSend(content: string, isPublic: boolean, ids: string[]) {
+        onSend(content, isPublic, ids);
+        vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json({ success: true }));
+        return useTicketSessionStore.getState().send(draftKey, content, isPublic);
+      },
+    });
 
     async function draftWithAttachments(key: string, names: string[]) {
-      const first = render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey={key} />);
+      const first = render(<TicketComposer requesterName="Pat" {...sessionProps(key)} />);
       fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'see attached' } });
       upload(names.map(png));
       for (const n of names) await waitFor(() => expect(screen.queryByTestId(`ticket-composer-chip-uploading-${n}`)).toBeNull());
       first.unmount();
+      // Simulate a reload where only the draft names survived, not an ordinary remount.
+      resetTicketSessionStoreForTests();
     }
 
     it('warns that the attachments were not kept and blocks Send until dismissed', async () => {
       await draftWithAttachments('tk-att-1', ['a.png', 'b.png']);
-      render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-1" />);
+      render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-1')} />);
       expect(screen.getByTestId('ticket-composer-input')).toHaveValue('see attached');
       const notice = screen.getByTestId('ticket-composer-lost-attachments');
       expect(notice).toHaveTextContent('2 attachments were not kept');
@@ -377,7 +560,7 @@ describe('TicketComposer', () => {
 
     it('resolves the notice when the files are attached again', async () => {
       await draftWithAttachments('tk-att-2', ['a.png']);
-      render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-2" />);
+      render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-2')} />);
       expect(screen.getByTestId('ticket-composer-lost-attachments')).toBeInTheDocument();
       upload([png('a.png')]);
       await waitFor(() => expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull());
@@ -385,7 +568,7 @@ describe('TicketComposer', () => {
 
     it('does not bring the notice back after the re-attached files are sent', async () => {
       await draftWithAttachments('tk-att-6', ['a.png']);
-      render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-6" />);
+      render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-6')} />);
       upload([png('a.png')]);
       await waitFor(() => expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull());
       await waitFor(() => expect(screen.getByTestId('ticket-composer-send')).not.toBeDisabled());
@@ -398,7 +581,7 @@ describe('TicketComposer', () => {
 
     it('lists only the files still missing after a partial re-attach and keeps Send blocked', async () => {
       await draftWithAttachments('tk-att-7', ['a.png', 'b.png']);
-      render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-7" />);
+      render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-7')} />);
       upload([png('a.png')]);
       await waitFor(() => expect(screen.getByTestId('ticket-composer-lost-attachments')).toHaveTextContent('1 attachment was not kept'));
       expect(screen.getByTestId('ticket-composer-lost-attachments')).toHaveTextContent('b.png');
@@ -407,10 +590,10 @@ describe('TicketComposer', () => {
 
     it('does not show the notice again after it was dismissed and the composer remounted', async () => {
       await draftWithAttachments('tk-att-8', ['a.png']);
-      const second = render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-8" />);
+      const second = render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-8')} />);
       fireEvent.click(screen.getByTestId('ticket-composer-lost-attachments-dismiss'));
       second.unmount();
-      render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-8" />);
+      render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-8')} />);
       expect(screen.getByTestId('ticket-composer-input')).toHaveValue('see attached');
       expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
     });
@@ -424,21 +607,21 @@ describe('TicketComposer', () => {
     });
 
     it('does not remember attachments once the draft was sent', async () => {
-      const first = render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-4" />);
+      const first = render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-4')} />);
       fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'hi' } });
       upload([png('a.png')]);
       await waitFor(() => expect(screen.queryByTestId('ticket-composer-chip-uploading-a.png')).toBeNull());
       fireEvent.click(screen.getByTestId('ticket-composer-send'));
       await waitFor(() => expect(onSend).toHaveBeenCalled());
       first.unmount();
-      render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-4" />);
+      render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-4')} />);
       expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
     });
 
     it('forgets attachment names on sign-out like the draft text', async () => {
       await draftWithAttachments('tk-att-5', ['a.png']);
       clearTicketComposerDrafts();
-      render(<TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={okUpload()} draftKey="tk-att-5" />);
+      render(<TicketComposer requesterName="Pat" {...sessionProps('tk-att-5')} />);
       expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
     });
   });

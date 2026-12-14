@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceScriptHistory from './DeviceScriptHistory';
 import { fetchWithAuth } from '../../stores/auth';
@@ -489,5 +489,68 @@ describe('DeviceScriptHistory queued copy follows the device status (#9563)', ()
     // Row chip and detail banner both say offline.
     expect(screen.getAllByText('Queued — device offline').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/device is offline/i)).toBeInTheDocument();
+  });
+});
+
+describe('DeviceScriptHistory queued-run expiry (#13116)', () => {
+  const queued = (over: Record<string, unknown>) => ({
+    ...executionRow,
+    id: 'exec-q',
+    status: 'queued',
+    stdout: '',
+    completedAt: undefined,
+    ...over,
+  });
+
+  async function renderWith(row: Record<string, unknown>) {
+    window.location.hash = '#scripts/view=all';
+    fetchWithAuthMock.mockImplementation(async (input: string) =>
+      String(input) === `/devices/${DEVICE_ID}/scripts` ? jsonResponse({ data: [row] }) : jsonResponse({}, 404),
+    );
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceStatus="offline" />);
+    await screen.findByText('Collect Inventory');
+  }
+
+  it('shows when a queued run expires, with the absolute time in the title', async () => {
+    const deliverBy = new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString();
+    await renderWith(queued({ deliverBy }));
+    const note = await screen.findByTestId('device-execution-expiry-exec-q');
+    expect(note.textContent).toMatch(/^Expires /);
+    expect(note.getAttribute('title')).toBeTruthy();
+  });
+
+  it('shows an elapsed deadline as expired, not as awaiting delivery', async () => {
+    const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    await renderWith(queued({ deliverBy }));
+    const note = await screen.findByTestId('device-execution-expiry-exec-q');
+    expect(note.textContent).toMatch(/^Expired /);
+  });
+
+  it('shows nothing without a deadline', async () => {
+    await renderWith(queued({ deliverBy: null }));
+    expect(screen.queryByTestId('device-execution-expiry-exec-q')).toBeNull();
+  });
+
+  it('shows the expiry for a pending run too', async () => {
+    await renderWith(queued({ status: 'pending', deliverBy: new Date(Date.now() + 3600_000).toISOString() }));
+    expect((await screen.findByTestId('device-execution-expiry-exec-q')).textContent).toMatch(/^Expires /);
+  });
+
+  it('ignores an unparseable deadline', async () => {
+    await renderWith(queued({ deliverBy: 'not-a-date' }));
+    expect(screen.queryByTestId('device-execution-expiry-exec-q')).toBeNull();
+  });
+
+  it('shows the expiry on the per-script latest view too', async () => {
+    await renderWith(queued({ deliverBy: new Date(Date.now() + 3600_000).toISOString() }));
+    window.location.hash = '#scripts/view=latest';
+    cleanup();
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceStatus="offline" />);
+    expect((await screen.findByTestId('device-execution-expiry-exec-q')).textContent).toMatch(/^Expires /);
+  });
+
+  it('shows nothing for a finished run even if a deadline is present', async () => {
+    await renderWith(queued({ status: 'completed', deliverBy: new Date(Date.now() + 3600_000).toISOString() }));
+    expect(screen.queryByTestId('device-execution-expiry-exec-q')).toBeNull();
   });
 });

@@ -113,9 +113,16 @@ function makeAgentAuth(): AuthContext {
 /** Generic chainable query mock that resolves to `result`. */
 function chain(result: unknown): any {
   const p: any = Promise.resolve(result);
-  for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'groupBy', 'offset', 'set', 'values', 'returning']) {
+  for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'groupBy', 'offset', 'set', 'values', 'returning', 'for']) {
     p[m] = () => p;
   }
+  return p;
+}
+
+/** A select chain that records the row-lock strength passed to `.for()`. */
+function lockRecordingChain(result: unknown, locks: string[]): any {
+  const p = chain(result);
+  p.for = (strength: string) => { locks.push(strength); return p; };
   return p;
 }
 
@@ -254,5 +261,73 @@ describe('manage_software_policy create — PAM executable-rules gate', () => {
     }, makeAuth()));
 
     expect(result.success).toBe(true);
+  });
+});
+
+describe('manage_software_policy update — bringing stored executable rules back into force', () => {
+  it('refuses setting an inactive allowlist with executable[] active again without pam.manage_policy', async () => {
+    managePolicyRef.current = false;
+    mockDb.select.mockImplementation(() => chain([governedPolicyRow({ mode: 'allowlist', isActive: false })]));
+
+    const result = JSON.parse(await handlerFor('manage_software_policy')({
+      action: 'update',
+      policyId: POLICY_ID,
+      isActive: true,
+    }, makeAuth()));
+
+    expect(result.error).toBe(EXECUTABLE_RULES_MANAGE_POLICY_DENIED_MESSAGE);
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('allows that reactivation with pam.manage_policy and MFA', async () => {
+    const existing = governedPolicyRow({ mode: 'allowlist', isActive: false });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    mockDb.update.mockImplementation(() => chain([{ ...existing, isActive: true }]));
+
+    const result = JSON.parse(await handlerFor('manage_software_policy')({
+      action: 'update',
+      policyId: POLICY_ID,
+      isActive: true,
+    }, makeAuth()));
+
+    expect(result.success).toBe(true);
+  });
+
+  it('replacing software[] keeps the stored executable[] rules the tool cannot express', async () => {
+    managePolicyRef.current = false;
+    const existing = governedPolicyRow({ mode: 'blocklist' });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    let written: Record<string, unknown> | undefined;
+    mockDb.update.mockImplementation(() => ({
+      set: (v: Record<string, unknown>) => { written = v; return chain([{ ...existing }]); },
+    }));
+
+    const result = JSON.parse(await handlerFor('manage_software_policy')({
+      action: 'update',
+      policyId: POLICY_ID,
+      software: [{ name: '7-Zip' }],
+    }, makeAuth()));
+
+    expect(result.success).toBe(true);
+    expect((written?.rules as { executable?: unknown[] }).executable).toEqual(existing.rules.executable);
+  });
+});
+
+describe('manage_software_policy update — the gate and the write judge one locked row', () => {
+  it('reads the policy under a row lock, so a concurrent executable-rule change cannot slip between the PAM check and the write', async () => {
+    managePolicyRef.current = false;
+    const locks: string[] = [];
+    const existing = governedPolicyRow({ mode: 'blocklist' });
+    mockDb.select.mockImplementation(() => lockRecordingChain([existing], locks));
+    mockDb.update.mockImplementation(() => chain([{ ...existing }]));
+
+    const result = JSON.parse(await handlerFor('manage_software_policy')({
+      action: 'update',
+      policyId: POLICY_ID,
+      software: [{ name: '7-Zip' }],
+    }, makeAuth()));
+
+    expect(result.success).toBe(true);
+    expect(locks).toEqual(['update']);
   });
 });

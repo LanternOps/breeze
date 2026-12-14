@@ -8,6 +8,7 @@ import { isHosted } from '../config/env';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { createTicket, type TicketActor } from './ticketService';
 import { isPgUniqueViolation } from '../utils/pgErrors';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
 import {
   buildCustomerDomainViews,
   customerDomainRowColumns,
@@ -293,6 +294,8 @@ export type TicketConfigServiceErrorCode =
   | 'ORG_NOT_FOUND'
   | 'DOMAIN_ALREADY_MAPPED'
   | 'DOMAIN_MAPPING_NOT_FOUND'
+  // A customer domain may not belong to an org Breeze manages.
+  | 'ORG_PROTECTED'
   // Wave-6 release gate (W6-G4-1): a default hourly rate that cannot be expressed
   // in the org currency it is stamped under (¥100.50). Refused, never rounded.
   | 'RATE_NOT_REPRESENTABLE';
@@ -963,18 +966,32 @@ export async function listCustomerEmailDomains(
   return views.map((v) => ({ ...v, orgName: orgNames.get(v.id) ?? null }));
 }
 
+/**
+ * A customer email domain's org: one of the partner's orgs (400 otherwise),
+ * and not one Breeze manages (409 ORG_PROTECTED). A verified domain routes
+ * self-registration, access requests and inbound mail to its org, so a
+ * Breeze-managed org (the holding org, the partner's Quick Support org) never
+ * gets one.
+ */
+async function assertCustomerDomainOrg(partnerId: string, orgId: string): Promise<void> {
+  const [org] = await db
+    .select({ id: organizations.id, type: organizations.type })
+    .from(organizations)
+    .where(and(eq(organizations.id, orgId), eq(organizations.partnerId, partnerId)))
+    .limit(1);
+  if (!org) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
+  const refusal = managedOrgRefusalForType(org.type);
+  if (refusal) throw new TicketConfigServiceError(refusal.error, 409, refusal.code);
+}
+
 export async function createCustomerEmailDomain(
   partnerId: string,
   input: CreateCustomerEmailDomainInput,
   actor: { userId: string },
 ) {
-  // Security boundary: the mapped org MUST belong to the caller's partner.
-  const [orgOk] = await db
-    .select({ id: organizations.id })
-    .from(organizations)
-    .where(and(eq(organizations.id, input.orgId), eq(organizations.partnerId, partnerId)))
-    .limit(1);
-  if (!orgOk) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
+  // Security boundary: the mapped org MUST belong to the caller's partner,
+  // and may not be one Breeze manages.
+  await assertCustomerDomainOrg(partnerId, input.orgId);
 
   // ON CONFLICT DO NOTHING instead of catch-and-map: see createCatalogItem in
   // catalogService.ts — postgres.js re-throws a raised unique violation at
@@ -1007,14 +1024,7 @@ export async function updateCustomerEmailDomain(
   input: UpdateCustomerEmailDomainInput,
 ) {
   // Re-assert org ownership if the mapping is being re-pointed at another org.
-  if (input.orgId) {
-    const [orgOk] = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(and(eq(organizations.id, input.orgId), eq(organizations.partnerId, partnerId)))
-      .limit(1);
-    if (!orgOk) throw new TicketConfigServiceError('That organization is not in your partner', 400, 'ORG_NOT_ACCESSIBLE');
-  }
+  if (input.orgId) await assertCustomerDomainOrg(partnerId, input.orgId);
 
   const [updated] = await db
     .update(customerEmailDomains)

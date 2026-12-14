@@ -73,6 +73,7 @@ function dependencies(
       principalType: 'human',
       principalId: null,
       createdBy: USER_ID,
+      ownerOrgType: 'customer',
     })),
     loadServicePrincipal: vi.fn(async (id, orgId) => ({
       id,
@@ -258,6 +259,35 @@ describe('rehydrateRecoveryAuthorizationSubject', () => {
     )).rejects.toMatchObject({ code: 'principal_inactive', retriable: false });
   });
 
+  it.each([
+    ['human', null],
+    ['service', PRINCIPAL_ID],
+  ])('denies a %s API key whose owner organization is managed by Breeze', async (principalType, principalId) => {
+    for (const ownerOrgType of ['quick_support', 'unassigned_pool']) {
+      const deps = dependencies({
+        loadApiKey: vi.fn(async (id, orgId) => ({
+          id,
+          orgId,
+          status: 'active',
+          expiresAt: new Date('2026-08-25T00:00:00.000Z'),
+          updatedAt: new Date('2026-08-24T17:00:00.000Z'),
+          scopes: ['ai:execute'],
+          principalType,
+          principalId,
+          createdBy: USER_ID,
+          ownerOrgType,
+        })),
+      });
+
+      await expect(rehydrateRecoveryAuthorizationSubject(
+        stored('api_key', KEY_ID),
+        ORG_ID,
+        'restore',
+        deps,
+      )).rejects.toMatchObject({ code: 'principal_org_managed', retriable: false });
+    }
+  });
+
   it('denies a human API key when its creator can no longer delegate the stored scopes', async () => {
     const deps = dependencies({
       loadUser: vi.fn(async (id, orgId) => ({
@@ -298,6 +328,7 @@ describe('rehydrateRecoveryAuthorizationSubject', () => {
         principalType: 'service',
         principalId: PRINCIPAL_ID,
         createdBy: USER_ID,
+        ownerOrgType: 'customer',
       })),
     });
 
@@ -325,6 +356,7 @@ describe('rehydrateRecoveryAuthorizationSubject', () => {
         principalType: 'service',
         principalId: PRINCIPAL_ID,
         createdBy: USER_ID,
+        ownerOrgType: 'customer',
       })),
       loadServicePrincipal: vi.fn(async (id, orgId) => ({
         id,

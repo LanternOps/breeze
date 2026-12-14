@@ -50,7 +50,7 @@ Two settings decide who runs what:
 | Setting | Values | Meaning |
 |---|---|---|
 | `BREEZE_API_ROLE` | `all` (default), `api` | `all` keeps today's single-container behaviour. `api` tells the API container to stop running background jobs because a worker container is running them. |
-| `BREEZE_ROLE` | `all`, `api`, `worker` | The role the process actually runs as. You normally leave this alone — the compose file derives it from `BREEZE_API_ROLE`, and the worker container sets it to `worker` for you. |
+| `BREEZE_ROLE` | `all`, `api`, `worker` | The role the process actually runs as. You normally leave this alone — the compose file derives it from `BREEZE_API_ROLE`, and the worker container sets it to `worker` for you. Any other value stops the process at start, so a mistyped `BREEZE_API_ROLE` fails loudly instead of running as `all`. |
 
 ## Before you start
 

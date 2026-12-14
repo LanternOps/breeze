@@ -16,7 +16,8 @@ import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
 import { jobListSchema } from './schemas';
-import { classifyBackupFailureDetail, deriveBackupJobDataAccounting } from '@breeze/shared';
+import { deriveBackupJobDataAccounting } from '@breeze/shared';
+import { backupFailureFields } from '../../services/backupFailureSummary';
 
 // Legacy `?status=` spellings this API has always accepted, mapped to the real
 // backup_status enum values. See the note at the use site in the list route.
@@ -784,12 +785,18 @@ function toJobResponse(row: typeof backupJobs.$inferSelect) {
     lastKeepaliveAt: row.lastKeepaliveAt?.toISOString() ?? null,
     referencedSize: row.referencedSize ?? null,
     referencedFiles: row.referencedFiles ?? null,
+    // #13805: what a resumed run has checked of the data it already uploaded.
+    // transferredSize stays 0 for the whole check pass, which can take hours.
+    verifiedSize: row.verifiedSize ?? null,
+    verifiedFiles: row.verifiedFiles ?? null,
     errorCount: row.errorCount ?? null,
+    // The whole log stays here for the page's details control; scan warnings
+    // come first in it and the reason is its last line.
     errorLog: row.errorLog ?? null,
-    // failureCause is the optional finer reason under failureCategory (#11768).
-    ...(({ category, cause }) => ({ failureCategory: category, failureCause: cause }))(
-      classifyBackupFailureDetail({ status: row.status, errorLog: row.errorLog }),
-    ),
+    // failureCause is the optional finer reason under failureCategory
+    // (#11768); failureSummary is that last line, the same one the AI tools
+    // report (#13805).
+    ...backupFailureFields({ status: row.status, errorLog: row.errorLog }),
     dataAccounting: deriveBackupJobDataAccounting(row),
   };
 }

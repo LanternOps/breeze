@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/procspawn"
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
@@ -245,7 +246,7 @@ func stopServiceOS(name string) error {
 		}
 		return nil
 	case launchdStopRefuse:
-		return fmt.Errorf("cannot stop %s: launchd keeps it running (KeepAlive) and restarts it after a stop, and the plist it was loaded from is not installed in %s, so it cannot be unloaded and started again from here", name, launchdDaemonsDir)
+		return errorCodef(wire.ErrCodeProtectedService, "cannot stop %s: launchd keeps it running (KeepAlive) and restarts it after a stop, and the plist it was loaded from is not installed in %s, so it cannot be unloaded and started again from here", name, launchdDaemonsDir)
 	}
 
 	// A plain job: signal it. No unload fallback: unloading a job that is

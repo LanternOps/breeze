@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
@@ -52,7 +53,7 @@ import { verifyQuoteAcceptToken, isQuoteAcceptJtiRevoked } from '../services/quo
 import { resolveQuoteLinkOrgGate } from '../services/publicLinkOrgGate';
 import { getConvertedInvoicePayment } from '../services/quotePay';
 import { createInvoicePayLink } from '../services/invoiceCheckout';
-import { publicInvoiceCheckoutUrls } from '../services/quoteAcceptCheckout';
+import { publicInvoiceCheckoutUrls, resolveAcceptCheckoutUrl } from '../services/quoteAcceptCheckout';
 import { acceptQuote, resolveAcceptInvoiceUrl } from '../services/quoteAcceptService';
 import { InvoiceServiceError } from '../services/invoiceTypes';
 
@@ -194,10 +195,14 @@ describe('POST /quotes/public/:token/pay (#3740)', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { url: 'https://checkout.stripe.com/c/pay/x' } });
+    // The paying browser gets the return cookie; its hash is stored with the session.
+    const value = /^breeze_checkout_return=([0-9a-f]{64});/.exec(res.headers.get('set-cookie') ?? '')?.[1];
+    expect(value).toBeDefined();
     expect(createInvoicePayLink).toHaveBeenCalledWith(
       INVOICE_ID,
       { userId: null, partnerId: null, accessibleOrgIds: [ORG_ID] },
       { ...publicInvoiceCheckoutUrls(), ip: null, userAgent: 'UA' },
+      { returnBindingHash: createHash('sha256').update(value!).digest('hex') },
     );
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
@@ -274,6 +279,8 @@ describe('POST /quotes/public/:token/pay (#3740)', () => {
 
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('NOTHING_TO_PAY');
+    // No Checkout page was opened, so the browser gets no return cookie.
+    expect(res.headers.get('set-cookie')).toBeNull();
   });
 
   it('words a missing Stripe connection for the customer, not the partner', async () => {
@@ -302,6 +309,7 @@ describe('POST /quotes/public/:token/accept — payDeferred carries the payment 
 
   it('returns what is due when the durable invoice link could not be minted', async () => {
     setToken({ spent: false });
+    dbResults.push([{ id: QUOTE_ID }]); // organization bound
     dbResults.push([]); // contract blocks
     vi.mocked(acceptQuote).mockResolvedValue(acceptResult as never);
     vi.mocked(resolveAcceptInvoiceUrl).mockResolvedValue(null);
@@ -315,8 +323,25 @@ describe('POST /quotes/public/:token/accept — payDeferred carries the payment 
     expect(getConvertedInvoicePayment).toHaveBeenCalledWith(INVOICE_ID, ORG_ID);
   });
 
+  it('Sign & pay ties the Checkout return to the signing browser', async () => {
+    setToken({ spent: false });
+    dbResults.push([{ id: QUOTE_ID }]); // organization bound
+    dbResults.push([]);
+    vi.mocked(acceptQuote).mockResolvedValue(acceptResult as never);
+    vi.mocked(resolveAcceptInvoiceUrl).mockResolvedValue('https://portal.example.com/portal/invoice/tok');
+
+    const res = await accept();
+
+    expect(res.status).toBe(200);
+    const value = /^breeze_checkout_return=([0-9a-f]{64});/.exec(res.headers.get('set-cookie') ?? '')?.[1];
+    expect(value).toBeDefined();
+    expect(resolveAcceptCheckoutUrl).toHaveBeenCalledWith(acceptResult, 'https://portal.example.com/portal/invoice/tok',
+      expect.objectContaining({ returnBindingHash: createHash('sha256').update(value!).digest('hex') }));
+  });
+
   it('carries no payment step when the customer is being sent to the durable invoice page', async () => {
     setToken({ spent: false });
+    dbResults.push([{ id: QUOTE_ID }]); // organization bound
     dbResults.push([]);
     vi.mocked(acceptQuote).mockResolvedValue(acceptResult as never);
     vi.mocked(resolveAcceptInvoiceUrl).mockResolvedValue('https://portal.example.com/portal/invoice/tok');

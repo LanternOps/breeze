@@ -21,6 +21,12 @@ describe('admissionReasonMessage', () => {
     }
   });
 
+  it('shows the tenant-not-active sentence for a device whose organization or partner is not active', () => {
+    const msg = admissionReasonMessage(t, 'tenant_inactive');
+    expect(msg).toBe(i18n.getFixedT('en', 'errors')('TENANT_INACTIVE'));
+    expect(msg).not.toBe(admissionReasonMessage(t, 'something_new'));
+  });
+
   it('explains a device refused for the requester\'s own authority (#13624)', () => {
     expect(ADMISSION_REASON_CODES).toContain('requester_no_authority');
     expect(admissionReasonMessage(t, 'requester_no_authority')).toBe(

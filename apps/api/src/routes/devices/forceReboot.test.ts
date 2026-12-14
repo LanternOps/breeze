@@ -439,6 +439,7 @@ describe('POST /devices/:id/force-reboot (#8729)', () => {
     ['device_offline', 409, 'DEVICE_OFFLINE'],
     ['device_pending_assignment', 409, undefined],
     ['device_decommissioned', 400, undefined],
+    ['tenant_inactive', 409, 'TENANT_INACTIVE'],
   ] as const)('maps a %s refusal from the enqueue seam, leaving the grant unspent', async (code, status, bodyCode) => {
     dispatchDeviceCommandMock.mockResolvedValue({ ok: false, code, error: 'refused' });
     const res = await post();

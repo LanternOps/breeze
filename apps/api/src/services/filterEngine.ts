@@ -92,7 +92,7 @@ export function escapeLikePattern(value: string): string {
 // | hostname                       | `routes/agents/heartbeat.ts` writes `data.hostname` unconditionally | refused        |
 // | displayName                    | not set by any agent-authenticated route today (admin-only field-set) — refused anyway: any future agent write path lands closed by default | refused |
 // | tags                           | no agent-authenticated route writes `devices.tags` today (admin `routes/tags.ts` / session `PATCH devices` only), but it is reachable through the general `devices:write` API-key surface a device-run script can hold | refused |
-// | deviceRole                     | `heartbeat.ts` writes agent-reported `data.deviceRole` (privileged-role flips are separately gated by `shouldAutoApplyAgentReportedDeviceRole`; non-privileged transitions are still agent-set) | refused |
+// | deviceRole                     | agent-reported `data.deviceRole` is written by `heartbeat.ts` and by the in-place re-enrollment of both enrollment paths (`enrollmentDeviceWrite.ts` `reenrollDeviceSet`), both through `resolveAgentReportedDeviceRole` (`services/agentReportedDeviceRole.ts`): flips into or out of a privileged role are withheld, and only a role the agent set itself (`deviceRoleSource = 'auto'`) follows the report; non-privileged transitions are still agent-set. A new device's first role is its enrollment report | refused |
 // | deviceFunction                 | written only through `services/deviceFunction.ts`: the fleet-design apply (`routes/fleetDesign.ts`, `requireDevicesWrite` + `requireMfa()`), PUT `/devices/:id/function` (`devices:write` + MFA) and the AI `manage_device_function:set` (W13 #6783: supervised, MFA, AGENT_HUMAN_ONLY_ACTIONS) — admin-approved writes, never a device or agent write path | allowed (admin-gated, not agent-set) |
 // | custom.*                       | `routes/devices/customFieldValues.ts` (`devices:write` API key) and `services/customFields/scriptWriteBack.ts` (device-run script write-back) both write per-definition custom field values | refused |
 // | lastUser/helperVersion/agentVersion | free-text strings the agent reports every heartbeat            | refused           |
@@ -337,11 +337,16 @@ function getColumnForField(field: string): { table: 'devices' | 'hardware' | 'ne
  * prefix (Postgres ARE supports the non-capturing inner group), then drop only
  * whole trailing zero segments. numeric[] keeps long build numbers exact and
  * compares lexicographically after that normalization. No prefix yields NULL.
- * Trim the same whitespace as JS String.trim(), including tabs and Unicode.
+ * Trims as JS `trim()` does (`jsTrimSql`).
  */
 export function softwareVersionKeySql(expr: SQL<unknown>): SQL<unknown> {
+  return sql`string_to_array(regexp_replace(substring(${jsTrimSql(expr)} from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+}
+
+/** `btrim` of the whitespace JS `String.prototype.trim()` removes, tabs and Unicode spaces included. */
+export function jsTrimSql(expr: SQL<unknown>): SQL<unknown> {
   const trimChars = sql.raw("'\u0009\u000A\u000B\u000C\u000D\u0020\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'");
-  return sql`string_to_array(regexp_replace(substring(btrim(${expr}, ${trimChars}) from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+  return sql`btrim(${expr}, ${trimChars})`;
 }
 
 export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
@@ -626,7 +631,11 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
 // `FilterValue` really does carry live `Date`s here: `filterValueSchema` parses
 // a `between` range through `z.coerce.date()`, so the advanced filter builder's
 // date-range picker produces them on every `POST /devices/filters/preview`.
-function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
+//
+// Exported for the device list's network and manual asset branches
+// (services/deviceListQuery/classes.ts), which compare their own columns with
+// the same operator semantics.
+export function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
   switch (operator) {
     case 'equals':
       return sql`${columnRef} = ${sqlValue(value)}`;
@@ -1101,6 +1110,129 @@ export async function deviceMatchesFilter(
   );
 
   return Boolean(result);
+}
+
+/**
+ * The most filters one statement of {@link deviceMatchesFilters} evaluates.
+ * A chunk of the heaviest filter shapes plans far below `jit_above_cost`
+ * (checked in groupMembership.parity.integration.test.ts), so JIT compile
+ * time does not eat the chunk's statement limit.
+ */
+export const DEVICE_FILTER_CHUNK_SIZE = 25;
+
+/**
+ * SQLSTATE and Postgres's own message for a failed chunk: the innermost
+ * error that carries a SQLSTATE. The driver's wrapper message, which holds the
+ * statement and its bound filter values, is left out.
+ */
+function describeChunkFailure(error: unknown): string {
+  for (let current = error, depth = 0; current && depth < 5; depth++) {
+    const { code, message } = current as { code?: unknown; message?: unknown };
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `${code} ${String(message ?? '')}`.trim();
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error instanceof Error ? error.name : typeof error;
+}
+
+export interface DeviceFilterMatches {
+  /** Keys whose filter matches the device. */
+  matched: Set<string>;
+  /** Keys whose filter could not be evaluated, each with the error {@link deviceMatchesFilter} raised for it alone. */
+  failed: Map<string, unknown>;
+}
+
+/**
+ * One chunk's statement for {@link deviceMatchesFilters}: branch `i` has the
+ * single-filter query's WHERE and LIMIT 1 for `wheres[i]` and selects `i` when
+ * the device matches. `wheres` is non-empty and in chunk order; the caller
+ * maps each returned index back to its filter. Exported for the plan-cost
+ * check in groupMembership.parity.integration.test.ts.
+ */
+export function deviceFiltersChunkSQL(
+  deviceId: string,
+  wheres: readonly SQL<unknown>[],
+  options: DeviceMatchesFilterOptions = {}
+): SQL<unknown> {
+  const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
+  // The index is a literal from this loop, not caller input.
+  return sql.join(
+    wheres.map((where, i) => sql`(select ${sql.raw(String(i))} as k from ${devices} where ${and(eq(devices.id, deviceId), statusScope, where)} limit 1)`),
+    sql` union all `
+  );
+}
+
+/**
+ * {@link deviceMatchesFilter} for many filters of one device (#13870), up to
+ * DEVICE_FILTER_CHUNK_SIZE per statement. Each filter is one `UNION ALL`
+ * branch with the single-filter query's WHERE (device, status scope, filter)
+ * and LIMIT 1, selecting its index in the chunk. Postgres plans each branch as
+ * it plans that query alone, so a filter fails or matches in a branch exactly
+ * when it does alone. (A filter written into a select list instead is not
+ * planned the same way: a `matches` pattern Postgres cannot compile fails the
+ * single-filter query while planning, whatever the device row, but only fails
+ * a select-list expression once a row reaches it.) Same caller DB context and
+ * RLS, same tables read.
+ *
+ * Each chunk runs under FILTER_QUERY_TIMEOUT_MS, the limit one filter gets,
+ * not a multiple of it. A chunk that fails for any reason (a filter Postgres
+ * refuses, the time limit, a bind error) is evaluated again one filter at a
+ * time through deviceMatchesFilter, so every error belongs to one filter and
+ * the other filters keep their answers; a chunk that times out costs its own
+ * limit plus up to one limit per filter evaluated again. A filter the engine
+ * refuses to compile, or the only compilable filter of a chunk, is evaluated
+ * alone; a compile refusal is recorded in `failed` with the same error. Every
+ * statement runs through withFilterStatementTimeout, so a failure rolls back
+ * only that statement (a savepoint when the caller holds a transaction).
+ * Throws on a duplicate key.
+ */
+export async function deviceMatchesFilters(
+  deviceId: string,
+  filters: ReadonlyArray<{ key: string; filter: FilterConditionGroup }>,
+  options: DeviceMatchesFilterOptions = {}
+): Promise<DeviceFilterMatches> {
+  const seen = new Set<string>();
+  for (const { key } of filters) {
+    if (seen.has(key)) throw new Error(`deviceMatchesFilters: duplicate key ${key}`);
+    seen.add(key);
+  }
+  const result: DeviceFilterMatches = { matched: new Set(), failed: new Map() };
+  const evaluateAlone = async (entry: { key: string; filter: FilterConditionGroup }) => {
+    try {
+      if (await deviceMatchesFilter(deviceId, entry.filter, options)) result.matched.add(entry.key);
+    } catch (error) {
+      result.failed.set(entry.key, error);
+    }
+  };
+  for (let offset = 0; offset < filters.length; offset += DEVICE_FILTER_CHUNK_SIZE) {
+    const compiled: Array<{ key: string; filter: FilterConditionGroup; where: SQL<unknown> }> = [];
+    for (const entry of filters.slice(offset, offset + DEVICE_FILTER_CHUNK_SIZE)) {
+      let where: SQL<unknown>;
+      try {
+        where = buildGroupSQL(entry.filter);
+      } catch {
+        await evaluateAlone(entry);
+        continue;
+      }
+      compiled.push({ ...entry, where });
+    }
+    if (compiled.length === 1) await evaluateAlone(compiled[0]!);
+    if (compiled.length <= 1) continue;
+    const statement = deviceFiltersChunkSQL(deviceId, compiled.map(({ where }) => where), options);
+    let rows: Array<{ k: unknown }>;
+    try {
+      rows = [...await withFilterStatementTimeout(async (tx) => tx.execute<{ k: unknown }>(statement))];
+    } catch (error) {
+      console.warn(`[filterEngine] ${compiled.length} filters for device ${deviceId} failed as one statement (${describeChunkFailure(error)}); evaluating each on its own`);
+      for (const entry of compiled) await evaluateAlone(entry);
+      continue;
+    }
+    for (const { k } of rows) {
+      const entry = compiled[Number(k)];
+      if (!entry) throw new Error(`deviceMatchesFilters: unexpected branch index ${String(k)}`);
+      result.matched.add(entry.key);
+    }
+  }
+  return result;
 }
 
 /**

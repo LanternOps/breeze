@@ -24,6 +24,7 @@ import {
   useUnattestedRestoreStepUp,
   type UnattestedRestoreExtras,
 } from './useUnattestedRestoreStepUp';
+import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
@@ -763,6 +764,10 @@ export default function RecoveryBootstrapTab() {
   // A backup without an integrity attestation gets a recovery token only
   // after the operator confirms it (two-factor when enabled); the server asks.
   const unattestedStepUp = useUnattestedRestoreStepUp();
+  // The recovery token is a credential: the server may first ask for a second
+  // factor, confirmed once even when the integrity confirmation follows.
+  const secondFactor = useSecondFactorStepUp();
+  const { run: runWithSecondFactor } = secondFactor;
 
   const submitCreateToken = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     setError(undefined);
@@ -796,7 +801,7 @@ export default function RecoveryBootstrapTab() {
 
     try {
       setCreating(true);
-      const data = await runAction({
+      const outcome = await runWithSecondFactor((secondFactorGrant) => runAction({
         request: () =>
           fetchWithAuth('/backup/bmr/tokens', {
             method: 'POST',
@@ -806,12 +811,16 @@ export default function RecoveryBootstrapTab() {
               targetConfig: parsedTargetConfig,
               expiresInHours,
               ...extras,
+              ...(secondFactorGrant ? { secondFactorGrant } : {}),
             }),
           }),
         errorFallback: t('recoveryBootstrapTab.failedToCreateRecoveryToken'),
         successMessage: 'Recovery token created.',
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
-      });
+        suppressErrorToast: (status, code) =>
+          suppressUnattestedRestoreStepUpToast(status, code) || suppressSecondFactorStepUpToast(status, code),
+      }));
+      if (!outcome.confirmed) return false;
+      const data = outcome.value;
 
       const payload = normalizeApiResponse(data);
       const createdToken = toTokenRecord(payload, {
@@ -844,7 +853,7 @@ export default function RecoveryBootstrapTab() {
     } finally {
       setCreating(false);
     }
-  }, [createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken]);
+  }, [createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken, runWithSecondFactor]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreateToken = useCallback(
@@ -1158,6 +1167,7 @@ export default function RecoveryBootstrapTab() {
         </div>
       </div>
 
+      {secondFactor.prompt}
       {unattestedStepUp.prompt}
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

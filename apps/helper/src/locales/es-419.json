@@ -179,6 +179,7 @@
   "requests.form.cancel": "Cancelar",
   "requests.thread.back": "Todas las solicitudes",
   "requests.thread.sent": "Enviaste esta solicitud · {time} · {number}",
+  "requests.thread.startedBy": "{name} inició esta solicitud · {time} · {number}",
   "requests.thread.staff": "{name} · {partnerName} · {time}",
   "requests.thread.staffGeneric": "{name} · {time}",
   "requests.thread.staffUnnamed": "Tu equipo de TI",

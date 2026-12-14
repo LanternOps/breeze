@@ -126,6 +126,8 @@ import {
   HELD_DB_CONTEXT_REFUSAL,
   RELAY_SEND_JOB_NAME,
   RELAY_TRANSPORT_DEADLINE_MS,
+  openRelayAck,
+  sealRelayAck,
   sealRelayCommand,
   shutdownAgentCommandRelayQueue,
   type DispatchOutcome,
@@ -182,8 +184,8 @@ function connect(agentId: string, ws: FakeWs, opts: ConnOpts = {}): void {
 }
 
 function ackFor(relayId: string): unknown {
-  const raw = store.get(`agent-relay-ack:${relayId}`);
-  return raw === undefined ? undefined : JSON.parse(raw);
+  const raw = store.get(`agent-relay-ack:v1:${relayId}`);
+  return raw === undefined ? undefined : openRelayAck(relayId, raw);
 }
 
 function claimFor(agentId: string, commandId: string): string | undefined {
@@ -249,7 +251,7 @@ function remoteAgent(label: string): { agentId: string; cmd: AgentCommand } {
 /** The consumer's ack, written the moment the job is added. */
 function ackOnAdd(ack: unknown): void {
   queue.add.mockImplementation(async (_name: string, data: RelayJobData) => {
-    store.set(`agent-relay-ack:${data.relayId}`, JSON.stringify(ack));
+    store.set(`agent-relay-ack:v1:${data.relayId}`, sealRelayAck(data.relayId, ack));
   });
 }
 

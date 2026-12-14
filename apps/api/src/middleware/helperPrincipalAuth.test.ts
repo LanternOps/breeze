@@ -19,6 +19,11 @@ vi.mock('../db', async original => ({
   withDbAccessContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
 }));
+// The per-source budget fails closed without Redis; these cases are about the checks after it.
+vi.mock('../services/credentialLookupSourceLimit', async original => ({
+  ...await original<typeof import('../services/credentialLookupSourceLimit')>(),
+  enforceCredentialLookupSourceLimit: vi.fn(async () => null),
+}));
 vi.mock('../services/promptIdentity', () => ({ resolveDevicePromptIdentity: async () => ({ state: 'cleared' }) }));
 vi.mock('../services/helperSettings', () => ({ buildHelperConfigUpdate: settings }));
 vi.mock('../services/tenantStatus', async original => ({

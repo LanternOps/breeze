@@ -152,6 +152,7 @@ vi.mock('../../services/backupMetrics', () => ({
 import { createManualBackupJobIfIdle } from '../../services/backupJobCreation';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../../services/featureConfigResolver';
 import { jobsRoutes } from './jobs';
+import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
 describe('backup jobs routes', () => {
   let app: Hono;
@@ -357,6 +358,91 @@ describe('backup jobs routes', () => {
     const body = await res.json();
     expect(body.failureCategory).toBe('agent');
     expect(body.failureCause).toBe('helper_stopped');
+  });
+
+  describe('#13805: failure reason and check-pass counts', () => {
+    // Scan warnings come first in the log; the reason the run failed is its last line.
+    const errorLog = [
+      'walk error for C:\\Data\\locked-folder: Access is denied.',
+      'walk error for C:\\Data\\other-folder: Access is denied.',
+      'file upload failed: storage session: renew rejected with status 410',
+    ].join('\n');
+
+    it('GET /jobs returns failureCause and failureSummary taken from the last line, not the scan warnings', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([
+        {
+          job: makeJob({ id: 'job-failed', status: 'failed', errorLog }),
+          deviceName: 'Device',
+          deviceHostname: 'host',
+          configName: 'Primary Backup',
+        },
+        {
+          job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+          deviceName: 'Device',
+          deviceHostname: 'host',
+          configName: 'Primary Backup',
+        },
+      ]));
+
+      const res = await app.request('/jobs');
+
+      expect(res.status).toBe(200);
+      const { data } = await res.json();
+      expect(data[0]).toMatchObject({
+        failureCategory: 'storage',
+        failureCause: 'storage_session_expired',
+        failureSummary: 'file upload failed: storage session: renew rejected with status 410',
+      });
+      // The page still needs the whole log for its details control.
+      expect(data[0].errorLog).toBe(errorLog);
+      expect(data[1]).toHaveProperty('failureSummary', null);
+    });
+
+    it('GET /jobs/:id returns failureSummary too', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([
+        {
+          job: makeJob({ status: 'failed', errorLog }),
+          deviceName: 'Device',
+          deviceHostname: 'host',
+          siteId: null,
+          configName: 'Primary Backup',
+        },
+      ]));
+
+      const body = await (await app.request('/jobs/job-1')).json();
+      expect(body.failureSummary).toBe('file upload failed: storage session: renew rejected with status 410');
+    });
+
+    it('GET /jobs and GET /jobs/:id return verifiedSize and verifiedFiles for a running job', async () => {
+      const running = makeJob({
+        id: 'job-running',
+        status: 'running',
+        startedAt: new Date('2026-04-01T00:00:00Z'),
+        transferredSize: 0,
+        verifiedSize: 128_849_018_880,
+        verifiedFiles: 48_210,
+      });
+      selectMock.mockReturnValueOnce(makeSelectChain([
+        { job: running, deviceName: 'Device', deviceHostname: 'host', configName: 'Primary Backup' },
+      ]));
+      const list = await (await app.request('/jobs')).json();
+      expect(list.data[0]).toMatchObject({ transferredSize: 0, verifiedSize: 128_849_018_880, verifiedFiles: 48_210 });
+
+      selectMock.mockReturnValueOnce(makeSelectChain([
+        { job: running, deviceName: 'Device', deviceHostname: 'host', siteId: null, configName: 'Primary Backup' },
+      ]));
+      const one = await (await app.request('/jobs/job-running')).json();
+      expect(one).toMatchObject({ verifiedSize: 128_849_018_880, verifiedFiles: 48_210 });
+    });
+
+    it('returns null verified counts for a job that never checked anything', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([
+        { job: makeJob({ status: 'running' }), deviceName: 'Device', deviceHostname: 'host', siteId: null, configName: 'Primary Backup' },
+      ]));
+      const one = await (await app.request('/jobs/job-1')).json();
+      expect(one).toHaveProperty('verifiedSize', null);
+      expect(one).toHaveProperty('verifiedFiles', null);
+    });
   });
 
   it('GET /jobs/:id classifies a Hyper-V staging abort as staging_volume_low', async () => {
@@ -797,6 +883,34 @@ describe('backup jobs routes', () => {
 
     expect(res.status).toBe(502);
     expect(updateMock).toHaveBeenCalled();
+  });
+
+  it('accepts a manual run without reading the tenant status; delivery is left to the worker', async () => {
+    vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce(null);
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'online' }]))
+      .mockReturnValueOnce(makeSelectChain([{ id: 'config-1' }]));
+    vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({
+      created: true,
+      job: {
+        id: 'job-1', orgId: 'org-a', configId: 'config-1', deviceId: 'device-1', featureLinkId: null, policyId: null,
+        snapshotId: null, status: 'pending', type: 'manual', startedAt: null, completedAt: null,
+        createdAt: new Date('2026-04-01T00:00:00Z'), updatedAt: new Date('2026-04-01T00:00:00Z'),
+        totalSize: null, fileCount: null, errorCount: null, errorLog: null,
+      } as any,
+    } as any);
+    enqueueBackupDispatchMock.mockResolvedValueOnce(undefined as never);
+    tenantStateByDevice.set('device-1', null);
+    tenantReads.length = 0;
+    try {
+      const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+
+      expect(res.status).toBe(201);
+      expect(enqueueBackupDispatchMock).toHaveBeenCalledWith('job-1', 'config-1', expect.any(String), 'device-1');
+      expect(tenantReads).toEqual([]);
+    } finally {
+      tenantStateByDevice.delete('device-1');
+    }
   });
 
   it('run-all skips offline devices and marks enqueue failures as failed jobs', async () => {

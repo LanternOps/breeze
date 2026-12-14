@@ -133,6 +133,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('migrationWindowSweep'),
   consumers('ticketImportWorker'),
   consumers('partnerApiIdempotencyRetention'),
+  consumers('provisionCredentialHandleSweep'),
   consumers('quickSupportReaper'),
   consumers('wispGrantReconciler'),
   consumers('softwareUploadSessionCleanup'),

@@ -8,6 +8,7 @@ import { getActiveOrgTenant } from '../tenantStatus';
 import { policyDecideEnabled } from '../../config/env';
 import { validateAuthorizationKeys } from './policyDecidable';
 import { buildAuthContextForIntent } from './actorContext';
+import { releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 import { isMcpOriginIntent } from '../mcpIntentEligibility';
 import {
   checkAgentReleaseAuthority,
@@ -699,7 +700,18 @@ async function revalidateApprovedIntentCore(
     }
     return revalidateExternalToolForActor(intent, auth);
   }
-  const permissionDenial = await checkToolPermission(intent.actionName, intent.arguments, auth);
+  // A release that takes the partner axis rebuilt the actor from an uncached
+  // permission read (actorContext.ts); its tool RBAC check reads the same fresh
+  // state, so a grant removed in the last few minutes is not honoured from a
+  // stale per-process cache entry. The fresh read also refreshes that entry.
+  // Loaded on demand, like the approver check: every other release keeps its
+  // import graph.
+  const permissionDenial = releaseActionTakesPartnerAxis(intent.actionName, intent.arguments)
+    ? await (await import('../permissions')).runWithUncachedPermissionsFor(
+      auth.user.id,
+      () => checkToolPermission(intent.actionName, intent.arguments, auth),
+    )
+    : await checkToolPermission(intent.actionName, intent.arguments, auth);
   if (permissionDenial) {
     return { ok: false, errorCode: 'rbac_denied', details: { reason: permissionDenial } };
   }

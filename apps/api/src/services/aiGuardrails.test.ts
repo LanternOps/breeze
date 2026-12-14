@@ -73,6 +73,10 @@ vi.mock('./rate-limit', () => ({
   rateLimiter: vi.fn(),
 }));
 
+vi.mock('./apiKeyAuthorization', () => ({
+  readApiKeyCreatorActiveMember: vi.fn(),
+}));
+
 vi.mock('./redis', () => ({
   getRedis: vi.fn(),
 }));
@@ -81,6 +85,7 @@ import {
   checkGuardrails,
   checkAgentGuardrails,
   checkToolPermission,
+  checkToolPermissionForResolvedUser,
   checkPermissionRequirement,
   checkPermissionRequirements,
   requiredPermissionsForTool,
@@ -89,6 +94,7 @@ import {
   TIER3_ACTIONS,
 } from './aiGuardrails';
 import { getUserPermissions, hasPermission } from './permissions';
+import { readApiKeyCreatorActiveMember } from './apiKeyAuthorization';
 
 describe('manage_monitors — retired mutations', () => {
   it.each(['create', 'update', 'delete'])('%s returns its refusal without approval', (action) => {
@@ -746,6 +752,76 @@ describe('checkPermissionRequirement — extracted core reused by checkToolPermi
   });
 });
 
+describe('a service key acts on permission-gated tools only while its recorded owner is an active member', () => {
+  const serviceKeyAuth = () => ({
+    principal: { kind: 'api_key', apiKeyId: 'key-1', servicePrincipalId: 'sp-1' },
+    user: { id: 'owner-1' },
+    token: {},
+    orgId: 'org-1',
+    partnerId: 'partner-1',
+  }) as any;
+  const humanKeyAuth = () => ({
+    principal: { kind: 'api_key', apiKeyId: 'key-2' },
+    user: { id: 'creator-1' },
+    token: {},
+    orgId: 'org-1',
+    partnerId: 'partner-1',
+  }) as any;
+
+  beforeEach(() => {
+    vi.mocked(getUserPermissions).mockReset().mockResolvedValue({ roleId: 'operator' } as any);
+    vi.mocked(hasPermission).mockReset().mockReturnValue(true);
+    vi.mocked(readApiKeyCreatorActiveMember).mockReset();
+  });
+
+  it('refuses a tool when the owner is not an active member, and says an administrator adopts the key', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockResolvedValue(false);
+
+    const denial = await checkToolPermission('query_devices', {}, serviceKeyAuth());
+
+    expect(denial).toMatch(/no longer an active member/);
+    expect(denial).toMatch(/administrator.*adopt/i);
+    expect(readApiKeyCreatorActiveMember).toHaveBeenCalledWith({ createdBy: 'owner-1', orgId: 'org-1' });
+    expect(getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it('refuses through the shared requirement check too (resources, tenant and flow tools)', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockResolvedValue(false);
+
+    const denial = await checkPermissionRequirements(serviceKeyAuth(), [{ resource: 'devices', action: 'read' }]);
+
+    expect(denial).toMatch(/no longer an active member/);
+    expect(getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it('checks the role as before when the owner is an active member', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockResolvedValue(true);
+
+    expect(await checkToolPermission('query_devices', {}, serviceKeyAuth())).toBeNull();
+    expect(getUserPermissions).toHaveBeenCalledWith('owner-1', { partnerId: 'partner-1', orgId: 'org-1' });
+
+    vi.mocked(hasPermission).mockReturnValue(false);
+    expect(await checkToolPermission('query_devices', {}, serviceKeyAuth())).toBe('Insufficient permissions: requires devices.read');
+  });
+
+  it('propagates a failed owner read, so the caller fails closed', async () => {
+    vi.mocked(readApiKeyCreatorActiveMember).mockRejectedValue(new Error('db down'));
+
+    await expect(checkToolPermission('query_devices', {}, serviceKeyAuth())).rejects.toThrow('db down');
+    expect(getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for a call with no permission requirement', async () => {
+    expect(await checkPermissionRequirements(serviceKeyAuth(), [])).toBeNull();
+    expect(readApiKeyCreatorActiveMember).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for a human key: its creator is checked when it authenticates', async () => {
+    expect(await checkToolPermission('query_devices', {}, humanKeyAuth())).toBeNull();
+    expect(readApiKeyCreatorActiveMember).not.toHaveBeenCalled();
+  });
+});
+
 describe('checkToolPermission — reliability and posture read tools', () => {
   const auth = {
     user: { id: 'user-1' },
@@ -1150,6 +1226,74 @@ describe('checkGuardrails — billing and proposal action tier escalation', () =
     expect(result.tier).toBe(2);
     expect(result.allowed).toBe(true);
     expect(result.requiresApproval).toBe(false);
+  });
+});
+
+describe('manage_software_catalog — version writes that change what runs need devices:execute', () => {
+  // POST/PATCH /software/catalog/:id/versions ask for devices:execute when the body changes the installer, and
+  // promote always does. The tool asks on the same condition, in the resolver approver eligibility reads.
+  const DEVICES_WRITE = { resource: 'devices', action: 'write' };
+  const DEVICES_EXECUTE = { resource: 'devices', action: 'execute' };
+
+  it.each([
+    ['add_version', { downloadUrl: 'https://downloads.example.test/a.exe' }],
+    ['add_version', { silentInstallArgs: '/S' }],
+    ['add_version', { checksum: 'a'.repeat(64) }],
+    ['update_version', { downloadUrl: 'https://downloads.example.test/b.exe' }],
+    ['update_version', { silentUninstallArgs: '/x' }],
+  ])('%s with %o requires devices:execute', (action, fields) => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action, catalogId: 'c', versionId: 'v', ...fields }))
+      .toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+  });
+
+  it('promote_version requires devices:execute', () => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action: 'promote_version', catalogId: 'c', versionId: 'v' }))
+      .toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+  });
+
+  it('add_version with no installer field still requires devices:execute: every new version becomes latest', () => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action: 'add_version', catalogId: 'c', version: '2.0' }))
+      .toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+  });
+
+  it('a metadata-only version edit keeps devices:write alone', () => {
+    expect(requiredPermissionsForTool('manage_software_catalog', { action: 'update_version', catalogId: 'c', versionId: 'v', releaseNotes: 'n' }))
+      .toEqual([DEVICES_WRITE]);
+  });
+});
+
+describe('manage_software_catalog — install-method writes need devices:execute', () => {
+  // POST/PATCH/DELETE /software/catalog/:id/install-methods require devices:execute: the auto-install resolver takes
+  // an enabled install method before the latest version, so each write changes what armed auto-install runs.
+  const DEVICES_WRITE = { resource: 'devices', action: 'write' };
+  const DEVICES_EXECUTE = { resource: 'devices', action: 'execute' };
+  const perms = (actions: string[]) => ({
+    permissions: actions.map((action) => ({ resource: 'devices', action })),
+    partnerId: null, orgId: 'org-1', roleId: 'r', scope: 'organization',
+  }) as any;
+
+  beforeEach(() => {
+    vi.mocked(hasPermission).mockImplementation((p: any, resource: string, action: string) =>
+      p.permissions.some((g: any) => g.resource === resource && g.action === action));
+  });
+
+  it.each([
+    ['add_install_method', { platform: 'windows', kind: 'winget', packageId: 'Vendor.App' }],
+    ['update_install_method', { methodId: 'm', enabled: false }],
+    ['update_install_method', { methodId: 'm', packageId: 'Other.App' }],
+    ['delete_install_method', { methodId: 'm' }],
+  ])('%s with %o requires devices:execute', (action, fields) => {
+    const input = { action, catalogId: 'c', ...fields };
+    expect(requiredPermissionsForTool('manage_software_catalog', input)).toEqual([DEVICES_WRITE, DEVICES_EXECUTE]);
+    expect(checkToolPermissionForResolvedUser('manage_software_catalog', input, perms(['read', 'write'])))
+      .toBe('Insufficient permissions: requires devices.execute');
+    expect(checkToolPermissionForResolvedUser('manage_software_catalog', input, perms(['read', 'write', 'execute'])))
+      .toBeNull();
+  });
+
+  it('reading a package with its install methods keeps devices:read alone', () => {
+    expect(checkToolPermissionForResolvedUser('manage_software_catalog', { action: 'get', catalogId: 'c' }, perms(['read'])))
+      .toBeNull();
   });
 });
 

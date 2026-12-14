@@ -1210,6 +1210,7 @@
       "sso_provider": "Proveedor de SSO",
       "sso_verified_domain": "Dominio verificado de SSO",
       "system": "Sistema",
+      "td_synnex_sftp_integration": "Integración SFTP de TD SYNNEX",
       "tenant_variable": "Variable de inquilino",
       "ticket": "Ticket",
       "ticket_approval_request": "Solicitud de aprobación de ticket",
@@ -1529,6 +1530,10 @@
       "remote_multi_monitor": {
         "name": "Selector de pantalla (visor)",
         "description": "Elija qué pantalla ver en el visor de escritorio remoto."
+      },
+      "device_list_v2": {
+        "name": "Nueva lista de dispositivos",
+        "description": "La lista de la página Dispositivos que filtra, ordena y pagina en el servidor."
       }
     }
   }

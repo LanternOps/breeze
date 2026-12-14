@@ -35,6 +35,11 @@ const FIXTURE_ROOT = resolve(__dirname, 'fixtures/no-silent-mutations/src');
 // To guard a file, add its line here; there is no total to bump (#10030).
 // MIN_GUARDED_FILES below is a floor that additions never touch.
 const TARGET_GLOBS = [
+  // Conversation phase 1 W06 (#13969): start chat through runAction.
+  'src/lib/assistRecipients.ts',
+  // Conversation phase 1 W05 (#13968): guard ticket replies, attachments and live presence.
+  'src/stores/ticketSessionStore.ts',
+  'src/lib/assistLiveSession.ts',
   // Tool Catalog W4 (#5219): flow enable/disable/run/cancel mutations go through runAction.
   'src/components/flows/api.ts',
   // Trust Center W1 (#8768): publish/unpublish/preview/partner-home are the public-exposure
@@ -689,6 +694,8 @@ const TARGET_GLOBS = [
   'src/components/devices/DeviceGroupFormDialog.tsx',
   // #13184 W3a: group Refresh (POST /device-groups/:id/evaluate) goes through runAction.
   'src/components/devices/GroupEvaluationStatus.tsx',
+  // #13856: the shared list writes per-list preferences (PATCH /users/me/preferences/lists/:listId) through runAction.
+  'src/lib/listPreferences.ts',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

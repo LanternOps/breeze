@@ -54,6 +54,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
   const [reqSel, setReqSel] = useState('');
   const [reqName, setReqName] = useState('');
   const [reqEmail, setReqEmail] = useState('');
+  const [saveRequesterContact, setSaveRequesterContact] = useState(false);
   // The assistant conversation drawer (#13240 W07). Focus goes back to the
   // link on close even where a click does not focus a button (Safari).
   const [conversationOpen, setConversationOpen] = useState(false);
@@ -71,11 +72,11 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
   useEffect(() => {
     const orgId = ticket.orgId;
     setRequesters([]);
-    if (!orgId) return;
+    if (!editing || !orgId) return;
     let cancelled = false;
     void loadTicketRequesters(orgId).then((options) => { if (!cancelled) setRequesters(options); });
     return () => { cancelled = true; };
-  }, [ticket.orgId]);
+  }, [ticket.orgId, editing]);
 
   const initialSelection = ticket.submittedBy ?? (ticket.requesterContactId
     ? contactRequesterValue(ticket.requesterContactId)
@@ -84,12 +85,14 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     setReqSel(initialSelection);
     setReqName(ticket.submitterName ?? '');
     setReqEmail(ticket.submitterEmail ?? '');
+    setSaveRequesterContact(false);
     setEditing(true);
   }, [ticket, initialSelection]);
 
   const save = useCallback(() => {
     // Opening and saving must not reattribute an unchanged, contact-backed ticket.
-    if (reqSel === initialSelection && (reqSel !== MANUAL_REQUESTER ||
+    if (!(reqSel === MANUAL_REQUESTER && reqEmail.trim() && saveRequesterContact) &&
+      reqSel === initialSelection && (reqSel !== MANUAL_REQUESTER ||
       (reqName.trim() === (ticket.submitterName ?? '') && reqEmail.trim() === (ticket.submitterEmail ?? '')))) {
       setEditing(false);
       return;
@@ -104,14 +107,14 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     } else if (reqSel === MANUAL_REQUESTER) {
       patch = {
         submittedBy: null, submitterName: reqName.trim() || null, submitterEmail: reqEmail.trim() || null,
-        ...(reqEmail.trim() ? { saveRequesterContact: true } : { requesterContactId: null }),
+        ...(reqEmail.trim() && saveRequesterContact ? { saveRequesterContact: true } : { requesterContactId: null }),
       };
     } else {
       patch = { submittedBy: null, submitterName: null, submitterEmail: null, requesterContactId: null };
     }
     onSave(patch);
     setEditing(false);
-  }, [ticket, initialSelection, reqSel, reqName, reqEmail, requesters, onSave]);
+  }, [ticket, initialSelection, reqSel, reqName, reqEmail, saveRequesterContact, requesters, onSave]);
 
   const trust = ticket.requesterContactTrust;
   const needsConfirm = !!ticket.requesterContactId && !merged && !!trust && !trust.confirmed
@@ -141,7 +144,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
         <div className="mt-1 space-y-2">
           <select
             value={reqSel}
-            onChange={(e) => setReqSel(e.target.value)}
+            onChange={(e) => { setReqSel(e.target.value); setSaveRequesterContact(false); }}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             data-testid="ticket-workbench-requester-select"
             aria-label={t('ticketWorkbench.requester.label')}
@@ -154,9 +157,9 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
             <TicketRequesterOptions options={requesters} />
             <option value={MANUAL_REQUESTER}>{t('ticketWorkbench.requester.someoneElse')}</option>
           </select>
+          <p className="text-xs text-muted-foreground">{t('requesterPicker.limitHint')}</p>
           {reqSel === MANUAL_REQUESTER && (
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">{t('requesterPicker.saveContactHint')}</p>
               <input
                 value={reqName}
                 onChange={(e) => setReqName(e.target.value)}
@@ -169,13 +172,27 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
               <input
                 type="email"
                 value={reqEmail}
-                onChange={(e) => setReqEmail(e.target.value)}
+                onChange={(e) => { setReqEmail(e.target.value); setSaveRequesterContact(false); }}
                 maxLength={255}
                 placeholder={t('ticketWorkbench.requester.emailPlaceholder')}
                 aria-label={t('ticketWorkbench.requester.emailAria')}
                 className="w-full rounded-md border bg-background px-2 py-1 text-xs"
                 data-testid="ticket-workbench-requester-email"
               />
+              <label className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={saveRequesterContact}
+                  onChange={(e) => setSaveRequesterContact(e.target.checked)}
+                  disabled={!reqEmail.trim()}
+                  data-testid="ticket-workbench-save-requester-contact"
+                  className="mt-0.5"
+                />
+                <span>
+                  {t('requesterPicker.saveContact')}
+                  <span className="block text-muted-foreground">{t('requesterPicker.saveContactHint')}</span>
+                </span>
+              </label>
             </div>
           )}
           <div className="flex justify-end gap-2">

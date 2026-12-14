@@ -152,9 +152,27 @@ The portal (and the web app) render pages on the server by calling the API over 
 
 If portal pages return this error, check that `INTERNAL_SERVICE_CIDRS` covers the network the portal runs on and that `INTERNAL_API_HOSTS` matches the host and port in `INTERNAL_API_URL`. Do not add the portal to `TRUSTED_PROXY_CIDRS` instead: a trusted proxy can set the client IP, scheme and host the API sees, and an application container must not have that power. `INTERNAL_SERVICE_CIDRS` takes only ranges that sit entirely inside a private network. Setting it to an empty value turns the exemption off.
 
+### Rate limits for customer portal pages
+
+The API's global rate limit charges each request to the client's address: the shared bucket allows 600 requests a minute per address, and some paths (sessions, public pages, webhooks) have their own buckets with other limits. The portal's server-side calls come from the portal container, so on that hop the API cannot see the browser's address by itself. On each server-side call the portal sends the address of the peer that connected to it and the `X-Forwarded-For`, `X-Real-IP` and `CF-Connecting-IP` values that request carried, renamed under `X-Breeze-Ssr-*` headers. The API uses them only when all of these hold:
+
+- the connection's source address is the portal's. `PORTAL_SSR_RELAY_HOSTS` names the portal: exact IP addresses, or host names that the API resolves to the portal container's current address. Ranges are ignored. An address a name resolves to counts only if it lies in the subnet of one of the API's own network interfaces. The bundled compose files set it to `portal`, the portal's service name, when it is unset in `.env`;
+- that source is not one of your `TRUSTED_PROXY_CIDRS`;
+- the request carries no `X-Forwarded-For`, `X-Real-IP` or `CF-Connecting-IP` header.
+
+For the forwarded values, the API also requires `TRUST_PROXY_HEADERS=true` and the peer that connected to the portal to be in `TRUSTED_PROXY_CIDRS`. Otherwise it charges the call to that peer's address. A call from any other source (another container, the Docker network gateway, your proxy) is charged as its own request, and its `X-Breeze-Ssr-*` headers are ignored. The relayed address is used for rate limiting only, not for audit logs or IP allowlists.
+
+The API looks a name up the first time the portal relays an address, and again after a minute. When a call comes from an address the last answer does not contain (for example, after the portal container is recreated), the API looks the name up again as soon as 10 seconds have passed since the previous lookup. A call waits at most one second for a lookup, and only while the API has no answer that matches it. When a lookup fails because no resolver answers, the API keeps using the last good answer for up to 5 minutes; when a lookup says the name no longer exists, the API stops accepting the old address at once. Requests that carry no `X-Breeze-Ssr-*` header never wait for a lookup.
+
+When the API has no `PORTAL_SSR_RELAY_HOSTS` value, or the value is empty, or its names do not resolve, the API accepts no relayed address, and every server-side portal call on the stack shares one rate-limit bucket. With the bundled compose files, leaving the variable unset in `.env` gives `portal`; to turn the relay off, set `PORTAL_SSR_RELAY_HOSTS=` (an empty value) in `.env`.
+
+If you run your own compose file, set `PORTAL_SSR_RELAY_HOSTS` on the API to the portal's service name. In Kubernetes, use a name that resolves to the portal pods' own addresses (a headless service), not a cluster IP. If the portal is reached through a proxy other than the one in `TRUSTED_PROXY_CIDRS`, calls are charged to that proxy's address. The bundled `Caddyfile.prod` strips any client-supplied `X-Breeze-Ssr-*` header at the edge; add the same `request_header -X-Breeze-Ssr-...` lines if you run your own proxy in front of the portal.
+
 ## Nginx (Alternative)
 
 If you prefer nginx, here's an equivalent configuration.
+
+`X-Forwarded-For` is set to `$remote_addr`, so nginx replaces whatever the client sent. Do not use `$proxy_add_x_forwarded_for` here: it appends to the client's value, and the API reads the first address in the list. If another proxy or CDN sits in front of nginx, use `set_real_ip_from` and `real_ip_header` so that `$remote_addr` is the real client.
 
 <Aside type="caution" title="The upstream ports below are not published by default">
   The shipped `docker-compose.yml` publishes host ports for **Caddy only** (`80` and `443`). The `api` (3001), `web` (4321) and `portal` (4322) containers are reachable on the compose network but not from the host, so an nginx (or Nginx Proxy Manager) upstream of `127.0.0.1:4322` returns **502** until you either:
@@ -191,7 +209,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:3001;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
 
             # WebSocket support
@@ -203,6 +221,10 @@ If you prefer nginx, here's an equivalent configuration.
 
         location /health {
             proxy_pass http://127.0.0.1:3001;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
         }
 
         # Customer portal (Astro SSR on :4322 under the /portal base path). This
@@ -215,7 +237,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:4322;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
 
@@ -223,7 +245,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:4322;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
 
@@ -232,7 +254,7 @@ If you prefer nginx, here's an equivalent configuration.
             proxy_pass http://127.0.0.1:4321;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
     }

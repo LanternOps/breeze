@@ -15,15 +15,22 @@
  * transaction. When the members changed, the org groups whose rules reference
  * the group directly are enqueued (not evaluated here), and a chain follows by
  * the same rule. Nothing is enqueued when nothing changed, unless an earlier
- * attempt of the same job changed the members and failed before enqueueing
- * them (`fanOutOwed`).
+ * evaluation changed the members and its fan-out did not finish: the group row
+ * then still carries its fan-out mark (`fan_out_owed_at`, #13430), which the
+ * evaluation that changed the members set in its own transaction.
+ *
+ * A failed evaluation is recorded on the group (`evaluation_failed_at`) and
+ * the job still fails, so BullMQ retries it.
  */
 import { Queue, Worker, type Job } from 'bullmq';
 import { and, isNotNull, isNull, eq, lt } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
-import { evaluateOrgGroupUnderRowLock, orgGroupsReferencing, type OrgGroupWholeEvaluation } from '../services/orgGroupEvaluation';
+import {
+  clearOrgGroupFanOutMark, evaluateOrgGroupUnderRowLock, orgGroupsReferencing, readOrgGroupFanOutMark,
+  recordOrgGroupEvaluationFailure, type OrgGroupWholeEvaluation,
+} from '../services/orgGroupEvaluation';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -40,7 +47,9 @@ export type OrgGroupEvaluationReason =
   | 'periodic_sweep'
   | 'initial_stamp'
   | 'referenced_group_changed'
-  | 'pending_backstop';
+  | 'pending_backstop'
+  | 'fan_out_backstop'
+  | 'status_backstop';
 
 export interface OrgGroupEvaluationJobData {
   type: 'org-group-evaluation';
@@ -48,10 +57,9 @@ export interface OrgGroupEvaluationJobData {
   reason: OrgGroupEvaluationReason;
   queuedAt: string;
   /**
-   * Set before the evaluation, cleared once the referencing groups are all
-   * enqueued: an attempt that starts with it set owes their fan-out even when
-   * its own evaluation changes nothing (an earlier attempt committed the
-   * change and failed before enqueueing them).
+   * Written by releases before the fan-out mark moved to the group row
+   * (#13430). A job queued by one of them may still carry it at upgrade: it
+   * still means the fan-out is owed. Nothing writes it now.
    */
   fanOutOwed?: boolean;
 }
@@ -124,77 +132,119 @@ export function requestOrgGroupEvaluationAfterCommit(groupId: string, reason: Or
 
 export interface OrgGroupEvaluationDeps {
   enqueue?: (groupId: string, reason: OrgGroupEvaluationReason) => Promise<void>;
-  /**
-   * Persists the fan-out mark on the job (the worker passes BullMQ's
-   * `job.updateData`). A direct call without it still fans out and throws on
-   * a failure, but a retry of that caller does not know a fan-out is owed.
-   */
-  setFanOutOwed?: (owed: boolean) => Promise<void>;
 }
 
 export type OrgGroupEvaluationResult = OrgGroupWholeEvaluation & { referencingEnqueued: number };
 
 /**
  * Evaluates one org group, then enqueues the org groups whose rules reference
- * it when its members changed, at least once: the job is marked as owing that
- * fan-out before the evaluation, a failed read or enqueue fails the job so
- * BullMQ retries it, and the retry fans out from the mark even though its own
- * evaluation finds nothing left to change.
+ * it when its members changed, at least once: the evaluation marks the group
+ * row as owing that fan-out in the transaction that changes the members, a
+ * failed read or enqueue fails the caller (a job, which BullMQ retries, or the
+ * software sweep, which fails and is retried), and any later evaluation of the
+ * group fans out from the mark even though it finds nothing left to change.
+ * The time-relative sweep queues a group whose mark is left behind.
+ *
+ * A failed evaluation records its time on the group, and still repays a
+ * fan-out an earlier evaluation left owed (a group whose evaluation keeps
+ * failing would otherwise hold that debt forever), before it is rethrown.
  */
 export async function processOrgGroupEvaluation(
   data: Pick<OrgGroupEvaluationJobData, 'groupId' | 'reason' | 'fanOutOwed'>,
   deps: OrgGroupEvaluationDeps = {},
 ): Promise<OrgGroupEvaluationResult> {
   const enqueue = deps.enqueue ?? requestOrgGroupEvaluation;
-  const owedAtStart = data.fanOutOwed === true;
-  if (!owedAtStart) await deps.setFanOutOwed?.(true);
-  const evaluation = await evaluateOrgGroupUnderRowLock(data.groupId);
-  const changed = evaluation.status === 'evaluated' && evaluation.added + evaluation.removed > 0;
-  if (evaluation.orgId === null || (!changed && !owedAtStart)) {
-    await clearFanOutMark(data.groupId, deps);
-    return { ...evaluation, referencingEnqueued: 0 };
+  const attemptStartedAt = new Date();
+  let evaluation: OrgGroupWholeEvaluation;
+  try {
+    evaluation = await evaluateOrgGroupUnderRowLock(data.groupId);
+  } catch (error) {
+    await recordEvaluationFailure(data.groupId, attemptStartedAt);
+    await repayOwedFanOut(data.groupId, enqueue);
+    throw error;
   }
-  // The members changed and are committed (now or in an earlier attempt): the
-  // groups that reference this one read stale members until they are
-  // evaluated too. A failure here throws, and the mark stays for the retry.
-  const referencing = (await orgGroupsReferencing(evaluation.orgId, data.groupId)).filter((id) => id !== data.groupId);
-  let referencingEnqueued = 0;
+  const changed = evaluation.status === 'evaluated' && evaluation.added + evaluation.removed > 0;
+  const owed = changed || evaluation.fanOutOwedAt !== null || data.fanOutOwed === true;
+  if (evaluation.orgId === null || !owed) return { ...evaluation, referencingEnqueued: 0 };
+  // The members changed and are committed (now or in an earlier evaluation):
+  // the groups that reference this one read stale members until they are
+  // evaluated too. A failure here throws, and the mark stays on the row.
+  const referencingEnqueued = await enqueueReferencingGroups(data.groupId, evaluation.orgId, enqueue);
+  if (evaluation.fanOutOwedAt !== null) await clearFanOutMark(data.groupId, evaluation.fanOutOwedAt);
+  return { ...evaluation, referencingEnqueued };
+}
+
+/** Enqueues every org group whose rule references `groupId`; throws once all were tried if any failed. */
+async function enqueueReferencingGroups(
+  groupId: string,
+  orgId: string,
+  enqueue: NonNullable<OrgGroupEvaluationDeps['enqueue']>,
+): Promise<number> {
+  const referencing = (await orgGroupsReferencing(orgId, groupId)).filter((id) => id !== groupId);
+  let enqueued = 0;
   const failures: unknown[] = [];
   for (const id of referencing) {
     try {
       await enqueue(id, 'referenced_group_changed');
-      referencingEnqueued += 1;
+      enqueued += 1;
     } catch (error) {
-      console.error(`[OrgGroupEvaluation] Failed to enqueue referencing group ${id} of ${data.groupId}:`, error);
+      console.error(`[OrgGroupEvaluation] Failed to enqueue referencing group ${id} of ${groupId}:`, error);
       failures.push(error);
     }
   }
   if (failures.length > 0) {
     throw new AggregateError(failures,
-      `org group ${data.groupId}: ${failures.length} of ${referencing.length} referencing-group enqueues failed`);
+      `org group ${groupId}: ${failures.length} of ${referencing.length} referencing-group enqueues failed`);
   }
-  await clearFanOutMark(data.groupId, deps);
-  return { ...evaluation, referencingEnqueued };
+  return enqueued;
 }
 
-/** The fan-out is done; a failure to clear only costs a redundant fan-out if this job runs again. */
-async function clearFanOutMark(groupId: string, deps: OrgGroupEvaluationDeps): Promise<void> {
+/** The evaluation's own error is what the caller sees; a failure to record it is logged. */
+async function recordEvaluationFailure(groupId: string, attemptStartedAt: Date): Promise<void> {
   try {
-    await deps.setFanOutOwed?.(false);
+    await recordOrgGroupEvaluationFailure(groupId, attemptStartedAt);
   } catch (error) {
-    console.warn(`[OrgGroupEvaluation] could not clear the fan-out mark of ${groupId}:`, error);
+    console.error(`[OrgGroupEvaluation] could not record the failed evaluation of ${groupId}:`, error);
   }
 }
 
-/** The worker's processor: the fan-out mark lives on the job's data. */
+/**
+ * After a failed evaluation: the fan-out an earlier evaluation committed and
+ * left owed is still owed, whatever this evaluation would have found. A
+ * failure here is logged and the mark stays for the next attempt or the
+ * sweep; the evaluation's error is what the caller sees.
+ */
+async function repayOwedFanOut(groupId: string, enqueue: NonNullable<OrgGroupEvaluationDeps['enqueue']>): Promise<void> {
+  try {
+    const owed = await readOrgGroupFanOutMark(groupId);
+    if (!owed) return;
+    await enqueueReferencingGroups(groupId, owed.orgId, enqueue);
+    await clearFanOutMark(groupId, owed.fanOutOwedAt);
+  } catch (error) {
+    console.error(`[OrgGroupEvaluation] could not repay the owed fan-out of ${groupId} after its evaluation failed:`, error);
+  }
+}
+
+/**
+ * The fan-out is done. A failure to clear does not fail the caller: the mark
+ * stays, and the next evaluation of the group or the sweep's backstop fans
+ * out again (redundant, not lost). Logged as an error because a clear that
+ * keeps failing repeats that fan-out every sweep.
+ */
+async function clearFanOutMark(groupId: string, mark: Date): Promise<void> {
+  try {
+    await clearOrgGroupFanOutMark(groupId, mark);
+  } catch (error) {
+    console.error(`[OrgGroupEvaluation] could not clear the fan-out mark of ${groupId} (set ${mark.toISOString()}):`, error);
+  }
+}
+
+/** The worker's processor. */
 export function processOrgGroupEvaluationJob(
-  job: Pick<Job<OrgGroupEvaluationJobData>, 'data' | 'updateData'>,
-  deps: Omit<OrgGroupEvaluationDeps, 'setFanOutOwed'> = {},
+  job: Pick<Job<OrgGroupEvaluationJobData>, 'data'>,
+  deps: OrgGroupEvaluationDeps = {},
 ): Promise<OrgGroupEvaluationResult> {
-  return processOrgGroupEvaluation(job.data, {
-    ...deps,
-    setFanOutOwed: (owed) => job.updateData({ ...job.data, fanOutOwed: owed }),
-  });
+  return processOrgGroupEvaluation(job.data, deps);
 }
 
 /** Redis marker: the one-time stamp of groups evaluated before evaluation state existed has run. */

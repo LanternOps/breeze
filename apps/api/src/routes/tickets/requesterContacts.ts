@@ -4,7 +4,6 @@ import { db } from '../../db';
 import type { AuthContext } from '../../middleware/auth';
 import { findContactScope } from '../../services/contacts/crud';
 import { linkLoginToContact } from '../../services/contacts/loginLink';
-import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
 import { TicketServiceError } from '../../services/ticketService';
 
 const saveContactOption = { saveRequesterContact: z.boolean().optional() };
@@ -44,7 +43,7 @@ export async function assertRequesterContactSiteAccess(auth: AuthContext, orgId:
 
 /** Call inside the same savepoint as the ticket write; never grants roles or changes a matched person. */
 export async function saveManualRequesterContact(auth: AuthContext, orgId: string, input: ManualRequester) {
-  if (staffRouteDeviceLinkSource(auth) !== 'technician') {
+  if (auth.principal?.kind !== 'user_session') {
     throw new TicketServiceError('Saving a requester contact requires an interactive session', 403, 'HUMAN_SESSION_REQUIRED');
   }
   const result = await linkLoginToContact(db, {

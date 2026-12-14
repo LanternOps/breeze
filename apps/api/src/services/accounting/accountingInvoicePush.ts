@@ -53,6 +53,7 @@ import type { AccountingEntityMapping as AccountingEntityMappingRow } from '../.
 import { assertNoAmbientDbContext, type DbContextRunner } from './dbContextGuard';
 import {
   AccountingMappingError,
+  assertConnectionStillLive,
   type ConnectionTarget,
   resolveConnection,
   resolveLiveConnection,
@@ -929,10 +930,26 @@ export async function pushInvoiceToAccounting(
   const payload = buildInvoicePayload(inv, prep.linePayloads, customerRemoteId, customerSyncToken, mappingRow);
   const providerImpl = getAccountingProvider(conn.provider);
 
+  // A provider retry (QuickBooks: a duplicate document number, a stale
+  // SyncToken) is a later write than the one `resolveLiveConnection` rechecked
+  // the connection for, so the same recheck runs again before each one. The
+  // provider wraps whatever this throws, so its refusal is kept here and raised
+  // as itself below, exactly like the recheck before the first write.
+  let destinationRefusal: unknown = null;
+  const beforeRetry = async (): Promise<void> => {
+    try {
+      await assertConnectionStillLive(conn);
+    } catch (err) {
+      destinationRefusal = err;
+      throw err;
+    }
+  };
+
   let result: InvoicePushResult;
   try {
-    result = await runOutsideDbContext(() => providerImpl.pushInvoice(liveConn, payload, lineMappings));
+    result = await runOutsideDbContext(() => providerImpl.pushInvoice(liveConn, payload, lineMappings, { beforeRetry }));
   } catch (err) {
+    if (destinationRefusal !== null) translateMappingError(destinationRefusal);
     const throttleMs = rateLimitRetryAfterMs(err);
     if (throttleMs !== null) {
       await markInvoiceRateLimitedAndThrow(runInDbContext, mappingRow.id, partnerId, conn.provider, throttleMs, err);
@@ -1123,6 +1140,16 @@ export async function voidInvoiceInAccounting(
   if (!prep) return;
 
   const { conn, mappingRow, inv } = prep;
+  // Only an invoice that is void in Breeze is voided in the accounting system.
+  // Both producers (`voidInvoice`'s post-commit hook and the push coordinator's
+  // became-void re-check) enqueue after the status is `void`, so a job for any
+  // other status is not one Breeze asked for: refuse it terminally and leave
+  // the remote invoice and the mapping as they are.
+  if (inv.status !== 'void') {
+    throw new AccountingInvoicePushError(
+      'invoice_not_pushable', 409, `Invoice is ${inv.status} in Breeze, not void; the accounting invoice was left unchanged`,
+    );
+  }
   const liveConn = await resolveLiveConnection(conn).catch(translateMappingError);
   const providerImpl = getAccountingProvider(conn.provider);
 

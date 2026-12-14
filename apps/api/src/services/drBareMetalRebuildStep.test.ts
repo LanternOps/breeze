@@ -1,3 +1,4 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { DR_STEP_TYPES, DR_STEP_BARE_METAL_REBUILD } from '@breeze/shared/constants';
 import { describe, expect, it, vi } from 'vitest';
 import { CommandTypes } from './commandTypes';
@@ -171,6 +172,16 @@ describe('resolveLatestRestorableSnapshotId', () => {
     chain.limit = vi.fn(() => Promise.resolve(rows));
     return { select: vi.fn(() => chain), chain };
   }
+
+  it.each([resolveLatestRestorableSnapshotId, resolveLatestRestorableSnapshot])(
+    '%s excludes checkpoints before choosing the newest image, preserving legacy nulls', async (resolve) => {
+      const tx = txReturning([]);
+      await resolve('org-1', 'dev-1', tx as any);
+      const query = new PgDialect().sqlToQuery(tx.chain.where.mock.calls[0][0]);
+      expect(query.sql).toMatch(/coverage_kind" is distinct from/i);
+      expect(query.params).toContain('seed_checkpoint');
+    },
+  );
 
   it('returns the newest restorable snapshot id through the given transaction', async () => {
     const tx = txReturning([{ id: 'snap-newest' }]);

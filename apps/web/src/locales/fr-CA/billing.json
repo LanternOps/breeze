@@ -2935,6 +2935,7 @@
       "retry_not_due": "La prochaine tentative n’est pas encore due.",
       "not_payable": "Cette facture n’est pas ouverte au paiement.",
       "nothing_to_pay": "Il ne reste rien à payer sur cette facture.",
+      "balance_not_representable": "Le solde de cette facture ne peut pas être prélevé dans sa devise. Corrigez le solde, puis réessayez.",
       "enrollment_inactive": "Les paiements automatiques ne sont pas actifs pour ce client.",
       "schedule_inactive": "Cette facture n’est plus prévue pour un paiement automatique.",
       "generic": "Le paiement automatique n’a pas pu être lancé. Actualisez la facture pour voir son état actuel.",

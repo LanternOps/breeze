@@ -1991,6 +1991,7 @@
       "saved": "Política de retenção de auditoria salva."
     },
     "unconfiguredWarning": "Ainda não há uma política de retenção configurada para esta organização — os logs de auditoria nunca são removidos até que você salve uma.",
+    "pendingReduction": "A retenção será reduzida para {{pendingDays}} dias em {{date}}. Até lá, {{currentDays}} dias continuam valendo. Os administradores do parceiro são notificados por e-mail quando possível.",
     "retentionDays": "Período de retenção (dias)",
     "readOnly": "Você não tem permissão para alterar esta configuração.",
     "lastCleanup": "Última limpeza executada em {{date}}",
@@ -2941,7 +2942,7 @@
     "runNowNoOrg": "Selecione uma organização para executar um plano de correções.",
     "disableDialog": {
       "title": "Desativar {{name}}?",
-      "message": "As execuções futuras param, os agendamentos vinculados deixam de disparar e as substituições de organização deste agente deixam de valer. Uma execução já em andamento continua até o seu limite de tempo.",
+      "message": "As execuções futuras param, os agendamentos vinculados deixam de disparar e as substituições de organização deste agente deixam de valer. As execuções na fila e em andamento são interrompidas. Uma execução aguardando aprovação permanece até que a aprovação seja decidida ou expire.",
       "retained": "O histórico de execuções e as evidências são mantidos. Você pode reativar o agente depois na lista de desativados; ele volta desligado."
     },
     "unsavedSchedule": {
@@ -3314,6 +3315,7 @@
           "blocked_by_app_rule": "Bloqueada por uma regra de aplicativo",
           "blocked_by_feature_update_policy": "Excluído pela política de atualizações de recursos do Windows do anel",
           "awaiting_manual_approval": "Aguardando aprovação manual",
+          "awaiting_device_report": "Aguardando o dispositivo relatar a atualização novamente",
           "explicitly_declined": "Recusado explicitamente",
           "no_ring_resolved": "O dispositivo não tem um anel de atualização",
           "ring_reference_invalid": "O anel de atualização da política é inválido",
@@ -6356,6 +6358,30 @@
     "providerEnabled": "Provedor ativado",
     "providerDisabled": "Provedor desativado"
   },
+  "ssoCallbackAddress": {
+    "title": "URI de redirecionamento",
+    "registerOwnOnly": "Registre este URI de redirecionamento no seu provedor de identidade. Os logins deste provedor retornam apenas para este endereço.",
+    "registerBeforeSwitch": "Este provedor tem seu próprio URI de redirecionamento. Registre-o no seu provedor de identidade, faça um login de teste e depois mude o provedor para ele.",
+    "stillOnShared": "Os logins deste provedor retornam atualmente para o URI de redirecionamento compartilhado:",
+    "afterSwitch": "Depois da mudança, o URI de redirecionamento compartilhado não conclui mais logins deste provedor e não será possível voltar atrás.",
+    "sharedStopsOn": "O URI de redirecionamento compartilhado deixa de funcionar em {{date}}.",
+    "testSignIn": "Login de teste",
+    "testing": "Iniciando teste…",
+    "testExplainer": "Um login de teste usa o URI de redirecionamento próprio deste provedor. Ele verifica o percurso com o seu provedor de identidade, não faz seu login e não altera nenhuma conta.",
+    "switch": "Mudar para este URI de redirecionamento",
+    "confirmTitle": "Mudar para o URI de redirecionamento deste provedor?",
+    "confirmBody": "Confirme que o URI de redirecionamento acima está registrado no seu provedor de identidade. Logins em andamento precisarão começar de novo.",
+    "repointMoves": "Ao alterar o emissor ou o tipo, este provedor passa a usar seu próprio URI de redirecionamento quando você salvar. O URI de redirecionamento compartilhado deixa de concluir os logins dele, e não é possível voltar atrás. URI de redirecionamento deste provedor:",
+    "confirmSwitch": "Mudar",
+    "switched": "O provedor agora usa seu próprio URI de redirecionamento",
+    "switchFailed": "Não foi possível mudar o URI de redirecionamento",
+    "testFailedToStart": "Não foi possível iniciar o login de teste",
+    "copyFailed": "Não foi possível copiar o URI de redirecionamento",
+    "testPassed": "O login de teste funcionou. Seu provedor de identidade aceitou o URI de redirecionamento deste provedor.",
+    "testFailed": "O login de teste falhou. Verifique se o URI de redirecionamento está registrado no seu provedor de identidade e tente novamente.",
+    "newProviderNote": "Cada provedor recebe seu próprio URI de redirecionamento. Ele aparece quando você edita o provedor depois de criá-lo. Registre-o no seu provedor de identidade.",
+    "sharedBadge": "URI de redirecionamento compartilhado"
+  },
   "tdSynnexCatalogPanel": {
     "marginUnavailableCostIn": "Custo em {{currency}} — margem indisponível",
     "tDSYNNEXSettingsFailedToLoad": "As configurações do TD SYNNEX não foram carregadas.",
@@ -6519,7 +6545,17 @@
     "tDSYNNEXPriceFileSyncQueued": "Sincronização do Arquivo de Preços TD SYNNEX enfileirada",
     "tDSYNNEXPriceFileSyncCouldNotBeQueued": "Não foi possível enfileirar a sincronização do Arquivo de Preços TD SYNNEX.",
     "tDSYNNEXPriceFileSearchFailed": "Falha na busca do Arquivo de Preços TD SYNNEX.",
-    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Falha na busca do Arquivo de Preços TD SYNNEX (resposta inválida)."
+    "tDSYNNEXPriceFileSearchFailedInvalidResponse": "Falha na busca do Arquivo de Preços TD SYNNEX (resposta inválida).",
+    "serverKey": "Chave do servidor (SHA256)",
+    "serverKeyPinnedOnFirstConnection": "Fixada na primeira conexão bem-sucedida",
+    "serverKeyChanged": "O servidor SFTP apresentou uma chave diferente da fixada. As conexões são recusadas até que um administrador aceite a nova chave.",
+    "serverKeyPinned": "Fixada:",
+    "serverKeyPresented": "Apresentada:",
+    "serverKeyAcceptOnlyIfConfirmed": "Aceite a nova chave somente se a TD SYNNEX tiver confirmado que a chave do servidor mudou.",
+    "serverKeyAccept": "Aceitar nova chave",
+    "serverKeyAccepting": "Aceitando...",
+    "serverKeyAccepted": "Chave do servidor TD SYNNEX aceita.",
+    "serverKeyCouldNotBeAccepted": "Não foi possível aceitar a chave do servidor TD SYNNEX."
   },
   "themingSettings": {
     "light": "Claro",

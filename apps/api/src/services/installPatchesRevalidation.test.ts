@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { resolveMock, registerMock, contextMock } = vi.hoisted(() => ({
+const { resolveMock, registerMock, contextMock, auditMock, requesterMock } = vi.hoisted(() => ({
   resolveMock: vi.fn(),
   registerMock: vi.fn(),
   contextMock: vi.fn(),
+  auditMock: vi.fn(),
+  requesterMock: vi.fn(),
 }));
 
 // `depth > 0` only while the resolver runs inside `withDbTransaction`.
@@ -30,9 +32,13 @@ vi.mock('./patchEligibility', () => ({
 const resolverRanInSavepoint: boolean[] = [];
 vi.mock('./commandClaimEligibility', () => ({
   registerCommandRevalidation: (...a: unknown[]) => registerMock(...(a as [])),
+  auditClaimCancels: (...a: unknown[]) => auditMock(...(a as [])),
+}));
+vi.mock('./scriptCommandRevalidation', () => ({
+  revalidateRequesterPermission: (...a: unknown[]) => requesterMock(...(a as [])),
 }));
 vi.mock('../db/schema', () => ({
-  patchJobs: { id: 'patch_jobs.id', orgId: 'patch_jobs.org_id', patches: 'patch_jobs.patches' },
+  patchJobs: { id: 'patch_jobs.id', orgId: 'patch_jobs.org_id', patches: 'patch_jobs.patches', createdBy: 'patch_jobs.created_by' },
   organizations: { id: 'organizations.id', partnerId: 'organizations.partner_id' },
 }));
 
@@ -40,6 +46,7 @@ import {
   REQUESTED_PATCHES_NO_LONGER_ELIGIBLE,
   revalidateInstallPatchesForDelivery,
 } from './installPatchesRevalidation';
+import { PERMISSIONS } from './permissions';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -89,10 +96,78 @@ describe('install_patches delivery revalidation (#12493)', () => {
     savepoint.opened = 0;
     // The agent heartbeat's context: org-scoped, partner axis = the device org's partner.
     contextMock.mockReturnValue({ scope: 'organization', currentPartnerId: PARTNER });
+    requesterMock.mockReset();
+    requesterMock.mockResolvedValue(null);
   });
 
   it('registers itself for install_patches at module load', () => {
     expect(registerMock).toHaveBeenCalledWith('install_patches', revalidateInstallPatchesForDelivery);
+  });
+
+  describe('the requester still holds devices:execute for the device', () => {
+    const USER = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+    it('every claim cancel of install_patches is audited', () => {
+      expect(auditMock).toHaveBeenCalledWith(['install_patches']);
+    });
+
+    it('a job-backed install is re-checked against the job creator and cancelled when they no longer qualify', async () => {
+      requesterMock.mockResolvedValueOnce('scope_changed');
+      const { reader: r } = reader([{ orgId: ORG, patches: { ringId: 'r1' }, createdBy: USER }]);
+      const result = await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1] }));
+      expect(result).toEqual({ cancel: 'scope_changed', detail: {}, recordReasonOnOwner: true });
+      expect(requesterMock).toHaveBeenCalledTimes(1);
+      const [readerArg, checked, permission] = requesterMock.mock.calls[0]!;
+      expect(readerArg).toBe(r);
+      expect(checked).toMatchObject({ id: 'cmd-1', deviceId: DEVICE, createdBy: USER });
+      expect(permission).toBe(PERMISSIONS.DEVICES_EXECUTE);
+      expect(resolveMock).not.toHaveBeenCalled();
+    });
+
+    it('a listed job whose creator lost access is cancelled before eligibility is judged', async () => {
+      requesterMock.mockResolvedValueOnce('scope_changed');
+      const { reader: r } = reader([{ orgId: ORG, patches: { patchIds: [P1] }, createdBy: USER }]);
+      const result = await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1] }));
+      expect(result).toMatchObject({ cancel: 'scope_changed' });
+      expect(resolveMock).not.toHaveBeenCalled();
+    });
+
+    it('a job-backed install whose creator still qualifies goes on to the eligibility check', async () => {
+      resolveMock.mockResolvedValue(verdict([P1]));
+      const { reader: r } = reader([{ orgId: ORG, patches: { patchIds: [P1] }, createdBy: USER }]);
+      expect(await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1] }))).toBeNull();
+      expect(requesterMock).toHaveBeenCalledTimes(1);
+      expect(resolveMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a job with no creator (scheduled by a configuration policy) is not re-checked for a requester', async () => {
+      const { reader: r } = reader([{ orgId: ORG, patches: { ringId: 'r1' }, createdBy: null }]);
+      expect(await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1] }))).toBeNull();
+      expect(requesterMock).not.toHaveBeenCalled();
+    });
+
+    it('an install the row itself names a requester for (device Patches tab) is re-checked against that user', async () => {
+      requesterMock.mockResolvedValueOnce('scope_changed');
+      const { reader: r, select } = reader([]);
+      const direct = { ...row({ patchIds: [P1] }), createdBy: USER };
+      expect(await revalidateInstallPatchesForDelivery(r, direct)).toBe('scope_changed');
+      expect(requesterMock.mock.calls[0]?.[1]).toMatchObject({ createdBy: USER });
+      expect(requesterMock.mock.calls[0]?.[2]).toBe(PERMISSIONS.DEVICES_EXECUTE);
+      // No job to read.
+      expect(select).not.toHaveBeenCalled();
+    });
+
+    it('a direct install whose requester still qualifies is delivered', async () => {
+      const { reader: r } = reader([]);
+      expect(await revalidateInstallPatchesForDelivery(r, { ...row({ patchIds: [P1] }), createdBy: USER })).toBeNull();
+      expect(requesterMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a fault re-checking the requester propagates (held by the caller), never delivered', async () => {
+      requesterMock.mockRejectedValueOnce(new Error('connection reset'));
+      const { reader: r } = reader([{ orgId: ORG, patches: { ringId: 'r1' }, createdBy: USER }]);
+      await expect(revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1] }))).rejects.toThrow('connection reset');
+    });
   });
 
   it('an install with no patchJobId (a technician\'s install, vulnerability remediation) is delivered without a read', async () => {
