@@ -389,41 +389,54 @@ describe('start-up policy pass', () => {
         RETURN public.ppx_canary_tables_inner();
       END $$;`);
     const marker = postgres(scratch.url, { max: 1, onnotice: () => {}, connection: { application_name: MARKER } });
+    // One connection does every read in the window, so no other session opens
+    // while the count runs; scratch.owner's pool could open one on demand.
+    const probe = postgres(scratch.url, { max: 1, onnotice: () => {} });
     // Sessions opened to this database, as the cumulative statistics count them.
     const sessions = async () => {
-      const [row] = await scratch.owner<{ n: string }[]>`
+      const [row] = await probe<{ n: string }[]>`
         SELECT sessions::text AS n FROM pg_catalog.pg_stat_database WHERE datname = current_database()`;
       return Number(row!.n);
     };
     try {
-      await marker`SELECT 1`;
-      await scratch.owner`SELECT 1`;
+      // Each backend counts its own session in pending statistics; make the
+      // marker and the probe flush theirs before the baseline is read.
+      for (const c of [marker, probe]) {
+        await c`SELECT pg_catalog.pg_stat_force_next_flush()`;
+        await c`SELECT 1`;
+      }
       const sessionsBefore = await sessions();
       const logger = makeLogger();
       const { handle } = start(logger);
       let pid = 0;
       expect(await waitFor(async () => {
-        const rows = await scratch.owner<{ pid: number }[]>`
+        const rows = await probe<{ pid: number }[]>`
           SELECT pid FROM pg_catalog.pg_stat_activity WHERE application_name = ${APP_NAME} AND wait_event = 'PgSleep'`;
         pid = rows[0]?.pid ?? 0;
         return pid > 0;
       }, 30_000)).toBe(true);
-      await scratch.owner`SELECT pg_terminate_backend(${pid})`;
+      await probe`SELECT pg_terminate_backend(${pid})`;
       await marker.end({ timeout: 1 });
       const o = await handle.done;
       // postgres.js rejects the statement when the socket closes after the
       // FATAL, so the outcome carries the driver's code, not the server's 57P01.
       expect(o).toMatchObject({ status: 'failed', stage: 'list', sqlstate: null, message: expect.stringMatching(/CONNECTION_CLOSED/) });
       expect(logger.lines).toEqual([expect.stringMatching(/^\[policy-predicates\] failed \{"stage":"list"/)]);
-      // No CALL ran on any session, and the driver opened no second session
-      // (it reconnects silently for a statement sent after a close).
-      expect(await remainingIn(scratch.owner, listed)).toBe(before);
-      expect(await waitFor(async () => (await backendsNamed(APP_NAME)).length === 0, 5_000)).toBe(true);
-      // Statistics of exited backends are flushed at exit; give them time.
+      // The driver opened no second session (it reconnects silently for a
+      // statement sent after a close). Exited backends flush their statistics
+      // at exit; give them time.
+      expect(await waitFor(async () => {
+        const rows = await probe<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_catalog.pg_stat_activity WHERE application_name = ${APP_NAME}`;
+        return rows[0]!.n === 0;
+      }, 5_000)).toBe(true);
       await new Promise((r) => setTimeout(r, 1_500));
       expect(await sessions()).toBe(sessionsBefore + 1);
+      // No CALL ran on any session.
+      expect(await remainingIn(scratch.owner, listed)).toBe(before);
     } finally {
       await marker.end({ timeout: 1 }).catch(() => {});
+      await probe.end({ timeout: 1 }).catch(() => {});
       await scratch.owner.unsafe(`
         DROP FUNCTION IF EXISTS public.breeze_policy_predicate_canary_tables();
         ALTER FUNCTION public.ppx_canary_tables_inner() RENAME TO breeze_policy_predicate_canary_tables;`);

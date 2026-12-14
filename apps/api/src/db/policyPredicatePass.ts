@@ -98,11 +98,13 @@ const APPLICATION_NAME = 'breeze-policy-predicates';
  * through notices. The keepalives and the connection check let the server
  * notice a client that vanished without closing its socket, so the session,
  * and the advisory lock with it, ends within about a minute.
- * The marker is a parameter no pooler tracks. A transaction-mode pooler
- * refuses startup parameters it does not track (PgBouncer: SQLSTATE 08P01,
- * "unsupported startup parameter"), or, if told to ignore them, drops them;
- * either way the session check sees no marker and the pass stops there,
- * before any lock. postgres.js leaves falsy values out of the startup packet:
+ * The marker is a parameter no pooler tracks by default. PgBouncer, in
+ * session and transaction mode alike, refuses startup parameters it does not
+ * track (SQLSTATE 08P01, "unsupported startup parameter"): the pass then
+ * fails at its session check, before any lock. A pooler told to ignore them
+ * drops them, and the session check, seeing no marker, stops the pass there.
+ * A pooler that forwards every startup parameter is not detected by this;
+ * the lock-and-pid affinity check below is then the only guard. postgres.js leaves falsy values out of the startup packet:
  * every value here is a non-empty string.
  */
 const SESSION_PARAMETERS = {
@@ -265,7 +267,8 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
   const now = options.now ?? Date.now;
   const watchdogMs = options.watchdogMs ?? 120_000;
   // stop() worst case is about 11 s: the cancel wait (5 s), then the
-  // terminate step (at most 5 s), then closing the session (about 1 s).
+  // terminate step (at most 5 s), then closing the session at once and
+  // waiting up to 1 s for the pass to settle.
   const stopWaitMs = options.stopWaitMs ?? 5_000;
   const connect = options.connect ?? connectWithPostgres;
   const terminate = options.terminate ?? terminateWithPostgres;
@@ -330,7 +333,8 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
       cancelled = true;
       try { call.cancel(); } catch { /* swallowed */ }
       if (await settlesWithin(call.result, stopWaitMs)) return;
-      if (url && backend) {
+      // Without a start time the backend cannot be told apart from a later one with the same pid.
+      if (url && backend?.backendStart) {
         const target = backend;
         emit('warn', 'terminate', { pid: target.pid, applicationName: target.applicationName });
         const terminating = (async () => terminate(url!, target))();
@@ -403,19 +407,7 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
         + "pg_catalog.current_setting('application_name') AS app, pg_catalog.current_database() AS db, "
         + '(SELECT (EXTRACT(epoch FROM a.backend_start) * 1000000)::bigint::text '
         + 'FROM pg_catalog.pg_stat_activity a WHERE a.pid = pg_catalog.pg_backend_pid()) AS backend_start, '
-        + "pg_catalog.current_setting('breeze_policy_pass.session', true) AS marker").catch((error: unknown) => {
-        const { sqlstate, message } = errorFields(error instanceof Stage ? error.cause : error);
-        if (sqlstate === '08P01' && /unsupported startup parameter/i.test(message)) {
-          return { refused: { sqlstate, message } } as const;
-        }
-        throw error;
-      });
-      if ('refused' in session) {
-        emit('warn', 'not_session_affine', {
-          reason: `the endpoint refused the session settings sent at connect; ${NOT_SESSION_AFFINE}`, ...session.refused,
-        });
-        return { status: 'not_session_affine' };
-      }
+        + "pg_catalog.current_setting('breeze_policy_pass.session', true) AS marker");
       const pid = Number(session.pid);
       backend = { pid, backendStart: session.backend_start ?? null, database: session.db, applicationName: session.app };
       if (session.ro === 'on') {
@@ -540,7 +532,12 @@ export function startPolicyPredicatePass(options: PolicyPredicatePassOptions = {
     const stage = error instanceof Stage ? error.stage : 'unknown';
     const { sqlstate, message } = errorFields(error instanceof Stage ? error.cause : error);
     const outcome = { status: 'failed' as const, durationMs: now() - started, stage, sqlstate, message, sqlstates: { ...sqlstates } };
-    emit('warn', 'failed', { stage, sqlstate, message, durationMs: outcome.durationMs, sqlstates: outcome.sqlstates });
+    // A connection pooler refused the session settings sent at connect.
+    const refused = stage === 'session' && sqlstate === '08P01' && /unsupported startup parameter/i.test(message);
+    emit('warn', 'failed', {
+      stage, sqlstate, message, durationMs: outcome.durationMs, sqlstates: outcome.sqlstates,
+      ...(refused ? { hint: `the endpoint refused the session settings sent at connect; ${NOT_SESSION_AFFINE}` } : {}),
+    });
     reportOnce({ stage, sqlstate });
     return outcome;
   }).catch(() => {

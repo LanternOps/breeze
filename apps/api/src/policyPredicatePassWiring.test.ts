@@ -54,6 +54,8 @@ describe('start-up policy pass wiring (index.ts)', () => {
     expect(handler).not.toMatch(/\bthrow\b|process\.exit/);
     expect(handler).toContain('[policy-predicates] failed');
     expect(handler).toMatch(/captureException\(/);
+    // Even the handler's own logging and reporting cannot throw out of it.
+    expect(handler).toMatch(/try \{[\s\S]*captureException\([\s\S]*\} catch \{/);
   });
 
   it('never awaits the pass in bootstrap', () => {

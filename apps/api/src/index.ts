@@ -2449,8 +2449,12 @@ async function bootstrap(): Promise<void> {
     policyPredicatePass = startPolicyPredicatePass();
     void policyPredicatePass.done.catch(() => {});
   } catch (error) {
-    console.warn('[policy-predicates] failed {"stage":"start"}', error);
-    captureException(new Error('start-up policy pass failed at stage start'), undefined, { policy_pass_stage: 'start' });
+    try {
+      console.warn('[policy-predicates] failed {"stage":"start"}', error);
+      captureException(new Error('start-up policy pass failed at stage start'), undefined, { policy_pass_stage: 'start' });
+    } catch {
+      // Logging or reporting must not reject bootstrap() either.
+    }
   }
 }
 

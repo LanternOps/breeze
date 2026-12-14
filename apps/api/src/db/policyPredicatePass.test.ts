@@ -280,21 +280,22 @@ describe('startPolicyPredicatePass: session checks', () => {
     ]);
   });
 
-  it('a pooler that refuses the startup parameters: not session-affine, no lock, nothing reported', async () => {
-    // PgBouncer in transaction mode answers the startup packet with this FATAL.
+  it('a pooler that refuses the startup parameters: fails at the session stage, no lock, reported, with a hint', async () => {
+    // PgBouncer, in session and transaction mode alike, answers the startup packet with this FATAL.
     fake.queryRejects('transaction_isolation', { code: '08P01', message: 'unsupported startup parameter: statement_timeout' });
-    expect(await run()).toEqual({ status: 'not_session_affine' });
+    expect(await run()).toMatchObject({ status: 'failed', stage: 'session', sqlstate: '08P01' });
     expect(fake.texts.some((t) => t.includes('advisory_lock'))).toBe(false);
     expect(fake.ended).toBe(1);
-    expect(report).not.toHaveBeenCalled();
+    expect(report.mock.calls).toEqual([[{ stage: 'session', sqlstate: '08P01' }]]);
     expect(logger.lines).toEqual([expect.stringMatching(
-      /^\[policy-predicates\] not_session_affine \{.*"sqlstate":"08P01","message":"unsupported startup parameter: statement_timeout"/)]);
+      /^\[policy-predicates\] failed \{"stage":"session","sqlstate":"08P01","message":"unsupported startup parameter: statement_timeout",.*"hint":"[^"]*PostgreSQL directly/)]);
   });
 
-  it('another 08P01 at the session check is a failure, not a pooler', async () => {
+  it('another 08P01 at the session check is a failure without the pooler hint', async () => {
     fake.queryRejects('transaction_isolation', { code: '08P01', message: 'invalid frontend message type 0' });
     expect(await run()).toMatchObject({ status: 'failed', stage: 'session', sqlstate: '08P01' });
     expect(report).toHaveBeenCalledTimes(1);
+    expect(logger.lines[0]).not.toMatch(/"hint"/);
   });
 
   it('routines missing because migrations are behind: one warn line, no CALL', async () => {
@@ -514,6 +515,19 @@ describe('startPolicyPredicatePass: watchdog and stop', () => {
     await h.stop();
     expect(fake.cancels).toBe(1);
     expect(terminate).toHaveBeenCalledWith(URL, TARGET);
+    expect(fake.ended).toBeGreaterThan(0);
+    expect((await h.done).status).toBe('failed');
+  });
+
+  it('a backend whose start time could not be read is never terminated', async () => {
+    fake.answer('transaction_isolation', [{ ...SESSION, backend_start: null }]);
+    fake.callHangs();
+    const h = start({ stopWaitMs: 20 });
+    await fake.callStarted;
+    await h.stop();
+    expect(fake.cancels).toBe(1);
+    expect(terminate).not.toHaveBeenCalled();
+    expect(logger.lines.some((l) => l.includes('] terminate '))).toBe(false);
     expect(fake.ended).toBeGreaterThan(0);
     expect((await h.done).status).toBe('failed');
   });
