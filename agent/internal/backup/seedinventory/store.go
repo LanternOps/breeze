@@ -18,9 +18,10 @@ import (
 var ErrDiskFull = errors.New("disk_full")
 
 type Record struct {
-	Path           string
-	Size, Mtime    int64 // bytes and Unix nanoseconds
-	Volume, FileID uint64
+	Path        string
+	Size, Mtime int64 // bytes and Unix nanoseconds
+	Volume      uint64
+	FileID      [16]byte
 }
 
 // Progress is the inventory portion of a backup_run progress frame.
@@ -41,19 +42,28 @@ type Options struct {
 	Progress                                  func(Progress)
 
 	segmentSize int
-	free        func(string) (uint64, error)
+	readDir     func(*os.File, int) ([]os.DirEntry, error)
+	info        func(os.DirEntry) (os.FileInfo, error)
+	identify    func(string, os.FileInfo) (uint64, [16]byte, error)
+	free        func(string) (uint64, uint64, error)
 }
 
 // StateFiles lists every path the owner must check with LstatRegularOrMissing
 // while holding the inventory lock in its TrustedStateDir.
-func StateFiles() []string { return []string{"cursor", "cursor.tmp", "segments", "directories"} }
+func StateFiles() []string {
+	return []string{"cursor", "cursor.tmp", "segments", "directories", "skipped"}
+}
 
 type stream struct {
 	*os.File
-	hash hash.Hash
+	hash  hash.Hash
+	check func(int) error
 }
 
 func (s *stream) Write(p []byte) (int, error) {
+	if err := s.check(len(p)); err != nil {
+		return 0, err
+	}
 	n, err := s.File.Write(p)
 	s.hash.Write(p[:n])
 	return n, err
@@ -63,10 +73,10 @@ type store struct {
 	Options
 	ctx context.Context
 	cursor
-	data, queue stream
-	batch       []item
-	pathBytes   int
-	reported    int64
+	data, queue, skipped stream
+	batch                []item
+	pathBytes            int
+	reported             int64
 }
 
 // Run requires exclusive ownership of the checked state files until visit
@@ -124,34 +134,59 @@ func Run(ctx context.Context, o Options, visit func(Record) error) (err error) {
 	if o.free == nil {
 		o.free = available
 	}
+	if o.readDir == nil {
+		o.readDir = (*os.File).ReadDir
+	}
+	if o.info == nil {
+		o.info = os.DirEntry.Info
+	}
+	if o.identify == nil {
+		o.identify = identity
+	}
 	s := &store{Options: o, ctx: ctx}
-	for name, dst := range map[string]*stream{"segments": &s.data, "directories": &s.queue} {
+	for name, dst := range map[string]*stream{"segments": &s.data, "directories": &s.queue, "skipped": &s.skipped} {
 		f, e := os.OpenFile(filepath.Join(o.Dir, name), os.O_CREATE|os.O_RDWR, 0600)
 		if e != nil {
 			return e
 		}
 		defer f.Close()
-		*dst = stream{f, sha256.New()}
+		*dst = stream{f, sha256.New(), s.checkSpace}
 	}
 	if err := s.restore(); err != nil {
 		return err
 	}
 	if !s.SeedInventoryComplete {
-		err := s.walk()
-		// A newly acquired shadow can invalidate an unfinished directory.
-		// Retry once from the roots. Never publish an incomplete listing.
-		if errors.Is(err, errStaleDirectory) {
-			if err = s.reset(); err == nil {
-				err = s.walk()
-			}
-		}
-		if err != nil {
+		if err := s.walk(); err != nil {
 			return err
 		}
 	} else {
 		s.report()
 	}
 	return s.merge(visit)
+}
+
+const (
+	reserveBytes   = 1 << 30
+	reservePercent = 2
+)
+
+func spendable(free, total uint64) uint64 {
+	floor := max(uint64(reserveBytes), total/(100/reservePercent))
+	if free <= floor {
+		return 0
+	}
+	return free - floor
+}
+
+func (s *store) checkSpace(n int) error {
+	free, total, err := s.free(s.Dir)
+	if err != nil {
+		return err
+	}
+	if spendable(free, total) <= uint64(n) {
+		return ErrDiskFull
+	}
+	return nil
 }
 
 func (s *store) report() {
@@ -161,9 +196,15 @@ func (s *store) report() {
 	}
 }
 
-// The cursor commits prefixes of both append-only files together. Uncommitted
+const formatVersion = 2 // 128-bit file IDs
+
+// The cursor commits prefixes of all append-only files together. Uncommitted
 // tails (including spill runs from a half-listed directory) are discarded.
 type cursor struct {
+	Version                 int
+	RootHash                [32]byte
+	Skipped, SkipEnd        int64
+	SkipHash                []byte
 	Layout, Filter          string
 	Next, QueueEnd, DataEnd int64
 	QueueHash, DataHash     []byte
@@ -175,11 +216,12 @@ func (s *store) commit() error {
 	if err := s.flush(); err != nil {
 		return err
 	}
-	for _, f := range []*stream{&s.data, &s.queue} {
+	for _, f := range []*stream{&s.data, &s.queue, &s.skipped} {
 		if err := f.Sync(); err != nil {
 			return err
 		}
 	}
+	s.SkipHash = s.skipped.hash.Sum(nil)
 	s.QueueHash = s.queue.hash.Sum(nil)
 	s.DataHash = s.data.hash.Sum(nil)
 	body, err := json.Marshal(s.cursor)
@@ -187,6 +229,9 @@ func (s *store) commit() error {
 		return err
 	}
 	checksum := sha256.Sum256(body)
+	if err := s.checkSpace(len(body) + sha256.Size); err != nil {
+		return err
+	}
 	tmp := filepath.Join(s.Dir, "cursor.tmp")
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {

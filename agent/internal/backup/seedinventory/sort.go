@@ -2,16 +2,19 @@ package seedinventory
 
 import (
 	"bufio"
+	"cmp"
 	"container/heap"
 	"encoding/binary"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 // A run has a fixed-width table followed by its path bytes in table order.
 // Long paths neither truncate nor inflate every other record.
-const width = 36
+const width = 44
+const maxRuns = 64
 
 type run struct {
 	Offset int64
@@ -33,20 +36,21 @@ func less(a, b item) bool {
 	return a.Path < b.Path
 }
 
-func (s *store) item(r Record) item {
-	label, rel, _ := strings.Cut(r.Path, "/")
-	root := 0
-	for _, d := range strings.TrimPrefix(label, "path_") {
-		root = root*10 + int(d-'0')
+func (s *store) item(r Record) (item, error) {
+	label, rel, ok := strings.Cut(r.Path, "/")
+	digits, prefixed := strings.CutPrefix(label, "path_")
+	root, err := strconv.ParseUint(digits, 10, 32)
+	if !ok || !prefixed || err != nil || root >= uint64(len(s.LiveRoots)) {
+		return item{}, errTorn
 	}
 	path := strings.ReplaceAll(s.LiveRoots[root]+"/"+rel, "\\", "/")
 	parts := strings.Split(path, "/")
 	for i, p := range parts {
 		if i+2 < len(parts) && (strings.EqualFold(p, "users") || strings.EqualFold(p, "home")) {
-			return item{r, true}
+			return item{r, true}, nil
 		}
 	}
-	return item{Record: r}
+	return item{Record: r}, nil
 }
 
 func (s *store) add(r Record) error {
@@ -57,7 +61,11 @@ func (s *store) add(r Record) error {
 	if len(s.batch) == 0 && s.SeedFilesInventoried > s.reported {
 		s.report()
 	}
-	s.batch = append(s.batch, s.item(r))
+	it, err := s.item(r)
+	if err != nil {
+		return err
+	}
+	s.batch = append(s.batch, it)
 	s.pathBytes += len(r.Path)
 	s.SeedFilesInventoried++
 	s.SeedBytesInventoried += r.Size
@@ -76,12 +84,10 @@ func (s *store) flush() error {
 		return nil
 	}
 	size := len(s.batch)*width + s.pathBytes
-	free, err := s.free(s.Dir)
-	if err != nil {
-		return err
-	}
-	if free < uint64(size) {
-		return ErrDiskFull
+	if len(s.Runs) >= maxRuns {
+		if err := s.compact(); err != nil {
+			return err
+		}
 	}
 	slices.SortFunc(s.batch, func(a, b item) int {
 		if less(a, b) {
@@ -96,11 +102,7 @@ func (s *store) flush() error {
 	pos := len(s.batch) * width
 	for i, r := range s.batch {
 		b := buf[i*width:]
-		order.PutUint64(b, uint64(r.Size))
-		order.PutUint64(b[8:], uint64(r.Mtime))
-		order.PutUint64(b[16:], r.Volume)
-		order.PutUint64(b[24:], r.FileID)
-		order.PutUint32(b[32:], uint32(len(r.Path)))
+		encode(b, r.Record)
 		pos += copy(buf[pos:], r.Path)
 	}
 	if _, err := s.data.Write(buf); err != nil {
@@ -142,17 +144,25 @@ func (r *reader) advance(s *store) error {
 	if _, err := io.ReadFull(r.table, b[:]); err != nil {
 		return err
 	}
-	path := make([]byte, order.Uint32(b[32:]))
+	length := order.Uint32(b[40:])
+	if length > maxPathBytes {
+		return errTorn
+	}
+	path := make([]byte, length)
 	if _, err := io.ReadFull(r.paths, path); err != nil {
 		return err
 	}
-	r.head = s.item(Record{
+	var err error
+	r.head, err = s.item(Record{
 		Path:   string(path),
 		Size:   int64(order.Uint64(b[:])),
 		Mtime:  int64(order.Uint64(b[8:])),
 		Volume: order.Uint64(b[16:]),
-		FileID: order.Uint64(b[24:]),
+		FileID: [16]byte(b[24:40]),
 	})
+	if err != nil {
+		return err
+	}
 	r.left--
 	r.index++
 	return nil
@@ -213,9 +223,13 @@ func (s *store) merge(visit func(Record) error) error {
 	if err != nil {
 		return err
 	}
+	return s.mergeRuns(s.Runs, done, visit)
+}
+
+func (s *store) mergeRuns(runs []run, done []byte, visit func(Record) error) error {
 	var h mergeHeap
 	index := 0
-	for _, seg := range s.Runs {
+	for _, seg := range runs {
 		r := s.reader(seg, index)
 		pending, err := r.pending(s, done)
 		if err != nil {
@@ -246,4 +260,52 @@ func (s *store) merge(visit func(Record) error) error {
 		}
 	}
 	return s.ctx.Err()
+}
+
+func encode(b []byte, r Record) {
+	order.PutUint64(b, uint64(r.Size))
+	order.PutUint64(b[8:], uint64(r.Mtime))
+	order.PutUint64(b[16:], r.Volume)
+	copy(b[24:40], r.FileID[:])
+	order.PutUint32(b[40:], uint32(len(r.Path)))
+}
+
+// Merge the smallest runs first to avoid rewriting a growing prefix on
+// every pass. Stream twice (table, then paths) to bound memory and keep
+// the old cursor's entire prefix intact until the next atomic commit.
+func (s *store) compact() error {
+	slices.SortFunc(s.Runs, func(a, b run) int { return cmp.Compare(a.Count, b.Count) })
+	const fanIn = maxRuns / 2
+	group := s.Runs[:fanIn]
+	merged := run{Offset: s.DataEnd}
+	for _, seg := range group {
+		merged.Count += seg.Count
+	}
+	out := bufio.NewWriterSize(&s.data, 256<<10)
+	var header [width]byte
+	for _, paths := range []bool{false, true} {
+		err := s.mergeRuns(group, nil, func(r Record) error {
+			if paths {
+				_, err := out.WriteString(r.Path)
+				return err
+			}
+			encode(header[:], r)
+			_, err := out.Write(header[:])
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if err := out.Flush(); err != nil {
+		return err
+	}
+	end, err := s.data.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return err
+	}
+	s.DataEnd = end
+	s.Runs = append(slices.Delete(s.Runs, 0, fanIn), merged)
+	slices.SortFunc(s.Runs, func(a, b run) int { return cmp.Compare(a.Offset, b.Offset) })
+	return nil
 }

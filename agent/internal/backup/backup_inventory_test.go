@@ -50,3 +50,64 @@ func TestCollectInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCollectInventoryCleanup(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	mgr := NewBackupManager(BackupConfig{Paths: []string{t.TempDir()}})
+	req := &inventoryRequest{ctx: t.Context(), stateDir: state, layout: "one", filter: "F", visit: func(seedinventory.Record) error { return nil }}
+	if e := mgr.collectInventory(req); e != nil {
+		t.Fatal(e)
+	}
+	old, e := filepath.Glob(filepath.Join(state, "inventory-*"))
+	if e != nil || len(old) != 1 {
+		t.Fatal(old, e)
+	}
+	req.layout = "two"
+	if e := mgr.collectInventory(req); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := os.Lstat(old[0]); !errors.Is(e, os.ErrNotExist) {
+		t.Fatal("old inventory remains", e)
+	}
+}
+
+func TestCollectInventoryRemoval(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	mgr := NewBackupManager(BackupConfig{Paths: []string{t.TempDir()}})
+	req := &inventoryRequest{ctx: t.Context(), stateDir: state, layout: "one", filter: "F", visit: func(seedinventory.Record) error { return nil }}
+	if e := mgr.collectInventory(req); e != nil {
+		t.Fatal(e)
+	}
+	dirs, e := filepath.Glob(filepath.Join(state, "inventory-*"))
+	if e != nil || len(dirs) != 1 {
+		t.Fatal(dirs, e)
+	}
+	release, e := AcquireFileLock(filepath.Join(dirs[0], "inventory.lock"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	e = RemoveInventory(state, "one")
+	release()
+	if !errors.Is(e, ErrLockBusy) {
+		t.Fatal(e)
+	}
+	for range 2 {
+		if e := RemoveInventory(state, "one"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e := os.Lstat(dirs[0]); !errors.Is(e, os.ErrNotExist) {
+		t.Fatal(e)
+	}
+	target := t.TempDir()
+	if e := os.Symlink(target, dirs[0]); e != nil {
+		t.Skip(e)
+	}
+	req.layout = "two"
+	if e := mgr.collectInventory(req); !errors.Is(e, ErrUntrustedStateDir) {
+		t.Fatal(e)
+	}
+	if e := RemoveInventory(state, "one"); !errors.Is(e, ErrUntrustedStateDir) {
+		t.Fatal(e)
+	}
+}

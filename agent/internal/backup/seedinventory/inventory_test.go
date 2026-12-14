@@ -56,7 +56,7 @@ func TestOrderIdentityAndBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].Size != 1 || got[0].Mtime != info.ModTime().UnixNano() || got[0].FileID == 0 || got[0].Volume == 0 || got[0].FileID != got[1].FileID || got[0].Volume != got[1].Volume {
+	if got[0].Size != 1 || got[0].Mtime != info.ModTime().UnixNano() || got[0].FileID == ([16]byte{}) || got[0].Volume == 0 || got[0].FileID != got[1].FileID || got[0].Volume != got[1].Volume {
 		t.Fatal(got)
 	}
 	o.Done = func(p string) bool { return p != "path_0/a" }
@@ -125,12 +125,12 @@ func TestDiskFull(t *testing.T) {
 		put(t, o.Roots[0], p, "x")
 	}
 	calls := 0
-	o.free = func(string) (uint64, error) {
+	o.free = func(string) (uint64, uint64, error) {
 		calls++
-		if calls == 1 {
-			return 1 << 40, nil
+		if calls <= 2 { // Root queue entry, then the first segment.
+			return 1 << 40, 0, nil
 		}
-		return 0, nil
+		return 0, 0, nil
 	}
 	if err := Run(t.Context(), o, func(Record) error { return nil }); !errors.Is(err, ErrDiskFull) || err.Error() != "disk_full" {
 		t.Fatal(err)
@@ -176,20 +176,42 @@ func TestProgressWithinDirectory(t *testing.T) {
 }
 
 func TestResumeMissingDirectory(t *testing.T) {
-	o := fixture(t)
-	put(t, o.Roots[0], "a", "x")
-	put(t, o.Roots[0], "nested/b", "x")
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	o.Progress = func(Progress) { cancel() }
-	if err := Run(ctx, o, func(Record) error { return errors.New("early visit") }); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
+	for _, n := range []int{1, 2} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			o := fixture(t)
+			root := o.Roots[0]
+			put(t, root, "a", "x")
+			for i := range n {
+				put(t, root, fmt.Sprintf("nested%d/b", i), "x")
+			}
+			put(t, root, "keep/c", "x")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			o.Progress = func(Progress) { cancel() }
+			if err := Run(ctx, o, func(Record) error { return errors.New("early visit") }); !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			for i := range n {
+				if err := os.Rename(filepath.Join(root, fmt.Sprintf("nested%d", i)), filepath.Join(root, fmt.Sprintf("moved%d", i))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n == 2 {
+				put(t, root, "nested1", "new")
+			}
+			put(t, root, "a", "changed")
+			o.Progress = nil
+			o.Skip = func(p string, _ os.FileInfo) bool {
+				if p == root {
+					t.Fatal("re-walked root")
+				}
+				return false
+			}
+			if got := collect(t, o, "path_0/a", "path_0/keep/c"); got[0].Size != 1 {
+				t.Fatal(got)
+			}
+		})
 	}
-	if err := os.Rename(filepath.Join(o.Roots[0], "nested"), filepath.Join(o.Roots[0], "moved")); err != nil {
-		t.Fatal(err)
-	}
-	o.Progress = nil
-	collect(t, o, "path_0/a", "path_0/moved/b")
 }
 
 func TestBaseJoinedBeforeVisit(t *testing.T) {

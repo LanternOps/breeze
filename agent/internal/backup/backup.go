@@ -3,7 +3,6 @@ package backup
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -1842,10 +1841,12 @@ type inventoryRequest struct {
 }
 
 func (m *BackupManager) collectInventory(req *inventoryRequest) error {
-	if _, err := TrustedStateDir(req.stateDir); err != nil {
+	unlock, err := lockInventoryState(req.stateDir)
+	if err != nil {
 		return err
 	}
-	dir := filepath.Join(req.stateDir, fmt.Sprintf("inventory-%x", sha256.Sum256([]byte(req.layout))))
+	defer unlock()
+	dir := inventoryDir(req.stateDir, req.layout)
 	if _, err := TrustedStateDir(dir); err != nil {
 		return err
 	}
@@ -1858,6 +1859,9 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		if _, err := LstatRegularOrMissing(filepath.Join(dir, name)); err != nil {
 			return err
 		}
+	}
+	if err := pruneInventories(req.stateDir, dir); err != nil {
+		return err
 	}
 	roots, _ := rewritePathsForVSS(m.config.Paths, req.shadows, noStagingIdx)
 	for i, root := range roots {

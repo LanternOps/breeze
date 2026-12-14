@@ -1,6 +1,7 @@
 package seedinventory
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -8,7 +9,33 @@ import (
 	"path/filepath"
 )
 
-var errStaleDirectory = errors.New("queued inventory directory changed")
+const maxSkipBytes = 16 << 20
+
+// Count every failure even once the bounded JSON-lines sample is full.
+// Use snapshot labels so a retry never reports a stale shadow device.
+func (s *store) skipEntry(root int, rel, op string, err error) error {
+	s.Skipped++
+	if s.SkipEnd >= maxSkipBytes {
+		return nil
+	}
+	if rel != "" {
+		rel = "/" + filepath.ToSlash(rel)
+	}
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	b, e := json.Marshal(struct{ Path, Reason string }{fmt.Sprintf("path_%d%s", root, rel), op + ": " + err.Error()})
+	if e != nil {
+		return e
+	}
+	if int64(len(b)+1) > maxSkipBytes-s.SkipEnd {
+		return nil
+	}
+	n, e := s.skipped.Write(append(b, '\n'))
+	s.SkipEnd += int64(n)
+	return e
+}
 
 // Queue entries use a root ordinal and relative path so a resumed walk
 // resolves unfinished directories against this slice's shadow copy.
@@ -27,29 +54,33 @@ func (s *store) walk() error {
 		release := s.EnterWalk()
 		defer release()
 	}
-	committed := len(s.Runs)
+	first := s.Next == 0
+	committed := s.DataEnd
 	for dirs := 1; s.Next < s.QueueEnd; dirs++ {
 		if err := s.ctx.Err(); err != nil {
 			return err
 		}
-		var b [8]byte
-		if _, err := s.queue.ReadAt(b[:], s.Next); err != nil {
+		root, rel, next, err := s.directory(s.Next)
+		if err != nil {
 			return err
 		}
-		root := int(order.Uint32(b[:]))
-		rel := make([]byte, order.Uint32(b[4:]))
-		if _, err := s.queue.ReadAt(rel, s.Next+8); err != nil {
+		if err := s.list(root, rel); err != nil {
 			return err
 		}
-		if err := s.list(root, string(rel)); err != nil {
-			return err
+		s.Next = next
+		// Keep the first checkpoint and commit at directory boundaries after
+		// spills. Never advance a periodic checkpoint past a partial batch.
+		if s.Next == s.QueueEnd {
+			break
 		}
-		s.Next += 8 + int64(len(rel))
-		if s.Next < s.QueueEnd && (len(s.Runs) > committed || dirs%256 == 0 || dirs == 1) {
+		switch {
+		case s.DataEnd != committed, dirs == 1 && first, dirs%256 == 0 && len(s.batch) == 0:
 			if err := s.commit(); err != nil {
 				return err
 			}
-			committed = len(s.Runs)
+			committed = s.DataEnd
+		case dirs%256 == 0:
+			s.report()
 		}
 	}
 	s.SeedInventoryComplete = true
@@ -78,15 +109,15 @@ func (s *store) list(root int, rel string) error {
 		return nil
 	}
 	fi, err := os.Lstat(path)
-	if rel != "" && errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%w: %w", errStaleDirectory, err)
-	}
 	if err != nil {
-		return err
+		if rel != "" && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return s.skipEntry(root, rel, "stat", err)
 	}
 	if !fi.IsDir() {
 		if rel != "" {
-			return fmt.Errorf("%w: %s", errStaleDirectory, path)
+			return nil
 		}
 		return s.entry(root, filepath.Base(path), path, fi)
 	}
@@ -95,17 +126,11 @@ func (s *store) list(root int, rel string) error {
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return s.skipEntry(root, rel, "open", err)
 	}
 	defer f.Close()
 	for {
-		entries, err := f.ReadDir(512)
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+		entries, readErr := s.readDir(f, 512)
 		for _, d := range entries {
 			if err := s.ctx.Err(); err != nil {
 				return err
@@ -114,13 +139,22 @@ func (s *store) list(root int, rel string) error {
 			if s.excluded(child) {
 				continue
 			}
-			info, err := d.Info()
+			info, err := s.info(d)
 			if err != nil {
-				return err
+				if e := s.skipEntry(root, filepath.Join(rel, d.Name()), "info", err); e != nil {
+					return e
+				}
+				continue
 			}
 			if err := s.entry(root, filepath.Join(rel, d.Name()), child, info); err != nil {
 				return err
 			}
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return s.skipEntry(root, rel, "read directory", readErr)
 		}
 	}
 }
@@ -133,9 +167,9 @@ func (s *store) entry(root int, rel, path string, info os.FileInfo) error {
 	if info.IsDir() {
 		return s.enqueue(root, rel)
 	}
-	volume, id, err := identity(path, info)
+	volume, id, err := s.identify(path, info)
 	if err != nil {
-		return err
+		return s.skipEntry(root, rel, "identity", err)
 	}
-	return s.add(Record{Path: fmt.Sprintf("path_%d/%s", root, slash), Size: info.Size(), Mtime: info.ModTime().UnixNano(), Volume: volume, FileID: id})
+	return s.add(Record{Path: fmt.Sprintf("path_%d/%s", root, slash), Size: info.Size(), Mtime: inventoryMtime(info.ModTime()), Volume: volume, FileID: id})
 }
