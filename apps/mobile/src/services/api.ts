@@ -1327,10 +1327,14 @@ export async function sendWakeAction(deviceId: string): Promise<WakeMobileRespon
 }
 
 // Push notification registration
-export async function registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void> {
+export async function registerPushToken(
+  token: string,
+  platform: 'ios' | 'android',
+  appVersion?: string
+): Promise<void> {
   await request('/notifications/register', {
     method: 'POST',
-    body: JSON.stringify({ token, platform }),
+    body: JSON.stringify(appVersion ? { token, platform, appVersion } : { token, platform }),
   });
 }
 

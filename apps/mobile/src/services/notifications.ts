@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
@@ -59,7 +60,12 @@ export async function registerForPushNotifications(): Promise<PushRegistrationOu
     token = String(tokenData.data);
 
     const platform = Platform.OS as 'ios' | 'android';
-    await apiRegisterPushToken(token, platform);
+    const version = Constants.expoConfig?.version;
+    if (typeof version === 'string' && version.length > 0 && version.length <= 50) {
+      await apiRegisterPushToken(token, platform, version);
+    } else {
+      await apiRegisterPushToken(token, platform);
+    }
 
     console.log('Push token registered');
   } catch (error) {

@@ -55,7 +55,7 @@ import {
 beforeEach(() => {
   platform.OS = 'ios';
   device.isDevice = true;
-  constants.expoConfig = { extra: {} };
+  constants.expoConfig = { extra: {}, version: '1.0.8' };
   notif.getPermissionsAsync.mockReset().mockResolvedValue({ status: 'granted' });
   notif.requestPermissionsAsync.mockReset().mockResolvedValue({ status: 'granted' });
   notif.getDevicePushTokenAsync.mockReset().mockResolvedValue({ data: 'APNS-TOKEN' });
@@ -72,8 +72,17 @@ describe('registerForPushNotifications', () => {
     expect(notif.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
     // The whole point of the native-APNs switch: no Expo account involvement.
     expect(notif.getExpoPushTokenAsync).not.toHaveBeenCalled();
-    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios');
+    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios', '1.0.8');
   });
+
+  it.each([undefined, '', 108, '1'.repeat(51)])(
+    'registers without a version when expo.version is %s',
+    async (version) => {
+      constants.expoConfig = { version };
+      await registerForPushNotifications();
+      expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios');
+    }
+  );
 
   it('iOS does not need an EAS projectId', async () => {
     constants.expoConfig = { extra: {} }; // no eas.projectId anywhere
@@ -89,7 +98,7 @@ describe('registerForPushNotifications', () => {
     expect(out).toEqual({ status: 'ok', token: 'FCM-TOKEN' });
     expect(notif.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
     expect(notif.getExpoPushTokenAsync).not.toHaveBeenCalled();
-    expect(api.registerPushToken).toHaveBeenCalledWith('FCM-TOKEN', 'android');
+    expect(api.registerPushToken).toHaveBeenCalledWith('FCM-TOKEN', 'android', '1.0.8');
   });
 
   it('Android does not need an EAS projectId', async () => {
@@ -269,7 +278,7 @@ describe('reconcilePushRegistration (#3143)', () => {
 
     // Not just a status flip: the token must actually be (re)registered.
     expect(out).toEqual({ status: 'ok', token: 'APNS-TOKEN' });
-    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios');
+    expect(api.registerPushToken).toHaveBeenCalledWith('APNS-TOKEN', 'ios', '1.0.8');
   });
 
   it('failed/permission_denied stays put while permission remains denied', async () => {
