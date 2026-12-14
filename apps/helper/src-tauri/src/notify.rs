@@ -183,8 +183,9 @@ struct OpenRequest {
 }
 
 pub(crate) fn emit_open_request(app: &AppHandle, request_id: String) {
-    if app.emit_to("main", OPEN_REQUEST_EVENT, OpenRequest { request_id }).is_err() {
-        eprintln!("[helper] Failed to emit {OPEN_REQUEST_EVENT}");
+    // The error names the window or the transport, never the payload.
+    if let Err(e) = app.emit_to("main", OPEN_REQUEST_EVENT, OpenRequest { request_id }) {
+        eprintln!("[helper] Failed to emit {OPEN_REQUEST_EVENT}: {e}");
     }
 }
 

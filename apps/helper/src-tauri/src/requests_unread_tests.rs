@@ -1500,6 +1500,20 @@ fn a_started_request_raises_the_started_notice_and_targets_it() {
 }
 
 #[test]
+fn a_further_message_on_an_unread_started_request_keeps_the_started_notice() {
+    // Never read, so it is still "IT sent you a message", not a reply.
+    let mut shown = Shown::default();
+    let effects = fetch_with_marks(
+        &mut shown,
+        started_summary(&[ID_A]),
+        // Marked at an earlier message; the new one (seq 1) passes it.
+        BTreeMap::from([(ID_A.to_owned(), 0), (ID_B.to_owned(), 2)]),
+    );
+    assert_eq!(effects.notice, Some(Notice::RequestStarted));
+    assert_eq!(shown.open_target.as_deref(), Some(ID_A));
+}
+
+#[test]
 fn two_started_requests_raise_one_started_notice_and_target_none() {
     let mut shown = Shown {
         open_target: Some(ID_A.to_owned()),

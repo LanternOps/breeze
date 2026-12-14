@@ -59,6 +59,11 @@ describe('endpoint chat validators', () => {
     }
   });
 
+  it('a prerelease of the retired version is already unsupported', () => {
+    expect(agentSupportsEndpointChat('0.133.0-dev.1')).toBe(false);
+    expect(agentSupportsEndpointChat('0.132.2-dev.3')).toBe(true);
+  });
+
   it('is exported from the package barrel', () => {
     expect(barrel.endpointChatOpenSchema).toBe(endpointChatOpenSchema);
     expect(barrel.agentSupportsEndpointChat).toBe(agentSupportsEndpointChat);
