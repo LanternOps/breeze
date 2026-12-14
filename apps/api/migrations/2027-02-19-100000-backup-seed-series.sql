@@ -1,29 +1,34 @@
 -- #13550: operational state for one device in one org. No backfill.
--- LOCKS: add columns and validate checks and FKs on jobs and snapshots
--- under ACCESS EXCLUSIVE first. Build sparse pointer indexes while those
--- locks are held. Only after the scans do we lock the small SLA tables,
--- FK parents and finally devices (ACCESS EXCLUSIVE for a nullable column).
--- Timeout bounds each wait, not the duration of a scan.
+-- Existing rows have NULL seed columns. Enforce new writes without scanning
+-- jobs or snapshots under ACCESS EXCLUSIVE. Build their indexes separately.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.backup_jobs
   ADD COLUMN IF NOT EXISTS seed_series_id uuid,
   ADD COLUMN IF NOT EXISTS seed_ordinal integer,
-  ADD COLUMN IF NOT EXISTS seed_slice_kind text
-    CONSTRAINT backup_jobs_seed_slice_kind_chk CHECK (seed_slice_kind IN ('seed', 'reconcile')),
+  ADD COLUMN IF NOT EXISTS seed_slice_kind text,
   ADD COLUMN IF NOT EXISTS seed_base_epoch integer,
   ADD COLUMN IF NOT EXISTS seed_result jsonb;
 
 ALTER TABLE public.backup_snapshots
   ADD COLUMN IF NOT EXISTS seed_series_id uuid,
   ADD COLUMN IF NOT EXISTS seed_ordinal integer,
-  ADD COLUMN IF NOT EXISTS coverage_kind text
-    CONSTRAINT backup_snapshots_coverage_kind_chk CHECK (coverage_kind IN ('seed_checkpoint', 'selection_complete')),
+  ADD COLUMN IF NOT EXISTS coverage_kind text,
   ADD COLUMN IF NOT EXISTS capture_started_at timestamptz,
   ADD COLUMN IF NOT EXISTS capture_ended_at timestamptz,
   ADD COLUMN IF NOT EXISTS cutoff_at timestamptz,
   ADD COLUMN IF NOT EXISTS seed_promoted_at timestamptz,
   ADD COLUMN IF NOT EXISTS seed_dropped_at timestamptz;
+
+DO $$ BEGIN
+  ALTER TABLE public.backup_jobs ADD CONSTRAINT backup_jobs_seed_slice_kind_chk
+    CHECK (seed_slice_kind IN ('seed', 'reconcile')) NOT VALID;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE public.backup_snapshots ADD CONSTRAINT backup_snapshots_coverage_kind_chk
+    CHECK (coverage_kind IN ('seed_checkpoint', 'selection_complete')) NOT VALID;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 CREATE TABLE IF NOT EXISTS public.backup_seed_series (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -84,21 +89,17 @@ CREATE INDEX IF NOT EXISTS backup_seed_series_config_idx ON public.backup_seed_s
 CREATE INDEX IF NOT EXISTS backup_seed_series_feature_link_idx ON public.backup_seed_series (feature_link_id);
 CREATE INDEX IF NOT EXISTS backup_seed_series_base_idx ON public.backup_seed_series (base_snapshot_db_id);
 CREATE INDEX IF NOT EXISTS backup_seed_series_pending_idx ON public.backup_seed_series (pending_snapshot_db_id);
-CREATE INDEX IF NOT EXISTS backup_jobs_seed_series_idx ON public.backup_jobs (seed_series_id)
-  WHERE seed_series_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS backup_snapshots_seed_series_idx ON public.backup_snapshots (seed_series_id)
-  WHERE seed_series_id IS NOT NULL;
 
 DO $$ BEGIN
   ALTER TABLE public.backup_jobs ADD CONSTRAINT backup_jobs_seed_series_org_fk
     FOREIGN KEY (seed_series_id, org_id) REFERENCES public.backup_seed_series (id, org_id)
-    ON DELETE SET NULL (seed_series_id) DEFERRABLE INITIALLY IMMEDIATE;
+    ON DELETE SET NULL (seed_series_id) DEFERRABLE INITIALLY IMMEDIATE NOT VALID;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 DO $$ BEGIN
   ALTER TABLE public.backup_snapshots ADD CONSTRAINT backup_snapshots_seed_series_org_fk
     FOREIGN KEY (seed_series_id, org_id) REFERENCES public.backup_seed_series (id, org_id)
-    ON DELETE SET NULL (seed_series_id) DEFERRABLE INITIALLY IMMEDIATE;
+    ON DELETE SET NULL (seed_series_id) DEFERRABLE INITIALLY IMMEDIATE NOT VALID;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 ALTER TABLE public.backup_seed_series ENABLE ROW LEVEL SECURITY;
@@ -268,8 +269,6 @@ DO $$ BEGIN
   ALTER TABLE public.backup_seed_series ADD CONSTRAINT backup_seed_series_org_id_fkey
     FOREIGN KEY (org_id) REFERENCES public.organizations (id);
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-ALTER TABLE public.devices ADD COLUMN IF NOT EXISTS backup_seed_protocol_version integer;
 
 -- The FK's RI trigger runs before our AFTER trigger can delete the series.
 DO $$ BEGIN

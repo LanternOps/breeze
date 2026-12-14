@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import * as backup from './backup';
@@ -6,6 +7,25 @@ import { backupSlaConfigs, backupSlaEvents } from './sla';
 import { CORE_TENANT_EXPORT_POLICY as policy } from '../../services/tenantExportPolicyRegistry';
 
 describe('progressive seed schema', () => {
+  it('avoids scanning jobs and snapshots while holding the column locks', () => {
+    const file = new URL('../../../migrations/2027-02-19-100000-backup-seed-series.sql', import.meta.url);
+    const sql = readFileSync(file, 'utf8').replace(/--[^\n]*/g, '').replace(/\s+/g, ' ');
+    const blockingIndex = /CREATE (?:UNIQUE )?INDEX (?!CONCURRENTLY )[^;]*? ON (?:ONLY )?(?:public\.)?backup_(?:jobs|snapshots)\b/gi;
+    expect.soft(sql.match(blockingIndex)).toBeNull();
+
+    const statements = sql.split(';');
+    for (const [table, constraint, kind] of [
+      ['backup_jobs', 'backup_jobs_seed_slice_kind_chk', 'CHECK'],
+      ['backup_snapshots', 'backup_snapshots_coverage_kind_chk', 'CHECK'],
+      ['backup_jobs', 'backup_jobs_seed_series_org_fk', 'FOREIGN KEY'],
+      ['backup_snapshots', 'backup_snapshots_seed_series_org_fk', 'FOREIGN KEY'],
+    ]) {
+      const prefix = `ALTER TABLE public.${table} ADD CONSTRAINT ${constraint} ${kind}`;
+      expect.soft(statements.find(s => s.includes(prefix)), constraint).toMatch(/ NOT VALID$/i);
+    }
+    expect(sql).not.toMatch(/VALIDATE CONSTRAINT/i);
+  });
+
   it('keeps checkpointed separate from ordinary job outcomes', () => {
     expect(backup.backupStatusEnum.enumValues).toContain('checkpointed');
     expect(backup.SEED_CHECKPOINT_JOB_STATUSES).toEqual(['checkpointed']);
