@@ -71,6 +71,13 @@ const { assistMocks } = vi.hoisted(() => ({
 }));
 vi.mock('./assistProjection', () => assistMocks);
 
+const replies = vi.hoisted(() => ({
+  unreadRepliesCondition: vi.fn((_user: string, value: boolean) => sql.raw(`UNREAD:${value}`)),
+  waitingForTechnicianCondition: vi.fn((_open: unknown, value: boolean) => sql.raw(`WAITING:${value}`)),
+  unreadReplyCounts: vi.fn(async () => new Map<string, number>()),
+}));
+vi.mock('./replyFilters', () => replies);
+
 // #9180 — the queue's checklist progress comes from ONE grouped count.
 vi.mock('../../services/ticketChecklistService', async () => {
   const actual = await vi.importActual<typeof import('../../services/ticketChecklistService')>('../../services/ticketChecklistService');
@@ -543,6 +550,33 @@ describe('GET /tickets', () => {
       serialized = JSON.stringify(lastWhereArgs[0]!.conditions);
       expect(serialized).not.toContain('migrationWindowId');
     }
+  });
+
+  it.each([true, false])('applies both reply filters (%s) to the page and total', async value => {
+    dbSelectMock.mockResolvedValue([]);
+    const res = await makeApp().request(`/tickets?unreadReplies=${value}&waitingForTechnician=${value}`);
+    expect(res.status).toBe(200);
+    expect(replies.unreadRepliesCondition).toHaveBeenCalledWith('u-1', value);
+    expect(replies.waitingForTechnicianCondition).toHaveBeenCalledWith(['new', 'open', 'pending', 'on_hold'], value);
+    expect(lastWhereArgs).toHaveLength(2);
+    for (const where of lastWhereArgs) {
+      expect(JSON.stringify(where.conditions)).toContain(`UNREAD:${value}`);
+      expect(JSON.stringify(where.conditions)).toContain(`WAITING:${value}`);
+    }
+  });
+
+  it.each(['unreadReplies', 'waitingForTechnician'])('rejects invalid %s', async key => {
+    expect((await makeApp().request(`/tickets?${key}=1`)).status).toBe(400);
+  });
+
+  it('loads unread replies once for the page and defaults missing counts to zero', async () => {
+    dbSelectMock.mockResolvedValueOnce([{ id: TICKET_ID }, { id: CONTACT_ID }]).mockResolvedValueOnce([{ count: 2 }]);
+    replies.unreadReplyCounts.mockResolvedValueOnce(new Map([[TICKET_ID, 2]]));
+    const res = await makeApp().request('/tickets');
+    expect(await res.json()).toMatchObject({ data: [
+      { id: TICKET_ID, unreadReplies: 2 }, { id: CONTACT_ID, unreadReplies: 0 },
+    ] });
+    expect(replies.unreadReplyCounts).toHaveBeenCalledExactlyOnceWith('u-1', [TICKET_ID, CONTACT_ID]);
   });
 
   it('wantsPerson=true lists only tickets whose request wants a person', async () => {

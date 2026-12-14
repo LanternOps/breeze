@@ -35,6 +35,7 @@ import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/tick
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
 import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
+import { unreadRepliesCondition, unreadReplyCounts, waitingForTechnicianCondition } from './replyFilters';
 import { loadAssistBlocks, loadContinuedAs, wantsPersonCondition } from './assistProjection';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
@@ -357,6 +358,10 @@ ticketsRoutes.get(
     if (q.imported) conditions.push(isNotNull(tickets.migrationWindowId));
     // #13240 W07: the "Wants a person" filter (`#wantsPerson=1` in the web hash).
     if (q.wantsPerson !== undefined) conditions.push(wantsPersonCondition(q.wantsPerson));
+    if (q.unreadReplies !== undefined) conditions.push(unreadRepliesCondition(auth.user.id, q.unreadReplies));
+    if (q.waitingForTechnician !== undefined) {
+      conditions.push(waitingForTechnicianCondition(OPEN_STATUSES, q.waitingForTechnician));
+    }
     if (q.status) conditions.push(eq(tickets.status, q.status));
     else if (q.statusGroup === 'open') conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
     else if (q.statusGroup === 'closed') conditions.push(inArray(tickets.status, [...CLOSED_STATUSES]));
@@ -447,7 +452,10 @@ ticketsRoutes.get(
     const withRemaining = await withBusinessMinutesRemaining(db, rows);
     // #13240 W05: the Assist request block, one batched lookup for the page.
     const assistBlocks = await loadAssistBlocks(withRemaining, auth);
-    const data = withRemaining.map((t) => ({ ...t, assist: assistBlocks.get(t.id)?.block ?? null }));
+    const unread = await unreadReplyCounts(auth.user.id, withRemaining.map(t => t.id));
+    const data = withRemaining.map((t) => ({
+      ...t, assist: assistBlocks.get(t.id)?.block ?? null, unreadReplies: unread.get(t.id) ?? 0,
+    }));
 
     const countRows = await db
       .select({ count: sql<number>`count(*)` })
