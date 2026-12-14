@@ -116,6 +116,48 @@ const ONLINE_DEVICE = {
 };
 afterEach(() => { window.matchMedia = originalMatchMedia; });
 
+describe('TicketWorkbench reply notifications', () => {
+  const withReply = () => makeTicket({
+    comments: [{
+      id: 'reply', userId: null, portalUserId: 'pu-1', authorName: 'Pat Smith',
+      authorType: 'portal', authorRole: 'requester', commentType: 'comment', isPublic: true,
+      content: 'Still broken', oldValue: null, newValue: null, createdAt: '2026-06-01T11:00:00Z',
+    }],
+  });
+  const readPosts = () => fetchMock.mock.calls.filter(([url, init]) =>
+    String(url) === '/tickets/tk-1/reply-notifications/read' && init?.method === 'POST');
+
+  beforeEach(() => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('marks a visible reply read once across renders of the same ticket', async () => {
+    setViewport(true);
+    mockApi(withReply());
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-comment-reply');
+    expect(readPosts()).toHaveLength(1);
+    rerender(<TicketWorkbench ticketId="tk-1" />);
+    expect(readPosts()).toHaveLength(1);
+  });
+
+  it('waits for Conversation when a reply arrives behind Details', async () => {
+    setViewport(false);
+    mockApi(makeTicket());
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-workbench-tab-details'));
+    mockApi(withReply());
+    rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />);
+    const reply = await screen.findByTestId('ticket-comment-reply');
+    expect(reply).not.toBeVisible();
+    expect(readPosts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('ticket-workbench-tab-conversation'));
+    expect(reply).toBeVisible();
+    expect(readPosts()).toHaveLength(1);
+  });
+});
+
 describe('TicketWorkbench focus layout — below 1024px', () => {
   beforeEach(() => setViewport(false));
 

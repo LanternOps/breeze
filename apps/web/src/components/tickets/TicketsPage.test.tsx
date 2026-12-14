@@ -60,6 +60,7 @@ vi.mock('../../lib/authScope', () => ({
 // Extended to accept refreshToken so the pane-refresh assertion can inspect props.
 type WorkbenchProps = {
   ticketId: string;
+  focusCommentId?: string | null;
   refreshToken?: number;
   onTicketPatched?: (id: string, patch: Partial<TicketSummary>) => void;
   onChanged?: () => void;
@@ -413,6 +414,19 @@ describe('TicketsPage', () => {
   });
 
   describe('queue sort control', () => {
+    it('passes the comment anchor to the focused workbench and clears it on sort', async () => {
+      window.location.hash = '#T-2026-0001&comment=c1';
+      mockListApi([healthy]);
+      render(<TicketsPage />);
+
+      await waitFor(() => expect(lastWorkbenchProps()).toMatchObject({
+        ticketId: healthy.id, focusCommentId: 'c1'
+      }));
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+      await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&sort=newest'));
+      expect(lastWorkbenchProps().focusCommentId).toBeNull();
+    });
+
     it('sort select passes sort=newest to the API and persists in the location hash', async () => {
       mockListApi([healthy, atRisk, breached]);
       render(<TicketsPage />);

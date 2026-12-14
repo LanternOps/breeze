@@ -638,6 +638,15 @@ describe.each([false, true])('conversation metadata (compact=%s)', compact => {
       rerender(feed('20'));
       expect(screen.getByTestId('ticket-comment-20')).toHaveAttribute('data-focused', 'true');
       expect(scroll).toHaveBeenCalledTimes(2);
+
+      scroll.mockClear();
+      rerender(feed('19'));
+      comments.push(makeComment({ id: 'new' }));
+      rerender(feed('19'));
+      expect(scroll).toHaveBeenCalledTimes(1);
+      rerender(feed(null));
+      rerender(feed('19'));
+      expect(scroll).toHaveBeenCalledTimes(2);
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
       vi.useRealTimers();
@@ -647,12 +656,17 @@ describe.each([false, true])('conversation metadata (compact=%s)', compact => {
 
 it('uses explicit roles for attribution and protects customer words from edits', () => {
   const roles = ['requester', 'participant', 'technician', 'ai_assistant', 'system'] as const;
-  render(<TicketFeed comments={roles.map((authorRole, i) =>
-    makeComment({ id: authorRole, authorRole, authorType: i < 2 ? 'user' : 'assist' })
-  )} canManageComment={() => true} onEditComment={vi.fn()} />);
+  const comments = roles.map((authorRole, i) =>
+    makeComment({ id: authorRole, authorRole, authorType: i < 3 ? 'user' : 'assist' })
+  );
+  comments.push(makeComment({ id: 'assist-tech', authorRole: 'technician', authorType: 'assist' }));
+  render(<TicketFeed comments={comments} canManageComment={() => true} onEditComment={vi.fn()} />);
   for (const role of roles.slice(0, 2)) {
     expect(screen.getByTestId(`ticket-comment-requester-${role}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`ticket-comment-edit-${role}`)).toBeNull();
   }
   for (const role of roles.slice(2)) expect(screen.queryByTestId(`ticket-comment-requester-${role}`)).toBeNull();
+  expect(screen.queryByTestId('ticket-comment-requester-assist-tech')).toBeNull();
+  expect(screen.getByTestId('ticket-comment-edit-technician')).toBeInTheDocument();
+  expect(screen.queryByTestId('ticket-comment-edit-ai_assistant')).toBeNull();
 });

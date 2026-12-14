@@ -461,6 +461,17 @@ describe('reply notifications', () => {
     expect(posts()).toEqual([[read, { method: 'POST' }]]);
   });
 
+  it('ignores a mark-read response that arrives after a session reset', async () => {
+    let finish!: (response: Response) => void;
+    request.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    state().noteThreadShown('t1', detail());
+    expect(posts()).toEqual([[read, { method: 'POST' }]]);
+    resetTicketSessionStoreForTests();
+    finish(reply({ marked: 1 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().repliesRead).toBeNull();
+  });
+
   it('silently retries failed marks on the next show', async () => {
     request.mockResolvedValueOnce(reply({}, 404)).mockRejectedValueOnce(new Error()).mockResolvedValue(reply({ marked: 0 }));
     for (let attempt = 0; attempt < 3; attempt++) {

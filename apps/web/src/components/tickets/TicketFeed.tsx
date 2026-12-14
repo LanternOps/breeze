@@ -209,7 +209,11 @@ function FeedRows({
   const [highlight, setHighlight] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!focusCommentId || !target.current || lastFocused.current === focusCommentId) return;
+    if (!focusCommentId) {
+      lastFocused.current = null;
+      return;
+    }
+    if (!target.current || lastFocused.current === focusCommentId) return;
     lastFocused.current = focusCommentId;
     target.current.scrollIntoView?.({ block: 'center' });
     setHighlight(focusCommentId);
