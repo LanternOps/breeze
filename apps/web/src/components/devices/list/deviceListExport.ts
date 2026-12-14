@@ -1,0 +1,59 @@
+/**
+ * CSV export of the device list (contract C7, `POST /devices/query/export`).
+ * Every file — this page, the ticked rows, everything matching — comes from
+ * the server export, so all three have today's Devices export format (owner
+ * ruling 2026-12-13): the Device column first, then the visible columns the
+ * server can write, in the list's order.
+ */
+import { DEVICE_LIST_COLUMN_IDS, type DeviceListQuery } from '@breeze/shared';
+import { downloadBlob } from '../../../lib/downloadBlob';
+import { i18n } from '../../../lib/i18n';
+import { fetchWithAuth } from '../../../stores/auth';
+
+/** The most rows one export holds; the server refuses more. */
+export const DEVICE_LIST_EXPORT_MAX_ROWS = 10_000;
+
+/** Columns the server does not write: their values are not in the list row. */
+const NOT_EXPORTED: ReadonlySet<string> = new Set(['attention', 'diskUsage']);
+const COLUMN_IDS: ReadonlySet<string> = new Set(DEVICE_LIST_COLUMN_IDS);
+
+/** The visible columns the export writes, in order (custom-field columns are not in the list row). */
+export function exportColumns(visible: readonly string[]): string[] {
+  return visible.filter((id) => COLUMN_IDS.has(id) && !NOT_EXPORTED.has(id));
+}
+
+function filenameFrom(res: Response): string {
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return match?.[1] ?? `devices-${new Date().toISOString().slice(0, 10)}.csv`;
+}
+
+/**
+ * Downloads the export. Throws an Error with the server's message (or a
+ * generic one) when the export is refused or fails.
+ */
+export async function downloadDeviceListCsv(request: {
+  query: DeviceListQuery;
+  columns: string[];
+  rowIds?: string[];
+}): Promise<void> {
+  const body: Record<string, unknown> = { query: request.query, columns: request.columns };
+  if (request.rowIds) body.rowIds = request.rowIds;
+  const res = await fetchWithAuth('/devices/query/export', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    skipOrgIdInjection: true, // the org scope is in the query
+  });
+  if (!res.ok) {
+    let message = i18n.t('devices:deviceListV2.export.failed');
+    try {
+      const parsed = (await res.json()) as { error?: unknown };
+      if (typeof parsed.error === 'string' && parsed.error) message = parsed.error;
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new Error(message);
+  }
+  downloadBlob(await res.blob(), filenameFrom(res));
+}
