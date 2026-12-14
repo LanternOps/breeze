@@ -67,10 +67,10 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
     return () => { mounted.current = false; };
   }, []);
 
-  const [clientNonce] = useState(randomUuid);
+  const [clientNonce, setClientNonce] = useState(randomUuid);
   const [accounts, setAccounts] = useState<Accounts>({ state: 'loading' });
   const [reload, setReload] = useState(0);
-  const [changed, setChanged] = useState(false);
+  const [notice, setNotice] = useState<'recipient_changed' | 'nonce_conflict'>();
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [manualSubject, setManualSubject] = useState<string>();
@@ -115,35 +115,48 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
     if (disabled || !chosen) return;
     setSending(true);
     setRefusal(undefined);
+    let response;
     try {
-      const response = await startAssistRequest(device.id, {
+      response = await startAssistRequest(device.id, {
         recipientRef: chosen.ref, message, subject, clientNonce,
       });
-      // The host can change device while the request is in flight.
+    } catch (err) {
+      handleActionError(err, t('endpointMessages.errors.send_failed'));
+      return;
+    } finally {
+      if (mounted.current) setSending(false);
+    }
+
+    // The host can change device while the request is in flight.
+    if (!response.ok) {
       if (!mounted.current) return;
-      if (!response.ok) {
-        if (response.reason === 'recipient_changed') {
-          setChanged(true);
-          retry();
-        } else if (response.reason !== 'nonce_conflict') {
-          setRefusal(response.reason);
-        }
-        return;
+      if (response.reason === 'recipient_changed' || response.reason === 'nonce_conflict') {
+        setNotice(response.reason);
+        if (response.reason === 'nonce_conflict') setClientNonce(randomUuid());
+        retry();
+      } else {
+        setRefusal(response.reason);
       }
-      const { ticketId, ticketNumber: number } = response.result;
-      onClose();
+      return;
+    }
+
+    const { ticketId, ticketNumber: number } = response.result;
+    if (mounted.current) onClose();
+    try {
       showToast({
         type: 'success', message: t('devices:startChat.created', { number }),
         action: { label: t('devices:startChat.openTicket'), onClick: () => void navigateTo(entityHref('ticket', ticketId)) },
       });
+    } catch {
+      console.warn('Could not show the ticket confirmation');
+    }
+    try {
       useTicketSessionStore.getState().carry({
         ticketId, orgId: device.orgId, number, subject: subject.trim() || firstLine(message),
         deviceId: device.id, deviceHostname: device.name, osAccount: chosen.displayName,
       }, { open: true, joinLive: true });
-    } catch (err) {
-      handleActionError(err, t('endpointMessages.errors.send_failed'));
-    } finally {
-      setSending(false);
+    } catch {
+      console.warn('Could not open the ticket reply dock');
     }
   }
 
@@ -197,7 +210,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
             <EntityLink kind="device" id={device.id} name={device.name} />
           </div>
         </header>
-        {changed && <p role="status" data-testid="start-chat-accounts-changed">{t('startChat.accountsChanged')}</p>}
+        {notice === 'recipient_changed' && <p role="status" data-testid="start-chat-accounts-changed">{t('startChat.accountsChanged')}</p>}
         {accounts.state !== 'ready' ? (
           <div data-testid="start-chat-state" data-state={accounts.state}>{stateContent()}</div>
         ) : (
@@ -253,6 +266,9 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
             )}
             {refusal && <p role="alert" className="text-destructive" data-testid="start-chat-refusal">{reasonText(refusal)}</p>}
           </>
+        )}
+        {notice === 'nonce_conflict' && (
+          <p role="status" data-testid="start-chat-maybe-sent">{t('startChat.maybeSent')}</p>
         )}
         <footer className="flex justify-end gap-3">
           <button type="button" disabled={sending} className={secondary} onClick={onClose}>{t('common:actions.cancel')}</button>

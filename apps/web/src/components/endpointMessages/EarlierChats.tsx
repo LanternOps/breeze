@@ -131,6 +131,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
   onBack: (current?: ChatConversation) => void;
 }) {
   const { t } = useTranslation('devices');
+  const { can } = usePermissions();
   const [retired, setRetired] = useState(false);
   const [loaded, setLoaded] = useState<ChatSnapshot | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -304,10 +305,10 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
   const current = loaded?.conversation;
   const readOnly = t('tickets:deviceTicketsTab.earlierChats.readOnly');
   const disabled = retired || sending || ending;
-  const showRetiredInline = retired && live && pollState !== 'gone';
+  const showComposer = live && pollState !== 'gone' && can('endpoint_messages', 'send');
   return (
     <div className="space-y-4 rounded-lg border bg-card p-4">
-      {!showRetiredInline && <p className="text-sm text-muted-foreground">{readOnly}</p>}
+      {!showComposer && <p className="text-sm text-muted-foreground">{readOnly}</p>}
       <button
         type="button"
         data-testid="chat-back"
@@ -329,7 +330,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
             <p data-testid="chat-status" data-status={current.status} className="text-sm font-medium">
               {statusLine(current)}
             </p>
-            {live && (
+            {showComposer && (
               <button
                 type="button"
                 data-testid="chat-end"
@@ -378,7 +379,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
               );
             })}
           </ul>
-          {live && (
+          {showComposer && (
             <div className="space-y-2">
               <label className="block text-sm font-medium" htmlFor="chat-message-body">
                 {t('endpointChat.messageLabel')}

@@ -15,6 +15,7 @@
     "noAccount": "Nobody has used Breeze Assist on this device in the last 30 days.",
     "createTicket": "Create ticket",
     "sendMessage": "Send message",
+    "maybeSent": "Your earlier send may already have created a ticket. Check the open requests above before you send again.",
     "accountsChanged": "The OS accounts on this device changed. Choose again. Your message is still here.",
     "loadFailed": "Could not load the accounts on this device.",
     "retry": "Retry",

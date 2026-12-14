@@ -208,7 +208,81 @@ it.each([true, false])('offers ticket creation and checks messaging permission (
   expect(screen.getByText('Messaging d')).toBeVisible();
 });
 
-it('does not let a late response close a different device’s draft or replace its dock', async () => {
+const success = () => Response.json({ ticketId: 'old', ticketNumber: '42', requestId: 'r', commentId: 'c', created: true });
+
+function expectLateSuccess() {
+  expect(props.onClose).not.toHaveBeenCalled();
+  expect(showToast).toHaveBeenCalledOnce();
+  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '42 created' }));
+  expect(carry).toHaveBeenCalledOnce();
+  expect(carry).toHaveBeenCalledWith(expect.objectContaining({
+    ticketId: 'old', deviceId: 'd', number: '42', subject: 'Hello',
+  }), { open: true, joinLive: true });
+}
+
+it('reports late success after unmount', async () => {
+  const { unmount } = await compose();
+  let resolve!: (response: Response) => void;
+  request.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  send();
+  unmount();
+  await act(async () => { resolve(success()); });
+  expectLateSuccess();
+});
+
+it.each(['toast', 'carry'])('avoids a false send failure when %s throws', async step => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    await compose();
+    const fail = () => { throw new Error('UI failure'); };
+    if (step === 'toast') vi.mocked(showToast).mockImplementationOnce(fail);
+    else carry.mockImplementationOnce(fail);
+    request.mockResolvedValueOnce(success());
+    send();
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(carry).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it('keeps the nonce_conflict warning during a failed refresh', async () => {
+  await compose();
+  let resolve!: (response: Response) => void;
+  request.mockResolvedValueOnce(Response.json({ error: 'nonce_conflict' }, { status: 409 }))
+    .mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  send();
+  expect(await screen.findByTestId('start-chat-state')).toHaveAttribute('data-state', 'loading');
+  expect(get('maybe-sent')).toHaveTextContent(copy.maybeSent);
+  await act(async () => { resolve(new Response(null, { status: 500 })); });
+  expect(get('state')).toHaveAttribute('data-state', 'error');
+  expect(get('maybe-sent')).toHaveTextContent(copy.maybeSent);
+});
+
+it('recovers from nonce_conflict with refreshed requests and a new nonce', async () => {
+  await compose();
+  change('subject', 'Custom');
+  request.mockResolvedValueOnce(Response.json({ error: 'nonce_conflict' }, { status: 409 }))
+    .mockResolvedValueOnce(accounts({ ...pat, openRequests: sam.openRequests }));
+  send();
+  const notice = await screen.findByTestId('start-chat-maybe-sent');
+  expect(notice).toHaveAttribute('role', 'status');
+  expect(notice).toHaveTextContent(copy.maybeSent);
+  expect(await screen.findByTestId('start-chat-open-requests')).toHaveTextContent('Printer');
+  expect(request.mock.calls[2][0]).toBe('/devices/d/assist-recipients');
+  expect(showToast).toHaveBeenCalledOnce();
+  expect(get('message')).toHaveValue('Hello\nPrivate');
+  expect(get('subject')).toHaveValue('Custom');
+  request.mockResolvedValueOnce(success());
+  send();
+  await waitFor(() => expect(carry).toHaveBeenCalledOnce());
+  expect(posts()[1].clientNonce).toMatch(/^[a-f0-9-]{36}$/);
+  expect(posts()[1].clientNonce).not.toBe(posts()[0].clientNonce);
+});
+
+it('reports late success without closing or changing another device’s draft', async () => {
   const { rerender } = await compose();
   let resolve!: (response: Response) => void;
   request.mockReturnValueOnce(new Promise(done => { resolve = done; }));
@@ -216,11 +290,8 @@ it('does not let a late response close a different device’s draft or replace i
   rerender(<StartChatDialog {...props} device={{ ...device, id: 'other' }} />);
   await screen.findByTestId('start-chat-message');
   change('message', 'Other draft');
-  await act(async () => {
-    resolve(Response.json({ ticketId: 'old', ticketNumber: '42', requestId: 'r', commentId: 'c', created: true }));
-  });
-  expect(props.onClose).not.toHaveBeenCalled();
-  expect(carry).not.toHaveBeenCalled();
+  await act(async () => { resolve(success()); });
+  expectLateSuccess();
   expect(get('message')).toHaveValue('Other draft');
 });
 

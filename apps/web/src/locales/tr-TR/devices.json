@@ -15,6 +15,7 @@
     "noAccount": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
     "createTicket": "Bilet oluştur",
     "sendMessage": "Mesaj gönder",
+    "maybeSent": "Önceki gönderiminizde bir bilet oluşturulmuş olabilir. Yeniden göndermeden önce yukarıdaki açık istekleri kontrol edin.",
     "accountsChanged": "Bu cihazdaki işletim sistemi hesapları değişti. Yeniden bir hesap seçin. Mesajınız korunuyor.",
     "loadFailed": "Bu cihazdaki hesaplar yüklenemedi.",
     "retry": "Yeniden dene",

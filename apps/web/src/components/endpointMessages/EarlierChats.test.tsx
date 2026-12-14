@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const access = vi.hoisted(() => ({ enabled: true, read: true }));
+const access = vi.hoisted(() => ({ enabled: true, read: true, send: true }));
 vi.mock('@/lib/featureFlags', () => ({ get ENABLE_ENDPOINT_MESSAGING() { return access.enabled; } }));
 vi.mock('@/lib/permissions', () => ({
-  usePermissions: () => ({ can: (r: string, a: string) => r === 'endpoint_messages' && a === 'read' && access.read }),
+  usePermissions: () => ({ can: (r: string, a: string) => r === 'endpoint_messages' &&
+    ((a === 'read' && access.read) || (a === 'send' && access.send)) }),
 }));
 const api = vi.hoisted(() => ({
   listConversations: vi.fn(),
@@ -49,7 +50,7 @@ beforeEach(() => {
   pollers.length = 0;
   toast.mockReset();
   window.location.hash = '#tickets';
-  access.enabled = access.read = true;
+  access.enabled = access.read = access.send = true;
   api.listConversations.mockResolvedValue([conv()]);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -123,6 +124,20 @@ describe('Earlier chats', () => {
     expect(screen.queryByText('Wrong thread')).toBeNull();
     expect(pollers).toHaveLength(0);
     expect(screen.getByTestId(`chat-conversation-${CID}`)).toBeInTheDocument();
+  });
+
+  it.each([false, true])('gates live controls and read-only copy (send %s)', async send => {
+    access.send = send;
+    window.location.hash = `#tickets&chat=${CID}`;
+    api.getConversation.mockResolvedValue({ conversation: conv(), messages: [m('m1', 'to_user', 'Live text')] });
+    render(<EarlierChats {...props} />);
+    expect(await screen.findByText('Live text')).toBeVisible();
+    for (const id of ['chat-message-body', 'chat-message-send', 'chat-end']) {
+      if (send) expect(screen.getByTestId(id)).toBeVisible();
+      else expect(screen.queryByTestId(id)).toBeNull();
+    }
+    if (send) expect(screen.queryByText(/Use Start chat/)).toBeNull();
+    else expect(screen.getByText(/Use Start chat/)).toBeVisible();
   });
 
   it.each(['send', 'close'])('disables the composer on chat_retired from %s', async (action) => {
