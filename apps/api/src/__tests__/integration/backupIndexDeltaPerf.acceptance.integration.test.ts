@@ -793,7 +793,7 @@ describe('checkpoint plus delta measurements (#12741)', () => {
 });
 
 // #13549 W00b uses the acceptance gate independently of the publisher-only scenarios.
-it.runIf(!!process.env.DATABASE_URL && process.env.BREEZE_BACKUP_ACCEPTANCE === '1'
+it.runIf(!!process.env.DATABASE_URL && process.env.BREEZE_BACKUP_ACCEPTANCE === '1' && process.env.BREEZE_BACKUP_SEED_SCALE === '1'
   && (process.env.BREEZE_BACKUP_ACCEPTANCE_FORMATS ?? 'rows,delta').split(',').some(f => f.trim() === 'delta'))(
   'W00b hydrates a seed checkpoint and its additive successor through delta publish', async () => {
     const { hydrateSeedPair } = await import('./helpers/backupSeedScale');

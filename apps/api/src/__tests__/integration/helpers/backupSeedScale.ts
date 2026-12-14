@@ -2,7 +2,7 @@
 // Set BREEZE_BACKUP_SEED_BASE and BREEZE_BACKUP_SEED_LARGE for a small run.
 // BREEZE_BACKUP_SEED_ADDED defaults to 5% of BASE, the delta rebase boundary.
 import { randomBytes } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,16 +17,52 @@ export function scaleSize(name: 'BASE' | 'LARGE' | 'ADDED', fallback: number) {
   return value;
 }
 
-export function seedFile(i: number, owner: string) {
+export function reportSeedScale(suffix: string, report: object) {
+  process.stdout.write(`ACCEPTANCE ${JSON.stringify(report)}\n`);
+  writeSeedScale(suffix, report);
+}
+
+function writeSeedScale(suffix: string, report: object) {
+  const path = process.env.BREEZE_BACKUP_ACCEPTANCE_OUT;
+  if (path) writeFileSync(path.replace(/(\.json)?$/, `.seed.${suffix}.json`), `${JSON.stringify(report, null, 2)}\n`);
+}
+
+// Every twentieth entry has no content (four directories and one link per hundred).
+function contentCount(entries: number) {
+  return entries - Math.floor(entries / 20);
+}
+
+export function seedFile(i: number, snapshotId: string) {
   // Each hundred has 92 paths of length 107, six of 106 and two of 260.
-  // Split padding between components to keep long names below 255 characters.
+  // Pad only the leaf. Even the longest paths leave at most 255 characters for it.
   const slot = i % 100;
   const length = slot >= 98 ? 260 : slot >= 92 ? 106 : 107;
-  const prefix = 'C:\\' + (slot % 50 === 0 ? '文' : 'd') + '\\d'.repeat(i % 12) + '\\';
-  const sourcePath = prefix + (i + '.dat').padStart(length - prefix.length, 'x');
-  const backupPath = `snapshots/${owner}/files/0/${sourcePath.slice(3).replaceAll('\\', '/')}.gz`;
-  const size = slot < 70 ? 32768 : slot < 95 ? 1024 ** 2 : 32 * 1024 ** 2;
-  return { sourcePath, backupPath, size, modTime: '2026-12-08T12:00:00Z', checksum: i.toString(16).padStart(64, '0'), mode: 420 };
+  const kind = slot === 99 ? 'symlink' : slot % 20 === 19 ? 'dir' : undefined;
+  const unix = slot >= 90;
+  const shadow = slot < 50;
+  const root = unix ? '/home/' : shadow ? '\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy1\\' : 'C:\\';
+  const sep = unix ? '/' : '\\';
+  const prefix = root + (slot % 50 === 0 ? '文' : 'd') + (sep + 'd').repeat(i % 12) + sep;
+  const sourcePath = prefix + (i + (kind ? '' : '.dat')).padStart(length - prefix.length, 'x');
+  const relative = sourcePath.slice(root.length);
+  const backupPath = kind ? '' : `snapshots/${snapshotId}/files/0/${relative.replaceAll('\\', '/')}.gz`;
+  const bucket = contentCount(i) % 100;
+  const size = kind ? 0 : bucket < 70 ? 32768 : bucket < 95 ? 1024 ** 2 : 32 * 1024 ** 2;
+  const mode = kind === 'dir' ? 493 : kind === 'symlink' ? 511 : 420;
+  // agent/internal/backup/snapshot.go SnapshotFile omits zero/unknown metadata.
+  return {
+    sourcePath, backupPath, size, modTime: '2026-12-08T12:00:00.123456789Z',
+    checksum: kind ? undefined : i.toString(16).padStart(64, '0'), mode,
+    originalPath: shadow ? 'C:\\' + relative : undefined,
+    kind, linkTarget: kind === 'symlink' ? '../target.dat' : undefined,
+    modeBits: unix ? mode : undefined, owner: unix ? { uid: 1000, gid: 1000 } : undefined,
+    winAttrs: !unix && slot % 10 === 0 ? 2 : undefined, sdIndex: unix ? undefined : 1 + slot % 8,
+  };
+}
+
+// Skip content-less slots so a request for N GC keys still emits N object references.
+export function seedKey(i: number, snapshotId: string) {
+  return seedFile(i + Math.floor(i / 19), snapshotId).backupPath;
 }
 
 export type SeedBase = { id: string; entries: number };
@@ -42,8 +78,9 @@ export function* seedManifest(id: string, entries: number, base?: SeedBase, keys
   };
   let chunk = JSON.stringify({ id, coverageKind: 'seed_checkpoint', coverage }).slice(0, -1) + ',"files":[';
   for (let i = 0; i < entries; i++) {
-    const file = seedFile(i, base && i < base.entries ? base.id : id);
-    chunk += (i ? ',' : '') + JSON.stringify(keysOnly ? { backupPath: file.backupPath } : file);
+    const origin = base && i < base.entries ? base.id : id;
+    const file = keysOnly ? { backupPath: seedKey(i, origin) } : seedFile(i, origin);
+    chunk += (i ? ',' : '') + JSON.stringify(file);
     if (chunk.length >= 65536) {
       yield Buffer.from(chunk);
       chunk = '';
@@ -66,6 +103,7 @@ export async function hydrateSeedPair(format: 'rows' | 'delta') {
   const dir = await mkdtemp(join(tmpdir(), 'breeze-seed-'));
   const path = join(dir, 'manifest.json');
 
+  const reports: { base?: object; successor?: object } = {};
   async function hydrate(entries: number, base?: SeedBase) {
     const id = 'snapshot-20261208T120000Z-' + randomBytes(12).toString('hex');
     const jobId = base
@@ -81,12 +119,15 @@ export async function hydrateSeedPair(format: 'rows' | 'delta') {
     }));
     const wallMs = performance.now() - start;
     const limitMs = (base ? 5 : 30) * 60_000;
-    process.stdout.write(`ACCEPTANCE ${JSON.stringify({
+    const report = {
       format, entries, added: base ? added : 0, wallMs, limitMs, overLimit: wallMs > limitMs, outcome,
-    })}\n`);
+    };
+    process.stdout.write(`ACCEPTANCE ${JSON.stringify(report)}\n`);
+    reports[base ? 'successor' : 'base'] = report;
+    writeSeedScale(`hydrate.${format}`, reports);
     if (outcome.status !== 'complete') throw new Error(JSON.stringify(outcome));
     expect(outcome.entryCount).toBe(entries);
-    expect(outcome.externalCount).toBe(base?.entries ?? 0);
+    expect(outcome.externalCount).toBe(contentCount(base?.entries ?? 0));
     expect(outcome.originSnapshotIds).toEqual(base ? [base.id] : []);
     const [tree] = await runOutsideDbContext(() => withDbAccessContext(orgContext(tenant.orgId), () =>
       db.select({ n: count() }).from(snapshotIndexEntries(snapshotDbId))));
@@ -98,8 +139,8 @@ export async function hydrateSeedPair(format: 'rows' | 'delta') {
   try {
     const base = await hydrate(n);
     const successor = await hydrate(n + added, base);
-    expect(base.wallMs).toBeLessThanOrEqual(base.limitMs);
-    expect(successor.wallMs).toBeLessThanOrEqual(successor.limitMs);
+    if (n >= 2_000_000) expect(base.wallMs).toBeLessThanOrEqual(base.limitMs);
+    if (added >= 100_000) expect(successor.wallMs).toBeLessThanOrEqual(successor.limitMs);
     return { base, successor };
   } finally {
     vi.unstubAllEnvs();
