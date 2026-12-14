@@ -2673,42 +2673,47 @@ async function resolveDevicesForAssignmentTarget(
   }
 }
 
-/**
- * Background worker function: scans all due config-policy compliance checks
- * and evaluates them for their target devices.
- *
- * `deferEnqueue` is for a caller that holds the transaction open after this
- * returns (policyEvaluationWorker). It defers everything that another
- * connection reads: the remediation enqueues (#7347, see
- * `EvaluatePolicyOptions.deferEnqueue`) and the policy.* events
- * (`DeferredPolicyEvent`). The result's `afterCommit` sends them, and the
- * caller runs it once the transaction has committed.
- */
-export async function scanAndEvaluateConfigPolicyCompliance(
-  options: { deferEnqueue?: boolean } = {}
-): Promise<{
+/** What the compliance scan found due: one entry per device, in the order found. */
+type ConfigPolicyComplianceScanPlan = {
+  /** Due (check × assignment) rows the scan read; 0 when nothing is configured to check. */
   rulesScanned: number;
-  /** Devices the scan attempted, including any in `devicesFailed`. */
-  devicesEvaluated: number;
-  /**
-   * Devices that produced no result because of a failure: the device's own
-   * evaluation threw and rolled back, or every rule set it attempted failed
-   * (#10401).
-   */
-  devicesFailed: number;
-  /** Rule sets whose evaluation failed and rolled back alone (#10401). */
-  ruleSetsFailed: number;
+  /** The clock every due decision of this scan is made against. */
+  nowMs: number;
+  /** Device → its due rule sets (compliance rule id → the keys of its stored row). */
+  dueChecksByDeviceId: Map<string, Map<string, PlannedComplianceCheck>>;
+};
+
+/** A due rule set, with what its re-check needs (`claimDueComplianceDevices`). */
+type PlannedComplianceCheck = {
+  featureLinkId: string;
+  name: string;
+  checkIntervalMinutes: number;
+};
+
+/** Failures and results gathered while evaluating devices. */
+type ComplianceScanTally = {
   results: ConfigPolicyEvaluationResult[];
-} & RemediationAfterCommit> {
-  const deferred: DeferredRemediationEnqueues | undefined = options.deferEnqueue ? [] : undefined;
-  const deferredEvents: DeferredPolicyEvent[] | undefined = options.deferEnqueue ? [] : undefined;
+  failures: unknown[];
+  devicesFailed: number;
+  ruleSetsFailed: number;
+};
+
+function emptyComplianceScanTally(): ComplianceScanTally {
+  return { results: [], failures: [], devicesFailed: 0, ruleSetsFailed: 0 };
+}
+
+/**
+ * Reads which (device, rule set) pairs are due: every active check's target
+ * devices whose stored row is older than the rule set's interval, or missing.
+ * Reads only; runs in whatever context the caller holds.
+ */
+async function planConfigPolicyComplianceScan(): Promise<ConfigPolicyComplianceScanPlan> {
+  const nowMs = Date.now();
+  const dueChecksByDeviceId = new Map<string, Map<string, PlannedComplianceCheck>>();
   const dueChecks = await scanDueComplianceChecks();
   if (dueChecks.length === 0) {
-    return { rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0, results: [] };
+    return { rulesScanned: 0, nowMs, dueChecksByDeviceId };
   }
-
-  const nowMs = Date.now();
-  const dueRuleIdsByDeviceId = new Map<string, Set<string>>();
 
   const scan = createExecutionTargetScan();
   for (const check of dueChecks) {
@@ -2752,51 +2757,61 @@ export async function scanAndEvaluateConfigPolicyCompliance(
         continue;
       }
 
-      const dueRuleIds = dueRuleIdsByDeviceId.get(deviceId) ?? new Set<string>();
-      dueRuleIds.add(check.complianceRule.id);
-      dueRuleIdsByDeviceId.set(deviceId, dueRuleIds);
+      const dueChecks = dueChecksByDeviceId.get(deviceId) ?? new Map<string, PlannedComplianceCheck>();
+      dueChecks.set(check.complianceRule.id, {
+        featureLinkId: check.complianceRule.featureLinkId,
+        name: check.complianceRule.name,
+        checkIntervalMinutes: check.complianceRule.checkIntervalMinutes,
+      });
+      dueChecksByDeviceId.set(deviceId, dueChecks);
     }
   }
 
-  const allDeviceIds = Array.from(dueRuleIdsByDeviceId.keys());
-  // #12130: each device org's collected probes, read once for the whole scan.
-  const collectedProbesForOrg = memoizeCollectedProbes(loadCollectedPolicyStateProbes);
-  const allResults: ConfigPolicyEvaluationResult[] = [];
-  const failures: unknown[] = [];
-  let devicesFailed = 0;
-  let ruleSetsFailed = 0;
+  return { rulesScanned: dueChecks.length, nowMs, dueChecksByDeviceId };
+}
 
-  for (const deviceId of allDeviceIds) {
-    // #10401 — the worker runs this whole scan in ONE system transaction. A
-    // statement error in one evaluation aborts that transaction, and
-    // postgres.js re-throws it at COMMIT even though a catch swallowed it:
-    // nothing the scan wrote persists, no policy.* event goes out, and the next
-    // scan hits the same error. Each device runs in its own savepoint, and each
-    // of its rule sets in a savepoint nested inside that one
-    // (`onRuleSetError`). A failed rule set rolls back alone and the device's
-    // other rule sets commit; a failure outside any rule set (loading the
-    // device or its telemetry) rolls back the device alone. Each level keeps
-    // its remediation runs and events in its own buffers until its savepoint
-    // is released, so a failure hands on nothing. The device buffers exist
-    // even without deferEnqueue: a later rule set's failure can still roll
-    // back the device, so nothing goes out before the device's savepoint is
-    // released.
+/**
+ * Evaluates each device's due rule sets, in order, in the caller's context.
+ *
+ * #10401 — a statement error in one evaluation aborts the transaction it runs
+ * in, and postgres.js re-throws it at COMMIT even though a catch swallowed it:
+ * nothing the transaction wrote persists and no policy.* event goes out. Each
+ * device runs in its own savepoint, and each of its rule sets in a savepoint
+ * nested inside that one (`onRuleSetError`). A failed rule set rolls back alone
+ * and the device's other rule sets commit; a failure outside any rule set
+ * (loading the device or its telemetry) rolls back the device alone. Each level
+ * keeps its remediation runs and events in its own buffers until its savepoint
+ * is released, so a failure hands on nothing. The device buffers exist even
+ * without `deferred`: a later rule set's failure can still roll back the
+ * device, so nothing goes out before the device's savepoint is released.
+ *
+ * With `deferred` + `deferredEvents` the surviving runs and events are added
+ * to them for the caller to hand on after its commit; without, each device's
+ * go out as soon as its savepoint is released.
+ */
+async function evaluateDueComplianceDevices(
+  dueRuleIdsByDeviceId: ReadonlyMap<string, readonly string[]>,
+  tally: ComplianceScanTally,
+  collectedProbesForOrg: (orgId: string) => Promise<CollectedPolicyStateProbes>,
+  deferred: DeferredRemediationEnqueues | undefined,
+  deferredEvents: DeferredPolicyEvent[] | undefined,
+): Promise<void> {
+  for (const [deviceId, dueRuleIds] of dueRuleIdsByDeviceId) {
     const deviceDeferred: DeferredRemediationEnqueues = [];
     const deviceEvents: DeferredPolicyEvent[] = [];
     let deviceRuleSetFailures = 0;
     let handOnNow: (() => Promise<void>) | undefined;
     try {
-      const dueRuleIds = Array.from(dueRuleIdsByDeviceId.get(deviceId) ?? []);
       const deviceResults = await inSavepoint(() => evaluateDeviceComplianceFromConfigPolicy(
         deviceId,
         {
-          ruleIds: dueRuleIds,
+          ruleIds: [...dueRuleIds],
           deferred: deviceDeferred,
           deferredEvents: deviceEvents,
           collectedProbesForOrg,
           onRuleSetError: (complianceRule, error) => {
             deviceRuleSetFailures++;
-            failures.push(error);
+            tally.failures.push(error);
             console.error(
               `[ConfigPolicyCompliance] Failed to evaluate rule set ${complianceRule.id} on device ${deviceId}:`,
               error,
@@ -2805,55 +2820,286 @@ export async function scanAndEvaluateConfigPolicyCompliance(
           },
         },
       ));
-      allResults.push(...deviceResults);
+      tally.results.push(...deviceResults);
       if (deferred && deferredEvents) {
         deferred.push(...deviceDeferred);
         deferredEvents.push(...deviceEvents);
       } else {
         handOnNow = policyEvaluationAfterCommit(deviceDeferred, deviceEvents);
       }
-      ruleSetsFailed += deviceRuleSetFailures;
+      tally.ruleSetsFailed += deviceRuleSetFailures;
       // Every rule set it attempted failed: nothing about this device moved.
-      if (deviceRuleSetFailures > 0 && deviceResults.length === 0) devicesFailed++;
+      if (deviceRuleSetFailures > 0 && deviceResults.length === 0) tally.devicesFailed++;
     } catch (error) {
       // The device's savepoint rolled back, rule sets that succeeded inside it
       // included; any rule-set failures it recorded are still failures.
-      ruleSetsFailed += deviceRuleSetFailures;
-      devicesFailed++;
-      failures.push(error);
+      tally.ruleSetsFailed += deviceRuleSetFailures;
+      tally.devicesFailed++;
+      tally.failures.push(error);
       console.error(`[ConfigPolicyCompliance] Failed to evaluate device ${deviceId}:`, error);
       reportScanFailure(error, 'device');
     }
-    // Without deferEnqueue: the device's savepoint has been released, so its
+    // Without `deferred`: the device's savepoint has been released, so its
     // runs and events go out now. Outside the try, and it never rejects, so a
     // failed enqueue cannot mark a device whose writes stand as failed.
     if (handOnNow) await handOnNow();
   }
+}
 
-  if (failures.length > 0) {
-    console.error(
-      `[ConfigPolicyCompliance] ${devicesFailed} of ${allDeviceIds.length} device(s) and ${ruleSetsFailed} rule set(s) failed this scan`,
+/**
+ * Every evaluation failing is not one bad device or rule set: it is a fault
+ * the whole scan shares (schema drift, a broken query). Fail the job instead of
+ * finishing an empty scan that looks healthy. A device counts as failed when it
+ * threw outright, every rule set it attempted failed, or its batch rolled back.
+ */
+function throwIfEveryComplianceEvaluationFailed(tally: ComplianceScanTally, devicesAttempted: number): void {
+  if (tally.failures.length === 0) return;
+  console.error(
+    `[ConfigPolicyCompliance] ${tally.devicesFailed} of ${devicesAttempted} device(s) and ${tally.ruleSetsFailed} rule set(s) failed this scan`,
+  );
+  if (tally.devicesFailed === devicesAttempted) {
+    throw new AggregateError(
+      tally.failures,
+      `[ConfigPolicyCompliance] every compliance evaluation failed (${tally.devicesFailed} device(s), ${tally.ruleSetsFailed} rule set(s))`,
     );
-    // Every evaluation failing is not one bad device or rule set: it is a fault
-    // the whole scan shares (schema drift, a broken query). Fail the job, as it
-    // did before the savepoints, instead of committing an empty scan that looks
-    // healthy. A device counts as failed when it threw outright or when every
-    // rule set it attempted failed.
-    if (devicesFailed === allDeviceIds.length) {
-      throw new AggregateError(
-        failures,
-        `[ConfigPolicyCompliance] every compliance evaluation failed (${devicesFailed} device(s), ${ruleSetsFailed} rule set(s))`,
-      );
-    }
+  }
+}
+
+function dueRuleIdsOf(plan: ConfigPolicyComplianceScanPlan): Map<string, string[]> {
+  return new Map([...plan.dueChecksByDeviceId].map(([deviceId, checks]) => [deviceId, [...checks.keys()]]));
+}
+
+/**
+ * Scans all due config-policy compliance checks and evaluates them for their
+ * target devices, all in the caller's context. The scheduled scan does not use
+ * this: it runs `scanAndEvaluateConfigPolicyComplianceInBatches`, which does
+ * not hold one transaction for the whole due fleet (#13957).
+ *
+ * `deferEnqueue` is for a caller that holds the transaction open after this
+ * returns. It defers everything that another connection reads: the
+ * remediation enqueues (#7347, see `EvaluatePolicyOptions.deferEnqueue`) and
+ * the policy.* events (`DeferredPolicyEvent`). The result's `afterCommit`
+ * sends them, and the caller runs it once the transaction has committed.
+ */
+export async function scanAndEvaluateConfigPolicyCompliance(
+  options: { deferEnqueue?: boolean } = {}
+): Promise<{
+  rulesScanned: number;
+  /** Devices the scan attempted, including any in `devicesFailed`. */
+  devicesEvaluated: number;
+  /**
+   * Devices that produced no result because of a failure: the device's own
+   * evaluation threw and rolled back, or every rule set it attempted failed
+   * (#10401).
+   */
+  devicesFailed: number;
+  /** Rule sets whose evaluation failed and rolled back alone (#10401). */
+  ruleSetsFailed: number;
+  results: ConfigPolicyEvaluationResult[];
+} & RemediationAfterCommit> {
+  const deferred: DeferredRemediationEnqueues | undefined = options.deferEnqueue ? [] : undefined;
+  const deferredEvents: DeferredPolicyEvent[] | undefined = options.deferEnqueue ? [] : undefined;
+  const plan = await planConfigPolicyComplianceScan();
+  if (plan.rulesScanned === 0) {
+    return { rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0, results: [] };
   }
 
+  const tally = emptyComplianceScanTally();
+  // #12130: each device org's collected probes, read once for the whole scan.
+  const collectedProbesForOrg = memoizeCollectedProbes(loadCollectedPolicyStateProbes);
+  await evaluateDueComplianceDevices(dueRuleIdsOf(plan), tally, collectedProbesForOrg, deferred, deferredEvents);
+  throwIfEveryComplianceEvaluationFailed(tally, plan.dueChecksByDeviceId.size);
+
   return {
-    rulesScanned: dueChecks.length,
-    devicesEvaluated: allDeviceIds.length,
-    devicesFailed,
-    ruleSetsFailed,
-    results: allResults,
+    rulesScanned: plan.rulesScanned,
+    devicesEvaluated: plan.dueChecksByDeviceId.size,
+    devicesFailed: tally.devicesFailed,
+    ruleSetsFailed: tally.ruleSetsFailed,
+    results: tally.results,
     ...afterCommitOf(deferred, deferredEvents),
+  };
+}
+
+/**
+ * Devices the scheduled compliance scan evaluates per transaction (#13957).
+ * The scan used to evaluate the whole due fleet in one transaction, so the
+ * time it held a pooled connection, and every row lock it took, grew with the
+ * fleet. A batch bounds that by this many devices, and keeps the transaction
+ * count low: about 1 + due devices / 25 per run.
+ */
+export const CONFIG_COMPLIANCE_SCAN_BATCH_SIZE = 25;
+
+/** Namespace of the per-device advisory lock a compliance batch holds while it evaluates. */
+const COMPLIANCE_SCAN_DEVICE_LOCK = 'config-policy-compliance-scan:';
+
+/**
+ * Takes the batch's devices for this scan and re-reads what is still due.
+ * Runs inside the batch's transaction.
+ *
+ * Each device is claimed with a transaction-scoped advisory try-lock, so two
+ * scans that overlap (a run longer than the schedule interval, or a second API
+ * instance) never evaluate one device at the same time; a device another scan
+ * holds is left to it. The due set was read before earlier batches ran, so
+ * each claimed device's rows are re-read: a rule set another scan has checked
+ * since then is no longer due and is not evaluated again. Due is judged
+ * against the plan's clock, so with nothing written in between the answer is
+ * the plan's own.
+ *
+ * Returns the claimed devices that still have a due rule set, in plan order.
+ */
+async function claimDueComplianceDevices(
+  deviceIds: string[],
+  plan: ConfigPolicyComplianceScanPlan,
+): Promise<Map<string, string[]>> {
+  const lockRows = await db.execute<{ device_id: string; locked: boolean }>(sql`
+    SELECT d.id::text AS device_id,
+           pg_try_advisory_xact_lock(hashtextextended(${COMPLIANCE_SCAN_DEVICE_LOCK}::text || d.id::text, 0)) AS locked
+      FROM unnest(${sql.param(deviceIds)}::uuid[]) AS d(id)
+  `);
+  const claimed = new Set(Array.from(lockRows).filter((row) => row.locked).map((row) => row.device_id));
+  const due = new Map<string, string[]>();
+  if (claimed.size === 0) return due;
+
+  const claimedIds = deviceIds.filter((id) => claimed.has(id));
+  const featureLinkIds = new Set<string>();
+  for (const id of claimedIds) {
+    for (const check of plan.dueChecksByDeviceId.get(id)?.values() ?? []) featureLinkIds.add(check.featureLinkId);
+  }
+  const rows = await db
+    .select({
+      deviceId: automationPolicyCompliance.deviceId,
+      configPolicyId: automationPolicyCompliance.configPolicyId,
+      configItemName: automationPolicyCompliance.configItemName,
+      lastCheckedAt: automationPolicyCompliance.lastCheckedAt,
+    })
+    .from(automationPolicyCompliance)
+    .where(
+      and(
+        isNull(automationPolicyCompliance.policyId),
+        inArray(automationPolicyCompliance.deviceId, claimedIds),
+        inArray(automationPolicyCompliance.configPolicyId, [...featureLinkIds]),
+      )
+    );
+  const lastCheckedAt = new Map<string, Date | null>();
+  for (const row of rows) {
+    lastCheckedAt.set(`${row.deviceId}\u0000${row.configPolicyId}\u0000${row.configItemName}`, row.lastCheckedAt ?? null);
+  }
+
+  for (const deviceId of claimedIds) {
+    const ruleIds: string[] = [];
+    for (const [ruleId, check] of plan.dueChecksByDeviceId.get(deviceId) ?? []) {
+      const stored = lastCheckedAt.get(`${deviceId}\u0000${check.featureLinkId}\u0000${check.name}`);
+      if (__isComplianceCheckDue(stored, check.checkIntervalMinutes, plan.nowMs)) ruleIds.push(ruleId);
+    }
+    if (ruleIds.length > 0) due.set(deviceId, ruleIds);
+  }
+  return due;
+}
+
+/**
+ * The scheduled compliance scan (#13957). Reads the due set in one short
+ * system transaction, then evaluates the due devices in batches of
+ * `batchSize`, each batch in its own system transaction. Once a batch has
+ * committed, its remediation runs are enqueued and its policy.* events
+ * published (#7347: the execute-run worker and the policy-alert-bridge read
+ * the committed rows on their own connections), and only then does the next
+ * batch begin. No transaction grows with the fleet: the longest holds one
+ * batch.
+ *
+ * Inside a batch, devices and rule sets keep their own savepoints (#10401). A
+ * batch whose transaction fails (a failed COMMIT, a lost connection) rolls back
+ * alone: its devices count as failed, the failure is logged and reported, it
+ * hands nothing on, and the batches after it still run. Only every device
+ * failing fails the scan.
+ *
+ * Every due device is attempted exactly once per run, except a device that
+ * another scan holds or has already re-checked since this one read the due set
+ * (`claimDueComplianceDevices`): that one is skipped and counted in
+ * `devicesSkipped`, because the other scan evaluates it. A device that becomes
+ * due after the read waits for the next run, as before.
+ *
+ * Must run with no database context held: inside one, each batch would join
+ * that transaction and hand its work on before it commits.
+ */
+export async function scanAndEvaluateConfigPolicyComplianceInBatches(
+  options: { batchSize?: number } = {}
+): Promise<{
+  rulesScanned: number;
+  /** Devices the scan attempted, including any in `devicesFailed`. */
+  devicesEvaluated: number;
+  /** Devices that produced no result: their evaluation, every rule set, or their batch failed. */
+  devicesFailed: number;
+  /** Rule sets whose evaluation failed and rolled back alone (#10401). */
+  ruleSetsFailed: number;
+  /** Due devices left to another scan that holds or has already re-checked them. */
+  devicesSkipped: number;
+  results: ConfigPolicyEvaluationResult[];
+}> {
+  if (hasDbAccessContext()) {
+    throw new Error(
+      '[ConfigPolicyCompliance] scanAndEvaluateConfigPolicyComplianceInBatches must run with no database context held: '
+      + 'each batch commits its own transaction before handing on its remediation runs and events',
+    );
+  }
+  const batchSize = Math.max(1, Math.floor(options.batchSize ?? CONFIG_COMPLIANCE_SCAN_BATCH_SIZE));
+
+  const plan = await withSystemDbAccessContext(planConfigPolicyComplianceScan, 'config-policy-compliance-scan:plan');
+  const deviceIds = [...plan.dueChecksByDeviceId.keys()];
+  const tally = emptyComplianceScanTally();
+  // #12130: each device org's collected probes, read once for the whole scan.
+  const collectedProbesForOrg = memoizeCollectedProbes(loadCollectedPolicyStateProbes);
+  let devicesEvaluated = 0;
+  let devicesSkipped = 0;
+
+  for (let start = 0; start < deviceIds.length; start += batchSize) {
+    const batch = deviceIds.slice(start, start + batchSize);
+    const batchTally = emptyComplianceScanTally();
+    const deferred: DeferredRemediationEnqueues = [];
+    const deferredEvents: DeferredPolicyEvent[] = [];
+    // Set once the batch has claimed its devices; a failure before then counts the whole batch.
+    const progress: { claimed: number | null } = { claimed: null };
+    try {
+      await withSystemDbAccessContext(async () => {
+        const due = await claimDueComplianceDevices(batch, plan);
+        progress.claimed = due.size;
+        await evaluateDueComplianceDevices(due, batchTally, collectedProbesForOrg, deferred, deferredEvents);
+      }, 'config-policy-compliance-scan:batch');
+    } catch (error) {
+      const attempted = progress.claimed ?? batch.length;
+      devicesEvaluated += attempted;
+      devicesSkipped += batch.length - attempted;
+      tally.devicesFailed += attempted;
+      tally.ruleSetsFailed += batchTally.ruleSetsFailed;
+      tally.failures.push(...batchTally.failures, error);
+      console.error(
+        `[ConfigPolicyCompliance] A batch of ${attempted} device(s) rolled back; none of its results were kept:`,
+        error,
+      );
+      reportScanFailure(error, 'batch');
+      continue;
+    }
+
+    const claimed = progress.claimed ?? 0;
+    devicesEvaluated += claimed;
+    devicesSkipped += batch.length - claimed;
+    tally.results.push(...batchTally.results);
+    tally.failures.push(...batchTally.failures);
+    tally.devicesFailed += batchTally.devicesFailed;
+    tally.ruleSetsFailed += batchTally.ruleSetsFailed;
+    // Committed: hand the batch on before the next one begins. Never rejects.
+    const handOn = policyEvaluationAfterCommit(deferred, deferredEvents);
+    if (handOn) await handOn();
+  }
+
+  throwIfEveryComplianceEvaluationFailed(tally, devicesEvaluated);
+
+  return {
+    rulesScanned: plan.rulesScanned,
+    devicesEvaluated,
+    devicesFailed: tally.devicesFailed,
+    ruleSetsFailed: tally.ruleSetsFailed,
+    devicesSkipped,
+    results: tally.results,
   };
 }
 
@@ -2862,7 +3108,7 @@ export async function scanAndEvaluateConfigPolicyCompliance(
  * under a bounded fingerprint (SQLSTATE, never an id) rather than one per
  * device or rule set. `stage` is a tag, not part of the fingerprint.
  */
-function reportScanFailure(error: unknown, stage: 'device' | 'rule_set'): void {
+function reportScanFailure(error: unknown, stage: 'device' | 'rule_set' | 'batch'): void {
   captureException(error, undefined, { job: 'config-policy-compliance-scan', stage }, {
     fingerprint: ['config-policy-compliance-device', pgErrorCode(error) ?? 'unknown'],
   });
