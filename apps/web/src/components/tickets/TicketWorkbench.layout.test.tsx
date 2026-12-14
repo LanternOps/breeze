@@ -116,6 +116,48 @@ const ONLINE_DEVICE = {
 };
 afterEach(() => { window.matchMedia = originalMatchMedia; });
 
+describe('TicketWorkbench reply notifications', () => {
+  const withReply = () => makeTicket({
+    comments: [{
+      id: 'reply', userId: null, portalUserId: 'pu-1', authorName: 'Pat Smith',
+      authorType: 'portal', authorRole: 'requester', commentType: 'comment', isPublic: true,
+      content: 'Still broken', oldValue: null, newValue: null, createdAt: '2026-06-01T11:00:00Z',
+    }],
+  });
+  const readPosts = () => fetchMock.mock.calls.filter(([url, init]) =>
+    String(url) === '/tickets/tk-1/reply-notifications/read' && init?.method === 'POST');
+
+  beforeEach(() => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('marks a visible reply read once across renders of the same ticket', async () => {
+    setViewport(true);
+    mockApi(withReply());
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-comment-reply');
+    expect(readPosts()).toHaveLength(1);
+    rerender(<TicketWorkbench ticketId="tk-1" />);
+    expect(readPosts()).toHaveLength(1);
+  });
+
+  it('waits for Conversation when a reply arrives behind Details', async () => {
+    setViewport(false);
+    mockApi(makeTicket());
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-workbench-tab-details'));
+    mockApi(withReply());
+    rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />);
+    const reply = await screen.findByTestId('ticket-comment-reply');
+    expect(reply).not.toBeVisible();
+    expect(readPosts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('ticket-workbench-tab-conversation'));
+    expect(reply).toBeVisible();
+    expect(readPosts()).toHaveLength(1);
+  });
+});
+
 describe('TicketWorkbench focus layout — below 1024px', () => {
   beforeEach(() => setViewport(false));
 
@@ -246,6 +288,33 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     const zone = screen.getByTestId('ticket-composer-zone');
     expect(zone.className).toContain('max-sm:sticky');
     expect(zone.className).toContain('max-sm:bottom-0');
+  });
+
+  it('reveals the conversation from Details only for a matching message anchor', async () => {
+    mockApi(makeTicket({
+      source: 'assist', description: 'Can I help?',
+      assist: {
+        entryPoint: 'technician', startedBy: { name: 'Sam' }, wantsPerson: false, blocking: false,
+        ownerDisplayName: 'Pat', deviceHostname: null, contactHint: null, hasConversation: true,
+      },
+      comments: [{
+        id: 'first', authorName: 'Sam', authorRole: 'technician', authorType: 'assist', userId: 'u1',
+        portalUserId: null, commentType: 'comment', content: 'Can I help?', isPublic: true,
+        oldValue: null, newValue: null, createdAt: '2026-06-01T10:00:00Z',
+      }],
+    }));
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-started-by')).toHaveTextContent('Sam started this request');
+    const first = screen.getByTestId('ticket-comment-first');
+    expect(first).toHaveTextContent('Sam');
+    expect(first).toContainElement(screen.getByText('Can I help?'));
+    expect(screen.queryByTestId('ticket-comment-requester-first')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-tab-details'));
+    rerender(<TicketWorkbench ticketId="tk-1" focusCommentId="missing" />);
+    expect(first).not.toBeVisible();
+    rerender(<TicketWorkbench ticketId="tk-1" focusCommentId="first" />);
+    expect(first).toBeVisible();
+    expect(first).toHaveAttribute('data-focused', 'true');
   });
 
   it('arrow keys move between the two tabs', async () => {
@@ -394,7 +463,9 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
   it('hands the composer the requester email for its recipient line', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
-    expect(await screen.findByTestId('ticket-composer-recipient')).toHaveTextContent('Emails Pat Smith <pat@example.com>');
+    const line = await screen.findByTestId('ticket-composer-recipient');
+    expect(line).toHaveTextContent('Reply to Pat Smith · via email');
+    expect(line).toHaveAttribute('title', 'pat@example.com');
   });
 
   it('a resolved ticket reads as resolved in the header once (the Status select), with its resolution line', async () => {

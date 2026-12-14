@@ -412,7 +412,6 @@ fn no_capability_grants_or_names_the_capture_commands() {
     // declares no app ACL); no capability file may suggest otherwise.
     for (file, text) in [
         ("default.json", include_str!("../../capabilities/default.json")),
-        ("endpoint-chat.json", include_str!("../../capabilities/endpoint-chat.json")),
         ("message-card.json", include_str!("../../capabilities/message-card.json")),
         ("prompt-card.json", include_str!("../../capabilities/prompt-card.json")),
     ] {

@@ -3,10 +3,12 @@ import { fetchWithAuth, useAuthStore } from './auth';
 import { claimDock, useDockStore } from './dockStore';
 import { runLogoutHooks } from './logoutHooks';
 import { useOrgStore } from './orgStore';
-import { resetTicketSessionStoreForTests, useTicketSessionStore } from './ticketSessionStore';
+import type { TicketComment, TicketDetail } from '../components/tickets/ticketConfig';
+import { isCustomerReply, resetTicketSessionStoreForTests, useTicketSessionStore } from './ticketSessionStore';
 import { getTicketComposerDraft, setTicketComposerDraft, clearTicketComposerDrafts } from '../lib/ticketComposerDrafts';
 import { runAction } from '../lib/runAction';
 import { showToast } from '../components/shared/Toast';
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
 
 vi.mock('./auth', async () => {
   const { create } = await import('zustand');
@@ -384,5 +386,118 @@ describe('ticket session races and read failures', () => {
     useAuthStore.setState({ user: { id: 'u2' } as NonNullable<ReturnType<typeof useAuthStore.getState>['user']> });
     expect(getTicketComposerDraft('t1')).toBeUndefined();
     expect(sessionStorage.getItem('breeze.ticketComposerDrafts.v2')).toBeNull();
+  });
+});
+
+describe('reply notifications', () => {
+  const comment: TicketComment = {
+    id: 'a', commentType: 'comment', isPublic: true, authorRole: 'requester',
+    authorType: 'portal', userId: null, portalUserId: null, authorName: null,
+    createdAt: '2026-11-01T00:00:00Z', content: '', oldValue: null, newValue: null,
+  };
+  const newer = { ...comment, id: 'b', createdAt: '2026-11-02T00:00:00Z' };
+  const detail = (comments = [comment]) => ({ id: 't1', comments } as TicketDetail);
+  const read = '/tickets/t1/reply-notifications/read';
+  const posts = () => request.mock.calls.filter(([, init]) => init?.method === 'POST');
+
+  it('requires a public customer comment and trusts explicit roles over legacy fields', () => {
+    for (const patch of [
+      { deleted: true }, { isPublic: false }, { commentType: 'system' as const },
+      { authorRole: 'technician' as const }, { authorRole: 'ai_assistant' as const },
+      { authorRole: 'system' as const }, { authorRole: null, userId: 'tech' },
+      { authorRole: null, authorType: 'console' },
+    ]) expect(isCustomerReply({ ...comment, ...patch })).toBe(false);
+    expect(isCustomerReply(comment)).toBe(true);
+    expect(isCustomerReply({ ...comment, authorRole: 'participant', userId: 'u' })).toBe(true);
+    expect(isCustomerReply({ ...comment, authorRole: null, authorType: null, portalUserId: 'p' })).toBe(true);
+    for (const authorType of ['email', 'portal', 'assist']) {
+      expect(isCustomerReply({ ...comment, authorRole: undefined, authorType })).toBe(true);
+    }
+  });
+
+  it('marks once per newest customer reply even with concurrent shows and unsorted comments', async () => {
+    state().registerPage('t1', vi.fn());
+    useTicketSessionStore.setState({ carried: t1, unread: 2 });
+    request.mockResolvedValue(reply({ marked: 1 }));
+    const show = state().noteThreadShown;
+    show('t1', detail());
+    show('t1', detail());
+    expect(posts()).toEqual([[read, { method: 'POST' }]]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().repliesRead).toEqual({ ticketId: 't1', at: Date.now() });
+    expect(state().unread).toBe(0);
+    show('t1', detail([comment, { ...newer, deleted: true }]));
+    expect(posts()).toHaveLength(1);
+    show('t1', detail([newer, comment]));
+    show('t1', detail([comment, newer]));
+    expect(posts()).toHaveLength(2);
+  });
+
+  it('defers both the page and the active dock until visible, then marks new dock replies', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      state().registerPage('t2', vi.fn());
+      state().noteThreadShown('t2', { ...detail(), id: 't2' });
+      request.mockResolvedValueOnce(thread(detail())).mockResolvedValue(reply({ marked: 1 }));
+      state().carry(t1, { open: true });
+      await state().refresh();
+      expect(posts()).toHaveLength(0);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(posts().map(([url]) => url).sort()).toEqual([read, '/tickets/t2/reply-notifications/read']);
+      request.mockResolvedValueOnce(thread(detail([newer])));
+      await state().refresh();
+      expect(posts()).toHaveLength(3);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it('marks a cached thread when the dock opens', async () => {
+    request.mockResolvedValueOnce(thread(detail()));
+    state().carry(t1);
+    await state().refresh();
+    expect(posts()).toHaveLength(0);
+    claimDock('ticketReply');
+    expect(posts()).toEqual([[read, { method: 'POST' }]]);
+  });
+
+  it('ignores a mark-read response that arrives after a session reset', async () => {
+    let finish!: (response: Response) => void;
+    request.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    state().noteThreadShown('t1', detail());
+    expect(posts()).toEqual([[read, { method: 'POST' }]]);
+    resetTicketSessionStoreForTests();
+    finish(reply({ marked: 1 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().repliesRead).toBeNull();
+  });
+
+  it('tells the bell to refetch only when a mark actually read something', async () => {
+    const changed = vi.fn();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, changed);
+    try {
+      request.mockResolvedValueOnce(reply({ marked: 0 })).mockResolvedValueOnce(reply({ marked: 2 }));
+      state().noteThreadShown('t1', detail());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(changed).not.toHaveBeenCalled();
+      state().noteThreadShown('t1', detail([comment, newer]));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, changed);
+    }
+  });
+
+  it('silently retries failed marks on the next show', async () => {
+    request.mockResolvedValueOnce(reply({}, 404)).mockRejectedValueOnce(new Error()).mockResolvedValue(reply({ marked: 0 }));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect(state().repliesRead).toBeNull();
+      state().noteThreadShown('t1', detail());
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(posts()).toHaveLength(3);
+    expect(state().repliesRead?.ticketId).toBe('t1');
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

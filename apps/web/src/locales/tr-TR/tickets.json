@@ -88,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} okunmamış yanıt",
+    "unreadReplies_other": "{{count}} okunmamış yanıt",
+    "emptyUnreadReplies": "Okunmamış yanıtı olan bilet yok.",
+    "clearUnreadReplies": "Tüm biletleri göster",
     "empty": "Bilet eşleşmesi yok.",
     "clearFilters": "Filtreleri temizle",
     "ariaLabel": "Bilet kuyruğu",
@@ -158,6 +162,10 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden",
+      "email": "{{name}} adlı kişiye yanıt ver · e-posta ile"
+    },
     "pendingSend": "Gönderiliyor…",
     "failedSend": "Gönderilemedi: {{error}}",
     "dismissSend": "Kapat",
@@ -194,11 +202,17 @@
     },
     "modeLabel": "Yorum görünürlüğü",
     "recipient": {
-      "emails": "{{recipient}} adresine e-postayla gönderilir",
       "none": "Talep edenin kayıtlı e-postası yok. Yanıt bilete kaydedilir, kimseye e-posta gönderilmez."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-posta",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} bu talebi başlattı",
+    "startedRequestUnnamed": "Bir teknisyen bu talebi başlattı",
     "showEarlier": "Önceki mesajları göster",
     "aiReplyBadge": "Yapay zeka asistanı",
     "aiReplyApprovedBy": "{{name}} tarafından onaylandı",
@@ -380,6 +394,8 @@
     "selectPlaceholder": "Seçin…"
   },
   "ticketsPage": {
+    "unreadReplies": "Okunmamış yanıtlar",
+    "waitingForTechnician": "Teknisyen bekleniyor",
     "title": "Biletler",
     "createTicket": "Bilet oluştur",
     "reviewQueue": "İnceleme kuyruğu",
@@ -781,6 +797,7 @@
       "takeOver": "Canlı bağlantıyı devral",
       "confirmTakeOver": "Canlı bağlantıyı {{name}} adlı kişiden devralmak istiyor musunuz?",
       "elsewhere": "{{number}} numaralı bilette canlı bağlantıdasınız.",
+      "elsewhereLink": "Canlı bağlantıda olduğunuz bilet",
       "elsewhereUnknown": "Başka bir bilette canlı bağlantıdasınız.",
       "switchHere": "Oradan ayrıl ve buraya katıl",
       "continueHere": "Canlı bağlantıya burada devam et",

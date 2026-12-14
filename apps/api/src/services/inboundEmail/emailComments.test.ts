@@ -7,6 +7,7 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
+const replyMock = vi.hoisted(() => vi.fn());
 const { insertReturningMock, selectLimitMock, announceMock, noteActivity } = vi.hoisted(() => ({
   insertReturningMock: vi.fn(),
   selectLimitMock: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('../../db', () => ({
 }));
 // The two signals themselves (the inbound queue event and the outbox row) are
 // pinned in ticketEventsContract.test.ts; here only what this writer hands them.
-vi.mock('../ticketService', () => ({ announceCustomerComment: announceMock }));
+vi.mock('../ticketService', () => ({ announceCustomerComment: announceMock, writeRequesterRepliedOutbox: replyMock }));
 
 import { db } from '../../db';
 import { emailAuthorRole, insertEmailAuthoredComment } from './emailComments';
@@ -84,6 +85,27 @@ describe('insertEmailAuthoredComment', () => {
     });
   });
 
+  it('writes the internal reply after announcing an opted-in inbound comment', async () => {
+    await insertEmailAuthoredComment({
+      ticketId: TICKET_ID, authorRole: 'participant', authorName: 'Jane', content: 'Reply',
+      announceRequesterReply: true,
+    });
+    expect(replyMock).toHaveBeenCalledExactlyOnceWith({
+      ticketId: TICKET_ID, orgId: ORG_ID, commentId: 'comment-1',
+      previousTicketId: null, channel: 'email', liveUserId: null,
+    });
+    expect(announceMock).toHaveBeenCalledBefore(replyMock);
+  });
+
+  it('does not announce a requester reply for the Office add-in public link (default)', async () => {
+    await insertEmailAuthoredComment({
+      ticketId: TICKET_ID, authorRole: 'requester', senderPortalUserId: 'portal',
+      authorName: 'Jane', content: 'Linked email',
+    });
+    expect(announceMock).toHaveBeenCalledOnce();
+    expect(replyMock).not.toHaveBeenCalled();
+  });
+
   it('announces nothing for the new-ticket attachments carrier', async () => {
     await insertEmailAuthoredComment({
       authorRole: 'requester',
@@ -91,9 +113,11 @@ describe('insertEmailAuthoredComment', () => {
       authorName: 'Jane Known',
       content: 'Attachments from the original email.',
       emitEvent: false,
+      announceRequesterReply: true,
     });
 
     expect(announceMock).not.toHaveBeenCalled();
+    expect(replyMock).not.toHaveBeenCalled();
     expect(db.select).not.toHaveBeenCalled();
     expect(noteActivity).toHaveBeenCalledWith(db, TICKET_ID);
   });

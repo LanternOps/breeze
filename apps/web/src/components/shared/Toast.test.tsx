@@ -425,3 +425,11 @@ describe('ToastContainer over overlays (#11821)', () => {
     overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
   });
 });
+
+it('announces info politely with a neutral message icon', () => {
+  render(<ToastContainer />);
+  act(() => showToast({ type: 'info', message: 'New reply' }));
+  const toast = screen.getByRole('status');
+  expect(toast).toHaveAttribute('aria-live', 'polite');
+  expect(toast.querySelector('.lucide-message-square')).toHaveClass('text-muted-foreground');
+});

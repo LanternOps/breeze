@@ -21,6 +21,8 @@
  */
 import './loadEnv';
 
+import { appendFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { beforeAll, afterAll, beforeEach } from 'vitest';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
@@ -403,15 +405,32 @@ export async function cleanupRedis() {
 // Global setup hooks for vitest
 let catalogBefore: CatalogSnapshot | undefined;
 
+// Vitest isolates each file. Aggregate here so profiling adds one local write
+// per file, even in suites with hundreds of database resets. retry-shard owns
+// the temporary file and gives each process and attempt a separate path.
+const profilePath = process.env.BREEZE_INTEGRATION_PROFILE;
+const profile = { resetMs: 0, resets: 0, catalogMs: 0, snapshots: 0 };
+const now = performance.now.bind(performance);
+
+async function catalogSnapshot() {
+  const start = now();
+  try {
+    return await snapshotSharedCatalog(testClient);
+  } finally {
+    profile.catalogMs += now() - start;
+    profile.snapshots++;
+  }
+}
+
 beforeAll(async () => {
   await setupIntegrationTests();
-  catalogBefore = await snapshotSharedCatalog(testClient);
+  catalogBefore = await catalogSnapshot();
 });
 
 afterAll(async () => {
   try {
     if (catalogBefore) {
-      const drift = sharedCatalogDrift(catalogBefore, await snapshotSharedCatalog(testClient));
+      const drift = sharedCatalogDrift(catalogBefore, await catalogSnapshot());
       if (drift.length > 0) {
         throw new Error(
           `This file left ${drift.length} shared schema object(s) different from how it found them (#12773). `
@@ -421,12 +440,26 @@ afterAll(async () => {
       }
     }
   } finally {
+    if (profilePath) {
+      try {
+        appendFileSync(profilePath, `${JSON.stringify(profile)}\n`);
+      } catch {
+        // A profiling failure must never replace the guard error or skip teardown.
+        console.warn('Could not record integration hook timings');
+      }
+    }
     await teardownIntegrationTests();
   }
 });
 
 beforeEach(async () => {
-  await cleanupDatabase();
+  const start = now();
+  try {
+    await cleanupDatabase();
+  } finally {
+    profile.resetMs += now() - start;
+    profile.resets++;
+  }
   // #8050 — the agent-auth negative cache is in-process state that outlives
   // the truncate above: a rejection cached against one test's (agentId, token)
   // must not answer the next test, which may seed that same pair as valid.

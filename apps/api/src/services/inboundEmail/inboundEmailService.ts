@@ -1165,9 +1165,15 @@ async function appendInboundComment(
   const ticketId = ticket.id;
   const senderContactId = await senderContactIdFor(n, ticket.orgId);
   const senderPortalUserId = sender?.id ?? null;
+  const staff = await loadPartnerStaffAccess(n.from, partnerId);
+  const role = emailAuthorRole({
+    ticket, senderPortalUserId, senderContactId,
+    ...(staff ? { fromEmail: n.from, technicianEmail: n.from } : {}),
+  });
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
-    authorRole: emailAuthorRole({ ticket, senderPortalUserId, senderContactId }),
+    authorRole: role,
+    announceRequesterReply: role !== 'technician',
     senderPortalUserId,
     senderContactId,
     authorName,

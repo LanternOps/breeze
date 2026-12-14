@@ -15,7 +15,8 @@ import { ticketsRoutes } from '../../routes/tickets';
 import { createAssistRequest } from '../../services/assistRequests/create';
 import { listAssistRequests } from '../../services/assistRequests/list';
 import { assistRecipientRef } from '../../services/assistRequests/recipients';
-import { replyToAssistRequest } from '../../services/assistRequests/reply';
+import { readAssistRequest, replyToAssistRequest } from '../../services/assistRequests/reply';
+import { getAssistRequestsUnread } from '../../services/assistRequests/unread';
 import { getAssistRequestThread } from '../../services/assistRequests/thread';
 import { mintPrincipalToken } from '../../services/helperPrincipalTokens';
 import { createAccessToken } from '../../services/jwt';
@@ -218,6 +219,35 @@ describe('technician-started Assist requests', () => {
     }, f.inHelper);
     expect(reply?.status).toBe(201);
     expect((await thread())?.messages.at(-1)).toMatchObject({ from: 'you', body: 'Printing works now.' });
+  });
+
+  it('/unread marks a technician-started request as started until the person reads it; a form request never', async () => {
+    const f = await fixture();
+    const staff = { kind: 'user' as const, userId: f.user.id, name: f.user.name, email: f.user.email };
+    const unread = () => f.inHelper(() => getAssistRequestsUnread(f.device, f.principal));
+    const entry = async (id: string) => (await unread()).unread.find((item) => item.id === id);
+
+    const response = await f.start();
+    expect(response.status).toBe(201);
+    const { requestId, ticketId } = await response.json() as AssistRequestStartResult;
+    const form = await f.createForm();
+    const [formRow] = await f.inHelper(() => db.select({ id: assistRequests.id }).from(assistRequests)
+      .where(eq(assistRequests.ticketId, form.ticketId)));
+    // A staff reply makes the form request unread too.
+    await withDbAccessContext(f.technician, () => addTicketComment(form.ticketId,
+      { content: 'Checking the printer.', isPublic: true }, staff));
+
+    const started = await entry(requestId);
+    expect(started).toStrictEqual({ id: requestId, activitySeq: expect.any(String), started: true });
+    expect(await entry(formRow!.id)).toStrictEqual({ id: formRow!.id, activitySeq: expect.any(String) });
+
+    // The person reads it; a later technician message makes it unread again, but no longer started.
+    expect(await readAssistRequest(f.device, f.principal, requestId, started!.activitySeq, f.inHelper)).toBeTruthy();
+    expect(await entry(requestId)).toBeUndefined();
+    await withDbAccessContext(f.technician, () => addTicketComment(ticketId,
+      { content: 'Did that help?', isPublic: true }, staff));
+    expect(await entry(requestId)).toStrictEqual({ id: requestId, activitySeq: expect.any(String) });
+    expect(await entry(formRow!.id)).toStrictEqual({ id: formRow!.id, activitySeq: expect.any(String) });
   });
 
   it('lists only live and recently ended accounts and rejects the newest moved credential', async () => {

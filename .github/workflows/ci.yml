@@ -4732,8 +4732,12 @@ jobs:
           FORCE_HTTPS=false
           EOF
 
+      - name: Pull smoke dependencies
+        shell: bash
+        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci config --format json | node scripts/smoke-pull.mjs
+
       - name: Start containers from shared images
-        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci up --no-build -d
+        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci up --no-build -d --pull never
 
       - name: Wait for API ready (DB + Redis)
         run: |
@@ -4981,7 +4985,8 @@ jobs:
   guided-setup-smoke:
     name: Guided Setup Smoke (self-host installer)
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, changes, build-smoke-images]
+    # The installer consumes the images. CI Success checks lint and typecheck independently.
+    needs: [changes, build-smoke-images]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.portal == 'true')
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
@@ -5036,14 +5041,17 @@ jobs:
           # first (as the guided smoke's own login() helper does) and carry it
           # through the login via a cookie jar.
           COOKIE_JAR=$(mktemp)
-          BOOTSTRAP_STATUS=$(curl -sk -o /dev/null -w '%{http_code}' -c "${COOKIE_JAR}" \
+          # Keep the actual localhost origin while using the host port Docker assigned after reboot.
+          CADDY_HTTPS=$(docker port breeze-caddy 443/tcp)
+          [[ "${CADDY_HTTPS}" =~ ^127\.0\.0\.1:[0-9]+$ ]] || exit 1
+          BOOTSTRAP_STATUS=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -sk -o /dev/null -w '%{http_code}' -c "${COOKIE_JAR}" \
             -H 'Origin: https://localhost' \
             -X POST https://localhost/api/v1/auth/browser-binding/bootstrap)
           if [ "${BOOTSTRAP_STATUS}" != "204" ]; then
             echo "ERROR: auth binding bootstrap failed with ${BOOTSTRAP_STATUS} (expected 204)"
             exit 1
           fi
-          LOGIN_BODY=$(curl -skf -X POST https://localhost/api/v1/auth/login \
+          LOGIN_BODY=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -skf -X POST https://localhost/api/v1/auth/login \
             -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" \
             -H 'Content-Type: application/json' \
             -H 'Origin: https://localhost' \
@@ -5053,7 +5061,7 @@ jobs:
             exit 1
           }
           TOKEN=$(jq -er '.tokens.accessToken' <<<"${LOGIN_BODY}")
-          RESPONSE=$(curl -sk -o /tmp/guided-trust-response -w '%{http_code}' \
+          RESPONSE=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -sk -o /tmp/guided-trust-response -w '%{http_code}' \
             -X POST https://localhost/api/v1/remote/sessions \
             -H "Authorization: Bearer ${TOKEN}" \
             -H 'Content-Type: application/json' \

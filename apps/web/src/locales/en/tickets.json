@@ -88,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} unread reply",
+    "unreadReplies_other": "{{count}} unread replies",
+    "emptyUnreadReplies": "No tickets have unread replies.",
+    "clearUnreadReplies": "Show all tickets",
     "empty": "No tickets match.",
     "clearFilters": "Clear filters",
     "ariaLabel": "Ticket queue",
@@ -158,6 +162,10 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Reply to {{name}} · via Breeze Assist",
+      "email": "Reply to {{name}} · via email"
+    },
     "pendingSend": "Sending…",
     "failedSend": "Not sent: {{error}}",
     "dismissSend": "Dismiss",
@@ -194,11 +202,17 @@
     },
     "modeLabel": "Comment visibility",
     "recipient": {
-      "emails": "Emails {{recipient}}",
       "none": "No requester email on file. The reply is saved to the ticket and nobody is emailed."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "Email",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} started this request",
+    "startedRequestUnnamed": "A technician started this request",
     "showEarlier": "Show earlier",
     "aiReplyBadge": "AI assistant",
     "aiReplyApprovedBy": "approved by {{name}}",
@@ -380,6 +394,8 @@
     "selectPlaceholder": "Select…"
   },
   "ticketsPage": {
+    "unreadReplies": "Unread replies",
+    "waitingForTechnician": "Waiting for technician",
     "title": "Tickets",
     "createTicket": "Create ticket",
     "reviewQueue": "Review queue",
@@ -781,6 +797,7 @@
       "takeOver": "Take over live",
       "confirmTakeOver": "Take over live from {{name}}?",
       "elsewhere": "You are live on {{number}}.",
+      "elsewhereLink": "You are live on",
       "elsewhereUnknown": "You are live on another ticket.",
       "switchHere": "Leave it and join here",
       "continueHere": "Continue live here",

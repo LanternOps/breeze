@@ -32,6 +32,7 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
+const replyMock = vi.hoisted(() => vi.fn());
 const { createTicketMock, portalCommentMutableMock, editTicketCommentMock, deleteTicketCommentMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   createTicketMock: vi.fn(),
   portalCommentMutableMock: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('../../services/ticketService', () => ({
   editTicketComment: editTicketCommentMock,
   deleteTicketComment: deleteTicketCommentMock,
   announceCustomerComment: announceCustomerCommentMock,
+  writeRequesterRepliedOutbox: replyMock,
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
     code?: string;
@@ -1039,6 +1041,11 @@ describe('POST /tickets/:id/comments', () => {
     it('announces the new comment once, on the locked ticket', async () => {
       const res = await post();
       expect(res.status).toBe(201);
+      expect(replyMock).toHaveBeenCalledExactlyOnceWith({
+        ticketId: TICKET_ID, orgId: 'o-1', commentId: COMMENT_FIXTURE.id,
+        previousTicketId: null, channel: 'portal', liveUserId: null,
+      });
+      expect(announceCustomerCommentMock).toHaveBeenCalledBefore(replyMock);
       expect(announceCustomerCommentMock).toHaveBeenCalledTimes(1);
       expect(announceCustomerCommentMock).toHaveBeenCalledWith({
         ticketId: TICKET_ID,
