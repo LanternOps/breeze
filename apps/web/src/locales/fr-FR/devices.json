@@ -1477,7 +1477,16 @@
     "scriptOnGroupsPrompt_other": "Choisissez un script à exécuter sur {{count}} groupes sélectionnés.",
     "policyOnGroupsPrompt_one": "Attribuez une stratégie à {{count}} groupe sélectionné.",
     "policyOnGroupsPrompt_many": "Attribuez une stratégie à {{count}} de groupes sélectionnés.",
-    "policyOnGroupsPrompt_other": "Attribuez une stratégie à {{count}} groupes sélectionnés."
+    "policyOnGroupsPrompt_other": "Attribuez une stratégie à {{count}} groupes sélectionnés.",
+    "review": {
+      "admitted_one": "{{count}} admis",
+      "admitted_other": "{{count}} admis",
+      "proposed_one": "{{count}} proposé",
+      "proposed_other": "{{count}} proposés",
+      "toReview_one": "{{count}} à examiner",
+      "toReview_other": "{{count}} à examiner",
+      "filter": "À examiner"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Impossible de récupérer l’inventaire matériel",
@@ -5587,7 +5596,57 @@
     "lagHint": "La fenêtre temporelle de cette règle est inférieure à {{minutes}} minutes. Les règles qui dépendent du temps sont réévaluées toutes les {{minutes}} minutes. La mise à jour de l’appartenance au groupe peut donc avoir jusqu’à {{minutes}} minutes de retard.",
     "notSavedTitle": "Non enregistré avec le groupe",
     "nameRequired": "Le nom du groupe est obligatoire.",
-    "conditionRequired": "Ajoutez au moins une condition de filtre à un groupe dynamique."
+    "conditionRequired": "Ajoutez au moins une condition de filtre à un groupe dynamique.",
+    "reviewChange": {
+      "title": "Confirmer le changement de révision",
+      "message": "Cet enregistrement fait entrer des groupes en révision ou les en fait sortir. Les tâches d’un groupe en révision s’exécutent uniquement sur les appareils qu’une personne admet.",
+      "changedAgain": "Les groupes ont changé après votre confirmation. Vérifiez les changements ci-dessous et confirmez à nouveau.",
+      "thisGroup": "{{name}} (ce groupe)",
+      "otherGroup": "Un autre groupe qui utilise celui-ci",
+      "enters": "Entre en révision",
+      "leaves": "Sort de la révision",
+      "runsOnMembersNow_one": "S’exécute actuellement sur {{count}} membre.",
+      "runsOnMembersNow_other": "S’exécute actuellement sur {{count}} membres.",
+      "enterEffect": "Les tâches de ce groupe s’exécuteront sur 0 appareil jusqu’à ce que des membres soient admis.",
+      "openReviewList": "Ouvrir la liste de révision",
+      "opensInNewTab": "(s’ouvre dans un nouvel onglet)",
+      "runsOnAdmittedNow_one": "S’exécute actuellement sur {{count}} appareil admis.",
+      "runsOnAdmittedNow_other": "S’exécute actuellement sur {{count}} appareils admis.",
+      "runsOnMembersAfter_one": "Après l’enregistrement, il s’exécute sur son {{count}} membre.",
+      "runsOnMembersAfter_other": "Après l’enregistrement, il s’exécute sur les {{count}} membres.",
+      "usedBy": "Utilisé par",
+      "usedByNothing": "Rien ne s’exécute sur ce groupe.",
+      "kind": {
+        "policy_assignment": "Stratégie",
+        "automation": "Automatisation",
+        "flow": "Flux"
+      },
+      "hidden": {
+        "policy_assignment_one": "et {{count}} stratégie que vous ne pouvez pas voir",
+        "policy_assignment_other": "et {{count}} stratégies que vous ne pouvez pas voir",
+        "automation_one": "et {{count}} automatisation que vous ne pouvez pas voir",
+        "automation_other": "et {{count}} automatisations que vous ne pouvez pas voir",
+        "flow_one": "et {{count}} flux que vous ne pouvez pas voir",
+        "flow_other": "et {{count}} flux que vous ne pouvez pas voir"
+      },
+      "more_one": "et {{count}} autre",
+      "more_other": "et {{count}} autres",
+      "confirm": "Confirmer et enregistrer",
+      "keepEditing": "Continuer à modifier",
+      "removal": {
+        "title": "Retirer les appareils que la nouvelle règle ne couvre pas ?",
+        "message_one": "Retirer aussi l’appareil admis ({{count}}) que la nouvelle règle ne couvre pas ?",
+        "message_other": "Retirer aussi les {{count}} appareils admis que la nouvelle règle ne couvre pas ?",
+        "keepNote": "Si vous les gardez, ils restent admis et les tâches continuent de s’exécuter sur eux. La liste de révision les affiche comme proposés au retrait.",
+        "confirm": "Les retirer",
+        "keep": "Les garder admis",
+        "removed_one": "{{count}} appareil retiré des appareils admis.",
+        "removed_other": "{{count}} appareils retirés des appareils admis.",
+        "partial": "{{removed}} appareils sur {{total}} retirés. Les autres ont changé après l’enregistrement ; vérifiez la liste de révision.",
+        "nothingLeft": "Aucun appareil admis n’est proposé au retrait pour le moment.",
+        "failed": "Impossible de retirer les appareils. Ils restent admis."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "Évalué {{time}}",
@@ -5754,6 +5813,46 @@
       "handoffFailed": "La sélection n’a pas pu être transmise à Logiciels. Sélectionnez moins d’appareils ou réessayez.",
       "selectionGone": "La sélection d’appareils n’est plus disponible. Sélectionnez à nouveau les appareils sur la page Appareils.",
       "unavailable": "Votre compte ne peut pas déployer de logiciels."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "Décisions de revue pour {{group}}",
+      "admit": "Admettre",
+      "dismiss": "Rejeter",
+      "remove": "Retirer",
+      "keep": "Garder admis",
+      "undismiss": "Annuler le rejet",
+      "confirmAdmitTitle_one": "Admettre {{count}} appareil dans {{group}} ?",
+      "confirmAdmitTitle_other": "Admettre {{count}} appareils dans {{group}} ?",
+      "confirmAdmitMessage_one": "Les tâches de ce groupe s’exécuteront sur cet appareil.",
+      "confirmAdmitMessage_other": "Les tâches de ce groupe s’exécuteront sur ces appareils.",
+      "confirmRemoveTitle_one": "Retirer {{count}} appareil de {{group}} ?",
+      "confirmRemoveTitle_other": "Retirer {{count}} appareils de {{group}} ?",
+      "confirmRemoveMessage_one": "Les tâches de ce groupe ne s’exécuteront plus sur cet appareil.",
+      "confirmRemoveMessage_other": "Les tâches de ce groupe ne s’exécuteront plus sur ces appareils.",
+      "errorFallback": "Impossible d’enregistrer la décision de revue.",
+      "noneDecided": "Aucun appareil n’a été modifié.",
+      "outcome": {
+        "admit_one": "{{count}} admis",
+        "admit_other": "{{count}} admis",
+        "dismiss_one": "{{count}} rejeté",
+        "dismiss_other": "{{count}} rejetés",
+        "remove_one": "{{count}} retiré",
+        "remove_other": "{{count}} retirés",
+        "keep_one": "{{count}} conservé",
+        "keep_other": "{{count}} conservés",
+        "undismiss_one": "{{count}} rétabli",
+        "undismiss_other": "{{count}} rétablis",
+        "notMember_one": "{{count}} non membre",
+        "notMember_other": "{{count}} non membres",
+        "noAccess_one": "{{count}} hors de votre accès",
+        "noAccess_other": "{{count}} hors de votre accès",
+        "notAdmitted_one": "{{count}} non admis",
+        "notAdmitted_other": "{{count}} non admis",
+        "notDismissed_one": "{{count}} non rejeté",
+        "notDismissed_other": "{{count}} non rejetés"
+      }
     }
   }
 }

@@ -603,6 +603,17 @@
         "skips_other": "{{features}} ignorarão este grupo.",
         "applies_one": "{{features}} continua valendo.",
         "applies_other": "{{features}} continuam valendo."
+      },
+      "admissions": {
+        "runsOn_one": "Executa em {{count}} dispositivo admitido.",
+        "runsOn_other": "Executa em {{count}} dispositivos admitidos.",
+        "runsOnNone": "Executa em 0 dispositivos até que membros sejam admitidos.",
+        "policyRunsOn_one": "Scripts e automações desta política executam em {{count}} dispositivo admitido.",
+        "policyRunsOn_other": "Scripts e automações desta política executam em {{count}} dispositivos admitidos.",
+        "policyRunsOnNone": "Scripts e automações desta política executam em 0 dispositivos até que membros sejam admitidos.",
+        "proposed_one": "{{count}} proposta não está admitida.",
+        "proposed_other": "{{count}} propostas não estão admitidas.",
+        "review": "Revisar"
       }
     }
   },

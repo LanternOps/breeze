@@ -133,6 +133,7 @@ export default function AutomationsPage() {
   // the cancel route re-checks this on every request.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const [automations, setAutomations] = useState<Automation[]>([]);
+  const targetGroupByAutomation = useRef<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -174,6 +175,20 @@ export default function AutomationsPage() {
       // monitor, not Jobs an operator manages here — hide them from the list.
       // (Non-monitor-managed automations still show, including agent-managed
       // ones, which render read-only inline instead of being hidden — #3824.)
+      // The target lives in `conditions`; remember the single device group an
+      // automation targets so its run history can link to that group's review list.
+      const groups = new Map<string, string>();
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (!isPlainRecord(row) || row.orgId === null) continue;
+          const id = asString(row.id);
+          const target = isPlainRecord(row.conditions) ? row.conditions : null;
+          if (id && target?.type === 'groups' && Array.isArray(target.groupIds) && target.groupIds.length === 1 && typeof target.groupIds[0] === 'string') {
+            groups.set(id, target.groupIds[0]);
+          }
+        }
+      }
+      targetGroupByAutomation.current = groups;
       setAutomations(
         Array.isArray(rows)
           ? rows.map((row: unknown) => toListAutomation(row, stableT)).filter((automation) => !automation.managedByMonitorId)
@@ -469,6 +484,7 @@ export default function AutomationsPage() {
           automationName={selectedAutomation.name}
           permissions={permissions}
           canManagePartnerWide={canManagePartnerWide}
+          reviewGroupIdForRun={() => targetGroupByAutomation.current.get(selectedAutomation.id) ?? null}
         />
       )}
     </div>

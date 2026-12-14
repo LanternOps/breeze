@@ -459,7 +459,7 @@ export function DeviceTargetSelector({
                             ({t('filters.targets.deviceCount', { count: group.deviceCount })})
                           </span>
                         )}
-                        {checked && <GroupExecutionNotice verdict={verdicts.verdictFor(group.id)} className="mt-1" />}
+                        {checked && <GroupExecutionNotice verdict={verdicts.verdictFor(group.id)} reviewable={!partnerGroups} className="mt-1" />}
                       </div>
                     </label>
                   );

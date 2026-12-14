@@ -1477,7 +1477,16 @@
     "scriptOnGroupsPrompt_other": "Seçili {{count}} grupta çalıştırılacak bir betik seçin.",
     "policyOnGroupsPrompt_one": "Seçili {{count}} gruba bir politika atayın.",
     "policyOnGroupsPrompt_many": "Seçili {{count}} gruba bir politika atayın.",
-    "policyOnGroupsPrompt_other": "Seçili {{count}} gruba bir politika atayın."
+    "policyOnGroupsPrompt_other": "Seçili {{count}} gruba bir politika atayın.",
+    "review": {
+      "admitted_one": "{{count}} kabul edildi",
+      "admitted_other": "{{count}} kabul edildi",
+      "proposed_one": "{{count}} önerildi",
+      "proposed_other": "{{count}} önerildi",
+      "toReview_one": "{{count}} incelenecek",
+      "toReview_other": "{{count}} incelenecek",
+      "filter": "İnceleme gerekiyor"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Donanım envanteri getirilemedi",
@@ -5587,7 +5596,57 @@
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
-    "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin."
+    "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",
+    "reviewChange": {
+      "title": "İnceleme değişikliğini onaylayın",
+      "message": "Bu kayıt grupları incelemeye alıyor veya incelemeden çıkarıyor. İncelemedeki bir gruptaki işler yalnızca bir kişinin kabul ettiği cihazlarda çalışır.",
+      "changedAgain": "Onayınızdan sonra gruplar değişti. Aşağıdaki değişiklikleri kontrol edip yeniden onaylayın.",
+      "thisGroup": "{{name}} (bu grup)",
+      "otherGroup": "Bu grubu kullanan başka bir grup",
+      "enters": "İncelemeye giriyor",
+      "leaves": "İncelemeden çıkıyor",
+      "runsOnMembersNow_one": "Şu anda {{count}} üyede çalışıyor.",
+      "runsOnMembersNow_other": "Şu anda {{count}} üyede çalışıyor.",
+      "enterEffect": "Üyeler kabul edilene kadar bu gruptaki işler 0 cihazda çalışacak.",
+      "openReviewList": "İnceleme listesini aç",
+      "opensInNewTab": "(yeni sekmede açılır)",
+      "runsOnAdmittedNow_one": "Şu anda kabul edilmiş {{count}} cihazda çalışıyor.",
+      "runsOnAdmittedNow_other": "Şu anda kabul edilmiş {{count}} cihazda çalışıyor.",
+      "runsOnMembersAfter_one": "Kaydettikten sonra {{count}} üyesinde çalışır.",
+      "runsOnMembersAfter_other": "Kaydettikten sonra {{count}} üyesinin tümünde çalışır.",
+      "usedBy": "Kullanan",
+      "usedByNothing": "Bu grupta hiçbir şey çalışmıyor.",
+      "kind": {
+        "policy_assignment": "İlke",
+        "automation": "Otomasyon",
+        "flow": "Akış"
+      },
+      "hidden": {
+        "policy_assignment_one": "ve göremediğiniz {{count}} ilke",
+        "policy_assignment_other": "ve göremediğiniz {{count}} ilke",
+        "automation_one": "ve göremediğiniz {{count}} otomasyon",
+        "automation_other": "ve göremediğiniz {{count}} otomasyon",
+        "flow_one": "ve göremediğiniz {{count}} akış",
+        "flow_other": "ve göremediğiniz {{count}} akış"
+      },
+      "more_one": "ve {{count}} tane daha",
+      "more_other": "ve {{count}} tane daha",
+      "confirm": "Onayla ve kaydet",
+      "keepEditing": "Düzenlemeye devam et",
+      "removal": {
+        "title": "Yeni kuralın eşleşmediği cihazlar kaldırılsın mı?",
+        "message_one": "Yeni kuralın eşleşmediği kabul edilmiş {{count}} cihaz da kaldırılsın mı?",
+        "message_other": "Yeni kuralın eşleşmediği kabul edilmiş {{count}} cihaz da kaldırılsın mı?",
+        "keepNote": "Tutarsanız kabul edilmiş olarak kalırlar ve işler bu cihazlarda çalışmaya devam eder. İnceleme listesi onları kaldırılması önerilen olarak gösterir.",
+        "confirm": "Kaldır",
+        "keep": "Kabul edilmiş olarak tut",
+        "removed_one": "{{count}} cihaz kabul edilmiş cihazlardan kaldırıldı.",
+        "removed_other": "{{count}} cihaz kabul edilmiş cihazlardan kaldırıldı.",
+        "partial": "{{total}} cihazdan {{removed}} tanesi kaldırıldı. Diğerleri kayıttan sonra değişti; inceleme listesini kontrol edin.",
+        "nothingLeft": "Şu anda kaldırılması önerilen kabul edilmiş cihaz yok.",
+        "failed": "Cihazlar kaldırılamadı. Kabul edilmiş olarak kalıyorlar."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "{{time}} değerlendirildi",
@@ -5754,6 +5813,46 @@
       "handoffFailed": "Seçim Yazılım sayfasına aktarılamadı. Daha az cihaz seçin veya yeniden deneyin.",
       "selectionGone": "Cihaz seçimi artık kullanılamıyor. Cihazları Cihazlar sayfasında yeniden seçin.",
       "unavailable": "Hesabınız yazılım dağıtamaz."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "{{group}} için inceleme kararları",
+      "admit": "Kabul et",
+      "dismiss": "Reddet",
+      "remove": "Kaldır",
+      "keep": "Kabul edilmiş kalsın",
+      "undismiss": "Reddi geri al",
+      "confirmAdmitTitle_one": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
+      "confirmAdmitTitle_other": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
+      "confirmAdmitMessage_one": "Bu gruptaki işler bu cihazda çalışacak.",
+      "confirmAdmitMessage_other": "Bu gruptaki işler bu cihazlarda çalışacak.",
+      "confirmRemoveTitle_one": "{{count}} cihaz {{group}} grubundan kaldırılsın mı?",
+      "confirmRemoveTitle_other": "{{count}} cihaz {{group}} grubundan kaldırılsın mı?",
+      "confirmRemoveMessage_one": "Bu gruptaki işler artık bu cihazda çalışmayacak.",
+      "confirmRemoveMessage_other": "Bu gruptaki işler artık bu cihazlarda çalışmayacak.",
+      "errorFallback": "İnceleme kararı kaydedilemedi.",
+      "noneDecided": "Hiçbir cihaz değişmedi.",
+      "outcome": {
+        "admit_one": "{{count}} kabul edildi",
+        "admit_other": "{{count}} kabul edildi",
+        "dismiss_one": "{{count}} reddedildi",
+        "dismiss_other": "{{count}} reddedildi",
+        "remove_one": "{{count}} kaldırıldı",
+        "remove_other": "{{count}} kaldırıldı",
+        "keep_one": "{{count}} korundu",
+        "keep_other": "{{count}} korundu",
+        "undismiss_one": "{{count}} geri yüklendi",
+        "undismiss_other": "{{count}} geri yüklendi",
+        "notMember_one": "{{count}} üye değil",
+        "notMember_other": "{{count}} üye değil",
+        "noAccess_one": "{{count}} erişiminizin dışında",
+        "noAccess_other": "{{count}} erişiminizin dışında",
+        "notAdmitted_one": "{{count}} kabul edilmemiş",
+        "notAdmitted_other": "{{count}} kabul edilmemiş",
+        "notDismissed_one": "{{count}} reddedilmemiş",
+        "notDismissed_other": "{{count}} reddedilmemiş"
+      }
     }
   }
 }

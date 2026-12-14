@@ -1477,7 +1477,16 @@
     "scriptOnGroupsPrompt_other": "Escolha um script para executar em {{count}} grupos selecionados.",
     "policyOnGroupsPrompt_one": "Atribua uma política a {{count}} grupo selecionado.",
     "policyOnGroupsPrompt_many": "Atribua uma política a {{count}} de grupos selecionados.",
-    "policyOnGroupsPrompt_other": "Atribua uma política a {{count}} grupos selecionados."
+    "policyOnGroupsPrompt_other": "Atribua uma política a {{count}} grupos selecionados.",
+    "review": {
+      "admitted_one": "{{count}} admitido",
+      "admitted_other": "{{count}} admitidos",
+      "proposed_one": "{{count}} proposto",
+      "proposed_other": "{{count}} propostos",
+      "toReview_one": "{{count}} para revisar",
+      "toReview_other": "{{count}} para revisar",
+      "filter": "Precisa de revisão"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Falha ao buscar o inventário de hardware",
@@ -5587,7 +5596,57 @@
     "lagHint": "A janela de tempo desta regra é inferior a {{minutes}} minutos. As regras que dependem do tempo são reavaliadas a cada {{minutes}} minutos, por isso a atualização da associação pode atrasar até {{minutes}} minutos.",
     "notSavedTitle": "Não foi salvo com o grupo",
     "nameRequired": "O nome do grupo é obrigatório.",
-    "conditionRequired": "Adicione pelo menos uma condição de filtro a um grupo dinâmico."
+    "conditionRequired": "Adicione pelo menos uma condição de filtro a um grupo dinâmico.",
+    "reviewChange": {
+      "title": "Confirmar a mudança de revisão",
+      "message": "Este salvamento move grupos para dentro ou para fora da revisão. Os trabalhos em um grupo em revisão são executados apenas nos dispositivos que uma pessoa admite.",
+      "changedAgain": "Os grupos mudaram depois da sua confirmação. Verifique as mudanças abaixo e confirme novamente.",
+      "thisGroup": "{{name}} (este grupo)",
+      "otherGroup": "Outro grupo que usa este",
+      "enters": "Entra em revisão",
+      "leaves": "Sai da revisão",
+      "runsOnMembersNow_one": "Agora é executado em {{count}} membro.",
+      "runsOnMembersNow_other": "Agora é executado em {{count}} membros.",
+      "enterEffect": "Os trabalhos neste grupo serão executados em 0 dispositivos até que membros sejam admitidos.",
+      "openReviewList": "Abrir lista de revisão",
+      "opensInNewTab": "(abre em uma nova aba)",
+      "runsOnAdmittedNow_one": "Agora é executado em {{count}} dispositivo admitido.",
+      "runsOnAdmittedNow_other": "Agora é executado em {{count}} dispositivos admitidos.",
+      "runsOnMembersAfter_one": "Depois de salvar, é executado no seu {{count}} membro.",
+      "runsOnMembersAfter_other": "Depois de salvar, é executado em todos os {{count}} membros.",
+      "usedBy": "Usado por",
+      "usedByNothing": "Nada é executado neste grupo.",
+      "kind": {
+        "policy_assignment": "Política",
+        "automation": "Automação",
+        "flow": "Fluxo"
+      },
+      "hidden": {
+        "policy_assignment_one": "e {{count}} política que você não pode ver",
+        "policy_assignment_other": "e {{count}} políticas que você não pode ver",
+        "automation_one": "e {{count}} automação que você não pode ver",
+        "automation_other": "e {{count}} automações que você não pode ver",
+        "flow_one": "e {{count}} fluxo que você não pode ver",
+        "flow_other": "e {{count}} fluxos que você não pode ver"
+      },
+      "more_one": "e mais {{count}}",
+      "more_other": "e mais {{count}}",
+      "confirm": "Confirmar e salvar",
+      "keepEditing": "Continuar editando",
+      "removal": {
+        "title": "Remover os dispositivos que a nova regra não inclui?",
+        "message_one": "Remover também o {{count}} dispositivo admitido que a nova regra não inclui?",
+        "message_other": "Remover também os {{count}} dispositivos admitidos que a nova regra não inclui?",
+        "keepNote": "Se você os mantiver, eles continuam admitidos e os trabalhos continuam sendo executados neles. A lista de revisão os mostra como propostos para remoção.",
+        "confirm": "Removê-los",
+        "keep": "Mantê-los admitidos",
+        "removed_one": "{{count}} dispositivo removido dos dispositivos admitidos.",
+        "removed_other": "{{count}} dispositivos removidos dos dispositivos admitidos.",
+        "partial": "{{removed}} de {{total}} dispositivos removidos. Os outros mudaram depois do salvamento; verifique a lista de revisão.",
+        "nothingLeft": "Nenhum dispositivo admitido está proposto para remoção agora.",
+        "failed": "Não foi possível remover os dispositivos. Eles continuam admitidos."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "Avaliado {{time}}",
@@ -5754,6 +5813,46 @@
       "handoffFailed": "Não foi possível levar a seleção para Software. Selecione menos dispositivos ou tente novamente.",
       "selectionGone": "A seleção de dispositivos não está mais disponível. Selecione os dispositivos novamente na página Dispositivos.",
       "unavailable": "Sua conta não pode implantar software."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "Decisões de revisão para {{group}}",
+      "admit": "Admitir",
+      "dismiss": "Descartar",
+      "remove": "Remover",
+      "keep": "Manter admitido",
+      "undismiss": "Desfazer descarte",
+      "confirmAdmitTitle_one": "Admitir {{count}} dispositivo em {{group}}?",
+      "confirmAdmitTitle_other": "Admitir {{count}} dispositivos em {{group}}?",
+      "confirmAdmitMessage_one": "Os trabalhos deste grupo serão executados nele.",
+      "confirmAdmitMessage_other": "Os trabalhos deste grupo serão executados neles.",
+      "confirmRemoveTitle_one": "Remover {{count}} dispositivo de {{group}}?",
+      "confirmRemoveTitle_other": "Remover {{count}} dispositivos de {{group}}?",
+      "confirmRemoveMessage_one": "Os trabalhos deste grupo deixarão de ser executados nele.",
+      "confirmRemoveMessage_other": "Os trabalhos deste grupo deixarão de ser executados neles.",
+      "errorFallback": "Não foi possível salvar a decisão de revisão.",
+      "noneDecided": "Nenhum dispositivo foi alterado.",
+      "outcome": {
+        "admit_one": "{{count}} admitido",
+        "admit_other": "{{count}} admitidos",
+        "dismiss_one": "{{count}} descartado",
+        "dismiss_other": "{{count}} descartados",
+        "remove_one": "{{count}} removido",
+        "remove_other": "{{count}} removidos",
+        "keep_one": "{{count}} mantido",
+        "keep_other": "{{count}} mantidos",
+        "undismiss_one": "{{count}} restaurado",
+        "undismiss_other": "{{count}} restaurados",
+        "notMember_one": "{{count}} não é membro",
+        "notMember_other": "{{count}} não são membros",
+        "noAccess_one": "{{count}} fora do seu acesso",
+        "noAccess_other": "{{count}} fora do seu acesso",
+        "notAdmitted_one": "{{count}} não admitido",
+        "notAdmitted_other": "{{count}} não admitidos",
+        "notDismissed_one": "{{count}} não descartado",
+        "notDismissed_other": "{{count}} não descartados"
+      }
     }
   }
 }

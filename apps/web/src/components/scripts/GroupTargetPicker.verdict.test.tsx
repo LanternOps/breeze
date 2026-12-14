@@ -99,3 +99,35 @@ describe('script run group verdicts', () => {
     expect(execute().disabled).toBe(false);
   });
 });
+
+describe('script run reviewed-group notice', () => {
+  const admissions = { source: 'admissions', memberCount: 5, admitted: 2, proposed: 3, removalProposed: 0 };
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/groups/execution-verdicts') {
+        const { groupIds } = JSON.parse(String(init!.body)) as { groupIds: string[] };
+        return respond({ data: groupIds.map((groupId) => ({ groupId, execution: admissions })) });
+      }
+      const match = url.match(/^\/device-groups\/([^/]+)\/devices/);
+      if (match) return respond({ data: [{ deviceId: 'd-1', hostname: 'd-1', status: 'online', osType: 'windows' }] });
+      return respond({ data: [
+        { id: 'g-rev', name: 'Reviewed', type: 'dynamic', deviceCount: 5, orgId: 'o-1', ownerScope: 'organization' },
+        { id: 'g-prev', name: 'Partner reviewed', type: 'dynamic', deviceCount: 5, orgId: null, ownerScope: 'partner' },
+      ] });
+    });
+  });
+
+  it('links an organization group to its review list', async () => {
+    await choose('g-rev');
+    const notice = await screen.findByTestId('group-execution-notice-g-rev');
+    expect(notice.textContent).toContain('Runs on 2 admitted devices');
+    expect(notice.querySelector('[data-testid="group-execution-review-link"]')).not.toBeNull();
+  });
+
+  it('shows the counts without a review link for a partner-wide group', async () => {
+    await choose('g-prev');
+    const notice = await screen.findByTestId('group-execution-notice-g-prev');
+    expect(notice.textContent).toContain('Runs on 2 admitted devices');
+    expect(notice.querySelector('[data-testid="group-execution-review-link"]')).toBeNull();
+  });
+});

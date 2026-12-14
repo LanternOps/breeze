@@ -603,6 +603,17 @@
         "skips_other": "{{features}} salteranno questo gruppo.",
         "applies_one": "{{features}} si applica comunque.",
         "applies_other": "{{features}} si applicano comunque."
+      },
+      "admissions": {
+        "runsOn_one": "Viene eseguito su {{count}} dispositivo ammesso.",
+        "runsOn_other": "Viene eseguito su {{count}} dispositivi ammessi.",
+        "runsOnNone": "Viene eseguito su 0 dispositivi finché non vengono ammessi dei membri.",
+        "policyRunsOn_one": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivo ammesso.",
+        "policyRunsOn_other": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivi ammessi.",
+        "policyRunsOnNone": "Gli script e le automazioni di questa policy vengono eseguiti su 0 dispositivi finché non vengono ammessi dei membri.",
+        "proposed_one": "{{count}} proposta non è ammessa.",
+        "proposed_other": "{{count}} proposte non sono ammesse.",
+        "review": "Rivedi"
       }
     }
   },

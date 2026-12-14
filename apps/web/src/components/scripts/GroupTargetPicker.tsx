@@ -290,7 +290,7 @@ export default function GroupTargetPicker({
                       </span>
                     )}
                   </div>
-                  {checked && <GroupExecutionNotice verdict={verdicts.verdictFor(group.id)} className="mt-1" />}
+                  {checked && <GroupExecutionNotice verdict={verdicts.verdictFor(group.id)} reviewable={!group.partnerWide} className="mt-1" />}
                 </div>
               </label>
             );
