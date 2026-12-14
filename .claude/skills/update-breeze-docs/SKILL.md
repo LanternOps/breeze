@@ -271,9 +271,9 @@ The web app has a context-aware help panel (Cmd+Shift+H) that opens the correct 
 
 3. **Run tests**: `pnpm test --filter=@breeze/shared`
 
-4. **Rebuild docs index** (if docs pages were added/removed/renamed):
+4. **Rebuild the docs index** after editing page content or adding, removing, or renaming a page.
    ```bash
-   pnpm dlx tsx scripts/build-docs-index.ts
+   pnpm exec tsx scripts/build-docs-index.ts
    ```
 
 ### Current route count
@@ -285,7 +285,7 @@ The web app has a context-aware help panel (Cmd+Shift+H) that opens the correct 
 After making edits:
 
 ```bash
-cd apps/docs && npx astro build 2>&1 | tail -10
+cd apps/docs && pnpm exec astro build
 ```
 
 If the build fails (broken import, frontmatter error), fix it before finishing.

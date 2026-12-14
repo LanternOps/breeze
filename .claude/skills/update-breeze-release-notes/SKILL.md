@@ -163,8 +163,10 @@ gh pr view 137 --repo lanternops/breeze --json title,body
 
 ## Build and Verify
 
+In the marketing site checkout, run
+
 ```bash
-cd <marketing-site checkout> && npm run build 2>&1 | tail -5
+npm run build
 ```
 
 Verify build succeeds with no errors. Page count grows as content is added.
