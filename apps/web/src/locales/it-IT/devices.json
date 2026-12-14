@@ -523,31 +523,19 @@
       "leaveHint": "La macchina continua a eseguire l’agente, ma non può essere gestita.",
       "confirm": "Rimuovi"
     },
-    "runScript": "Esegui script",
     "runScriptQueuedLabel": "Esegui script quando online",
     "runScriptQueuedHint": "{{reason}}. Lo script è in coda e verrà eseguito al prossimo contatto del dispositivo.",
     "remoteTools": "Strumenti remoti",
     "reRunAgentInventoryCollectorsSo": "Raccogli subito l’inventario",
     "refresh": "Aggiorna",
-    "reboot": "Riavvia",
     "forceRebootNow": "Forza il riavvio ora",
     "forceRebootHint": "Riavvia subito e chiude le app in esecuzione. Il lavoro non salvato va perso.",
     "forceRebootAgentUpgradeRequired": "Aggiornamento dell'agente richiesto: il riavvio forzato richiede l'agente {{version}} o successivo",
     "forceRebootQueued": "Riavvio forzato in coda per {{hostname}}. Viene eseguito non appena sul dispositivo non è in esecuzione nient'altro.",
-    "wake": "Riattiva",
-    "rebootToSafeMode": "Riavvia in modalità provvisoria",
-    "deploySoftware": "Distribuisci software",
     "clearSessions": "Cancella sessioni",
-    "changeSite": "Cambia sito",
     "moveOrg": "Sposta in un'organizzazione",
-    "exitMaintenance": "Esci dalla manutenzione",
-    "enterMaintenance": "Entra in manutenzione",
-    "decommission": "Rimuovi",
-    "restore": "Ripristina",
-    "permanentlyDelete": "Elimina definitivamente",
     "sendAWakeOnLanPacket": "Invia un pacchetto Wake-on-LAN tramite un agente peer online sulla LAN del dispositivo",
     "power": "Alimentazione",
-    "shutdown": "Arresta",
     "editDetails": "Modifica dettagli",
     "gateHint": {
       "liveSessionOnly": "{{reason}} — il Terminale remoto richiede un agente connesso. I comandi in coda verranno comunque eseguiti alla riconnessione.",
@@ -5761,6 +5749,11 @@
     "live": {
       "changed": "L'elenco è cambiato.",
       "refresh": "Aggiorna"
+    },
+    "deploy": {
+      "handoffFailed": "Non è stato possibile passare la selezione a Software. Seleziona meno dispositivi o riprova.",
+      "selectionGone": "La selezione dei dispositivi non è più disponibile. Seleziona di nuovo i dispositivi nella pagina Dispositivi.",
+      "unavailable": "Il tuo account non può distribuire software."
     }
   }
 }

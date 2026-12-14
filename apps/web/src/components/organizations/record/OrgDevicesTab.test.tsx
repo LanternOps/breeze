@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { ORG_TAB_COLUMN_PRESET, writeColumnVisibility } from '@/components/devices/columnVisibility';
 import OrgDevicesTab, { ORG_DEVICES_LIMIT } from './OrgDevicesTab';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import type { OrgFetch } from './orgRecordFetch';
 import { navigateTo } from '@/lib/navigation';
@@ -15,6 +16,17 @@ vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
 const granted = vi.hoisted(() => new Set<string>(['organizations:write']));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
+}));
+
+const previewState = vi.hoisted(() => ({ available: false, settled: true }));
+vi.mock('@/components/devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: previewState.available, settled: previewState.settled }),
+}));
+
+const listFetch = vi.hoisted(() => vi.fn());
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: listFetch,
 }));
 
 const RECORD_ORG = 'org-record-1';
@@ -63,6 +75,9 @@ describe('OrgDevicesTab', () => {
     useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false } as never);
     granted.clear();
     granted.add('organizations:write');
+    previewState.available = false;
+    previewState.settled = true;
+    listFetch.mockReset();
   });
 
   it('loads warranty through the pinned fetch when the column is enabled', async () => {
@@ -387,5 +402,117 @@ describe('OrgDevicesTab', () => {
     render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme Dental" orgFetch={orgFetch} />);
     await waitFor(() => expect(screen.getByText('acme-laptop-01')).toBeTruthy());
     expect(screen.queryByTestId('org-devices-cap-notice')).toBeNull();
+  });
+});
+
+describe('OrgDevicesTab with the device_list_v2 preview', () => {
+  const summaryRow = (over: Record<string, unknown> = {}) => ({
+    rowId: 'agent:00000000-0000-4000-8000-000000000001',
+    id: '00000000-0000-4000-8000-000000000001',
+    class: 'agent',
+    orgId: RECORD_ORG,
+    orgName: 'Acme',
+    siteId: 'site-1',
+    siteName: 'HQ',
+    hostname: 'acme-laptop-01',
+    displayName: null,
+    status: 'online',
+    os: 'windows',
+    tags: [],
+    ...over,
+  });
+
+  function serveQuery(rows: unknown[]) {
+    const queries: Array<Record<string, any>> = [];
+    listFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/devices/query') {
+        const query = JSON.parse(String(init?.body));
+        queries.push(query);
+        return jsonResponse({
+          data: rows,
+          pagination: { page: 1, pageSize: query.pageSize, total: rows.length },
+          appliedSort: null,
+          evaluatedAt: new Date(0).toISOString(),
+        });
+      }
+      return jsonResponse({ error: 'not found' }, false, 404);
+    });
+    return queries;
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    applyOrgSwitchMock.mockReset();
+    granted.clear();
+    granted.add('organizations:write');
+    listFetch.mockReset();
+    previewState.available = true;
+    previewState.settled = true;
+    window.history.replaceState(null, '', '/');
+    useAuthStore.setState({
+      user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+    } as never);
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizations: [] } as never);
+  });
+
+  it('mounts the shared list pinned to the record org and makes no old-list reads', async () => {
+    const queries = serveQuery([summaryRow()]);
+    const { orgFetch, calls } = makeRecordingOrgFetch({});
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    expect(await screen.findByTestId('org-devices-list-v2')).toBeInTheDocument();
+    expect((await screen.findAllByText('acme-laptop-01')).length).toBeGreaterThan(0);
+    expect(queries[0]).toMatchObject({ scope: { orgIds: [RECORD_ORG] } });
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps the Organization column off while the switcher is on All organizations, and draws the tab defaults', async () => {
+    serveQuery([summaryRow()]);
+    const { orgFetch } = makeRecordingOrgFetch({});
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    await screen.findAllByText('acme-laptop-01');
+    expect(screen.queryByTestId('org-devices-list-v2-table-sort-organization')).toBeNull();
+    expect(screen.getByTestId('org-devices-list-v2-table-sort-os')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-devices-list-v2-table-sort-role')).toBeNull();
+  });
+
+  it('keeps the list settings under org.devices', async () => {
+    serveQuery([summaryRow()]);
+    const { orgFetch } = makeRecordingOrgFetch({});
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    await screen.findAllByText('acme-laptop-01');
+    fireEvent.click(screen.getByTestId('org-devices-list-v2-columns-trigger'));
+    fireEvent.click(within(screen.getByTestId('org-devices-list-v2-columns-option-role')).getByRole('checkbox'));
+    await waitFor(() => expect(window.localStorage.getItem('breeze.list.u1.org.devices')).not.toBeNull());
+  });
+
+  it('shows the none-enrolled copy and Add device button when the org has no devices', async () => {
+    serveQuery([]);
+    const { orgFetch } = makeRecordingOrgFetch({});
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    expect(await screen.findByTestId('org-devices-add')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('org-devices-add'));
+    expect(applyOrgSwitchMock).toHaveBeenCalled();
+  });
+
+  it('shows the spinner and reads nothing until the preview answer settles', async () => {
+    previewState.settled = false;
+    previewState.available = false;
+    const { orgFetch, calls } = makeRecordingOrgFetch({});
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    expect(screen.getByTestId('org-devices-loading')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls).toEqual([]);
+    expect(listFetch.mock.calls.filter(([u]) => u === '/devices/query')).toEqual([]);
+  });
+
+  it('leaves the old list in place when the preview is unavailable', async () => {
+    previewState.available = false;
+    useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false, organizationsLoaded: false, organizations: [] } as never);
+    const { orgFetch, calls } = makeRecordingOrgFetch({ '/devices': () => jsonResponse({ data: [DEVICE] }) });
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    await screen.findByText('acme-laptop-01');
+    expect(calls).toContain(`/devices?limit=${ORG_DEVICES_LIMIT}`);
+    expect(screen.queryByTestId('org-devices-list-v2')).toBeNull();
+    expect(listFetch.mock.calls.filter(([u]) => u === '/devices/query')).toEqual([]);
   });
 });

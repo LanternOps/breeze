@@ -523,31 +523,19 @@
       "leaveHint": "La machine continue d’exécuter l’agent, mais elle ne peut plus être gérée.",
       "confirm": "Retirer"
     },
-    "runScript": "Exécuter un script",
     "runScriptQueuedLabel": "Exécuter le script une fois en ligne",
     "runScriptQueuedHint": "{{reason}}. Le script est mis en file d'attente et s'exécute au prochain contact de l'appareil.",
     "remoteTools": "Outils à distance",
     "reRunAgentInventoryCollectorsSo": "Collecter l’inventaire maintenant",
     "refresh": "Actualiser",
-    "reboot": "Redémarrer",
     "forceRebootNow": "Forcer le redémarrage maintenant",
     "forceRebootHint": "Redémarre immédiatement et ferme les applications en cours. Le travail non enregistré est perdu.",
     "forceRebootAgentUpgradeRequired": "Mise à jour de l'agent requise : le redémarrage forcé nécessite l'agent {{version}} ou une version ultérieure",
     "forceRebootQueued": "Redémarrage forcé mis en file d'attente pour {{hostname}}. Il s'exécute dès que rien d'autre ne s'exécute sur l'appareil.",
-    "wake": "Veillée",
-    "rebootToSafeMode": "Redémarrer en mode sans échec",
-    "deploySoftware": "Déployer un logiciel",
     "clearSessions": "Effacer les sessions",
-    "changeSite": "Changement de site",
     "moveOrg": "Déplacer vers une organisation",
-    "exitMaintenance": "Désactiver la maintenance",
-    "enterMaintenance": "Activer la maintenance",
-    "decommission": "Retirer",
-    "restore": "Restaurer",
-    "permanentlyDelete": "Supprimer définitivement",
     "sendAWakeOnLanPacket": "Envoyez un paquet Wake-on-LAN via un agent pair en ligne sur le LAN de l’appareil",
     "power": "Puissance",
-    "shutdown": "Éteindre",
     "editDetails": "Modifier les détails",
     "gateHint": {
       "liveSessionOnly": "{{reason}} — le terminal distant nécessite un agent connecté. Les commandes en file d'attente s'exécutent tout de même à la reconnexion.",
@@ -5761,6 +5749,11 @@
     "live": {
       "changed": "La liste a changé.",
       "refresh": "Actualiser"
+    },
+    "deploy": {
+      "handoffFailed": "La sélection n’a pas pu être transmise à Logiciels. Sélectionnez moins d’appareils ou réessayez.",
+      "selectionGone": "La sélection d’appareils n’est plus disponible. Sélectionnez de nouveau les appareils dans la page Appareils.",
+      "unavailable": "Votre compte ne peut pas déployer de logiciels."
     }
   }
 }

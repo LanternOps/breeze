@@ -21,6 +21,7 @@ import {
   INTENTIONALLY_UNGATED_BULK_ACTIONS,
   REMOVED_ONLY_BULK_ACTIONS,
 } from '../bulkActionGating';
+import { navigateTo } from '@/lib/navigation';
 import { DEVICE_ACTION_IDS, gatingActionId, type DeviceActionId } from './deviceActions';
 import { DeviceListView, type DeviceListViewProps, type DeviceRowsHandler } from './DeviceListView';
 
@@ -484,11 +485,8 @@ describe('ported: sortable columns (the header asks the server to sort)', () => 
     expect(await (await tbl()).findByText('Org One')).toBeInTheDocument();
   });
 
-  // KNOWN GAP (reported, not fixed here): ObjectList derives its column scope from the
-  // org switcher, not from the `context` DeviceListView is given, so the Organization
-  // column still draws on an org-scoped list while the switcher is on All organizations.
-  // `it.fails` goes red when the gap is fixed: then make it a plain `it`.
-  it.fails('hides the Organization column on an org-scoped list even while the switcher is on All organizations (#5075 W02)', async () => {
+  // Pins that `context.scope: 'org'` removes the Organization column whatever the switcher says.
+  it('hides the Organization column on an org-scoped list even while the switcher is on All organizations (#5075 W02)', async () => {
     // The organization record's Devices tab passes `context: { scope: 'org' }`
     // whatever the switcher points at; the old list's `forceSingleOrg`.
     serve([summary(1)]);
@@ -821,7 +819,13 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
         continue;
       }
       fireEvent.click(control);
-      await waitFor(() => expect(handlers[id as DeviceActionId]).toHaveBeenCalledTimes(1));
+      if (id === 'deploy-software') {
+        // The registry hands the selection to the deploy wizard itself (#13852 W3a3).
+        await waitFor(() => expect(vi.mocked(navigateTo)).toHaveBeenCalledWith(expect.stringMatching(/^\/software#deploy=@[0-9a-f]{32}$/)));
+        vi.mocked(navigateTo).mockClear();
+      } else {
+        await waitFor(() => expect(handlers[id as DeviceActionId]).toHaveBeenCalledTimes(1));
+      }
       enabled.push(id);
     }
     return { enabled, disabled };

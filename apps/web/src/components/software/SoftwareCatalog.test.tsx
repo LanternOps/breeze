@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareCatalog from './SoftwareCatalog';
 import { fetchWithAuth } from '../../stores/auth';
+import { putSelection, takeSelection } from '../../lib/selectionHandoff';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -76,6 +77,11 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
     isPartnerScope: ownerScope.isPartnerScope,
     defaultOwnerScope: 'organization',
   }),
+}));
+
+const perms = vi.hoisted(() => ({ can: (_resource: string, _action: string): boolean => true }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => perms.can(r, a) }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -779,5 +785,131 @@ describe('SoftwareCatalog DNS built-ins (#6958)', () => {
     render(<SoftwareCatalog />);
     expect(await screen.findByTestId('builtin-package-row-sentinelone')).toBeInTheDocument();
     expect(screen.queryByTestId('builtin-package-row-huntress')).not.toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #13852 W3a3: the device list hands its selection over by reference
+// (#deploy=@<nonce>); "all matching" is resolved here on the server.
+// ---------------------------------------------------------------------------
+describe('SoftwareCatalog deploy hand-off by reference (#13852)', () => {
+  const QUERY = {
+    scope: { orgIds: ['org-1'] },
+    class: 'agent',
+    filter: { operator: 'AND', conditions: [{ field: 'software.installed', operator: 'contains', value: 'chrome' }] },
+    page: 1,
+    pageSize: 50,
+  };
+
+  const RESOLUTION = {
+    eligibleIds: ['dev-1', 'dev-2', 'dev-3'],
+    eligibleCount: 3,
+    maxTargets: 500,
+    overCap: false,
+    blockReason: null,
+    skipped: { notAgent: 2 },
+    deviceReportedFields: ['software.installed'],
+  };
+
+  let targetsBodies: unknown[];
+
+  function routeWithTargets(resolution: unknown = RESOLUTION, ok = true) {
+    targetsBodies = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/devices/query/targets') {
+        targetsBodies.push(JSON.parse(String(init?.body)));
+        return Promise.resolve(jsonResponse(ok ? resolution : { error: 'Query timed out' }, ok, ok ? 200 : 503));
+      }
+      if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: [ITEM] }));
+      return Promise.resolve(jsonResponse({ data: null }));
+    });
+  }
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToast.mockReset();
+    window.sessionStorage.clear();
+    perms.can = () => true;
+  });
+
+  it('opens the wizard with every id of a stored selection and deletes it', async () => {
+    routeWithTargets();
+    const ids = Array.from({ length: 600 }, (_, i) => `dev-${i}`);
+    const nonce = putSelection({ mode: 'ids', ids });
+    setHash(`deploy=@${nonce}`);
+    render(<SoftwareCatalog />);
+
+    const wizard = await screen.findByTestId('wizard');
+    expect(wizard).toHaveTextContent(`devices:${ids.join('|')}`);
+    expect(window.location.hash).toBe('');
+    expect(takeSelection(nonce)).toBeNull();
+    expect(targetsBodies).toEqual([]);
+  });
+
+  it('resolves an "all matching" selection through /devices/query/targets for deploy-software and confirms before opening the wizard', async () => {
+    routeWithTargets();
+    const nonce = putSelection({ mode: 'matching', query: QUERY, excluded: ['agent:dev-9'] });
+    setHash(`deploy=@${nonce}`);
+    render(<SoftwareCatalog />);
+
+    const dialog = await screen.findByTestId('software-deploy-matching-confirm');
+    expect(targetsBodies).toEqual([{ query: QUERY, excluded: ['agent:dev-9'], action: 'deploy-software' }]);
+    expect(within(dialog).getByTestId('software-deploy-matching-eligible')).toHaveTextContent('3');
+    expect(within(dialog).getByTestId('software-deploy-matching-skipped-notAgent')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('software-deploy-matching-device-reported')).toBeInTheDocument();
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('software-deploy-matching-confirm-button'));
+    expect(await screen.findByTestId('wizard')).toHaveTextContent('devices:dev-1|dev-2|dev-3');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('keeps the wizard closed when the resolved set is over the cap', async () => {
+    routeWithTargets({ ...RESOLUTION, eligibleIds: [], eligibleCount: 3214, overCap: true });
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+
+    expect(await screen.findByTestId('software-deploy-matching-blocked')).toBeInTheDocument();
+    const confirm = screen.getByTestId('software-deploy-matching-confirm-button');
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(confirm);
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+  });
+
+  it('says the selection is gone when the nonce has nothing stored', async () => {
+    routeWithTargets();
+    setHash(`deploy=@${'f'.repeat(32)}`);
+    render(<SoftwareCatalog />);
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'The device selection is no longer available. Select the devices again on the Devices page.',
+      }),
+    );
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('says why when the server cannot resolve the selection', async () => {
+    routeWithTargets(undefined, false);
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Query timed out' }));
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('software-deploy-matching-confirm')).not.toBeInTheDocument();
+  });
+
+  it('does not resolve a matching selection for an account that cannot deploy', async () => {
+    perms.can = () => false;
+    routeWithTargets();
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'Your account cannot deploy software.' }),
+    );
+    expect(targetsBodies).toEqual([]);
   });
 });

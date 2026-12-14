@@ -149,6 +149,8 @@ export interface DeviceListViewProps {
   gridCard?: (row: DeviceRow) => ReactNode;
   /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
   onRowsLoaded?: (rows: DeviceRow[]) => void;
+  /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
+  defaultColumns?: readonly string[];
   testId?: string;
 }
 
@@ -249,6 +251,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     onMatchingTargets,
     gridCard,
     liveEvents,
+    defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
@@ -348,10 +351,16 @@ export function DeviceListView(props: DeviceListViewProps) {
   }, [fetchCustomFields]);
   const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
-  const columns = useMemo(
-    () => columnsForClass(deviceColumns, listClass, sortNotForClass),
-    [deviceColumns, listClass, sortNotForClass],
-  );
+  const orgScoped = context.scope === 'org';
+  const organizationHidden = t('deviceListV2.columns.organizationHidden');
+  const columns = useMemo(() => {
+    const forClass = columnsForClass(deviceColumns, listClass, sortNotForClass);
+    // Every row of an org-scoped list is one org's: the column is off whatever the switcher says.
+    if (!orgScoped) return forClass;
+    return forClass.map((col) =>
+      col.id === 'organization' ? { ...col, available: () => ({ reason: organizationHidden }) } : col,
+    );
+  }, [deviceColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
   const startChat = useStartChat();
@@ -659,7 +668,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       hashPrefix={hashPrefix}
       label={label}
       columns={columns}
-      defaultColumns={DEVICE_LIST_DEFAULT_COLUMNS as string[]}
+      defaultColumns={defaultColumns as string[]}
       source={source}
       getRowId={deviceRowId}
       getRowLabel={(row) => row.displayName || row.hostname}

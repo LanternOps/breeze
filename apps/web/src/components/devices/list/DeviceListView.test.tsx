@@ -371,3 +371,21 @@ describe('DeviceListView: links and settings from the current Devices page', () 
     expect(queries[0]!.pageSize).toBe(10);
   });
 });
+
+describe('DeviceListView: defaultColumns', () => {
+  it('draws the columns a page names when the account has no saved choice', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ defaultColumns: ['hostname', 'os'] });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-table-sort-status`)).toBeNull();
+  });
+
+  it('draws the standard default columns when the page names none', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView();
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-table-sort-status`)).toBeInTheDocument();
+  });
+});

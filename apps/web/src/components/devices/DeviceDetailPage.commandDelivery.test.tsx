@@ -17,6 +17,12 @@ import DeviceDetailPage from './DeviceDetailPage';
 const DEVICE_ID = '33333333-3333-3333-3333-333333333333';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+// A technician with every grant: the device record's actions are offered by
+// permission (the device list's registry, #13852).
+vi.mock('../../lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/permissions')>()),
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: fetchWithAuthMock };

@@ -527,31 +527,19 @@
       "leaveHint": "A máquina continua executando o agente, mas não pode ser gerenciada.",
       "confirm": "Remover"
     },
-    "runScript": "Executar script",
     "runScriptQueuedLabel": "Executar script quando estiver online",
     "runScriptQueuedHint": "{{reason}}. O script fica na fila e é executado na próxima vez que o dispositivo se conectar.",
     "remoteTools": "Ferramentas remotas",
     "reRunAgentInventoryCollectorsSo": "Coletar inventário agora",
     "refresh": "Atualizar",
-    "reboot": "Reiniciar",
     "forceRebootNow": "Forçar reinicialização agora",
     "forceRebootHint": "Reinicia imediatamente e fecha os apps em execução. O trabalho não salvo é perdido.",
     "forceRebootAgentUpgradeRequired": "Atualização do agente necessária: a reinicialização forçada exige o agente {{version}} ou posterior",
     "forceRebootQueued": "Reinicialização forçada na fila para {{hostname}}. Ela é executada assim que nada mais estiver em execução no dispositivo.",
-    "wake": "Acordar",
-    "rebootToSafeMode": "Reiniciar no modo de segurança",
-    "deploySoftware": "Implantar software",
     "clearSessions": "Limpar sessões",
-    "changeSite": "Alterar site",
     "moveOrg": "Mover para organização",
-    "exitMaintenance": "Sair da manutenção",
-    "enterMaintenance": "Entrar em manutenção",
-    "decommission": "Remover",
-    "restore": "Restaurar",
-    "permanentlyDelete": "Excluir permanentemente",
     "sendAWakeOnLanPacket": "Enviar um pacote Wake-on-LAN por um agente par online na LAN do dispositivo",
     "power": "Energia",
-    "shutdown": "Desligar",
     "editDetails": "Editar detalhes",
     "installHomebrew": "Instalar o Homebrew",
     "restartAgent": "Reiniciar agente",
@@ -5761,6 +5749,11 @@
     "live": {
       "changed": "A lista mudou.",
       "refresh": "Atualizar"
+    },
+    "deploy": {
+      "handoffFailed": "Não foi possível levar a seleção para Software. Selecione menos dispositivos ou tente novamente.",
+      "selectionGone": "A seleção de dispositivos não está mais disponível. Selecione os dispositivos novamente na página Dispositivos.",
+      "unavailable": "Sua conta não pode implantar software."
     }
   }
 }

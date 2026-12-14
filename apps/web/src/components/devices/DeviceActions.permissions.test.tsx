@@ -46,7 +46,7 @@ beforeEach(() => h.granted.clear());
 describe('DeviceActions Wake is permission-gated (#7215)', () => {
   it('hides the header Wake without devices:execute while other actions render', () => {
     render(<DeviceActions device={offlineDevice} />);
-    expect(screen.getByRole('button', { name: /run script/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^connect desktop/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^wake$/i })).toBeNull();
   });
 
@@ -59,7 +59,7 @@ describe('DeviceActions Wake is permission-gated (#7215)', () => {
   it('hides the compact-menu Wake without devices:execute while the menu opens', async () => {
     render(<DeviceActions device={offlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
-    expect(screen.getByRole('menuitem', { name: /^reboot$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /clear sessions/i })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /^wake$/i })).toBeNull();
   });
 
@@ -80,7 +80,7 @@ describe('DeviceActions Remote Tools is permission-gated (live device inspection
   it('hides the header Remote Tools without devices:execute', () => {
     h.granted.add('devices:read');
     render(<DeviceActions device={onlineDevice} />);
-    expect(screen.getByRole('button', { name: /run script/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^connect desktop/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /remote tools/i })).toBeNull();
   });
 
@@ -94,7 +94,7 @@ describe('DeviceActions Remote Tools is permission-gated (live device inspection
     h.granted.add('devices:read');
     render(<DeviceActions device={onlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
-    expect(screen.getByRole('menuitem', { name: /^reboot$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /clear sessions/i })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /remote tools/i })).toBeNull();
   });
 
@@ -357,9 +357,12 @@ describe('DeviceActions — Force reboot now (#8729)', () => {
   const onlineDevice: Device = { ...offlineDevice, status: 'online', agentVersion: '0.125.0' };
 
   it('is not offered without devices:execute', async () => {
+    // devices:write keeps the maintenance item, so the Power menu is still drawn.
+    h.granted.add('devices:write');
     render(<DeviceActions device={onlineDevice} />);
     await userEvent.click(screen.getByTestId('device-power-menu'));
-    expect(screen.getByRole('menuitem', { name: /^reboot$/i })).toBeInTheDocument();
+    expect(screen.getByTestId('device-power-action-maintenance')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /^reboot$/i })).toBeNull();
     expect(screen.queryByTestId('device-power-action-force-reboot')).toBeNull();
   });
 
