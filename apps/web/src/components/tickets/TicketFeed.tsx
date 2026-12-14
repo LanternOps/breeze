@@ -2,6 +2,7 @@ import { useEffect, useRef, useMemo, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { statusConfig, type TicketComment, type TicketStatus } from './ticketConfig';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
@@ -215,7 +216,8 @@ function FeedRows({
     }
     if (!target.current || lastFocused.current === focusCommentId) return;
     lastFocused.current = focusCommentId;
-    target.current.scrollIntoView?.({ block: 'center' });
+    // Not scrollIntoView: it also scrolls the app frame, which hides overflow (#14036).
+    scrollWithinNearest(target.current);
     setHighlight(focusCommentId);
   }, [focusCommentId, comments]);
 
