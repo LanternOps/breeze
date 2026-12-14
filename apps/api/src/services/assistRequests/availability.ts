@@ -11,7 +11,7 @@ type RequestsRefusal = 'requests_unavailable' | 'service_management_off';
  * rollout, see assistRollout.ts), and Service Management is on for the partner.
  * A null mode means it was not loaded for this call and reads as unavailable.
  */
-function requestsFeatureRefusal(
+export function requestsFeatureRefusal(
   serviceManagementMode: ServiceManagementMode | null,
   partnerId: string | null | undefined,
   settings: Pick<HelperSettings, 'showRequestSupport'> | undefined,

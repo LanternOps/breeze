@@ -18,11 +18,12 @@ vi.mock('../../stores/auth', () => ({
   // Selector hook stub — the composer reads the signed-in agent's name for the
   // {{agent_name}} canned-response variable; usePermissions reads user.permissions;
   // useJwtClaims reads tokens.accessToken (null = unresolved, as on a cold load).
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
     selector({
       user: { name: 'Test Agent', permissions: authState.permissions },
       tokens: authState.accessToken ? { accessToken: authState.accessToken } : null,
-    })
+    }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 
 // Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.

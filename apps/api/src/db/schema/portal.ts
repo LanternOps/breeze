@@ -5,7 +5,7 @@ import { organizations, partners } from './orgs';
 import { devices } from './devices';
 import { users } from './users';
 import { businessCalendarRevisions } from './businessCalendars';
-import type { AiNotePurpose, DeviceLinkSource, RequesterVerification } from '@breeze/shared';
+import type { AiNotePurpose, DeviceLinkSource, RequesterVerification, TicketAuthorRole, TicketCommentChannel } from '@breeze/shared';
 
 export const ticketStatusEnum = pgEnum('ticket_status', ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPriorityEnum = pgEnum('ticket_priority', ['low', 'normal', 'high', 'urgent']);
@@ -579,6 +579,8 @@ export const ticketComments = pgTable('ticket_comments', {
   // ticket_comments_sender_contact_idx (2027-02-11-100510) are SQL-only,
   // like the columns above.
   senderContactId: uuid('sender_contact_id'),
+  channel: varchar('channel', { length: 16 }).$type<TicketCommentChannel>(),
+  authorRole: varchar('author_role', { length: 16 }).$type<TicketAuthorRole>(),
 });
 
 export const assetCheckouts = pgTable('asset_checkouts', {
