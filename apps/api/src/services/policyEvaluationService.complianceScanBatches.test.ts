@@ -93,6 +93,8 @@ const RULE = {
 /** Devices another scan holds; re-check rows another scan has already written. */
 let lockedElsewhere = new Set<string>();
 let freshRowsAtClaim: Array<{ deviceId: string; configPolicyId: string; configItemName: string; lastCheckedAt: Date }> = [];
+/** Stored rows the planning read (transaction 1) sees. */
+let storedRowsAtPlan: Array<{ deviceId: string; lastCheckedAt: Date }> = [];
 
 const dialect = new PgDialect();
 function lockedRows(query: SQL) {
@@ -113,9 +115,9 @@ function mockSelects() {
     chain.innerJoin = step;
     chain.leftJoin = step;
     chain.limit = () => Promise.resolve([{ id: evaluationOrder[lookups++], orgId: ORG_ID, hostname: 'WS', osType: 'windows', osVersion: '10.0.19045' }]);
-    // The planning read (transaction 1) sees no rows; the claim re-check sees `freshRowsAtClaim`.
+    // The planning read (transaction 1) sees `storedRowsAtPlan`; the claim re-check sees `freshRowsAtClaim`.
     chain.then = (resolve: (v: unknown) => unknown) => resolve(
-      table === automationPolicyCompliance && tx.opened > 1 ? freshRowsAtClaim : [],
+      table !== automationPolicyCompliance ? [] : tx.opened > 1 ? freshRowsAtClaim : storedRowsAtPlan,
     );
     return chain;
   });
@@ -132,6 +134,7 @@ beforeEach(() => {
   tx.log = [];
   lockedElsewhere = new Set();
   freshRowsAtClaim = [];
+  storedRowsAtPlan = [];
   evaluationOrder = [...DEVICE_IDS];
   mockSelects();
   insertMock.mockImplementation(() => ({ values: () => ({ onConflictDoUpdate: () => Promise.resolve() }) }));
@@ -268,6 +271,35 @@ describe('scanAndEvaluateConfigPolicyComplianceInBatches (#13957)', () => {
 
     expect(result).toMatchObject({ devicesEvaluated: 5, devicesSkipped: 0 });
     expect(evaluatedDevices()).toEqual(DEVICE_IDS);
+  });
+
+  // Main judged due-ness against a clock read AFTER the due-checks query
+  // returned. A check that comes due while that query runs is evaluated in
+  // this scan, not postponed to the next one.
+  it('judges due-ness by the clock after the due-checks query returns', async () => {
+    const before = Date.UTC(2026, 11, 14, 12, 0, 0);
+    const after = before + 5_000;
+    let now = before;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    // Checked 59m58s before the query starts: not due then, due 5 s later.
+    const lastCheckedAt = new Date(before - 60 * 60 * 1000 + 2_000);
+    storedRowsAtPlan = DEVICE_IDS.map((deviceId) => ({ deviceId, lastCheckedAt }));
+    freshRowsAtClaim = DEVICE_IDS.map((deviceId) => ({ deviceId, configPolicyId: RULE.featureLinkId, configItemName: RULE.name, lastCheckedAt }));
+    const dueChecks = DEVICE_IDS.map((id) => ({
+      complianceRule: RULE, assignmentLevel: 'device', assignmentTargetId: id, policyId: 'p', policyName: 'P', policyOrgId: ORG_ID, policyPartnerId: null,
+    }));
+    scanDueMock.mockImplementation(async () => {
+      now = after;
+      return dueChecks;
+    });
+    try {
+      const result = await scanAndEvaluateConfigPolicyComplianceInBatches({ batchSize: 2 });
+
+      expect(result).toMatchObject({ devicesEvaluated: 5, devicesSkipped: 0 });
+      expect(evaluatedDevices()).toEqual(DEVICE_IDS);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('refuses to run inside a held context', async () => {

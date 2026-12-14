@@ -20,6 +20,8 @@
  *     skipped, not evaluated again.
  *  5. Under `enforce`, each failing device gets one remediation run per scan,
  *     enqueued only once the run row has committed (#7347), as before.
+ *  6. A middle batch whose COMMIT really fails keeps nothing and hands nothing
+ *     on; the batches around it commit, and the next scan redoes only it.
  */
 import './setup';
 
@@ -402,6 +404,90 @@ describe('the scheduled compliance scan evaluates in bounded transactions (#1395
     expect(await runsPerDevice()).toEqual(Object.fromEntries(deviceIds.map((id) => [id, 2])));
     expect(enqueued.calls.map((c) => c.deviceId).sort()).toEqual([...deviceIds].sort());
     expect(enqueued.calls.every((c) => c.committed)).toBe(true);
+  });
+
+  runDb('a middle batch whose COMMIT fails keeps and hands on nothing; the rest commit, and the next scan redoes only it', async () => {
+    const { orgId, siteId } = await seedOrg();
+    // Device-level assignments: the due checks come back ordered by target id,
+    // so the batches are the sorted ids in pairs.
+    const ids = (await seedDevices(orgId, siteId, 5)).map((d) => d.id).sort();
+    await withSystemDbAccessContext(async () => {
+      const [script] = await db
+        .insert(scripts)
+        .values({ orgId, name: `csb fix ${randomUUID()}`, osTypes: ['windows'], language: 'powershell', content: 'Write-Output ok' })
+        .returning({ id: scripts.id });
+      await db.insert(automations).values({
+        orgId,
+        name: `csb remediation ${randomUUID()}`,
+        trigger: { type: 'manual' },
+        actions: [{ type: 'run_script', scriptId: script!.id }],
+        enabled: true,
+      });
+      const item: RuleItem = { ...REQUIRED, enforcementLevel: 'enforce', remediationScriptId: script!.id };
+      const [policy] = await db
+        .insert(configurationPolicies)
+        .values({ orgId, partnerId: null, name: `csb policy ${randomUUID()}`, status: 'active' })
+        .returning();
+      const [link] = await db
+        .insert(configPolicyFeatureLinks)
+        .values({ configPolicyId: policy!.id, featureType: 'compliance', inlineSettings: { items: [item] } })
+        .returning();
+      await db.insert(configPolicyComplianceRules).values({ featureLinkId: link!.id, ...item, sortOrder: 0 });
+      await db.insert(configPolicyAssignments).values(
+        ids.map((targetId) => ({ configPolicyId: policy!.id, level: 'device' as const, targetId, priority: 0 })),
+      );
+    });
+    const [before1, before2, poisoned, sibling, after] = ids as [string, string, string, string, string];
+
+    // A deferred constraint trigger: every statement of the batch succeeds, and
+    // its COMMIT fails because of one device's compliance row.
+    await adminSql.unsafe(`
+      CREATE FUNCTION csb_fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.device_id = '${poisoned}'::uuid THEN
+          RAISE EXCEPTION 'csb forced commit failure';
+        END IF;
+        RETURN NULL;
+      END $$;
+      CREATE CONSTRAINT TRIGGER csb_fail_commit AFTER INSERT OR UPDATE ON automation_policy_compliance
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION csb_fail_commit();
+    `);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let first: Awaited<ReturnType<typeof scanAndEvaluateConfigPolicyComplianceInBatches>>;
+    try {
+      first = await scanAndEvaluateConfigPolicyComplianceInBatches({ batchSize: 2 });
+    } finally {
+      errorSpy.mockRestore();
+      await adminSql.unsafe('DROP TRIGGER IF EXISTS csb_fail_commit ON automation_policy_compliance; DROP FUNCTION IF EXISTS csb_fail_commit();');
+    }
+    expect(first).toMatchObject({ devicesEvaluated: 5, devicesFailed: 2, devicesSkipped: 0 });
+
+    const rowsFor = async () => {
+      const rows = await adminSql<Array<{ device_id: string }>>`SELECT device_id::text FROM automation_policy_compliance`;
+      return rows.map((r) => r.device_id).sort();
+    };
+    const runsFor = async () => {
+      const rows = await adminSql<Array<{ device_id: string }>>`SELECT target_device_ids[1]::text AS device_id FROM automation_runs`;
+      return rows.map((r) => r.device_id).sort();
+    };
+    const committed = [before1, before2, after].sort();
+    expect(await rowsFor()).toEqual(committed);
+    expect(await runsFor()).toEqual(committed);
+    expect([...new Set(seen.map((e) => e.deviceId))].sort()).toEqual(committed);
+    expect(enqueued.calls.map((c) => c.deviceId).sort()).toEqual(committed);
+    expect(enqueued.calls.every((c) => c.committed)).toBe(true);
+    // The batches before and after it handed on in order around it.
+    expect(seen.filter((e) => e.type === 'policy.evaluated').map((e) => e.deviceId)).toEqual([before1, before2, after]);
+
+    // The next scan redoes only the rolled-back batch.
+    seen.length = 0;
+    enqueued.calls.length = 0;
+    const second = await scanAndEvaluateConfigPolicyComplianceInBatches({ batchSize: 2 });
+    expect(second).toMatchObject({ devicesEvaluated: 2, devicesFailed: 0 });
+    expect(seen.filter((e) => e.type === 'policy.evaluated').map((e) => e.deviceId)).toEqual([poisoned, sibling]);
+    expect(enqueued.calls.map((c) => c.deviceId)).toEqual([poisoned, sibling]);
+    expect(await rowsFor()).toEqual([...ids].sort());
+    expect(await runsFor()).toEqual([...ids].sort());
   });
 
   runDb('a scan with nothing due opens only the planning transaction', async () => {

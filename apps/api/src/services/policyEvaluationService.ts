@@ -2709,9 +2709,11 @@ function emptyComplianceScanTally(): ComplianceScanTally {
  * Reads only; runs in whatever context the caller holds.
  */
 async function planConfigPolicyComplianceScan(): Promise<ConfigPolicyComplianceScanPlan> {
-  const nowMs = Date.now();
   const dueChecksByDeviceId = new Map<string, Map<string, PlannedComplianceCheck>>();
   const dueChecks = await scanDueComplianceChecks();
+  // Read once the due checks are in, so a check that came due while that
+  // query ran is due in this scan. Every batch's re-check reuses it.
+  const nowMs = Date.now();
   if (dueChecks.length === 0) {
     return { rulesScanned: 0, nowMs, dueChecksByDeviceId };
   }
