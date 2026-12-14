@@ -6,7 +6,10 @@ import type { TicketTemplateVars } from '@breeze/shared';
 import type { CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
+import { carriedFromTicket, useTicketSessionStore } from '../../stores/ticketSessionStore';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import MaturityBadge from '@/components/shared/MaturityBadge';
+import { hashFor } from './ticketsPageHash';
 import TicketComposer from './TicketComposer';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
@@ -44,7 +47,7 @@ interface Props {
   onChecklistConfirmCancel: () => void;
   onChecklistConfirmAccept: () => void;
   onSend: (content: string, isPublic: boolean, attachmentIds: string[]) => Promise<void>;
-  onUploadAttachment: (file: File) => Promise<{ id: string }>;
+  onUploadAttachment: (file: File) => Promise<void | { id: string }>;
   templates: CannedResponse[];
   templateVars: TicketTemplateVars;
   toolbarExtra?: ReactNode;
@@ -82,6 +85,28 @@ export default function TicketComposerZone({
   const [composerMode, setComposerMode] = useState<'reply' | 'internal'>('reply');
   const liveRequester = ticket.assist?.ownerDisplayName?.trim() || ticket.submitterName?.trim() || null;
   const showLive = !merged && live !== null && (live.available || live.joined || live.error !== null);
+
+  const carried = useTicketSessionStore(state => state.carried?.ticketId === ticket.id);
+  const [confirming, setConfirming] = useState<{ ticketId: string; name: string } | null>(null);
+  const elsewhere = live?.elsewhere || live?.elsewhereUnknown;
+  const presence = ticket.assist?.live;
+  const holder = live?.heldBy ?? live?.takenBy ?? (presence && !presence.self ? presence.name : null);
+  const continueHere = live?.selfElsewhere || live?.error === 'presence_moved';
+
+  function liveAction(state: AssistLive) {
+    if (state.joined) return { label: t('ticketWorkbench.assistLive.leave'), run: state.leave };
+    if (state.joining) return { label: t('ticketWorkbench.assistLive.joining'), run: undefined };
+    if (elsewhere) return { label: t('ticketWorkbench.assistLive.switchHere'), run: state.switchHere };
+    if (holder) return {
+      label: t('ticketWorkbench.assistLive.takeOver'),
+      run: () => setConfirming({ ticketId: ticket.id, name: holder }),
+    };
+    return {
+      label: continueHere ? t('ticketWorkbench.assistLive.continueHere') : t('ticketWorkbench.assistLive.join'),
+      run: state.join,
+    };
+  }
+  const action = live?.available ? liveAction(live) : null;
 
   const panels = !merged && (
     <>
@@ -368,6 +393,19 @@ export default function TicketComposerZone({
                     t('ticketWorkbench.assistLive.ended.presence_taken', { name: live.takenBy || t('ticketWorkbench.assistLive.anotherTechnician') })
                   ) : live.error ? (
                     t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${live.error}`)
+                  ) : live.elsewhere ? (
+                    <>
+                      {t('ticketWorkbench.assistLive.elsewhereLink')}{' '}
+                      <a
+                        href={'/tickets' + hashFor({ selection: live.elsewhere.number })}
+                        className="font-medium text-primary-ink hover:underline"
+                        data-testid="ticket-assist-live-elsewhere-link"
+                      >{live.elsewhere.number}</a>.
+                    </>
+                  ) : live.elsewhereUnknown ? (
+                    t('ticketWorkbench.assistLive.elsewhereUnknown')
+                  ) : holder ? (
+                    t('ticketWorkbench.assistLive.held', { name: holder })
                   ) : null}
                 </span>
                 {/* Its own region, so switching reply / internal announces only this sentence. */}
@@ -376,23 +414,45 @@ export default function TicketComposerZone({
                 </span>
               </p>
             </div>
-            {live.available && (
+            {action && (
               <button
                 type="button"
-                onClick={() => void (live.joined ? live.leave() : live.join())}
+                onClick={() => void action.run?.()}
                 disabled={live.joining}
                 className="ml-auto inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                 data-testid="ticket-assist-live-toggle"
                 data-joined={live.joined ? 'true' : 'false'}
               >
-                {live.joined
-                  ? t('ticketWorkbench.assistLive.leave')
-                  : live.joining
-                    ? t('ticketWorkbench.assistLive.joining')
-                    : t('ticketWorkbench.assistLive.join')}
+                {action.label}
+              </button>
+            )}
+            {live.available && ticket.assist && ticket.status !== 'closed' && !carried && (
+              <button
+                type="button"
+                onClick={() => useTicketSessionStore.getState().carry(carriedFromTicket(ticket), { open: true })}
+                className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+                data-testid="ticket-keep-reply-open"
+              >
+                {t('ticketWorkbench.assistLive.keepOpen')}
               </button>
             )}
           </div>
+          {live.available && !live.joined && !live.joining && !elsewhere && holder &&
+            confirming?.ticketId === ticket.id && confirming.name === holder && (
+            <ConfirmDialog
+              open
+              variant="warning"
+              title={t('ticketWorkbench.assistLive.takeOver')}
+              message={t('ticketWorkbench.assistLive.confirmTakeOver', { name: holder })}
+              confirmLabel={t('ticketWorkbench.assistLive.takeOver')}
+              confirmTestId="ticket-assist-live-confirm-takeover"
+              onClose={() => setConfirming(null)}
+              onConfirm={() => {
+                setConfirming(null);
+                void live.takeOver();
+              }}
+            />
+          )}
         </div>
       )}
       {merged ? (
@@ -404,8 +464,10 @@ export default function TicketComposerZone({
             key={ticket.id}
             draftKey={ticket.id}
             hidden={formOpen}
-            requesterName={ticket.submitterName}
+            // On a Breeze Assist ticket the reply goes to the OS account: name it as the live line does.
+            requesterName={ticket.assist ? liveRequester : ticket.submitterName}
             requesterEmail={ticket.submitterEmail ?? null}
+            replyChannel={ticket.assist ? 'assist' : ticket.submitterEmail ? 'email' : null}
             onSend={onSend}
             onUploadAttachment={onUploadAttachment}
             templates={templates}

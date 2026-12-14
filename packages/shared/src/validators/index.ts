@@ -22,6 +22,8 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 
 // #5289 — moved to a leaf module to break a barrel cycle; see that file's header.
 export * from './automationActions';
+export * from './automationTriggers';
+export * from './listPreferences';
 
 export * from './reliability';
 export * from './businessEmail';
@@ -490,6 +492,7 @@ export const vpnPresenceIngestSchema = z
 // ============================================
 
 export * from './filters';
+export * from './filterBounds';
 
 // ============================================
 // Audit Validators
@@ -1628,3 +1631,4 @@ export * from './oemObserve';
 export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
+export * from './deviceList';

@@ -332,7 +332,7 @@ const backupStorageSessionCallsTotal = new Counter({
 
 const backupStorageSessionObjectsTotal = new Counter({
   name: 'breeze_backup_storage_session_objects_total',
-  help: 'Presigned object URLs issued through storage sessions by session scope and method',
+  help: 'Presigned object URLs and HEAD metadata returned through storage sessions by session scope and method',
   labelNames: ['scope', 'method'] as const,
   registers: [register]
 });
@@ -1066,7 +1066,7 @@ function recordStorageSessionCallMetric(scope: string, op: string, status: numbe
     .inc(safeCount);
 }
 
-const STORAGE_SESSION_OBJECT_METHODS = new Set(['GET', 'PUT', 'UPLOAD_PART']);
+const STORAGE_SESSION_OBJECT_METHODS = new Set(['GET', 'PUT', 'UPLOAD_PART', 'HEAD']);
 
 function recordStorageSessionObjectsMetric(scope: string, method: string, count = 1): void {
   const safeCount = safeMetricCount(count);

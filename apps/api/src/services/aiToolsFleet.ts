@@ -7,6 +7,7 @@
  */
 
 import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
+import { summarizeGroupExecution, UNAVAILABLE_EXECUTION } from './groupExecutionSummary';
 import { RULE_LESS_GROUP_UPDATE_REFUSAL, STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
 import type { FilterConditionGroup } from './filterEngine';
 import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY } from './deviceGroupOwnership';
@@ -88,12 +89,15 @@ import type { ToolExecutionContext } from './toolExecutionContext';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import {
   createDraftDeployment,
+  BrokenTargetGroupsError,
   ForeignTargetDeviceIdsError,
   foreignTargetDeviceRefusal,
   TooManyTargetDeviceIdsError,
+  FilterTooLargeError,
+  filterTooLargeRefusal,
   tooManyTargetDeviceIdsRefusal,
 } from './deploymentWrites';
-import { type UserPermissions } from './permissions';
+import { getUserPermissions, type UserPermissions } from './permissions';
 import {
   assertAutomationScriptAuthority,
   assertAutomationSoftwareDeployAuthority,
@@ -1098,10 +1102,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // thrown error would reach sanitizeThrownToolError, whose generic
         // message would leave the model blind to the offending ids.
         // The over-cap refusal is mapped the same way, so the model sees
-        // the limit instead of a generic error.
-        let dep: Awaited<ReturnType<typeof createDraftDeployment>>;
+        // the limit instead of a generic error, and so is a target group
+        // whose definition is broken (the save rule, groupTargetSaveRule.ts).
+        let created: Awaited<ReturnType<typeof createDraftDeployment>>;
         try {
-          dep = await createDraftDeployment(auth, {
+          created = await createDraftDeployment(auth, {
             orgId,
             name: input.name as string,
             type: input.type as string,
@@ -1119,10 +1124,22 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           if (err instanceof TooManyTargetDeviceIdsError) {
             return JSON.stringify(tooManyTargetDeviceIdsRefusal(err.limit));
           }
+          if (err instanceof FilterTooLargeError) {
+            return JSON.stringify(filterTooLargeRefusal(err));
+          }
+          if (err instanceof BrokenTargetGroupsError) {
+            return JSON.stringify(err.body);
+          }
           throw err;
         }
 
-        return JSON.stringify({ success: true, deploymentId: dep?.id, name: dep?.name });
+        const dep = created.deployment;
+        return JSON.stringify({
+          success: true,
+          deploymentId: dep?.id,
+          name: dep?.name,
+          ...(created.warnings.length > 0 ? { warnings: created.warnings } : {}),
+        });
       }
 
       if (action === 'start') {
@@ -2075,7 +2092,25 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // its siblings out of it. No-op without `allowedDeviceIds`.
         const visibleMembers = filterToDeviceScope(auth, members, (m) => m.deviceId);
 
-        return JSON.stringify({ group, members: visibleMembers, memberCount: visibleMembers.length });
+        // What a job on the group runs on (#13824): a reviewed group runs only on
+        // its admitted devices, so its stored count is labelled. A device-bound
+        // run gets the source only, no group-wide count.
+        const summary = (await summarizeGroupExecution([group.id], auth, undefined)).get(group.id.toLowerCase());
+        const shownSummary = summary ?? UNAVAILABLE_EXECUTION;
+        const execution = auth.allowedDeviceIds ? { source: shownSummary.source } : {
+          source: shownSummary.source,
+          ...(shownSummary.reason ? { reason: shownSummary.reason } : {}),
+          memberCount: shownSummary.memberCount,
+          ...(shownSummary.source === 'admissions'
+            ? { admitted: shownSummary.admitted, proposed: shownSummary.proposed, removalProposed: shownSummary.removalProposed }
+            : {}),
+        };
+        const countsNote = execution.source === 'admissions' && !auth.allowedDeviceIds
+          ? 'memberCount counts the members listed here; execution.memberCount counts every stored member, proposals included. '
+            + 'Jobs on this group run only on the devices a person admitted (execution.admitted).'
+          : undefined;
+
+        return JSON.stringify({ group, members: visibleMembers, memberCount: visibleMembers.length, execution, ...(countsNote ? { countsNote } : {}) });
       }
 
       if (action === 'preview') {
@@ -2224,7 +2259,21 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           ...(input.filterConditions !== undefined
             ? { filterConditions: input.filterConditions as FilterConditionGroup | null }
             : {}),
-        }, { groupVisible: (group) => !deviceSiteDenied(auth, group.siteId) });
+        }, {
+          groupVisible: (group) => !deviceSiteDenied(auth, group.siteId),
+          // The assistant confirms no review change (a later wave); a 409 names
+          // the consumers this user could read, as the routes' answer does.
+          review: {
+            confirm: [],
+            interactive: false,
+            consumerReader: {
+              auth,
+              permissions: () => getUserPermissions(auth.user.id, {
+                partnerId: auth.partnerId || undefined, orgId: auth.orgId || undefined, scope: auth.scope,
+              }),
+            },
+          },
+        });
         if (!saved.ok) return JSON.stringify(saved.refusal.body);
         return JSON.stringify({ success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount });
       }

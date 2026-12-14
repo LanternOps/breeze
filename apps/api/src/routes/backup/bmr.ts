@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AuditResult } from '@breeze/shared';
+import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -711,6 +711,7 @@ bmrRoutes.post(
         deviceId: backupSnapshots.deviceId,
         referencedFiles: backupJobs.referencedFiles,
         storageIdentity: backupSnapshots.storageIdentity,
+        coverageKind: backupSnapshots.coverageKind,
         bareMetalRestorable: backupSnapshots.bareMetalRestorable,
         bareMetalReasons: backupSnapshots.bareMetalReasons,
       })
@@ -721,6 +722,13 @@ bmrRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+
+    // Even a selective recovery token grants snapshot-wide downloads.
+    // targetConfig is a client hint, not an enforced list of indexed files.
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, 'full');
+      return c.json({ error: refusal.code, reasons: [refusal.error] }, 409);
     }
 
     // #6470: this route mints a token directly, without going through
@@ -1405,6 +1413,20 @@ bmrPublicRoutes.post(
           errorMessage: `Token is ${row.status}`,
         });
         return c.json({ error: `Token is ${row.status}` }, 401);
+      }
+
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        const refusal = checkpointRestoreRefusal(snapshot, 'full');
+        writeAuditEvent(c, {
+          orgId: row.orgId,
+          action: 'bmr.recovery.authenticate',
+          resourceType: 'recovery_token',
+          resourceId: row.id,
+          details: { snapshotId: row.snapshotId, reason: refusal.code },
+          result: 'failure',
+          errorMessage: refusal.error,
+        });
+        return c.json({ error: refusal.code, message: refusal.error }, 409);
       }
 
       const [device] = await db

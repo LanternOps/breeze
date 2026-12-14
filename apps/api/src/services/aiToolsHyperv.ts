@@ -6,6 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import { backupJobs, devices, hypervVms } from '../db/schema';
 import { eq, and, desc, inArray, SQL } from 'drizzle-orm';
@@ -463,14 +464,17 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
       const snapshot = snapshotResult.snapshot;
       // Either Hyper-V kind restores, whatever the checkpoint rollout flag
       // says (#13125 W07a); same routing as POST /backup/hyperv/restore.
-      const routing = hypervRestoreRouting(snapshot, deviceId);
-      if (!routing.ok) return JSON.stringify({ error: routing.error });
+      const routing = snapshot.coverageKind === 'seed_checkpoint' ? null : hypervRestoreRouting(snapshot, deviceId);
+      if (routing && !routing.ok) return JSON.stringify({ error: routing.error });
       // The host must be in the snapshot's org (a multi-org caller can reach
       // both), and a host at another site than the backup source needs
       // backup:cross_site_restore — the same check as POST /backup/hyperv/restore.
       const restoreAuthorization = await authorizeAiRestore(auth, { snapshot, targetDeviceId: deviceId });
       if (!restoreAuthorization.ok) {
         return JSON.stringify({ error: restoreAuthorization.error, ...(restoreAuthorization.code ? { code: restoreAuthorization.code } : {}) });
+      }
+      if (!routing) {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
       }
 
       // D20b follow-up: the helper builds its read provider from THIS

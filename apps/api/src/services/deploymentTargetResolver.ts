@@ -1,8 +1,8 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DeploymentTargetConfig as SharedDeploymentTargetConfig, FilterConditionGroup } from '@breeze/shared';
 import { db } from '../db';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
-import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
+import { devices } from '../db/schema';
 import { evaluateFilter } from './filterEngine';
 import {
   auditRefusedExecutionGroups,
@@ -14,6 +14,7 @@ import {
   inlineFilterHasExecutionRefusedFields,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+import { readExecutionGroupMembers } from './executionGroupMembers';
 import { collectGroupRefs } from './groupFilterRefs';
 import { hasAmbiguousRuleNode } from './deviceGroupTargetJudge';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
@@ -48,6 +49,12 @@ export interface ResolvedDeploymentTargets {
    * left out of the target set without a refusal, as before.
    */
   refusedGroups: RefusedExecutionGroup[];
+  /**
+   * `groups` target only: each requested group that runs, with its members
+   * among `deviceIds`, in request order. For a caller that reports per-group
+   * counts without reading membership itself.
+   */
+  groupMembers?: Array<{ groupId: string; deviceIds: string[] }>;
 }
 
 const NONE_REFUSED: RefusedExecutionGroup[] = [];
@@ -92,29 +99,36 @@ export async function resolveDeploymentTargetsWithWarnings(
       const partnerGroupWarnings = partnerGroupIds.length > 0 ? [partnerGroupTargetRefusal(partnerGroupIds).error] : [];
       const orgGroupIds = requestedIds.filter((id) => !partnerGroupIds.includes(id));
       if (orgGroupIds.length === 0) return { deviceIds: [], warnings: partnerGroupWarnings, refusedGroups: NONE_REFUSED };
-      const { allowedGroupIds, refusedGroups } = await filterOutExecutionRefusedGroups(orgId, orgGroupIds);
-      if (allowedGroupIds.length === 0) {
-        return { deviceIds: [], warnings: [...partnerGroupWarnings, ...warningsForRefusedExecutionGroups(refusedGroups)], refusedGroups };
+      // The shared execution member reader judges the groups (pinned to this
+      // org) and reads the members of those that run.
+      const { groups, refusedGroups } = await filterOutExecutionRefusedGroups(orgId, orgGroupIds, onlyDeviceId);
+      const warnings = [...partnerGroupWarnings, ...warningsForRefusedExecutionGroups(refusedGroups)];
+      const memberIds = [...new Set(groups.flatMap((group) => group.deviceIds))];
+      if (memberIds.length === 0) {
+        return { deviceIds: [], warnings, refusedGroups, groupMembers: groups.map((group) => ({ groupId: group.groupId, deviceIds: [] })) };
       }
 
       const rows = await db
-        .select({ deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .innerJoin(deviceGroups, eq(deviceGroupMemberships.groupId, deviceGroups.id))
-        .innerJoin(devices, eq(deviceGroupMemberships.deviceId, devices.id))
+        .select({ id: devices.id })
+        .from(devices)
         .where(
           and(
-            inArray(deviceGroupMemberships.groupId, allowedGroupIds),
-            eq(deviceGroups.orgId, orgId),
+            sql`${devices.id} = ANY(${sql.param(memberIds)}::uuid[])`,
             eq(devices.orgId, orgId),
             onlyDevice,
           ),
         );
+      const deviceIds = [...new Set(rows.map((row) => row.id))];
+      const resolved = new Set(deviceIds);
 
       return {
-        deviceIds: [...new Set(rows.map((row) => row.deviceId))],
-        warnings: [...partnerGroupWarnings, ...warningsForRefusedExecutionGroups(refusedGroups)],
+        deviceIds,
+        warnings,
         refusedGroups,
+        groupMembers: groups.map((group) => ({
+          groupId: group.groupId,
+          deviceIds: [...new Set(group.deviceIds)].filter((deviceId) => resolved.has(deviceId)),
+        })),
       };
     }
 
@@ -264,15 +278,20 @@ function refusalDetailsKey(details: Record<string, unknown>): Array<[string, unk
 async function filterOutExecutionRefusedGroups(
   orgId: string,
   requestedGroupIds: string[],
-): Promise<{ allowedGroupIds: string[]; refusedGroups: RefusedExecutionGroup[] }> {
+  onlyDeviceId: string | undefined,
+): Promise<{ groups: Array<{ groupId: string; deviceIds: string[] }>; refusedGroups: RefusedExecutionGroup[] }> {
   // The requested groups are judged within this org — a group id from another
   // org simply won't be found and is dropped, matching the pre-existing
   // behavior of this resolver. A group they reference that is not found
-  // refuses the group that references it.
-  const judged = await resolveExecutionSafeGroupIds(requestedGroupIds, { orgId, members: { scope: 'group' } });
-  const refusedGroups = judged.refusedGroups.filter((group) => !isMissingRequestedGroup(group));
+  // refuses the group that references it. A one-device resolution reads that
+  // device's rows only; the groups are still judged whole.
+  const read = await readExecutionGroupMembers(requestedGroupIds, {
+    orgId,
+    ...(onlyDeviceId === undefined ? {} : { deviceIds: [onlyDeviceId] }),
+  });
+  const refusedGroups = read.refusedGroups.filter((group) => !isMissingRequestedGroup(group));
 
   auditRefusedExecutionGroups(orgId, 'device_group.execution_target_refused_agent_reported_fields', refusedGroups);
 
-  return { allowedGroupIds: judged.allowedGroupIds, refusedGroups };
+  return { groups: read.groups.map((group) => ({ groupId: group.groupId, deviceIds: group.deviceIds })), refusedGroups };
 }

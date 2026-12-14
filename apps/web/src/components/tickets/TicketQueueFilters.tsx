@@ -34,6 +34,10 @@ interface Props {
   /** #13240 W07: only tickets whose Breeze Assist request asked for a person (`#wantsPerson=1`). */
   wantsPerson: boolean;
   onWantsPerson: (value: boolean) => void;
+  unreadReplies: boolean;
+  onUnreadReplies: (value: boolean) => void;
+  waitingForTechnician: boolean;
+  onWaitingForTechnician: (value: boolean) => void;
   config: TicketConfig | null;
 }
 
@@ -162,6 +166,24 @@ export default function TicketQueueFilters(p: Props) {
               data-testid="ticket-list-wants-person"
             />
             {t('ticketQueueList.wantsPerson')}
+          </label>
+          <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={p.unreadReplies}
+              onChange={(e) => p.onUnreadReplies(e.target.checked)}
+              data-testid="ticket-filter-unread-replies"
+            />
+            {t('ticketsPage.unreadReplies')}
+          </label>
+          <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={p.waitingForTechnician}
+              onChange={(e) => p.onWaitingForTechnician(e.target.checked)}
+              data-testid="ticket-filter-waiting-for-technician"
+            />
+            {t('ticketsPage.waitingForTechnician')}
           </label>
     </div>
   );

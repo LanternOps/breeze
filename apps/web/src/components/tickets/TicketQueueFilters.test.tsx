@@ -13,6 +13,8 @@ function renderFilters(over: Partial<Parameters<typeof TicketQueueFilters>[0]> =
     showMerged: false, onShowMerged: vi.fn(),
     importedOnly: false, onImportedOnly: vi.fn(),
     wantsPerson: false, onWantsPerson: vi.fn(),
+    unreadReplies: false, onUnreadReplies: vi.fn(),
+    waitingForTechnician: false, onWaitingForTechnician: vi.fn(),
     config: null,
     ...over,
   };
@@ -38,5 +40,20 @@ describe('TicketQueueFilters Wants a person (#13240 W07)', () => {
     expect(screen.getByTestId('ticket-list-wants-person')).toBeChecked();
     fireEvent.click(screen.getByTestId('ticket-list-wants-person'));
     expect(on.onWantsPerson).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('reply filters', () => {
+  it.each([
+    ['Unread replies', 'ticket-filter-unread-replies', 'onUnreadReplies'],
+    ['Waiting for technician', 'ticket-filter-waiting-for-technician', 'onWaitingForTechnician'],
+  ] as const)('offers the %s checkbox in the filter bar', (label, id, callback) => {
+    const props = renderFilters();
+    const toggle = screen.getByTestId(id);
+    expect(screen.getByRole('checkbox', { name: label })).toBe(toggle);
+    expect(screen.getByTestId('tickets-filter-bar')).toContainElement(toggle);
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(props[callback]).toHaveBeenCalledWith(true);
   });
 });

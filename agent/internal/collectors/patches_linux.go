@@ -54,16 +54,19 @@ func (c *PatchCollector) parseAptOutput(output []byte) []PatchInfo {
 	scanner.Scan()
 
 	// Pattern: "package/source version arch [upgradable from: old_version]"
-	pattern := regexp.MustCompile(`^(\S+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from:\s+([^\]]+)\]`)
+	pattern := regexp.MustCompile(`^(\S+)/(\S+)\s+(\S+)\s+\S+\s+\[upgradable from:\s+([^\]]+)\]`)
 
 	for scanner.Scan() {
 		line := scanner.Text()
-		if matches := pattern.FindStringSubmatch(line); len(matches) == 4 {
+		if matches := pattern.FindStringSubmatch(line); len(matches) == 5 {
 			name := matches[1]
 			category := "application"
 
-			// Categorize based on package name
-			if strings.Contains(name, "linux-") || strings.Contains(name, "kernel") {
+			// A candidate from a -security pocket is a security update
+			// (#13080); otherwise categorize based on package name.
+			if aptPocketsIncludeSecurity(matches[2]) {
+				category = "security"
+			} else if strings.Contains(name, "linux-") || strings.Contains(name, "kernel") {
 				category = "system"
 			} else if strings.Contains(name, "security") || strings.Contains(name, "openssl") || strings.Contains(name, "libssl") {
 				category = "security"
@@ -71,8 +74,8 @@ func (c *PatchCollector) parseAptOutput(output []byte) []PatchInfo {
 
 			patches = append(patches, PatchInfo{
 				Name:       name,
-				Version:    matches[2],
-				CurrentVer: matches[3],
+				Version:    matches[3],
+				CurrentVer: matches[4],
 				Category:   category,
 				Source:     "apt",
 			})
@@ -84,6 +87,18 @@ func (c *PatchCollector) parseAptOutput(output []byte) []PatchInfo {
 	}
 
 	return patches
+}
+
+// aptPocketsIncludeSecurity reports whether an `apt list --upgradable` suite
+// list ("noble-updates,noble-security") names a security pocket. It mirrors
+// the patching package's helper of the same name.
+func aptPocketsIncludeSecurity(pockets string) bool {
+	for p := range strings.SplitSeq(pockets, ",") {
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(p)), "-security") {
+			return true
+		}
+	}
+	return false
 }
 
 // collectYumUpdates checks for updates on RHEL/CentOS/Fedora systems

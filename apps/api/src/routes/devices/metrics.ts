@@ -1,3 +1,4 @@
+import { neverAutoPrepare } from '../../db/autoPrepare';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, gte, inArray, lte, sql, asc, type SQL } from 'drizzle-orm';
@@ -75,7 +76,9 @@ async function queryMetricRollups(
   const bucketSeconds = rollupBucketSeconds(interval);
   if (!bucketSeconds) return [];
 
-  return db
+  // #13913: never automatically prepared. metric_rollups is partitioned by
+  // month and bucket width, and a generic plan loses plan-time pruning.
+  return neverAutoPrepare(db
     .select({
       bucket: metricRollups.bucketStart,
       avgCpuPercent: rollupWeightedAvg('cpu_percent'),
@@ -116,7 +119,7 @@ async function queryMetricRollups(
       )
     )
     .groupBy(metricRollups.bucketStart)
-    .orderBy(asc(metricRollups.bucketStart));
+    .orderBy(asc(metricRollups.bucketStart)));
 }
 
 const RAW_BUCKET_SECONDS = {

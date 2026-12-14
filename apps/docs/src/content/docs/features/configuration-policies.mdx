@@ -459,6 +459,16 @@ A policy can reach a device and still not decide a feature there: a policy assig
 
 The count covers only devices you can see, and it counts a feature this policy inherits from its [parent](#parent-policies) as well as its own. It includes other policies you cannot open, such as one managed by your MSP, without naming them. An inactive policy is counted as if it were active, so you can see what activating it would change.
 
+### Policies on reviewed device groups
+
+A policy feature that runs something (automations, scripts and the other execution-gated features) assigned to a [reviewed device group](/features/device-groups/#reviewed-groups) applies to the group's admitted devices. For the group's other members, the broader assignment (site, organization or partner) decides.
+
+A scheduled policy automation on a reviewed group records how many of the group's devices were not admitted. When none is admitted, the slot is recorded as skipped with reason `no_admitted_members`: the policy runs on a reviewed device group and no device of it is admitted yet; admit devices from the group's review list.
+
+A software policy assigned to a reviewed group installs and removes software only on the group's admitted devices. The devices it applies to (the compliance check and its **Applies to** count) and each device's winning software policy are both decided over the groups the device runs in, so they agree. The same winner decides PAM elevation rules that come from a software policy. A configuration-policy maintenance window assigned to a reviewed group applies to its admitted devices in the same way. A member that is waiting or dismissed takes its software policy and maintenance window from the next assignment that applies to it: another group it runs in, or its site, organization or partner. If that policy is enforced with automatic install or uninstall, it acts on the device; admit the devices a group policy should govern.
+
+Patch policies are protective: a group assignment reaches every stored member and, for a reviewed group, its admitted devices too. A device's winning patch policy is decided over the same groups. Scheduled security scans, peripheral control and the Wake-on-LAN status list also keep covering every stored member of a group.
+
 ## Per-device compliance status
 
 Each device's detail page surfaces how that device measures against every compliance rule from its assigned policies — separate from the Effective Configuration view. Open any device page and select the **Compliance** tab to see a row for every assigned policy's compliance rules, including the rule name, current status (compliant, non-compliant, pending, or error), the last evaluation time, and any remediation attempts. This makes it easy to audit a single machine's standing without leaving the device page.

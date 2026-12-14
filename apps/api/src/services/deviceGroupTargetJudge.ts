@@ -29,12 +29,20 @@
  * the root included (`limit`). Every unsafe graph is a refusal, never a throw:
  * only a failed read throws.
  *
+ * Device-reported fields do not end the walk. A group whose fields include one
+ * is recorded and its references are still read, so a hard refusal anywhere in
+ * the graph (`unavailable`, `cycle`, `limit`, `unexplained_members`,
+ * `unreadable_rules`) wins at any depth. Only a graph walked to the end with no
+ * hard refusal is `refused_fields` with `reviewable: true`: a group a person
+ * could review. Every hard refusal is `reviewable: false`.
+ *
  * Reads: one batched `load` per level of the graph, each group read once per
  * judgement whatever names it. A judgement whose groups reference no other
  * group reads only the requested groups.
  */
 import { filterConditionSchema } from '@breeze/shared/validators';
 import { getExecutionRefusedFieldsUsed, getFieldDefinition, validateFilter, type FilterCondition } from './filterEngine';
+import { collectGroupRefs } from './groupFilterRefCollect';
 
 export interface GatedGroup {
   id: string;
@@ -50,6 +58,8 @@ export interface GatedGroup {
   filterConditions: unknown;
   /** The group holds a member its current definition does not explain, as its caller reads members. */
   hasRuleMembers: boolean;
+  /** `device_groups.filter_revision`, when the loader reads it. The judge does not use it. */
+  filterRevision?: number;
 }
 
 /** The requested group and every group its rules reach, at most. */
@@ -71,7 +81,18 @@ export type GroupTargetRefusalReason =
 
 export type GroupTargetVerdict =
   | { allowed: true }
-  | { allowed: false; reason: GroupTargetRefusalReason; fields: string[]; causeGroupId: string };
+  | {
+    allowed: false;
+    reason: GroupTargetRefusalReason;
+    fields: string[];
+    causeGroupId: string;
+    /**
+     * True only for `refused_fields` when the whole reference graph was walked
+     * and nothing in it is a hard refusal: the group is refused only because a
+     * device-reported field decides its members.
+     */
+    reviewable: boolean;
+  };
 
 export type RuleNode =
   | { kind: 'group'; operator: 'AND' | 'OR'; nodes: RuleNode[] }
@@ -146,7 +167,8 @@ function readCondition(node: unknown): RuleNode {
   return {
     kind: 'reference',
     negated: condition.operator === 'notEquals' || condition.operator === 'notIn',
-    groupIds: [...new Set(ids.map((id) => id.toLowerCase()))],
+    // The reading a save's reference graph uses too (groupReferenceParity.test.ts).
+    groupIds: [...collectGroupRefs(condition)],
   };
 }
 
@@ -182,9 +204,13 @@ function distinctReferences(rules: RuleNode): Reference[] {
   return [...byId].map(([id, negated]) => ({ id, negated }));
 }
 
+/** Refusals that no review can lift. */
+type HardRefusalReason = Exclude<GroupTargetRefusalReason, 'refused_fields'>;
+
 type RowJudgement =
-  | { ok: true; group: GatedGroup; rules: RuleNode | null; refs: Reference[] }
-  | { ok: false; group: GatedGroup; reason: GroupTargetRefusalReason; fields: string[] };
+  /** `reviewFields`: the device-reported fields its rules use; the walk records them and goes on. */
+  | { ok: true; group: GatedGroup; rules: RuleNode | null; refs: Reference[]; reviewFields: string[] }
+  | { ok: false; group: GatedGroup; reason: HardRefusalReason; fields: string[] };
 
 /** The group on its own row: its members, its rules and its fields. */
 function judgeRow(group: GatedGroup): RowJudgement {
@@ -201,20 +227,55 @@ function judgeRow(group: GatedGroup): RowJudgement {
   }
   // A static group's leftover field list decides nothing either.
   const stored = group.type === 'static' ? [] : group.filterFieldsUsed ?? [];
-  const fields = getExecutionRefusedFieldsUsed([...new Set([...stored, ...(rules ? fieldsOf(rules) : [])])]);
-  if (fields.length > 0) return { ok: false, group, reason: 'refused_fields', fields };
-  return { ok: true, group, rules, refs: rules ? distinctReferences(rules) : [] };
+  const reviewFields = getExecutionRefusedFieldsUsed([...new Set([...stored, ...(rules ? fieldsOf(rules) : [])])]);
+  return { ok: true, group, rules, refs: rules ? distinctReferences(rules) : [], reviewFields };
+}
+
+/**
+ * Whether replacing a dynamic group's stored field list `from` with `to`
+ * changes whether the judge reads the group as decided by a field the device
+ * reports: the one part of a verdict the stored list decides (#13824 C7). Each
+ * row is read as {@link judgeRow} reads it (the stored list together with its
+ * rules' fields), so a change no row shows cannot show at any depth of a
+ * reference graph either. Rules that cannot be read refuse the group whatever
+ * the list says: no change.
+ *
+ * A write that rewrites a stored list outside a group save (an evaluation's
+ * finalize, a save's update of a referencing group's stale list) asks this
+ * first, and leaves the list as it is when the answer is yes: only a save,
+ * through its confirmation, moves a group into or out of review.
+ */
+export function storedFieldListChangesReview(
+  filterConditions: unknown,
+  from: readonly string[] | null | undefined,
+  to: readonly string[] | null | undefined,
+): boolean {
+  let ruleFields: string[] = [];
+  if (filterConditions !== null && filterConditions !== undefined) {
+    try {
+      ruleFields = fieldsOf(readGroup(filterConditions));
+    } catch {
+      return false;
+    }
+  }
+  const decided = (stored: readonly string[] | null | undefined) =>
+    getExecutionRefusedFieldsUsed([...new Set([...(stored ?? []), ...ruleFields])]).length > 0;
+  return decided(from) !== decided(to);
 }
 
 type Refusal = Extract<GroupTargetVerdict, { allowed: false }>;
-const refuse = (reason: GroupTargetRefusalReason, causeGroupId: string, fields: string[] = []): Refusal =>
-  ({ allowed: false, reason, fields, causeGroupId });
+/** A hard refusal: nothing a person reviews makes the group safe. */
+const refuse = (reason: HardRefusalReason, causeGroupId: string, fields: string[] = []): Refusal =>
+  ({ allowed: false, reason, fields, causeGroupId, reviewable: false });
 
 /** A group to read on a walk, and whether a path to it passes an exclusion. */
 interface Visit { id: string; excluded: boolean }
 
+/** The first group on a walk whose rules use a device-reported field. */
+interface ReviewCause { groupId: string; fields: string[] }
+
 type GroupWalk =
-  | { root: string; seen: Map<string, boolean>; frontier: Visit[] }
+  | { root: string; seen: Map<string, boolean>; frontier: Visit[]; review: ReviewCause | null }
   | { root: string; verdict: Refusal };
 
 /** Where a visit's row is kept: an excluded read apart from a plain one, when the two differ. */
@@ -237,11 +298,14 @@ function stepWalk(
   const root = rows.get(walk.root)!.group;
   const next = new Map<string, boolean>();
   let pastBound: string | null = null;
+  let { review } = walk;
   for (const visit of walk.frontier) {
     const { id } = visit;
     const entry = rows.get(keyOf(visit))!;
     if (id !== walk.root && !sameOwner(root, entry.group)) return { root: walk.root, verdict: refuse('unavailable', id) };
     if (!entry.ok) return { root: walk.root, verdict: refuse(entry.reason, id, entry.fields) };
+    // Recorded, not returned: a hard refusal further down still wins.
+    if (review === null && entry.reviewFields.length > 0) review = { groupId: id, fields: entry.reviewFields };
     for (const ref of entry.refs) {
       const excluded = visit.excluded || ref.negated;
       const before = walk.seen.get(ref.id);
@@ -253,7 +317,7 @@ function stepWalk(
     }
   }
   if (pastBound !== null) return { root: walk.root, verdict: refuse('limit', pastBound) };
-  return { ...walk, frontier: [...next].map(([id, excluded]) => ({ id, excluded })) };
+  return { ...walk, review, frontier: [...next].map(([id, excluded]) => ({ id, excluded })) };
 }
 
 /** The group that closes the first chain of references from `root` back onto itself, or null. */
@@ -288,7 +352,7 @@ export async function judgeGroupGraph(rootIds: Iterable<string>, reads: GroupGra
   const roots = [...new Set([...rootIds].map((id) => id.toLowerCase()))];
   const rows = new Map<string, RowJudgement>();
   const notFound = new Set<string>();
-  let walks: GroupWalk[] = roots.map((id) => ({ root: id, seen: new Map([[id, false]]), frontier: [{ id, excluded: false }] }));
+  let walks: GroupWalk[] = roots.map((id) => ({ root: id, seen: new Map([[id, false]]), frontier: [{ id, excluded: false }], review: null }));
   const read = async (ids: string[], loader: (ids: string[]) => Promise<GatedGroup[]>, excluded: boolean) => {
     if (ids.length === 0) return;
     for (const row of await loader(ids)) {
@@ -323,9 +387,17 @@ export async function judgeGroupGraph(rootIds: Iterable<string>, reads: GroupGra
       continue;
     }
     const closing = findCycle(walk.root, rows, keyOf);
-    verdicts.set(walk.root, closing ? refuse('cycle', closing) : { allowed: true });
+    if (closing) verdicts.set(walk.root, refuse('cycle', closing));
+    else if (walk.review) {
+      verdicts.set(walk.root, {
+        allowed: false, reason: 'refused_fields', fields: walk.review.fields, causeGroupId: walk.review.groupId, reviewable: true,
+      });
+    } else verdicts.set(walk.root, { allowed: true });
   }
+  // A group with device-reported fields is not one whose own row passed.
   const judged = new Map<string, JudgedGroup>();
-  for (const entry of rows.values()) if (entry.ok) judged.set(entry.group.id.toLowerCase(), { group: entry.group, rules: entry.rules });
+  for (const entry of rows.values()) {
+    if (entry.ok && entry.reviewFields.length === 0) judged.set(entry.group.id.toLowerCase(), { group: entry.group, rules: entry.rules });
+  }
   return { verdicts, judged };
 }

@@ -45,6 +45,11 @@ import { getDbPoolMax } from './poolSize';
 import { countDbContext } from './dbContextCounts';
 import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
 import { getRequestStatementBudgetMs, runDetachedFromRequest } from './requestStatementBudget';
+import {
+  installProcessAutoPrepareAdmission,
+  resolveAutoPrepareConfig,
+  stopAutoPrepareLog,
+} from './autoPrepare';
 
 const requestDatabaseConfig = resolveRequestDatabaseConfig();
 logRequestDatabaseConfigSource(requestDatabaseConfig);
@@ -146,7 +151,17 @@ export async function assertRequestDatabaseRoleSafe(): Promise<RequestDatabaseRo
 // for every table (~570) each time it constructs a `PgDatabase` — on every
 // transaction and savepoint — and no production code uses `db.query.*` /
 // `tx.query.*`. Use the core builder (`db.select().from(...)`) instead.
-const baseDb = drizzle(client);
+//
+// #13913: DB_AUTO_PREPARE=on passes an admission callback (db/autoPrepare.ts)
+// that the patched drizzle adapter consults at execution, here and in every
+// transaction and savepoint session it opens. Off (the default) calls
+// drizzle exactly as before. This is the only drizzle instance given one: the
+// audit-admin pool (auditAdminPool.ts) and the raw migration / extension
+// clients never see it (autoPrepareScope.test.ts).
+const autoPrepareAdmission = installProcessAutoPrepareAdmission(resolveAutoPrepareConfig());
+const baseDb = autoPrepareAdmission.callback
+  ? drizzle(client, { autoPrepare: autoPrepareAdmission.callback })
+  : drizzle(client);
 const dbContextStorage = new AsyncLocalStorage<typeof baseDb>();
 // Parallel store holding the DbAccessContext METADATA (scope + allowlists) for
 // the active request transaction. Kept separate from dbContextStorage (which
@@ -1792,6 +1807,7 @@ export async function closeDb(): Promise<void> {
   // No reclaim passes against a pool that is shutting down (#8143). stop() is
   // idempotent; a later abandonment would re-arm it, as before close.
   abandonedSlotReclaimScheduler.stop();
+  stopAutoPrepareLog();
   // Drain the dedicated audit-admin pool (#915) alongside the main pool so a
   // graceful shutdown doesn't leak its connection.
   await Promise.all([client.end(), closeAuditAdminPoolInternal()]);

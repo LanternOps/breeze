@@ -66,6 +66,7 @@
     "backup_vm_restore_new": [],
     "backup_instant_boot": [],
     "hp_warranty_collection": [],
-    "remote_multi_monitor": []
+    "remote_multi_monitor": [],
+    "device_list_v2": []
   }
 }

@@ -75,8 +75,8 @@ it.each(['power', 'menu'])('labels an active lease as exit in the %s menu after 
   const onAction = vi.fn();
   render(<DeviceActions device={{ ...onlineDevice, maintenanceUntil: new Date(Date.now() + 3600000).toISOString() }} onAction={onAction} />);
   await userEvent.click(menu === 'power' ? button(/^power$/i) : screen.getByTestId('device-actions-menu'));
-  const action = button(/^exit maintenance$/i);
-  expect(screen.queryByRole('button', { name: /^enter maintenance$/i })).not.toBeInTheDocument();
+  const action = button(/^disable maintenance$/i);
+  expect(screen.queryByRole('button', { name: /^enable maintenance$/i })).not.toBeInTheDocument();
   await userEvent.click(action);
   expect(onAction).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: 'Exit Maintenance Mode' })).toBeInTheDocument();
@@ -425,7 +425,7 @@ describe('DeviceActions — maintenance mode in the Power menu (#4936)', () => {
     // The pre-existing "…" entry is untouched — this PR adds a second path, it
     // does not move the only one.
     await user.click(screen.getByTestId('device-actions-menu'));
-    expect(await screen.findByText('Enter Maintenance')).toBeInTheDocument();
+    expect(await screen.findByText('Enable maintenance')).toBeInTheDocument();
   });
 
   // The Power BUTTON keeps its pre-existing `!online` gate (pinned by #2013 /
@@ -441,7 +441,7 @@ describe('DeviceActions — maintenance mode in the Power menu (#4936)', () => {
     expectUnavailable(button(/^power$/i));
 
     await user.click(screen.getByTestId('device-actions-menu'));
-    await user.click(await screen.findByText('Exit Maintenance'));
+    await user.click(await screen.findByText('Disable maintenance'));
 
     expect(await screen.findByText('Exit Maintenance Mode')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Exit Maintenance' }));
@@ -607,7 +607,7 @@ describe('DeviceActions — phone width (#9028)', () => {
   it('online: one primary (Run Script) plus an Actions button — nothing else in the row', () => {
     render(<DeviceActions device={onlineDevice} />);
     const buttons = headerButtons();
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Run Script', 'Actions']);
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Run script', 'Actions']);
     expect(buttons[0]!.className).toMatch(/(^|\s)bg-primary(\s|$)/);
     expect(screen.getByTestId('device-actions-sheet-trigger')).toHaveAttribute('aria-haspopup', 'menu');
   });
@@ -629,7 +629,7 @@ describe('DeviceActions — phone width (#9028)', () => {
 
   it('an unavailable primary shows its reason as visible text (no hover on touch)', () => {
     render(<DeviceActions device={{ ...baseDevice, status: 'decommissioned' }} />);
-    expect(headerButtons().map((b) => b.textContent?.trim())).toEqual(['Run Script', 'Actions']);
+    expect(headerButtons().map((b) => b.textContent?.trim())).toEqual(['Run script', 'Actions']);
     expect(screen.getByTestId('device-phone-primary-reason')).toHaveTextContent('Device is removed');
   });
 

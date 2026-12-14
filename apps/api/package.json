@@ -25,6 +25,7 @@
     "metric-anomalies:backfill": "tsx scripts/metric-anomaly-backfill.ts",
     "metric-rollups:backfill": "tsx scripts/metric-rollup-backfill.ts",
     "dry-run:labour-pricing": "tsx scripts/labour-pricing-dry-run.ts",
+    "device-list-query:benchmark": "tsx scripts/device-list-query-benchmark.ts",
     "m365-sync:benchmark": "tsx scripts/m365-sync-benchmark.ts",
     "partner-group-eval:benchmark": "tsx scripts/partner-group-eval-benchmark.ts",
     "partner-trust:backfill-cards": "tsx scripts/partner-trust-backfill-cards.ts",

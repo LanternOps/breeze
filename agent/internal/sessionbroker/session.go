@@ -117,6 +117,11 @@ type Session struct {
 	// broker's backup.mu.
 	backupHelperExited <-chan struct{}
 
+	// backupHelperStopSignalled is set when the backup helper announced, ahead
+	// of its exit, that it is stopping on a shutdown signal (#13804; see
+	// backupHelperStoppingType). Read when its session ends.
+	backupHelperStopSignalled atomic.Bool
+
 	broker      *Broker
 	peerProcess *ownedPeerProcessRef
 
@@ -824,8 +829,6 @@ func expectedResponseType(cmdType string) string {
 		return ipc.TypeCallerVerifyResponse
 	case ipc.TypeMessageShow:
 		return ipc.TypeMessagePresented
-	case ipc.TypeChatOpen, ipc.TypeChatMessage:
-		return ipc.TypeChatPresented
 	default:
 		return ""
 	}

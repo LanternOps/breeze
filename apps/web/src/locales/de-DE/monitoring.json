@@ -388,6 +388,7 @@
     "selectMonitor": "Wählen Sie einen Monitor aus",
     "noMonitorsForPartnerGroup": "Kein Monitor kann diese Gruppe überwachen. Eine partnerweite Gruppe nimmt nur partnerweite Monitore an, und es gibt keine.",
     "noMonitorsForOrganizationGroup": "Kein Monitor kann diese Gruppe überwachen. Eine Organisationsgruppe nimmt nur Monitore dieser Organisation und partnerweite Monitore an, und es gibt keine.",
+    "partnerWideMonitorsHidden": "Partnerweite Monitore werden nicht aufgeführt: Für ihre Bereitstellung ist vollständiger Partnerzugriff erforderlich.",
     "existingPolicy": "An eine vorhandene Konfigurationsrichtlinie anhängen",
     "newPolicy": "Richtlinie erstellen für",
     "levels": {

@@ -34,6 +34,7 @@ import { lockActorAssurance } from '../stepUpActorAssurance';
 import { dissolveLinkGroupIfBelowMinimum } from '../deviceLinkGroups';
 import { detachLinkedDiscoveredAssetsOutsideOrg } from '../deviceAssetLockOrder';
 import { readOrgStampingDefaultsMany } from '../orgCurrencyCore';
+import { deleteDeviceAdmissions, type EndedAdmission } from '../deviceGroupAdmissionEnd';
 import {
   assertTicketMoveCurrencyCompatible,
   type MoveCurrencyGuardDetails,
@@ -174,6 +175,12 @@ export interface MoveDeviceOrgResult {
   expiredElevationRequests: number;
   /** #12491: device-level assignments of policies that cannot follow the device. */
   removedConfigPolicyAssignments: RemovedConfigPolicyAssignment[];
+  /**
+   * #13824 — group admissions the move ended. The caller passes them to
+   * auditEndedAdmissions once the move is final (never from inside the
+   * transaction body: a retried or refused attempt rolls its delete back).
+   */
+  endedAdmissions: EndedAdmission[];
 }
 
 export interface RemovedConfigPolicyAssignment {
@@ -586,6 +593,16 @@ export async function moveDeviceOrgInTransaction(
   // Cross-partner moves must finish remote PSA work before dropping its ledger.
   // Site-owned alert mappings remain at the source site, like external refs.
   await detachPsaMappingsForDeviceMove(tx, deviceId, targetOrgId);
+
+  // #13824 — a move, also within one partner, ends every group admission of
+  // the device: a person admitted it in its source org, and coming back is a
+  // new proposal. Deleted BEFORE the flip and returned, so the caller audits
+  // them once the move is final. breeze_cascade_device_org_id() deletes the
+  // same rows, without an audit row, for any devices.org_id writer that
+  // bypasses this engine, and finds none left here. Unfenced like the
+  // membership detach below: an org merge never reaches this engine and
+  // repoints admissions instead (services/orgMergeRegistry.ts).
+  const endedAdmissions = await deleteDeviceAdmissions(tx, deviceId);
 
   // #12491: the database refuses, on purpose, a device-level assignment of a
   // policy that cannot own a device in the target org
@@ -1560,5 +1577,6 @@ export async function moveDeviceOrgInTransaction(
     removedTicketLinks,
     expiredElevationRequests,
     removedConfigPolicyAssignments,
+    endedAdmissions,
   };
 }

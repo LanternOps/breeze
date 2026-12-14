@@ -48,7 +48,7 @@ import { pgErrorCode } from '../../utils/pgErrors';
 import { deviceAssistRevisions } from '../../services/assistRequests/revisions';
 import { assistRequestsStage, deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
 import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
-import { noteRebootUserActionDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
+import { noteRebootUserActionDropped, recordRebootDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
 import { callerVerificationEnabled } from '../../config/env';
 import type { PolicyProbeConfigUpdate } from './schemas';
 import {
@@ -2878,6 +2878,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     }).catch((err) => {
       console.error('[heartbeat] restart decision audit failed', { deviceId: scoped.deviceId, err });
     });
+  }
+  // #12833 — a pending restart the agent dropped instead of performing; same
+  // shape as the decision audit above.
+  if (agent.role !== 'watchdog' && data.rebootDropped) {
+    void recordRebootDropped(scoped.deviceId, scoped.deviceOrgId, data.rebootDropped, { c, agentId })
+      .catch((err) => {
+        console.error('[heartbeat] dropped restart audit failed', { deviceId: scoped.deviceId, err });
+      });
   }
 
   // Self-health is independent from reachability and is persisted only after

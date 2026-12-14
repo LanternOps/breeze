@@ -199,6 +199,7 @@ vi.mock('../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: ['workstation', 'server', 'printer', 'unknown'] },
   ticketPushPreferences: {
     userId: { __column: 'ticket_push_preferences.user_id' },
+    repliesEnabled: { __column: 'ticket_push_preferences.replies_enabled' },
     assignedEnabled: { __column: 'ticket_push_preferences.assigned_enabled' },
     slaScope: { __column: 'ticket_push_preferences.sla_scope' },
     updatedAt: { __column: 'ticket_push_preferences.updated_at' },
@@ -346,6 +347,7 @@ import { MembershipOutsideScopeError } from '../services/membershipOutsideScope'
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { eq } from 'drizzle-orm';
 import { inArray } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { users, userPasskeys, organizations, partnerUsers } from '../db/schema';
 import { getRedis } from '../services/redis';
 import { clearPermissionCache, getUserPermissions } from '../services/permissions';
@@ -361,6 +363,13 @@ function joinChain(rows: unknown[]): any {
     innerJoin: vi.fn(() => joinChain(rows)),
     where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve(rows)) }))
   };
+}
+
+// The preference patch a PATCH /me bound into its UPDATE (the last string
+// parameter of the merge expression).
+function boundPreferencePatch(setMock: { mock: { calls: any[][] } }): unknown {
+  const { params } = new PgDialect().sqlToQuery(setMock.mock.calls[0]![0].preferences);
+  return JSON.parse(params.filter((p): p is string => typeof p === 'string').at(-1)!);
 }
 
 describe('user routes', () => {
@@ -2193,6 +2202,7 @@ describe('user routes', () => {
         body: JSON.stringify({ preferences: { blob: big } })
       });
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('PREFERENCES_TOO_LARGE');
     });
 
     it.each([
@@ -2273,9 +2283,7 @@ describe('user routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
-          preferences: mergedPreferences,
-        }));
+        expect(boundPreferencePatch(setMock)).toEqual({ locale });
         expect(await res.json()).toMatchObject({ preferences: { locale } });
       },
     );
@@ -2328,11 +2336,32 @@ describe('user routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
-        preferences: mergedPreferences
-      }));
+      expect(boundPreferencePatch(setMock)).toEqual({ font: 'system', timeFormat: '24h' });
       const body = await res.json();
       expect(body.preferences).toEqual(mergedPreferences);
+    });
+
+    it('does not write the lists key sent in the body', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ email: 'test@example.com', passwordHash: 'hash', preferences: {} }])
+          })
+        })
+      } as any);
+      const setMock = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'user-123', name: 'Test User' }]) })
+      });
+      vi.mocked(db.update).mockReturnValue({ set: setMock } as any);
+
+      const res = await app.request('/users/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ preferences: { theme: 'light', lists: { devices: { v: 1 } } } })
+      });
+
+      expect(res.status).toBe(200);
+      expect(boundPreferencePatch(setMock)).toEqual({ theme: 'light' });
     });
   });
 
@@ -4719,7 +4748,7 @@ describe('user routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'owned' } });
+      expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' } });
     });
 
     it('exempts PATCH /me/ticket-push-preferences for a non-all partner admin', async () => {
@@ -4728,7 +4757,7 @@ describe('user routes', () => {
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn(() => ({
           onConflictDoUpdate: vi.fn(() => ({
-            returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, slaScope: 'any' }])),
+            returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, repliesEnabled: true, slaScope: 'any' }])),
           })),
         })),
       } as never);
@@ -4815,17 +4844,17 @@ describe('GET /me/ticket-push-preferences', () => {
     const app = new Hono().route('/users', userRoutes);
     const res = await app.request('/users/me/ticket-push-preferences');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'owned' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'owned' } });
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
   });
 
   it('returns the stored row', async () => {
     vi.mocked(db.select).mockReturnValueOnce({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ assignedEnabled: false, slaScope: 'any' }]) }) }),
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ assignedEnabled: false, repliesEnabled: false, slaScope: 'any' }]) }) }),
     } as never);
     const app = new Hono().route('/users', userRoutes);
     const res = await app.request('/users/me/ticket-push-preferences');
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: false, slaScope: 'any' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: false, repliesEnabled: false, slaScope: 'any' } });
   });
 });
 
@@ -4846,14 +4875,28 @@ describe('PATCH /me/ticket-push-preferences', () => {
   });
   it('400 on invalid scope', async () => { expect((await patch({ slaScope: 'all' })).status).toBe(400); });
 
+  it('disables replies alone on insert and conflict', async () => {
+    const returning = vi.fn().mockResolvedValue([{ assignedEnabled: true, repliesEnabled: false, slaScope: 'owned' }]);
+    const onConflictDoUpdate = vi.fn().mockReturnValue({ returning });
+    const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as never);
+    const res = await patch({ repliesEnabled: false });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: false, slaScope: 'owned' } });
+    const set = { repliesEnabled: false, updatedAt: expect.any(Date) };
+    expect(values).toHaveBeenCalledWith({ userId: 'user-123', ...set });
+    expect(onConflictDoUpdate).toHaveBeenCalledWith(expect.objectContaining({ set }));
+    expect(returning).toHaveBeenCalledWith(expect.objectContaining({ repliesEnabled: expect.anything() }));
+  });
+
   it('upserts only the provided fields for auth.user.id and audits', async () => {
     const valuesMock = vi.fn((_v: Record<string, unknown>) => ({
-      onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, slaScope: 'any' }])) })),
+      onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([{ assignedEnabled: true, repliesEnabled: true, slaScope: 'any' }])) })),
     }));
     vi.mocked(db.insert).mockReturnValueOnce({ values: valuesMock } as never);
     const res = await patch({ slaScope: 'any' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, slaScope: 'any' } });
+    expect(await res.json()).toEqual({ settings: { assignedEnabled: true, repliesEnabled: true, slaScope: 'any' } });
     expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-123', slaScope: 'any' }));
     expect(valuesMock.mock.calls[0]![0]).not.toHaveProperty('assignedEnabled');
     expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({

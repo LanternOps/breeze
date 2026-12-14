@@ -104,7 +104,6 @@ var allCommandTypes = []string{
 
 	// handlers_user.go init()
 	CmdNotifyUser, CmdTrayUpdate, CmdRetractMessage,
-	CmdChatOpen, CmdChatMessage, CmdChatClose,
 	// caller_verify.go (#6354 W02)
 	cmdCallerVerify,
 
@@ -180,6 +179,15 @@ func TestHandlerRegistryNoExtraEntries(t *testing.T) {
 	for cmdType := range handlerRegistry {
 		if !known[cmdType] {
 			t.Errorf("handlerRegistry contains unknown command type %q — add it to allCommandTypes", cmdType)
+		}
+	}
+}
+
+func TestChatCommandsAreNotRegistered(t *testing.T) {
+	h := &Heartbeat{}
+	for _, typ := range []string{"chat_open", "chat_message", "chat_close"} {
+		if _, handled := h.dispatchCommand(Command{Type: typ}); handled {
+			t.Errorf("dispatchCommand handled retired command %q", typ)
 		}
 	}
 }

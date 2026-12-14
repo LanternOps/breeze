@@ -685,6 +685,16 @@ describe('migration filename conventions', () => {
     expect(hasNoTransactionDirective(readFileSync(path.join(dir, files[c]!), 'utf8'))).toBe(false);
   });
 
+  it('the migration that gives new partitions statement-context policies is transactional and follows the predicate migration', () => {
+    const dir = path.join(__dirname, '../../migrations');
+    const predicate = '2027-02-18-130000-org-access-statement-predicate.sql';
+    const canary = '2027-02-18-130100-policy-predicate-canary-functions.sql';
+    expect(hasNoTransactionDirective(readFileSync(path.join(dir, canary), 'utf8'))).toBe(false);
+    const sorted = readdirSync(dir).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort((a, b) => a.localeCompare(b));
+    expect(sorted.indexOf(canary)).toBeGreaterThan(sorted.indexOf(predicate));
+    expect(sorted.indexOf(predicate)).toBeGreaterThan(-1);
+  });
+
   it('#4547 W01: the block-hours migrations sort 100000 < 100100 < 100200 < 100300; the enum file is one statement; only the time_entries file is no-transaction and validates its constraints', () => {
     const dir = path.join(__dirname, '../../migrations');
     const names = [
@@ -1716,5 +1726,15 @@ describe('Assist attachment migration', () => {
     expect(drop).toBeGreaterThanOrEqual(0);
     expect(build).toBeGreaterThan(drop);
     expect(migration.indexOf('AND indisvalid')).toBeGreaterThan(build);
+  });
+});
+
+describe('org-access statement-predicate migration', () => {
+  it('the org-access statement-predicate migration applies in one transaction', () => {
+    const content = readFileSync(
+      path.join(MIGRATIONS_DIR, '2027-02-18-130000-org-access-statement-predicate.sql'),
+      'utf8',
+    );
+    expect(hasNoTransactionDirective(content)).toBe(false);
   });
 });

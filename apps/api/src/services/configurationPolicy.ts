@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
 import { db } from '../db';
 import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
 import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLinkWrite';
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
-import { armsBeyond, hasArmedCategory } from '@breeze/shared';
+import { armsBeyond, hasArmedCategory, QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
 import { syncManagedSoftwarePolicy } from './securityAgents/managedPolicyGenerator';
@@ -15,6 +16,7 @@ import {
   configPolicyAssignments,
   configPolicyAlertRules,
   configPolicyAutomations,
+  configPolicyAutomationTriggers,
   configPolicyComplianceRules,
   configPolicyPatchSettings,
   configPolicyMaintenanceSettings,
@@ -33,7 +35,6 @@ import {
   devices,
   deviceGroups,
   organizations,
-  deviceGroupMemberships,
   sites,
   patchPolicies,
   backupConfigs,
@@ -101,6 +102,13 @@ import {
 import { getPolicyBaselineDefaults } from './policyBaselineDefaults';
 import type { AutomationAction } from './automationRuntime';
 import { automationRowInEffect } from './configPolicyAutomationRows';
+import {
+  readItemTriggers,
+  resolveItemTriggers,
+  type ConfigPolicyTrigger,
+  type LiveItemTriggers,
+  type StoredTriggerRow,
+} from './configPolicyAutomationTriggers';
 import {
   assertConfigPolicyCodeAuthoringAllowed,
   assertCodeHandoffAllowed,
@@ -226,7 +234,8 @@ export const vulnerabilityInlineSettingsSchema = z
 // helper test suites from transitively crash-loading this service). Re-exported
 // here so existing importers that read them from configurationPolicy still work.
 import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, type ConfigFeatureType, isExecutionGatedFeatureType, isRestrictOnlyFromSelfReportedGroup } from './configFeatureTypes';
-import { resolveExecutionSafeGroupIds, auditRefusedExecutionGroups } from './executionTargetGating';
+import { auditRefusedExecutionGroups } from './executionTargetGating';
+import { executionGroupsForDevice, storedDeviceIdsForGroups } from './executionGroupMembers';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 export { CONFIG_FEATURE_TYPES };
 export type { ConfigFeatureType };
@@ -1136,8 +1145,7 @@ async function decomposeInlineSettings(
       if (items.length > 0) {
         const VALID_ON_FAILURE = ['stop', 'continue', 'notify'] as const;
         type OnFailure = (typeof VALID_ON_FAILURE)[number];
-        await tx.insert(configPolicyAutomations).values(
-          items.map((item: Record<string, unknown>, idx: number) => ({
+        const values = items.map((item: Record<string, unknown>, idx: number) => ({
             featureLinkId: linkId,
             name: String(item.name ?? `Automation ${idx + 1}`),
             enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
@@ -1148,8 +1156,40 @@ async function decomposeInlineSettings(
             actions: item.actions ?? [],
             onFailure: (VALID_ON_FAILURE.includes(item.onFailure as OnFailure) ? item.onFailure : 'stop') as OnFailure,
             sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
-          }))
-        );
+            // Set by normalizeConfigPolicyAutomationSettings; absent, the column default mints one.
+            ...(typeof item.itemKey === 'string' ? { itemKey: item.itemKey } : {}),
+            ...(typeof item.quietPeriodMinutes === 'number' ? { quietPeriodMinutes: item.quietPeriodMinutes } : {}),
+          }));
+        // Each item's trigger list (normalizeConfigPolicyAutomationSettings
+        // resolved it and its keys), one row per trigger, under the row just
+        // inserted for the item.
+        const triggerLists = items.map((item: Record<string, unknown>) => (
+          Array.isArray(item.triggers) ? item.triggers as ConfigPolicyTrigger[] : []
+        ));
+        if (!triggerLists.some((list) => list.length > 0)) {
+          await tx.insert(configPolicyAutomations).values(values);
+        } else {
+          const inserted = await tx.insert(configPolicyAutomations).values(values)
+            .returning({ id: configPolicyAutomations.id, itemKey: configPolicyAutomations.itemKey });
+          // By item key, not position: RETURNING promises no row order.
+          const idByItemKey = new Map(inserted.map((row) => [row.itemKey, row.id]));
+          const automationIdFor = (item: Record<string, unknown>) => {
+            const id = typeof item.itemKey === 'string' ? idByItemKey.get(item.itemKey) : undefined;
+            if (!id) throw new Error('automation trigger rows: an item with triggers has no inserted row for its key');
+            return id;
+          };
+          const triggerRows = triggerLists.flatMap((list, idx) => list.map((trigger, sortOrder) => ({
+            automationId: automationIdFor(items[idx] as Record<string, unknown>),
+            featureLinkId: linkId,
+            triggerKey: trigger.id,
+            kind: trigger.kind,
+            cronExpression: trigger.kind === 'schedule' ? trigger.cron : null,
+            timezone: trigger.kind === 'schedule' ? trigger.timezone : null,
+            eventType: trigger.kind === 'event' ? trigger.eventType : null,
+            sortOrder,
+          })));
+          if (triggerRows.length > 0) await tx.insert(configPolicyAutomationTriggers).values(triggerRows);
+        }
       }
       break;
     }
@@ -1689,6 +1729,24 @@ async function assembleInlineSettings(
         // normalization must still fall back to their pre-backfill JSON mirror.
         return retired ? { items: [] } : null;
       }
+      const triggerRows = await executor
+        .select({
+          automationId: configPolicyAutomationTriggers.automationId,
+          triggerKey: configPolicyAutomationTriggers.triggerKey,
+          kind: configPolicyAutomationTriggers.kind,
+          cronExpression: configPolicyAutomationTriggers.cronExpression,
+          timezone: configPolicyAutomationTriggers.timezone,
+          eventType: configPolicyAutomationTriggers.eventType,
+          sortOrder: configPolicyAutomationTriggers.sortOrder,
+        })
+        .from(configPolicyAutomationTriggers)
+        .where(inArray(configPolicyAutomationTriggers.automationId, rows.map((r) => r.id)));
+      const triggersByAutomation = new Map<string, StoredTriggerRow[]>();
+      for (const row of triggerRows) {
+        const list = triggersByAutomation.get(row.automationId) ?? [];
+        list.push(row);
+        triggersByAutomation.set(row.automationId, list);
+      }
       return {
         items: rows.map((r) => ({
           name: r.name,
@@ -1700,6 +1758,11 @@ async function assembleInlineSettings(
           actions: r.actions,
           onFailure: r.onFailure,
           sortOrder: r.sortOrder,
+          itemKey: r.itemKey,
+          quietPeriodMinutes: r.quietPeriodMinutes,
+          // Its trigger rows, else its legacy single trigger (a row an older
+          // replica re-inserted carries none).
+          triggers: readItemTriggers(triggersByAutomation.get(r.id) ?? [], r, r.itemKey),
         })),
       };
     }
@@ -1978,7 +2041,90 @@ async function assembleInlineSettings(
 // Feature Links
 // ============================================
 
-async function normalizeConfigPolicyAutomationSettings(settings: unknown): Promise<{
+const AUTOMATION_ITEM_KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A link's live item before a save rewrites it: its key and name, and its trigger state when read. */
+type LiveAutomationItem = { itemKey: string; name: string } & Partial<Omit<LiveItemTriggers, 'itemKey'>>;
+
+/**
+ * The link's live items with their trigger state: each item row joined to its
+ * trigger rows (none: the item reads as its legacy single trigger).
+ */
+async function readLiveAutomationItems(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  linkId: string,
+): Promise<LiveAutomationItem[]> {
+  const rows = await tx
+    .select({
+      itemKey: configPolicyAutomations.itemKey,
+      name: configPolicyAutomations.name,
+      triggerType: configPolicyAutomations.triggerType,
+      cronExpression: configPolicyAutomations.cronExpression,
+      timezone: configPolicyAutomations.timezone,
+      eventType: configPolicyAutomations.eventType,
+      quietPeriodMinutes: configPolicyAutomations.quietPeriodMinutes,
+      triggerKey: configPolicyAutomationTriggers.triggerKey,
+      triggerKind: configPolicyAutomationTriggers.kind,
+      triggerCron: configPolicyAutomationTriggers.cronExpression,
+      triggerTimezone: configPolicyAutomationTriggers.timezone,
+      triggerEventType: configPolicyAutomationTriggers.eventType,
+      triggerSortOrder: configPolicyAutomationTriggers.sortOrder,
+    })
+    .from(configPolicyAutomations)
+    .leftJoin(configPolicyAutomationTriggers, eq(configPolicyAutomationTriggers.automationId, configPolicyAutomations.id))
+    .where(and(eq(configPolicyAutomations.featureLinkId, linkId), isNull(configPolicyAutomations.retiredAt)));
+  const byKey = new Map<string, { row: (typeof rows)[number]; triggers: StoredTriggerRow[] }>();
+  for (const row of rows) {
+    const entry = byKey.get(row.itemKey) ?? { row, triggers: [] };
+    if (row.triggerKey && row.triggerKind) {
+      entry.triggers.push({
+        triggerKey: row.triggerKey,
+        kind: row.triggerKind,
+        cronExpression: row.triggerCron,
+        timezone: row.triggerTimezone,
+        eventType: row.triggerEventType,
+        sortOrder: row.triggerSortOrder ?? 0,
+      });
+    }
+    byKey.set(row.itemKey, entry);
+  }
+  return [...byKey.values()].map(({ row, triggers }) => {
+    const legacy = {
+      triggerType: row.triggerType,
+      cronExpression: row.cronExpression,
+      timezone: row.timezone,
+      eventType: row.eventType,
+    };
+    return {
+      itemKey: row.itemKey,
+      name: row.name,
+      legacy,
+      triggers: readItemTriggers(triggers, legacy, row.itemKey),
+      quietPeriodMinutes: row.quietPeriodMinutes,
+    };
+  });
+}
+
+/**
+ * The single normalizer both save paths run; its output is the JSON mirror and
+ * the decompose input, so mirror and rows carry the same `itemKey`. A save
+ * deletes and re-inserts the live rows, and the key is what identifies an item
+ * across saves (run history, triggers). A well-formed key the caller sent is
+ * kept (lower-cased, as Postgres prints it); a missing or malformed one, and the
+ * second and later use of one key in a save, get a fresh key. `freshKeys` mints
+ * a key for every item: a new link's items (a create, a copy into another
+ * policy, a child's override of its parent) have no history of their own.
+ *
+ * `liveItems` (an update) are the link's live rows before the rewrite: a sent
+ * key is kept only when it is one of theirs, so a key copied from another item
+ * cannot merge that item's run history into this one; and an item sent with no
+ * usable key takes the key of the live item with the same name when that name
+ * is unique on both sides (a caller that rebuilds items by name keeps history).
+ */
+async function normalizeConfigPolicyAutomationSettings(
+  settings: unknown,
+  options: { freshKeys?: boolean; liveItems?: ReadonlyArray<LiveAutomationItem> } = {},
+): Promise<{
   settings: Record<string, unknown>;
   actions: AutomationAction[];
 }> {
@@ -1989,16 +2135,68 @@ async function normalizeConfigPolicyAutomationSettings(settings: unknown): Promi
   const source = settings as Record<string, unknown>;
   const sourceItems = Array.isArray(source.items) ? source.items : [];
   const actions: AutomationAction[] = [];
-  const items = sourceItems.map((item, index) => {
-    const row = item && typeof item === 'object' && !Array.isArray(item)
-      ? item as Record<string, unknown>
-      : {};
+  const rows = sourceItems.map((item) => (
+    item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {}
+  ));
+  const names = rows.map((row, index) => String(row.name ?? `Automation ${index + 1}`));
+  const liveKeys = options.liveItems ? new Set(options.liveItems.map((live) => live.itemKey)) : null;
+
+  // Pass 1: keys the caller sent that may be kept.
+  const usedKeys = new Set<string>();
+  const keys: (string | null)[] = rows.map((row) => {
+    if (options.freshKeys) return null;
+    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
+    if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
+    if (liveKeys && !liveKeys.has(sent)) return null;
+    usedKeys.add(sent);
+    return sent;
+  });
+
+  // Pass 2: an item without a kept key takes a live item's key by unique
+  // name, else a new one.
+  const countBy = (list: readonly string[]) => list.reduce(
+    (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1),
+    new Map<string, number>(),
+  );
+  const incomingNameCounts = countBy(names);
+  const liveNameCounts = countBy(options.liveItems?.map((live) => live.name) ?? []);
+  const liveKeyByName = new Map(options.liveItems?.map((live) => [live.name, live.itemKey]) ?? []);
+  const liveTriggersByKey = new Map<string, LiveItemTriggers>();
+  for (const live of options.liveItems ?? []) {
+    if (live.legacy) {
+      liveTriggersByKey.set(live.itemKey, {
+        itemKey: live.itemKey,
+        legacy: live.legacy,
+        triggers: live.triggers ?? [],
+        quietPeriodMinutes: live.quietPeriodMinutes ?? QUIET_PERIOD_MINUTES.default,
+      });
+    }
+  }
+  const items = rows.map((row, index) => {
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
+    let itemKey = keys[index];
+    if (!itemKey && !options.freshKeys) {
+      const name = names[index]!;
+      const byName = liveKeyByName.get(name);
+      if (byName && incomingNameCounts.get(name) === 1 && liveNameCounts.get(name) === 1 && !usedKeys.has(byName)) {
+        itemKey = byName;
+      }
+    }
+    itemKey ??= randomUUID();
+    usedKeys.add(itemKey);
+    // The item's trigger list and its keys, judged against the live item that
+    // has the same key (none for a new link or a new item).
+    const live = options.freshKeys ? undefined : liveTriggersByKey.get(itemKey);
+    const resolved = resolveItemTriggers(row, live, { label: `"${names[index]!}"` });
     return {
       ...row,
-      name: String(row.name ?? `Automation ${index + 1}`),
+      ...(resolved.legacy ?? {}),
+      name: names[index]!,
       actions: normalizedActions,
+      itemKey,
+      triggers: resolved.triggers,
+      quietPeriodMinutes: resolved.quietPeriodMinutes,
     };
   });
   return { settings: { ...source, items }, actions };
@@ -2426,8 +2624,9 @@ export async function addFeatureLink(
     });
   }
 
+  // A new link's items get new keys, whatever keys the settings carry.
   const normalizedAutomation = featureType === 'automation'
-    ? await normalizeConfigPolicyAutomationSettings(inlineSettings)
+    ? await normalizeConfigPolicyAutomationSettings(inlineSettings, { freshKeys: true })
     : null;
   if (normalizedAutomation) inlineSettings = normalizedAutomation.settings;
 
@@ -2722,7 +2921,13 @@ export async function updateFeatureLink(
     }
 
     if (existing.featureType === 'automation' && updates.inlineSettings !== undefined) {
-      const normalized = await normalizeConfigPolicyAutomationSettings(updates.inlineSettings);
+      // The live items' keys and trigger lists, which the items this save
+      // writes may keep (none to read for a save that empties the link).
+      const incoming = (updates.inlineSettings as { items?: unknown } | null)?.items;
+      const liveItems = Array.isArray(incoming) && incoming.length > 0
+        ? await readLiveAutomationItems(tx, linkId)
+        : [];
+      const normalized = await normalizeConfigPolicyAutomationSettings(updates.inlineSettings, { liveItems });
       updates.inlineSettings = normalized.settings;
       await authorizeConfigPolicyAutomationSettings(tx, existing.configPolicyId, normalized.actions);
       // The rewrite below deletes the live rows and keeps the retired ones. A
@@ -3421,16 +3626,14 @@ export async function authorizeAssignmentTarget(
       if (allowedDevices) {
         // The group is the assignment target, but the devices BENEATH it are
         // what the policy actually reaches — every member must be in scope.
-        const members = await db
-          .select({ deviceId: deviceGroupMemberships.deviceId })
-          .from(deviceGroupMemberships)
-          .where(eq(deviceGroupMemberships.groupId, targetId));
+        // The group's stored members, unjudged, from the shared member reader.
+        const members = (await storedDeviceIdsForGroups([targetId])).get(targetId) ?? [];
         // An EMPTY group makes `some` vacuously false (#6096 I8) — that is not
         // "every member is in scope", it is "the target's reach is unknown and
         // unbounded": membership is reconciled asynchronously (dynamic groups)
         // and the assignment survives the next device joining. Fail closed.
         if (members.length === 0
-          || members.some((member) => !allowedDevices.has(member.deviceId))) return deviceScopeError;
+          || members.some((deviceId) => !allowedDevices.has(deviceId))) return deviceScopeError;
       }
       return { valid: true };
     }
@@ -3515,20 +3718,14 @@ export async function authorizeAssignmentTargets(
     const siteOk = new Set(groups.filter((g) => canAccessSite(g.siteId)).map((g) => g.id));
     let membersInScope: Set<string> | null = null;
     if (allowedDevices && siteOk.size > 0) {
-      // Every member must be in scope, and an EMPTY group is denied (#6096 I8):
-      // a group with no membership row never appears here, so it stays denied.
-      const allowed = [...allowedDevices];
-      const rows = await db
-        .select({
-          groupId: deviceGroupMemberships.groupId,
-          allInScope: allowed.length > 0
-            ? sql<boolean>`bool_and(${inArray(deviceGroupMemberships.deviceId, allowed)})`
-            : sql<boolean>`false`,
-        })
-        .from(deviceGroupMemberships)
-        .where(inArray(deviceGroupMemberships.groupId, [...siteOk]))
-        .groupBy(deviceGroupMemberships.groupId);
-      membersInScope = new Set(rows.filter((r) => r.allInScope === true).map((r) => r.groupId));
+      // Every member must be in scope, and an EMPTY group is denied (#6096 I8).
+      // The groups' stored members, unjudged, from the shared member reader.
+      const members = await storedDeviceIdsForGroups([...siteOk]);
+      membersInScope = new Set(
+        [...members]
+          .filter(([, deviceIds]) => deviceIds.length > 0 && deviceIds.every((deviceId) => allowedDevices.has(deviceId)))
+          .map(([groupId]) => groupId),
+      );
     }
     for (const id of ids) {
       const ok = siteOk.has(id) && (membersInScope === null || membersInScope.has(id));
@@ -3693,12 +3890,13 @@ async function resolveEffectiveConfigWithExecutor(
     ? { partnerId: null as string | null }
     : orgRow;
 
-  // 3. Load device group memberships
-  const groupRows = await executor
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(eq(deviceGroupMemberships.deviceId, deviceId));
-  const rawGroupIds = groupRows.map((r) => r.groupId);
+  // 3. Load the device's groups through the shared execution member reader
+  // (#13824), in this executor (a transaction on the preview path). It returns
+  // the groups the device is a stored member of, the groups whose assignments
+  // may grant it a capability, and the refused ones, judged on this device's
+  // own rows. `device.id` is the stored id: the reader matches its rows to the
+  // device by that exact value.
+  const { storedGroupIds, executionGroupIds, refusedGroups } = await executionGroupsForDevice(device.id, { scope: 'device', executor });
 
   // Field-provenance tiering — a device_group-level
   // config-policy assignment can name a dynamic group whose rules key on an
@@ -3722,12 +3920,22 @@ async function resolveEffectiveConfigWithExecutor(
   // filter after `sorted` is computed).
   // The audit event for these groups is written after the query (step 5b), so
   // it can name each policy and feature the gating held back.
-  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
-  const refusedGroupFieldsById = new Map(refusedGroups.map((g) => [g.id, g.refusedFields]));
+  //
+  // Which group a row may come from follows the feature (C5): a PROTECTIVE
+  // row restricts, so it matches every group the device is a stored member
+  // of (`storedGroupIds`); an EXECUTION_GATED row grants a capability, so it
+  // applies only from a group in `executionGroupIds`. Every stored group is
+  // either an execution group or refused, so a gated row from a stored group
+  // that is not an execution group is exactly one from a refused group.
+  const groupKey = (id: string) => id.toLowerCase();
+  const storedGroups = new Set(storedGroupIds.map(groupKey));
+  const executionGroups = new Set(executionGroupIds.map(groupKey));
+  const assignmentGroupIds = [...new Map([...storedGroupIds, ...executionGroupIds].map((id) => [groupKey(id), id])).values()];
 
   // 4. Build target match conditions. Every group the device is really a
-  // member of is included here — see the field-provenance tiering note above for why the
-  // protective/execution-gated split cannot be applied at this stage.
+  // member of (and every execution group) is included here — see the
+  // field-provenance tiering note above for why the protective/execution-gated
+  // split cannot be applied at this stage.
   const targetConditions: SQL[] = [];
   targetConditions.push(
     and(
@@ -3735,11 +3943,11 @@ async function resolveEffectiveConfigWithExecutor(
       eq(configPolicyAssignments.targetId, deviceId)
     )!
   );
-  if (rawGroupIds.length > 0) {
+  if (assignmentGroupIds.length > 0) {
     targetConditions.push(
       and(
         eq(configPolicyAssignments.level, 'device_group'),
-        inArray(configPolicyAssignments.targetId, rawGroupIds)
+        inArray(configPolicyAssignments.targetId, assignmentGroupIds)
       )!
     );
   }
@@ -3914,14 +4122,20 @@ async function resolveEffectiveConfigWithExecutor(
     outcome: 'applied_as_restriction' | 'not_applied';
   }>>();
   const seenFeatureTypes = new Set<string>();
-  const sorted = refusedGroupFieldsById.size === 0
-    ? rows
-    : rows.filter((row) => {
+  // A protective row matches the device's stored groups only (restrictive);
+  // one from a group the device is not a stored member of never matched.
+  const matched = rows.filter((row) => row.assignmentLevel !== 'device_group'
+    || isExecutionGatedFeatureType(row.featureType as ConfigFeatureType)
+    || storedGroups.has(groupKey(row.assignmentTargetId)));
+  const sorted = executionGroups.size === assignmentGroupIds.length
+    ? matched
+    : matched.filter((row) => {
         const ft = row.featureType as ConfigFeatureType;
         const wouldWin = !seenFeatureTypes.has(ft);
         seenFeatureTypes.add(ft);
         if (row.assignmentLevel !== 'device_group') return true;
-        if (!refusedGroupFieldsById.has(row.assignmentTargetId)) return true;
+        // An execution-gated row applies only from an execution group (capability).
+        if (executionGroups.has(groupKey(row.assignmentTargetId))) return true;
         if (!isExecutionGatedFeatureType(ft)) return true;
         const restricts = wouldWin && isRestrictOnlyFromSelfReportedGroup(ft);
         if (restricts) {

@@ -186,6 +186,13 @@ describe('formatActionMessage (restart decisions made at the device, #10190 W05)
     expect(formatActionMessage('device.reboot.user_restart_now', null, 'success'))
       .toBe('Restart now chosen at the device');
   });
+
+  it('labels a restart the agent dropped instead of humanizing the key (#12833)', () => {
+    expect(formatActionMessage('device.reboot.expired', null, 'success'))
+      .toBe('Scheduled restart expired, not performed');
+    expect(formatActionMessage('device.reboot.expired_audit_log_disabled', null, 'success'))
+      .toBe('Scheduled restart expired, not performed: audit log disabled');
+  });
 });
 
 describe('GET /devices/:id/events validation', () => {

@@ -192,9 +192,18 @@ that belongs to this object missing from its record?
 - `Drawer` to look at or edit one row without leaving the list: the form fits
   one screen and the user returns to the same list.
 - A full page when the form has tabs or more than about ten fields.
+- The **dock** for a tool that follows the user across pages (Breeze AI, Help,
+  Ticket reply). One dock below the header, one tool visible at a time. On wide
+  screens it sits beside the page, which stays usable; on narrow screens it
+  opens over the page behind a backdrop, and Escape or the backdrop closes it.
+  A docked part of a record links to its record and yields to it when that
+  record is open. The dock never owns a work queue, a second editor for
+  something already on screen, or an action available only there.
 - Never `window.confirm`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?
+Can the user finish the work on the record, leave and return without losing a
+draft, and see only one editor for the same thing?
 
 **15. Every state is designed.** A page has five states and all five are built:
 loading, empty, error with a retry, no permission, and organization required.
@@ -222,6 +231,7 @@ this table decides the English noun it translates.
 | **Configuration policy** (90) | the policy that carries feature settings | "policy" alone; "config policy" outside the nav label | Other policy types always carry their qualifier: software policy, patch policy. |
 | **Breeze Assist** (27) | the app on the end user's device | Breeze Helper (3), helper | "OneDrive Helper" is a different feature and keeps its name. |
 | **OS account** | the signed-in operating-system account that the Breeze agent attested, as on a ticket sent from Breeze Assist | user, contact | A contact is the org's person record; a technician links one by hand. |
+| **Ticket reply** | the dock tool that carries one ticket's public conversation and live claim across pages | chat, conversation panel | One reply is carried at a time. It yields to the ticket's own page and shows nothing beside another ticket's. **Join live**, **Take over live**, **Leave live** and **Keep reply open** are its controls. |
 | **Threats** | the malware and threat detections page (`/security/vulnerabilities`) | Vulnerabilities, for this page | **Vulnerabilities** is the CVE feature at `/vulnerabilities`. |
 | **AI governance** | the page for tool tiers, guardrails and approval history; in the AI section | AI Risk, AI Risk Engine | The AI Risk Engine still names the tiering concept in docs prose. |
 | **Security Response** | the incident workflow at `/incidents` (nav, page title, tab title) | Security Incidents | The object inside stays "security incident". Service Desk keeps its own Incident ticket type. |
@@ -361,7 +371,7 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | 11 | nav registry test for settings | | no equivalent test for pages outside settings; no synonyms in the palette |
 | 12 | `useHashState` | 104 files | 24 files use the query string; several core lists keep filters in memory |
 | 13 | `PageHeader`, `OverflowTabs`, `SortableTh` | 12, 10 and 4 files | no record page uses `PageHeader`; 24 hand-written tab strips; three paging patterns (in-browser slice in about 15 files, offset or page in about 60, "load more" in 35) |
-| 14 | `Dialog`, `Drawer`, `ConfirmDialog` | 114, 20 and 129 files | up to 84 hand-written overlays; `window.confirm` in 22 files |
+| 14 | `Dialog`, `Drawer`, `ConfirmDialog`, `DockShell` | 114, 20 and 129 files | up to 84 hand-written overlays; `window.confirm` in 22 files |
 | 15 | `EmptyState` | 17 files, none of the core lists | no shared loading or error state; 399 files draw their own spinner |
 
 **The four missing parts.** Most Fail marks will trace to these. Each needs to
@@ -386,8 +396,9 @@ baseline and fails only on new ones:
 - no new hand-written `role="tablist"` (rule 13);
 - no retired noun from section 2 in new English copy (rule 4), in the style of
   the `aiVocabulary` guards;
-- no new component that renders its own table of devices (rule 1), once the list
-  component exists;
+- no new component that renders its own table of devices (rule 1): every device
+  list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
+  enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the
@@ -411,7 +422,15 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
 
 ## 9. Still to do
 
-1. The guard tests in section 7, with baselines.
+1. The remaining guard tests in section 7. Built (#13814), in
+   `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
+   shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
+   a new offender or a stale entry fails): `no-window-confirm`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
+   with a `[param]` segment are exempt). Not built: the table-of-devices guard
+   (waits for the list component), the retired-noun guard, and the local date
+   formatter part of the rule 4 line.
 2. A coherence pass in the `ui-qa-sweep` skill.
 3. Specs for the four missing parts, list component first.
 4. The review of existing pages, registered as a feature (D8).

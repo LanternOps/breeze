@@ -684,6 +684,13 @@ describe('getProviderAttentionItems — finding every critical row', () => {
   });
 });
 
+it('provides the portal a seeding flag and seed health without a successful job', async () => {
+  queue([{ deviceId: DEVICE_1, jobStatus: 'checkpointed', lastSuccessAt: null, errorsCount: 0,
+    seed: { phase: 'seeding', stalled: false, overdue: false } }]);
+  const map = await getFirstPartyCoverageForDevices(ORG_A, [DEVICE_1], { now: NOW });
+  expect(map.get(DEVICE_1)).toMatchObject({ seeding: true, health: 'warning', covered: false, lastSuccessAt: null });
+});
+
 describe('getFirstPartyCoverageForDevices', () => {
   it('reports covered for a device whose newest restorable job is inside 48h', async () => {
     queue([{ deviceId: DEVICE_1, jobStatus: 'completed', lastSuccessAt: '2026-09-15T02:00:00.000Z', errorsCount: 0, hasJobs: true }]);

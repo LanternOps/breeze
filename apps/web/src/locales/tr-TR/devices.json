@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Sohbeti başlat",
+    "title": "Sohbeti başlat",
+    "who": "Kiminle",
+    "signedInNow": "Şu anda oturum açık",
+    "sharedAccount": "Bu istek o hesaba aittir.",
+    "openRequests": "Açık istekler",
+    "openTicket": "Bileti aç",
+    "firstMessage": "Mesaj",
+    "subject": "Konu",
+    "explain": "{{name}}, {{device}} cihazında bir bildirim alır ve sohbet Breeze Assist’te istek olarak açılır. Bir bilet oluşturulur ve size atanır.",
+    "explainOffline": "{{device}} çevrimdışı. Cihaz tekrar çevrimiçi olduğunda {{name}} mesajı görecek.",
+    "send": "Gönder ve katıl",
+    "noAccount": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
+    "createTicket": "Bilet oluştur",
+    "sendMessage": "Mesaj gönder",
+    "maybeSent": "Önceki gönderiminizde bir bilet oluşturulmuş olabilir. Yeniden göndermeden önce yukarıdaki açık istekleri kontrol edin.",
+    "accountsChanged": "Bu cihazdaki işletim sistemi hesapları değişti. Yeniden bir hesap seçin. Mesajınız korunuyor.",
+    "loadFailed": "Bu cihazdaki hesaplar yüklenemedi.",
+    "retry": "Yeniden dene",
+    "retryJoin": "Katılmayı yeniden dene",
+    "created": "{{number}} oluşturuldu",
+    "reasons": {
+      "requests_off": "Bu kuruluş için istekler kapalı.",
+      "messaging_off": "Bu cihazın yapılandırma ilkesinde mesajlaşma kapalı.",
+      "agent_unsupported": "Bu cihazdaki aracı, istekleri destekleyemeyecek kadar eski.",
+      "no_recipient": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
+      "no_permission": "Sohbet başlatma izniniz yok.",
+      "rate_limited": "Çok fazla sohbet başlatıldı. Bir dakika sonra yeniden deneyin."
+    }
+  },
   "timeSync": {
     "title": "Saat",
     "loading": "Saat durumu yükleniyor…",
@@ -496,31 +527,19 @@
       "leaveHint": "Makine aracıyı çalıştırmaya devam eder ancak yönetilemez.",
       "confirm": "Çıkar"
     },
-    "runScript": "Komut Dosyasını Çalıştır",
     "runScriptQueuedLabel": "Çevrimiçi olunca komut dosyasını çalıştır",
     "runScriptQueuedHint": "{{reason}}. Komut dosyası kuyruğa alınır ve cihaz bir sonraki bağlantısında çalışır.",
     "remoteTools": "Uzaktan Araçlar",
     "reRunAgentInventoryCollectorsSo": "Envanteri şimdi topla",
     "refresh": "Yenile",
-    "reboot": "Yeniden başlat",
     "forceRebootNow": "Şimdi zorla yeniden başlat",
     "forceRebootHint": "Hemen yeniden başlatır ve çalışan uygulamaları kapatır. Kaydedilmemiş çalışmalar kaybolur.",
     "forceRebootAgentUpgradeRequired": "Ajan güncellemesi gerekli: zorla yeniden başlatma için ajan {{version}} veya üstü gerekir",
     "forceRebootQueued": "{{hostname}} için zorla yeniden başlatma sıraya alındı. Cihazda başka bir şey çalışmadığı anda çalışır.",
-    "wake": "Uyan",
-    "rebootToSafeMode": "Güvenli Modda Yeniden Başlat",
-    "deploySoftware": "Yazılımı Dağıtın",
     "clearSessions": "Oturumları Temizle",
-    "changeSite": "Siteyi Değiştir",
     "moveOrg": "Kuruluşa taşı",
-    "exitMaintenance": "Bakımdan Çık",
-    "enterMaintenance": "Bakıma Girin",
-    "decommission": "Çıkar",
-    "restore": "Geri Yükle",
-    "permanentlyDelete": "Kalıcı Olarak Sil",
     "sendAWakeOnLanPacket": "Cihazın LAN'ındaki çevrimiçi eş aracı aracılığıyla LAN'da Uyandırma paketi gönderin",
     "power": "Güç",
-    "shutdown": "Kapatma",
     "editDetails": "Ayrıntıları düzenle",
     "installHomebrew": "Homebrew'u yükle",
     "restartAgent": "Ajanı yeniden başlat",
@@ -1515,6 +1534,7 @@
       "webview2Outdated": "Breeze Assist yüklü, ancak ajan onu başlatmıyor ({{since}} tarihinden beri): bu cihazın WebView2 Runtime sürümü Breeze Assist'in ihtiyacından eski. WebView2 Runtime güncellenene kadar istemler standart Windows iletişim kutularını kullanır. Ajan günlüğü bulunan sürümü belirtir.",
       "crashLoop": "Breeze Assist başladıktan hemen sonra kapanıp durdu ({{since}} tarihinden beri), bu nedenle ajan onu yeniden başlatmayı bıraktı. 6 saat sonra veya yeni bir Breeze Assist sürümü yüklenir yüklenmez yeniden deneyecek. Çıkış kodları ajan günlüğünde yer alıyor.",
       "unmanagedInstall": "Bu cihazdaki Breeze Assist, Breeze tarafından yüklenmedi ({{since}} tarihinden beri). Bu cihazın ilkesinde dağıtım kapalı, bu nedenle ajan bu kopyaya dokunmuyor: onu başlatmıyor, güncellemiyor veya kaldırmıyor. Ajanın yönetmesi için dağıtımı açın.",
+      "noDesktopSession": "Ajan, oturum açmış kullanıcı için Breeze Assist'i başlatacak bir masaüstü oturumu bulamadı ({{since}} tarihinden beri). Her bildirimde yeniden dener. Nedeni ajan günlüğünde.",
       "unknown": "Breeze Assist etkin ancak yüklü değil ({{since}} tarihinden beri)."
     },
     "assistStatus": {
@@ -1526,6 +1546,7 @@
         "webview2Outdated": "WebView2 Runtime çok eski",
         "crashLoop": "sürekli kapanıyor",
         "unmanagedInstall": "Breeze tarafından yüklenmedi",
+        "noDesktopSession": "masaüstü oturumu yok",
         "awaitingServerOffer": "henüz yüklenmedi",
         "installAbandoned": "yükleme başarısız oldu",
         "unknown": "ajan günlüğüne bakın"
@@ -2003,6 +2024,7 @@
       "webview2Outdated": "Breeze Assist yüklü ancak başlatılmıyor: cihazın WebView2 Runtime sürümü çok eski.",
       "crashLoop": "Breeze Assist başladıktan hemen sonra kapanıp durdu; ajan 6 saat sonra yeniden deneyecek.",
       "unmanagedInstall": "Breeze Assist, Breeze tarafından yüklenmedi ve dağıtım kapalı, bu nedenle ajan ona dokunmuyor.",
+      "noDesktopSession": "Ajan, Breeze Assist'i başlatacak bir masaüstü oturumu bulamadı; her bildirimde yeniden dener.",
       "unknown": "Breeze Assist etkin ancak yüklü değil."
     },
     "controlPlaneBlockBadge": "Ağ filtresi",
@@ -2574,6 +2596,8 @@
     },
     "noOutput": "Çıkış yok",
     "output": "Çıkış",
+    "queuedExpired": "Süresi doldu: {{when}}",
+    "queuedExpires": "Sona erme: {{when}}",
     "refreshing": "Yenileniyor...",
     "runAgain": "Tekrar çalıştır",
     "runCount_one": "{{count}} çalıştırma",
@@ -2993,7 +3017,9 @@
       "bulkWakeAllBlockedByPolicy": "Uyandırma gönderilmedi: {{count}} cihaz Wake-on-LAN ilkesi tarafından engellendi",
       "bulkWakeLookupFailedSkipped": "{{count}} cihaz denetlenemedi, tekrar deneyin",
       "bulkWakeAllLookupFailed": "Uyandırma gönderilmedi: {{count}} cihaz denetlenemedi, tekrar deneyin",
-      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz yeniden bağlandığında çalışacak"
+      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz yeniden bağlandığında çalışacak",
+      "matchingOrgUnknown": "Eşleşen cihazların kuruluşu belirlenemedi. Bunun yerine sayfadaki cihazları işaretleyin.",
+      "matchingBusy": "Başka bir işlem hâlâ sürüyor. Bittiğinde yeniden deneyin."
     },
     "tryAgain": "Tekrar deneyin",
     "unknownDevice": "Bilinmiyor",
@@ -5000,16 +5026,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Sohbet",
-    "tabTitle": "Bu cihazdaki kişiyle canlı sohbet",
-    "unsupported": "Bu cihazda sohbet yok. Sohbet, bir Windows konsol oturumunda Breeze Assist gerektirir.",
     "footer": "Kullanıcı bunu bir sohbet penceresi olarak görür. Sohbet hiçbir zaman uzaktan erişim vermez.",
-    "startHeading": "Sohbet başlat",
-    "firstMessageLabel": "İlk mesaj",
-    "startChat": "Sohbeti başlat",
-    "starting": "Başlatılıyor...",
-    "recentHeading": "Son sohbetler",
-    "empty": "Bu cihazla henüz sohbet yok.",
     "loadFailed": "Sohbetler yüklenemedi.",
     "loading": "Yükleniyor...",
     "back": "Sohbetlere dön",
@@ -5018,7 +5035,6 @@
     "messageLabel": "Mesaj",
     "send": "Gönder",
     "sending": "Gönderiliyor...",
-    "openExisting": "Mevcut sohbeti aç",
     "user": "Kullanıcı",
     "technician": "Teknisyen",
     "fromUser": "{{name}} (kullanıcı)",
@@ -5027,15 +5043,11 @@
       "opening": "Kullanıcının sohbet penceresini görmesi bekleniyor...",
       "open": "Sohbet açık",
       "closed": "Bu sohbet sona erdi.",
-      "expired": "Bu sohbet 30 dakikalık hareketsizlikten sonra sona erdi.",
-      "failed": "Sohbet başlatılamadı."
+      "expired": "Bu sohbet 30 dakikalık hareketsizlikten sonra sona erdi."
     },
     "statusShort": {
       "opening": "Açılıyor",
-      "open": "Açık",
-      "closed": "Bitti",
-      "expired": "Süresi doldu",
-      "failed": "Başarısız"
+      "open": "Açık"
     },
     "errors": {
       "chat_requires_assist": "Sohbet, bir Windows konsol oturumunda Breeze Assist gerektirir.",
@@ -5051,7 +5063,6 @@
       "no_permission": "Bu cihazla sohbet etme izniniz yok.",
       "device_not_found": "Bu cihaz bulunamadı.",
       "generic": "Sohbetle ilgili bir sorun oluştu. Tekrar deneyin.",
-      "open_failed": "Sohbet başlatılamadı. Tekrar deneyin.",
       "send_failed": "Mesaj gönderilemedi. Tekrar deneyin.",
       "close_failed": "Sohbet bitirilemedi. Tekrar deneyin."
     },
@@ -5570,6 +5581,7 @@
     "reviewNeedsAccess": "Cihazları düzenleme ve silme izni olan bir iş ortağı kullanıcısı bunu inceleyebilir."
   },
   "deviceGroupForm": {
+    "createdWithSomeDevices": "{{name}}, {{total}} cihazın {{added}} tanesiyle oluşturuldu. Kalanları eklemek için grubu düzenleyin.",
     "description": "Açıklama (isteğe bağlı)",
     "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
@@ -5581,6 +5593,7 @@
     "evaluated": "{{time}} değerlendirildi",
     "pending": "Henüz değerlendirilmedi · bir değerlendirme sıraya alındı",
     "pendingSince": "Değerlendirme sıraya alındı · son değerlendirme: {{time}}",
+    "failed": "Son değerlendirme başarısız oldu ({{time}}). Üyeler güncel olmayabilir.",
     "evaluating": "Değerlendiriliyor…",
     "refresh": "Yenile",
     "refreshFailed": "Grup yenilenemedi",
@@ -5597,6 +5610,8 @@
     "loadFailed": "Dönüştürülemeyen kayıtlı filtreler yüklenemedi.",
     "retry": "Yeniden dene",
     "truncated": "Burada listelenenlerden daha fazla kayıtlı filtre dönüştürülmedi. Listeyi daraltmak için bir kuruluş seçin.",
+    "loadMore": "Daha fazla yükle",
+    "loadMoreFailed": "Daha fazla kayıtlı filtre yüklenemedi.",
     "retryStateUnavailable": "Dönüştürülemeyen bazı kayıtlı filtreler şu anda listelenmeyebilir.",
     "reasons": {
       "invalid_json": "Filtrenin kayıtlı kuralı okunamadı.",
@@ -5653,8 +5668,92 @@
     "updateConfirmTitle": "“{{name}}” grubunun kuralı güncellensin mi?",
     "updateConfirmMessage": "Yeni kural, bu grubun kullanıldığı her yerde geçerli olur. Gruba başvuran tüm ilkeler, otomasyonlar ve hedefler, yeni kuralla eşleşen cihazlar üzerinde işlem yapar.",
     "updateConfirmStale": "Siz düzenlemeye başladıktan sonra biri bu grubun kuralını değiştirdi. Güncelleme, bu değişikliğin yerine sizin filtrenizi koyar.",
+    "updateConflict": "Siz onaylarken bu grup değiştirildi, bu yüzden hiçbir şey kaydedilmedi. Şimdiki hâlini görmek için yeniden yükleyin, ardından yeniden güncelleyin.",
+    "reload": "Yeniden yükle",
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
     "updateFailed": "Grup güncellenemedi"
+  },
+  "deviceListV2": {
+    "label": "Cihazlar",
+    "openInDevices": "Cihazlar'da aç",
+    "matchingNotAvailable": "Bu listede eşleşen tüm cihazlar üzerinde işlem yapmak henüz mümkün değil. Bunun yerine sayfadaki cihazları işaretleyin.",
+    "actions": {
+      "compare": "Karşılaştır",
+      "reboot": "Yeniden başlat",
+      "rebootSafeMode": "Güvenli modda yeniden başlat",
+      "shutdown": "Kapat",
+      "lock": "Kilitle",
+      "sendMessage": "Mesaj gönder",
+      "runScript": "Betik çalıştır",
+      "deploySoftware": "Yazılım dağıt",
+      "maintenanceOn": "Bakımı etkinleştir",
+      "maintenanceOff": "Bakımı devre dışı bırak",
+      "moveSite": "Konuma taşı",
+      "addToGroup": "Gruba ekle",
+      "removeFromGroup": "Gruptan çıkar",
+      "wake": "Uyandır",
+      "linkMultiboot": "Çoklu önyükleme olarak bağla",
+      "linkVmHost": "VM ana bilgisayarı ve konukları olarak bağla",
+      "decommission": "Kaldır",
+      "deleteManual": "Manuel varlığı sil",
+      "restore": "Geri yükle",
+      "permanentDelete": "Kalıcı olarak sil",
+      "connect": "Bağlan",
+      "view": "Görüntüle",
+      "edit": "Düzenle",
+      "reasons": {
+        "manualOnly": "Yalnızca manuel varlıklar için geçerlidir",
+        "removedOnly": "Yalnızca kaldırılmış cihazlar için geçerlidir"
+      }
+    },
+    "loadError": {
+      "forbidden": "Bu cihazlara erişiminiz yok.",
+      "timeout": "Cihaz listesinin yüklenmesi çok uzun sürdü. Filtreyi daraltın veya yeniden deneyin.",
+      "invalid": "Cihaz listesi bu filtreyi veya aramayı kullanamadı. Değiştirip yeniden deneyin.",
+      "network": "Cihaz listesi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin."
+    },
+    "columns": {
+      "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi"
+    },
+    "classes": {
+      "sortNotForClass": "Bu cihaz sınıfı gösterilirken bu sütuna göre sıralanamaz."
+    },
+    "matching": {
+      "title": "{{action}}: eşleşen tüm cihazlar",
+      "included": "Dahil: {{formatted}}",
+      "skippedHeading": "Atlanan:",
+      "skipped": {
+        "excluded": "İşareti kaldırılan: {{formatted}}",
+        "notAgent": "Agent cihazı olmayan: {{formatted}}",
+        "notManual": "Manuel varlık olmayan: {{formatted}}",
+        "decommissioned": "Çıkarılan: {{formatted}}",
+        "status": "Bu işlemin atladığı bir durumda: {{formatted}}"
+      },
+      "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
+      "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
+      "requestFailed": "Eşleşen cihazlar yüklenemedi. Yeniden deneyin."
+    },
+    "export": {
+      "label": "CSV dışa aktar",
+      "page": "Bu sayfa",
+      "selection": "Seçilen ({{formatted}})",
+      "selectionEmpty": "Dışa aktarmak için satırları işaretleyin.",
+      "selectionExcluded": "İşareti kaldırılmış satırlar varken eşleşenlerin tümü dışa aktarılamaz. Eşleşenlerin tümünü dışa aktarın veya satırları işaretleyin.",
+      "matching": "Eşleşenlerin tümü ({{formatted}})",
+      "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
+      "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
+      "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
+      "nothing": "Filtreyle eşleşen bir şey yok."
+    },
+    "live": {
+      "changed": "Liste değişti.",
+      "refresh": "Yenile"
+    },
+    "deploy": {
+      "handoffFailed": "Seçim Yazılım sayfasına aktarılamadı. Daha az cihaz seçin veya yeniden deneyin.",
+      "selectionGone": "Cihaz seçimi artık kullanılamıyor. Cihazları Cihazlar sayfasında yeniden seçin.",
+      "unavailable": "Hesabınız yazılım dağıtamaz."
+    }
   }
 }

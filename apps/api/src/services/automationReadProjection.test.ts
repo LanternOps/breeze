@@ -28,6 +28,9 @@ function run(id: string) {
     triggerContext: null,
     executionClaimedBy: null,
     executionClaimedAt: null,
+    skipReason: null,
+    devicesNotAdmitted: null,
+    configItemKey: null,
     startedAt: new Date('2026-09-05T00:00:00Z'),
     completedAt: new Date('2026-09-05T00:01:00Z'),
     logs: [
