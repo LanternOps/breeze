@@ -245,6 +245,52 @@ describe('rateLimiter: EVAL implementation decides exactly as main\'s MULTI impl
     }
   });
 
+  runRedis('Redis slow: past the command timeout both fail closed; under it both decide as usual', async () => {
+    const client = (commandTimeout: number) => new Redis(process.env.REDIS_URL!, {
+      ...REDIS_CLIENT_BASE_OPTIONS,
+      commandTimeout,
+      maxRetriesPerRequest: 0,
+    });
+    const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    // CLIENT PAUSE holds every client's commands on the server for the given
+    // time; they run when it ends.
+    const pausedCall = async (redis: Redis, impl: Impl, key: string, pauseMs: number) => {
+      await getTestRedis().client('PAUSE', pauseMs);
+      return impl(redis, key, 1, 60, 1, { refundOnReject: true });
+    };
+
+    const fast = client(150);
+    const patient = client(5_000);
+    try {
+      await fast.ping();
+      await patient.ping();
+      const timedOut: Record<string, Observed> = {};
+      const slowOk: Record<string, Observed[]> = {};
+      for (const [label, impl] of IMPLS) {
+        timedOut[label] = observe(await pausedCall(fast, impl, `w06eq:slow-timeout:${label}`, 600));
+        await settle(700); // the held command still runs once the pause ends
+        slowOk[label] = [
+          observe(await pausedCall(patient, impl, `w06eq:slow-ok:${label}`, 200)),
+          observe(await pausedCall(patient, impl, `w06eq:slow-ok:${label}`, 200)),
+        ];
+      }
+      expect(timedOut.new).toEqual(timedOut.main);
+      expect(timedOut.main).toEqual({ allowed: false, remaining: 0, resetAt: T0 + 60_000, entryCount: null });
+      expect(slowOk.new).toEqual(slowOk.main);
+      expect(slowOk.main.map((o) => o.allowed)).toEqual([true, false]);
+      // Real seconds pass between the two runs, so the TTLs are compared as
+      // "one window, minus the time since", not to the second.
+      for (const name of ['slow-timeout', 'slow-ok']) {
+        const [mainState, newState] = [await bucketState(`w06eq:${name}:main`), await bucketState(`w06eq:${name}:new`)];
+        expect({ ...newState, ttl: 0 }).toEqual({ ...mainState, ttl: 0 });
+        for (const state of [mainState, newState]) expect(state.ttl).toBeGreaterThan(50);
+      }
+    } finally {
+      fast.disconnect();
+      patient.disconnect();
+    }
+  });
+
   runRedis('both implementations share one bucket: alternating calls on ONE key behave as either alone would', async () => {
     // A mixed fleet during a rolling deploy runs old and new API processes on
     // the same keys. Each must read the other's members as its own.
