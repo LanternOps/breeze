@@ -35,6 +35,8 @@ export interface FilterSentenceBuilderProps {
   onSoftwareSearch?: (q: string) => void;
   // When set, Save button is rendered. Parent owns the save dialog flow.
   onSaveRequested?: (group: FilterConditionGroup) => void;
+  /** Field keys the field select leaves out (the pinned organization tab hides `orgId`). */
+  hiddenFields?: readonly string[];
 }
 
 function defaultConditionForField(field: FilterFieldDefinition): FilterCondition {
@@ -63,7 +65,7 @@ export function isChipRenderable(group: FilterConditionGroup | null): boolean {
 const EMPTY_GROUP: FilterConditionGroup = { operator: 'AND', conditions: [] };
 
 export function FilterSentenceBuilder({
-  value, onChange, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, onSaveRequested
+  value, onChange, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, onSaveRequested, hiddenFields
 }: FilterSentenceBuilderProps) {
   const { t } = useTranslation('devices');
   const hasConditions = value.conditions.length > 0;
@@ -81,6 +83,7 @@ export function FilterSentenceBuilder({
         softwareOptions={softwareOptions}
         softwareOptionCounts={softwareOptionCounts}
         onSoftwareSearch={onSoftwareSearch}
+        hiddenFields={hiddenFields}
         depth={0}
       />
       <div className="mt-3 flex items-center justify-between gap-2 border-t pt-2">
@@ -129,13 +132,14 @@ interface GroupEditorProps {
   softwareOptions?: string[];
   softwareOptionCounts?: Record<string, number>;
   onSoftwareSearch?: (q: string) => void;
+  hiddenFields?: readonly string[];
   depth: number;
 }
-function GroupEditor({ group, onChange, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, depth }: GroupEditorProps) {
+function GroupEditor({ group, onChange, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, hiddenFields, depth }: GroupEditorProps) {
   const { t } = useTranslation('devices');
   const toggleOp = () => onChange({ ...group, operator: group.operator === 'AND' ? 'OR' : 'AND' });
   const addCondition = () => {
-    const def = getAllFilterFields()[0]; // pick a stable default; user changes it via dropdown
+    const def = getAllFilterFields().find((f) => !hiddenFields?.includes(f.key)) ?? getAllFilterFields()[0]; // pick a stable default; user changes it via dropdown
     onChange({ ...group, conditions: [...group.conditions, defaultConditionForField(def)] });
   };
   const addGroup = () => {
@@ -191,6 +195,7 @@ function GroupEditor({ group, onChange, orgs, sites, groups, softwareOptions, so
                   softwareOptions={softwareOptions}
                   softwareOptionCounts={softwareOptionCounts}
                   onSoftwareSearch={onSoftwareSearch}
+                  hiddenFields={hiddenFields}
                   depth={depth + 1}
                 />
                 <button
@@ -217,6 +222,7 @@ function GroupEditor({ group, onChange, orgs, sites, groups, softwareOptions, so
               softwareOptions={softwareOptions}
               softwareOptionCounts={softwareOptionCounts}
               onSoftwareSearch={onSoftwareSearch}
+              hiddenFields={hiddenFields}
               rowId={`${depth}-${i}`}
             />
           );
@@ -254,12 +260,15 @@ interface ConditionRowProps {
   softwareOptions?: string[];
   softwareOptionCounts?: Record<string, number>;
   onSoftwareSearch?: (q: string) => void;
+  hiddenFields?: readonly string[];
   rowId: string;
 }
-function ConditionRow({ condition, onChange, onRemove, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, rowId }: ConditionRowProps) {
+function ConditionRow({ condition, onChange, onRemove, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, hiddenFields, rowId }: ConditionRowProps) {
   const { t } = useTranslation('devices');
-  const allFields = getAllFilterFields();
-  const field = getFieldDef(condition.field) ?? allFields[0];
+  const everyField = getAllFilterFields();
+  const field = getFieldDef(condition.field) ?? everyField[0];
+  // A hidden field stays listed only while a row already uses it, so the select keeps a valid value.
+  const allFields = everyField.filter((f) => f.key === condition.field || !hiddenFields?.includes(f.key));
   const setField = (key: string) => {
     const def = getFieldDef(key);
     if (!def) return;

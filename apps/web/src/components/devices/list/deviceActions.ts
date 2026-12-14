@@ -203,6 +203,16 @@ function bulkEligibility(id: DeviceBulkActionId, t: DeviceTranslation): (facts: 
     if (DECOMMISSION_BLOCKED_BULK_ACTIONS.has(gid) && !isCommandQueueable(facts.status)) {
       return { reason: notQueueableTitle(facts.status as DeviceStatus, t) ?? t('devices:deviceList.agentOnlyBulkAction') };
     }
+    // Wake and Disable maintenance act on a status: a device already online has
+    // nothing to wake, and one not in maintenance has nothing to disable. The row
+    // counts as skipped in the bar hint and the confirmation. The shared limits'
+    // `excludeStatuses` is the server's own set and stays as it is.
+    if (id === 'wake' && facts.status === 'online') {
+      return { reason: t('devices:deviceListV2.actions.reasons.alreadyOnline') };
+    }
+    if (id === 'maintenance-off' && facts.status !== 'maintenance') {
+      return { reason: t('devices:deviceListV2.actions.reasons.notInMaintenance') };
+    }
     return true;
   };
 }
@@ -346,6 +356,26 @@ function deploySoftwareHandoff(t: DeviceTranslation): DeviceActionHandler {
   };
 }
 
+/**
+ * Bulk bar placement: the bar shows the first three actions as buttons and the
+ * rest under "More". Run script, Add to group and Move to site lead; every
+ * other action keeps its registry order in the menu, with the ones that ask
+ * for a destructive confirmation (power commands, removals) grouped last.
+ */
+const INLINE_BULK_IDS: readonly DeviceBulkActionId[] = ['run-script', 'add-to-group', 'move-site'];
+
+function placeBulkActions(actions: DeviceAction[]): DeviceAction[] {
+  const rank = (a: DeviceAction): number => {
+    const inline = INLINE_BULK_IDS.indexOf(a.id as DeviceBulkActionId);
+    if (inline >= 0) return inline;
+    return a.confirm === 'destructive' ? INLINE_BULK_IDS.length + 2 : INLINE_BULK_IDS.length + 1;
+  };
+  return actions
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
+    .map(({ a }) => a);
+}
+
 export function buildDeviceActions(opts: DeviceActionOptions): DeviceAction[] {
   const { t, can, handlers, messagingEnabled } = opts;
   const allowed = (id: DeviceActionId): DeviceActionHandler | null => {
@@ -380,6 +410,9 @@ export function buildDeviceActions(opts: DeviceActionOptions): DeviceAction[] {
       surfaces: withRecord(id, spec.surfaces),
     });
   }
+
+  const placed = placeBulkActions(actions);
+  actions.splice(0, actions.length, ...placed);
 
   const rowOnly = rowOnlyActions(t);
   for (const id of ROW_ONLY_IDS) {

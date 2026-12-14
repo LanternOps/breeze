@@ -488,6 +488,10 @@ export function DeviceListView(props: DeviceListViewProps) {
     // `can` is rebuilt every render; `permissions` is what it reads.
   }, [t, permissions, handlerKey, messagingEnabled, pageActions]);
 
+  // Ticking rows still feeds Export selection, so a user who may run no bulk
+  // action keeps the checkboxes and the bar says why it offers nothing.
+  const canRunBulk = useMemo(() => actions.some((a) => a.surfaces.includes('bulk')), [actions]);
+
   // Device events. Read through refs so a new page or query does not resubscribe.
   const shownPageRef = useRef(shownPage);
   shownPageRef.current = shownPage;
@@ -689,6 +693,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       getRowId={deviceRowId}
       getRowLabel={(row) => row.displayName || row.hostname}
       getRowFacts={deviceRowFacts}
+      bulkEmptyHint={canRunBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
       actions={actions}
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}

@@ -480,7 +480,7 @@
       },
       "clearSessions": {
         "title": "Effacer les sessions",
-        "message": "Mettre fin à toutes les séances à distance actives pour {{hostname}} ? Cela déconnectera tous les utilisateurs actuellement connectés via terminal, bureau ou transfert de fichiers.",
+        "message": "Mettre fin à vos propres séances à distance bloquées pour {{hostname}} ? Cela termine les tentatives de connexion que vous avez lancées et qui ne se sont jamais terminées. Les séances des autres utilisateurs et les séances connectées ne sont pas touchées.",
         "confirm": "Effacer les sessions"
       },
       "installHomebrew": {
@@ -5704,7 +5704,10 @@
       "edit": "Modifier",
       "reasons": {
         "manualOnly": "S’applique uniquement aux actifs manuels",
-        "removedOnly": "S’applique uniquement aux appareils retirés"
+        "removedOnly": "S’applique uniquement aux appareils retirés",
+        "noBulkAccess": "Vous n’avez pas l’autorisation d’exécuter des actions en lot sur les appareils.",
+        "alreadyOnline": "Déjà en ligne",
+        "notInMaintenance": "Pas en maintenance"
       }
     },
     "loadError": {
