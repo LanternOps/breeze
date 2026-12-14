@@ -121,6 +121,7 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   'services/warrantyPolicyResolution.ts': { use: 'protects', why: 'warranty is protective (informational alerts)' },
   'services/alertService.ts': { use: 'protects', why: 'chooses which alert rules evaluate a device: detection; a monitor that acts is resolved through monitorResolver.ts' },
   'jobs/backupSlaWorker.ts': { use: 'protects', why: 'measures backup SLA compliance over a group\'s devices: detection' },
+  'services/backupHealthReadModel.ts': { use: 'protects', why: 'finds the backup SLA configs that target a seeding device, to grade its seed as overdue: detection, the same targeting as backupSlaWorker.ts' },
 };
 
 /**
