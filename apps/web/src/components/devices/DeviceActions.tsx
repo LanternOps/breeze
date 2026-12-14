@@ -483,7 +483,6 @@ export default function DeviceActions({
   const { t } = useTranslation("devices");
   const { can, permissions } = usePermissions();
   // `can` is rebuilt every render; `permissions` is what it reads.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const record = useMemo(() => recordActions(t, can), [t, permissions]);
   const facts = recordFacts(device);
   /** The registry's reason this action cannot run on this device; undefined when it can. */
