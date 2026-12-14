@@ -5,6 +5,7 @@ import type { FilterConditionGroup, ListPageSize } from '@breeze/shared';
 import { useOrgScope } from '../../../hooks/useOrgScope';
 import { formatNumber } from '../../../lib/i18n/format';
 import { useAuthStore } from '../../../stores/auth';
+import { showToast } from '../Toast';
 import { BulkBar, gateBulkAction, type BulkGateInput } from './BulkBar';
 import { ColumnChooser } from './ColumnChooser';
 import { ListCards } from './ListCards';
@@ -283,16 +284,20 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // without a sort is shown as the error.
   const refusedSorts = useRef(new Set<string>());
   const savedSort = prefs.preferences.sort ?? null;
+  // The refusal must be of the sort shown now: an error still on screen from
+  // an earlier sort says nothing about one the user has just chosen.
+  const refusedSort = data.error?.refused === 'sort' ? (data.errorState?.sort ?? null) : null;
   useIsomorphicLayoutEffect(() => {
-    if (data.error?.refused !== 'sort' || sort === null) return;
+    if (sort === null || refusedSort === null || !sameSort(refusedSort, sort)) return;
     const id = `${sort.key}.${sort.dir}`;
     if (refusedSorts.current.has(id)) return;
     refusedSorts.current.add(id);
     console.warn(`[list] the server refused the sort "${id}" for "${listId}"; showing the default order`);
+    showToast({ type: 'warning', message: t('list.sort.refused') });
     sortToSave.current = undefined;
     if (savedSort && sameSort(savedSort, sort)) prefs.setSort(null);
     update({ sort: null });
-  }, [data.error, sort, savedSort, listId, update]);
+  }, [refusedSort, sort, savedSort, listId, update, t]);
 
   const resetColumns = () => {
     prefs.resetColumns();

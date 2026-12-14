@@ -3077,7 +3077,8 @@
       "label": "Ordenar por",
       "none": "Orden predeterminado",
       "optionAsc": "{{column}}, ascendente",
-      "optionDesc": "{{column}}, descendente"
+      "optionDesc": "{{column}}, descendente",
+      "refused": "La lista no se puede ordenar así aquí, así que se muestra en su orden predeterminado."
     },
     "preset": {
       "locked": "Este filtro es parte de la lista y no se puede quitar."

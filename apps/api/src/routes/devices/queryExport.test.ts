@@ -332,7 +332,11 @@ describe('POST /devices/query/export', () => {
       '"printer-4",""',
     ]);
     expect(attention.read).toHaveBeenCalledTimes(1);
-    expect(attention.read.mock.calls[0]![3]).toEqual([uuid(1), uuid(2), uuid(3)]);
+    // The request's own auth and permissions narrow the read (org condition, site allowlist, alert site gate).
+    const [, auth, permissions, ids] = attention.read.mock.calls[0]!;
+    expect(auth).toMatchObject({ orgId: ORG_A, canAccessOrg: expect.any(Function), orgCondition: expect.any(Function) });
+    expect(permissions).toMatchObject({ orgId: ORG_A, scope: 'organization' });
+    expect(ids).toEqual([uuid(1), uuid(2), uuid(3)]);
     expect(vi.mocked(withFilterStatementTimeout).mock.calls.map((call) => call[1])).toEqual([{ timeoutMs: 10_000 }]);
   });
 

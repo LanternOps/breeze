@@ -4,9 +4,11 @@ import type { FilterConditionGroup } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
+vi.mock('../Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../../lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
@@ -689,6 +691,10 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
     expect(calls).toHaveLength(3);
     expect(calls[2]!.query.sort).toBeNull();
     expect(window.location.hash).not.toContain('sort=');
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: "This list can't be sorted that way here, so it is shown in its default order.",
+    });
     await settle(calls[2]!, { rows: fruits(3), total: 3 });
     expect(table()).toBeInTheDocument();
     expect(savedSort()).toBeUndefined();
@@ -725,6 +731,41 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
     });
     expect(calls).toHaveLength(2);
     expect(screen.getByTestId('fruit-list-state-error')).toBeInTheDocument();
+  });
+
+  it('a refusal shown for one sort never reverts the next sort the user picks', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    // Fallen back once; choosing the refused sort again shows the error (no second fallback).
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    await act(async () => {
+      calls[2]!.reject(refused);
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toBeInTheDocument();
+    // A different sort, chosen while that error is on screen, is loaded, not reverted.
+    window.history.replaceState(null, '', '/fruit#sort=name.asc');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'asc' }));
+    expect(window.location.hash).toContain('sort=name.asc');
+  });
+
+  it('a refused URL sort leaves a different saved sort alone', async () => {
+    storeSort({ key: 'name', dir: 'desc' });
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(savedSort()).toEqual({ key: 'name', dir: 'desc' });
+    // The URL loses the refused sort; the list then reads with the saved one.
+    await waitFor(() => expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'desc' }));
   });
 
   it('Columns → Reset to defaults clears a saved sort', async () => {

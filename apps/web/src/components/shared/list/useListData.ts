@@ -18,6 +18,8 @@ export interface ListData<Row, Q> {
   query: Q | null;
   /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
   shownState: ListQueryState | null;
+  /** The list state of the request `error` answers; null without an error. */
+  errorState: ListQueryState | null;
   retry(): void;
 }
 
@@ -116,7 +118,8 @@ export function useListData<Row, Q>({
     scopeKey: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<ListLoadError | null>(null);
+  const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
+  const error = failure?.error ?? null;
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -136,7 +139,7 @@ export function useListData<Row, Q>({
     const query = current.toServerQuery({ ...settled, includeTotal: !reuse });
     const controller = new AbortController();
     setLoading(true);
-    setError(null);
+    setFailure(null);
     current.load(query, controller.signal).then(
       (page) => {
         if (controller.signal.aborted) return;
@@ -144,12 +147,12 @@ export function useListData<Row, Q>({
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
         setResult({ rows: page.rows, total, query, state: settled, scopeKey });
-        setError(null);
+        setFailure(null);
         setLoading(false);
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
-        setError(toLoadError(err));
+        setFailure({ error: toLoadError(err), state: settled });
         setLoading(false);
       },
     );
@@ -204,6 +207,7 @@ export function useListData<Row, Q>({
       error: null,
       query: null,
       shownState: state,
+      errorState: null,
       retry,
     };
   }
@@ -217,6 +221,7 @@ export function useListData<Row, Q>({
     error,
     query: current?.query ?? null,
     shownState: current?.state ?? null,
+    errorState: failure?.state ?? null,
     retry,
   };
 }

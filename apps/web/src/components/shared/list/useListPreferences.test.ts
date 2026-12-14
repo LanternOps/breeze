@@ -116,6 +116,19 @@ describe('useListPreferences', () => {
       expect(result.current.visibleColumnIds).toEqual(['name', 'custom.tier', 'status', 'os']);
     });
 
+    it('drops unknown entries from the end, never a known column, to stay within the 120 the server stores', () => {
+      const unknown: Array<[string, boolean]> = Array.from({ length: 125 }, (_, i) => [`custom.gone_${i}`, true]);
+      stored('u1', entry([['name', true], ['status', true], ...unknown]));
+      const { result } = renderHook(() => useListPreferences(ARGS));
+      act(() => result.current.toggleColumn('site'));
+      const saved = local().columns;
+      expect(saved).toHaveLength(120);
+      for (const id of ARGS.columnIds) expect(saved.map((c) => c.id)).toContain(id);
+      // The earliest unknown entries are the ones kept.
+      expect(saved.map((c) => c.id)).toContain('custom.gone_0');
+      expect(saved.map((c) => c.id)).not.toContain('custom.gone_124');
+    });
+
     it('a stored choice for a column not known at a write survives that write', () => {
       stored('u1', entry([['name', true], ['custom.tier', true], ['status', true]]));
       const { result } = renderHook(() => useListPreferences(ARGS));

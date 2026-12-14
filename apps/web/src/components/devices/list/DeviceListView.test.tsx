@@ -193,6 +193,20 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
   });
 
+  it('tells the page when the list is a permission denial (#14049)', async () => {
+    serve(() => ({ rows: [], total: 0 }));
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/devices/query'
+        ? new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
+        : new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    const onAccessDenied = vi.fn();
+    renderView({ onAccessDenied });
+    expect(await screen.findByTestId(`${LIST}-state-forbidden`)).toBeInTheDocument();
+    expect(onAccessDenied).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByTestId('toolbar-stub')).toBeNull();
+  });
+
   it('an organization-pinned list offers no Organization filter field; the fleet list does (#14049)', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     const { unmount } = renderView({ context: { scope: 'org', orgId: 'org-1' } });
