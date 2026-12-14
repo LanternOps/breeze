@@ -24,7 +24,10 @@ vi.mock('../../db/schema', () => ({
   devices: { id: 'd.id', orgId: 'd.orgId', siteId: 'd.siteId', agentVersion: 'd.agentVersion', status: 'd.status' },
   deviceGroupMemberships: { deviceId: 'm.deviceId', groupId: 'm.groupId' },
 }));
+const members = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock('../../services/executionGroupMembers', () => ({ readExecutionGroupMembers: members.read }));
 vi.mock('drizzle-orm', () => ({
+  sql: Object.assign(vi.fn(() => ({})), { param: vi.fn((v: unknown) => v) }),
   and: vi.fn(() => ({})),
   or: vi.fn(() => ({})),
   eq: vi.fn(() => ({})),
@@ -65,6 +68,7 @@ describe('resolveTargets', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.rows = [];
+    members.read.mockResolvedValue({ groups: [], refusedGroups: [] });
   });
 
   it('splits a selected-access partner user\'s cross-org selection into per-org groups and rejects orgs they cannot access', async () => {
@@ -125,6 +129,21 @@ describe('resolveTargets', () => {
       deviceIds: [devA1], siteIds: [SITE_1], deviceGroupIds: ['20000000-0000-4000-8000-000000000001'], orgId: ORG_A,
     });
     expect(h.select).toHaveBeenCalledTimes(1);
+    expect(members.read).toHaveBeenCalledWith(['20000000-0000-4000-8000-000000000001']);
+  });
+
+  it('reports a refused group, not a group the caller cannot see, and still resolves the other selectors', async () => {
+    const G1 = '20000000-0000-4000-8000-000000000001';
+    const G2 = '20000000-0000-4000-8000-000000000002';
+    const refused = { id: G1, refusedFields: ['hostname'], reason: 'agent_reported_fields', causeGroupId: G1 };
+    const missing = { id: G2, refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G2 };
+    members.read.mockResolvedValue({ groups: [], refusedGroups: [refused, missing] });
+    h.rows = [row(devA1, ORG_A)];
+    const result = await resolveTargetsDetailed(makeAuth({ scope: 'system' }), {
+      deviceIds: [devA1], deviceGroupIds: [G1, G2],
+    });
+    expect(result.groups.flatMap((g) => g.deviceIds)).toEqual([devA1]);
+    expect(result.refusedGroups.map((g) => g.id)).toEqual([G1]);
   });
 
   it('an orgId alongside other selectors is a scope restriction, never a widening', async () => {

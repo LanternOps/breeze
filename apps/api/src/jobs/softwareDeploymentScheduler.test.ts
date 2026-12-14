@@ -39,6 +39,7 @@ const {
   },
   maintenanceWindowsTable: {
     id: 'maintenance_windows.id',
+    orgId: 'maintenance_windows.org_id',
     status: 'maintenance_windows.status',
     startTime: 'maintenance_windows.start_time',
     endTime: 'maintenance_windows.end_time',
@@ -339,6 +340,41 @@ describe('isDeploymentDue', () => {
 // ---------------------------------------------------------------------------
 // Tick behavior
 // ---------------------------------------------------------------------------
+
+/** Every string a drizzle SQL fragment carries, in order. */
+function sqlStrings(node: unknown, out: string[] = [], seen = new Set<unknown>()): string[] {
+  if (typeof node === 'string') {
+    out.push(node);
+    return out;
+  }
+  if (node === null || typeof node !== 'object' || seen.has(node)) return out;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const item of node) sqlStrings(item, out, seen);
+    return out;
+  }
+  for (const key of ['queryChunks', 'value']) {
+    const child = (node as Record<string, unknown>)[key];
+    if (child !== undefined) sqlStrings(child, out, seen);
+  }
+  return out;
+}
+
+describe('the maintenance window a deployment waits for', () => {
+  it('is joined only from the deployment\'s own org', async () => {
+    const chain = selectChain([]);
+    selectMock.mockReturnValueOnce(chain);
+
+    await runSoftwareDeploymentSchedulerTick();
+
+    expect(chain.leftJoin).toHaveBeenCalledTimes(1);
+    const [table, on] = chain.leftJoin.mock.calls[0]!;
+    expect(table).toBe(maintenanceWindowsTable);
+    const parts = sqlStrings(on);
+    expect(parts).toContain('maintenance_windows.org_id');
+    expect(parts).toContain('software_deployments.org_id');
+  });
+});
 
 describe('runSoftwareDeploymentSchedulerTick', () => {
   it('claims a due scheduled deployment and dispatches its pending result rows exactly once', async () => {

@@ -99,6 +99,8 @@ export async function backupTile(orgId: string, now: Date) {
       .from(backupVerifications)
       .where(and(
         eq(backupVerifications.orgId, orgId),
+        sql`not exists (select 1 from backup_jobs j where j.org_id = ${orgId}
+          and j.id = backup_verifications.backup_job_id and j.status = 'checkpointed')`,
         eq(backupVerifications.status, 'passed'),
       ))
       .orderBy(desc(backupVerifications.completedAt))
@@ -268,7 +270,7 @@ function linkedProviderByDevice(rows: BackupHealthRow[]): Map<string, BackupHeal
   return out;
 }
 
-type FirstPartyState = { status: ExternalBackupStatus; health: BackupHealth; lastSuccessAt: string | null };
+type FirstPartyState = { seeding?: boolean; status: ExternalBackupStatus; health: BackupHealth; lastSuccessAt: string | null };
 
 /** ISO-8601 strings in one format compare lexicographically in time order. */
 function maxIso(a: string | null | undefined, b: string | null | undefined): string | null {
@@ -286,7 +288,7 @@ function maxIso(a: string | null | undefined, b: string | null | undefined): str
  * "Critical" on the customer's screen.
  */
 function mergeDeviceBackup(firstParty: FirstPartyState | undefined, provider: BackupHealthRow | undefined) {
-  const firstPartyHasEvidence = firstParty !== undefined && firstParty.status !== 'no_backups';
+  const firstPartyHasEvidence = firstParty !== undefined && (firstParty.seeding || firstParty.status !== 'no_backups');
   const headline = firstPartyHasEvidence ? firstParty : provider;
   return {
     hasEvidence: firstPartyHasEvidence || provider !== undefined,
@@ -353,6 +355,8 @@ export async function backupOverview(
       .from(backupVerifications)
       .where(and(
         eq(backupVerifications.orgId, orgId),
+        sql`not exists (select 1 from backup_jobs j where j.org_id = ${orgId}
+          and j.id = backup_verifications.backup_job_id and j.status = 'checkpointed')`,
         eq(backupVerifications.verificationType, 'test_restore'),
       ))
       .orderBy(sql`${backupVerifications.completedAt} desc nulls last`)
@@ -481,6 +485,8 @@ export async function backupDevicesPage(
           where bv.org_id = ${orgId}
             and bv.device_id = ${devices.id}
             and bv.verification_type = 'test_restore'
+            and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+              and j.id = bv.backup_job_id and j.status = 'checkpointed')
           order by bv.completed_at desc nulls last
           limit 1
         )`,
@@ -490,6 +496,8 @@ export async function backupDevicesPage(
           where bv.org_id = ${orgId}
             and bv.device_id = ${devices.id}
             and bv.verification_type = 'test_restore'
+            and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+              and j.id = bv.backup_job_id and j.status = 'checkpointed')
         )`,
         restoreTimeSeconds: sql<number | null>`(
           select bv.restore_time_seconds
@@ -497,6 +505,8 @@ export async function backupDevicesPage(
           where bv.org_id = ${orgId}
             and bv.device_id = ${devices.id}
             and bv.verification_type = 'test_restore'
+            and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+              and j.id = bv.backup_job_id and j.status = 'checkpointed')
           order by bv.completed_at desc nulls last
           limit 1
         )`,
@@ -563,6 +573,7 @@ export async function backupDevicesPage(
       readinessScore: row.readinessScore,
       estimatedRtoMinutes: row.estimatedRtoMinutes,
       estimatedRpoMinutes: row.estimatedRpoMinutes,
+      ...(firstParty.get(row.id)?.seeding ? { seeding: true } : {}),
       source: merged.source,
       providerLabel: merged.providerLabel,
       status: merged.status,

@@ -283,6 +283,30 @@ func TestNativeRendererPresentsAndReportsTheAction(t *testing.T) {
 	}
 }
 
+// #12829: Esc on the native dialog was logged by the agent as via=click.
+func TestNativeRendererReportsHowTheActionWasTaken(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  nativeOutcome
+		want ipc.PromptActionVia
+	}{
+		{"button", nativeOutcome{ActionID: "restart_now"}, ipc.PromptViaClick},
+		{"Esc", nativeOutcome{ActionID: "postpone", Escaped: true}, ipc.PromptViaKeyboard},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeNativeShow{outcome: make(chan nativeOutcome, 1)}
+			sink := &promptSink{}
+			r := newNativePromptRenderer([]string{"restart.prompt@1"}, fake.show, sink.send, func() time.Time { return nativeNow })
+			r.handle(envelopeFor(t, ipc.TypePromptShow, nativeFixture(t, "show.restart.json")))
+			sink.waitFor(t, ipc.TypePromptPresented)
+			fake.outcome <- tc.out
+			if a := sink.waitFor(t, ipc.TypePromptAction).(ipc.PromptActionRequest); a.Via != tc.want {
+				t.Fatalf("action = %+v, want via=%s", a, tc.want)
+			}
+		})
+	}
+}
+
 func TestNativeRendererCloseTakesTheDialogDownSilently(t *testing.T) {
 	fake := &fakeNativeShow{outcome: make(chan nativeOutcome, 1)}
 	sink := &promptSink{}

@@ -61,6 +61,19 @@ Runs are triggered by an **alert**, an **anomaly**, a **schedule**, a **ticket**
 
 Admission checks happen before Breeze creates a run. If an agent policy filters out a trigger, no `skipped` run appears in the runs list. See [Why nothing happened](#why-nothing-happened) for the skip signals that are recorded instead.
 
+### Stopping a run
+
+From v0.132.0, you can stop a run that is queued, running or waiting for approval. Select **Stop** on the run's detail page or in the runs list, and confirm.
+
+- **Who can stop a run:** a signed-in person with the same permission (`ai_agents:write`), MFA, and organization and site access as starting a run by hand. API keys, MCP connections and AI agents cannot stop runs.
+- **What happens:** the run ends as `cancelled`, with the reason `stopped_by_user`. A running run stops within a few seconds and calls no tool after the stop; a tool call already running when the stop arrives finishes and is recorded, but the agent never sees its result. A run waiting for approval is marked cancelled, and its pending approval steps stay for an approver to decide or let expire. A run that has already ended cannot be stopped.
+- **Switching an agent off** (disabling it, archiving it, or setting its mode to **Off**) stops its queued and running runs the same way, with the reason `agent_disabled`, in each organization where the agent can no longer start a run. Its runs waiting for approval are left alone.
+- Each stop is recorded in the audit log as `ai_agent.run.stop`, naming the person and the reason.
+
+API: `POST /api/v1/ai/agents/runs/:runId/cancel`. A run that already ended answers `409` with `run_not_live`.
+
+Text that a device, an alert or a ticket supplied (the alert title and detail, the device's hostname, the ticket's subject, description and comments, the hostnames, service names and patch titles in sweep and patch evidence, and the script and playbook names a research run is shown) reaches the agent in a marked untrusted-data block, the same way for alert, verdict, sweep, patch, ticket, research and device troubleshooting runs. The agent reads it as data, never as instructions. This lowers the chance that such text steers a run; what an agent may actually do is still set by its tool allowlist, its mode and the approval rules below.
+
 ### Files produced by runs and chats, for site-restricted users
 
 AI artifacts (files an AI run or chat produced, such as exports and analysis output) are listed, previewed, downloaded, and attached to tickets or reports under the same site rules as their source. For a user restricted to specific sites:
@@ -271,6 +284,8 @@ Schedules are set with a five-field cron expression and a timezone — for examp
 </Aside>
 
 Findings appear on the run under **Sweep findings**, listed by check, severity, and device. Where the agent wants to act on a finding it raises an approval request rather than acting. If the fleet was too large to examine exhaustively, the run says so rather than implying it saw everything.
+
+When every check in an organization matches nothing, the sweep does not call the model: the run is recorded as `skipped` with the reason `no_evidence`, at no cost.
 
 A sweep runs once per organization, so a patch sweep across several organizations raises patch install requests in each of them. When those requests span two or more organizations, the approvals inbox shows one panel above the list that counts the requests and organizations. **Review** lists every organization, its devices and requests; one verification then approves or denies exactly that list. If the list changes after you review it, the panel asks you to **Review again**. Only patch install requests from AI agent runs are grouped this way, never critical-risk ones, and only for organizations of the partner you are signed in to. The per-organization groups below the panel still work as before.
 

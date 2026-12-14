@@ -96,6 +96,21 @@ vi.mock('../services/orgMerge', () => ({
   executeOrgMerge: (...args: unknown[]) => executeOrgMergeMock(...(args as [])),
 }));
 
+const { ensureSystemErasureRequestMock } = vi.hoisted(() => ({
+  ensureSystemErasureRequestMock: vi.fn(),
+}));
+
+vi.mock('../services/orgJobRequests', () => ({
+  ensureSystemErasureRequest: (...args: unknown[]) => ensureSystemErasureRequestMock(...(args as [])),
+  // The claimed merge request names the same requester the payload displays.
+  claimOrgJobRequest: vi.fn(async () => ({
+    ok: true,
+    request: { id: 'req-merge', kind: 'org_merge', subjectOrgId: 'org-loser', survivorOrgId: 'org-survivor', subjectPartnerId: 'partner-1', requestedBy: 'admin-1', basis: 'org_merge' },
+  })),
+  closeOrgJobRequest: vi.fn(async () => undefined),
+  requesterEmail: vi.fn(async () => 'admin@example.com'),
+}));
+
 vi.mock('./tenantErasure', () => ({
   enqueueTenantErasure: (...args: unknown[]) => enqueueTenantErasureMock(...(args as [])),
 }));
@@ -126,6 +141,7 @@ const PAYLOAD = {
   loserOrgId: 'org-loser',
   survivorOrgId: 'org-survivor',
   partnerId: 'partner-1',
+  requestId: 'req-merge',
   performedBy: 'admin-1',
   performedByEmail: 'admin@example.com',
 };
@@ -146,6 +162,7 @@ describe('orgMerge worker', () => {
     workerCloseMock.mockResolvedValue(undefined);
     executeOrgMergeMock.mockResolvedValue(MERGE_RESULT);
     enqueueTenantErasureMock.mockResolvedValue({ id: 'tenant-erasure-org-loser' });
+    ensureSystemErasureRequestMock.mockResolvedValue({ id: 'req-erase-loser' });
     createAuditLogMock.mockResolvedValue(undefined);
     removeOrgFromPartnerOrderMock.mockResolvedValue(undefined);
     resolveMergePerformerRefusalMock.mockResolvedValue(null);
@@ -252,6 +269,21 @@ describe('orgMerge worker', () => {
     });
   });
 
+  it('hands the merged-away organization to erasure through a request record written after the merge committed', async () => {
+    const { runMergePhaseC } = await import('./orgMerge');
+    await runMergePhaseC(
+      { loserOrgId: 'org-loser', survivorOrgId: 'org-survivor', partnerId: 'partner-1', performedBy: 'admin-1', performedByEmail: 'admin@example.com' },
+      MERGE_RESULT as never,
+    );
+    expect(ensureSystemErasureRequestMock).toHaveBeenCalledWith('org-loser', 'merge_shell', 'admin-1');
+    expect(enqueueTenantErasureMock).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: 'org-loser',
+      requestId: 'req-erase-loser',
+    }));
+    expect(ensureSystemErasureRequestMock.mock.invocationCallOrder[0]!)
+      .toBeLessThan(enqueueTenantErasureMock.mock.invocationCallOrder[0]!);
+  });
+
   it('initializeOrgMergeWorker registers an error/failed handler', async () => {
     await initializeOrgMergeWorker();
     expect(capturedWorkerProcessor.current).not.toBeNull();
@@ -338,6 +370,7 @@ describe('orgMerge worker', () => {
 
       expect(enqueueTenantErasureMock).toHaveBeenCalledWith({
         orgId: 'org-loser',
+        requestId: 'req-erase-loser',
         performedBy: 'admin-1',
         performedByEmail: 'admin@example.com',
       });

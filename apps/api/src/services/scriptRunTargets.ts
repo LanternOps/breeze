@@ -8,13 +8,18 @@
  *     mirroring `groupSiteAllowed` in routes/groups.ts. Any that fail are named
  *     together in ONE `GROUP_NOT_FOUND`, so a caller cannot tell "deleted" from
  *     "belongs to someone else". The run is never silently shrunk.
+ *     The groups are read again after their members (#13520): one deleted
+ *     meanwhile is named in the same `GROUP_NOT_FOUND`.
  *  2. Membership is read per owning org through
  *     `resolveDeploymentTargetsWithWarnings`, which keeps
  *     `eq(devices.orgId, orgId)` on every query and refuses + audits groups
  *     the shared judge refuses (`deviceGroupTargetJudge.ts`): rules, or rules of
  *     a referenced group, keyed on execution-refused agent-reported fields, and
- *     members the current definition does not explain. Dynamic groups use the
- *     MATERIALIZED `device_group_memberships` — never a live filter evaluation.
+ *     members the current definition does not explain. Members come from the
+ *     shared execution member reader (`executionGroupMembers.ts`): the
+ *     MATERIALIZED `device_group_memberships` for an ordinary group, never a
+ *     live filter evaluation; a reviewed group's admitted devices once
+ *     reviewed groups run.
  *  3. A site-restricted caller's allowlist is applied to the merged set.
  *  4. Dedupe, then: empty => `NO_TARGETS`; above `MAX_SCRIPT_RUN_TARGETS` =>
  *     `TOO_MANY_TARGETS` naming the count. No truncation, no batching.
@@ -31,10 +36,11 @@
  *    reads only groups with no organization of the caller's partner; a value
  *    that is not a UUID reaches no query. Every other id goes through step 1,
  *    so another partner's group and an unknown id get the same
- *    `GROUP_NOT_FOUND`. The partner's groups are judged by the unchanged gate
- *    (refusals audited against no organization, attributed to the partner),
- *    and their stored members are read in the partner's organizations the
- *    caller can access, Quick Support and the holding organization excluded.
+ *    `GROUP_NOT_FOUND`. The partner's groups are judged and read through the
+ *    shared member reader (refusals audited against no organization,
+ *    attributed to the partner), and their members are kept in the
+ *    partner's organizations the caller can access, Quick Support and the
+ *    holding organization excluded.
  *    The same cap holds across every organization. The result splits the run
  *    per organization (`byOrg`) so the route audits each one, naming in each
  *    only that organization's groups and the partner's groups, with members
@@ -48,7 +54,7 @@
  */
 import { and, inArray } from 'drizzle-orm';
 import { db } from '../db';
-import { deviceGroupMemberships, deviceGroups, devices } from '../db/schema';
+import { deviceGroups, devices } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from './deviceGroupOwnership';
@@ -154,6 +160,19 @@ function groupNotFound(groupIds: string[]): Extract<ResolveScriptRunTargetsResul
   };
 }
 
+/** The requested groups no longer present, read the same way their existence was first checked. */
+async function deletedGroupIds(groups: { id: string; orgId: string | null }[], partnerId: string | undefined): Promise<string[]> {
+  const orgGroupIds = groups.filter((group) => group.orgId !== null).map((group) => group.id);
+  const partnerGroupIds = groups.filter((group) => group.orgId === null).map((group) => group.id);
+  const present = new Set([
+    ...(orgGroupIds.length > 0
+      ? (await db.select({ id: deviceGroups.id }).from(deviceGroups).where(inArray(deviceGroups.id, orgGroupIds))).map((row) => row.id)
+      : []),
+    ...(partnerId && partnerGroupIds.length > 0 ? await readOwnPartnerGroupIds(partnerId, partnerGroupIds) : []),
+  ]);
+  return groups.filter((group) => !present.has(group.id)).map((group) => group.id);
+}
+
 function partnerGroupRefusal(
   groupIds: string[],
   access: ScriptRunPartnerGroupAccess | undefined,
@@ -222,21 +241,22 @@ export async function resolveScriptRunTargets(input: {
   const refusedIds = new Set<string>();
   /** Each resolved device's organization, as the read that resolved it found it. */
   const orgByDevice = new Map<string, string>();
-  const partnerMembershipRows: { groupId: string; deviceId: string }[] = [];
+  /** Which resolved device came from which group: the partner member read's rows and the per-org resolver's group members. */
+  const membershipRows: { groupId: string; deviceId: string }[] = [];
 
-  // The caller's partner's groups: the unchanged gate, then stored members in
-  // the partner's organizations the caller can access.
+  // The caller's partner's groups: the gate and their members (the shared
+  // member reader), kept to the partner's organizations the caller can access.
   const partnerGroupIds = groups.filter((group) => group.orgId === null).map((group) => group.id);
   if (partner && partnerGroupIds.length > 0) {
     const judged = await judgePartnerGroupTargets(partner.partnerId, partnerGroupIds);
     if (judged.missing.length > 0) return groupNotFound(judged.missing.map((group) => group.id));
     for (const group of judged.refused) refusedIds.add(group.id);
     warnings.push(...warningsForRefusedExecutionGroups(judged.refused));
-    if (judged.allowedGroupIds.length > 0) {
+    if (judged.groups.length > 0) {
       const ownerOrgIds = (await readPartnerOwnerOrgIds(partner.partnerId)).filter((orgId) => auth.canAccessOrg(orgId));
       const members = await readPartnerGroupMembers({
         partnerId: partner.partnerId,
-        groupIds: judged.allowedGroupIds,
+        groups: judged.groups,
         ownerOrgIds,
       });
       for (const member of members) {
@@ -244,7 +264,7 @@ export async function resolveScriptRunTargets(input: {
         if (!auth.canAccessOrg(member.orgId)) continue;
         resolved.add(member.deviceId);
         orgByDevice.set(member.deviceId, member.orgId);
-        partnerMembershipRows.push({ groupId: member.groupId, deviceId: member.deviceId });
+        membershipRows.push({ groupId: member.groupId, deviceId: member.deviceId });
       }
     }
   }
@@ -267,6 +287,9 @@ export async function resolveScriptRunTargets(input: {
     }
     for (const group of result.refusedGroups) refusedIds.add(group.id);
     warnings.push(...result.warnings);
+    for (const group of result.groupMembers ?? []) {
+      for (const deviceId of group.deviceIds) membershipRows.push({ groupId: group.groupId, deviceId });
+    }
   }
 
   const groupSummary = (memberCounts: Map<string, number>): ResolvedScriptRunGroup[] => groups.map((group) => ({
@@ -275,6 +298,18 @@ export async function resolveScriptRunTargets(input: {
     memberCount: memberCounts.get(group.id) ?? 0,
     refused: refusedIds.has(group.id),
   }));
+
+  // `membershipRows` (which resolved device came from which group) feed the
+  // counts shown to the caller only. An organization group's rows are the
+  // members the per-org resolver returned for it (accepted groups only); a
+  // partner group's rows are the ones its member read returned. The counts
+  // below also keep them to the final set and the group's organization, so a
+  // row the org-scoped resolver dropped can never inflate a count.
+
+  // #13520: a group deleted while its members were read contributes none, which
+  // would shrink the run silently. Answer as a request a moment later would.
+  const gone = await deletedGroupIds(groups, partner?.partnerId);
+  if (gone.length > 0) return groupNotFound(gone);
 
   if (resolved.size === 0) {
     const everyGroupRefused = groups.every((group) => refusedIds.has(group.id));
@@ -290,23 +325,6 @@ export async function resolveScriptRunTargets(input: {
       resolvedGroups: groupSummary(new Map()),
     };
   }
-
-  // Which resolved device came from which group — for the counts shown to the
-  // caller only. Intersected with the resolver's output, so a membership row
-  // the org-scoped resolver dropped can never inflate a count. A partner
-  // group's rows are the ones its member read returned.
-  const allowedOrgGroupIds = groups
-    .filter((group) => group.orgId !== null && !refusedIds.has(group.id))
-    .map((group) => group.id);
-  const membershipRows = [
-    ...(allowedOrgGroupIds.length > 0
-      ? await db
-        .select({ groupId: deviceGroupMemberships.groupId, deviceId: deviceGroupMemberships.deviceId })
-        .from(deviceGroupMemberships)
-        .where(inArray(deviceGroupMemberships.groupId, allowedOrgGroupIds))
-      : []),
-    ...partnerMembershipRows,
-  ];
 
   let finalIds = [...resolved];
   if (permissions?.allowedSiteIds) {

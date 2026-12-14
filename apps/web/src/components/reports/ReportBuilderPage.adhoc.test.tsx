@@ -74,6 +74,15 @@ describe('ad-hoc report (#11618)', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  it('ReportBuilderPage gives the builder the full page width, not half of a two-column split (#13685)', () => {
+    // jsdom has no layout: assert the markup. The builder already splits
+    // itself into form + 420px live preview at `lg`; halving its card too
+    // left the form a 62px column at 1440px.
+    render(<ReportBuilderPage />);
+    const builderCard = screen.getByTestId('report-builder-live-preview').closest('.rounded-lg.border');
+    expect(builderCard?.parentElement?.className ?? '').not.toMatch(/\bgrid-cols-2\b/);
+  });
+
   it('ReportBuilderPage surfaces a failed generate as an error, not a silent no-op', async () => {
     fetchMock.mockResolvedValue(json({ error: 'boom' }, false, 500));
     render(<ReportBuilderPage />);

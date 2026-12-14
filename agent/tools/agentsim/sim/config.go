@@ -27,40 +27,86 @@ const (
 	StartCold StartMode = "cold"
 )
 
+// Cadence profiles. ProfileCurrent is what agents poll like today and is the
+// default; ProfileLegacy keeps the cadences of agents older than v0.123.0 so a
+// run can still be made with them (#13617).
+const (
+	ProfileCurrent = "current"
+	ProfileLegacy  = "legacy"
+)
+
 // Cadence is every periodic interval the simulator drives. Zero disables a
 // stream (except Heartbeat, which drives the tick loop).
 type Cadence struct {
-	Heartbeat     time.Duration
-	UnifiPoll     time.Duration
-	CrawlConfig   time.Duration
-	ProcessSample time.Duration
-	Security      time.Duration
-	Sessions      time.Duration
-	Inventory     time.Duration
-	Posture       time.Duration
-	EventLogs     time.Duration
-	WSPing        time.Duration
+	Heartbeat time.Duration
+	// UnifiPoll is the unifi-collectors interval while the agent has
+	// collectors (and the first fetch of a cold start). With UnifiIdle zero it
+	// is the only interval, fixed, as in agents older than v0.123.0.
+	UnifiPoll time.Duration
+	// UnifiIdle > 0 is the interval, ±25 % jitter, after a fetch that returned
+	// no collectors. A true unifi_collectors_assigned hint on a heartbeat ends
+	// the wait early, at most once per UnifiPoll.
+	UnifiIdle time.Duration
+	// CrawlConfig is the fixed crawl-config interval (±10 %), or, with
+	// CrawlConfigFromServer, the fallback used when a 200 carries no valid
+	// pollIntervalSeconds (the agent's own default is 60 s).
+	CrawlConfig time.Duration
+	// CrawlConfigFromServer waits the server's pollIntervalSeconds after a 200.
+	CrawlConfigFromServer bool
+	// CrawlConfigServer is the interval the server is expected to return; the
+	// request-rate model uses it because the model is computed, not observed.
+	CrawlConfigServer time.Duration
+	ProcessSample     time.Duration
+	Security          time.Duration
+	Sessions          time.Duration
+	Inventory         time.Duration
+	Posture           time.Duration
+	EventLogs         time.Duration
+	WSPing            time.Duration
 }
 
-// DefaultCadence mirrors the real agent at this commit.
+// DefaultCadence mirrors the real agent at this commit (ProfileCurrent).
 func DefaultCadence() Cadence {
 	return Cadence{
-		Heartbeat:     time.Duration(config.DefaultHeartbeatIntervalSeconds) * time.Second,
-		UnifiPoll:     30 * time.Second, // internal/unifi/collector.go StartCollectorLoop ticker
-		CrawlConfig:   60 * time.Second, // internal/workspaceindex/loop.go default poll, ±10 %
-		ProcessSample: time.Duration(config.Default().ProcessSampleIntervalSeconds) * time.Second,
-		Security:      5 * time.Minute,  // heartbeat.go Start(): shouldSendSecurity
-		Sessions:      5 * time.Minute,  // shouldSendSessions
-		Inventory:     15 * time.Minute, // shouldSendInventory -> sendInventory()
-		Posture:       15 * time.Minute, // shouldSendPosture
-		EventLogs:     15 * time.Minute, // collectors/eventlogs.go intervalMinutes default
-		WSPing:        54 * time.Second, // internal/websocket/client.go pingPeriod
+		Heartbeat:             time.Duration(config.DefaultHeartbeatIntervalSeconds) * time.Second,
+		UnifiPoll:             30 * time.Second,  // internal/unifi/collector_schedule.go ActiveFetchInterval
+		UnifiIdle:             15 * time.Minute,  // IdleFetchInterval, ±25 %; the sim has no collectors
+		CrawlConfig:           60 * time.Second,  // internal/workspaceindex/loop.go jitterPollInterval fallback
+		CrawlConfigFromServer: true,              // loop.go: nextFetch = now + jitter(config.PollIntervalSeconds)
+		CrawlConfigServer:     300 * time.Second, // ee/workspace/src/routes/agent.ts POLL_INTERVAL_SECONDS
+		ProcessSample:         time.Duration(config.Default().ProcessSampleIntervalSeconds) * time.Second,
+		Security:              5 * time.Minute,  // heartbeat.go Start(): shouldSendSecurity
+		Sessions:              5 * time.Minute,  // shouldSendSessions
+		Inventory:             15 * time.Minute, // shouldSendInventory -> sendInventory()
+		Posture:               15 * time.Minute, // shouldSendPosture
+		EventLogs:             15 * time.Minute, // collectors/eventlogs.go intervalMinutes default
+		WSPing:                54 * time.Second, // internal/websocket/client.go pingPeriod
 	}
 }
 
+// CadenceForProfile returns the cadences of a named profile.
+func CadenceForProfile(profile string) (Cadence, bool) {
+	switch profile {
+	case ProfileCurrent:
+		return DefaultCadence(), true
+	case ProfileLegacy:
+		c := DefaultCadence()
+		// Before v0.123.0: a fixed 30 s UniFi ticker (collector.go) and a fixed
+		// 60 s ±10 % crawl-config poll that ignored the server's interval.
+		c.UnifiIdle = 0
+		c.CrawlConfigFromServer = false
+		c.CrawlConfigServer = 0
+		return c, true
+	}
+	return Cadence{}, false
+}
+
+// CadenceProfileNames lists the names --cadence-profile accepts.
+func CadenceProfileNames() []string { return []string{ProfileCurrent, ProfileLegacy} }
+
 // CadenceNames lists the names --cadence accepts, in report order.
 func CadenceNames() []string {
-	return []string{"heartbeat", "unifi", "crawl-config", "process-sample", "security",
+	return []string{"heartbeat", "unifi", "unifi-idle", "crawl-config", "crawl-config-server", "process-sample", "security",
 		"sessions", "inventory", "posture", "eventlogs", "ws-ping"}
 }
 
@@ -70,8 +116,12 @@ func (c *Cadence) field(name string) *time.Duration {
 		return &c.Heartbeat
 	case "unifi":
 		return &c.UnifiPoll
+	case "unifi-idle":
+		return &c.UnifiIdle
 	case "crawl-config":
 		return &c.CrawlConfig
+	case "crawl-config-server":
+		return &c.CrawlConfigServer
 	case "process-sample":
 		return &c.ProcessSample
 	case "security":
@@ -160,6 +210,7 @@ type Config struct {
 	StartMode         StartMode
 	WSEnabled         bool
 	Cadence           Cadence
+	CadenceProfile    string // ProfileCurrent (default) or ProfileLegacy; Cadence is built from it, then overridden
 	Retry             httputil.RetryConfig
 	RequestTimeout    time.Duration
 	CommandDelay      time.Duration
@@ -217,6 +268,7 @@ func DefaultConfig() Config {
 		StartMode:         StartWarm,
 		WSEnabled:         true,
 		Cadence:           DefaultCadence(),
+		CadenceProfile:    ProfileCurrent,
 		Retry:             httputil.DefaultRetryConfig(),
 		RequestTimeout:    30 * time.Second, // heartbeat.go newHeartbeatHTTPClient
 		CommandDelay:      250 * time.Millisecond,
@@ -268,6 +320,9 @@ func (c Config) Validate() error {
 	}
 	if !hostnamePrefixRe.MatchString(c.HostnamePrefix) {
 		errs = append(errs, fmt.Errorf("--hostname-prefix must match %s, got %q", hostnamePrefixRe, c.HostnamePrefix))
+	}
+	if _, ok := CadenceForProfile(c.CadenceProfile); !ok {
+		errs = append(errs, fmt.Errorf("--cadence-profile must be one of %s, got %q", strings.Join(CadenceProfileNames(), ", "), c.CadenceProfile))
 	}
 	if c.Cadence.Heartbeat <= 0 {
 		errs = append(errs, errors.New("the heartbeat cadence cannot be disabled: it drives the tick loop every gated stream hangs off"))

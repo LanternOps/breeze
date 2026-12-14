@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { zValidator } from '../../lib/validation';
 import { eq } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withDbAccessContext } from '../../db';
 import { devices, deviceConnections } from '../../db/schema';
 import { captureException } from '../../services/sentry';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
+import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import { submitConnectionsSchema } from './schemas';
 import { pgErrorNode } from '../../utils/pgErrors';
 import { envInt } from '../../utils/envInt';
@@ -123,19 +124,90 @@ connectionsRoutes.put(
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
 
-  const [device] = await db
-    .select()
-    .from(devices)
-    .where(eq(devices.agentId, agentId))
-    .limit(1);
+  // The cap ranks and sorts up to 10,000 rows: CPU work, done before the
+  // database context opens.
+  const max = maxStoredConnectionsPerDevice();
+  const toStore = selectConnectionsToStore(data.connections, max);
+  const truncated = toStore.length < data.connections.length;
+
+  // Self-managed (#13612): one short org-scoped context around the device
+  // read and the delete + replace; agentAuthMiddleware opens no request-long
+  // one.
+  const device = await withDbAccessContext(agentOrgDbContext(c.get('agent')), async () => {
+    const [device] = await db
+      .select()
+      .from(devices)
+      .where(eq(devices.agentId, agentId))
+      .limit(1);
+
+    if (!device) {
+      return null;
+    }
+
+    try {
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(deviceConnections)
+          .where(eq(deviceConnections.deviceId, device.id));
+
+        if (toStore.length > 0) {
+          const now = new Date();
+          const rows = toStore.map((conn) => ({
+            deviceId: device.id,
+            orgId: device.orgId,
+            protocol: conn.protocol,
+            localAddr: clampRequired(conn.localAddr, ADDR_MAX),
+            localPort: conn.localPort,
+            remoteAddr: clampNullable(conn.remoteAddr, ADDR_MAX),
+            remotePort: conn.remotePort || null,
+            state: clampNullable(conn.state, STATE_MAX),
+            pid: conn.pid || null,
+            processName: clampNullable(conn.processName, PROCESS_NAME_MAX),
+            updatedAt: now
+          }));
+          // Bounded chunks (#1696, #10859). All batches share the transaction,
+          // so delete+replace stays atomic.
+          for (const batch of chunkRows(rows, CONNECTION_INSERT_CHUNK_SIZE)) {
+            await tx.insert(deviceConnections).values(batch);
+          }
+        }
+      });
+    } catch (err) {
+      // Global onError returns a generic 500; re-log with pg error fields
+      // (code/constraint/column) so server logs retain diagnostic context,
+      // and capture to Sentry for durability.
+      // `pgErrorNode` returns the error that actually CARRIES the SQLSTATE, so
+      // code/detail/table_name all come from the same object. Reading them off
+      // the top-level error left every POSTGRES DIAGNOSTIC field below
+      // permanently `undefined` under drizzle-orm/postgres-js — code, detail,
+      // table_name, column_name, constraint_name. (`message` was never missing:
+      // the outer DrizzleQueryError has its own. Note it now reports the inner
+      // Postgres message rather than the outer query-and-params text, which is
+      // the more useful half for these diagnostics.)
+      const pg = (pgErrorNode(err) ?? {}) as { code?: string; detail?: string; table_name?: string; column_name?: string; constraint_name?: string; message?: string };
+      console.error('connections-inventory insert failed', {
+        agentId,
+        deviceId: device.id,
+        orgId: device.orgId,
+        count: toStore.length,
+        received: data.connections.length,
+        pgCode: pg.code,
+        pgDetail: pg.detail,
+        pgTable: pg.table_name,
+        pgColumn: pg.column_name,
+        pgConstraint: pg.constraint_name,
+        message: pg.message
+      });
+      captureException(err, c);
+      throw err;
+    }
+    return device;
+  });
 
   if (!device) {
     return c.json({ error: 'Device not found' }, 404);
   }
 
-  const max = maxStoredConnectionsPerDevice();
-  const toStore = selectConnectionsToStore(data.connections, max);
-  const truncated = toStore.length < data.connections.length;
   // A capped device stays capped on every report, so log it once an hour per
   // device. The response's `truncated` flag carries it every time.
   if (truncated && connectionCapLogThrottle.shouldReport(device.id)) {
@@ -147,64 +219,6 @@ connectionsRoutes.put(
       stored: toStore.length,
       max,
     });
-  }
-
-  try {
-    await db.transaction(async (tx) => {
-      await tx
-        .delete(deviceConnections)
-        .where(eq(deviceConnections.deviceId, device.id));
-
-      if (toStore.length > 0) {
-        const now = new Date();
-        const rows = toStore.map((conn) => ({
-          deviceId: device.id,
-          orgId: device.orgId,
-          protocol: conn.protocol,
-          localAddr: clampRequired(conn.localAddr, ADDR_MAX),
-          localPort: conn.localPort,
-          remoteAddr: clampNullable(conn.remoteAddr, ADDR_MAX),
-          remotePort: conn.remotePort || null,
-          state: clampNullable(conn.state, STATE_MAX),
-          pid: conn.pid || null,
-          processName: clampNullable(conn.processName, PROCESS_NAME_MAX),
-          updatedAt: now
-        }));
-        // Bounded chunks (#1696, #10859). All batches share the transaction,
-        // so delete+replace stays atomic.
-        for (const batch of chunkRows(rows, CONNECTION_INSERT_CHUNK_SIZE)) {
-          await tx.insert(deviceConnections).values(batch);
-        }
-      }
-    });
-  } catch (err) {
-    // Global onError returns a generic 500; re-log with pg error fields
-    // (code/constraint/column) so server logs retain diagnostic context,
-    // and capture to Sentry for durability.
-    // `pgErrorNode` returns the error that actually CARRIES the SQLSTATE, so
-    // code/detail/table_name all come from the same object. Reading them off
-    // the top-level error left every POSTGRES DIAGNOSTIC field below
-    // permanently `undefined` under drizzle-orm/postgres-js — code, detail,
-    // table_name, column_name, constraint_name. (`message` was never missing:
-    // the outer DrizzleQueryError has its own. Note it now reports the inner
-    // Postgres message rather than the outer query-and-params text, which is
-    // the more useful half for these diagnostics.)
-    const pg = (pgErrorNode(err) ?? {}) as { code?: string; detail?: string; table_name?: string; column_name?: string; constraint_name?: string; message?: string };
-    console.error('connections-inventory insert failed', {
-      agentId,
-      deviceId: device.id,
-      orgId: device.orgId,
-      count: toStore.length,
-      received: data.connections.length,
-      pgCode: pg.code,
-      pgDetail: pg.detail,
-      pgTable: pg.table_name,
-      pgColumn: pg.column_name,
-      pgConstraint: pg.constraint_name,
-      message: pg.message
-    });
-    captureException(err, c);
-    throw err;
   }
 
   return c.json({

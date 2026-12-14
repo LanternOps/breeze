@@ -83,6 +83,22 @@ describe('built-in action dispatch', () => {
     await expect(run('disk_cleanup', { actionIds: [winId] })).resolves.toEqual({ ok: false, status: 403, error: 'remote tools disabled' });
   });
 
+  it('carries refusal tenant_inactive out when the device\'s organization or partner is not active', async () => {
+    const msg = 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
+    h.queue.mockResolvedValueOnce({ error: msg, refusal: 'tenant_inactive' } as never);
+    await expect(run('reboot', {})).resolves.toEqual({ ok: false, status: 503, error: msg, refusal: 'tenant_inactive' });
+
+    h.exec.mockResolvedValueOnce({ status: 'failed', error: msg, refusal: 'tenant_inactive', provenance: 'no_row' });
+    await expect(run('kill_process', { processName: 'x.exe' }))
+      .resolves.toEqual({ ok: false, status: 503, error: 'process_list_failed', refusal: 'tenant_inactive' });
+    expect(h.queue).toHaveBeenCalledTimes(1);
+
+    const winId = [...cleanupActionsForOs('windows')][0]!;
+    h.cleanup.mockResolvedValueOnce({ ok: false, status: 503, error: msg, refusal: 'tenant_inactive' });
+    await expect(run('disk_cleanup', { actionIds: [winId] }))
+      .resolves.toEqual({ ok: false, status: 503, error: msg, refusal: 'tenant_inactive' });
+  });
+
   it('risk floors: reboot is always high; the model may raise, never lower', () => {
     expect(clampBuiltinRisk('reboot', 'low')).toBe('high');
     expect(clampBuiltinRisk('restart_service', 'low')).toBe('medium');

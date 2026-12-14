@@ -28,19 +28,24 @@ type fakeAPI struct {
 
 	mu          sync.Mutex
 	counts      map[string]int
-	crawlPaths  []string          // raw request paths that keyed to RouteCrawlConfig
-	crawlStatus int               // crawl-config answer; 0 = 404 (module not loaded)
-	tokens      map[string]string // agentId -> bearer token
-	devices     map[string]string // deviceId -> agentId
-	sockets     map[string]*fakeSocket
-	pending     map[string][]heartbeat.Command // agentId -> commands for the next heartbeat response
-	results     map[string]string              // commandId -> "ws" | "http"
-	pongCount   int
-	enroll429   int
-	rejectWS    bool
-	pingEvery   time.Duration
-	nextAgent   int
-	nextCommand int
+	crawlPaths  []string // raw request paths that keyed to RouteCrawlConfig
+	crawlStatus int      // crawl-config answer; 0 = 404 (module not loaded)
+	crawlBody   string   // body of a 200 crawl-config answer
+	// unifiCollectors is how many collector configs unifi-collectors returns;
+	// unifiHint adds configUpdate.unifi_collectors_assigned=true to heartbeats.
+	unifiCollectors int
+	unifiHint       bool
+	tokens          map[string]string // agentId -> bearer token
+	devices         map[string]string // deviceId -> agentId
+	sockets         map[string]*fakeSocket
+	pending         map[string][]heartbeat.Command // agentId -> commands for the next heartbeat response
+	results         map[string]string              // commandId -> "ws" | "http"
+	pongCount       int
+	enroll429       int
+	rejectWS        bool
+	pingEvery       time.Duration
+	nextAgent       int
+	nextCommand     int
 	// holdHeartbeat, when set, blocks every heartbeat until it is closed.
 	holdHeartbeat chan struct{}
 	// /metrics/scrape: 401 unless "Bearer scrapeToken", else scrapeBody.
@@ -133,6 +138,15 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r) // workspace module not loaded
 			return
 		}
+		if status == http.StatusOK {
+			f.mu.Lock()
+			body := f.crawlBody
+			f.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+			return
+		}
 		writeJSON(w, status, map[string]any{"error": "crawl-config test answer"})
 	case route == RouteWSUpgrade:
 		f.upgrade(w, r)
@@ -141,7 +155,14 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case route == RouteHeartbeat:
 		f.heartbeat(w, r)
 	case route == RouteUnifi:
-		writeJSON(w, http.StatusOK, map[string]any{"collectors": []any{}})
+		f.mu.Lock()
+		n := f.unifiCollectors
+		f.mu.Unlock()
+		collectors := make([]any, n)
+		for i := range collectors {
+			collectors[i] = map[string]any{"id": "c"}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"collectors": collectors})
 	case route == RouteCommandResult:
 		f.mu.Lock()
 		f.results[pathSegment(r.URL.Path, 5)] = "http"
@@ -215,8 +236,13 @@ func (f *fakeAPI) heartbeat(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	cmds := f.pending[agentID]
 	delete(f.pending, agentID)
+	hint := f.unifiHint
 	f.mu.Unlock()
-	writeJSON(w, http.StatusOK, heartbeat.HeartbeatResponse{Commands: cmds})
+	resp := heartbeat.HeartbeatResponse{Commands: cmds}
+	if hint {
+		resp.ConfigUpdate = map[string]any{"unifi_collectors_assigned": true}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {

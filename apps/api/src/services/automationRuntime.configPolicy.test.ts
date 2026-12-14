@@ -130,6 +130,7 @@ import {
   createConfigPolicyAutomationRun,
   executeAutomationRun,
   executeConfigPolicyAutomationRun,
+  recordConfigPolicyAutomationRunNotStarted,
 } from './automationRuntime';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { publishEvent } from './eventBus';
@@ -493,20 +494,228 @@ describe('executeConfigPolicyAutomationRun', () => {
     vi.mocked(db.execute).mockResolvedValue([] as any);
   });
 
-  it('throws when orgId cannot be resolved', async () => {
-    // resolveConfigPolicyOrgId does a dynamic import of ../db/schema and then
-    // db.select().from(...).innerJoin(...).where(...).limit(1)
-    // The feature link resolves, but its parent policy has no org owner.
-    mockSelectChain([{ configPolicyId: 'cp-1', orgId: null, partnerId: 'partner-1' }]);
+  // #13622 — a partner-owned policy (org_id NULL) used to throw "Could not
+  // resolve orgId" here, before any run row existed, so every slot vanished.
+  it('runs a partner-owned policy for its partner\'s devices, each under its own organization (#13622)', async () => {
+    const automation = makeConfigPolicyAutomation({
+      actions: [{ type: 'execute_command', command: 'echo ok' }],
+    });
+    const ownerOrgWhere = vi.fn().mockResolvedValue([{ id: 'org-a' }, { id: 'org-b' }]);
+    let selectCallCount = 0;
+    vi.mocked(db.select).mockImplementation(() => {
+      selectCallCount++;
+      if (selectCallCount === 1) {
+        // resolveConfigPolicyAutomationContext — the policy has no org owner.
+        return {
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([{ configPolicyId: 'cp-partner', orgId: null, partnerId: 'partner-1' }]),
+              }),
+            }),
+          }),
+        } as any;
+      }
+      if (selectCallCount === 2) {
+        // automationOwnerOrgIds — the partner's organizations.
+        return { from: vi.fn().mockReturnValue({ where: ownerOrgWhere }) } as any;
+      }
+      if (selectCallCount === 3) {
+        // Load target devices — one in each of two organizations.
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([
+              { id: 'dev-a', orgId: 'org-a', hostname: 'host-a', displayName: null, osType: 'linux', status: 'online', agentId: 'agent-a', siteId: 'site-a', customFields: {} },
+              { id: 'dev-b', orgId: 'org-b', hostname: 'host-b', displayName: null, osType: 'linux', status: 'online', agentId: 'agent-b', siteId: 'site-b', customFields: {} },
+            ]),
+          }),
+        } as any;
+      }
+      return { from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) } as any;
+    });
+
+    const run = { id: 'run-partner', automationId: null, configPolicyId: 'cp-partner', status: 'running', logs: [] };
+    const runValuesMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([run]),
+      onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
+    });
+    let insertCallCount = 0;
+    vi.mocked(db.insert).mockImplementation(() => {
+      insertCallCount++;
+      if (insertCallCount === 1) return { values: runValuesMock } as any;
+      return {
+        values: vi.fn().mockReturnValue({ onConflictDoNothing: vi.fn().mockResolvedValue(undefined) }),
+      } as any;
+    });
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as any);
+    vi.mocked(dispatchScriptToDevice).mockResolvedValue({
+      ok: true, commandId: 'cmd-1', executionId: null, delivered: true, executedAt: new Date(),
+    } as any);
+
+    const result = await executeConfigPolicyAutomationRun(
+      automation, 'cp-partner', ['dev-a', 'dev-b'], 'schedule:202601011000',
+    );
+
+    expect(result.runId).toBe('run-partner');
+    // One run for the policy, not one per organization: the same model a
+    // partner-wide standalone automation uses.
+    expect(runValuesMock).toHaveBeenCalledTimes(1);
+    expect(runValuesMock).toHaveBeenCalledWith(expect.objectContaining({
+      automationId: null,
+      configPolicyId: 'cp-partner',
+      devicesTargeted: 2,
+    }));
+    // The partner's organizations were consulted to clamp the device load.
+    expect(ownerOrgWhere).toHaveBeenCalledTimes(1);
+    // References resolve for the PARTNER owner, never an invented org.
+    expect(resolveOwnedAutomationReferencesMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ scope: 'partner', orgId: null, partnerId: 'partner-1' }),
+      [],
+      expect.any(Array),
+      expect.any(Array),
+    );
+    // Each device is acted on under its OWN organization.
+    const dispatchedOrgs = vi.mocked(dispatchScriptToDevice).mock.calls
+      .map(([input]) => [(input as any).device.id, (input as any).device.orgId]);
+    expect(dispatchedOrgs).toEqual(expect.arrayContaining([['dev-a', 'org-a'], ['dev-b', 'org-b']]));
+    expect(dispatchedOrgs).toHaveLength(2);
+  });
+
+  // #13622 — admission that throws leaves a failed run with the reason, so a
+  // slot that cannot run is never only a log line.
+  it('records a failed run with the reason when admission is refused, then rethrows (#13622)', async () => {
+    // The feature link is not effective for this policy: no context resolves.
+    mockSelectChain([]);
+    const valuesMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'run-refused' }]),
+      onConflictDoNothing: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ id: 'run-refused' }]),
+      }),
+    });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
 
     await expect(
       executeConfigPolicyAutomationRun(
         makeConfigPolicyAutomation(),
         'cp-1',
-        ['dev-1'],
-        'scheduler',
-      )
-    ).rejects.toThrow('Could not resolve orgId');
+        ['dev-1', 'dev-2'],
+        'schedule:202601011000',
+        { occurrenceKey: 'cpa-1:schedule:202601011000' },
+      ),
+    ).rejects.toThrow('Could not resolve configurationPolicies.id');
+
+    expect(valuesMock).toHaveBeenCalledTimes(1);
+    const recorded = valuesMock.mock.calls[0]![0];
+    expect(recorded).toEqual(expect.objectContaining({
+      automationId: null,
+      configPolicyId: 'cp-1',
+      configItemName: 'Test Automation',
+      triggeredBy: 'schedule:202601011000',
+      status: 'failed',
+      devicesTargeted: 2,
+      devicesFailed: 2,
+      // Keyed APART from the real run's occurrence, so a later attempt that
+      // does admit is never handed this row back as an already-finished run.
+      occurrenceKey: 'cpa-1:schedule:202601011000:not-run',
+      completedAt: expect.any(Date),
+    }));
+    // A failure is not a skip: no skip reason is stored.
+    expect(recorded.skipReason).toBeNull();
+    expect(JSON.stringify(recorded.logs)).toContain('Could not resolve configurationPolicies.id');
+  });
+
+  // #9900 A1a — a deliberate skip is its own terminal status with a reason.
+  it('records a deliberate skip as status skipped with its reason, no failed devices and a warning log', async () => {
+    const returning = vi.fn().mockResolvedValue([{ id: 'run-skipped' }]);
+    const onConflictDoNothing = vi.fn().mockReturnValue({ returning });
+    const valuesMock = vi.fn().mockReturnValue({ returning: vi.fn(), onConflictDoNothing });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+    const run = await recordConfigPolicyAutomationRunNotStarted({
+      automation: { id: 'cpa-1', name: 'Nightly', itemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+      configPolicyId: 'cp-1',
+      triggeredBy: 'schedule:202601011000',
+      status: 'skipped',
+      skipReason: 'no_target_devices',
+      reason: 'Skipped: the policy\'s assignments resolve to no devices',
+      targetDeviceIds: ['dev-1'],
+      occurrenceKey: 'cpa-1:schedule:202601011000',
+    });
+
+    expect(run).toEqual({ id: 'run-skipped' });
+    // Replays conflict on the `:not-run` key and write nothing.
+    expect(onConflictDoNothing).toHaveBeenCalledTimes(1);
+    const recorded = valuesMock.mock.calls[0]![0];
+    expect(recorded).toEqual(expect.objectContaining({
+      automationId: null,
+      configItemName: 'Nightly',
+      configItemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'skipped',
+      skipReason: 'no_target_devices',
+      devicesFailed: 0,
+      occurrenceKey: 'cpa-1:schedule:202601011000:not-run',
+      completedAt: expect.any(Date),
+    }));
+    expect(recorded.logs).toEqual([expect.objectContaining({ level: 'warning' })]);
+  });
+
+  it('never stores a skip reason on a failed not-run row', async () => {
+    const valuesMock = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'run-failed' }]) });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+    await recordConfigPolicyAutomationRunNotStarted({
+      automation: { id: 'cpa-1', name: 'Nightly', itemKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+      configPolicyId: 'cp-1',
+      triggeredBy: 'schedule:202601011000',
+      status: 'failed',
+      // A caller passing a reason with a failure must not label the row a skip.
+      skipReason: 'no_target_devices',
+      reason: 'Failed: could not run',
+      targetDeviceIds: ['dev-1'],
+    });
+
+    const recorded = valuesMock.mock.calls[0]![0];
+    expect(recorded).toEqual(expect.objectContaining({ status: 'failed', skipReason: null, devicesFailed: 1 }));
+    expect(recorded.logs).toEqual([expect.objectContaining({ level: 'error' })]);
+  });
+
+  it('does not copy a database error\'s SQL text into the tenant-readable run log', async () => {
+    const dbError = Object.assign(
+      new Error('Failed query: select "id" from "configuration_policies" where ... params: secret-param'),
+      { name: 'DrizzleQueryError' },
+    );
+    vi.mocked(db.transaction).mockRejectedValueOnce(dbError);
+    const valuesMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'run-db' }]),
+      onConflictDoNothing: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'run-db' }]) }),
+    });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+    await expect(
+      executeConfigPolicyAutomationRun(makeConfigPolicyAutomation(), 'cp-1', ['dev-1'], 'scheduler'),
+    ).rejects.toBe(dbError);
+    const logs = JSON.stringify(valuesMock.mock.calls[0]![0].logs);
+    expect(logs).toContain('a database error');
+    expect(logs).not.toContain('secret-param');
+    expect(logs).not.toContain('Failed query');
+  });
+
+  it('refuses a policy with neither an organization nor a partner owner, and records why', async () => {
+    mockSelectChain([{ configPolicyId: 'cp-1', orgId: null, partnerId: null }]);
+    const valuesMock = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{ id: 'run-ownerless' }]),
+      onConflictDoNothing: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
+    });
+    vi.mocked(db.insert).mockReturnValue({ values: valuesMock } as any);
+
+    await expect(
+      executeConfigPolicyAutomationRun(makeConfigPolicyAutomation(), 'cp-1', ['dev-1'], 'scheduler'),
+    ).rejects.toThrow('has no owner');
+    expect(valuesMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', configPolicyId: 'cp-1' }));
+    expect(dispatchScriptToDevice).not.toHaveBeenCalled();
   });
 
   it('returns failed status when actions are malformed', async () => {
@@ -1579,6 +1788,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-ordinary',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-1',
       partnerId: null,
       name: 'Ordinary automation',
@@ -1646,10 +1857,10 @@ describe('executeAutomationRun durable dispatch', () => {
   it('re-locks the current owner boundary around a standalone software deployment batch', async () => {
     const run = {
       id: 'run-deploy-lock', automationId: 'auto-deploy-lock', status: 'running',
-      triggeredBy: 'scheduler', logs: [],
+      triggeredBy: 'scheduler', logs: [], targetDeviceIds: ['dev-1'],
     };
     const automation = {
-      id: 'auto-deploy-lock', orgId: 'org-1', partnerId: null, name: 'Deploy lock',
+      id: 'auto-deploy-lock', enabled: true, retiredAt: null, orgId: 'org-1', partnerId: null, name: 'Deploy lock',
       trigger: { type: 'manual' }, conditions: null,
       actions: [{ type: 'deploy_software', catalogId: 'catalog-1' }],
       onFailure: 'stop', notificationTargets: null, createdBy: 'user-1',
@@ -1718,6 +1929,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-source-org',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-source',
       partnerId: null,
       name: 'Source organization automation',
@@ -1780,6 +1993,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-source-org',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-source',
       partnerId: null,
       name: 'Source organization automation',
@@ -1850,10 +2065,10 @@ describe('executeAutomationRun durable dispatch', () => {
   it('stops before the next action when a target moves outside the owner org during a run', async () => {
     const run = {
       id: 'run-mid-move', automationId: 'auto-mid-move', status: 'running',
-      triggeredBy: 'scheduler', logs: [],
+      triggeredBy: 'scheduler', logs: [], targetDeviceIds: ['dev-mid-move'],
     };
     const automation = {
-      id: 'auto-mid-move', orgId: 'org-source', partnerId: null,
+      id: 'auto-mid-move', enabled: true, retiredAt: null, orgId: 'org-source', partnerId: null,
       name: 'Mid-run movement automation', trigger: { type: 'manual' }, conditions: null,
       actions: [
         { type: 'execute_command', command: 'echo first' },
@@ -1920,6 +2135,8 @@ describe('executeAutomationRun durable dispatch', () => {
     };
     const automation = {
       id: 'auto-cancelled',
+      enabled: true,
+      retiredAt: null,
       orgId: 'org-1',
       partnerId: null,
       name: 'Cancelled automation',

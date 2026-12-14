@@ -97,6 +97,14 @@ type RebootState struct {
 	// this is true. Not on the wire: the heartbeat's RebootStatusReport is the
 	// contract, and the reboot-status command result stays as it was.
 	OSCountdownArmed bool `json:"-"`
+
+	// WaitingForBackup reports a due restart waiting for a running backup to
+	// finish (#13812); BackupWaitUntil is when it stops waiting, stops the
+	// backup and restarts. LastError carries the same, prefixed
+	// RebootWaitingForBackupReason. On the get_reboot_status result only: the
+	// heartbeat's RebootStatusReport is unchanged.
+	WaitingForBackup bool      `json:"waitingForBackup,omitempty"`
+	BackupWaitUntil  time.Time `json:"backupWaitUntil,omitzero"`
 }
 
 // RebootOptions carries everything about a schedule that is not part of the
@@ -176,6 +184,14 @@ type RebootManager struct {
 	// flashHeld is true while this schedule's OS invocation is held for a
 	// firmware update. Cleared by every schedule and cancellation (cancelLocked).
 	flashHeld bool
+	// backupGate is the backup helper (#13812, reboot_backup_gate.go); nil
+	// restarts without asking. backupDelayed is set once this schedule's OS
+	// invocation has waited for, or stopped, a backup, so the restart is
+	// announced again before it goes ahead. backupStopAt is when backup_stop
+	// was sent; zero when none is in flight. Both cleared by cancelLocked.
+	backupGate    BackupGate
+	backupDelayed bool
+	backupStopAt  time.Time
 	// generation identifies the current schedule. time.Timer.Stop() does not
 	// wait for an AfterFunc callback that has already started — those run on
 	// their own goroutines — so stopping the timers is not enough on its own:
@@ -235,6 +251,9 @@ type RebootManager struct {
 	// reannounce is the restored campaign still owed an announcement to the
 	// first session that connects (#12827); zero when none is owed.
 	reannounce uint64
+	// dropped is the pending restart the restore refused (#12833); nil when
+	// none was.
+	dropped *DroppedRestart
 	// dueAnchor is the time a restored restart was first due, carried across
 	// restores that moved it (#12827); zero for a time an operator or the
 	// person set. The 24-hour cutoff counts from it.
@@ -781,6 +800,10 @@ func (r *RebootManager) cancelLocked() {
 		r.flashHeld = false
 		r.state.LastError = ""
 	}
+	if r.backupDelayed || !r.backupStopAt.IsZero() {
+		r.clearBackupDelayLocked()
+		r.state.LastError = ""
+	}
 }
 
 // recentRebootsLocked counts the restarts in the 24 hours before now, the
@@ -983,7 +1006,14 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		held.announce(r)
 		return
 	}
+	gate := r.backupGate
 	r.mu.Unlock()
+
+	// A running backup is waited for, then stopped, before the OS is told
+	// (#13812). Asked on every restart; false means the next check is armed.
+	if gate != nil && !r.backupGateAdmits(gen, grace, gate) {
+		return
+	}
 
 	// Admission touches the disk, so it runs outside the lock; the checks above
 	// are repeated once it returns. It is held through the OS invocation below,
@@ -1027,6 +1057,11 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 	resumingFromHold := r.flashHeld
 	if resumingFromHold {
 		r.flashHeld = false
+		r.state.LastError = ""
+	}
+	resumingFromBackup := r.backupDelayed
+	if resumingFromBackup {
+		r.clearBackupDelayLocked()
 		r.state.LastError = ""
 	}
 
@@ -1079,8 +1114,13 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 
 	// The ladder's closing notice may be hours old by now, and no reboot is ever
 	// silent.
-	if resumingFromHold && resumeNotifyFn != nil {
-		resumeNotifyFn(flashHoldResumeTitle, flashHoldResumeBody, "critical")
+	if resumeNotifyFn != nil {
+		switch {
+		case resumingFromHold:
+			resumeNotifyFn(flashHoldResumeTitle, flashHoldResumeBody, "critical")
+		case resumingFromBackup:
+			resumeNotifyFn(backupResumeTitle, backupResumeBody, "critical")
+		}
 	}
 
 	// The restart now belongs to the OS. Clear the record before the command

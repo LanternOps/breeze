@@ -175,11 +175,15 @@ function normalizeCategorySet(list: string[] | undefined): Set<string> {
  * Categories are canonicalized on both sides so 'definition'/'definitions'
  * reconcile, consistent with categoryRule matching. Semantics:
  *  - excludeCategories: a patch whose category is in it is dropped. A
- *    null-category patch cannot be in the set, so it is never excluded.
+ *    null-category patch (its device has not reported a category) may be in
+ *    an excluded category, so an active exclude list drops it too until its
+ *    device reports one.
  *  - categories (allowlist): when non-empty, only patches whose category is in
  *    it survive. A null-category patch matches no allowlist entry, so an active
  *    allowlist drops it — the same fail-closed narrowing posture as the other
  *    gates (a patch that can't prove it belongs is not auto-installed).
+ *  Both override a manual approval, so an unknown category never carries a
+ *  patch past either list.
  *  - both empty/absent: no filtering (legacy jobs).
  * Exclude wins over include if a category is (mis)configured in both.
  */
@@ -194,8 +198,10 @@ export function isCategoryAllowed(
 
   const canon = category ? canonicalizePatchCategory(category) : null;
 
-  if (canon !== null && exclude.has(canon)) return false;
-  if (include.size > 0) return canon !== null && include.has(canon);
+  // An active list and no category: the patch cannot show it is allowed.
+  if (canon === null) return false;
+  if (exclude.has(canon)) return false;
+  if (include.size > 0) return include.has(canon);
   return true;
 }
 
@@ -570,6 +576,23 @@ export function decidePatchApproval(
   // Priority 1 (an explicit manual approval) installs it.
   if (isNonWindowsFeatureUpdate(patch)) {
     return MANUAL;
+  }
+
+  // An update with no category at all: its device has not reported one and
+  // no curated catalog entry gives one. `patch.category` is the effective
+  // category (patchSeverityOverlay.ts): a curated third-party entry's, else
+  // this device's own; shared values older reports left on Windows Update,
+  // Apple, Linux, custom and uncurated third-party rows are not read. Every
+  // agent sends a category with each report of every source, so this is a
+  // row its device has not reported since devices kept their own category.
+  // Without a category, a category rule that holds it for manual approval
+  // cannot match and the ring's severity or third-party setting would
+  // approve it, so none of them applies until the device reports again. A
+  // manual approval (above) still approves it here and a decline still wins;
+  // the ring's category lists and feature-update policy, applied before this
+  // (patchEligibility.ts), still hold a row with no category.
+  if (!patch.category) {
+    return { denied: 'awaiting_device_report' };
   }
 
   // Priority 2: Category rule. The virtual 'third_party_app' category was

@@ -1,3 +1,5 @@
+import { startedBy, starterNameSql } from '../../services/assistRequests/startedBy';
+import { commentAuthorRoleSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
@@ -22,8 +24,9 @@ import {
   validatePortalCookieCsrfRequest,
   writePortalAudit,
 } from './helpers';
+import { portalTicketOwnership } from './ticketOwnership';
 import { portalTicketReadAccess } from './ticketReadAccess';
-import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment } from '../../services/ticketService';
+import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment, writeRequesterRepliedOutbox } from '../../services/ticketService';
 import { listTicketFormsForOrg } from '../../services/ticketFormService';
 import { customerTicketNumber, editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
 import type { TicketAttachmentMeta } from '@breeze/shared';
@@ -376,6 +379,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const [ticket] = await db
     .select({
       id: tickets.id,
+      starterName: starterNameSql(portalTicketReadAccess(auth.user)),
       ticketNumber: tickets.ticketNumber,
       internalNumber: tickets.internalNumber,
       subject: tickets.subject,
@@ -438,6 +442,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       id: ticketComments.id,
       authorName: ticketComments.authorName,
       authorType: ticketComments.authorType,
+      authorRole: commentAuthorRoleSql(ticketComments, tickets),
       // authorType 'email' alone does NOT mean "the customer wrote this": a
       // technician's own reply linked through the Outlook add-in is stored the
       // same way (routes/officeAddin/tickets.ts -> insertEmailAuthoredComment,
@@ -458,6 +463,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       isAiReply: sql<boolean>`${ticketComments.originPrincipalKind} = 'ai_agent' AND ${ticketComments.replyIntentId} IS NOT NULL`
     })
     .from(ticketComments)
+    .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
     .where(and(
       eq(ticketComments.ticketId, ticket.id),
       eq(ticketComments.isPublic, true),
@@ -508,6 +514,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const payload = {
     ticket: {
       ...ticketDto,
+      startedBy: startedBy(ticket.starterName),
       comments: commentsWithAttachments,
     },
   };
@@ -578,6 +585,8 @@ ticketRoutes.post(
     const [comment] = await db
       .insert(ticketComments)
       .values({
+        channel: 'portal', authorRole: sql`(select case when ${portalTicketOwnership(auth.user)} then 'requester' else 'participant' end
+          from ${tickets} where ${tickets.id} = ${ticket.id})`,
         ticketId: ticket.id,
         portalUserId: auth.user.id,
         authorName: auth.user.name ?? auth.user.email,
@@ -632,6 +641,10 @@ ticketRoutes.post(
       originPrincipalKind: 'user',
       originPrincipalId: null,
     });
+    await writeRequesterRepliedOutbox({
+      orgId: locked.orgId, ticketId: ticket.id, commentId: comment.id,
+      previousTicketId: null, channel: 'portal', liveUserId: null,
+    });
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,
@@ -684,12 +697,23 @@ ticketRoutes.patch(
     // NOTE: audit_logs.actor_id has NO FK to users(id) — it is a plain NOT NULL
     // uuid column. Passing a portal user id here is safe; the service audit row
     // is supplementary (authoritative trail is writePortalAudit below).
-    const updated = await editTicketComment(
-      commentId,
-      body,
-      { kind: 'portal_user' as const, portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email },
-      { canManageAny: true, expectedTicketId: id }
-    );
+    //
+    // The service checks the window again under the ticket lock: a support
+    // reply that landed after the check above refuses the edit the same way.
+    let updated: Awaited<ReturnType<typeof editTicketComment>>;
+    try {
+      updated = await editTicketComment(
+        commentId,
+        body,
+        { kind: 'portal_user' as const, portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email },
+        { canManageAny: true, expectedTicketId: id }
+      );
+    } catch (err) {
+      if (err instanceof TicketServiceError && err.code === 'STAFF_REPLIED') {
+        return c.json({ error: 'This reply can no longer be edited — support has already responded.' }, 409);
+      }
+      throw err;
+    }
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,
@@ -724,12 +748,20 @@ ticketRoutes.delete(
       return c.json({ error: 'Ticket not found' }, 404); // not_author / not_found
     }
 
-    // Same audit_logs.actor_id FK caveat as PATCH above — no FK, portal id is safe.
-    await deleteTicketComment(
-      commentId,
-      { kind: 'portal_user' as const, portalUserId: auth.user.id },
-      { canManageAny: true, expectedTicketId: id }
-    );
+    // Same audit_logs.actor_id FK caveat as PATCH above — no FK, portal id is
+    // safe. The service checks the window again under the ticket lock.
+    try {
+      await deleteTicketComment(
+        commentId,
+        { kind: 'portal_user' as const, portalUserId: auth.user.id },
+        { canManageAny: true, expectedTicketId: id }
+      );
+    } catch (err) {
+      if (err instanceof TicketServiceError && err.code === 'STAFF_REPLIED') {
+        return c.json({ error: 'This reply can no longer be deleted — support has already responded.' }, 409);
+      }
+      throw err;
+    }
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,

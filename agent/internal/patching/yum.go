@@ -72,7 +72,28 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 		return nil, fmt.Errorf("%s check-update parse failed: %w", mgr, err)
 	}
 
+	if len(patches) > 0 {
+		markYumSecurity(patches, yumSecurityPackages(mgr))
+	}
+
 	return patches, nil
+}
+
+// yumSecurityPackages lists the packages a pending security advisory updates
+// (#13080). check-update does not say which updates are security fixes. The
+// lookup is best effort: on any failure (no updateinfo in the repos, an old
+// yum without the subcommand) it returns nothing and the scan reports the
+// packages as before.
+//
+// It runs right after check-update, so the repo metadata is already cached
+// and the lookup has a shorter timeout than the scan itself: a stuck lookup
+// costs the scan at most yumSecurityLookupTimeout, not a second scan timeout.
+func yumSecurityPackages(mgr string) map[string]bool {
+	output, err := commandCombinedOutputWithTimeout(yumSecurityLookupTimeout, mgr, "-q", "updateinfo", "list", "--security")
+	if err != nil {
+		return nil
+	}
+	return parseYumSecurityPackages(output)
 }
 
 func (y *YumProvider) Install(patchID string) (InstallResult, error) {

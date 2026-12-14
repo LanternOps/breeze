@@ -161,8 +161,12 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
       const res = await fetchWithAuth(`/orgs/organizations/${orgId}/effective-settings`);
       if (!res.ok) throw new Error(stableT('aiUsagePage.failedToLoadData'));
       const data = await res.json();
+      const budget = data.effective?.aiBudgets ?? data.aiBudgets;
+      // No aiBudgets (an organization user without organizations:read gets only
+      // its session timeout, #13578) is no budget to edit, not all defaults.
+      if (!budget) throw new Error(stableT('aiUsagePage.failedToLoadData'));
       const lockedList: string[] = data.locked ?? [];
-      const merged = withAiBudgetDefaults(data.effective?.aiBudgets ?? data.aiBudgets);
+      const merged = withAiBudgetDefaults(budget);
       setLocked(lockedList);
       setEffective(merged);
       setTouched([]);

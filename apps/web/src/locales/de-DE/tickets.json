@@ -1,4 +1,23 @@
 {
+  "ticketReply": {
+    "osAccount": "Betriebssystemkonto",
+    "closeLive": "Live-Sitzung verlassen und „Ticketantwort“ schließen?",
+    "live": "Live-Sitzung",
+    "notifyHolder": "Die Person wird benachrichtigt.",
+    "stillLive": "Sie sind noch bei <ticket/> live.",
+    "otherTicket": "einem anderen Ticket",
+    "leaveThere": "Live-Sitzung dort verlassen",
+    "newTicket": "das neue Ticket",
+    "closed": "Dieses Ticket ist geschlossen.",
+    "merged": "Dieses Ticket wurde mit einem anderen zusammengeführt.",
+    "continued": "Die Unterhaltung wurde in einem anderen Ticket fortgesetzt.",
+    "noPermission": "Sie haben keinen Zugriff mehr auf dieses Ticket.",
+    "putAway": "Ausblenden",
+    "loadFailed": "Dieses Ticket konnte nicht geladen werden.",
+    "viaAssist": "über Breeze Assist",
+    "open": "Ticket öffnen",
+    "attachAgain": "Einige Dateien wurden nicht vollständig hochgeladen. Hängen Sie sie vor dem Senden erneut an."
+  },
   "source": {
     "portal": "Über das Portal",
     "email": "Per E-Mail",
@@ -44,6 +63,12 @@
     "button": "Vorgefertigte Antwort"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Frühere Chats",
+      "empty": "Keine früheren Chats.",
+      "readOnly": "Frühere Chats können Sie nur lesen. Wählen Sie „Chat starten“ für ein neues Gespräch.",
+      "ended": "Beendet"
+    },
     "loading": "Tickets werden geladen...",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
     "empty": "Keine Tickets für dieses Gerät.",
@@ -63,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} ungelesene Antwort",
+    "unreadReplies_other": "{{count}} ungelesene Antworten",
+    "emptyUnreadReplies": "Keine Tickets mit ungelesenen Antworten.",
+    "clearUnreadReplies": "Alle Tickets anzeigen",
     "empty": "Es stimmen keine Tickets überein.",
     "clearFilters": "Filter zurücksetzen",
     "ariaLabel": "Ticketwarteschlange",
@@ -133,6 +162,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Antwort an {{name}} · über Breeze Assist",
+      "email": "Antwort an {{name}} · per E-Mail"
+    },
+    "pendingSend": "Wird gesendet…",
+    "failedSend": "Nicht gesendet: {{error}}",
+    "dismissSend": "Schließen",
     "reply": "Antwort",
     "internalNote": "Interner Hinweis",
     "internalBanner": "Intern: für den Anforderer nicht sichtbar",
@@ -166,11 +202,18 @@
     },
     "modeLabel": "Sichtbarkeit des Kommentars",
     "recipient": {
-      "emails": "E-Mail an {{recipient}}",
       "none": "Keine E-Mail-Adresse des Anforderers hinterlegt. Die Antwort wird im Ticket gespeichert, niemand erhält eine E-Mail."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-Mail",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} hat diese Anfrage gestartet",
+    "startedRequestUnnamed": "Ein Techniker hat diese Anfrage gestartet",
+    "showEarlier": "Frühere Nachrichten anzeigen",
     "aiReplyBadge": "KI-Assistent",
     "aiReplyApprovedBy": "freigegeben von {{name}}",
     "empty": "Noch keine Aktivität.",
@@ -272,6 +315,7 @@
     "includedMinutes": "{{hours}} Std. im Vertrag enthalten",
     "laborBreakdown": "{{hours}} Std. × {{rate}} = {{amount}}",
     "laborRule": "Jeder Eintrag wird mit seinen auf Stunden gerundeten Minuten (2 Dezimalstellen) × Satz abgerechnet.",
+    "noTimeAccess": "Sie haben keine Berechtigung, Zeiteinträge zu diesem Ticket anzuzeigen.",
     "missingRateCount_one": "1 Eintrag hat keinen Stundensatz – nicht im obigen Betrag enthalten",
     "missingRateCount_other": "{{count}} Einträge haben keinen Stundensatz – nicht im obigen Betrag enthalten",
     "deleteEntry": "Zeiteintrag über {{duration}} von {{tech}} löschen",
@@ -350,6 +394,8 @@
     "selectPlaceholder": "Wählen Sie…"
   },
   "ticketsPage": {
+    "unreadReplies": "Ungelesene Antworten",
+    "waitingForTechnician": "Warten auf Techniker",
     "title": "Tickets",
     "createTicket": "Ticket erstellen",
     "reviewQueue": "Prüfwarteschlange",
@@ -746,9 +792,18 @@
       "open": "{{number}} öffnen"
     },
     "assistLive": {
+      "keepOpen": "Antwort offen lassen",
+      "held": "{{name}} ist live",
+      "takeOver": "Live-Sitzung übernehmen",
+      "confirmTakeOver": "Live-Sitzung von {{name}} übernehmen?",
+      "elsewhere": "Sie sind bei {{number}} live.",
+      "elsewhereLink": "Sie sind live bei",
+      "elsewhereUnknown": "Sie sind bei einem anderen Ticket live.",
+      "switchHere": "Dort aussteigen und hier beitreten",
+      "continueHere": "Live-Sitzung hier fortsetzen",
       "join": "Live beitreten",
       "joining": "Beitritt läuft…",
-      "leave": "Verlassen",
+      "leave": "Live-Sitzung verlassen",
       "status": "Sie sind jetzt live bei {{name}}. Ihre öffentlichen Antworten erscheinen sofort in Assist.",
       "statusUnnamed": "Sie sind jetzt live. Ihre öffentlichen Antworten erscheinen sofort in Assist.",
       "internalNote": "Interne Hinweise bleiben intern.",
@@ -769,6 +824,10 @@
         "unavailable": "Sie sind nicht mehr live: Die Live-Präsenz ist derzeit nicht verfügbar. Treten Sie gleich erneut bei.",
         "connection": "Sie sind nicht mehr live: Die Verbindung zu Breeze wurde unterbrochen. Treten Sie erneut bei, sobald sie wieder besteht.",
         "away": "Sie sind nicht mehr live, weil dieser Tab eine Weile im Hintergrund war.",
+        "presence_moved": "Sie haben die Live-Sitzung auf einem anderen Gerät fortgesetzt.",
+        "scope_changed": "Sie sind nicht mehr live, weil Sie die Organisation gewechselt haben.",
+        "ticket_merged": "Sie sind nicht mehr live, weil dieses Ticket mit einem anderen zusammengeführt wurde.",
+        "ticket_continued": "Sie sind nicht mehr live, weil die Unterhaltung in ein anderes Ticket verschoben wurde.",
         "presence_taken": "{{name}} ist live beigetreten. Sie sind nicht mehr live."
       }
     }

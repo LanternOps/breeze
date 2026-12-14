@@ -1181,7 +1181,7 @@ describe('auth store fetchWithAuth', () => {
     }
   });
 
-  // The detailed restore helper is what AuthOverlay / AuthGuard branch on, so
+  // The detailed restore helper is what AuthOverlay branches on, so
   // 'throttled' has to reach them distinctly from 'auth-failed' — collapsing
   // the two is what produced the bare, unexplained soft redirect to /login.
   it('surfaces a 429 as a distinct "throttled" outcome to restore callers', async () => {
@@ -1804,6 +1804,31 @@ describe('auth API helpers', () => {
 
     expect((fetchMock.mock.calls[0][1] as RequestInit).referrerPolicy).toBe('no-referrer');
     expect((fetchMock.mock.calls[1][1] as RequestInit).referrerPolicy).toBe('no-referrer');
+  });
+
+  it('marks a refused reset link by its response code so the page can offer a new one, and nothing else', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(makeResponse({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' }, false, 400))
+      // The code decides, not the wording: reworded copy still offers a new link…
+      .mockResolvedValueOnce(makeResponse({ error: 'This reset link no longer works', code: 'reset_link_invalid' }, false, 400))
+      // …and the old wording without the code does not.
+      .mockResolvedValueOnce(makeResponse({ error: 'Invalid or expired reset token' }, false, 400))
+      .mockResolvedValueOnce(makeResponse({ error: 'Password is too weak' }, false, 400));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'Invalid or expired reset token', linkInvalid: true,
+    });
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'This reset link no longer works', linkInvalid: true,
+    });
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'Invalid or expired reset token', linkInvalid: false,
+    });
+    expect(await apiResetPassword('reset-token', 'strong-password')).toEqual({
+      success: false, error: 'Password is too weak', linkInvalid: false,
+    });
   });
 });
 

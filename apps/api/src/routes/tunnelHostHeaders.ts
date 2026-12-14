@@ -11,6 +11,7 @@ import { HOP_BY_HOP, collectForwardableHeaders } from './tunnelHttpCore';
 import { rewriteTunnelUrl } from './tunnelHttpRewrite';
 import { applyHostModeBaseHeaders, hostModeCsp } from '../services/tunnelHostBaseHeaders';
 import { isReservedTunnelPath } from './tunnelHostAdmission';
+import { isDroppedDeviceResponseHeader, parseDeviceSetCookie } from './tunnelDeviceResponse';
 
 /** Iframe context: `SameSite=None; Partitioned` (CHIPS, keyed to the app's top-level site). */
 export const TUNNEL_FRAME_COOKIE = '__Host-bzt';
@@ -24,26 +25,21 @@ export const RESERVED_PROXY_COOKIE_NAMES: ReadonlySet<string> = new Set([
 
 // Attributes the proxy decides for every device cookie. `Domain` is dropped so
 // a device cookie stays host-only (it can never reach a sibling tunnel host).
-const PROXY_OWNED_COOKIE_ATTRIBUTE = /^(domain|samesite|secure|partitioned)\s*(=|$)/i;
+const PROXY_OWNED_COOKIE_ATTRIBUTES: ReadonlySet<string> = new Set(['domain', 'samesite', 'secure', 'partitioned']);
 
 /**
  * Rewrite one device `Set-Cookie` for the tunnel origin, or null to drop it.
- * Dropped: the proxy's reserved names (any case) and nameless cookies — a
- * browser stores `x` / `=x` with an EMPTY name, which could otherwise shadow a
- * reserved name in the Cookie header (`__Host-bzt` with no `=`).
+ * Dropped: the proxy's reserved names (any case) and every cookie the shared
+ * parser refuses — nameless cookies (a browser stores `x` / `=x` with an EMPTY
+ * name, which could otherwise shadow a reserved name in the Cookie header:
+ * `__Host-bzt` with no `=`) and cookies holding a control character.
  */
 export function rewriteHostModeDeviceCookie(setCookie: string, context: TunnelCookieContext): string | null {
-  const parts = setCookie.split(';');
-  const pair = parts[0]?.trim() ?? '';
-  const eq = pair.indexOf('=');
-  if (eq <= 0) return null;
-  const name = pair.slice(0, eq).trim();
-  if (!name || RESERVED_PROXY_COOKIE_NAMES.has(name.toLowerCase())) return null;
-  const kept = parts.slice(1)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0 && !PROXY_OWNED_COOKIE_ATTRIBUTE.test(p));
+  const cookie = parseDeviceSetCookie(setCookie);
+  if (!cookie || RESERVED_PROXY_COOKIE_NAMES.has(cookie.name.toLowerCase())) return null;
+  const kept = cookie.attributes.filter((a) => !PROXY_OWNED_COOKIE_ATTRIBUTES.has(a.name)).map((a) => a.raw);
   const forced = context === 'tab' ? ['Secure', 'SameSite=Lax'] : ['Secure', 'SameSite=None', 'Partitioned'];
-  return [pair, ...kept, ...forced].join('; ');
+  return [`${cookie.name}=${cookie.value}`, ...kept, ...forced].join('; ');
 }
 
 /** Remove the proxy's cookies (any case, with or without `=`) from a request `Cookie` header. */
@@ -106,30 +102,9 @@ export function buildHostModeUpstreamHeaders(
 
 export { applyHostModeBaseHeaders, hostModeCsp } from '../services/tunnelHostBaseHeaders';
 
-// Device response headers the proxy never passes on. `access-control-*` and
-// hop-by-hop headers are dropped separately. Beyond the policy headers the
-// proxy owns: `alt-svc` would advertise an alternative endpoint for the
-// tunnel origin; `clear-site-data` would wipe the proxy's own cookie;
-// `report-to` / `reporting-endpoints` / `nel` would register origin-scoped
-// reporting that outlives the session; HSTS on the tunnel origin is the
-// edge's call (Caddy sets it), not the device's.
-const DROPPED_RESPONSE_HEADERS = new Set([
-  'content-length',
-  'content-security-policy',
-  'content-security-policy-report-only',
-  'x-frame-options',
-  'cache-control',
-  'referrer-policy',
-  'x-content-type-options',
-  'service-worker-allowed',
-  'alt-svc',
-  'clear-site-data',
-  'report-to',
-  'reporting-endpoints',
-  'nel',
-  'strict-transport-security',
-]);
-
+// Device response headers the proxy never passes on: hop-by-hop headers and
+// the list shared with path mode (`isDroppedDeviceResponseHeader`). HSTS on
+// the tunnel origin is the edge's call (Caddy sets it), not the device's.
 export function buildHostModeResponseHeaders(
   upstream: Record<string, string[]>,
   opts: { context: TunnelCookieContext; targetOrigin: string; frameAncestor: string },
@@ -138,7 +113,7 @@ export function buildHostModeResponseHeaders(
   let contentType = '';
   for (const [k, values] of Object.entries(upstream)) {
     const lk = k.toLowerCase();
-    if (HOP_BY_HOP.has(lk) || lk.startsWith('access-control-') || DROPPED_RESPONSE_HEADERS.has(lk)) continue;
+    if (HOP_BY_HOP.has(lk) || isDroppedDeviceResponseHeader(lk)) continue;
     if (lk === 'content-type') {
       contentType = values[0] ?? '';
       if (contentType) headers.set('content-type', contentType);

@@ -13,15 +13,23 @@
 
 import { db } from '../db';
 import { releaseNetworkIsolationSchema, startNetworkIsolationSchema } from '@breeze/shared';
-import { devices, incidents, incidentEvidence, incidentActions } from '../db/schema';
+import { incidents, incidentEvidence, incidentActions } from '../db/schema';
 import { randomUUID } from 'node:crypto';
 import { eq, and, desc, gte, ilike, inArray, lte, count, sql, SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { resolveWritableToolOrgId, verifyDeviceAccess } from './aiTools';
-import { deviceScopeCondition, scopeDeviceIdsToCaller, siteScopeCondition } from './aiToolsSiteScope';
+import {
+  incidentAccessConditions,
+  incidentActionReachCondition,
+  incidentDeviceReachCondition,
+  incidentReferenceError,
+  isReachRestricted,
+  scopeIncidentsForCaller,
+} from './incidentAccess';
 import { aiQueueCommandForExecution } from './aiDispatch';
+import { actionPlacement } from './incidentActionPlacement';
 import { publishEvent } from './eventBus';
 import type { IncidentTimelineEntry } from '../db/schema/incidentResponse';
 import { HIGH_RISK_CONTAINMENT_ACTIONS, listIncidentsSchema } from '../routes/incidents.validation';
@@ -44,49 +52,29 @@ const listIncidentInputSchema = listIncidentsSchema.omit({ page: true }).extend(
 });
 
 /**
- * The device ids on an incident that this caller may see.
+ * Org axis + exact-device axis + SITE axis, through the shared incident rules
+ * (services/incidentAccess.ts) that GET /incidents/:id applies.
  *
- * `null` for a caller restricted on NEITHER axis (no narrowing).
- * `incidents.affected_devices` is the incident's ONLY device axis — evidence and
- * action rows carry no device column — so it is what both the admission check
- * and the response filtering below key on.
+ * An incident is reached only when it names at least one device the caller
+ * may see. An incident naming no device of its organization (none named, or
+ * every named device removed) is not attributable to any site, so a
+ * site-restricted session and a device-bound agent run do not reach it here
+ * (the REST doors show it to a site-restricted member). Reported as
+ * not-found by callers, the same as a missing incident.
  *
- * BOTH axes apply (`scopeDeviceIdsToCaller` = exact-device ∩ site). Keying on
- * `allowedDeviceIds` alone narrowed an agent run correctly and did nothing at
- * all for a site-restricted human (audit 2026-09-17 §1.1).
- */
-async function scopedAffectedDevices(
-  auth: AuthContext,
-  orgId: string,
-  affectedDevices: unknown,
-): Promise<string[] | null> {
-  return scopeDeviceIdsToCaller(auth, orgId, affectedDevices);
-}
-
-/**
- * Org axis + exact-device axis + SITE axis (#6096 #8; site added by the
- * 2026-09-17 audit §1.1).
- *
- * An incident is a device-attributable record: its timeline, its actions and
- * its forensic evidence are all ABOUT the affected devices. A device-bound
- * agent run — and a site-restricted technician — must therefore reach an
- * incident only when it touches at least one device they may see. An incident
- * naming none of them (including one naming no devices at all, which is not
- * attributable to either) fails closed. Reported as not-found by callers so it
- * doesn't leak existence.
- *
- * The scoped id list rides back on the returned row so the response filtering
- * does not re-run the device scan.
+ * The incident's device ids and timeline come back as the caller may see
+ * them (`scopeIncidentsForCaller`, the narrowing every door applies).
  */
 async function findIncidentWithAccess(incidentId: string, auth: AuthContext) {
-  const conditions: SQL[] = [eq(incidents.id, incidentId)];
-  const orgCond = auth.orgCondition(incidents.orgId);
-  if (orgCond) conditions.push(orgCond);
-  const [incident] = await db.select().from(incidents).where(and(...conditions)).limit(1);
+  const [stored] = await db.select().from(incidents)
+    .where(and(...incidentAccessConditions(incidentId, auth, { deviceLess: 'hidden' }))).limit(1);
+  if (!stored) return null;
+  const [incident] = await scopeIncidentsForCaller(auth, [stored]);
   if (!incident) return null;
-  const scoped = await scopedAffectedDevices(auth, incident.orgId, incident.affectedDevices);
-  if (scoped !== null && scoped.length === 0) return null;
-  return { ...incident, scopedDeviceIds: scoped };
+  // Defence in depth beside the SQL admission: a restricted caller with none
+  // of the incident's devices in reach.
+  if (isReachRestricted(auth) && incident.affectedDevices.length === 0) return null;
+  return incident;
 }
 
 export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
@@ -161,6 +149,14 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: resolved.error ?? 'Organization context required' });
       }
       const orgId = resolved.orgId;
+      // Canonical lowercase ids, as POST /incidents stores them.
+      const lowerIds = (ids: unknown): string[] =>
+        (Array.isArray(ids) ? ids : []).filter((id): id is string => typeof id === 'string').map((id) => id.toLowerCase());
+      const relatedAlerts = lowerIds(input.relatedAlertIds);
+      const affectedDevices = lowerIds(input.affectedDeviceIds);
+
+      const referenceError = await incidentReferenceError(orgId, auth, { relatedAlerts, affectedDevices });
+      if (referenceError) return JSON.stringify({ error: referenceError });
 
       const now = new Date();
       const initialTimeline: IncidentTimelineEntry[] = [
@@ -182,8 +178,8 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
             severity: input.severity as 'p1' | 'p2' | 'p3' | 'p4',
             status: 'detected',
             summary: (input.summary as string) ?? null,
-            relatedAlerts: (input.relatedAlertIds as string[]) ?? [],
-            affectedDevices: (input.affectedDeviceIds as string[]) ?? [],
+            relatedAlerts,
+            affectedDevices,
             timeline: initialTimeline,
             detectedAt: now,
           })
@@ -336,6 +332,9 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       // command whose action does not exist yet. Not recorded → not dispatched:
       // an untracked containment would be invisible on the incident.
       const commandId = randomUUID();
+      // Where it runs, stored with the action: who may see the action must
+      // not depend on the command row, which may never exist or be removed.
+      const placement = actionPlacement(deviceAccess.device);
       let actionId: string | undefined;
       try {
         const [action] = await db.insert(incidentActions).values({
@@ -345,7 +344,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           description: `Containment: ${input.actionType as string} on device ${input.deviceId as string}`,
           executedBy: 'brain',
           status: 'in_progress',
-          result: { commandId },
+          result: { commandId, ...placement },
           approvalRef: (input.approvalRef as string) ?? null,
           executedAt: new Date(),
         }).returning({ id: incidentActions.id });
@@ -374,7 +373,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           .update(incidentActions)
           .set({
             status: result.refusal === 'cancelled' ? 'cancelled' : 'failed',
-            result: { commandId, commandStatus: 'not_dispatched', error: result.error },
+            result: { commandId, ...placement, commandStatus: 'not_dispatched', error: result.error },
           })
           .where(and(
             eq(incidentActions.id, actionId),
@@ -620,6 +619,9 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       const actionsConditions: SQL[] = [eq(incidentActions.incidentId, incident.id)];
       const actionsOrgCond = auth.orgCondition(incidentActions.orgId);
       if (actionsOrgCond) actionsConditions.push(actionsOrgCond);
+      // Only actions that ran on a device in reach, or on none.
+      const actionsReach = incidentActionReachCondition(auth);
+      if (actionsReach) actionsConditions.push(actionsReach);
 
       const actions = await db
         .select()
@@ -650,7 +652,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           status: incident.status,
           summary: incident.summary,
           relatedAlerts: incident.relatedAlerts,
-          affectedDevices: incident.scopedDeviceIds ?? incident.affectedDevices,
+          affectedDevices: incident.affectedDevices,
           detectedAt: incident.detectedAt,
           containedAt: incident.containedAt,
           resolvedAt: incident.resolvedAt,
@@ -717,6 +719,9 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       const actionsConditions: SQL[] = [eq(incidentActions.incidentId, incident.id)];
       const actionsOrgCond = auth.orgCondition(incidentActions.orgId);
       if (actionsOrgCond) actionsConditions.push(actionsOrgCond);
+      // Only actions that ran on a device in reach, or on none.
+      const actionsReach = incidentActionReachCondition(auth);
+      if (actionsReach) actionsConditions.push(actionsReach);
 
       const actions = await db
         .select()
@@ -771,7 +776,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           resolvedAt: incident.resolvedAt,
           closedAt: incident.closedAt,
           durationMinutes,
-          affectedDevices: incident.scopedDeviceIds ?? incident.affectedDevices,
+          affectedDevices: incident.affectedDevices,
           relatedAlerts: incident.relatedAlerts,
         },
         actionsSummary: {
@@ -854,17 +859,10 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
       const conditions: SQL[] = [];
       const orgCond = orgId ? eq(incidents.orgId, orgId) : auth.orgCondition(incidents.orgId);
       if (orgCond) conditions.push(orgCond);
-      // Stricter than GET /incidents: match the existing incident tools' admission
-      // rule for site/device-bound callers. Apply before pagination AND counting.
-      if (auth.allowedSiteIds || auth.allowedDeviceIds) {
-        const reachableDevice = and(
-          eq(devices.orgId, incidents.orgId),
-          sql`${incidents.affectedDevices} @> jsonb_build_array(${devices.id}::text)`,
-          siteScopeCondition(auth, devices.siteId),
-          deviceScopeCondition(auth, devices.id),
-        );
-        conditions.push(sql`exists (select 1 from ${devices} where ${reachableDevice})`);
-      }
+      // Same admission rule as GET /incidents and the by-id incident tools for
+      // site/device-bound callers. Apply before pagination AND counting.
+      const reach = incidentDeviceReachCondition(auth, { deviceLess: 'hidden' });
+      if (reach) conditions.push(reach);
       if (status) conditions.push(eq(incidents.status, status));
       if (severity) conditions.push(eq(incidents.severity, severity));
       if (classification) conditions.push(ilike(incidents.classification, classification));

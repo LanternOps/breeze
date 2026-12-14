@@ -10,6 +10,21 @@
  * SQL can be rendered through a real Postgres dialect and asserted on directly.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// These tests run a result for the poll the device is waiting on; the
+// pending-poll rule itself is covered by snmpWorker.pendingPoll.test.ts.
+vi.mock('../services/snmpPendingPoll', () => ({
+  newSnmpPollId: (deviceId: string) => `snmp-${deviceId}-test`,
+  consumePendingSnmpPoll: vi.fn(async () => true),
+  countRefusedSnmpPollResult: vi.fn(),
+}));
+
+// The dispatch handlers re-read the tenant before sending; these tests run an
+// active tenant.
+vi.mock('../services/tenantStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantStatus')>()),
+  getAgentTenantState: vi.fn(async () => 'active'),
+}));
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
@@ -174,6 +189,16 @@ describe('processScheduler due-check (#3217)', () => {
     expect(text).toMatch(/greatest\(\s*"snmp_devices"\."polling_interval",\s*least\(/i);
   });
 
+  it('selects only devices of an active org under an active partner', async () => {
+    selectResults = [[]];
+
+    await processScheduler();
+
+    const { sql: text } = render(captured.selectWheres[0]);
+    expect(text).toContain('agent_active_org.id = "snmp_devices"."org_id"');
+    expect(text).toContain('agent_active_partner.deleted_at IS NULL');
+  });
+
   it('still enqueues devices that come back due', async () => {
     selectResults = [[{ id: 'dev-1', orgId: 'org-1', pollingInterval: 300, lastPolled: null }]];
 
@@ -294,7 +319,7 @@ describe('processPollDevice attempt marking (#3217)', () => {
 
 describe('processPollResults failure accounting (#3217)', () => {
   const job = {
-    type: 'process-poll-results' as const,
+    type: 'process-poll-results' as const, pollId: 'poll-1',
     deviceId: 'dev-1',
     metrics: [{ oid: '1.3.6.1.2.1.1.1.0', name: 'sysDescr', value: 'switch', timestamp: '2026-08-15T00:00:00.000Z' }],
   };

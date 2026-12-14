@@ -4,6 +4,8 @@ import { devices, supportSessions } from '../db/schema';
 import { dispatchCommandToAgent, dispatchDisposition } from './agentCommandRelay';
 import { evictAgentSockets, type EvictOutcome } from './agentCommandRelayEvict';
 import { revokePrincipalTokens } from './helperPrincipalTokens';
+import { requestDeviceGroupReevaluationAfterCommit } from '../jobs/deviceGroupJobs';
+import { auditEndedAdmissions, deleteDeviceAdmissions } from './deviceGroupAdmissionEnd';
 
 export type SupportSessionEndReason = 'tech' | 'end_user' | 'expired' | 'error';
 
@@ -99,8 +101,12 @@ export async function endSupportSession(
       if (!won) return null;
       if (!won.deviceId) return { agentId: null };
 
+      // The decommission below ends the device's group admissions (#13824):
+      // deleted here first so the end is audited, as deviceDecommission.ts does.
+      auditEndedAdmissions(await deleteDeviceAdmissions(db, won.deviceId), 'device_decommissioned');
+
       // own-device-row-allowlisted: support-session-end-decommission
-      await db.update(devices).set({
+      const [decommissioned] = await db.update(devices).set({
         agentTokenHash: null,
         watchdogTokenHash: null,
         helperTokenHash: null,
@@ -109,7 +115,16 @@ export async function endSupportSession(
         // writes, so an ephemeral support device is subject to the org's
         // retention policy rather than living forever.
         decommissionedAt: new Date(),
-      }).where(eq(devices.id, won.deviceId));
+      }).where(eq(devices.id, won.deviceId)).returning({ orgId: devices.orgId });
+      // Same as every decommission path (deviceDecommission.ts): take it out of its dynamic groups.
+      if (decommissioned) {
+        requestDeviceGroupReevaluationAfterCommit({
+          deviceId: won.deviceId,
+          orgId: decommissioned.orgId,
+          eventType: 'device.created',
+          reason: 'device_decommissioned',
+        });
+      }
       await revokePrincipalTokens(won.deviceId, { reason: 'session_ended' });
       if (won.deviceId === target.deviceId) return { agentId: target.agentId };
       const [enrolled] = await db

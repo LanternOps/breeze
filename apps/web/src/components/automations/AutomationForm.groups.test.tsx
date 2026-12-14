@@ -25,9 +25,24 @@ function respond(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
+/** The server's verdicts: the groups keyed on host name are skipped, every other one runs. */
+const HOSTNAME_GROUPS = new Set(['g-3', 'p-2', 'g-new-hosts']);
+function verdicts(init?: RequestInit) {
+  const { groupIds } = JSON.parse(String(init?.body)) as { groupIds: string[] };
+  return respond({
+    data: groupIds.map((groupId) => ({
+      groupId,
+      execution: HOSTNAME_GROUPS.has(groupId)
+        ? { source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: groupId, memberCount: 1 }
+        : { source: 'members', memberCount: 1 },
+    })),
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  fetchMock.mockImplementation(async (url: string) => {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/groups/execution-verdicts') return verdicts(init);
     if (url.startsWith('/device-groups')) return respond({ data: groups });
     return respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } });
   });
@@ -56,15 +71,13 @@ describe('AutomationForm groups target mode (#8599)', () => {
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['g-1'] });
   });
 
-  it('flags dynamic groups and disables a group whose rules the server would refuse', async () => {
+  it('flags dynamic groups and says what will happen to a chosen group the server would skip', async () => {
     render(<AutomationForm ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope: 'organization' }} />);
     fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
 
-    const refused = (await screen.findByRole('checkbox', { name: /Named hosts/ })) as HTMLInputElement;
-    expect(refused.disabled).toBe(true);
-    expect(screen.getByTestId('group-refused-g-3').textContent).toContain('hostname');
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Named hosts/ }));
+    expect((await screen.findByTestId('group-execution-notice-g-3')).textContent).toContain('Hostname');
     expect(screen.getByTestId('group-dynamic-g-2')).toBeTruthy();
-    expect((screen.getByRole('checkbox', { name: /Windows servers/ }) as HTMLInputElement).disabled).toBe(false);
   });
 
   it('blocks saving a partner-wide automation that targets specific devices', () => {
@@ -126,7 +139,8 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
   ];
 
   beforeEach(() => {
-    fetchMock.mockImplementation(async (url: string) => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/groups/execution-verdicts') return verdicts(init);
       if (url === '/device-groups?ownerScope=partner') return respond({ data: partnerGroups });
       if (url.startsWith('/device-groups')) return respond({ data: groups });
       return respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } });
@@ -154,12 +168,11 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['p-1'] });
   });
 
-  it('flags a partner group whose rules the server would refuse', async () => {
+  it('says what will happen to a chosen partner group the server would skip', async () => {
     render(<AutomationForm defaultValues={{ ...advancedDefaults, ownerScope: 'partner' }} />);
     fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
-    const refused = (await screen.findByRole('checkbox', { name: /Named partner hosts/ })) as HTMLInputElement;
-    expect(refused.disabled).toBe(true);
-    expect(screen.getByTestId('group-refused-p-2').textContent).toContain('hostname');
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Named partner hosts/ }));
+    expect((await screen.findByTestId('group-execution-notice-p-2')).textContent).toContain('Hostname');
   });
 
   it("keeps a stored target of the partner's groups savable", async () => {
@@ -232,6 +245,7 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
 
   function serveSave(saved: Record<string, unknown> | { status: number; body: unknown }) {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/groups/execution-verdicts') return verdicts(init);
       if (url === '/device-groups' && init?.method === 'POST') {
         if ('status' in saved && typeof saved.status === 'number') {
           return new Response(JSON.stringify(saved.body), { status: saved.status, headers: { 'content-type': 'application/json' } });
@@ -268,7 +282,7 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
     await flush();
     expect(onSubmit).not.toHaveBeenCalled();
 
-    expect((screen.getByTestId('group-checkbox-g-new') as HTMLInputElement).checked).toBe(true);
+    expect(((await screen.findByTestId('group-checkbox-g-new')) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['g-new'] });
@@ -285,12 +299,12 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
 
     await saveAsGroup('Windows fleet');
     const checkbox = (await screen.findByTestId('group-checkbox-g-new')) as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
+    await waitFor(() => expect(checkbox.checked).toBe(true));
     expect(checkbox.closest('label')!.textContent).toContain('4 devices');
   });
 
-  it('does not switch to a saved group whose rule the automation would refuse, and says why', async () => {
-    serveSave({ id: 'g-new', name: 'Web hosts', type: 'dynamic', filterFieldsUsed: ['hostname'], deviceCount: 2 });
+  it('does not switch to a saved group the automation would skip, and says why', async () => {
+    serveSave({ id: 'g-new-hosts', name: 'Web hosts', type: 'dynamic', filterFieldsUsed: ['hostname'], deviceCount: 2 });
     const onSubmit = vi.fn();
     render(<AutomationForm onSubmit={onSubmit} ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope: 'organization' }} />);
 
@@ -301,10 +315,10 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
 
     // Still on the filter tab, with the reason shown.
     expect(screen.getByTestId('target-save-as-group')).toBeTruthy();
-    const note = screen.getByTestId('target-saved-group-refused');
+    const note = await screen.findByTestId('target-saved-group-refused');
     expect(note.textContent).toContain('Web hosts');
-    expect(note.textContent).toContain('Unavailable as a target');
-    expect(note.textContent).toContain('hostname');
+    expect(note.textContent).toContain('will skip this group');
+    expect(note.textContent).toContain('Hostname');
 
     // The target is still the filter.
     fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
@@ -314,10 +328,9 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
       filter: { conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] },
     });
 
-    // The group is listed, with its note, and cannot be ticked.
+    // The group is listed, unticked.
     fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
-    expect((screen.getByTestId('group-checkbox-g-new') as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByTestId('group-refused-g-new').textContent).toContain('hostname');
+    expect((screen.getByTestId('group-checkbox-g-new-hosts') as HTMLInputElement).checked).toBe(false);
   });
 
   it('a refused save leaves the picker on the filter tab with the target unchanged', async () => {

@@ -215,7 +215,7 @@ describe('processResults — asset identity is (org, ip), site is owned by moves
 
   const seedSelects = (rows: unknown[][]) => {
     selectQueue = [
-      [{ status: 'pending' }],   // [0]
+      [{ status: 'running', orgId: 'org-1', siteId: JOB_SITE, profileId: null }],   // [0] job row
       [],                        // [1]
       [{ partnerId: null }],     // [2]
       [],                        // [3] scanned-existing — replaced by the site-aware mock below

@@ -6,7 +6,7 @@ vi.mock('../../services/deviceGroupOwnership', async (importOriginal) => ({
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
-vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 import { Hono } from 'hono';
 import { slaRoutes } from './sla';
 
@@ -17,8 +17,17 @@ const GROUP_ID = '88888888-8888-4888-8888-888888888888';
 const OTHER_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const SITE_A = '11111111-1111-4111-8111-111111111111';
 const SITE_B = '22222222-2222-4222-8222-222222222222';
+const OTHER_SITE_GROUP_ID = '77777777-7777-4777-8777-777777777777';
+const ORG_WIDE_GROUP_ID = '66666666-6666-4666-8666-666666666666';
+const UNKNOWN_GROUP_ID = '55555555-5555-4555-8555-555555555555';
 
 vi.mock('../../services', () => ({}));
+
+const attachNamesMock = vi.hoisted(() => vi.fn(async (_orgId: string, rows: unknown[]) => rows));
+vi.mock('./deviceNames', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./deviceNames')>()),
+  attachDeviceNames: (...args: [string, unknown[]]) => attachNamesMock(...args),
+}));
 
 const writeRouteAuditMock = vi.fn();
 
@@ -95,6 +104,11 @@ vi.mock('../../db/schema', () => ({
     id: 'devices.id',
     orgId: 'devices.org_id',
     siteId: 'devices.site_id',
+  },
+  deviceGroups: {
+    id: 'device_groups.id',
+    orgId: 'device_groups.org_id',
+    siteId: 'device_groups.site_id',
   },
   backupJobs: {
     id: 'backup_jobs.id',
@@ -184,6 +198,98 @@ describe('sla routes', () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).data).toEqual([]);
+  });
+
+  // #13578 — a config is org-wide governance and stays readable, but its device
+  // targets name devices in other sites: a site-restricted reader sees only the
+  // targets inside its own sites. (Such a caller cannot write a config that
+  // covers other sites, so a narrowed list never round-trips into a save.)
+  // The same holds for device-group targets, under the rule the group read
+  // routes apply (groupSiteAllowed): a site-restricted reader sees a group id
+  // only when the group is bound to one of its sites. An org-wide group (no
+  // site) and an id with no group row fail closed.
+  it('narrows SLA config device and group targets to the allowed sites for a site-restricted reader', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    selectMock
+      .mockReturnValueOnce(chainMock([
+        {
+          id: CONFIG_ID,
+          orgId: ORG_ID,
+          name: 'Tier 1',
+          targetDevices: [DEVICE_ID, OTHER_DEVICE_ID],
+          targetGroups: [GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID, UNKNOWN_GROUP_ID],
+        },
+        { id: 'config-2', orgId: ORG_ID, name: 'Tier 2', targetDevices: [], targetGroups: [OTHER_SITE_GROUP_ID] },
+      ]))
+      .mockReturnValueOnce(chainMock([
+        { id: DEVICE_ID, siteId: SITE_A },
+        { id: OTHER_DEVICE_ID, siteId: SITE_B },
+      ]));
+    const groupQuery = chainMock([
+      { id: GROUP_ID, siteId: SITE_A },
+      { id: OTHER_SITE_GROUP_ID, siteId: SITE_B },
+      { id: ORG_WIDE_GROUP_ID, siteId: null },
+    ]);
+    selectMock.mockReturnValueOnce(groupQuery);
+
+    const res = await app.request('/backup/sla/configs', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    const [row, row2] = (await res.json()).data;
+    expect(row.targetDevices).toEqual([DEVICE_ID]);
+    expect(row.targetGroups).toEqual([GROUP_ID]);
+    expect(row2.targetGroups).toEqual([]);
+    // One lookup of every targeted group id, each once.
+    expect(groupQuery.where).toHaveBeenCalledWith({
+      op: 'inArray',
+      column: 'device_groups.id',
+      values: [GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID, UNKNOWN_GROUP_ID],
+    });
+  });
+
+  it('skips the group lookup for a site-restricted reader when no config targets a group', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    selectMock
+      .mockReturnValueOnce(chainMock([
+        { id: CONFIG_ID, orgId: ORG_ID, name: 'Tier 1', targetDevices: [DEVICE_ID], targetGroups: [] },
+      ]))
+      .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+
+    const res = await app.request('/backup/sla/configs', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data[0].targetGroups).toEqual([]);
+    expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps every SLA config device and group target for an unrestricted reader', async () => {
+    selectMock.mockReturnValueOnce(chainMock([
+      { id: CONFIG_ID, orgId: ORG_ID, name: 'Tier 1', targetDevices: [DEVICE_ID, OTHER_DEVICE_ID], targetGroups: [GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID] },
+    ]));
+
+    const res = await app.request('/backup/sla/configs', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    const [row] = (await res.json()).data;
+    expect(row.targetDevices).toEqual([DEVICE_ID, OTHER_DEVICE_ID]);
+    expect(row.targetGroups).toEqual([GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID]);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps every SLA config group target for a partner-scope reader', async () => {
+    authState = { ...authState, scope: 'partner', partnerId: 'pppppppp', orgId: null };
+    permissionsState = { permissions: [{ resource: 'organizations', action: 'read' }] };
+    selectMock.mockReturnValueOnce(chainMock([
+      { id: CONFIG_ID, orgId: ORG_ID, name: 'Tier 1', targetDevices: [DEVICE_ID, OTHER_DEVICE_ID], targetGroups: [GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID] },
+    ]));
+
+    const res = await app.request(`/backup/sla/configs?orgId=${ORG_ID}`, { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(200);
+    const [row] = (await res.json()).data;
+    expect(row.targetDevices).toEqual([DEVICE_ID, OTHER_DEVICE_ID]);
+    expect(row.targetGroups).toEqual([GROUP_ID, OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID]);
+    expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
   it('creates an SLA config', async () => {
@@ -292,6 +398,21 @@ describe('sla routes', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).data).toHaveLength(2);
     expect(selectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the device on each SLA event (#13447)', async () => {
+    attachNamesMock.mockImplementationOnce(async (_orgId, rows) =>
+      (rows as Array<{ deviceId: string | null }>).map((r) => ({ ...r, deviceName: r.deviceId ? 'FRONT-DESK-01' : null })));
+    selectMock.mockReturnValueOnce(chainMock([makeSlaEvent({ deviceId: DEVICE_ID })]));
+
+    const res = await app.request('/backup/sla/events', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data[0].deviceName).toBe('FRONT-DESK-01');
+    expect(attachNamesMock).toHaveBeenCalledWith(ORG_ID, expect.any(Array));
   });
 
   it('returns an SLA dashboard summary', async () => {
@@ -436,6 +557,88 @@ describe('sla routes', () => {
         expect.objectContaining({ op: 'inArray', column: 'recovery_readiness.device_id', values: [DEVICE_ID] }),
       ]),
     }));
+  });
+
+  describe('SLA dashboard config counts follow the viewer sites (#13643)', () => {
+    // mixed: in-site compliant device + out-of-site breached device.
+    // outside: out-of-site device, out-of-site group, org-wide group and a
+    // group id with no row (the last two fail closed), breached.
+    // inGroup: an in-site group only, never evaluated.
+    // empty: targets nothing at all, so it stays visible as unscoped.
+    const configs = () => [
+      cfg('mixed', [DEVICE_ID, OTHER_DEVICE_ID]),
+      cfg('outside', [OTHER_DEVICE_ID], [OTHER_SITE_GROUP_ID, ORG_WIDE_GROUP_ID, UNKNOWN_GROUP_ID]),
+      cfg('inGroup', [], [GROUP_ID], null),
+      cfg('empty', [], []),
+    ];
+    const groups = [
+      { id: GROUP_ID, siteId: SITE_A },
+      { id: OTHER_SITE_GROUP_ID, siteId: SITE_B },
+      { id: ORG_WIDE_GROUP_ID, siteId: null },
+    ];
+
+    it('counts only configs with an in-site target, judged on in-site devices', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock
+        .mockReturnValueOnce(chainMock([
+          { id: DEVICE_ID, siteId: SITE_A },
+          { id: OTHER_DEVICE_ID, siteId: SITE_B },
+        ]))
+        .mockReturnValueOnce(chainMock(configs()))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ avgRpo: 15, avgRto: 45 }]))
+        // Breach rows are site-filtered in SQL: the out-of-site breaches are gone.
+        .mockReturnValueOnce(chainMock([]))
+        .mockReturnValueOnce(chainMock(groups));
+
+      const res = await app.request('/backup/sla/dashboard', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({
+        activeConfigs: 3, measuredConfigs: 1, unscopedConfigs: 1, unevaluatedConfigs: 1,
+        compliantConfigs: 1, compliancePercent: 100,
+      });
+    });
+
+    it('keeps the not-measured state when no in-site config has been evaluated', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock
+        .mockReturnValueOnce(chainMock([
+          { id: DEVICE_ID, siteId: SITE_A },
+          { id: OTHER_DEVICE_ID, siteId: SITE_B },
+        ]))
+        .mockReturnValueOnce(chainMock([cfg('outside', [OTHER_DEVICE_ID]), cfg('inGroup', [], [GROUP_ID], null)]))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ count: 0 }]))
+        .mockReturnValueOnce(chainMock([{ avgRpo: 15, avgRto: 45 }]))
+        .mockReturnValueOnce(chainMock([]))
+        .mockReturnValueOnce(chainMock(groups));
+
+      const res = await app.request('/backup/sla/dashboard', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect((await res.json()).data).toMatchObject({
+        activeConfigs: 1, measuredConfigs: 0, unevaluatedConfigs: 1,
+        compliancePercent: null, avgRpoMinutes: null, avgRtoMinutes: null,
+      });
+    });
+
+    it('counts every config org-wide for an unrestricted reader on the same data', async () => {
+      selectMock
+        .mockReturnValueOnce(chainMock(configs()))
+        .mockReturnValueOnce(chainMock([{ count: 2 }]))
+        .mockReturnValueOnce(chainMock([{ count: 2 }]))
+        .mockReturnValueOnce(chainMock([{ avgRpo: 15, avgRto: 45 }]))
+        .mockReturnValueOnce(chainMock([{ slaConfigId: 'mixed' }, { slaConfigId: 'outside' }]));
+
+      const res = await app.request('/backup/sla/dashboard', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+
+      expect((await res.json()).data).toMatchObject({
+        activeConfigs: 4, measuredConfigs: 2, unscopedConfigs: 1, unevaluatedConfigs: 1,
+        compliantConfigs: 0, compliancePercent: 0,
+      });
+      expect(selectMock).toHaveBeenCalledTimes(5);
+    });
   });
 
   it('fails the SLA dashboard closed for an empty site ceiling', async () => {

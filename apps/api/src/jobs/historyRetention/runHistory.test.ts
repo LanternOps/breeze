@@ -28,7 +28,8 @@ describe('run history targets (#4342 W5)', () => {
   it('automation_runs: terminal runs by completed_at', async () => {
     const { AUTOMATION_RUN_RETENTION_TARGET: t } = await load();
     const { sql, params } = render(t.where(CUTOFF, NOW));
-    expect(sql).toMatch(/^status IN \('completed', 'failed', 'partial', 'cancelled'\) AND completed_at < \(/);
+    // #9900 A1a — a skipped run is terminal and ages out like the rest.
+    expect(sql).toMatch(/^status IN \('completed', 'failed', 'partial', 'cancelled', 'skipped'\) AND completed_at < \(/);
     expect(sql).not.toContain(`'running'`);
     expect(sql).toContain(`::timestamptz AT TIME ZONE 'UTC'`);
     expect(params).toEqual([CUTOFF]);

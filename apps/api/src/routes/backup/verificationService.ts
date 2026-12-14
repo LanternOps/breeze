@@ -12,6 +12,7 @@ import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupProviderConfig, resolveBackupDestinationError, type BackupProviderConfig } from '../../services/backupProviderConfig';
 import { backupReadCredentialPayload } from '../../services/backupCommandCredentials';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { isTenantInactiveRefusal } from '../../services/tenantWorkEligibility';
 import type { AiOriginRef } from '@breeze/shared';
 import { publishEvent } from '../../services/eventBus';
 import { BACKUP_LOW_READINESS_THRESHOLD } from './constants';
@@ -61,6 +62,14 @@ export class BackupVerificationDispatchError extends Error {
     super(message);
     this.name = 'BackupVerificationDispatchError';
     this.statusCode = statusCode;
+  }
+}
+
+/** The device's organization or partner is not active: not an enqueue failure. */
+export class BackupVerificationTenantInactiveError extends BackupVerificationDispatchError {
+  constructor(message: string) {
+    super(message, 409);
+    this.name = 'BackupVerificationTenantInactiveError';
   }
 }
 
@@ -269,13 +278,17 @@ const MAX_LIST_FAILURE_REASON_LENGTH = 200;
 export function toVerificationListItem(row: BackupVerification): BackupVerification {
   // Verification details are agent-controlled and can contain restore paths,
   // failed-file names, command identifiers, and raw result internals. List
-  // consumers only get the simulated-evidence marker plus, for rows that did
+  // consumers get the checkpoint scope and simulated marker plus, for rows that did
   // not pass, a whitespace-normalized, length-capped `reason` string (never
   // other keys). `partial` is included because a downgraded result is just as
   // unexplained without it (#6561). `timeBudgetSeconds` is server-computed
   // (never agent-written) and is kept so the readiness calculator, which reads
   // this list, can bound an in-flight row by its own scaled budget.
   const details: Record<string, unknown> = {};
+  if (row.details?.coverageKind === 'seed_checkpoint' && row.details.scope === 'listed files only') {
+    details.coverageKind = row.details.coverageKind;
+    details.scope = row.details.scope;
+  }
   if (row.details?.simulated === true) details.simulated = true;
   const timeBudgetSeconds = row.details?.timeBudgetSeconds;
   if (typeof timeBudgetSeconds === 'number' && Number.isInteger(timeBudgetSeconds) && timeBudgetSeconds > 0) {
@@ -783,6 +796,9 @@ async function runBackupVerificationInternal(
     }
   );
 
+  if (dispatchResult.error && isTenantInactiveRefusal(dispatchResult)) {
+    throw new BackupVerificationTenantInactiveError(dispatchResult.error);
+  }
   if (dispatchResult.error) {
     // The queue deliberately makes an org mismatch indistinguishable from a
     // missing device. Record the revoked pairing without revealing its new owner.

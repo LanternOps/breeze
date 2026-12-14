@@ -2803,8 +2803,11 @@ describe('executeAgentRun', () => {
       // Role label, never the requester's own name (PII exclusion).
       expect(prompt).toContain('Requester');
       expect(prompt).toContain('Still broken after reboot.');
-      // The trust boundary held: no raw markup reached the model.
-      expect(prompt).not.toMatch(/<[a-z/][^>]*>/i);
+      // The trust boundary held: no raw markup reached the model. The only
+      // tags are the untrusted-data fence the ticket text sits in.
+      const fenceTags = /<\/?untrusted_data(?:\s[^>]*)?>/g;
+      expect(prompt).toMatch(fenceTags);
+      expect(prompt.replace(fenceTags, '')).not.toMatch(/<[a-z/][^>]*>/i);
 
       const systemPrompt = String(lastQueryOptions!.systemPrompt);
       expect(systemPrompt).toContain('NEVER posts a reply or note to the ticket automatically');

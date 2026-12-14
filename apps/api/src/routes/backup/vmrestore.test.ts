@@ -152,6 +152,8 @@ vi.mock('../../services/resilienceSiteAuthorization', async (importOriginal) => 
 import { authMiddleware } from '../../middleware/auth';
 import { ResilienceAuthorizationError } from '../../services/resilienceSiteAuthorization';
 import { writeRouteAudit } from '../../services/auditEvents';
+import { recordBackupDispatchFailure } from '../../services/backupMetrics';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 describe('vm restore routes', () => {
   let app: Hono;
@@ -239,6 +241,27 @@ describe('vm restore routes', () => {
       const res = await app.request(`/backup/restore/as-vm/estimate/${SNAPSHOT_ID}`, { headers: { Authorization: 'Bearer token' } });
       expect(res.status).toBe(200);
     });
+  });
+
+  it.each([
+    ['/backup/restore/as-vm', { hypervisor: 'hyperv', vmName: 'Recovered VM' }],
+    ['/backup/restore/instant-boot', { vmName: 'Instant VM' }],
+  ])('%s refuses a promoted seed checkpoint before dispatch', async (path, extra) => {
+    selectMock
+      .mockReturnValueOnce(chainMock([{
+        id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, coverageKind: 'seed_checkpoint',
+        seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
+      }]))
+      .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, status: 'online' }]));
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, ...extra }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'checkpoint_selective_only' });
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
   });
 
   describe('restore integrity', () => {
@@ -511,6 +534,42 @@ describe('vm restore routes', () => {
     expect(body.error).toBe('Device is offline, cannot execute command');
   });
 
+  it.each([
+    ['/backup/restore/as-vm', { hypervisor: 'hyperv', vmName: 'Recovered VM' }],
+    ['/backup/restore/instant-boot', { vmName: 'Instant VM' }],
+  ])("%s fails the restore job and answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async (path, extra) => {
+    selectMock
+      .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, snapshotId: 'snap-ext-001' }]))
+      .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, status: 'online' }]));
+    insertMock.mockReturnValueOnce(
+      chainMock([{
+        id: RESTORE_JOB_ID,
+        status: 'pending',
+        snapshotId: SNAPSHOT_ID,
+        deviceId: DEVICE_ID,
+        createdAt: new Date('2026-03-30T00:00:00.000Z'),
+      }])
+    );
+    const failedJob = chainMock([]);
+    updateMock.mockReturnValue(failedJob);
+    queueCommandForExecutionMock.mockResolvedValue({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, ...extra }),
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(failedJob.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(vi.mocked(recordBackupDispatchFailure)).toHaveBeenCalledWith('manual_restore', 'enqueue_failed');
+    expect(vi.mocked(writeRouteAudit)).not.toHaveBeenCalled();
+  });
+
   it('returns a VM restore estimate', async () => {
     selectMock.mockReturnValueOnce(chainMock([{
       id: SNAPSHOT_ID,
@@ -697,6 +756,23 @@ describe('vm restore routes — rebuild engine', () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+
+  it('refuses a seed checkpoint even with a layout and a positive bare-metal verdict', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, deviceId: DEVICE_ID, layoutManifest: { platform: 'linux', disks: [] },
+      bareMetalRestorable: true, coverageKind: 'seed_checkpoint',
+    }]));
+    const res = await app.request('/backup/restore/as-vm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(rebuildBody),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'checkpoint_selective_only' });
+    expect(createBareMetalRecoveryMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(queueBareMetalRebuildMock).not.toHaveBeenCalled();
   });
 
   it('returns 409 snapshot_not_bare_metal_restorable when the snapshot has no layout manifest', async () => {
@@ -974,6 +1050,31 @@ describe('vm restore routes — rebuild engine', () => {
     // restore job marked failed
     const updateChain = updateMock.mock.results[0]!.value;
     expect(updateChain.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+  });
+
+  it("fails the restore job, cancels the recovery and answers 409 TENANT_INACTIVE when the rebuild host's organization or partner is not active", async () => {
+    mockHappyPath();
+    queueBareMetalRebuildMock.mockResolvedValue({
+      command: null,
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+    cancelBareMetalRecoveryMock.mockResolvedValue({ id: RECOVERY_ID, status: 'failed' });
+
+    const res = await app.request('/backup/restore/as-vm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(rebuildBody),
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(cancelBareMetalRecoveryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ recoveryId: RECOVERY_ID, orgId: ORG_ID })
+    );
+    const updateChain = updateMock.mock.results[0]!.value;
+    expect(updateChain.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(vi.mocked(writeRouteAudit)).not.toHaveBeenCalled();
   });
 
   it('still accepts the legacy Hyper-V payload without an engine field', async () => {

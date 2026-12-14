@@ -40,15 +40,36 @@ function joinPaths(basePath: string, path: string): string {
   return `${base}${extra}`;
 }
 
+/**
+ * The server origin of a link's `api=` value, or null when the value is
+ * refused. Must agree with `api_origin` in the Rust shell
+ * (src-tauri/src/known_servers.rs), which decides whether the viewer may
+ * connect to that server; both read `apiOriginCases.json` in their tests.
+ *
+ * https only, except http for localhost; no user name or password; host names
+ * within DNS length limits.
+ */
+export function apiOrigin(apiUrl: string): string | null {
+  let api: URL;
+  try {
+    api = new URL(apiUrl);
+  } catch {
+    return null;
+  }
+  if (api.username !== '' || api.password !== '') return null;
+  if (!api.hostname.startsWith('[')) {
+    // DNS limits, as the shell applies them.
+    const name = api.hostname.endsWith('.') ? api.hostname.slice(0, -1) : api.hostname;
+    if (name.length > 253 || name.split('.').some((label) => label.length > 63)) return null;
+  }
+  if (api.protocol === 'https:') return api.origin;
+  if (api.protocol === 'http:' && isLocalhost(api.hostname)) return api.origin;
+  return null;
+}
+
 function validateApiUrl(apiUrl: string): string | null {
-  const api = new URL(apiUrl.trim());
-  if (api.protocol !== 'https:' && api.protocol !== 'http:') {
-    return null;
-  }
-  if (api.protocol === 'http:' && !isLocalhost(api.hostname)) {
-    return null;
-  }
-  return api.toString().replace(/\/$/, '');
+  if (apiOrigin(apiUrl) === null) return null;
+  return new URL(apiUrl).toString().replace(/\/$/, '');
 }
 
 export function parseDeepLink(url: string): ConnectionParams | null {

@@ -77,6 +77,7 @@ describe('/filters shim over converted saved filters', () => {
     const res = await f.app.request('/filters', { headers: { Authorization: `Bearer ${f.token}` } });
     expect(res.status).toBe(200);
     expect(res.headers.get('Deprecation')).toBe('true');
+    expect(res.headers.get('Sunset')).toBe('Sun, 31 Jan 2027 23:59:59 GMT');
     const body = await res.json() as { data: Array<Record<string, unknown>>; total: number };
     const byId = new Map(body.data.map((item) => [item.id, item]));
     expect(byId.get(row.id)).toMatchObject({

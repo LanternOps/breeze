@@ -70,6 +70,7 @@ const EXEMPT_TABLES: ReadonlySet<string> = new Set<string>([
   'partner_abuse_signals',
   'abuse_script_hosts',
   'abuse_sweep_state',
+  'system_one_time_tasks',
   'abuse_endpoint_fingerprints',
   'partner_billing_fraud_flags',
   'ai_kill_state',
@@ -96,6 +97,7 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'device_commands', // Agent WS path: system-scoped command queue, no tenant isolation needed.
   'container_image_upstream_cache', // Workload image currency W05 (#8194, spec §9.3): global cache of what PUBLIC registries serve per registry/repository:tag — no tenant column by design (fleet-wide dedup, D13). Forced RLS, single system-only policy, NO permissive SELECT (keys are derived from what tenants run). Written only by the imageCurrencyWorker for anonymous lookups that succeeded; private/failed results land only on the tenant's own device_workloads rows. No org_id/device_id, so no cascade, merge or export registration applies.
   'pam_epoch_transfer_config', // PAM ownership epochs W6 (#8208): one-row deployment switch the device-move guard trusts over the forgeable breeze.* GUCs. No tenant column. Forced RLS, single system-only policy, AND no breeze_app privilege at all (migration + ensureAppRole.ts REVOKE ALL) — a breeze_app session can claim system scope, so the grant, not RLS, is the barrier. Read only through SECURITY DEFINER breeze_pam_epoch_transfer_enabled(); written only by the table owner. No org_id/device_id, so no cascade, merge or export registration.
+  'breeze_policy_predicate_ledger', // owner-only record of policy text changes; no tenant column; breeze_app holds no privilege
   'pam_ledger_retirements', // PAM ownership epochs (#8203, spec §4.5): identifier-only markers (device_id, actuation_id, epoch) — no org, no evidence. Forced RLS, single system-only policy; written only by the SECURITY DEFINER devices org-change trigger, read only by system-scope lineage lookups. Lives with the device (FK ON DELETE CASCADE + CORE_DEVICE_CASCADE_DELETE_TABLES).
   'intent_outbox', // Generalized transactional outbox: system-scoped workers-only queue. Its XOR parent FK cascades from either action_intents or pam_actuations (both direct-org, forced RLS). Mirrors device_commands.
   'manifest_signing_keys', // System-scoped: per-deployment agent-update signing key. Forced RLS, no policies → only system context.
@@ -121,6 +123,7 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'partner_abuse_signals', // Operator abuse signals ABOUT partners. Forced RLS, system-only policy — partners must never see their own risk signals.
   'abuse_script_hosts', // Cross-partner download-host corpus for the script-content abuse detector. Carries partner_id but is deliberately operator-only (mirrors partner_abuse_signals). Forced RLS, system-only policy.
   'abuse_sweep_state', // Abuse-sweep scan state (incremental execution-scan high-water mark). No tenant column. Forced RLS, system-only policy.
+  'system_one_time_tasks', // One row per finished one-time maintenance step (first: sealing cached invites). No tenant column, so no cascade, merge or export registration. Forced RLS, system-only policy, mirrors abuse_sweep_state.
   'abuse_endpoint_fingerprints', // Cross-partner endpoint-fingerprint corpus for the recidivist-endpoint abuse detector. Carries partner_id but is deliberately operator-only (mirrors abuse_script_hosts). Forced RLS, system-only policy.
   'partner_billing_fraud_flags', // Core's ledger of billing fraud flags it acted on (billing#51). Carries partner_id but is operator-only (mirrors partner_abuse_signals): partners must never read why they were restricted. Forced RLS, system-only policy; lockout forged in partnerTrustFraudFlags.integration.test.ts. No org_id, so no org cascade/merge/export registration; partner_id cascades on partner delete.
   'ai_kill_state', // Wave 5 Part A (#3827): system-scoped, single-row (id='global'), epoch'd AI-agent kill switch. Mirrors abuse_sweep_state verbatim — no tenant column, forced RLS, single system-only policy. Flipped only via SQL by ops (or a future admin route); no org/partner/user axis applies.
@@ -133,6 +136,7 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'backup_erasure_manifests', // Org-erasure backup fence record (2026-12-11-100000): one row per erased org. Platform evidence that must OUTLIVE the org, so deliberately no org_id column and no FK to organizations (subject_org_id / subject_partner_id instead) — no tenant axis, no cascade/merge/export registration applies. Forced RLS, single system-only policy; breeze_app holds SELECT/INSERT only (UPDATE/DELETE/TRUNCATE revoked, re-revoked at boot by ensureAppRole). Written by cascadeDeleteOrg in system scope.
   'backup_erasure_targets', // Org-erasure backup fence targets (2026-12-11-100000): one row per snapshot prefix / recovery-media object key an erased org owned; storage GC never reclaims a fenced target. Same shape as backup_erasure_manifests: no org_id, no tenant axis, forced RLS + single system-only policy, append-only for breeze_app (re-revoked by ensureAppRole). Written by cascadeDeleteOrg, read by storage GC, both in system scope.
   'backup_erasure_fence_refs', // Cache of the keys an erasure-fenced snapshot's manifest references outside its own prefix, per storage identity (2026-12-11-100000). snapshot id / identity / object keys / retry state only — no org_id, no tenant axis, no cascade/merge/export registration. Forced RLS, single system-only policy; breeze_app SELECT/INSERT/UPDATE (a cache: a lost row only means a re-read), DELETE/TRUNCATE revoked and re-revoked by ensureAppRole. Read and written by storage GC in system scope.
+  'org_job_requests', // Request records for organization erasure and merge jobs (2027-02-15-120000): the producer writes one after its own checks, the worker claims it before any destructive step. Must OUTLIVE the org the erasure deletes, so deliberately no org_id column and no FK to organizations/partners (subject_org_id / survivor_org_id / subject_partner_id instead) — no tenant axis, no cascade/merge/export registration. Forced RLS, single system-only policy; breeze_app SELECT/INSERT/UPDATE (the claim is an UPDATE), DELETE/TRUNCATE revoked and re-revoked by ensureAppRole. Proven by orgJobRequests.integration.test.ts.
   'portal_session_revocations', // Customer-portal sessions ended at logout (2026-11-11-110000). SHA-256 token digest, portal_user_id (FK ON DELETE CASCADE, so org erasure removes rows through portal_users), timestamps — no org_id, so no cascade/merge/export registration applies. Written by portal logout and read by the pre-auth portal session lookup, both in system scope. Forced RLS, single system-only policy → tenant contexts can neither read nor forge records.
   'email_provider_domain_releases', // Provider-side "delete this domain" outbox (spec 2026-09-17 partner sending domains §3.3). Deliberately carries NO partner_id: cascadeDeletePartner deletes from every table that has one, which would erase the provider handle this table exists to keep across the partner's deletion. No tenant axis. Forced RLS, single system-only policy → only system context. Not in EXEMPT_TABLES: with no org_id and no shape-list entry, no offender scan reaches it.
 ]);
@@ -1351,6 +1355,10 @@ const PARENT_FK_JOIN_POLICY_TABLES: ReadonlyMap<string, readonly string[]> = new
   ['config_policy_assignments', ['configuration_policies']],
   ['config_policy_alert_rules', ['configuration_policies']],
   ['config_policy_automations', ['configuration_policies']],
+  // #13837: an automation item's triggers. feature_link_id is the item's own
+  // (composite FK), so the predicate reaches configuration_policies through the
+  // link like the sibling children, plus the SELECT-only partner-wide branch.
+  ['config_policy_automation_triggers', ['configuration_policies']],
   ['config_policy_compliance_rules', ['configuration_policies']],
   ['config_policy_patch_settings', ['configuration_policies']],
   ['config_policy_maintenance_settings', ['configuration_policies']],

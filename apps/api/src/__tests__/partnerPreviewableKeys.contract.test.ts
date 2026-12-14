@@ -83,10 +83,9 @@ function docsTaggedKeys(): HiddenFeatureKey[] {
  * entries here only: making a site tenant-aware moves it from `serverWideOnly` to `tenantAware`.
  */
 const SERVER_WIDE_CALL_SITES: Record<string, Site> = {
-  // Decides every hidden key from the route's own argument.
-  'apps/api/src/middleware/requireFeature.ts': { serverWideOnly: 'all' },
-  // Viewer connect exchange sends the whole server-wide list.
-  'apps/api/src/routes/desktopWs.ts': { serverWideOnly: 'all' },
+  'apps/api/src/middleware/requireFeature.ts': {
+    tenantAware: 'Server-wide keys pass first; a partner-previewable key is decided from the caller\'s partner (auth context, or the quiet token read before authentication).',
+  },
   'apps/api/src/routes/config.ts': {
     envOnlyByDesign: 'GET /config is unauthenticated and answers the server-wide list only (D6).',
   },
@@ -108,7 +107,6 @@ const SERVER_WIDE_CALL_SITES: Record<string, Site> = {
   'apps/api/src/services/c2cJobCreation.ts': { serverWideOnly: ['c2c_backup'] },
   'apps/api/src/services/postureEvidence.ts': { serverWideOnly: ['c2c_backup'] },
   'apps/web/src/pages/c2c/index.astro': { serverWideOnly: ['c2c_backup'] },
-  'apps/web/src/pages/devices/compare.astro': { serverWideOnly: ['device_compare'] },
 };
 
 // ---------------------------------------------------------------------------
@@ -357,7 +355,7 @@ describe('partner-previewable keys have only tenant-aware checks', () => {
     const found = scanRepo();
     // The scan reaches the known API and web sites (guards against a scan that silently finds nothing).
     expect(found.has('apps/api/src/middleware/requireFeature.ts')).toBe(true);
-    expect(found.has('apps/web/src/pages/devices/compare.astro')).toBe(true);
+    expect(found.has('apps/web/src/pages/c2c/index.astro')).toBe(true);
     expect(
       classificationViolations(SERVER_WIDE_CALL_SITES, found, exists),
       'Classify each file in SERVER_WIDE_CALL_SITES (serverWideOnly with the keys it decides, tenantAware, or envOnlyByDesign for routes/config.ts).',
@@ -402,10 +400,10 @@ describe('fixtures: the rules are not vacuous', () => {
       "x/function.ts: decides partner-previewable 'c2c_backup' from the server-wide list only",
     ]);
     expect(serverWideViolations(sites, [])).toEqual([]);
-    // Against the real map: listing any key today fails on the 'all' sites at least.
-    const real = serverWideViolations(SERVER_WIDE_CALL_SITES, ['asset_circuits']);
-    expect(real).toContain("apps/api/src/middleware/requireFeature.ts: decides partner-previewable 'asset_circuits' from the server-wide list only");
-    expect(real).toContain("apps/api/src/routes/desktopWs.ts: decides partner-previewable 'asset_circuits' from the server-wide list only");
+    // Against the real map: the Cloud Backup sites still decide theirs from the server-wide list only.
+    expect(serverWideViolations(SERVER_WIDE_CALL_SITES, ['c2c_backup'])).toContain(
+      "apps/api/src/jobs/c2cBackupWorker.ts: decides partner-previewable 'c2c_backup' from the server-wide list only",
+    );
   });
 
   it('the classification check reports unclassified, stale and under-listed sites', () => {

@@ -18,6 +18,7 @@ import type { BackupJob, BackupVerification, BackupVerificationStatus } from './
 import { recomputeRecoveryReadinessForDevice } from './readinessCalculator';
 import {
   BackupVerificationDispatchError,
+  BackupVerificationTenantInactiveError,
   listBackupVerifications,
   persistVerificationToDb,
   runScheduledBackupVerification,
@@ -62,6 +63,28 @@ function toEpoch(value?: string | Date | null): number {
 
 function isUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_RE.test(value);
+}
+
+// Use the owning job even for unlabelled verification rows and
+// after retention removes a checkpoint snapshot. Batch the readiness lookup.
+export async function checkpointJobIds(orgId: string, jobIds: string[]): Promise<Set<string>> {
+  const ids = new Set(jobIds);
+  const checkpoints = new Set(backupJobs
+    .filter(job => ids.has(job.id) && jobOrgById.get(job.id) === orgId && String(job.status) === 'checkpointed')
+    .map(job => job.id));
+  const persisted = [...ids].filter(isUuid);
+  if (isUuid(orgId) && persisted.length) {
+    const rows = await withSystemDbAccessContextIsolated(() => db
+      .select({ id: backupJobsTable.id })
+      .from(backupJobsTable)
+      .where(and(
+        eq(backupJobsTable.orgId, orgId),
+        inArray(backupJobsTable.id, persisted),
+        eq(backupJobsTable.status, 'checkpointed'),
+      )));
+    for (const row of rows) checkpoints.add(row.id);
+  }
+  return checkpoints;
 }
 
 function normalizeDbVerificationRow(row: typeof backupVerificationsTable.$inferSelect): BackupVerification {
@@ -439,6 +462,11 @@ export async function processBackupVerificationResult(
   if (!orgId) return;
   verificationOrgById.set(pending.id, orgId);
 
+  const checkpoint = (await checkpointJobIds(orgId, [pending.backupJobId])).has(pending.backupJobId);
+  if (checkpoint) {
+    pending.details = { ...pending.details, coverageKind: 'seed_checkpoint', scope: 'listed files only' };
+  }
+
   const resultNow = new Date().toISOString();
 
   if (commandResult.status !== 'completed' || !commandResult.stdout) {
@@ -548,6 +576,7 @@ export async function processBackupVerificationResult(
       deviceId: pending.deviceId,
       backupJobId: pending.backupJobId,
       verificationType: pending.verificationType,
+      ...(checkpoint ? { coverageKind: 'seed_checkpoint', scope: 'listed files only' } : {}),
       status: pending.status,
       filesVerified: pending.filesVerified,
       filesFailed: pending.filesFailed,
@@ -669,7 +698,15 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
       });
       created += 1;
     } catch (error) {
-      if (error instanceof BackupVerificationDispatchError) {
+      if (error instanceof BackupVerificationTenantInactiveError) {
+        // Expected while the device's organization or partner is not active.
+        recordBackupVerificationSkip('integrity', 'tenant_inactive');
+        console.debug('[backupVerification] Skipping post-backup integrity check: organization or partner not active', {
+          orgId: effectiveOrgId,
+          deviceId: job.deviceId,
+          backupJobId: job.id,
+        });
+      } else if (error instanceof BackupVerificationDispatchError) {
         recordBackupVerificationSkip('integrity', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
         console.info('[backupVerification] Skipping post-backup integrity check because dispatch could not start', {
           orgId: effectiveOrgId,
@@ -715,6 +752,8 @@ async function listLastTestRestoresFromDb(orgId?: string): Promise<Map<string, n
       })
       .from(backupVerificationsTable)
       .where(and(
+        sql`not exists (select 1 from backup_jobs j where j.org_id = backup_verifications.org_id
+          and j.id = backup_verifications.backup_job_id and j.status = 'checkpointed')`,
         eq(backupVerificationsTable.verificationType, 'test_restore'),
         sql`coalesce(${backupVerificationsTable.details}->>'simulated', 'false') <> 'true'`,
         orgId ? eq(backupVerificationsTable.orgId, orgId) : undefined,
@@ -736,6 +775,7 @@ async function listLastTestRestoresFromDb(orgId?: string): Promise<Map<string, n
 function listLastTestRestoresFromMemory(orgId?: string): Map<string, number> {
   const map = new Map<string, number>();
   for (const row of backupVerifications) {
+    if (row.details?.coverageKind === 'seed_checkpoint') continue;
     if (row.verificationType !== 'test_restore') continue;
     if ((row.details as Record<string, unknown> | null)?.simulated === true) continue;
     const rowOrg = verificationOrgById.get(row.id) ?? row.orgId;
@@ -816,16 +856,24 @@ export async function planScheduledTestRestores(
  */
 export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreTarget): Promise<boolean> {
   const plannedAt = toEpoch(target.plannedAt);
-  const since = await listBackupVerifications(target.orgId, {
+  const filters = {
     deviceId: target.deviceId,
-    verificationType: 'test_restore',
+    verificationType: 'test_restore' as const,
     from: plannedAt,
     excludeSimulated: true,
-    limit: 1,
-  });
-  if (since.length > 0) return false;
-
+  };
   try {
+    const since = await listBackupVerifications(target.orgId, { ...filters, limit: 1 });
+    const checkpoints = await checkpointJobIds(target.orgId, [target.backupJobId, ...since.map(row => row.backupJobId)]);
+    if (checkpoints.has(target.backupJobId)) return false;
+    if (since[0]) {
+      if (!checkpoints.has(since[0].backupJobId)) return false;
+      // A manual file-only test can hide a whole-selection test done since planning.
+      const history = await listBackupVerifications(target.orgId, filters);
+      const partial = await checkpointJobIds(target.orgId, history.map(row => row.backupJobId));
+      if (history.some(row => !partial.has(row.backupJobId))) return false;
+    }
+
     await runScheduledBackupVerification({
       orgId: target.orgId,
       deviceId: target.deviceId,
@@ -835,7 +883,15 @@ export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreT
     });
     return true;
   } catch (error) {
-    if (error instanceof BackupVerificationDispatchError) {
+    if (error instanceof BackupVerificationTenantInactiveError) {
+      // Expected while the device's organization or partner is not active.
+      recordBackupVerificationSkip('test_restore', 'tenant_inactive');
+      console.debug('[backupVerification] Skipping scheduled restore test: organization or partner not active', {
+        orgId: target.orgId,
+        deviceId: target.deviceId,
+        backupJobId: target.backupJobId,
+      });
+    } else if (error instanceof BackupVerificationDispatchError) {
       recordBackupVerificationSkip('test_restore', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
       console.info('[backupVerification] Skipping scheduled restore test because dispatch could not start', {
         orgId: target.orgId,

@@ -26,7 +26,7 @@ import { apiKeyAuthMiddleware, requireApiKeyScope } from '../middleware/apiKeyAu
 import { isPartnerServicePrincipalKeyFormat } from '../services/partnerServicePrincipalCredential';
 import { conversionSummarySql } from '../services/flows/conversion/ledger';
 import { partnerServicePrincipalMcpAuthMiddleware } from '../middleware/partnerServicePrincipalMcpAuth';
-import { bearerTokenAuthMiddleware } from '../middleware/bearerTokenAuth';
+import { bearerTokenAuthMiddleware, filterBlockedOAuthClientOrgIds } from '../middleware/bearerTokenAuth';
 import { getToolDefinitions, executeTool, getToolTier, getToolDomain, getToolSearchHint, aiTools, toolManagesDbContext } from '../services/aiTools';
 import { unattendedNoteWriteContext } from '../services/deviceNoteBounds';
 import { isTopologyAiToolName } from '../services/topology/aiToolGate';
@@ -92,6 +92,7 @@ import {
   partnerScopeGateRefusesTool,
   partnerWideGateRefusesCall,
   partnerWideGateRefusesTool,
+  partnerWideOverMcpRefusalMessage,
   PARTNER_WIDE_UNAVAILABLE_OVER_MCP_MESSAGE,
 } from '../services/partnerWideAccess';
 import { mcpAppBaseUrl, mcpApprovalWaitMs, mcpApprovalWaitsPerPrincipal, mcpMessageRateLimitPerMinute, mcpTaskPendingPollIntervalMs, mcpTaskPollIntervalMs, mcpTaskTtlGraceMs, mcpTasksEffective, mcpTier3IntentsEnabled } from '../services/mcpIntentConfig';
@@ -489,7 +490,7 @@ mcpServerRoutes.get(
   async (c) => {
     setHttpSseDeprecationHeaders(c);
     checkMcpOrigin(c, 'legacy');
-    const apiKey = c.get('apiKey');
+    const apiKey = c.get('apiKey') as McpApiKeyWithAuthFields;
     const principalKey = mcpPrincipalKey(apiKey);
 
     // Rate limit SSE connections in production
@@ -534,8 +535,13 @@ mcpServerRoutes.get(
     // D-B22: count usage at stream establishment — an idle legacy client
     // never reaches dispatch, so per-request rows alone would miss it. The
     // removal gate is 30 consecutive days of zero of these rows.
-    const openAuditOrgId =
-      apiKey.orgId ?? (apiKey.partnerId ? await resolveDefaultOrgId(apiKey.partnerId) : null);
+    // No AuthContext is built for the stream itself, so an OAuth client's
+    // organization blocks are applied to the default here: a blocking
+    // organization is never the attribution org (the row keeps its partner).
+    const defaultAuditOrgId = apiKey.orgId ?? (apiKey.partnerId ? await resolveDefaultOrgId(apiKey.partnerId) : null);
+    const openAuditOrgId = defaultAuditOrgId && !apiKey.orgId && apiKey.oauthClientId
+      ? (await filterBlockedOAuthClientOrgIds([defaultAuditOrgId], apiKey.oauthClientId))[0] ?? null
+      : defaultAuditOrgId;
     writeAuditEvent(c, {
       orgId: openAuditOrgId,
       // Explicit: this route runs no auth-context middleware, so the audit
@@ -704,6 +710,7 @@ async function buildCheckedAuthFromApiKey(
     principalType: apiKey.principalType,
     principalId: apiKey.principalId ?? null,
     oauthGrantId: apiKey.oauthGrantId ?? null,
+    oauthClientId: apiKey.oauthClientId ?? null,
     partnerServicePrincipalId: apiKey.partnerServicePrincipalId ?? null,
   });
 
@@ -846,7 +853,7 @@ async function dispatchAndAudit(
   // authed MCP audit event would lose org attribution.
   const auditOrgId =
     apiKey.orgId ??
-    (auth.partnerId ? await resolveDefaultOrgId(auth.partnerId) : null);
+    (auth.partnerId ? await resolveDefaultOrgId(auth.partnerId, auth.accessibleOrgIds) : null);
   writeAuditEvent(c, {
     orgId: auditOrgId,
     actorType: 'api_key',
@@ -2557,8 +2564,9 @@ async function handleToolsCall(
   // - #11287: a listed mixed tool's call whose partner-wide target is in its
   //   input (a partner baseline create).
   if (partnerWideGateRefusesTool(toolName, auth) || partnerWideGateRefusesCall(toolName, toolInput, auth)) {
+    const refusal = { ...MCP_PARTNER_WIDE_UNAVAILABLE_ERROR, error: partnerWideOverMcpRefusalMessage(toolName) };
     return jsonRpcResult(id, {
-      content: [{ type: 'text', text: JSON.stringify(MCP_PARTNER_WIDE_UNAVAILABLE_ERROR) }],
+      content: [{ type: 'text', text: JSON.stringify(refusal) }],
       isError: true,
     });
   }
@@ -3788,9 +3796,18 @@ async function dispatchBootstrapAuthTool(
   // Fall back to the partner's first-created org — same convention used by
   // configure_defaults / send_deployment_invites elsewhere. X-API-Key callers
   // already have apiKey.orgId set; this block only fires for OAuth bearers.
+  // The default comes from the caller's own organization list, so an
+  // organization outside it (including one that blocks the caller's OAuth
+  // client) is never written into.
   let resolvedOrgId = apiKey.orgId;
+  if (resolvedOrgId && !auth.canAccessOrg(resolvedOrgId)) {
+    return jsonRpcError(id, -32603, 'No organization is available to this connection for bootstrap authTools.');
+  }
   if (!resolvedOrgId) {
-    resolvedOrgId = await resolveDefaultOrgId(auth.partnerId);
+    if (auth.accessibleOrgIds && auth.accessibleOrgIds.length === 0) {
+      return jsonRpcError(id, -32603, 'No organization is available to this connection for bootstrap authTools.');
+    }
+    resolvedOrgId = await resolveDefaultOrgId(auth.partnerId, auth.accessibleOrgIds);
     if (!resolvedOrgId) {
       return jsonRpcError(
         id,
@@ -3841,6 +3858,7 @@ async function dispatchBootstrapAuthTool(
       partnerId: auth.partnerId,
       defaultOrgId: resolvedOrgId,
       partnerAdminEmail,
+      userId: auth.user.id,
     },
   };
 
@@ -4335,10 +4353,20 @@ function jsonRpcError(id: string | number | null, code: number, message: string,
  * orgId for partner-scoped OAuth tokens (which intentionally have org_id=null
  * since partner-admins span all orgs).
  *
+ * `allowedOrgIds` is the caller's own organization list (the AuthContext's
+ * `accessibleOrgIds`, which leaves out every organization that blocks the
+ * caller's OAuth client). When given, the default is the oldest organization
+ * in that list, and an empty list resolves to null without a read. Omit it
+ * only where no caller context exists.
+ *
  * Inlined here after activationRoutes.ts was deleted in Phase 4 — the only
  * remaining caller is this file.
  */
-export async function resolveDefaultOrgId(partnerId: string): Promise<string | null> {
+export async function resolveDefaultOrgId(
+  partnerId: string,
+  allowedOrgIds?: readonly string[] | null,
+): Promise<string | null> {
+  if (allowedOrgIds && allowedOrgIds.length === 0) return null;
   try {
     const [row] = await db
       .select({ id: organizations.id })
@@ -4346,7 +4374,11 @@ export async function resolveDefaultOrgId(partnerId: string): Promise<string | n
       // The hidden Quick Support and holding orgs can be the partner's oldest
       // org — neither may become the default org for audit scoping or authTool
       // dispatch.
-      .where(and(eq(organizations.partnerId, partnerId), notHiddenOrgType()))
+      .where(and(
+        eq(organizations.partnerId, partnerId),
+        notHiddenOrgType(),
+        ...(allowedOrgIds ? [inArray(organizations.id, [...allowedOrgIds])] : []),
+      ))
       .orderBy(asc(organizations.createdAt))
       .limit(1);
     return row?.id ?? null;

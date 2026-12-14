@@ -93,8 +93,8 @@ On Windows, file backups automatically use Volume Shadow Copy (VSS) to capture a
 Targets Hyper-V virtual machines. Uses **all-by-default targeting** — newly discovered VMs are automatically included on the next scheduled run. You can configure exclude lists to skip specific VMs.
 
 Two consistency modes:
-- **Application-consistent** (default) — uses Hyper-V's VSS integration for clean VM snapshots
-- **Crash-consistent** — saves VM state before export, faster but less clean
+- **Application-consistent** (default) — the guest is quiesced through its backup integration service (VSS in Windows, `hv_vss_daemon` in Linux) and the VM is copied without its memory. When the guest cannot be quiesced, or the VM is Saved or Paused, the backup fails with the reason; it does not fall back. See [Hyper-V](/backup/hyperv/)
+- **Crash-consistent** — saves a running VM before export, then starts it again
 
 ### SQL Server Backup
 

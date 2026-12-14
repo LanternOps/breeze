@@ -309,6 +309,7 @@ while IFS= read -r path; do
     # and its types are checked by typecheck through that config (W07a).
     .github/scripts/shard-partition.mjs) app=true ;;
     .github/scripts/shard-partition.d.mts) app=true ;;
+    .github/scripts/run-integration-pair.py) app=true ;;
     .github/scripts/*) : ;;
     scripts/security/check-agent-binary-signatures.sh) app=true ;;
     scripts/security/*) : ;;

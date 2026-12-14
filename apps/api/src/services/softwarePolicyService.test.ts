@@ -1,4 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
+
+const API_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SOFTWARE_POLICY_SERVICE = path.join(API_ROOT, 'src/services/softwarePolicyService.ts');
 
 vi.mock('./pamActuationLifecycle', async (importOriginal) => ({
   PamActuationNotFoundError: (await importOriginal<typeof import('./pamActuationLifecycle')>()).PamActuationNotFoundError,
@@ -15,6 +21,7 @@ import {
   withStableViolationTimestamps,
 } from './softwarePolicyService';
 import type { SoftwarePolicyViolation } from '../db/schema';
+import { matchesRuleName } from './softwareRuleNameMatch';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 
 describe('softwarePolicyService', () => {
@@ -43,6 +50,134 @@ describe('softwarePolicyService', () => {
       name: 'Google Chrome*',
       vendor: 'Mozilla',
     })).toBe(false);
+  });
+
+  describe('rule name wildcards are matched in bounded time', () => {
+    // Rule names (tenant-written, up to 500 characters, any number of `*`)
+    // are matched against device-reported names (up to 500 characters) for
+    // every installed row in the compliance worker, so a match must never
+    // take more than a bounded amount of work.
+    const CALL_BOUND_MS = 1_000;
+    const row = (name: string) => ({ name, version: '1.0', vendor: null, catalogId: null });
+
+    it('answers a many-wildcard rule against a long name within the bound', () => {
+      const started = Date.now();
+      expect(matchesSoftwareRule(row('a'.repeat(500)), { name: '*a*a*a*b' })).toBe(false);
+      expect(matchesSoftwareRule(row('a'.repeat(500)), { name: '*a*a*a*a' })).toBe(true);
+      expect(Date.now() - started).toBeLessThan(CALL_BOUND_MS);
+    });
+
+    it('answers a ten-wildcard rule against a 500-character name within the bound', () => {
+      // Isolated process killed at a fixed bound, so a match that never
+      // returns fails here instead of hanging the suite.
+      const script = `
+        const { matchesSoftwareRule } = await import(${JSON.stringify(SOFTWARE_POLICY_SERVICE)});
+        const row = { name: ${JSON.stringify('a'.repeat(500))}, version: '1.0', vendor: null, catalogId: null };
+        const t = Date.now();
+        const matched = matchesSoftwareRule(row, { name: '*a*a*a*a*a*a*a*a*a*a*b' });
+        process.stdout.write('\\n' + JSON.stringify({ ms: Date.now() - t, matched }) + '\\n');
+        process.exit(0);
+      `;
+      const res = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+        cwd: API_ROOT,
+        timeout: 30_000,
+        killSignal: 'SIGKILL',
+        encoding: 'utf8',
+      });
+      expect(res.signal, `isolated run did not finish: ${res.stderr}`).toBeNull();
+      expect(res.status, res.stderr).toBe(0);
+      const parsed = JSON.parse(res.stdout.trim().split('\n').pop() ?? '') as { ms: number; matched: boolean };
+      expect(parsed.matched).toBe(false);
+      expect(parsed.ms).toBeLessThan(CALL_BOUND_MS);
+    }, 40_000);
+
+    it('matches exactly what the anchored, case-insensitive wildcard pattern matches', () => {
+      // Reference: the pattern the service has always meant — every `*` is
+      // "any run of characters except line breaks", everything else is
+      // literal, compared case-insensitively, anchored at both ends.
+      const reference = (rule: string, name: string) =>
+        new RegExp(`^${rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\*/g, '.*')}$`, 'i').test(name);
+      const alphabet = ['a', 'A', 'b', '*', '.', '\\', '(', '$', 'ß', 'K', 'K', 'ı', 'I', 'é', 'É', '\n', '\r', ' ', ' ', '-', '😀'];
+      let seed = 1234567;
+      const next = () => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed;
+      };
+      const randomString = (max: number) => {
+        let out = '';
+        const len = next() % (max + 1);
+        for (let i = 0; i < len; i += 1) out += alphabet[next() % alphabet.length];
+        return out;
+      };
+      for (let i = 0; i < 20_000; i += 1) {
+        const rule = randomString(6);
+        // Names may contain `*` too: a device can report one, and it is an
+        // ordinary character on the name side.
+        const name = randomString(8);
+        if (rule.length === 0) continue;
+        expect(matchesSoftwareRule(row(name), { name: rule }), `${JSON.stringify(rule)} vs ${JSON.stringify(name)}`)
+          .toBe(reference(rule, name));
+      }
+    });
+  });
+
+  describe('rule name matching costs no more than the anchored wildcard pattern', () => {
+    // The compliance worker matches every installed row of every device
+    // against every rule of its policy, every pass. The matcher must stay as
+    // cheap as the anchored, case-insensitive pattern it replaced on
+    // ordinary inputs. Both are timed in this run, so the bound does not
+    // depend on how fast the host is.
+    const anchoredPattern = (rule: string, name: string) =>
+      new RegExp(`^${rule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\*/g, '.*')}$`, 'i').test(name);
+    const ALLOWED_MULTIPLE = 4;
+    const NOISE_FLOOR_MS = 2;
+
+    const fastestMs = (run: () => number, reps = 7): number => {
+      run(); // warm up
+      let best = Number.POSITIVE_INFINITY;
+      for (let r = 0; r < reps; r += 1) {
+        const started = performance.now();
+        run();
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    const pass = (match: (rule: string, name: string) => boolean, rules: string[], names: string[]) => () => {
+      let hits = 0;
+      for (const name of names) if (rules.some((rule) => match(rule, name))) hits += 1;
+      return hits;
+    };
+    const compare = (rules: string[], names: string[]) => {
+      const expected = pass(anchoredPattern, rules, names)();
+      expect(pass(matchesRuleName, rules, names)()).toBe(expected);
+      const oldMs = fastestMs(pass(anchoredPattern, rules, names));
+      const newMs = fastestMs(pass(matchesRuleName, rules, names));
+      expect(newMs, `matcher ${newMs.toFixed(2)} ms vs pattern ${oldMs.toFixed(2)} ms`)
+        .toBeLessThanOrEqual(oldMs * ALLOWED_MULTIPLE + NOISE_FLOOR_MS);
+    };
+
+    it('200 installed rows against 50 wildcard rules', () => {
+      const vendors = ['Microsoft', 'Google', 'Adobe', 'Mozilla', 'Oracle', 'Zoom Video', 'Dell', 'Intel', 'NVIDIA', 'Cisco'];
+      const products = ['Visual C++ Redistributable (x64)', 'Chrome', 'Acrobat Reader DC', 'Firefox ESR', 'Java 8 Update',
+        'Workplace', 'Command Update', 'Graphics Driver', 'Display Container', 'Secure Client - AnyConnect VPN'];
+      const names: string[] = [];
+      for (let i = 0; i < 200; i += 1) {
+        names.push(`${vendors[i % vendors.length]} ${products[(i * 7) % products.length]} ${10 + (i % 13)}.${i % 7}.${1000 + i}`);
+      }
+      const rules: string[] = [];
+      for (let i = 0; i < 50; i += 1) {
+        const word = `Product${i}`;
+        rules.push(i % 3 === 0 ? `${word}*` : i % 3 === 1 ? `*${word}*` : `Vendor${i} ${word}* (x64)`);
+      }
+      compare(rules, names);
+    });
+
+    it('200 installed rows against 50 literal rules of 500 characters', () => {
+      const base = 'Long Product Name '.repeat(28).slice(0, 499);
+      const rules = Array.from({ length: 50 }, (_, i) => `${base}${String.fromCharCode(0x41 + (i % 26))}`);
+      const names = Array.from({ length: 200 }, (_, i) => `${base}${String.fromCharCode(0x61 + (i % 26))}${i}`.slice(0, 500));
+      compare(rules, names);
+    });
   });
 
   it('evaluates allowlist policies with missing and unauthorized violations', () => {

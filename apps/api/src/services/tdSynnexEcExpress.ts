@@ -259,6 +259,16 @@ export function decryptCredentials(
 const WSSE = 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd';
 const PNA_NS = 'http://pnaV05.model.ws.synnex.com/';
 const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * Most the price/availability response body may have. A real answer for a
+ * handful of SKUs is a few KB; the read is bounded rather than trusting the
+ * peer to stop (same cap as the Digital Bridge client).
+ */
+export const TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+function isResponseTooLarge(err: unknown): boolean {
+  return err instanceof Error && err.name === 'ResponseTooLargeError';
+}
 
 export type LookupItem =
   | { kind: 'sku'; synnexSku: string }
@@ -433,11 +443,20 @@ async function callPna(
       headers: { 'content-type': 'text/xml; charset=utf-8', SOAPAction: '""' },
       body: envelope,
       timeoutMs: REQUEST_TIMEOUT_MS,
+      maxBytes: TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES,
     });
-  } catch {
+  } catch (err) {
+    if (isResponseTooLarge(err)) throw new TdSynnexEcExpressError('TD SYNNEX response was too large', 'EC_PROVIDER_ERROR');
     throw new TdSynnexEcExpressError('Could not reach TD SYNNEX', 'EC_PROVIDER_ERROR');
   }
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (err) {
+    // The cap is enforced while the body streams, so it surfaces here.
+    if (isResponseTooLarge(err)) throw new TdSynnexEcExpressError('TD SYNNEX response was too large', 'EC_PROVIDER_ERROR');
+    throw new TdSynnexEcExpressError('Could not reach TD SYNNEX', 'EC_PROVIDER_ERROR');
+  }
   return parsePnaResponse(text, creds); // parse handles soap:Fault even on HTTP 500
 }
 

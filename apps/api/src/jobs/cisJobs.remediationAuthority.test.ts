@@ -48,6 +48,8 @@ vi.mock('../services/sensitiveDataPolicyAuthority', async (importOriginal) => ({
 }));
 
 import { __testOnly } from './cisJobs';
+import { captureException } from '../services/sentry';
+import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 
 const ACTION = {
   id: 'action-1',
@@ -121,6 +123,25 @@ describe('CIS remediation device organization authority', () => {
       ACTION.requestedBy,
       { submittedOrgId: ACTION.orgId },
     );
+  });
+
+  it('fails the action with the refusal recorded, without an error report, when the tenant is not active', async () => {
+    selectMock
+      .mockReturnValueOnce(selectRows([ACTION]))
+      .mockReturnValueOnce(selectRows([{ id: ACTION.deviceId, orgId: ACTION.orgId }], true))
+      .mockReturnValueOnce(selectRows([ACTION], true));
+    queueCommandMock.mockRejectedValueOnce(new TenantInactiveCommandRefusedError(ACTION.deviceId, 'cis_remediation'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await __testOnly.processRemediationAction({ type: 'remediate-action', actionId: ACTION.id });
+
+      expect(result).toMatchObject({ actionId: ACTION.id, queued: false, commandId: null });
+      expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+      expect(captureException).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it('returns an approved action to pending when its approver no longer holds devices:execute', async () => {

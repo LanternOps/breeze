@@ -80,6 +80,7 @@ import {
   portalUsers,
 } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
+import { registerOrgCustomerDomainRoutes } from '../../routes/orgCustomerDomains';
 import { registerOrgPortalAccessRequestRoutes } from '../../routes/orgPortalAccessRequests';
 import { registerOrgPortalUsersRoutes } from '../../routes/orgPortalUsers';
 import { portalRoutes } from '../../routes/portal';
@@ -874,3 +875,66 @@ describe('portal self-registration (real DB, real routes, worker run directly)',
   });
 });
 
+
+// ---------------------------------------------------------------------------
+// The partner's Quick Support org: managed by Breeze, never a portal tenant
+// ---------------------------------------------------------------------------
+
+describe('the partner\'s Quick Support org gets no portal users through a customer domain', () => {
+  it('refuses the domain, ignores one already verified there, and refuses to approve a request there', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const token = await createAccessToken({
+      sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId: null, partnerId: env.partner.id,
+      scope: 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    });
+    const app = new Hono();
+    app.use('*', authMiddleware);
+    registerOrgCustomerDomainRoutes(app);
+    registerOrgPortalAccessRequestRoutes(app);
+    const call = (method: 'POST' | 'PATCH', path: string, body?: unknown) => app.request(path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const qs = (await createOrganization({ partnerId: env.partner.id, type: 'quick_support', name: 'Quick Support' }))!;
+    // A partner-level self-registration mode reaches every org without its own policy.
+    await admin().insert(portalAccessPolicies).values({ partnerId: env.partner.id, selfRegistrationMode: 'approval' });
+
+    // 1. A customer domain cannot be added to the Quick Support org.
+    const domain = newDomain();
+    const created = await call('POST', `/organizations/${qs.id}/customer-domains`, { domain, autoCreateContact: true });
+    expect(created.status, await created.clone().text()).toBe(409);
+    expect(await created.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(await admin().select().from(customerEmailDomains).where(eq(customerEmailDomains.domain, domain))).toEqual([]);
+
+    // 2. A domain verified there before this refusal routes no self-registration to it.
+    const verified = await verifyDomain({ id: qs.id, partnerId: env.partner.id });
+    const recheck = await call('POST', `/organizations/${qs.id}/customer-domains/${verified.id}/verification/check`, { method: 'dns_txt' });
+    expect(recheck.status, await recheck.clone().text()).toBe(409);
+    const email = `pat-${randomUUID().slice(0, 8)}@${verified.domain}`;
+    await submit(email);
+    expect(await runJobs()).toEqual(['ineligible']);
+    expect(mail.sent.filter((m) => m.to === email)).toEqual([]);
+    expect(await requestsFor(email)).toEqual([]);
+
+    // 3. A request already pending there cannot be approved, one by one or in a batch.
+    const future = new Date(Date.now() + 7 * 86_400_000);
+    const [pending] = await admin().insert(portalAccessRequests).values({
+      orgId: qs.id, email, source: 'self' as const, expiresAt: future,
+    }).returning({ id: portalAccessRequests.id });
+    const base = `/organizations/${qs.id}/portal-access-requests`;
+    const approved = await call('POST', `${base}/${pending!.id}/approve`);
+    expect(approved.status, await approved.clone().text()).toBe(409);
+    expect(await approved.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    const decided = await call('POST', `${base}/decide`, { requestIds: [pending!.id], decision: 'approve' });
+    expect(decided.status, await decided.clone().text()).toBe(409);
+    expect(await decided.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(await loginsFor(email)).toEqual([]);
+    const [request] = await requestsFor(email);
+    expect(request!.status).toBe('pending');
+
+    // Denying it still works: it removes, it grants nothing.
+    const denied = await call('POST', `${base}/${pending!.id}/deny`);
+    expect(denied.status, await denied.clone().text()).toBe(200);
+  });
+});

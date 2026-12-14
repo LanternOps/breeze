@@ -9,6 +9,7 @@ import {
   isPrivilegedRestoreCommandType,
   isRestoreHelperUpdateRequiredError,
   overrideIntegrityPayload,
+  restoreGateRefusesSnapshot,
   restoreIntegrityHelperRefusal,
 } from './backupRestoreGate';
 import type { RestoreIntegrity } from './backupRestoreIntegrity';
@@ -154,6 +155,26 @@ describe('gateForActor', () => {
     expect(gateForActor({ kind: 'allow' }, 'ai_agent')).toEqual({ kind: 'allow' });
     const refuse = { kind: 'refuse', code: 'attestation_pending', message: 'x' } as const;
     expect(gateForActor(refuse, 'user')).toBe(refuse);
+  });
+});
+
+describe('restoreGateRefusesSnapshot', () => {
+  it.each([
+    ['did not match its attestation', unattested('attestation_failed')],
+    ['is still being checked', unattested('pending')],
+    ['could not be resolved', null],
+  ])('is true for a snapshot that %s', (_name, integrity) => {
+    expect(restoreGateRefusesSnapshot(integrity)).toBe(true);
+  });
+
+  it.each([
+    ['server-verified', attested('server_verified')],
+    ['device-local (producer only)', attested('producer_only')],
+    ['written before attestations existed', unattested('unattested_legacy')],
+    ['without an attestation', unattested('unattested')],
+    ['earlier-install', { ...attested('producer_only'), producedByEarlierIncarnation: true } as RestoreIntegrity],
+  ])('is false for a %s snapshot, which can still be restored', (_name, integrity) => {
+    expect(restoreGateRefusesSnapshot(integrity)).toBe(false);
   });
 });
 

@@ -75,9 +75,9 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('./unassignedPool/protectedOrg', () => ({
-  isHoldingOrg: vi.fn(async () => {
-    state.events.push('isHoldingOrg');
-    return false;
+  managedOrgRefusal: vi.fn(async () => {
+    state.events.push('managedOrgRefusal');
+    return null;
   }),
 }));
 vi.mock('./partnerAdminRecipients', () => ({ listActivePartnerAdmins: vi.fn(async () => []) }));
@@ -85,7 +85,7 @@ vi.mock('./email', () => ({ getEmailService: vi.fn(() => null) }));
 vi.mock('./sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
 import * as dbModule from '../db';
-import { isHoldingOrg } from './unassignedPool/protectedOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { PROTECTED_ORG_ERROR } from './unassignedPool/orgType';
 import {
   PortalEntraProofError,
@@ -122,7 +122,7 @@ beforeEach(() => {
   state.selectRows = [];
   state.txError = null;
   state.depth = 0;
-  vi.mocked(isHoldingOrg).mockClear();
+  vi.mocked(managedOrgRefusal).mockClear();
   vi.mocked(dbModule.withDbTransaction).mockClear();
   vi.mocked(dbModule.withSystemDbAccessContext).mockClear();
   vi.mocked(dbModule.db.execute).mockClear();
@@ -141,9 +141,9 @@ describe('PortalEntraProofError', () => {
 
 describe('recordEntraTenantProof: refusals and error mapping', () => {
   it('maps a holding org to PORTAL_ENTRA_PROTECTED_ORG without opening a transaction', async () => {
-    vi.mocked(isHoldingOrg).mockImplementationOnce(async () => {
-      state.events.push('isHoldingOrg');
-      return true;
+    vi.mocked(managedOrgRefusal).mockImplementationOnce(async () => {
+      state.events.push('managedOrgRefusal');
+      return { error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const };
     });
 
     const err = await caught(recordEntraTenantProof(proofRun()));
@@ -152,7 +152,7 @@ describe('recordEntraTenantProof: refusals and error mapping', () => {
     expect(err).toMatchObject({ code: 'PORTAL_ENTRA_PROTECTED_ORG', httpStatus: 409, message: PROTECTED_ORG_ERROR.error });
     // The holding-org read runs under system scope (it reads organizations under
     // forced RLS), and nothing after it: no savepoint, no advisory lock.
-    expect(state.events).toEqual(['system:open', 'isHoldingOrg', 'system:close']);
+    expect(state.events).toEqual(['system:open', 'managedOrgRefusal', 'system:close']);
     expect(dbModule.withDbTransaction).not.toHaveBeenCalled();
     expect(dbModule.db.execute).not.toHaveBeenCalled();
   });
@@ -170,7 +170,7 @@ describe('recordEntraTenantProof: refusals and error mapping', () => {
     expect(err).toBeInstanceOf(PortalEntraProofError);
     expect(err).toMatchObject({ code: 'PORTAL_ENTRA_TENANT_PROVEN_ELSEWHERE', httpStatus: 409 });
     // The catch sits OUTSIDE the savepoint, inside the one system context.
-    expect(state.events).toEqual(['system:open', 'isHoldingOrg', 'tx', 'system:close']);
+    expect(state.events).toEqual(['system:open', 'managedOrgRefusal', 'tx', 'system:close']);
   });
 
   it('rethrows any other failure unchanged (a 23505 on another index is not a tenant conflict)', async () => {
@@ -236,7 +236,7 @@ describe('the per-org portal Entra mapping lock', () => {
     const err = await caught(recordEntraTenantProof(proofRun()));
     expect((err as Error).message).toMatch(/unexpected insert/);
 
-    expect(state.events).toEqual(['system:open', 'isHoldingOrg', 'tx', 'execute', 'execute', 'select', 'system:close']);
+    expect(state.events).toEqual(['system:open', 'managedOrgRefusal', 'tx', 'execute', 'execute', 'select', 'system:close']);
     const [tenantLock, orgLock] = executed();
     expect(tenantLock!.sql).toBe('SELECT pg_advisory_xact_lock(hashtext($1))');
     expect(tenantLock!.params).toEqual([`portal-entra-tenant:${TENANT.toLowerCase()}`]);
@@ -256,7 +256,7 @@ describe('proveEntraTenantFromM365Connection', () => {
   });
 
   it('a holding org is refused as PROTECTED_ORG before the connection lookup', async () => {
-    vi.mocked(isHoldingOrg).mockResolvedValueOnce(true);
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
     const err = await caught(proveEntraTenantFromM365Connection(ORG, USER));
     expect(err).toMatchObject({ code: 'PORTAL_ENTRA_PROTECTED_ORG', httpStatus: 409 });
     expect(state.events).not.toContain('select');

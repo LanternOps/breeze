@@ -8,6 +8,7 @@ import {
 } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { organizations, ticketFormOrgLinks, ticketForms } from '../db/schema';
+import { orgIdsOutsideCallerAccess, type OrgLinkCaller } from './orgLinkAccess';
 
 export type TicketFormRow = typeof ticketForms.$inferSelect;
 
@@ -19,7 +20,7 @@ export type TicketFormRow = typeof ticketForms.$inferSelect;
 export class TicketFormError extends Error {
   constructor(
     message: string,
-    public readonly status: 400 | 404
+    public readonly status: 400 | 403 | 404
   ) {
     super(message);
     this.name = 'TicketFormError';
@@ -163,8 +164,22 @@ export async function getTicketFormForOrg(
  * allowlist instead of having silently fallen off it. Ids that don't exist or
  * belong to another partner still 400 — and the system-context read makes
  * that error finally accurate.
+ *
+ * Caller org access: a link names an organization, and `caller` may change
+ * only the links of organizations its own access covers (see
+ * orgIdsOutsideCallerAccess: a selected-organization member or an OAuth client
+ * an organization has blocked is cut off from those organizations; an
+ * all-organization caller is not cut off from inactive ones). Naming such an
+ * organization is refused with 403; such an organization's existing link is
+ * kept on every save; and clearing the allowlist is refused while one exists,
+ * because "no links" would make the form visible to that organization.
  */
-export async function syncTicketFormOrgLinks(formId: string, orgIds: string[] | null, partnerId: string): Promise<void> {
+export async function syncTicketFormOrgLinks(
+  formId: string,
+  orgIds: string[] | null,
+  partnerId: string,
+  caller: OrgLinkCaller
+): Promise<void> {
   const dedupedIds = orgIds === null ? null : Array.from(new Set(orgIds));
 
   // Ownership-only validation read, on its own short-lived system transaction
@@ -189,11 +204,47 @@ export async function syncTicketFormOrgLinks(formId: string, orgIds: string[] | 
     }
   }
 
-  // Replace semantics: delete-all then bulk insert.
+  // Replace semantics for the links the caller may change; links of
+  // organizations outside its access are kept as they are.
   const write = async () => {
-    await db.delete(ticketFormOrgLinks).where(eq(ticketFormOrgLinks.formId, formId));
-    if (dedupedIds !== null && dedupedIds.length > 0) {
-      await db.insert(ticketFormOrgLinks).values(dedupedIds.map((orgId) => ({ formId, orgId })));
+    // The delta below is computed from the links read here, so two saves of
+    // the same form must not read concurrently: each would delete only the
+    // other's links and both could commit, leaving no links (visible to every
+    // organization). Locking the parent form row first makes a second save
+    // wait and then read the first one's committed links.
+    await db
+      .select({ id: ticketForms.id })
+      .from(ticketForms)
+      .where(eq(ticketForms.id, formId))
+      .for('update');
+    const existing = (
+      await db
+        .select({ orgId: ticketFormOrgLinks.orgId })
+        .from(ticketFormOrgLinks)
+        .where(eq(ticketFormOrgLinks.formId, formId))
+    ).map((r) => r.orgId);
+    const outside = await orgIdsOutsideCallerAccess(caller, [...existing, ...(dedupedIds ?? [])]);
+    if (dedupedIds !== null && dedupedIds.some((id) => outside.has(id))) {
+      throw new TicketFormError('visibleOrgIds may only name organizations this caller can access', 403);
+    }
+    const kept = existing.filter((id) => outside.has(id));
+    if ((dedupedIds === null || dedupedIds.length === 0) && kept.length > 0) {
+      throw new TicketFormError(
+        'This form is limited to organizations outside this caller\'s access, so its allowlist cannot be cleared',
+        403
+      );
+    }
+    const target = new Set([...(dedupedIds ?? []), ...kept]);
+    const toDelete = existing.filter((id) => !target.has(id));
+    const existingSet = new Set(existing);
+    const toInsert = [...target].filter((id) => !existingSet.has(id));
+    if (toDelete.length > 0) {
+      await db
+        .delete(ticketFormOrgLinks)
+        .where(and(eq(ticketFormOrgLinks.formId, formId), inArray(ticketFormOrgLinks.orgId, toDelete)));
+    }
+    if (toInsert.length > 0) {
+      await db.insert(ticketFormOrgLinks).values(toInsert.map((orgId) => ({ formId, orgId })));
     }
   };
 
@@ -226,12 +277,16 @@ export async function syncTicketFormOrgLinks(formId: string, orgIds: string[] | 
 /**
  * Link map for management-list responses: `Map<formId, orgId[]>` containing
  * ONLY the forms that have link rows (a form with no entry means "no
- * allowlist" / visible to all the partner's orgs). The map can never hold an
- * empty array — a form only gets a key when at least one link row exists —
- * so there is no distinct "empty allowlist" state to guard against; a
- * missing key IS the all-orgs state.
+ * allowlist" / visible to all the partner's orgs). A form only gets a key
+ * when at least one link row exists, so a missing key IS the all-orgs state.
+ *
+ * Only the links `caller` may see are listed: links of organizations outside
+ * its own access (orgIdsOutsideCallerAccess) are left out. A form whose links
+ * all name such organizations keeps its key with an EMPTY array — it is
+ * limited, just not to any organization this caller can see — so it never
+ * reads as the all-orgs state.
  */
-export async function getTicketFormOrgLinkMap(formIds: string[]): Promise<Map<string, string[]>> {
+export async function getTicketFormOrgLinkMap(formIds: string[], caller: OrgLinkCaller): Promise<Map<string, string[]>> {
   if (formIds.length === 0) return new Map();
   const rows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() =>
@@ -242,11 +297,12 @@ export async function getTicketFormOrgLinkMap(formIds: string[]): Promise<Map<st
         .limit(10_000)
     )
   );
+  const outside = await orgIdsOutsideCallerAccess(caller, rows.map((r) => r.orgId));
   const map = new Map<string, string[]>();
   for (const row of rows) {
-    const list = map.get(row.formId);
-    if (list) list.push(row.orgId);
-    else map.set(row.formId, [row.orgId]);
+    const list = map.get(row.formId) ?? [];
+    if (!outside.has(row.orgId)) list.push(row.orgId);
+    map.set(row.formId, list);
   }
   return map;
 }

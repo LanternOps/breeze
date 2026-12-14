@@ -12,7 +12,8 @@
  * underneath) and the config-policy assignment expansion.
  */
 import './setup';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { sql } from 'drizzle-orm';
 
 import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -140,6 +141,11 @@ beforeEach(async () => {
 });
 
 describe('a group that references another group is judged on the referenced group\'s rules', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('one hop: refused, with the referenced group named as the cause in the audit row', async () => {
     const a = await hostnameGroup();
     const b = await referencing('equals', a);
@@ -202,6 +208,25 @@ describe('a group that references another group is judged on the referenced grou
     expect(await auditDetails(SCRIPT_RUN_REFUSED_ACTION, y)).toMatchObject({ reason: 'cycle' });
   }, 10_000);
 
+  it('a cycle behind a hostname rule is refused as a cycle, not as device-reported fields', async () => {
+    const x = await seedGroup({ type: 'static' });
+    const y = await referencing('equals', x);
+    await getTestDb().execute(sql`
+      UPDATE device_groups SET type = 'dynamic', filter_conditions = ${JSON.stringify(all(cond('groupId', 'equals', y)))}::jsonb,
+        filter_fields_used = '{groupId}' WHERE id = ${x}
+    `);
+    const h = await seedGroup({
+      filter: all(cond('hostname', 'contains', 'pos'), cond('groupId', 'equals', x)),
+      fieldsUsed: ['hostname', 'groupId'],
+      members: ruleMembers(d1, d2),
+    });
+
+    await expectRefusedScriptRun(h);
+    expect(await auditDetails(SCRIPT_RUN_REFUSED_ACTION, h)).toMatchObject({ reason: 'cycle' });
+    const { refusedGroups } = await withDbAccessContext(orgContext(orgId), () => resolveExecutionSafeGroupIds([h], { members: { scope: 'group' } }));
+    expect(refusedGroups).toEqual([expect.objectContaining({ id: h, reason: 'cycle' })]);
+  }, 10_000);
+
   it('a chain past the bound of 50 groups is refused; one at the bound is allowed', async () => {
     const chain = async (length: number) => {
       let next = await seedGroup({ type: 'static', members: manualMembers(d1) });
@@ -243,6 +268,11 @@ describe('a group that references another group is judged on the referenced grou
 });
 
 describe('a group is judged on its current rules', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it.each([['empty', []], ['stale', ['osType']]] as Array<[string, string[]]>)(
     'refused when its rules use a refused field and the stored field list is %s', async (_label, fieldsUsed) => {
       const g = await seedGroup({ filter: all(cond('hostname', 'contains', 'pos')), fieldsUsed, members: ruleMembers(d1, d2) });
@@ -274,6 +304,15 @@ describe('a group is judged on whether its current definition explains its membe
     expect((await expandPolicyAssignment(converted)).refusedGroups).toEqual([expect.objectContaining({ id: converted, reason: 'unexplained_members' })]);
 
     const result = await runScript([manual]);
+    expect(result.ok && new Set(result.deviceIds)).toEqual(new Set([d1, d2]));
+  });
+
+  it('a dynamic group changed to static is not judged on its old rule or field list (#13373)', async () => {
+    const former = await seedGroup({
+      type: 'static', filter: all(cond('hostname', 'contains', 'pos')), fieldsUsed: ['hostname'], members: manualMembers(d1, d2),
+    });
+
+    const result = await runScript([former]);
     expect(result.ok && new Set(result.deviceIds)).toEqual(new Set([d1, d2]));
   });
 

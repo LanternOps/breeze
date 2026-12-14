@@ -5,6 +5,7 @@
  * restore_as_vm, instant_boot_vm, get_vm_restore_estimate
  */
 
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import {
   backupSnapshots,
@@ -165,6 +166,10 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
           targetDeviceId: rebuildHostDeviceId,
         }));
         if (rebuildDenied) return rebuildDenied;
+        if (snapshotResult.snapshot.coverageKind === 'seed_checkpoint') {
+          const refusal = checkpointRestoreRefusal(snapshotResult.snapshot, 'full');
+          return JSON.stringify({ error: refusal.code, message: refusal.error });
+        }
 
         // `identity` is deliberately not read from the input: the server forces
         // `identity: 'new'` for engine-produced images (spec §9).
@@ -246,6 +251,9 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       // same org; a cross-site target needs backup:cross_site_restore (route parity).
       const targetDenied = restoreDenied(await authorizeAiRestore(auth, { snapshot, targetDeviceId }));
       if (targetDenied) return targetDenied;
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
+      }
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({
@@ -390,6 +398,9 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       // same org; a cross-site target needs backup:cross_site_restore (route parity).
       const targetDenied = restoreDenied(await authorizeAiRestore(auth, { snapshot, targetDeviceId }));
       if (targetDenied) return targetDenied;
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
+      }
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({

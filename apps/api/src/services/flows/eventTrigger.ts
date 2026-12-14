@@ -30,7 +30,9 @@
  *     liveness (`liveOrgCondition`: active/trial, not deleted; read once per
  *     event, only when an org-owned flow would start): a suspended or deleted
  *     org's own flows stop with it, its org type does not matter (the type
- *     exclusions are partner-wide fan-out only). Then `createFlowRun` with
+ *     exclusions are partner-wide fan-out only). An alert event whose rule
+ *     reached the device through a group starts a flow only for the group's
+ *     execution members (`alertRuleGroupReach.ts`). Then `createFlowRun` with
  *     dedupe `event:<event.id>` — a redelivered event is a duplicate, never a
  *     second run.
  * Throws on DB failure (the queue retries; dedupe makes the retry idempotent
@@ -49,6 +51,7 @@ import type { DurableEventSubscriber } from '../eventSubscriberRegistry';
 import { MAX_FLOW_CHAIN_DEPTH } from './flowExecutionContext';
 import { isFlowAdmissionRefusal } from '@breeze/shared';
 import { recordAlertDeviceConsumerSkipped } from '../alertDeviceConsumerMetrics';
+import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../alertRuleGroupReach';
 import { recordFlowChainDepthRefused, recordFlowEventAdmissionRefused } from './flowTriggerMetrics';
 import { nullFlowInputs } from './inputDefaults';
 import { createFlowRun } from './runService';
@@ -191,6 +194,7 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
   const occurrenceEventKey = eventOccurrenceKey(event.id);
   const occurrenceAt = eventInstant(event.metadata?.timestamp);
   let orgLive: boolean | null = null;
+  let alertReach: AlertRuleGroupReach | undefined;
   let firstError: unknown = null;
   for (const flow of candidates) {
     // No self-trigger, whatever the event type (Decision 14).
@@ -213,6 +217,20 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
       });
       recordAlertDeviceConsumerSkipped('flow');
       continue;
+    }
+    // An alert whose rule reached the device through a group starts a flow
+    // only for the group's execution members (alertRuleGroupReach.ts). Judged
+    // once per event, and only once a flow would start.
+    if (String(event.type).startsWith('alert.')) {
+      const payload = event.payload as { alertId?: unknown; deviceId: string };
+      alertReach ??= await system(() => alertRuleGroupReach(payload.alertId, payload.deviceId), 'flows.eventTrigger.alertRuleGroup');
+      if (!alertReach.acts) {
+        console.warn(`${LOG} Skipping flow ${flow.id}: ${ALERT_RULE_GROUP_SKIP_REASON}`, {
+          reason: ALERT_RULE_GROUP_SKIP_REASON, flowId: flow.id, eventId: event.id, orgId: event.orgId,
+          deviceId: payload.deviceId, ruleId: alertReach.ruleId, groupId: alertReach.groupId, why: alertReach.why,
+        });
+        continue;
+      }
     }
     if (chainDepth > MAX_FLOW_CHAIN_DEPTH) {
       console.warn(`${LOG} chain depth ${chainDepth} > ${MAX_FLOW_CHAIN_DEPTH}: flow ${flow.id} not started for event ${event.id} (caused by run ${causedByRunId})`);

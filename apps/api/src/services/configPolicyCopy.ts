@@ -11,6 +11,8 @@
  *    own parent, if any, supplies them.
  *  - A link the new owner cannot carry is left behind and listed in `dropped`
  *    with a reason code (owner decision Q2). The copy is not refused for it.
+ *    An organization copying an MSP-managed policy also leaves behind every
+ *    link whose MSP-kept values its read withheld (`protected_values_withheld`).
  *
  * ONE PLAN, TWO MODES. `planCopy` decides every link, read-only, before the
  * mode is looked at. A dry run returns that plan; a real run writes exactly its
@@ -27,10 +29,16 @@
  *     write access to that organization, or `canManagePartnerWidePolicies` for
  *     the MSP. A copy stays under the source's MSP.
  *  4. The parent, as on create: readable, compatible with the new owner, and
- *     the create's HP CMSL and vendor-update gates for a parent that arms them.
+ *     the create's HP CMSL, vendor-update, security-agent, PAM, automation and
+ *     executable-rules gates for a parent that arms or carries them.
  *  5. Each carried link re-runs the write's arming gates for this caller:
- *     auto-quarantine, security agents and vendor updates. A refusal there is a
- *     403 in both modes: it is about the caller, not the owner. The
+ *     auto-quarantine, security agents, vendor updates, PAM settings
+ *     (pam.manage_policy with MFA), a software policy link whose executable
+ *     rules are in force (pam.manage_policy with MFA), scripts:execute for an
+ *     automation or compliance link that runs a script or a command, and
+ *     devices:execute with MFA for an automation link that deploys software. A
+ *     refusal there is a 403 in both modes: it is about the caller, not the
+ *     owner. The
  *     auto-quarantine authority is stamped from this session, never carried.
  *
  * HP LICENCE CONSENT. A copy never records acceptance of HP's licence on
@@ -52,6 +60,11 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  assertConfigPolicyCodeAuthoringAllowed,
+  codeAuthorityFor,
+  ConfigPolicyCodeAuthoringError,
+} from './configPolicyCodeAuthoring';
+import {
   ORG_SCOPED_ONLY_FEATURE_TYPES,
   type ConfigFeatureType,
 } from '@breeze/shared';
@@ -71,7 +84,11 @@ import {
   createConfigPolicy,
   getConfigPolicy,
   parentPolicyArmsOemUpdates,
+  parentPolicyArmsSecurityAgents,
+  parentPolicyCarriesPamLink,
   parentPolicyEnablesHpCmslCollection,
+  parentPolicyRunsDeviceActingAutomation,
+  parentPolicyBringsExecutableRules,
   validateFeaturePolicyExists,
   featureLinkSettingsWritable,
   BackupDestinationNotInOrgError,
@@ -79,9 +96,15 @@ import {
   ComplianceRegistryPathNotCollectedError,
   DuplicateComplianceItemNameError,
   WarrantyConsentError,
+  PamLinkWriteError,
   PARTNER_LINKABLE_FEATURE_TYPES,
   type FeatureLinkWriteOptions,
 } from './configurationPolicy';
+import { checkPamLinkWriteAllowed } from '../routes/configurationPolicies/pamLinkGate';
+import {
+  checkExecutableRulesArmAllowed,
+  linkBringsExecutableRules,
+} from '../routes/configurationPolicies/executableRulesGate';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { InvalidParentPolicyError, isCompatibleParent } from './configPolicyOwnership';
@@ -94,7 +117,12 @@ import { brandingWriteError } from './helperBranding';
 import { checkSecurityRuleSetsWrite } from '../routes/configurationPolicies/securityRuleSetGate';
 import { checkSecurityQuarantineWrite } from '../routes/configurationPolicies/securityQuarantineGate';
 import { checkHpCmslWriteAllowed } from '../routes/configurationPolicies/hpCmslGate';
-import { mayArmSecurityAgents } from '../routes/configurationPolicies/securityAgentsGate';
+import { checkSecurityAgentsArmAllowed, mayArmSecurityAgents } from '../routes/configurationPolicies/securityAgentsGate';
+import {
+  automationWriteActsOnDevicesBeyond,
+  checkAutomationExecuteAllowed,
+  checkAutomationReachAllowed,
+} from '../routes/configurationPolicies/automationExecuteGate';
 import {
   checkOemUpdatesArmAllowed,
   mayArmOemUpdates,
@@ -104,6 +132,7 @@ import { checkSecurityAgentsLinkWrite, SecurityAgentsLinkWriteError } from './se
 import { checkOemUpdatesLinkWrite, OemUpdatesLinkWriteError } from './oemUpdates/oemUpdatesLinkWrite';
 import { readOwnerCatalog } from './securityAgents/managedPolicyOwnerCatalog';
 import { desiredManagedPolicy } from './securityAgents/managedPolicyGenerator';
+import { featureLinkValuesWithheld } from './configPolicyLinkProjection';
 
 export type ConfigPolicyCopyDrop = { featureType: ConfigFeatureType; reason: ConfigPolicyCopyDropReason };
 
@@ -206,9 +235,13 @@ export async function copyConfigPolicy(
     ) {
       throw invalidParent();
     }
-    // The create's doors (#5511 D4, #11070): a child of an armed parent is armed.
+    // The create's doors (#5511 D4, #11070, #13622): a child of an armed parent is armed.
     if (await parentPolicyEnablesHpCmslCollection(parentId)) gate(checkHpCmslWriteAllowed(auth, opts.permissions));
     if (await parentPolicyArmsOemUpdates(parentId)) gate(checkOemUpdatesArmAllowed(auth, opts.permissions));
+    if (await parentPolicyArmsSecurityAgents(parentId)) gate(checkSecurityAgentsArmAllowed(auth, opts.permissions));
+    // A child inherits its parent's pam link whole (pam.manage_policy + MFA).
+    if (await parentPolicyCarriesPamLink(parentId)) gate(checkPamLinkWriteAllowed(auth, opts.permissions));
+    if (await parentPolicyRunsDeviceActingAutomation(parentId)) gate(checkAutomationReachAllowed(auth, opts.permissions));
     parent = { id: row.id, featureLinks: row.featureLinks as ReadonlyArray<SourceLink> };
   }
 
@@ -216,6 +249,15 @@ export async function copyConfigPolicy(
     { auth, permissions: opts.permissions, owner, sourceOrgId: source.orgId ?? null, parent },
     source.featureLinks as ReadonlyArray<SourceLink>,
   );
+
+  // A child with no software_policy link of its own inherits its parent's
+  // whole (pam.manage_policy + MFA when that software policy's executable
+  // rules are in force). A copy that carries its own link overrides it; the
+  // carried link was judged in the plan. Before either mode returns.
+  if (parentId && !plan.carried.some((link) => link.featureType === 'software_policy')
+    && await parentPolicyBringsExecutableRules(parentId)) {
+    gate(checkExecutableRulesArmAllowed(auth, opts.permissions));
+  }
 
   // From the plan, like `dropped`, so both modes say the same.
   const notices: ConfigPolicyCopyNotice[] = plan.carried.flatMap((link) => (
@@ -308,6 +350,13 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
   const { auth, permissions, owner } = ctx;
   const partnerOwned = owner.orgId === null;
 
+  // An organization reads an MSP-managed source through the display-safe
+  // projection (configPolicyLinkProjection.ts). A link that lost values there
+  // is not copied: the copy must not hold a half-feature (a command action
+  // with no command), and the withheld values never reach a policy the
+  // organization can read.
+  if (featureLinkValuesWithheld(link)) return { drop: 'protected_values_withheld' };
+
   // An org-only feature (OneDrive Helper) cannot live on an MSP-managed policy.
   if (partnerOwned && ORG_SCOPED_ONLY_FEATURE_TYPES.has(featureType)) return { drop: 'org_only_feature' };
 
@@ -342,17 +391,22 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
     }
 
     case 'automation': {
+      // A carried automation that runs a script or command or deploys software
+      // is the copier's to authorize, as on the feature-link write: devices.execute + MFA.
+      if (await automationWriteActsOnDevicesBeyond(null, inlineSettings)) gate(checkAutomationExecuteAllowed(auth, permissions));
       const items = isRecord(inlineSettings) && Array.isArray(inlineSettings.items) ? inlineSettings.items : [];
       const actions = items.flatMap((item) => normalizeAutomationActions(isRecord(item) ? item.actions ?? [] : []));
-      return (await ownerMayUseReferences(owner, actions)) ? carry() : { drop: 'linked_item_unavailable' };
+      if (!(await ownerMayUseReferences(owner, actions))) return { drop: 'linked_item_unavailable' };
+      return (await copierMayAuthorCode(ctx, featureType, inlineSettings, options)) ? carry() : { drop: 'linked_item_unavailable' };
     }
 
     case 'compliance': {
       // Each remediation script and catalog package must be one the new owner
       // may use, by the same reference rule automations use.
-      return (await ownerMayUseReferences(owner, complianceRemediationReferences(inlineSettings)))
-        ? carry()
-        : { drop: 'linked_item_unavailable' };
+      if (!(await ownerMayUseReferences(owner, complianceRemediationReferences(inlineSettings)))) {
+        return { drop: 'linked_item_unavailable' };
+      }
+      return (await copierMayAuthorCode(ctx, featureType, inlineSettings, options)) ? carry() : { drop: 'linked_item_unavailable' };
     }
 
     case 'security': {
@@ -453,6 +507,24 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
       return carry();
     }
 
+    case 'pam': {
+      // PAM settings decide elevation capture wherever the copy is applied:
+      // carrying them is writing the link (pam.manage_policy + MFA). The
+      // refusal is about the caller, so it is a 403 in both modes.
+      gate(checkPamLinkWriteAllowed(auth, permissions));
+      // The write judges the same authority again (configPolicyPamLink.ts).
+      options.codeAuthority = codeAuthorityFor(auth, permissions);
+      return carry();
+    }
+
+    case 'software_policy': {
+      // A software policy whose executable allow/deny rules are in force decides
+      // elevation requests wherever the copy is applied: carrying the link is
+      // writing it (pam.manage_policy + MFA). A 403 in both modes.
+      if (await linkBringsExecutableRules(featurePolicyId)) gate(checkExecutableRulesArmAllowed(auth, permissions));
+      return carry();
+    }
+
     case 'onedrive_helper': {
       // The Microsoft 365 tenant and the libraries are the source
       // organization's own (one tenant per organization). In another
@@ -467,12 +539,10 @@ async function planLink(ctx: PlanContext, featureType: ConfigFeatureType, link: 
     // reference is featurePolicyId, validated above.
     case 'patch':
     case 'maintenance':
-    case 'software_policy':
     case 'sensitive_data':
     case 'peripheral_control':
     case 'event_log':
     case 'remote_access':
-    case 'pam':
     case 'vulnerability':
     case 'device_lifecycle':
     case 'hardware_monitoring':
@@ -526,6 +596,31 @@ function complianceRemediationReferences(settings: unknown): AutomationAction[] 
     }
   }
   return actions;
+}
+
+/**
+ * A link that runs a script or a command needs the copier's own scripts:execute,
+ * and one that deploys software the copier's devices:execute and MFA (refused,
+ * in both modes: it is about the caller), plus access to each script it names
+ * (left behind when not, like any other unusable reference). The write
+ * re-checks with the same authority.
+ */
+async function copierMayAuthorCode(
+  ctx: PlanContext,
+  featureType: ConfigFeatureType,
+  inlineSettings: unknown,
+  options: FeatureLinkWriteOptions,
+): Promise<boolean> {
+  const authority = codeAuthorityFor(ctx.auth, ctx.permissions);
+  try {
+    await assertConfigPolicyCodeAuthoringAllowed(db, featureType, inlineSettings, authority);
+  } catch (err) {
+    if (!(err instanceof ConfigPolicyCodeAuthoringError)) throw err;
+    if (err.status === 403) throw refuse(403, err.body);
+    return false;
+  }
+  options.codeAuthority = authority;
+  return true;
 }
 
 /** Whether the new owner may use every script, package and channel these actions name. */
@@ -586,9 +681,11 @@ async function writeCopy(
     if (err instanceof SecurityAgentsLinkWriteError || err instanceof OemUpdatesLinkWriteError) {
       throw refuse(err.status === 403 ? 403 : 400, err.body as Record<string, unknown>);
     }
+    if (err instanceof PamLinkWriteError) throw refuse(403, err.body);
     if (err instanceof AutomationReferenceAuthorizationError) {
       throw refuse(400, { error: 'Unknown or unauthorized automation reference' });
     }
+    if (err instanceof ConfigPolicyCodeAuthoringError) throw refuse(err.status, err.body);
     if (err instanceof BackupDestinationNotInOrgError) throw refuse(400, { error: err.message, code: err.code });
     if (err instanceof WarrantyConsentError) throw refuse(400, { error: err.message, code: err.code });
     // Backstop for the settings check the plan ran (featureLinkSettingsWritable).

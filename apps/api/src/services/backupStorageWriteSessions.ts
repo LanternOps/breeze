@@ -68,14 +68,18 @@ import {
   ObjectExistsError,
   abortMultipartUpload,
   completeMultipartUpload,
+  createHeadReader,
+  isHeadForbidden,
   createMultipartUpload,
   deleteKeys,
   listKeysUnderPrefix,
   listMultipartUploads,
   presignPutObject,
   presignUploadPart,
+  type CompletedPart,
+  type HeadMetadata,
+  type PutDigest,
   type ConfirmedSse,
-  type PresignedWrite,
   type StorageProviderConfig,
   type WriteSse,
 } from './backupStoragePresign';
@@ -102,9 +106,9 @@ import { BACKUP_WRITE_GATED_COMMAND_TYPES, MIN_BACKUP_WRITE_PROTOCOL_VERSION } f
 
 // ── Contract constants ──────────────────────────────────────────────────────
 
-export const STORAGE_WRITE_CAPABILITIES = ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume'] as const;
+export const STORAGE_WRITE_CAPABILITIES = ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'] as const;
 export const STORAGE_WRITE_PART_SIZE_BYTES = 64 * 1024 * 1024;
-/** Lifetime ceilings of one write session (calls, and presigned URLs issued). */
+/** Lifetime ceilings of one write session (calls, and presigned URLs issued or HEADs requested). */
 export const STORAGE_WRITE_SESSION_MAX_CALLS = 200_000;
 export const STORAGE_WRITE_SESSION_MAX_OBJECTS = 2_000_000;
 /**
@@ -366,11 +370,11 @@ function sseFromPlan(plan: unknown): WriteSse {
 // ── Dependencies ────────────────────────────────────────────────────────────
 
 export interface WriteStorage {
-  presignPut(cfg: StorageProviderConfig, key: string, size: number, sse: WriteSse, opts: { expiresInSeconds: number; ifNoneMatch: boolean }): Promise<PresignedWrite>;
-  presignPart(cfg: StorageProviderConfig, key: string, uploadId: string, partNumber: number, size: number, expiresInSeconds: number): Promise<PresignedWrite>;
+  presignPut: typeof presignPutObject;
+  presignPart: typeof presignUploadPart;
   presignGet(cfg: StorageProviderConfig, key: string, expiresInSeconds: number): Promise<string>;
-  createMultipart(cfg: StorageProviderConfig, key: string, sse: WriteSse): Promise<{ uploadId: string; encryption: ConfirmedSse }>;
-  completeMultipart(cfg: StorageProviderConfig, key: string, uploadId: string, parts: Array<{ partNumber: number; etag: string }>, opts: { ifNoneMatch: boolean }): Promise<void>;
+  createMultipart: typeof createMultipartUpload;
+  completeMultipart: typeof completeMultipartUpload;
   abortMultipart(cfg: StorageProviderConfig, key: string, uploadId: string): Promise<void>;
   listMultipart(cfg: StorageProviderConfig, prefix: string): Promise<Array<{ key: string; uploadId: string }>>;
   listKeys(cfg: StorageProviderConfig, prefix: string, opts: { maxKeys: number; continuationToken?: string | null }): Promise<{ keys: string[]; nextToken: string | null }>;
@@ -844,8 +848,8 @@ function previousWriterActive(horizon: Date, now: Date): WriteFailure {
 
 export type WriteResolveRequest =
   | { method: 'GET'; key: string }
-  | { method: 'PUT'; key: string; size: number }
-  | { method: 'UPLOAD_PART'; key: string; uploadId: string; partNumber: number; size: number };
+  | ({ method: 'PUT'; key: string; size: number } & PutDigest)
+  | { method: 'UPLOAD_PART'; key: string; uploadId: string; partNumber: number; size: number; sha256?: string };
 
 export type WriteResolvedObject = {
   key: string;
@@ -979,9 +983,10 @@ export async function resolveWriteSessionObjects(
     const signed = request.method === 'PUT'
       ? await deps.storage.presignPut(destination.providerConfig, physicalKey, request.size, destination.sse, {
         expiresInSeconds: ttl,
+        ...(request.sha256 ? { sha256: request.sha256 } : request.md5 ? { md5: request.md5 } : {}),
         ifNoneMatch: session.conditionalWrites === true,
       })
-      : await deps.storage.presignPart(destination.providerConfig, physicalKey, request.uploadId, request.partNumber, request.size, ttl);
+      : await deps.storage.presignPart(destination.providerConfig, physicalKey, request.uploadId, request.partNumber, request.size, ttl, request.sha256);
     const expiry = new Date(now.getTime() + ttl * 1000);
     if (!horizon || expiry > horizon) horizon = expiry;
     expiries.push(expiry);
@@ -1105,6 +1110,7 @@ export async function createWriteSessionMultipart(
   key: string,
   run: OrgRunner,
   deps: WriteSessionDeps = defaultWriteSessionDeps,
+  checksumAlgorithm?: 'SHA256',
 ): Promise<{ status: 200; body: { uploadId: string; appliedEncryption: AppliedEncryption | null } } | WriteFailure> {
   const keyDecision = authorizeWriteKey(key, session.reservationSnapshotId ?? '');
   if (keyDecision !== 'ok') return { status: 403, code: keyDecision };
@@ -1147,7 +1153,7 @@ export async function createWriteSessionMultipart(
   let uploadId: string;
   let confirmed: ConfirmedSse;
   try {
-    ({ uploadId, encryption: confirmed } = await deps.storage.createMultipart(prepared.destination.providerConfig, prepared.physicalKey, prepared.destination.sse));
+    ({ uploadId, encryption: confirmed } = await deps.storage.createMultipart(prepared.destination.providerConfig, prepared.physicalKey, prepared.destination.sse, checksumAlgorithm));
   } catch (err) {
     logStorageFailure('multipart create failed', session.id, err);
     await run(() => db.update(backupStorageSessionUploads).set({ state: 'aborted', updatedAt: new Date() })
@@ -1169,18 +1175,29 @@ export async function createWriteSessionMultipart(
   return { status: 200, body: { uploadId, appliedEncryption: appliedEncryptionOf(prepared.destination.sse, confirmed) } };
 }
 
-export function validateCompletedParts(parts: unknown): Array<{ partNumber: number; etag: string }> | null {
+/** Node decodes loose base64, including URL-safe text. Require the canonical padded form. */
+export function isStorageDigest(value: unknown, bytes: 16 | 32): value is string {
+  if (typeof value !== 'string' || value.length !== (bytes === 16 ? 24 : 44)) return false;
+  const raw = Buffer.from(value, 'base64');
+  return raw.length === bytes && raw.toString('base64') === value;
+}
+
+export function validateCompletedParts(parts: unknown): CompletedPart[] | null {
   if (!Array.isArray(parts) || parts.length < 1 || parts.length > MAX_PARTS) return null;
   const seen = new Set<number>();
-  const out: Array<{ partNumber: number; etag: string }> = [];
+  const out: CompletedPart[] = [];
   for (const p of parts) {
     if (!p || typeof p !== 'object') return null;
-    const { partNumber, etag } = p as Record<string, unknown>;
+    const { partNumber, etag, sha256, md5 } = p as Record<string, unknown>;
+    if (md5 !== undefined || (sha256 !== undefined && !isStorageDigest(sha256, 32))) return null;
     if (!Number.isInteger(partNumber) || (partNumber as number) < 1 || (partNumber as number) > MAX_PARTS) return null;
     if (typeof etag !== 'string' || etag.length < 1 || etag.length > 256) return null;
     if (seen.has(partNumber as number)) return null;
     seen.add(partNumber as number);
-    out.push({ partNumber: partNumber as number, etag });
+    // S3 additional checksums require every part, numbered consecutively from one.
+    if ((sha256 !== undefined) !== (parts[0].sha256 !== undefined)) return null;
+    if (sha256 !== undefined && (partNumber as number) > parts.length) return null;
+    out.push({ partNumber: partNumber as number, etag, ...(sha256 ? { sha256 } : {}) });
   }
   return out;
 }
@@ -1189,7 +1206,7 @@ export async function completeWriteSessionMultipart(
   session: StorageSessionRow,
   key: string,
   uploadId: string,
-  parts: Array<{ partNumber: number; etag: string }>,
+  parts: CompletedPart[],
   run: OrgRunner,
   deps: WriteSessionDeps = defaultWriteSessionDeps,
 ): Promise<{ status: 200; body: Record<string, never> } | WriteFailure> {
@@ -1282,6 +1299,71 @@ export async function abortWriteSessionMultipart(
   await run(() => db.update(backupStorageSessionUploads).set({ state: 'aborted', updatedAt: new Date() })
     .where(and(eq(backupStorageSessionUploads.id, prepared.rowId), inArray(backupStorageSessionUploads.state, ['creating', 'open']))));
   return { status: 200, body: {} };
+}
+
+type HeadDenial = {
+  key: string;
+  code: Exclude<WriteKeyDecision, 'ok'> | 'key_too_long' | 'not_found' | 'forbidden';
+};
+
+/** Metadata reads are confined to this reservation, even when the session has base control keys. */
+export async function headWriteSessionObjects(
+  session: StorageSessionRow,
+  reservation: SnapshotIdReservation,
+  keys: string[],
+  run: OrgRunner,
+  reader = createHeadReader,
+): Promise<{ status: 200; body: {
+  objects: Array<HeadMetadata & { key: string }>;
+  denied: HeadDenial[];
+} } | WriteFailure> {
+  const denied: HeadDenial[] = [];
+  const granted: Array<{ key: string; physical: string }> = [];
+  const prepared = await run(async (): Promise<ResolvedDestination | WriteFailure> => {
+    const destination = await sessionDestination(session);
+    if (!destination) return { status: 410, code: 'storage_changed' };
+    const root = await reservationKeyRoot(session, reservation);
+    if ('status' in root) return root;
+    for (const key of keys) {
+      const code = authorizeWriteKey(key, reservation.snapshotId);
+      if (code !== 'ok') {
+        denied.push({ key, code });
+        continue;
+      }
+      const physical = physicalKeyFor(root, key);
+      if (!physicalKeyFits(physical)) denied.push({ key, code: 'key_too_long' });
+      else granted.push({ key, physical });
+    }
+    return await consume(session, granted.length, new Date()) ?? destination;
+  });
+  if ('status' in prepared) return prepared;
+
+  const objects: Array<HeadMetadata & { key: string }> = [];
+  try {
+    const head = reader(prepared.providerConfig);
+    // Limit concurrent provider calls per batch, with no org transaction held.
+    const parallel = 8;
+    for (let i = 0; i < granted.length; i += parallel) {
+      const batch = granted.slice(i, i + parallel);
+      const results = await Promise.all(batch.map(async ({ physical }) => {
+        try {
+          return await head(physical) ?? 'not_found';
+        } catch (err) {
+          if (isHeadForbidden(err)) return 'forbidden';
+          throw err;
+        }
+      }));
+      results.forEach((metadata, index) => {
+        const { key } = batch[index]!;
+        if (typeof metadata === 'string') denied.push({ key, code: metadata });
+        else objects.push({ key, ...metadata });
+      });
+    }
+  } catch (err) {
+    logStorageFailure('object head failed', session.id, err);
+    return { status: 502, code: 'storage_error' };
+  }
+  return { status: 200, body: { objects, denied } };
 }
 
 export async function listWriteSessionPrefix(

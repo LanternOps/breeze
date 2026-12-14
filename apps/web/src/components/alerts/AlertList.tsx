@@ -10,7 +10,6 @@ import {
   XCircle,
   BellOff,
   MoreHorizontal,
-  ExternalLink,
   Calendar,
   GitBranch,
   Activity,
@@ -37,6 +36,7 @@ import type { AlertAiVerdictSummaryDto } from '@breeze/shared';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import AlertSubjectChip, { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 import { EntityLink } from '@/components/shared/EntityLink';
+import { DeviceCell } from '@/components/shared/list';
 
 export type { AlertSeverity, AlertStatus };
 
@@ -671,15 +671,9 @@ export default function AlertList({
                       />
                     </td>
                     <td className="max-w-[160px] px-4 py-3">
-                      {isDeviceAlert(alert) ? <a
-                        href={`/devices/${alert.deviceId}`}
-                        onClick={e => e.stopPropagation()}
-                        className="flex items-center gap-1 text-sm font-medium hover:underline min-w-0"
-                        title={alert.deviceName}
-                      >
-                        <span className="truncate">{alert.deviceName}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                      </a> : <AlertSubjectChip {...alert} />}
+                      {isDeviceAlert(alert) ? (
+                        <DeviceCell device={{ id: alert.deviceId, name: alert.deviceName }} showOrg={false} />
+                      ) : <AlertSubjectChip {...alert} />}
                     </td>
                     {showOrgColumn && (
                       <td className="max-w-[140px] px-4 py-3">

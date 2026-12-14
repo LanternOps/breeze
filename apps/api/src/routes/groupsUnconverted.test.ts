@@ -109,9 +109,12 @@ describe('listUnconvertedSavedFilters', () => {
     expect(readOrgRuleGroups).toHaveBeenCalledTimes(2);
     expect(vi.mocked(readOrgRuleGroups).mock.calls.map(([orgId]) => orgId)).toEqual([ORG_A, ORG_B]);
     expect(checkConvertedOrgGroup).toHaveBeenCalledTimes(4);
-    for (const [, reads] of vi.mocked(checkConvertedOrgGroup).mock.calls) {
-      expect(reads?.orgRules).toEqual([expect.objectContaining({ id: 'rule-group' })]);
-    }
+    const indexes = vi.mocked(checkConvertedOrgGroup).mock.calls.map(([, reads]) => reads?.orgIndex);
+    for (const index of indexes) expect(index?.rules).toEqual([expect.objectContaining({ id: 'rule-group' })]);
+    // One index (and so one reference graph) per organization, shared by its rows (#13435).
+    expect(indexes[0]).toBe(indexes[1]);
+    expect(indexes[1]).toBe(indexes[2]);
+    expect(indexes[3]).not.toBe(indexes[0]);
   });
 
   it('examines at most the bound and says when more exist', async () => {
@@ -188,6 +191,21 @@ describe('listUnconvertedSavedFilters', () => {
     expect(page.data.map((item) => [item.id, item.reason])).toEqual([[broken.id, 'classification_failed'], [refused.id, 'invalid_filter']]);
     expect(page.data[0]!.details.join(' ')).not.toContain('Servers');
     expect(withDbTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists a stored rule nested deeper than a rule may be as invalid_filter, with its rule as null, and the page serializes (#13435)', async () => {
+    let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
+    for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
+    const deepRow = { ...row(ORG_A), conditions: deep };
+    const next = row(ORG_A);
+    state.rows = [deepRow, next];
+
+    const page = await listUnconvertedSavedFilters(ALL);
+
+    expect(page.data).toEqual([expect.objectContaining({ id: deepRow.id, reason: 'invalid_filter', conditions: null })]);
+    expect(() => JSON.stringify(page)).not.toThrow();
+    // The deep row never reaches the save service's checks; the next row does.
+    expect(vi.mocked(checkConvertedOrgGroup).mock.calls.map(([input]) => input.id)).toEqual([next.id]);
   });
 
   it('retryStateAvailable is false with no store, false when a read fails, true otherwise', async () => {

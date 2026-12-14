@@ -1,6 +1,25 @@
 import { z } from 'zod';
 import { TICKET_ATTACHMENT_LIMITS } from '../constants/ticketAttachments';
-import { stripAssistSubjectBidi } from '../utils/assistRequestSubject';
+import { cleanAssistSubject } from '../utils/assistRequestSubject';
+import { semverCompare } from '../utils/semverCompare';
+
+export const ASSIST_REQUEST_ENTRY_POINTS = ['form', 'chat', 'technician'] as const;
+export type AssistRequestEntryPoint = typeof ASSIST_REQUEST_ENTRY_POINTS[number];
+
+export const ASSIST_START_REFUSALS = [
+  'requests_off', 'messaging_off', 'agent_unsupported', 'no_recipient',
+  'recipient_changed', 'no_permission', 'rate_limited',
+] as const;
+export type AssistStartRefusal = typeof ASSIST_START_REFUSALS[number];
+
+// First agent release with Requests.
+export const ASSIST_START_CHAT_MIN_AGENT_VERSION = '0.132.0';
+
+export function agentSupportsAssistStart(agentVersion: string | null | undefined): boolean {
+  if (typeof agentVersion !== 'string') return false;
+  const cmp = semverCompare(agentVersion.trim(), ASSIST_START_CHAT_MIN_AGENT_VERSION);
+  return cmp !== null && cmp >= 0;
+}
 
 // PostgreSQL text accepts tabs and line breaks, and refuses NUL. Preserve the
 // input limit while counting required content after stripping control bytes.
@@ -10,11 +29,39 @@ function assistText(max: number) {
     .overwrite((text) => text.replace(/[\x01-\x08\x0b\x0c\x0e-\x1f]/g, '').trim());
 }
 
+export const assistRequestStartSchema = z.object({
+  recipientRef: z.string().min(1).max(512),
+  subject: assistText(480).overwrite(cleanAssistSubject).max(120),
+  message: assistText(10_000).min(1),
+  clientNonce: z.string().uuid(),
+});
+
+export type AssistRecipient = {
+  ref: string;
+  displayName: string;
+  signedInNow?: true;
+  openRequests: { ticketId: string; number: string; subject: string }[];
+};
+
+export type AssistRecipientsResponse = {
+  available: boolean;
+  reason?: AssistStartRefusal;
+  recipients: AssistRecipient[];
+};
+
+export type AssistRequestStartResult = {
+  ticketId: string;
+  ticketNumber: string;
+  requestId: string;
+  commentId: string;
+  created: boolean;
+};
+
 export const assistRequestCreateSchema = z.object({
   entryPoint: z.enum(['form', 'chat']),
   text: assistText(10_000).min(1),
   subject: assistText(120)
-    .overwrite(text => stripAssistSubjectBidi(text).replace(/[\t\r\n\u2028\u2029]+/g, ' ').trim())
+    .overwrite(cleanAssistSubject)
     .min(1).optional(),
   blocking: z.boolean().default(false),
   wantsPerson: z.boolean().default(false),
@@ -41,7 +88,12 @@ export interface AssistRequestsUnread {
   open: number;
   revision?: string;
   /** Up to 200 unread requests, newest staff activity first. Sequences are decimal 64-bit integers. */
-  unread: Array<{ id: string; activitySeq: string }>;
+  unread: Array<{
+    id: string;
+    activitySeq: string;
+    /** Set when a technician started the request and the person has never read it. */
+    started?: true;
+  }>;
 }
 
 export interface AssistRequestSummary {
@@ -93,7 +145,7 @@ export interface AssistThreadMessage {
 }
 
 export interface AssistRequestThread {
-  request: AssistRequestSummary & { activitySeq: string };
+  request: AssistRequestSummary & { activitySeq: string; startedBy?: { name: string } | null };
   messages: AssistThreadMessage[];
   truncated: boolean;
   live: { name: string } | null;

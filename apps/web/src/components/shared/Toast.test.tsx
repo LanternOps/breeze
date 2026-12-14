@@ -2,6 +2,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
+import { Dialog } from './Dialog';
+import { Drawer } from './Drawer';
 
 describe('ToastContainer', () => {
   beforeEach(() => {
@@ -395,4 +397,39 @@ describe('ToastContainer bottom anchor (#2151)', () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe('ToastContainer over overlays (#11821)', () => {
+  beforeEach(() => _resetToastQueueForTests());
+  afterEach(() => _resetToastQueueForTests());
+
+  // jsdom does no stacking, so compare the Tailwind z-index each layer
+  // carries: the overlays portal after the toast, so a tie puts the toast under.
+  const z = (el: Element) => Number(/\bz-\[?(\d+)\]?/.exec(el.className)?.[1]);
+
+  it('stacks above an open Drawer and Dialog, so an error raised from one is visible', () => {
+    render(
+      <>
+        <ToastContainer />
+        <Drawer open onClose={() => {}} title="Drawer"><p>body</p></Drawer>
+        <Dialog open onClose={() => {}} title="Dialog"><p>body</p></Dialog>
+      </>,
+    );
+    act(() => {
+      showToast({ type: 'error', message: 'Unknown tool' });
+    });
+
+    const toastZ = z(screen.getByTestId('toast-container'));
+    const overlays = document.querySelectorAll('.dialog-backdrop');
+    expect(overlays).toHaveLength(2);
+    overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
+  });
+});
+
+it('announces info politely with a neutral message icon', () => {
+  render(<ToastContainer />);
+  act(() => showToast({ type: 'info', message: 'New reply' }));
+  const toast = screen.getByRole('status');
+  expect(toast).toHaveAttribute('aria-live', 'polite');
+  expect(toast.querySelector('.lucide-message-square')).toHaveClass('text-muted-foreground');
 });

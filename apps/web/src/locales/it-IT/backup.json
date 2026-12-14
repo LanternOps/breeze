@@ -142,6 +142,7 @@
     "verificationActions": "Azioni di verifica",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Esegui controlli per validare integrità e recuperabilità del backup.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Il dispositivo è offline. La verifica richiede un agente connesso.",
+    "verificationStartsOnlyWhenOnline": "La verifica parte solo quando lo stato del dispositivo è Online. Riprova quando lo è.",
     "integrityCheck": "Controllo integrità",
     "testRestore": "Ripristino di test",
     "refresh": "Aggiorna",
@@ -160,6 +161,8 @@
     "noBackupConfigured": "Nessun backup configurato",
     "assignABackupPolicyToProtectThisDevice": "Assegna un criterio di backup per proteggere questo dispositivo.",
     "lastBackup": "Ultimo backup",
+    "lastBackupEnded": "terminato {{time}}",
+    "lastBackupNoneFinished": "Ancora nessun backup terminato",
     "policyAssigned": "Criterio assegnato",
     "awaitingFirstBackupRun": "In attesa della prima esecuzione del backup",
     "lastSuccess": "Ultimo successo:",
@@ -168,7 +171,10 @@
     "starting": "Avvio...",
     "backupStartedForThisDevice": "Backup avviato per questo dispositivo.",
     "aBackupIsAlreadyRunningForThisDevice": "Un backup è già in esecuzione per questo dispositivo.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Per questo dispositivo è già presente un backup in coda o in esecuzione.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Il dispositivo è offline. I backup richiedono un agente connesso.",
+    "backupsStartOnlyWhenOnline": "I backup partono solo quando lo stato del dispositivo è Online. Riprova quando lo è.",
+    "fullLog": "Log completo",
     "refresh": "Aggiorna",
     "jobHistory": "Cronologia processi",
     "type": "Tipo",
@@ -209,8 +215,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyOnlyToTheSelectedRestore": "Queste azioni si applicano solo al punto di ripristino selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisRestorePoint": "per questo punto di ripristino.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "immutableForDays": "Immutabile per (giorni)",
@@ -233,6 +237,7 @@
       "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
       "waiting_for_previous_run": "In attesa del rilascio di un’esecuzione interrotta",
+      "checking": "Controllo dei dati già caricati",
       "resuming": "Ripresa di un backup interrotto",
       "scanning": "Analisi dei file",
       "backing_up": "Backup in esecuzione"
@@ -241,6 +246,9 @@
       "title": "Backup in corso",
       "processedOfTotal": "{{done}} di {{total}} elaborati",
       "processed": "{{done}} elaborati",
+      "checked": "{{done}} controllati",
+      "checkedWithFiles_one": "{{done}} controllati · {{files}} file",
+      "checkedWithFiles_other": "{{done}} controllati · {{files}} file",
       "lastHeard": "Ultimo segnale dal dispositivo: {{relative}}",
       "mode": {
         "file": "Backup dei file",
@@ -665,8 +673,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Queste azioni si applicano solo allo snapshot selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisSnapshot": "per questo snapshot.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "applicationImmutabilityDays": "Giorni di immutabilità applicativa",
@@ -1052,6 +1058,7 @@
     "hypervMethodOffNote": "È impostato il metodo checkpoint, ma il server lo ha disattivato per questa organizzazione. L'impostazione viene conservata e i backup Hyper-V usano il metodo di esportazione finché non viene attivato.",
     "hypervMethodCheckFailedNote": "Impossibile verificare se il metodo checkpoint è disponibile. L'impostazione salvata viene conservata; riapri questa pagina per riprovare.",
     "hypervConsistencyCheckpointNote": "Il metodo checkpoint tenta sempre per primo un checkpoint coerente con le applicazioni.",
+    "hypervConsistencyExportHelp": "Coerente con l'applicazione mette il guest in stato di quiete tramite il suo servizio di integrazione per il backup (copia shadow del volume in Windows, hv_vss_daemon in Linux) e copia la VM senza la sua memoria. Se il guest non può essere messo in quiete, o la VM è salvata o in pausa, il backup non riesce e ne indica il motivo invece di ripiegare su un'altra modalità. Coerente dopo arresto anomalo salva una VM in esecuzione per la copia e poi la riavvia.",
     "hypervExcludeVmsLabel": "Escludi VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Nessuna VM esclusa.",
@@ -1322,6 +1329,10 @@
     "helper_stopped": {
       "hint": "Il processo di backup sul dispositivo è stato interrotto durante l’esecuzione, comunemente perché il dispositivo è andato in stop, si è riavviato o si è spento. Mantienilo attivo e acceso durante la finestra di backup."
     },
+    "agent_restarted": {
+      "label": "Interrotto da un riavvio dell’agente",
+      "hint": "L’agente è stato aggiornato o riavviato durante questo backup, quindi l’esecuzione si è fermata. Il dispositivo non ha alcun problema. L’esecuzione successiva riprende da dove si è fermata questa."
+    },
     "run_cancelled_on_device": {
       "hint": "L’esecuzione è stata interrotta sul dispositivo, comunemente da un riavvio o da uno spegnimento."
     },
@@ -1366,5 +1377,12 @@
     "explainer": "Vengono caricati solo i file nuovi o modificati. I file invariati vengono riutilizzati dai backup precedenti eseguiti da questo dispositivo verso la stessa destinazione.",
     "learnMore": "Come funzionano i backup incrementali",
     "resumedAt": "Questa esecuzione ha ripreso un backup interrotto il {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "La pulizia di conservazione è bloccata dal blocco legale di questo snapshot.",
+    "policyLegalHold": "La pulizia di conservazione è bloccata da un blocco legale impostato in un criterio che si applica a questo dispositivo. Rilasciare il blocco solo su questo snapshot non lo rimuove.",
+    "immutable": "La pulizia di conservazione è bloccata dalla finestra di immutabilità di questo snapshot.",
+    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza perché è l’ultimo punto di ripristino per questo dispositivo e questa configurazione.",
+    "unknown": "La pulizia di conservazione è attualmente bloccata per questo snapshot."
   }
 }

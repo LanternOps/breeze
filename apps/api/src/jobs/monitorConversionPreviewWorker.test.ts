@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   processor: undefined as undefined | ((job: { data: ConversionPreviewJobData }) => Promise<unknown>),
   context: undefined as DbAccessContext | undefined,
   withContext: vi.fn(), build: vi.fn(), authorize: vi.fn(), freshness: vi.fn(),
-  scopeHash: vi.fn(), restore: vi.fn(), setex: vi.fn(), add: vi.fn(),
+  scopeHash: vi.fn(), restore: vi.fn(), restoreQueued: vi.fn(), setex: vi.fn(), add: vi.fn(),
   workerClose: vi.fn(), queueClose: vi.fn(), workerConstruct: vi.fn(),
 }));
 vi.mock('../db', async (importOriginal) => {
@@ -41,6 +41,7 @@ vi.mock('../services/redis', () => ({
 vi.mock('../services/monitors/conversion/previewScope', () => ({
   authorizePreview: mocks.authorize, previewFreshness: mocks.freshness,
   previewScopeHash: mocks.scopeHash, restorePreviewAuth: mocks.restore,
+  restoreQueuedPreviewAuth: mocks.restoreQueued,
 }));
 vi.mock('../services/monitors/conversion/convert', () => ({
   buildPolicyConversionPreview: mocks.build,
@@ -66,6 +67,7 @@ const entries = () => mocks.setex.mock.calls.map((call) => JSON.parse(call[2] as
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.restore.mockReturnValue(data.snapshot.auth);
+  mocks.restoreQueued.mockResolvedValue(data.snapshot.auth);
   mocks.scopeHash.mockReturnValue(data.scopeHash);
   mocks.freshness.mockResolvedValue(data.sourcesHash);
   mocks.build.mockImplementation(async (_policy, _actor, options) => {
@@ -86,7 +88,7 @@ describe('monitor conversion preview worker', () => {
     // own withDbAccessContext (#1105 / #2417 double-hold). The builder gets the
     // restored auth and re-authorizes inside its own isolated transaction.
     expect(mocks.withContext).not.toHaveBeenCalled();
-    expect(mocks.restore).toHaveBeenCalledWith(data.snapshot);
+    expect(mocks.restoreQueued).toHaveBeenCalledWith(data.snapshot);
     expect(mocks.build).toHaveBeenCalledWith(
       data.policyId,
       expect.objectContaining({ auth: data.snapshot.auth }),
@@ -117,6 +119,32 @@ describe('monitor conversion preview worker', () => {
     expect(mocks.build).toHaveBeenCalledWith(data.policyId, expect.anything(),
       expect.objectContaining({ expectedFreshness: data.sourcesHash }));
     expect(entries().at(-1).status).toBe('failed');
+  });
+  it('refuses a job carrying system scope that the live user row does not back', async () => {
+    const systemJob = {
+      ...data,
+      snapshot: { auth: { scope: 'system', user: { id: 'user-1' } }, dbContext: { scope: 'system' } },
+    } as unknown as ConversionPreviewJobData;
+    mocks.restore.mockReturnValue(systemJob.snapshot.auth);
+    mocks.restoreQueued.mockRejectedValueOnce(Object.assign(new Error('authority'), { code: 'partner_wide_denied' }));
+    await expect(mocks.processor!({ data: systemJob })).rejects.toMatchObject({ code: 'partner_wide_denied' });
+    expect(mocks.restoreQueued).toHaveBeenCalledWith(systemJob.snapshot);
+    expect(mocks.build).not.toHaveBeenCalled();
+    // A job is refused before it writes any preview state: no running, no failed entry.
+    expect(mocks.setex).not.toHaveBeenCalled();
+  });
+  it('refuses a job without a sources hash: freshness is always enforced', async () => {
+    const { sourcesHash: _omitted, ...rest } = data;
+    await expect(mocks.processor!({ data: rest as ConversionPreviewJobData })).rejects.toThrow();
+    expect(mocks.build).not.toHaveBeenCalled();
+    expect(mocks.setex).not.toHaveBeenCalled();
+  });
+  it('refuses a job whose scope hash is not the hash of its own snapshot', async () => {
+    mocks.scopeHash.mockReturnValue('a-different-scope');
+    await expect(run()).rejects.toThrow();
+    expect(mocks.build).not.toHaveBeenCalled();
+    // The key the job names is not its snapshot's own: nothing is written to it.
+    expect(mocks.setex).not.toHaveBeenCalled();
   });
   it('propagates an authorization failure raised inside the builder', async () => {
     // authorizePreview now runs inside buildPolicyConversionPreview's isolated

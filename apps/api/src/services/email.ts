@@ -426,6 +426,12 @@ type SmtpProviderConfig = {
   host: string;
   port: number;
   secure: boolean;
+  /**
+   * SMTP_REQUIRE_TLS — on a connection that does not start in TLS (`secure`
+   * false), refuse to send unless the server offers STARTTLS and the upgrade
+   * succeeds. Off by default: nodemailer then upgrades only when offered.
+   */
+  requireTLS: boolean;
   from: string;
   user?: string;
   pass?: string;
@@ -492,6 +498,7 @@ export class EmailService {
       host: config.host,
       port: config.port,
       secure: config.secure,
+      ...(config.requireTLS ? { requireTLS: true } : {}),
       connectionTimeout: config.timeoutMs,
       greetingTimeout: config.timeoutMs,
       socketTimeout: config.timeoutMs,
@@ -1066,6 +1073,28 @@ function parseSmtpSecure(): boolean {
   throw new EmailConfigValueError(`SMTP_SECURE must be a boolean value (received "${raw}")`);
 }
 
+/**
+ * SMTP_REQUIRE_TLS. Unset is false (opportunistic STARTTLS, the long-standing
+ * default). An unrecognised value is rejected like SMTP_SECURE: a typo in a
+ * setting meant to require encryption must not quietly send in the clear.
+ */
+function parseSmtpRequireTls(): boolean {
+  const raw = getEnvString('SMTP_REQUIRE_TLS');
+  if (!raw) {
+    return false;
+  }
+
+  const normalized = raw.toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(normalized)) {
+    return true;
+  }
+  if (['false', '0', 'no', 'off'].includes(normalized)) {
+    return false;
+  }
+
+  throw new EmailConfigValueError(`SMTP_REQUIRE_TLS must be a boolean value (received "${raw}")`);
+}
+
 function resolveResendConfig(resendApiKey: string | undefined, emailFrom: string | undefined): ResendProviderConfig {
   if (!resendApiKey) {
     throw new Error('RESEND_API_KEY is not set');
@@ -1102,6 +1131,7 @@ function resolveSmtpConfig(
     host: smtpHost,
     port: parseSmtpPort(),
     secure: parseSmtpSecure(),
+    requireTLS: parseSmtpRequireTls(),
     from: smtpFrom,
     user: smtpUser,
     pass: smtpPass,

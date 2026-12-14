@@ -344,3 +344,28 @@ func TestAptRejectsTrailingModifierNames(t *testing.T) {
 		t.Errorf("Install(g++) rejected: %v", err)
 	}
 }
+
+// A package whose candidate is in a -security pocket is a security update,
+// whatever its name (#13080). Other packages keep the empty category, which the
+// heartbeat maps to the provider default as before.
+func TestAptScanClassifiesSecurityPocket(t *testing.T) {
+	out := "Listing... Done\n" +
+		"curl/jammy-security 7.81.0-1ubuntu1.20 amd64 [upgradable from: 7.81.0-1ubuntu1.19]\n" +
+		"libxml2/noble-updates,noble-security 2.9.14 amd64 [upgradable from: 2.9.13]\n" +
+		"vim/jammy-updates 2:8.2.3995-1ubuntu2.21 amd64 [upgradable from: 2:8.2.3995-1ubuntu2.20]\n" +
+		"libssl3/jammy-updates 3.0.2-0ubuntu1.19 amd64 [upgradable from: 3.0.2-0ubuntu1.18]\n"
+	f := &fakeApt{responses: map[string]fakeAptResponse{"list": {out: []byte(out)}}}
+	patches, err := newTestApt(f, nil).Scan()
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	want := map[string]string{"curl": "security", "libxml2": "security", "vim": "", "libssl3": ""}
+	if len(patches) != len(want) {
+		t.Fatalf("got %d patches, want %d", len(patches), len(want))
+	}
+	for _, p := range patches {
+		if p.Category != want[p.ID] {
+			t.Errorf("%s category = %q, want %q", p.ID, p.Category, want[p.ID])
+		}
+	}
+}

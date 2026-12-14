@@ -4,8 +4,9 @@ import { quotes } from '../db/schema/quotes';
 import { invoices } from '../db/schema/invoices';
 import { contracts } from '../db/schema/contracts';
 import { organizations, partners } from '../db/schema/orgs';
-import { users } from '../db/schema/users';
 import { getEmailService, buildQuoteOutcomeTemplate } from './email';
+import { resolveCreatorNotifyEmail } from './documentCreatorRecipient';
+import { PERMISSIONS } from './permissions';
 import { emitQuoteEvent } from './quoteEvents';
 import { captureException } from './sentry';
 
@@ -21,7 +22,8 @@ import { captureException } from './sentry';
  * an internal route) must NOT be misattributed to the customer, so it emits
  * the bus event but sends no email (the actor already knows — they did it).
  *
- * Recipient: the quote creator's email; fallback the partner billing email.
+ * Recipient: the quote creator's email while they could still open the quote
+ * (resolveCreatorNotifyEmail); otherwise the partner billing email.
  * Callers dispatch this UNAWAITED (post-commit, fire-and-forget) — failures
  * are logged + captured, never surfaced to the customer whose accept/decline
  * already committed. The DB reads run in a short system context; the SMTP
@@ -43,7 +45,7 @@ export async function notifyQuoteOutcome(input: {
     const prepared = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
       const [q] = await db.select({
         quoteNumber: quotes.quoteNumber, orgId: quotes.orgId, partnerId: quotes.partnerId,
-        createdBy: quotes.createdBy, declineReason: quotes.declineReason,
+        siteId: quotes.siteId, createdBy: quotes.createdBy, declineReason: quotes.declineReason,
         convertedInvoiceId: quotes.convertedInvoiceId,
       }).from(quotes).where(eq(quotes.id, input.quoteId)).limit(1);
       if (!q) return null;
@@ -56,13 +58,13 @@ export async function notifyQuoteOutcome(input: {
       });
       if (input.source !== 'customer') return null; // event only — no email for a self-inflicted outcome
 
-      // Creator first; partner billing inbox as the fallback so the news lands
-      // somewhere even when the creator is gone/system-created.
-      let recipient: string | null = null;
-      if (q.createdBy) {
-        const [creator] = await db.select({ email: users.email }).from(users).where(eq(users.id, q.createdBy)).limit(1);
-        recipient = creator?.email?.trim() || null;
-      }
+      // Creator first, but only while they could still open this quote (active,
+      // still on this partner with access to its org); otherwise, or when the
+      // quote was system-created, the partner billing inbox.
+      let recipient = await resolveCreatorNotifyEmail({
+        userId: q.createdBy, partnerId: q.partnerId, orgId: q.orgId, siteId: q.siteId,
+        permission: PERMISSIONS.QUOTES_READ, scopes: ['partner'],
+      });
       const [partner] = await db.select({ billingEmail: partners.billingEmail }).from(partners).where(eq(partners.id, q.partnerId)).limit(1);
       recipient = recipient || partner?.billingEmail?.trim() || null;
       if (!recipient) {

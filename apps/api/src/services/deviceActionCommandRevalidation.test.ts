@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  DEVICE_ACTION_REVALIDATED_TYPES,
+  revalidateDeviceActionAuthority,
+} from './deviceActionCommandRevalidation';
+import {
+  commandRevalidations,
+  REVALIDATION_REQUIRED_TYPES,
+  revalidateCommandForDelivery,
+} from './commandClaimEligibility';
+
+const deviceId = '00000000-0000-4000-8000-000000000001';
+const userId = '00000000-0000-4000-8000-000000000002';
+const orgId = '00000000-0000-4000-8000-000000000003';
+const siteId = '00000000-0000-4000-8000-000000000004';
+const otherSiteId = '00000000-0000-4000-8000-000000000005';
+
+/** Same reader shape the claim passes: a device read and the savepointed authority resolver. */
+function readerFor(device: { orgId: string; siteId: string } | undefined, authority: Record<string, unknown> | null) {
+  return {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => (device ? [device] : []) }) }) }),
+    execute: () => {
+      throw new Error('the resolver must run inside a savepoint');
+    },
+    transaction: async (fn: (sp: unknown) => Promise<unknown>) =>
+      fn({ execute: async () => [{ authority }] }),
+  } as never;
+}
+
+const authority = (permissions: Array<{ resource: string; action: string }>, over: Record<string, unknown> = {}) => ({
+  scope: 'organization',
+  roleId: 'r',
+  orgAccess: null,
+  allowedOrgIds: null,
+  allowedSiteIds: null,
+  permissions,
+  ...over,
+});
+const DEVICES_EXECUTE = [{ resource: 'devices', action: 'execute' }];
+const DEVICES_READ = [{ resource: 'devices', action: 'read' }];
+
+function rowOf(type: string, createdBy: string | null = userId) {
+  return { id: 'cmd-1', type, deviceId, payload: {}, createdBy };
+}
+
+describe('claim-time authority for device actions and software installs', () => {
+  it('covers reboot, shutdown, safe-mode reboot, forced reboot, containment, software install, uninstall and update, and service restart', () => {
+    expect([...DEVICE_ACTION_REVALIDATED_TYPES].sort()).toEqual(
+      [
+        'execute_containment', 'force_reboot', 'reboot', 'reboot_safe_mode', 'restart_service', 'shutdown',
+        'software_install', 'software_uninstall', 'software_update',
+      ],
+    );
+    for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
+      expect(commandRevalidations[type]).toBe(revalidateDeviceActionAuthority);
+      // A lost registration cancels the row instead of delivering it unchecked.
+      expect(REVALIDATION_REQUIRED_TYPES.has(type)).toBe(true);
+    }
+  });
+
+  it('refuses at claim a reboot whose requester lost devices:execute', async () => {
+    const reader = readerFor({ orgId, siteId }, authority(DEVICES_READ));
+    await expect(revalidateCommandForDelivery(reader, rowOf('reboot'))).resolves.toBe('scope_changed');
+  });
+
+  it.each([
+    'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install', 'restart_service',
+    'software_uninstall', 'software_update',
+  ])(
+    'refuses %s for a requester without devices:execute',
+    async (type) => {
+      const reader = readerFor({ orgId, siteId }, authority(DEVICES_READ));
+      await expect(revalidateCommandForDelivery(reader, rowOf(type))).resolves.toBe('scope_changed');
+    },
+  );
+
+  it('delivers a reboot whose requester still holds devices:execute for the device', async () => {
+    const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));
+    await expect(revalidateCommandForDelivery(reader, rowOf('reboot'))).resolves.toBeNull();
+  });
+
+  // A fleet remediation (and the system-tools route, the fix-memory built-in
+  // action and the assistant's service tool) queues a service restart on
+  // devices:execute; it is re-checked like a reboot.
+  it('delivers a service restart whose requester still holds devices:execute', async () => {
+    const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));
+    await expect(revalidateCommandForDelivery(reader, rowOf('restart_service'))).resolves.toBeNull();
+  });
+
+  it('leaves a service restart with no requester alone', async () => {
+    const reader = readerFor({ orgId, siteId }, null);
+    await expect(revalidateCommandForDelivery(reader, rowOf('restart_service', null))).resolves.toBeNull();
+  });
+
+  // The device software tab and the assistant queue an uninstall or an update
+  // on devices:execute (a manual software policy remediation queues its
+  // uninstall the same way); either can wait for an offline device, and is
+  // re-checked like an install.
+  it.each(['software_uninstall', 'software_update'])(
+    'delivers %s whose requester still holds devices:execute',
+    async (type) => {
+      const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));
+      await expect(revalidateCommandForDelivery(reader, rowOf(type))).resolves.toBeNull();
+    },
+  );
+
+  it.each(['software_uninstall', 'software_update'])(
+    'leaves %s with no requester alone (an automatic software policy remediation)',
+    async (type) => {
+      const reader = readerFor({ orgId, siteId }, null);
+      await expect(revalidateCommandForDelivery(reader, rowOf(type, null))).resolves.toBeNull();
+    },
+  );
+
+  it('refuses when the device site is outside the requester\'s site allowlist', async () => {
+    const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE, { allowedSiteIds: [otherSiteId] }));
+    await expect(revalidateCommandForDelivery(reader, rowOf('software_install'))).resolves.toBe('scope_changed');
+  });
+
+  it('refuses when a partner requester no longer reaches the device org', async () => {
+    const reader = readerFor(
+      { orgId, siteId },
+      authority(DEVICES_EXECUTE, { scope: 'partner', orgAccess: 'selected', allowedOrgIds: [] }),
+    );
+    await expect(revalidateCommandForDelivery(reader, rowOf('execute_containment'))).resolves.toBe('scope_changed');
+  });
+
+  it('refuses when the resolver finds no membership', async () => {
+    const reader = readerFor({ orgId, siteId }, null);
+    await expect(revalidateCommandForDelivery(reader, rowOf('shutdown'))).resolves.toBe('scope_changed');
+  });
+
+  it('leaves a row with no requester alone (maintenance sweep, policy-owned install)', async () => {
+    const reader = readerFor({ orgId, siteId }, null);
+    await expect(revalidateCommandForDelivery(reader, rowOf('reboot', null))).resolves.toBeNull();
+    await expect(revalidateCommandForDelivery(reader, rowOf('software_install', null))).resolves.toBeNull();
+  });
+});

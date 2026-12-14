@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { portalAccountRateLimitKey } from './rateLimit';
+import {
+  checkRateLimit,
+  portalAccountRateLimitKey,
+  portalAccountSourceRateLimitKey,
+  portalRateLimitBuckets,
+  releaseRateLimitAttempt,
+} from './rateLimit';
 
 const redis = vi.hoisted(() => ({
   ttl: vi.fn<(key: string) => Promise<number>>(),
@@ -106,5 +112,51 @@ describe('portal rate-limit store availability', () => {
 
     await expect(checkRateLimit('test', config)).resolves.toEqual({ allowed: false, retryAfterSeconds: 60 });
     expect(console.warn).toHaveBeenCalledExactlyOnceWith('[portal] Rate limit store failed', 'Command timed out');
+  });
+});
+
+describe('portalAccountSourceRateLimitKey', () => {
+  it('keys on the address and the source together, never on an org', () => {
+    expect(portalAccountSourceRateLimitKey('login', 'person@example.com', '203.0.113.5'))
+      .toBe('portal:login:account-source:203.0.113.5|person@example.com');
+    expect(portalAccountSourceRateLimitKey('login', 'person@example.com', '203.0.113.5'))
+      .not.toBe(portalAccountSourceRateLimitKey('login', 'person@example.com', '203.0.113.6'));
+    expect(portalAccountSourceRateLimitKey('forgot', 'person@example.com', '2001:db8::/64'))
+      .toBe('portal:forgot:account-source:2001:db8::/64|person@example.com');
+  });
+});
+
+describe('releaseRateLimitAttempt (in-memory backend)', () => {
+  const config = { windowMs: 60_000, maxAttempts: 3, blockMs: 120_000 };
+  beforeEach(() => portalRateLimitBuckets.clear());
+
+  it('gives back one counted attempt so the budget is not spent', async () => {
+    const now = 1_000_000;
+    for (let i = 0; i < config.maxAttempts; i++) {
+      expect((await checkRateLimit('k', config, now)).allowed).toBe(true);
+    }
+    await releaseRateLimitAttempt('k', now);
+    expect((await checkRateLimit('k', config, now)).allowed).toBe(true);
+    expect((await checkRateLimit('k', config, now)).allowed).toBe(false);
+  });
+
+  it('never lifts a block that is already in force', async () => {
+    const now = 1_000_000;
+    for (let i = 0; i <= config.maxAttempts; i++) await checkRateLimit('k', config, now);
+    await releaseRateLimitAttempt('k', now);
+    expect((await checkRateLimit('k', config, now)).allowed).toBe(false);
+  });
+
+  it('does nothing for a key with no attempts and never counts below zero', async () => {
+    const now = 1_000_000;
+    await releaseRateLimitAttempt('missing', now);
+    expect(portalRateLimitBuckets.has('missing')).toBe(false);
+    await checkRateLimit('k', config, now);
+    await releaseRateLimitAttempt('k', now);
+    await releaseRateLimitAttempt('k', now);
+    for (let i = 0; i < config.maxAttempts; i++) {
+      expect((await checkRateLimit('k', config, now)).allowed).toBe(true);
+    }
+    expect((await checkRateLimit('k', config, now)).allowed).toBe(false);
   });
 });

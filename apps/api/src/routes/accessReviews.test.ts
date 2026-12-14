@@ -129,6 +129,16 @@ vi.mock('../services/roleAssignment', async (importOriginal) => {
   return { ...actual, assertCanManageTarget: assertCanManageTargetMock };
 });
 
+// Account-wide authority gate (covered in membershipOutsideScope.test.ts and
+// the multi-membership integration suite). Passes by default.
+const { assertNoMembershipOutsideScopeMock } = vi.hoisted(() => ({
+  assertNoMembershipOutsideScopeMock: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../services/membershipOutsideScope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/membershipOutsideScope')>();
+  return { ...actual, assertNoMembershipOutsideScope: assertNoMembershipOutsideScopeMock };
+});
+
 // The per-role permission list resolves through roleInheritance (own + inherited
 // grants, #11702); the resolver itself is covered in roleInheritance.test.ts.
 const { getRolesPermissionGrantsMock } = vi.hoisted(() => ({ getRolesPermissionGrantsMock: vi.fn() }));
@@ -142,6 +152,7 @@ vi.mock('../services/accessReviewSelfDecision', () => ({
   canSelfDecideAccessReviewItem: canSelfDecideMock,
 }));
 
+import { MembershipOutsideScopeError } from '../services/membershipOutsideScope';
 import { db } from '../db';
 import { users, userPasskeys, accessReviews, accessReviewItems } from '../db/schema';
 import { authMiddleware } from '../middleware/auth';
@@ -799,8 +810,15 @@ describe('access review routes', () => {
       lockedStatus?: string;
       hasOtherMembership?: boolean;
       passkeyRows?: Array<{ id: string; credentialId: string; name: string | null }>;
+      // User ids whose membership the delete actually removes. Defaults to
+      // every user the review currently marks revoked.
+      removedUserIds?: string[];
     } = {}) {
       const { hasOtherMembership = true, passkeyRows = [] } = opts;
+      const removedRows = () =>
+        (opts.removedUserIds ??
+          (opts.currentItems ?? currentReviewItems).filter((item) => item.decision === 'revoked').map((item) => item.userId)
+        ).map((userId) => ({ userId }));
       const capturedUpdates: Array<Record<string, unknown>> = [];
       const capturedDeletes: unknown[] = [];
       const reviewLockModes: string[] = [];
@@ -809,7 +827,7 @@ describe('access review routes', () => {
         return {
           where: vi.fn(() => {
             const ret: any = Promise.resolve(undefined);
-            ret.returning = () => Promise.resolve(table === userPasskeys ? passkeyRows : []);
+            ret.returning = () => Promise.resolve(table === userPasskeys ? passkeyRows : removedRows());
             return ret;
           })
         };
@@ -1062,6 +1080,53 @@ describe('access review routes', () => {
       expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
         details: expect.objectContaining({ neutralizedUserIds: [] }),
       }));
+    });
+
+    it('revokes only users whose membership the completion removed; a reviewed user already gone is not gated or signed out', async () => {
+      seedReviewSelects([{ userId: 'user-1' }, { userId: 'user-2' }]);
+      const { capturedUpdates } = mockCompleteTx({ removedUserIds: ['user-1'] });
+
+      const res = await app.request('/access-reviews/review-1/complete', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(200);
+      expect(assertNoMembershipOutsideScopeMock.mock.calls.map((call) => call[1])).toEqual(['user-1']);
+      expect(capturedUpdates.filter((v) => 'authEpoch' in v)).toHaveLength(1);
+      expect(capturedUpdates.filter((v) => 'revokedReason' in v)).toHaveLength(1);
+      expect(runPostCommitCleanup).toHaveBeenCalledTimes(1);
+      expect(runPostCommitCleanup).toHaveBeenCalledWith('user-1');
+      expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        details: expect.objectContaining({ revokedUserIds: ['user-1', 'user-2'], removedUserIds: ['user-1'] }),
+      }));
+    });
+
+    it('refuses completion when a revoked user holds a membership outside the caller scope, applying no revocation', async () => {
+      seedReviewSelects([{ userId: 'user-2' }, { userId: 'user-1' }]);
+      const { capturedUpdates } = mockCompleteTx();
+      assertNoMembershipOutsideScopeMock
+        .mockResolvedValueOnce(undefined) // user-1 (gated in id order)
+        .mockRejectedValueOnce(new MembershipOutsideScopeError('partner')); // user-2
+
+      const res = await app.request('/access-reviews/review-1/complete', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/^Cannot complete review: .*outside this partner/);
+      // Every revoked user is gated, in a stable order, before any user's
+      // epochs or families are touched.
+      expect(assertNoMembershipOutsideScopeMock.mock.calls.map((call) => call[1])).toEqual(['user-1', 'user-2']);
+      expect(assertNoMembershipOutsideScopeMock).toHaveBeenCalledWith(
+        expect.anything(), 'user-1', { scope: 'partner', partnerId: 'partner-123' }
+      );
+      expect(capturedUpdates.some((v) => 'authEpoch' in v)).toBe(false);
+      expect(capturedUpdates.some((v) => 'revokedReason' in v)).toBe(false);
+      expect(capturedUpdates.some((v) => v.status === 'completed')).toBe(false);
+      expect(runPostCommitCleanup).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
     });
 
     it('rejects completion outright (fails closed, no partial apply) when a revoked item targets a user the caller cannot manage', async () => {

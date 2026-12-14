@@ -9,7 +9,7 @@ import { Hono,type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { db,runOutsideDbContext,withSystemDbAccessContext } from '../../db';
 import { zValidator } from '../../lib/validation';
-import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { getImmediatePeerIpOrUndefined,getTrustedClientIpOrUndefined,rateLimitIpKey } from '../../services/clientIp';
 import { requireAutopayEnabled } from '../../services/autopay/autopayGate';
 import { resolveAutopayLinkIdentity,resolveAutopayReturnIdentity,getAutopayCustomerPage,completeOwnedAutopaySetup,describeAutopayLinkFailure,getAutopayStopView } from '../../services/autopay/customerViews';
 import { loadAutopayBranding } from '../../services/autopay/customerBranding';
@@ -17,6 +17,8 @@ import { withAcceptedAutopayDisclosure } from '../../services/autopay/consentTex
 import { createAutopaySetupSession,stopAutopayByClient } from '../../services/autopay/enrollmentService';
 import { withAutopayStopToken } from '../../services/autopay/enrollmentLifecycle';
 import { autopayErrorHandler } from './errors';
+import { rateLimiter } from '../../services/rate-limit';
+import { getRedis } from '../../services/redis';
 export const publicAutopayRoutes=new Hono();
 publicAutopayRoutes.onError((error, c) => {
   if ((c.req.path.endsWith('/skip')||c.req.path.endsWith('/confirm')) && error instanceof HTTPException && error.status < 500) {
@@ -72,12 +74,39 @@ publicAutopayRoutes.post('/setup-return',boundary('enroll',true),gate,zValidator
   return c.json(await completeOwnedAutopaySetup(c.get('autopayIdentity'),c.req.valid('json').checkoutSessionId));
 });
 publicAutopayRoutes.get('/:token',boundary('enroll'),gate,async c=>c.json(await getAutopayCustomerPage(c.get('autopayIdentity').orgId)));
+/**
+ * Setup-session bounds: per link (one link hammered from many addresses) and per source
+ * address (many links from one). They cap the provider calls: a call from another address
+ * or browser opens a new attempt and session and expires the open one. When the limiter
+ * store cannot be read, the call goes on but the service is told: it then only resumes the
+ * open attempt or opens a link's first one, and refuses a call that would open another
+ * beside an open one with a retryable 503.
+ */
+class SetupLimiterUnavailable extends Error{}
+async function setupLimit(kind:string,key:string,limit:number):Promise<'within'|'over'|'unavailable'>{
+  const redis=getRedis();
+  if(!redis)return 'unavailable';
+  // The limiter catches a store fault itself and answers with a fail-closed deny;
+  // reporting it here tells that deny apart from a full bucket, and also makes the
+  // limiter check each command's result instead of reading a failed count as zero.
+  try{return (await rateLimiter(redis,`autopay-public:setup:${kind}:${key}`,limit,60,1,{
+    onStoreUnavailable:cause=>{throw new SetupLimiterUnavailable('Setup limiter store unavailable',{cause});},
+  })).allowed?'within':'over';}
+  catch{return 'unavailable';}
+}
 publicAutopayRoutes.post('/:token/setup-session',boundary('enroll'),gate,zValidator('json',setup),async c=>{
   const identity=c.get('autopayIdentity'),input=c.req.valid('json');
+  const ip=getTrustedClientIpOrUndefined(c);
+  // The source bucket groups an IPv6 /64 and, with no trusted client address, falls back
+  // to the socket peer; the audit record below keeps only the trusted address.
+  const source=rateLimitIpKey(ip??getImmediatePeerIpOrUndefined(c)??'unknown');
+  const limits=[identity.tokenId?await setupLimit('link',identity.tokenId,10):'within',await setupLimit('source',source,30)];
+  if(limits.includes('over'))return c.json({error:'Too many requests',code:'RATE_LIMITED'},429);
   const page=await getAutopayCustomerPage(identity.orgId);
   return c.json(await withAcceptedAutopayDisclosure(input.disclosureHash,()=>createAutopaySetupSession({
     orgId:identity.orgId,tokenId:identity.tokenId,methodType:input.methodType,consentAccepted:true,returnTo:'public',
-    contactEmail:page.contactEmail,ip:getTrustedClientIpOrUndefined(c)??null,userAgent:c.req.header('user-agent')??null,
+    contactEmail:page.contactEmail,ip:ip??null,userAgent:c.req.header('user-agent')??null,
+    ...(limits.includes('unavailable')?{setupLimiterUnavailable:true as const}:{}),
   })));
 });
 publicAutopayRoutes.get('/:token/stop',boundary('stop_autopay'),async c=>c.json(await getAutopayStopView(c.get('autopayIdentity').orgId)));

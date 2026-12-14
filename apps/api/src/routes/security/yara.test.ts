@@ -45,6 +45,7 @@ vi.mock('../../services/yaraPrecheck', async () => {
 });
 
 import { yaraRoutes } from './yara';
+import { db } from '../../db';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const SET = '22222222-2222-4222-8222-222222222222';
@@ -67,6 +68,7 @@ function app(auth: Record<string, unknown>) {
 
 const post = (a: Hono, path: string, body: unknown) =>
   a.request(`/security${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const del = (a: Hono, path: string) => a.request(`/security${path}`, { method: 'DELETE' });
 const patch = (a: Hono, path: string, body: unknown) =>
   a.request(`/security${path}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -239,5 +241,127 @@ describe('GET rule sets: why a stale set is unpublished (#10306)', () => {
     const { data } = await res.json();
     expect(data.staleReason).toBe('checker_unavailable');
     expect(data.rules).toEqual([]);
+  });
+});
+
+describe('rule writes on a set that auto-quarantines need devices:execute', () => {
+  const armed = { id: SET, orgId: ORG, partnerId: null, isBuiltin: false, autoQuarantine: true, enabled: true, currentVersion: 1 };
+  const RULE = '55555555-5555-4555-8555-555555555555';
+  const withExecute = () => getUserPermissionsMock.mockResolvedValue({
+    permissions: [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }],
+    partnerId: null, orgId: ORG, roleId: 'r', scope: 'organization',
+  });
+  const mockRuleLookup = () => selectMock.mockReturnValueOnce({
+    from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: RULE, ruleSetId: SET, name: 'r1' }]) }) }),
+  });
+
+  it('creating a rule in an armed set without devices:execute is refused before any lock or insert', async () => {
+    mockVisibleSet(armed);
+    const res = await post(app({}), `/yara/rule-sets/${SET}/rules`, { name: 'r1', source: 'rule r1 { condition: true }' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it('with devices:execute the create passes the gate and reaches the set lock', async () => {
+    withExecute();
+    mockVisibleSet(armed);
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: () => Promise.resolve([]) }) }) });
+    const res = await post(app({}), `/yara/rule-sets/${SET}/rules`, { name: 'r1', source: 'rule r1 { condition: true }' });
+    expect(res.status).toBe(404);
+    expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('editing a rule in an armed set without devices:execute is refused with no update', async () => {
+    mockRuleLookup();
+    mockVisibleSet(armed);
+    const res = await patch(app({}), `/yara/rules/${RULE}`, { source: 'rule r1 { condition: false }' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it('creating a rule is refused when auto-quarantine was switched on after the set was read', async () => {
+    mockVisibleSet({ ...armed, autoQuarantine: false });
+    // The FOR UPDATE read sees the set as it is now.
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: SET, autoQuarantine: true }]) }) }) });
+    const res = await post(app({}), `/yara/rule-sets/${SET}/rules`, { name: 'r1', source: 'rule r1 { condition: true }' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it('editing a rule is refused when auto-quarantine was switched on after the set was read', async () => {
+    mockRuleLookup();
+    mockVisibleSet({ ...armed, autoQuarantine: false });
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: SET, autoQuarantine: true }]) }) }) });
+    const res = await patch(app({}), `/yara/rules/${RULE}`, { source: 'rule r1 { condition: false }' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  // A YARA global rule gates every other rule of its set, so deleting a rule
+  // can widen what an auto-quarantining set matches.
+  it('deleting a rule in an armed set without devices:execute is refused before any lock or delete', async () => {
+    mockRuleLookup();
+    mockVisibleSet(armed);
+    const res = await del(app({}), `/yara/rules/${RULE}`);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect(selectMock).toHaveBeenCalledTimes(2);
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it('deleting a rule is refused when auto-quarantine was switched on after the set was read', async () => {
+    mockRuleLookup();
+    mockVisibleSet({ ...armed, autoQuarantine: false });
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: SET, autoQuarantine: true }]) }) }) });
+    const res = await del(app({}), `/yara/rules/${RULE}`);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('AUTO_QUARANTINE_EXECUTE_REQUIRED');
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it('deleting a rule in an armed set with devices:execute deletes and republishes', async () => {
+    withExecute();
+    mockRuleLookup();
+    mockVisibleSet(armed);
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: SET, autoQuarantine: true }]) }) }) });
+    vi.mocked(db.delete).mockReturnValueOnce({ where: () => Promise.resolve([]) } as any);
+    publishMock.mockResolvedValueOnce({ published: true, version: 2, currentVersion: 2, stale: false, errors: [] });
+    const res = await del(app({}), `/yara/rules/${RULE}`);
+    expect(res.status).toBe(200);
+    expect(db.delete).toHaveBeenCalledTimes(1);
+    expect(publishMock).toHaveBeenCalledWith(SET);
+  });
+
+  it('deleting a rule in a detect-only set needs only devices:write', async () => {
+    mockRuleLookup();
+    mockVisibleSet({ ...armed, autoQuarantine: false });
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: SET, autoQuarantine: false }]) }) }) });
+    vi.mocked(db.delete).mockReturnValueOnce({ where: () => Promise.resolve([]) } as any);
+    publishMock.mockResolvedValueOnce({ published: true, version: 2, currentVersion: 2, stale: false, errors: [] });
+    const res = await del(app({}), `/yara/rules/${RULE}`);
+    expect(res.status).toBe(200);
+    expect(db.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it('editing a rule in a detect-only set needs only devices:write', async () => {
+    mockRuleLookup();
+    mockVisibleSet({ ...armed, autoQuarantine: false });
+    selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: () => Promise.resolve([{ id: SET, autoQuarantine: false }]) }) }) });
+    updateMock.mockReturnValueOnce({ set: () => ({ where: () => Promise.resolve([]) }) });
+    publishMock.mockResolvedValueOnce({ published: true, version: 2, currentVersion: 2, stale: false, errors: [] });
+    const res = await patch(app({}), `/yara/rules/${RULE}`, { source: 'rule r1 { condition: false }' });
+    expect(res.status).toBe(200);
+    expect(updateMock).toHaveBeenCalledTimes(1);
   });
 });

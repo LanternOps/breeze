@@ -439,7 +439,7 @@ describe('POST /auth/oidc/entra/start', () => {
     h.peek.mockResolvedValue(capability);
     h.validate.mockResolvedValue({ ok: true, user: { id: USER, orgId: ORG } });
     const flow = await started({ purpose: 'invite', inviteToken: 'raw-invite-token' });
-    expect(h.peek).toHaveBeenCalledWith('invite', 'raw-invite-token');
+    expect(h.peek).toHaveBeenCalledWith('invite', 'raw-invite-token', expect.objectContaining({}));
     expect(h.validate).toHaveBeenCalledWith('invite', capability, { requirePasswordMethod: false });
     expect(h.consumeByHash).not.toHaveBeenCalled();
     const stored = portalOidcStates.get(sha(flow.state))!.payload;
@@ -955,7 +955,7 @@ describe('POST /auth/invite/methods', () => {
     let res = await methods();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ password: false, microsoft: true });
-    expect(h.peek).toHaveBeenCalledWith('invite', 'raw-invite-token');
+    expect(h.peek).toHaveBeenCalledWith('invite', 'raw-invite-token', expect.objectContaining({}));
     expect(h.consumeByHash).not.toHaveBeenCalled();
 
     // Microsoft off for the org and the password path refused: nothing to offer.

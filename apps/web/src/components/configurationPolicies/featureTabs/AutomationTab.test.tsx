@@ -9,6 +9,8 @@ import { applyLocale, i18n } from '@/lib/i18n';
 const saveMock = vi.fn();
 const removeMock = vi.fn();
 const clearErrorMock = vi.fn();
+// The hook's last save failure, set per test (refusal rendering).
+const hookError: { error?: string; errorDetail?: { status: number; code?: string; body?: unknown } } = {};
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -19,7 +21,8 @@ vi.mock('./useFeatureLink', () => ({
     save: saveMock,
     remove: removeMock,
     saving: false,
-    error: undefined,
+    error: hookError.error,
+    errorDetail: hookError.errorDetail,
     clearError: clearErrorMock,
   }),
 }));
@@ -413,6 +416,69 @@ describe('AutomationTab — event type list (#12700)', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     expect(saveMock.mock.calls[0][1].inlineSettings.items[0].eventType).toBe('compliance.failed');
+  });
+});
+
+describe('AutomationTab — save refused for device-acting automations', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+    vi.clearAllMocks();
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+  });
+
+  afterEach(() => {
+    hookError.error = undefined;
+    hookError.errorDetail = undefined;
+  });
+
+  it('explains a missing devices:execute permission instead of the raw error', () => {
+    hookError.error = 'Automations that run scripts or commands ... requires the devices:execute permission.';
+    hookError.errorDetail = { status: 403, code: 'AUTOMATION_EXECUTE_REQUIRED' };
+    renderTab();
+    const alert = screen.getByTestId('automation-execute-required');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert.textContent).toMatch(/devices:execute/);
+    expect(alert.textContent).toMatch(/rename, disable or remove/);
+    expect(screen.queryByText(hookError.error)).toBeNull();
+  });
+
+  it('shows the server message for an MFA refusal, as the sibling tabs do', () => {
+    hookError.error = 'MFA required';
+    hookError.errorDetail = { status: 403, code: 'MFA_REQUIRED' };
+    renderTab();
+    expect(screen.getByText('MFA required')).toBeInTheDocument();
+    expect(screen.queryByTestId('automation-execute-required')).toBeNull();
+  });
+
+  it('shows no permission message without that refusal', () => {
+    renderTab();
+    expect(screen.queryByTestId('automation-execute-required')).toBeNull();
+  });
+
+  // #13622: Reset to parent reverts to the parent's automations, so a refused
+  // revert must not say "you can still remove them".
+  it('explains a refused Reset to parent with its own copy', async () => {
+    hookError.error = 'This policy has automations that run scripts...';
+    hookError.errorDetail = { status: 403, code: 'AUTOMATION_EXECUTE_REQUIRED' };
+    removeMock.mockResolvedValue(false);
+    const command = { type: 'execute_command', command: 'whoami', shell: 'powershell' };
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{ id: 'link-1', featureType: 'automation', featurePolicyId: null, inlineSettings: { items: [] } } as any}
+        parentLink={{ id: 'parent-link', featureType: 'automation', featurePolicyId: null, inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggerType: 'schedule', cronExpression: '0 2 * * *', actions: [command] }] } } as any}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /reset to parent/i }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /reset/i }));
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith('link-1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('automation-execute-required').textContent).toBe(
+        i18n.t('policies:configurationPolicies.featureTabs.automationTab.revertExecuteRequired'),
+      ),
+    );
   });
 });
 

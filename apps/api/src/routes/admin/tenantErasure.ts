@@ -10,7 +10,8 @@
  *      top of platform-admin + MFA; pasting the wrong UUID is the
  *      single most-likely operator mistake.
  *   2. Lookup the org so we can surface name/partner in the audit.
- *   3. Enqueue a BullMQ job to perform the cascade (see
+ *   3. Record the request (`org_job_requests`, services/orgJobRequests.ts)
+ *      and enqueue a BullMQ job naming it to perform the cascade (see
  *      `apps/api/src/jobs/tenantErasure.ts`). Returns 202 immediately;
  *      the cascade walks ~170 tables and can run for minutes on a
  *      large tenant.
@@ -27,6 +28,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { organizations } from '../../db/schema';
 import { requireMfa } from '../../middleware/auth';
 import { enqueueTenantErasure } from '../../jobs/tenantErasure';
+import { createOrgJobRequest } from '../../services/orgJobRequests';
 import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import {
@@ -130,8 +132,23 @@ tenantErasureRoutes.post(
     const evidenceHold = await runOutsideDbContext(() =>
       withSystemDbAccessContext(() => findEvidenceHold(orgId), 'admin.tenantErasure.evidenceHold'));
 
+    // Every check above passed: record the request, then hand the job only
+    // its id. The worker claims this row (single use, unexpired, this org)
+    // and takes the requester from it; it cannot re-derive the second factor
+    // or the typed confirmation, so this row is where they are recorded.
+    // Committed in its own transaction before the enqueue, so the worker can
+    // never pick up the job ahead of the row.
+    const request = await createOrgJobRequest({
+      kind: 'tenant_erasure',
+      subjectOrgId: orgId,
+      requestedBy: auth.user.id,
+      basis: 'platform_admin',
+      confirmation: confirmEmail.trim().toLowerCase(),
+    });
+
     const enqueued = await enqueueTenantErasure({
       orgId,
+      requestId: request.id,
       performedBy: auth.user.id,
       performedByEmail: auth.user.email,
       source: 'platform_admin',

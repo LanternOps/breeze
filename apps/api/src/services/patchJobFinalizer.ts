@@ -375,7 +375,9 @@ async function applyDeviceTransition(
         : { devicesFailed: sql`${patchJobs.devicesFailed} + 1` }),
       ...(wasQueued
         ? { devicesQueued: sql`${patchJobs.devicesQueued} - 1` }
-        : { devicesPending: sql`${patchJobs.devicesPending} - 1` }),
+        // Floored at zero: the completion check zeroes devices_pending when it
+        // times a job out, and a result that lands after that still arrives here.
+        : { devicesPending: sql`GREATEST(${patchJobs.devicesPending} - 1, 0)` }),
     })
     .where(eq(patchJobs.id, patchJobId));
 

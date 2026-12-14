@@ -194,6 +194,7 @@ describe('script-lane widening digest no longer binds reviewerModel (W08, #7606)
     unattendedAllowedClasses: ['services', 'dns_cache'],
     maxUnattendedPerHour: 1,
     protectedResourcesEmptied: false,
+    protectedResources: { services: ['spooler'], paths: [], registryKeys: [], deviceTags: [] },
     proposingEnabled: true,
   };
   // What a cached pre-W08 client still sends on the MINT side (POST /auth/mfa/step-up).
@@ -232,6 +233,47 @@ describe('script-lane widening digest no longer binds reviewerModel (W08, #7606)
     ]) {
       expect(scriptLanePolicyResourceDigest({ orgId: ORG, unattendedEnabled: true, widening: { ...widening, ...changed } })).not.toBe(base);
     }
+  });
+});
+
+describe('script-lane widening digest binds the resulting protected resources', () => {
+  const ORG = '11111111-1111-4111-8111-111111111111';
+  const PARTNER = '22222222-2222-4222-8222-222222222222';
+  const widening = (protectedResources: ScriptLaneWideningDelta['protectedResources']): ScriptLaneWideningDelta => ({
+    maxUnattendedRiskTier: 'low',
+    unattendedAllowedClasses: ['services'],
+    maxUnattendedPerHour: 1,
+    protectedResourcesEmptied: false,
+    protectedResources,
+    proposingEnabled: true,
+  });
+  const keepWuauserv = { services: ['wuauserv'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] };
+  const keepSpooler = { services: ['spooler'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] };
+
+  it('two saves that keep different protected entries produce different digests', () => {
+    expect(scriptLanePolicyResourceDigest({ orgId: ORG, unattendedEnabled: true, widening: widening(keepWuauserv) }))
+      .not.toBe(scriptLanePolicyResourceDigest({ orgId: ORG, unattendedEnabled: true, widening: widening(keepSpooler) }));
+    expect(partnerScriptCeilingResourceDigest({ partnerId: PARTNER, unattendedAllowed: true, widening: widening(keepWuauserv) }))
+      .not.toBe(partnerScriptCeilingResourceDigest({ partnerId: PARTNER, unattendedAllowed: true, widening: widening(keepSpooler) }));
+  });
+
+  it('entry order and duplicates do not change the digest', () => {
+    const a = widening({ services: ['b', 'a'], paths: [], registryKeys: ['k'], deviceTags: ['t2', 't1', 't1'] });
+    const b = widening({ services: ['a', 'b'], paths: [], registryKeys: ['k'], deviceTags: ['t1', 't2'] });
+    expect(scriptLanePolicyResourceDigest({ orgId: ORG, unattendedEnabled: true, widening: a }))
+      .toBe(scriptLanePolicyResourceDigest({ orgId: ORG, unattendedEnabled: true, widening: b }));
+  });
+
+  it('the step-up schema refuses a widening resource without the resulting protected resources', () => {
+    const { protectedResources: _omit, ...withoutResources } = widening(keepWuauserv);
+    expect(scriptLaneStepUpResource.safeParse({ orgId: ORG, unattendedEnabled: true, widening: withoutResources }).success).toBe(false);
+    expect(partnerScriptCeilingStepUpResource.safeParse({ partnerId: PARTNER, unattendedAllowed: true, widening: withoutResources }).success).toBe(false);
+  });
+
+  it('the minted digest equals the redeemed one when the same entries are sent', () => {
+    const minted = scriptLaneStepUpResource.parse({ orgId: ORG, unattendedEnabled: true, widening: widening(keepWuauserv) });
+    expect(scriptLanePolicyResourceDigest(minted))
+      .toBe(scriptLanePolicyResourceDigest({ orgId: ORG, unattendedEnabled: true, widening: widening(keepWuauserv) }));
   });
 });
 

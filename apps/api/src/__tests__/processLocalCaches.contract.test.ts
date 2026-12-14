@@ -93,6 +93,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/latestVersion.ts#cache': { kind: 'process-local', reason: 'latest GitHub release, 1 h; not tenant data, no writer' },
   'apps/api/src/services/backupStorageCredentialHistory.ts#cachedEnforcementMoment': { kind: 'process-local', reason: 'migration-ledger timestamp; immutable once the migration ran' },
   'apps/api/src/services/aiModels/gateway/openai/contextWindow.ts#memo': { kind: 'process-local', reason: 'context window learned from endpoint responses, keyed by connectionId + configVersion + model; each replica learns its own' },
+  'apps/api/src/services/aiModels/gateway/openai/adapter.ts#limitFieldMemo': { kind: 'process-local', reason: 'token-limit field (max_tokens vs max_completion_tokens), first-level cache over partner_ai_models.token_limit_field, keyed by connection version + model, max 1000 entries; a stale entry is refused by the endpoint, corrected and re-persisted for one extra round trip' },
   'apps/api/src/services/windowsAgentSigning.ts#cache': { kind: 'process-local', reason: 'whether the released Windows agent binary is signed, 5 min; release-bound, no writer' },
   'apps/api/src/services/installerBuilder.ts#verifiedMacosPkgCache': { kind: 'process-local', reason: 'verified release installer bytes, 5 min; release-bound, no writer' },
   'apps/api/src/services/installerBuilder.ts#verifiedHelperInstallerCache': { kind: 'process-local', reason: 'verified release installer bytes, 5 min; release-bound, no writer' },
@@ -123,6 +124,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/ticketMailbox/microsoftIdentity.ts#cachedMicrosoftJwks': { kind: 'process-local', reason: JWKS },
   'apps/api/src/services/sso.ts#idTokenJwksCache': { kind: 'process-local', reason: JWKS },
   'apps/api/src/config/tunnelOrigin.ts#cached': { kind: 'process-local', reason: ENV },
+  'apps/api/src/services/requestTransport.ts#cachedPortalRelaySources': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/corsPolicy.ts#cachedResolver': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/promptHostConfig.ts#cache': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/oemUpdates/policySideStore.ts#fingerprintMemo': { kind: 'process-local', reason: 'hash of env + in-code manifest, recomputed when its input changes' },
@@ -148,11 +150,11 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/oauth/cimdPolicy.ts#approvals': { kind: 'process-local', reason: 'one-shot fetch approval registered and consumed inside the same oidc-provider request on this process; a miss refuses the fetch (fail-closed)' },
   'apps/api/src/routes/automations.ts#automationWebhookReplayCache': { kind: 'process-local', reason: 'replay-nonce fallback used only without Redis outside production (or behind AUTOMATION_WEBHOOK_ALLOW_LOCAL_REPLAY_FALLBACK); production reserves the nonce in Redis' },
   'apps/api/src/routes/agents/heartbeat.ts#watchdogRestartLogCache': { kind: 'process-local', reason: 'log-dedupe signature per device; a replica that lacks it writes one extra log row' },
+  'apps/api/src/db/index.ts#dbContextMemos': { kind: 'process-local', reason: 'per-transaction memo (getDbContextMemo): keyed by one outermost DB context and its access scope, released when that transaction settles, so it never outlives a request or crosses replicas' },
 
   // ── not-a-cache ────────────────────────────────────────────────────────────
   'apps/api/src/db/auditAdminPool.ts#cachedDb': { kind: 'not-a-cache', reason: SINGLETON },
   'apps/api/src/db/auditAdminPool.ts#cachedClient': { kind: 'not-a-cache', reason: SINGLETON },
-  'apps/api/src/db/index.ts#dbContextMemos': { kind: 'process-local', reason: 'per-transaction memo (getDbContextMemo): keyed by one outermost DB context and dropped with it, so it never outlives a request or crosses replicas' },
   'apps/api/src/services/email.ts#cachedService': { kind: 'not-a-cache', reason: SINGLETON },
   'apps/api/src/services/twilio.ts#cachedService': { kind: 'not-a-cache', reason: SINGLETON },
   'apps/api/src/services/stripeClient.ts#cached': { kind: 'not-a-cache', reason: SINGLETON },

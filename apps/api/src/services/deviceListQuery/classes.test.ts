@@ -1,0 +1,149 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+import { DEVICE_LIST_CLASS_SORT_KEYS, DEVICE_LIST_SORT_KEYS, type FilterConditionGroup } from '@breeze/shared';
+
+vi.mock('../../db', () => ({ db: {} }));
+
+import { assetFilterFields, buildClassUnionOrder, buildGroupSQLForClass } from './classes';
+import { DeviceListQueryError } from './errors';
+
+const render = (query: SQL) => new PgDialect().sqlToQuery(query);
+
+describe('buildGroupSQLForClass', () => {
+  it('a leaf on a field the class lacks is FALSE whatever its operator', () => {
+    for (const operator of ['equals', 'notEquals', 'notIn'] as const) {
+      const group: FilterConditionGroup = {
+        operator: 'AND',
+        conditions: [{ field: 'osType', operator, value: operator === 'notIn' ? ['macos'] : 'macos' }],
+      };
+      const { sql, params } = render(buildGroupSQLForClass(group, 'network'));
+      expect(sql, operator).toBe('(FALSE)');
+      expect(params).toEqual([]);
+    }
+  });
+
+  it("an OR keeps the other side, compared on the class's own column", () => {
+    const group: FilterConditionGroup = {
+      operator: 'OR',
+      conditions: [
+        { field: 'osType', operator: 'equals', value: 'windows' },
+        { field: 'hostname', operator: 'contains', value: 'printer' },
+      ],
+    };
+    const network = render(buildGroupSQLForClass(group, 'network'));
+    expect(network.sql).toContain('FALSE OR coalesce("discovered_assets"."hostname" ILIKE $1, false)');
+    expect(network.params).toEqual(['%printer%']);
+    const manual = render(buildGroupSQLForClass(group, 'manual'));
+    expect(manual.sql).toContain('coalesce("manual_assets"."name" ILIKE $1, false)');
+  });
+
+  it('a groupId condition never matches an asset (groups hold agent devices only)', () => {
+    const group: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [{ field: 'groupId', operator: 'notIn', value: ['22222222-2222-4222-8222-222222222222'] }],
+    };
+    expect(render(buildGroupSQLForClass(group, 'manual')).sql).toBe('(FALSE)');
+  });
+
+  it('nested groups compile per class and an empty group is TRUE', () => {
+    const group: FilterConditionGroup = {
+      operator: 'AND',
+      conditions: [
+        { operator: 'OR', conditions: [{ field: 'hardware.serialNumber', operator: 'equals', value: 'SN-1' }, { field: 'status', operator: 'equals', value: 'online' }] },
+        { operator: 'AND', conditions: [] },
+      ],
+    };
+    expect(render(buildGroupSQLForClass(group, 'manual')).sql)
+      .toBe('((coalesce("manual_assets"."serial_number" = $1, false) OR FALSE) AND TRUE)');
+    // A network asset has no serial number field.
+    expect(render(buildGroupSQLForClass(group, 'network')).sql).toBe('((FALSE OR FALSE) AND TRUE)');
+  });
+
+  it('no status, group or agent-only field is mapped for an asset class', () => {
+    for (const cls of ['network', 'manual'] as const) {
+      const fields = assetFilterFields(cls);
+      for (const absent of ['status', 'groupId', 'osType', 'lastUser', 'software.installed', 'agentVersion']) {
+        expect(fields, `${cls} ${absent}`).not.toContain(absent);
+      }
+    }
+  });
+});
+
+describe('buildClassUnionOrder', () => {
+  it("allows only the common projection for class 'all'", () => {
+    for (const key of ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp'] as const) {
+      expect(() => buildClassUnionOrder({ key, dir: 'asc' }, ['agent', 'manual', 'network']), key).not.toThrow();
+    }
+    for (const key of ['cpu', 'type', 'tags', 'enrolled', 'serial', 'custom.cost'] as const) {
+      const error = (() => {
+        try { buildClassUnionOrder({ key, dir: 'asc' }, ['agent', 'manual', 'network']); } catch (e) { return e; }
+        return null;
+      })();
+      expect(error, key).toBeInstanceOf(DeviceListQueryError);
+      expect(error, key).toMatchObject({ status: 400, details: { path: ['sort', 'key'] } });
+    }
+  });
+
+  it("a single asset class sorts by its own keys and refuses the other class's", () => {
+    expect(() => buildClassUnionOrder({ key: 'assetTag', dir: 'asc' }, ['manual'])).not.toThrow();
+    expect(() => buildClassUnionOrder({ key: 'source', dir: 'asc' }, ['network'])).not.toThrow();
+    expect(() => buildClassUnionOrder({ key: 'assetTag', dir: 'asc' }, ['network'])).toThrow(DeviceListQueryError);
+    expect(() => buildClassUnionOrder({ key: 'cpu', dir: 'asc' }, ['manual'])).toThrow(DeviceListQueryError);
+  });
+
+  it("orders the common text keys in natural order in every branch of class 'all'", () => {
+    for (const key of ['hostname', 'organization', 'site', 'lanIp'] as const) {
+      const order = buildClassUnionOrder({ key, dir: 'asc' }, ['agent', 'manual', 'network']);
+      for (const cls of ['agent', 'manual', 'network'] as const) {
+        const value = render(order.value[cls]!).sql;
+        // A manual asset has no IP: its blank carries no collation and takes the union's.
+        if (key === 'lanIp' && cls === 'manual') expect(value).toBe('(NULL::text)::text');
+        else expect(value, `${key} ${cls}`).toMatch(/COLLATE public\.natural_sort\)::text$/);
+      }
+    }
+  });
+
+  it('orders the text keys of a single asset class in natural order', () => {
+    const keys = {
+      network: ['hostname', 'organization', 'site', 'lanIp', 'type', 'source', 'tags'],
+      manual: ['hostname', 'organization', 'site', 'type', 'tags', 'serial', 'assetTag', 'location'],
+    } as const;
+    for (const cls of ['network', 'manual'] as const) {
+      for (const key of keys[cls]) {
+        const order = buildClassUnionOrder({ key, dir: 'desc' }, [cls]);
+        expect(render(order.value[cls]!).sql, `${cls} ${key}`).toMatch(/ COLLATE public\.natural_sort$/);
+      }
+      for (const key of ['lastSeen', 'enrolled', 'status'] as const) {
+        const order = buildClassUnionOrder({ key, dir: 'desc' }, [cls]);
+        expect(render(order.value[cls]!).sql, `${cls} ${key}`).not.toContain('COLLATE');
+      }
+    }
+  });
+
+  it("casts each branch's value to one type in a union", () => {
+    const order = buildClassUnionOrder({ key: 'lastSeen', dir: 'desc' }, ['agent', 'manual', 'network']);
+    for (const cls of ['agent', 'manual', 'network'] as const) {
+      expect(render(order.value[cls]!).sql, cls).toMatch(/\)::timestamptz$/);
+    }
+    expect(order.dir).toBe('desc');
+  });
+});
+
+describe('DEVICE_LIST_CLASS_SORT_KEYS (the web disables the other sort headers)', () => {
+  const classesOf = { all: ['agent', 'network', 'manual'], network: ['network'], manual: ['manual'] } as const;
+  for (const cls of ['all', 'network', 'manual'] as const) {
+    it(`lists exactly the column keys a page of class ${cls} accepts`, () => {
+      const accepted = DEVICE_LIST_SORT_KEYS.filter((key) => {
+        try {
+          buildClassUnionOrder({ key, dir: 'asc' }, classesOf[cls]);
+          return true;
+        } catch (err) {
+          if (!(err instanceof DeviceListQueryError)) throw err;
+          return false;
+        }
+      });
+      expect([...accepted].sort()).toEqual([...DEVICE_LIST_CLASS_SORT_KEYS[cls]].sort());
+    });
+  }
+});

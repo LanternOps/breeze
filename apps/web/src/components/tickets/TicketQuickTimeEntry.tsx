@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
@@ -30,6 +31,9 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
+  // billing-summary is partner-only on the API; no prefill fetch for an
+  // organization-scope token (#13578).
+  const orgScope = useIsOrganizationScope();
   const [loadedDefaults, setLoadedDefaults] = useState<QuickTimeDefaults>(null);
   const defaults = defaultsProp === undefined ? loadedDefaults : defaultsProp;
   const [minutes, setMinutes] = useState('');
@@ -51,14 +55,14 @@ export default function TicketQuickTimeEntry({ ticketId, defaults: defaultsProp,
 
   // Without a host-supplied summary (the composer), read the defaults once.
   useEffect(() => {
-    if (defaultsProp !== undefined) return;
+    if (defaultsProp !== undefined || orgScope) return;
     let cancelled = false;
     void fetchWithAuth(`/tickets/${ticketId}/billing-summary`)
       .then((r) => (r.ok ? r.json() : null))
       .then((body) => { if (!cancelled) setLoadedDefaults((body?.data?.defaults as QuickTimeDefaults) ?? null); })
       .catch(() => { /* no prefill: the server applies its defaults */ });
     return () => { cancelled = true; };
-  }, [defaultsProp, ticketId]);
+  }, [defaultsProp, ticketId, orgScope]);
 
   // Derived, not stored: an untouched box mirrors the ticket default the moment
   // the defaults land; once the tech types, their value wins.

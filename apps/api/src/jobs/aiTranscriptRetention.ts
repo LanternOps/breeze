@@ -69,7 +69,7 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureMessage } from '../services/sentry';
 import { deleteSdkTranscript, tombstone, type TranscriptDeleter } from './aiToolOutputRetention';
-import { countEligibleRows, parsePositiveIntEnv, utcWallTime, warnOnRetentionBacklog } from './retentionBatch';
+import { countEligibleRows, jobBatchBound, parsePositiveIntEnv, utcWallTime, warnOnRetentionBacklog } from './retentionBatch';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -473,8 +473,8 @@ export function createAiTranscriptRetentionWorker(): Worker<AiTranscriptRetentio
     QUEUE_NAME,
     // No context wrapper: every read and batch opens its own (retentionBatch.ts).
     async (job: Job<AiTranscriptRetentionJobData>) => runAiTranscriptRetention({
-      batchSize: Math.max(1, job.data?.batchSize ?? BATCH_SIZE),
-      maxBatches: Math.max(1, job.data?.maxBatches ?? MAX_BATCHES),
+      batchSize: jobBatchBound(job.data?.batchSize, BATCH_SIZE),
+      maxBatches: jobBatchBound(job.data?.maxBatches, MAX_BATCHES),
       enforce: AI_TRANSCRIPT_RETENTION_ENFORCE && !job.data?.forceReport,
     }),
     { connection: getBullMQConnection(), concurrency: 1 },

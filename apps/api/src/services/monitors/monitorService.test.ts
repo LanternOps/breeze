@@ -24,6 +24,12 @@ const { dbMock } = vi.hoisted(() => ({
   },
 }));
 
+const { channelCheckMock } = vi.hoisted(() => ({ channelCheckMock: vi.fn(async () => undefined) }));
+vi.mock('../delivery/routingRuleWrites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../delivery/routingRuleWrites')>()),
+  assertChannelsWritable: channelCheckMock,
+}));
+
 vi.mock('../../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../db')>()),
   db: dbMock,
@@ -933,6 +939,121 @@ describe('monitor read projection for org-scope callers', () => {
     });
   });
 
+  it('getMonitorDefinition withholds script parameters of a partner-wide monitor from an org-scope caller', async () => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'script',
+      condition: { scriptId: 'script-1', intervalMinutes: 60, timeoutSeconds: 300, parameters: { apiKey: 'value' }, breachOnNonZeroExit: true },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).not.toHaveProperty('parameters');
+    expect(monitor?.condition).toMatchObject({ scriptId: 'script-1', intervalMinutes: 60 });
+  });
+
+  it('getMonitorDefinition withholds request headers and expected body of a partner-wide check from an org-scope caller', async () => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: {
+        checkType: 'http_check', target: 'https://status.example.test', expectStatus: 200,
+        headers: { Authorization: 'Bearer value' }, expectedBody: 'ok-value',
+      },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).not.toHaveProperty('headers');
+    expect(monitor?.condition).not.toHaveProperty('expectedBody');
+    expect(monitor?.condition).toMatchObject({ checkType: 'http_check', target: 'https://status.example.test' });
+  });
+
+  it('getMonitorDefinition shows a partner-wide check URL to an org-scope caller as its origin only', async () => {
+    const target = 'https://svc-user:svc-value@status.example.test:8443/health/ready?token=query-value&x=1#frag-value';
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'http_check', target, expectStatus: 200 },
+      autoResolveConditions: { checkType: 'http_check', target, expectStatus: 200 },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    for (const projected of [monitor?.condition, monitor?.autoResolveConditions]) {
+      expect(projected).toMatchObject({ checkType: 'http_check', target: 'https://status.example.test:8443' });
+      const text = JSON.stringify(projected);
+      for (const value of ['svc-user', 'svc-value', 'query-value', 'frag-value']) expect(text).not.toContain(value);
+    }
+  });
+
+  it.each([
+    ['no scheme', 'svc-user:svc-value@status.example.test/health?token=query-value#frag-value', 'status.example.test'],
+    ['a URL that does not parse', 'https://svc-user:svc-value@[bad-host/health?token=query-value', '[invalid-url]'],
+  ])('getMonitorDefinition withholds credentials from a partner-wide target with %s', async (_label, target, shown) => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'http_check', target },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).toMatchObject({ target: shown });
+  });
+
+  it('getMonitorDefinition withholds a credential carried in the path of a partner-wide check URL', async () => {
+    const target = 'https://hooks.example.test/ping/path-token-value';
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'http_check', target, expectStatus: 200 },
+      autoResolveConditions: { checkType: 'http_check', target, expectStatus: 200 },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    for (const projected of [monitor?.condition, monitor?.autoResolveConditions]) {
+      expect(JSON.stringify(projected)).not.toContain('path-token-value');
+      expect(projected).toMatchObject({ checkType: 'http_check', target: 'https://hooks.example.test' });
+    }
+  });
+
+  it('getMonitorDefinition leaves a host-only partner-wide target as it is', async () => {
+    mockExisting(existingRow({
+      orgId: null,
+      partnerId: PARTNER,
+      kind: 'network_check',
+      condition: { checkType: 'ping', target: 'gateway.example.test' },
+    }));
+
+    const monitor = await getMonitorDefinition('monitor-1', auth());
+
+    expect(monitor?.condition).toMatchObject({ checkType: 'ping', target: 'gateway.example.test' });
+  });
+
+  it('getMonitorDefinition keeps the full check URL for the owning partner', async () => {
+    const target = 'https://svc-user:svc-value@status.example.test/health?token=query-value';
+    mockExisting(existingRow({ orgId: null, partnerId: PARTNER, kind: 'network_check', condition: { checkType: 'http_check', target } }));
+    expect((await getMonitorDefinition('monitor-1', auth({ scope: 'partner', partnerId: PARTNER, orgId: null })))?.condition)
+      .toMatchObject({ target });
+  });
+
+  it('getMonitorDefinition keeps the full condition for the owning partner and for an org-owned row', async () => {
+    const condition = { scriptId: 'script-1', intervalMinutes: 60, timeoutSeconds: 300, parameters: { apiKey: 'value' }, breachOnNonZeroExit: true };
+    mockExisting(existingRow({ orgId: null, partnerId: PARTNER, kind: 'script', condition }));
+    expect((await getMonitorDefinition('monitor-1', auth({ scope: 'partner', partnerId: PARTNER, orgId: null })))?.condition)
+      .toMatchObject({ parameters: { apiKey: 'value' } });
+
+    mockExisting(existingRow({ orgId: ORG, partnerId: null, kind: 'script', condition }));
+    expect((await getMonitorDefinition('monitor-1', auth()))?.condition).toMatchObject({ parameters: { apiKey: 'value' } });
+  });
+
   it('getMonitorDefinition leaves an org-owned row untouched for an org-scope caller', async () => {
     mockExisting(existingRow({
       orgId: ORG,
@@ -1167,5 +1288,48 @@ describe('recovery condition is checked against the MERGED kind (alert re-arm W3
     mockExisting(eventLogRow({ autoResolveConditions: RAW_LEAF }));
     await patch({ autoResolveConditions: RAW_LEAF });
     expect(dbMock.transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('monitor delivery channels go through the shared channel check', () => {
+  const refuse = async () => {
+    const { DeliveryWriteError, CHANNELS_NOT_AVAILABLE_MESSAGE } = await import('../delivery/routingRuleWrites');
+    throw new DeliveryWriteError(400, CHANNELS_NOT_AVAILABLE_MESSAGE);
+  };
+  beforeEach(() => {
+    channelCheckMock.mockReset();
+    channelCheckMock.mockResolvedValue(undefined);
+  });
+
+  it('create: a channel the writer cannot see or the owner cannot use is refused before any write', async () => {
+    channelCheckMock.mockImplementation(refuse);
+    await expect(
+      createMonitorDefinition(input({ deliveryMode: 'channels', deliveryChannelIds: ['channel-foreign'] }), auth()),
+    ).rejects.toThrow(MonitorValidationError);
+    expect(channelCheckMock).toHaveBeenCalledWith(
+      ['channel-foreign'], { orgId: ORG, partnerId: null }, expect.objectContaining({ scope: 'organization' }), { keep: [] }, expect.anything(),
+    );
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it("create: the owner's own channels pass the check and reach the write", async () => {
+    await expect(
+      createMonitorDefinition(input({ deliveryMode: 'channels', deliveryChannelIds: ['channel-own'] }), auth()),
+    ).rejects.toThrow('transaction should not be reached');
+    expect(channelCheckMock).toHaveBeenCalledWith(
+      ['channel-own'], { orgId: ORG, partnerId: null }, expect.anything(), { keep: [] }, expect.anything(),
+    );
+  });
+
+  it('update: ids the monitor already holds stay valid; a new one is checked and can be refused', async () => {
+    mockExisting(existingRow({ deliveryMode: 'channels', deliveryChannelIds: ['channel-held'] }));
+    channelCheckMock.mockImplementation(refuse);
+    await expect(
+      updateMonitorDefinition('monitor-1', { deliveryChannelIds: ['channel-held', 'channel-foreign'] } as UpdateMonitorDefinitionInput, auth()),
+    ).rejects.toThrow(MonitorValidationError);
+    expect(channelCheckMock).toHaveBeenCalledWith(
+      ['channel-held', 'channel-foreign'], { orgId: ORG, partnerId: null }, expect.anything(), { keep: ['channel-held'] }, expect.anything(),
+    );
+    expect(dbMock.transaction).not.toHaveBeenCalled();
   });
 });

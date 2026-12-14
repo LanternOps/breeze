@@ -6,6 +6,7 @@ import type {
   AccountingEntityMapping,
   AccountingInvoiceLineMapping,
   AccountingInvoicePayload,
+  AccountingInvoicePushHooks,
   AccountingInvoicePreflightRefusal,
   AccountingItemPayload,
   AccountingPaymentPayload,
@@ -30,7 +31,7 @@ import type { AccountingConnection } from './accountingConnectionService';
 describe('AccountingProvider is fully typed (B8, multi-currency §11)', () => {
   it('pushInvoice takes a connection, a currency-bearing invoice payload and line mappings, and returns a widened InvoicePushResult', () => {
     expectTypeOf<Parameters<AccountingProvider['pushInvoice']>>().toEqualTypeOf<
-      [AccountingConnection, AccountingInvoicePayload, readonly AccountingInvoiceLineMapping[]]
+      [AccountingConnection, AccountingInvoicePayload, readonly AccountingInvoiceLineMapping[], AccountingInvoicePushHooks?]
     >();
     expectTypeOf<ReturnType<AccountingProvider['pushInvoice']>>().toEqualTypeOf<Promise<InvoicePushResult>>();
     expectTypeOf<AccountingInvoicePayload['currencyCode']>().toEqualTypeOf<string>();

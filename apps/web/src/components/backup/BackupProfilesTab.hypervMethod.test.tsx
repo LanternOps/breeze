@@ -177,5 +177,15 @@ describe('BackupProfilesTab Hyper-V backup method (#13125 W07b)', () => {
     await screen.findByTestId('backup-profile-hyperv-method');
     expect(consistency.disabled).toBe(true);
     expect((await patchedHyperv()).consistencyType).toBe('crash');
+    expect(screen.queryByTestId('backup-profile-hyperv-consistency-export-help')).toBeNull();
+  });
+
+  // #13218: the export method says what application-consistent means.
+  it('explains application-consistent for the export method', async () => {
+    setup(profile({ method: 'export' }), true);
+    await openEditor();
+    const help = await screen.findByTestId('backup-profile-hyperv-consistency-export-help');
+    expect(help.textContent).toMatch(/without its memory/);
+    expect(help.textContent).toMatch(/fails/);
   });
 });

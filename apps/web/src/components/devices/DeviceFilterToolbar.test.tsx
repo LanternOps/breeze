@@ -169,3 +169,48 @@ describe('DeviceFilterToolbar — New group shortcut', () => {
     expect(shortcut).not.toHaveAttribute('href');
   });
 });
+
+describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
+  const renderToolbar = (props: Partial<React.ComponentProps<typeof DeviceFilterToolbar>> = {}) => {
+    const onChange = vi.fn();
+    render(
+      <DeviceFilterToolbar value={null} onChange={onChange} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} {...props} />,
+    );
+    return onChange;
+  };
+  const pick = (key: string) => {
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId(`filter-add-field-${key}`));
+  };
+
+  it('opens the new field for a value and applies nothing until it has one', () => {
+    const onChange = renderToolbar();
+    pick('lastUser');
+    expect(onChange).not.toHaveBeenCalled();
+    // The editor is open on the new field.
+    expect(screen.getByTestId('filter-chip-apply')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('dialog').querySelector('input[type="text"]')!, { target: { value: 'alice' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('filter-chip-apply'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0]).toEqual({
+      operator: 'AND',
+      conditions: [expect.objectContaining({ field: 'lastUser', value: 'alice' })],
+    });
+  });
+
+  it('a new field closed without a value is dropped, never applied', () => {
+    const onChange = renderToolbar();
+    pick('lastUser');
+    fireEvent.click(screen.getByTestId('filter-chip-apply'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('filter-chip-lastUser')).toBeNull();
+  });
+
+  it('leaves out the fields the list names as hidden (an organization tab has no Organization field)', () => {
+    renderToolbar({ hiddenFields: ['orgId'] });
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(screen.queryByTestId('filter-add-field-orgId')).toBeNull();
+    expect(screen.getByTestId('filter-add-field-siteId')).toBeInTheDocument();
+  });
+});

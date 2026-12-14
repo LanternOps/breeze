@@ -21,6 +21,8 @@
  */
 import './loadEnv';
 
+import { appendFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { beforeAll, afterAll, beforeEach } from 'vitest';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
@@ -29,11 +31,13 @@ import { assertTestDatabaseUrlSafe } from '../../testUtils/integrationDatabaseSa
 import { REDIS_CLIENT_BASE_OPTIONS } from '../../services/redis';
 import { __resetAgentAuthNegativeCacheForTests } from '../../middleware/agentAuthNegativeCache';
 import { __resetHotPathCachesForTests } from '../../services/hotPathCacheRegistry';
+import { clearRows, StaleResetPlan, truncateTables, type ResetPlan } from './resetTables';
+import { sharedCatalogDrift, snapshotSharedCatalog, type CatalogSnapshot } from './sharedCatalogGuard';
 
 // Load test environment variables
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test';
 const DATABASE_URL_APP = process.env.DATABASE_URL_APP || 'postgresql://breeze_app:breeze_test@localhost:5433/breeze_test';
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6380';
+const REDIS_URL = process.env.REDIS_URL || 'redis://:breeze_test@localhost:6380';
 
 // Ensure JWT_SECRET is set for auth tests
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-must-be-at-least-32-characters-long';
@@ -116,6 +120,7 @@ export async function setupIntegrationTests() {
   // correct. Guard both so there is no way to half-configure.
   assertTestDatabaseUrlSafe(DATABASE_URL_APP, 'setup (DATABASE_URL_APP)');
 
+  resetPlan = [];
   // Create database connection. This client connects as the superuser
   // (breeze_test) so test helpers can seed and truncate without tripping
   // RLS. Code-under-test that imports `db` from `apps/api/src/db` goes
@@ -125,7 +130,7 @@ export async function setupIntegrationTests() {
     max: 10,
     idle_timeout: 20,
     connect_timeout: 10,
-    // cleanupDatabase() intentionally uses TRUNCATE ... CASCADE on beforeEach.
+    // The full reset uses TRUNCATE ... CASCADE.
     // PostgreSQL emits one NOTICE per cascaded table, which can flood CI logs
     // enough for the integration job to hit its wall-clock timeout.
     onnotice: () => {}
@@ -242,6 +247,7 @@ const CLEANUP_TABLES = [
   'backup_erasure_manifests',
   'backup_erasure_fence_refs',
   'device_commands',
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_metrics',
@@ -279,25 +285,16 @@ const CLEANUP_TABLES = [
   'vulnerability_sources',
 ];
 
-// Resolved once per test file (module instance): which of CLEANUP_TABLES exist
-// in this branch's schema. Replaces the old per-statement 42P01 tolerance —
-// filtering up front lets the truncate run as ONE statement, and the schema
-// cannot change mid-run (autoMigrate runs in globalSetup, before any worker).
-let existingCleanupTables: string[] | null = null;
-
-async function resolveCleanupTables(): Promise<string[]> {
-  if (existingCleanupTables === null) {
-    const rows = await testClient`
-      SELECT tablename FROM pg_tables
-      WHERE schemaname = 'public' AND tablename = ANY(${CLEANUP_TABLES})
-    `;
-    const present = new Set(rows.map((r) => r.tablename as string));
-    existingCleanupTables = CLEANUP_TABLES.filter((t) => present.has(t));
-  }
-  return existingCleanupTables;
-}
+// The first test of each file and explicit cleanup calls always use the
+// full reset. Vitest isolates this module per file.
+let resetPlan: ResetPlan = [];
 
 export async function cleanupDatabase() {
+  resetPlan = [];
+  await resetBetweenTests();
+}
+
+export async function resetBetweenTests(): Promise<'truncate' | 'delete'> {
   // A cleanup that silently does nothing is exactly the #2205 failure mode —
   // refuse loudly instead of no-opping when setup hasn't run. (vitest skips
   // the global beforeEach when the beforeAll that initializes testDb failed,
@@ -316,73 +313,37 @@ export async function cleanupDatabase() {
   // organizations TRUNCATE CASCADE side effect.
   await cleanupAppendOnlyMlFeedbackEvents();
 
-  const tablesToTruncate = await resolveCleanupTables();
-
-  // audit_logs carries a BEFORE TRUNCATE trigger (`audit_log_block_truncate`,
-  // migration 2026-05-25-k) that unconditionally rejects ANY truncate whose
-  // cascade set reaches the table — the append-only bypass GUC
-  // (`breeze.allow_audit_retention`) only exists for DELETE. Every TRUNCATE of
-  // partners/organizations therefore used to fail wholesale, and the old
-  // blanket try/catch swallowed it, so tenant-root rows silently accumulated
-  // across suites (#2205). The test client connects as the table owner, so
-  // disable the trigger for the duration of the reset and re-enable it in a
-  // finally — a failed truncate must never leave the append-only guard off.
-  // (ALTER TABLE ... DISABLE TRIGGER is a catalog change, not session-local,
-  // but integration files run one at a time — fileParallelism:false — so no
-  // concurrent test can observe the window.) Production semantics are
-  // untouched: this is an owner-only ALTER on the throwaway test database,
-  // not a change to the trigger itself.
-  //
-  // PERF: this is ONE TRUNCATE statement, not a per-table loop. Each CASCADE
-  // truncate resolves + locks its whole FK closure; doing that ~35 times per
-  // test added ~2s/test once the tenant-root truncates started succeeding —
-  // ~24 min across the ~690-test CI run, pushing the ~50-min Integration
-  // Tests job past its 55-min ceiling. A single statement takes one pass
-  // over the union of the same lock set.
-  await testClient`ALTER TABLE audit_logs DISABLE TRIGGER audit_log_block_truncate`;
-  try {
-    const MAX_TRUNCATE_ATTEMPTS = 3;
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await testClient`TRUNCATE TABLE ${testClient(tablesToTruncate)} CASCADE`;
-        break;
-      } catch (error) {
-        // Deadlock/serialization races with a still-in-flight query from the
-        // previous test are transient (see isTransientLockError) — retry a
-        // couple of times, VISIBLY, before giving up.
-        if (isTransientLockError(error) && attempt < MAX_TRUNCATE_ATTEMPTS) {
-          console.warn(
-            `cleanupDatabase: TRUNCATE hit ${sqlStateOf(error)} (attempt ${attempt}/${MAX_TRUNCATE_ATTEMPTS}) — ` +
-            'a query from the previous test was still holding locks; retrying'
-          );
-          await new Promise((r) => setTimeout(r, 100 * attempt));
-          continue;
-        }
-        // No other tolerated failures: missing tables were already filtered
-        // out by resolveCleanupTables(), so ANY other error means the DB was
-        // NOT reset — fail loudly instead of letting state leak into the next
-        // test (the silent swallow of this failure is how #2205 stayed
-        // hidden).
-        throw new Error(
-          'cleanupDatabase: TRUNCATE ... CASCADE of the core tables failed — the database was not reset. ' +
-          'Failing loudly so leaked tenant state cannot poison later tests (#2205).',
-          { cause: error }
-        );
-      }
-    }
-  } finally {
+  const plan = resetPlan;
+  resetPlan = [];
+  const reuse = plan.length > 0 && process.env.BREEZE_TEST_RESET !== 'truncate';
+  let path: 'truncate' | 'delete' = 'truncate';
+  for (let attempt = 1; ; attempt++) {
     try {
-      await testClient`ALTER TABLE audit_logs ENABLE TRIGGER audit_log_block_truncate`;
-    } catch (enableError) {
-      // A throw from a finally block REPLACES an in-flight exception from the
-      // try block, so log before propagating — otherwise a truncate failure's
-      // diagnostic error (with its cause) would be silently discarded, and
-      // the fact that the append-only guard is now OFF would be invisible.
-      console.error(
-        'cleanupDatabase: failed to re-enable audit_log_block_truncate — the append-only TRUNCATE guard is OFF in the test DB',
-        enableError
-      );
-      throw enableError;
+      if (reuse) {
+        // A dropped/renamed table can fail the initial LOCK. Roll back
+        // before discovering a new set with the full reset.
+        const cleared = await testClient.begin('isolation level read committed',
+          tx => clearRows(tx, CLEANUP_TABLES, plan)).catch(error => {
+          if (error instanceof StaleResetPlan) return false;
+          throw error;
+        });
+        if (cleared) {
+          resetPlan = plan;
+          path = 'delete';
+          break;
+        }
+      }
+      resetPlan = await testClient.begin('isolation level read committed', tx => truncateTables(tx, CLEANUP_TABLES));
+      break;
+    } catch (error) {
+      if ((isTransientLockError(error) || error instanceof StaleResetPlan) && attempt < 3) {
+        const reason = error instanceof StaleResetPlan ? error.message : sqlStateOf(error);
+        console.warn(`cleanupDatabase: reset hit ${reason} (attempt ${attempt}/3) — retrying`);
+        await new Promise(r => setTimeout(r, 100 * attempt));
+        continue;
+      }
+      throw new Error('cleanupDatabase: the database was not reset. Refusing to leak state into the next test (#2205).',
+        { cause: error });
     }
   }
 
@@ -390,6 +351,7 @@ export async function cleanupDatabase() {
   if (testRedis) {
     await testRedis.flushdb();
   }
+  return path;
 }
 
 export async function cleanupRedis() {
@@ -399,16 +361,63 @@ export async function cleanupRedis() {
 }
 
 // Global setup hooks for vitest
+let catalogBefore: CatalogSnapshot | undefined;
+
+// Vitest isolates each file. Aggregate here so profiling adds one local write
+// per file, even in suites with hundreds of database resets. retry-shard owns
+// the temporary file and gives each process and attempt a separate path.
+const profilePath = process.env.BREEZE_INTEGRATION_PROFILE;
+const profile = { resetMs: 0, resets: 0, quickResets: 0, catalogMs: 0, snapshots: 0 };
+const now = performance.now.bind(performance);
+
+async function catalogSnapshot() {
+  const start = now();
+  try {
+    return await snapshotSharedCatalog(testClient);
+  } finally {
+    profile.catalogMs += now() - start;
+    profile.snapshots++;
+  }
+}
+
 beforeAll(async () => {
   await setupIntegrationTests();
+  catalogBefore = await catalogSnapshot();
 });
 
 afterAll(async () => {
-  await teardownIntegrationTests();
+  try {
+    if (catalogBefore) {
+      const drift = sharedCatalogDrift(catalogBefore, await catalogSnapshot());
+      if (drift.length > 0) {
+        throw new Error(
+          `This file left ${drift.length} shared schema object(s) different from how it found them (#12773). `
+            + 'Replay migrations through replayMigration(), or restore what the test changed:\n  '
+            + drift.join('\n  '),
+        );
+      }
+    }
+  } finally {
+    if (profilePath) {
+      try {
+        appendFileSync(profilePath, `${JSON.stringify(profile)}\n`);
+      } catch {
+        // A profiling failure must never replace the guard error or skip teardown.
+        console.warn('Could not record integration hook timings');
+      }
+    }
+    await teardownIntegrationTests();
+  }
 });
 
 beforeEach(async () => {
-  await cleanupDatabase();
+  const start = now();
+  try {
+    if (await resetBetweenTests() === 'delete') profile.quickResets++;
+  } finally {
+    profile.resetMs += now() - start;
+    profile.resets++;
+  }
   // #8050 — the agent-auth negative cache is in-process state that outlives
   // the truncate above: a rejection cached against one test's (agentId, token)
   // must not answer the next test, which may seed that same pair as valid.

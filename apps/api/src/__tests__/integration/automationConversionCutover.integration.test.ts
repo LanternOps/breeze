@@ -27,6 +27,7 @@
  * All tenants are synthetic.
  */
 import './setup';
+import { processAtScanTime } from './scheduleClock';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -463,7 +464,7 @@ describe('the cutover, end to end (real Postgres + Redis, #5221 B7)', () => {
     const row = await job(t, { trigger });
     const c = await converted(t, row);
     const S = (await c.doSwitch()).getTime();
-    const legacyAdmit = (slot: Date, enqueuedWhileUnswitched: boolean) => automationWorker.processTriggerSchedule({
+    const legacyAdmit = (slot: Date, enqueuedWhileUnswitched: boolean) => processAtScanTime(automationWorker.processTriggerSchedule, {
       type: 'trigger-schedule', automationId: row.id, slotKey: formatScheduleTriggerKey(slot),
       scanAt: new Date(slot.getTime() + 4_000).toISOString(), enqueuedWhileUnswitched,
     });
@@ -519,7 +520,7 @@ describe('the cutover, end to end (real Postgres + Redis, #5221 B7)', () => {
     });
     const c = await converted(t, row);
     const S = (await c.doSwitch()).getTime();
-    const legacyAdmit = (slot: Date, enqueuedWhileUnswitched: boolean) => automationWorker.processTriggerSchedule({
+    const legacyAdmit = (slot: Date, enqueuedWhileUnswitched: boolean) => processAtScanTime(automationWorker.processTriggerSchedule, {
       type: 'trigger-schedule', automationId: row.id, slotKey: formatScheduleTriggerKey(slot),
       scanAt: new Date(slot.getTime() + 4_000).toISOString(), enqueuedWhileUnswitched,
     });

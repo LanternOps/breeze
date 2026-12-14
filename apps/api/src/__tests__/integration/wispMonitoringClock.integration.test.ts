@@ -21,6 +21,14 @@ import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
+import {
+  configPolicyAssignments,
+  configPolicyFeatureLinks,
+  configPolicyMonitoringSettings,
+  configPolicyMonitors,
+  configurationPolicies,
+  monitorDefinitions,
+} from '../../db/schema';
 import { heartbeatRoutes } from '../../routes/agents/heartbeat';
 import { decideWispRestartRelease, readNewestServiceSample } from '../../services/wisp/serviceChecks';
 import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
@@ -31,6 +39,41 @@ async function world() {
   const site = await createSite({ orgId: org.id });
   const device = await createDevice({ orgId: org.id, siteId: site.id });
   return { partner, org, site, device };
+}
+
+/**
+ * The route keeps only results for watches the device is configured to watch,
+ * so the org gets a policy whose monitors link carries a Spooler service monitor.
+ */
+async function watchSpooler(orgId: string) {
+  await withSystemDbAccessContext(async () => {
+    const [policy] = await db
+      .insert(configurationPolicies)
+      .values({ orgId, name: 'Spooler watch', status: 'active' })
+      .returning({ id: configurationPolicies.id });
+    const [link] = await db
+      .insert(configPolicyFeatureLinks)
+      .values({ configPolicyId: policy!.id, featureType: 'monitors' })
+      .returning({ id: configPolicyFeatureLinks.id });
+    await db.insert(configPolicyMonitoringSettings).values({ featureLinkId: link!.id, checkIntervalSeconds: 60 });
+    const [monitor] = await db
+      .insert(monitorDefinitions)
+      .values({
+        orgId,
+        name: 'Spooler stopped',
+        kind: 'service',
+        condition: { serviceName: 'Spooler', consecutiveFailures: 2 },
+        severity: 'high',
+      })
+      .returning({ id: monitorDefinitions.id });
+    await db.insert(configPolicyMonitors).values({ featureLinkId: link!.id, monitorId: monitor!.id, enabled: true });
+    await db.insert(configPolicyAssignments).values({
+      configPolicyId: policy!.id,
+      level: 'organization',
+      targetId: orgId,
+      priority: 0,
+    });
+  });
 }
 
 /**
@@ -71,6 +114,7 @@ describe('the monitoring clock', () => {
   it('the route stores the writing session\'s wall clock (it sends no timestamp)', async () => {
     const { partner, org, site, device } = await world();
     const agentId = await deviceAgentId(device.id);
+    await watchSpooler(org.id);
 
     const app = new Hono();
     app.use('*', async (c, next) => {

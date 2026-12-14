@@ -1,5 +1,5 @@
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
-import { db, getCurrentDbAccessContext, runAfterDbContextExit } from '../db';
+import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans } from '../db/schema';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
@@ -39,7 +39,32 @@ export type DeviceCommandCancelSubject = {
   payload: Record<string, unknown> | null;
   /** Reason for the owning `patch_job_results` rows; default `cancelled` (#12493). */
   patchCancelReason?: ClaimCancelReason;
+  /**
+   * The claim-time re-check's reason, for a type whose claim cancel is
+   * audited: named in the message the deployment result and the automation
+   * action show (see {@link cancelledMessage}).
+   */
+  claimCancelReason?: ClaimCancelReason;
 };
+
+const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
+
+/** Plain words for the claim-time reasons a requester re-check gives. */
+const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
+  scope_changed: 'the person it runs as no longer holds devices:execute for this device, its organization or its site',
+  requester_inactive: 'the person it runs as is no longer an active member of this tenant',
+};
+
+/**
+ * The text a cancelled command leaves on what it owned. A claim-time re-check
+ * of the requester names its reason, so the operator reading the run or the
+ * deployment sees why; every other cancel keeps the generic text (its reason
+ * is on the command's own result).
+ */
+export function cancelledMessage(claimCancelReason?: ClaimCancelReason): string {
+  const text = claimCancelReason ? CLAIM_CANCEL_REASON_TEXT[claimCancelReason] : undefined;
+  return text ? `${CANCELLED_BEFORE_DELIVERY}: ${text} (${claimCancelReason})` : CANCELLED_BEFORE_DELIVERY;
+}
 
 /**
  * Bulk sibling of `propagateCancelledDeviceCommand` for the cancel-on-event
@@ -60,6 +85,7 @@ export async function propagateCancelledDeviceCommands(
       completedAt,
       executor,
       ...(row.patchCancelReason ? { patchCancelReason: row.patchCancelReason } : {}),
+      ...(row.claimCancelReason ? { claimCancelReason: row.claimCancelReason } : {}),
     });
   }
 }
@@ -196,10 +222,12 @@ export async function propagateCancelledDeviceCommand(params: {
   executor?: DbExecutor;
   /** Reason for the owning `patch_job_results` row; default `cancelled` (#8909). */
   patchCancelReason?: string;
+  /** A claim-time re-check's reason, named in the message (see {@link cancelledMessage}). */
+  claimCancelReason?: ClaimCancelReason;
 }): Promise<void> {
   const { commandId, type, payload, completedAt } = params;
   const executor: DbExecutor = params.executor ?? db;
-  const errorMessage = 'Cancelled before the device received it';
+  const errorMessage = cancelledMessage(params.claimCancelReason);
 
   if (type === 'script') {
     const executionId =
@@ -393,8 +421,25 @@ export async function propagateCancelledDeviceCommand(params: {
   };
   const scope = getCurrentDbAccessContext()?.scope;
   if (scope !== undefined && scope !== 'system') {
-    runAfterDbContextExit('commandCancelPropagation.automationActionTerminal', terminaliseAutomationAction);
+    // The step runs once the caller's context has ended, whether its
+    // transaction committed or not. A cancel the caller rolled back (a failed
+    // org move, or a move attempt that lost a lock race and was retried) left
+    // the command as it was, so act only on a command stored as cancelled.
+    runAfterDbContextExit('commandCancelPropagation.automationActionTerminal', async () => {
+      if (!(await commandStoredAsCancelled(commandId))) return;
+      await terminaliseAutomationAction();
+    });
     return;
   }
   await terminaliseAutomationAction();
+}
+
+/** The command's committed status is `cancelled`. Read in its own system context, after the caller's has ended. */
+export async function commandStoredAsCancelled(commandId: string): Promise<boolean> {
+  const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+    .select({ status: deviceCommands.status })
+    .from(deviceCommands)
+    .where(eq(deviceCommands.id, commandId))
+    .limit(1)));
+  return row?.status === 'cancelled';
 }

@@ -236,9 +236,19 @@ Service principals are managed through the API. Every operation is gated the sam
 | Action | Effect |
 |--------|--------|
 | **Create** | Register a named principal for an organization with a chosen set of scopes, then mint its first key. |
-| **Rotate** | Issue a fresh key and immediately revoke the previous one. There is never a window where two keys for the same principal are active at once. The new key is shown exactly once. |
+| **Rotate** | Issue a fresh key and immediately revoke **every** active key on the principal, not only the one you mean to replace. There is never a window where two keys for the same principal are active at once. The new key is shown exactly once. |
 | **Disable** | Retire the principal and cascade-revoke every active key it owns in a single step. |
-| **Adopt an existing key** | Re-point an existing human-owned API key onto a service principal, so an off-boarded employee's still-needed automation keeps running under a durable identity instead of dying with their account. |
+| **Adopt an existing key** | Re-point an existing human-owned API key onto a service principal, so automation that has to outlive one person's account runs under a durable identity. You can adopt a key you created yourself: it keeps its secret, so the automation keeps running without a change. As an administrator, you can adopt a key whose creator is no longer an active member of the organization: that key gets a new secret and you become its creator. A key whose creator is still an active member can only be adopted by that creator. |
+
+<Aside type="caution">
+  A key stops authenticating as soon as its creator leaves the organization, and the automation that uses it stops with it. An administrator can then adopt the key: adoption issues a new secret, shown once, and the old secret stops working, so the new secret must be placed in the automation before it runs again. The key keeps its id, name and scopes, and the administrator becomes its creator. To keep an automation running without interruption, the creator moves the key onto a service principal before leaving: the key then keeps its secret.
+
+  Rotating a principal revokes every active key on that principal. If several integrations share one principal, each of them needs the new key after a rotation.
+
+  Over MCP, a service-principal key's tools act with the role of the person recorded as the key's owner: whoever adopted it or last rotated the principal. If that person is disabled or removed from the organization, the key's tools that need a permission are refused until an administrator adopts the key, which issues a new secret under the administrator's account.
+
+  An adopted secret is shown only in the response to the adoption. If that response is lost, nobody holds the new secret: rotate the principal to get a working key, and place the new key in every integration that uses the principal.
+</Aside>
 
 <Aside type="caution">
   Just like a rotated API key, a newly minted or rotated service-principal key is returned **once**. Store it in your secrets manager immediately -- it cannot be retrieved later.
@@ -266,9 +276,9 @@ All routes are prefixed with `/api/v1/service-principals`, require JWT (user-ses
 | `GET` | `/service-principals` | List principals for accessible organizations. Accepts `page`, `limit`, `orgId`, and `status` (`active` or `disabled`) query parameters. |
 | `POST` | `/service-principals` | Create a principal. Body: `orgId`, `name`, `scopes[]`. Subject to the scope-delegation ceiling. |
 | `GET` | `/service-principals/:id` | Retrieve a single principal. |
-| `POST` | `/service-principals/:id/rotate` | Mint a new key and revoke the prior one. Returns the new key once. |
+| `POST` | `/service-principals/:id/rotate` | Mint a new key and revoke every active key on the principal. Returns the new key once. |
 | `POST` | `/service-principals/:id/disable` | Disable the principal and cascade-revoke its keys. |
-| `POST` | `/service-principals/:id/migrate-key` | Adopt an existing key onto this principal. Body: `keyId`. The key must belong to the same organization; its scopes are clamped to the principal's scopes. |
+| `POST` | `/service-principals/:id/migrate-key` | Adopt an existing key onto this principal. Body: `keyId`. The key must be an active, unexpired human key in the same organization, and either you created it or its creator is no longer an active member of the organization (their account is disabled or removed, or they no longer hold a role that reaches the organization). Its scopes are clamped to the principal's scopes. A key someone else created who is still an active member answers `404`, the same as a key that does not exist; a revoked or expired key, or a key on another service principal, answers `400`. A key already on this principal can be adopted again by an administrator once the person recorded as its owner is no longer an active member. When you adopt your own key it keeps its secret. When you adopt a key whose creator has left, the response carries the new secret in `key`, returned once; the old secret stops working and you become the key's creator. The response never includes the key's hash. |
 
 Every mutation is recorded in the audit log (`service_principal.create`, `service_principal.rotate_key`, `service_principal.disable`, `service_principal.migrate_key`) with the acting user, the principal, and -- for key operations -- the new key's prefix only. The raw key material is never logged.
 
