@@ -1148,7 +1148,14 @@
         "name_email": "Name und E-Mail",
         "name": "Nur Name",
         "generic": "Generisch"
-      }
+      },
+      "peripheralExplainAdmission": "Das Gerät ist noch nicht in diese Gruppe aufgenommen. Bis dahin gilt die Richtlinie der Gruppe nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die das Gerät sonst erhält. Die Regel des Geräts je Klasse:",
+      "peripheralExplain": "Diese Gruppe wird nicht verwendet, um etwas auf ihren Geräten auszuführen. Ihre Richtlinie gilt daher nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die das Gerät sonst erhält. Die Regel des Geräts je Klasse:",
+      "afterAdmission": "Sobald das Gerät in die Gruppe aufgenommen ist, gilt diese Richtlinie vollständig.",
+      "peripheralRule": "{{action}}, aus {{policy}}",
+      "peripheralFromRestriction": "strenger, daher gilt die Richtlinie der Gruppe",
+      "peripheralNoRule": "Für keine Geräteklasse gibt es eine Regel, daher sind Peripheriegeräte erlaubt.",
+      "peripheralClassesUnreadable": "Die Regel des Geräts je Geräteklasse konnte nicht gelesen werden. Der Tab „Peripheriegeräte“ zeigt die Regeln, die es erhält."
     }
   },
   "deviceEventLogViewer": {

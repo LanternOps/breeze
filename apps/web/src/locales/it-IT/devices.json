@@ -1148,7 +1148,14 @@
         "name_email": "Nome ed email",
         "name": "Solo nome",
         "generic": "Generico"
-      }
+      },
+      "peripheralExplainAdmission": "Il dispositivo non è ancora stato ammesso in questo gruppo, quindi fino ad allora il criterio del gruppo si applica solo alle classi di dispositivi in cui è almeno altrettanto restrittivo della regola che il dispositivo riceve altrimenti. La regola del dispositivo per classe:",
+      "peripheralExplain": "Questo gruppo non viene usato per eseguire nulla sui suoi dispositivi, quindi il suo criterio si applica solo alle classi di dispositivi in cui è almeno altrettanto restrittivo della regola che il dispositivo riceve altrimenti. La regola del dispositivo per classe:",
+      "afterAdmission": "Una volta ammesso il dispositivo nel gruppo, questo criterio si applica per intero.",
+      "peripheralRule": "{{action}}, da {{policy}}",
+      "peripheralFromRestriction": "più restrittivo, quindi si applica il criterio del gruppo",
+      "peripheralNoRule": "Nessuna classe di dispositivi ha una regola, quindi le periferiche sono consentite.",
+      "peripheralClassesUnreadable": "Non è stato possibile leggere la regola del dispositivo per classe di dispositivi. La scheda Periferiche mostra le regole che riceve."
     }
   },
   "deviceEventLogViewer": {

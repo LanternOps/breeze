@@ -1148,7 +1148,14 @@
         "name_email": "Name and email",
         "name": "Name only",
         "generic": "Generic"
-      }
+      },
+      "peripheralExplainAdmission": "The device has not been admitted to this group yet, so until it is, the group's policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
+      "peripheralExplain": "This group is not used to run anything on its devices, so its policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
+      "afterAdmission": "Once the device is admitted to the group, this policy applies in full.",
+      "peripheralRule": "{{action}}, from {{policy}}",
+      "peripheralFromRestriction": "stricter, so the group's policy applies",
+      "peripheralNoRule": "No device class has a rule, so peripherals are allowed.",
+      "peripheralClassesUnreadable": "The device's rule per device class could not be read. Its Peripherals tab shows the rules it gets."
     }
   },
   "deviceEventLogViewer": {

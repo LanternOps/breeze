@@ -1148,7 +1148,14 @@
         "name_email": "Ad ve e-posta",
         "name": "Yalnızca ad",
         "generic": "Genel"
-      }
+      },
+      "peripheralExplainAdmission": "Cihaz henüz bu gruba kabul edilmedi; o zamana kadar grubun ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
+      "peripheralExplain": "Bu grup, cihazlarında herhangi bir şey çalıştırmak için kullanılmıyor; bu yüzden ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
+      "afterAdmission": "Cihaz gruba kabul edildiğinde bu ilke tamamen uygulanır.",
+      "peripheralRule": "{{action}}, {{policy}} ilkesinden",
+      "peripheralFromRestriction": "daha sıkı, bu yüzden grubun ilkesi uygulanır",
+      "peripheralNoRule": "Hiçbir cihaz sınıfının kuralı yok, bu yüzden çevre birimlerine izin verilir.",
+      "peripheralClassesUnreadable": "Cihazın cihaz sınıfı başına kuralı okunamadı. Çevre Birimleri sekmesi aldığı kuralları gösterir."
     }
   },
   "deviceEventLogViewer": {

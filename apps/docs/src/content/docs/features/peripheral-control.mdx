@@ -93,6 +93,8 @@ For a member that is waiting for admission (or was dismissed), and for every mem
 
 So a group `block` over an organization `allow` blocks a waiting device, and a group `allow` over a site `block` leaves it blocked until a person admits it. Admitting, dismissing or removing a device, or a group moving into or out of review, re-sends its peripheral rule. `GET /peripherals/devices/:deviceId/effective` returns the rule each class gets.
 
+The device's **Effective Configuration** tab shows the same answer. For a device the group's Peripheral Control only restricts, the card names the configuration policy the device gets without the group, and a note beside it names the group's policy, says it applies in full after admission (for a reviewed group), and lists the device's rule per device class, marking the classes where the group's rule is stricter and applies. On the configuration policy's page, such devices are counted as **Applies as a restriction on N devices**, with how many of them are not admitted yet, not as devices the policy wins.
+
 ---
 
 ## How It Works

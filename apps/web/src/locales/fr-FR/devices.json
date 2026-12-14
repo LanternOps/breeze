@@ -1148,7 +1148,14 @@
         "name_email": "Nom et e-mail",
         "name": "Nom uniquement",
         "generic": "Générique"
-      }
+      },
+      "peripheralExplainAdmission": "L’appareil n’a pas encore été admis dans ce groupe. D’ici là, la stratégie du groupe ne s’applique qu’aux classes d’appareils où elle est au moins aussi stricte que la règle que l’appareil reçoit par ailleurs. La règle de l’appareil par classe :",
+      "peripheralExplain": "Ce groupe ne sert pas à exécuter quoi que ce soit sur ses appareils. Sa stratégie ne s’applique donc qu’aux classes d’appareils où elle est au moins aussi stricte que la règle que l’appareil reçoit par ailleurs. La règle de l’appareil par classe :",
+      "afterAdmission": "Une fois l’appareil admis dans le groupe, cette stratégie s’applique entièrement.",
+      "peripheralRule": "{{action}}, de {{policy}}",
+      "peripheralFromRestriction": "plus stricte, donc la stratégie du groupe s’applique",
+      "peripheralNoRule": "Aucune classe d’appareils n’a de règle : les périphériques sont autorisés.",
+      "peripheralClassesUnreadable": "La règle de l’appareil par classe d’appareils n’a pas pu être lue. Son onglet Périphériques indique les règles qu’il reçoit."
     }
   },
   "deviceEventLogViewer": {

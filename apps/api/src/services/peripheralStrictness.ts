@@ -37,6 +37,18 @@
  */
 import type { PeripheralExceptionRule, PeripheralPolicyAction } from '../db/schema';
 
+/**
+ * The configuration-policy feature whose `device_group` rows follow this
+ * module (A3d): to a stored member that does not execute in the group (a
+ * member waiting for admission or dismissed, every member of a refused group)
+ * the row applies per device class only where it is at least as strict as the
+ * rule the device has without the group. The effective-configuration and
+ * precedence views (#14069) show such a row as a restriction, not as a winner.
+ */
+export function isRestrictOnlyFromNonExecutionGroup(featureType: string): boolean {
+  return featureType === 'peripheral_control';
+}
+
 /** Higher is stricter. */
 export const PERIPHERAL_ACTION_STRICTNESS: Readonly<Record<PeripheralPolicyAction, number>> = {
   allow: 0,

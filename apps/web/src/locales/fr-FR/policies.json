@@ -1729,7 +1729,10 @@
     "restricting": {
       "line_one": "S’applique comme restriction sur {{count}} appareil",
       "line_other": "S’applique comme restriction sur {{count}} appareils",
-      "detail": "Elle les atteint via {{groups}}, qui repose sur des informations déclarées par l’appareil ; ici, elle ne peut que durcir les paramètres : chaque appareil reçoit la valeur la plus stricte entre cette stratégie et celle qui s’applique par ailleurs."
+      "detail": "Elle les atteint via {{groups}}, qui repose sur des informations déclarées par l’appareil ; ici, elle ne peut que durcir les paramètres : chaque appareil reçoit la valeur la plus stricte entre cette stratégie et celle qui s’applique par ailleurs.",
+      "peripheralDetail": "Elle les atteint via {{groups}}, dont ils sont membres mais où ils ne sont pas exécutés ; elle ne s’applique donc qu’aux classes d’appareils où elle est au moins aussi stricte que la règle qu’ils reçoivent par ailleurs.",
+      "awaitingAdmission_one": "{{count}} d’entre eux n’est pas encore admis dans le groupe ; elle s’appliquera entièrement à cet appareil une fois qu’il le sera.",
+      "awaitingAdmission_other": "{{count}} d’entre eux ne sont pas encore admis dans le groupe ; elle s’appliquera entièrement à ces appareils une fois qu’ils le seront."
     },
     "copyPolicy": {
       "action": "Copier",
