@@ -5853,6 +5853,26 @@
         "notDismissed_one": "{{count}} non scartato",
         "notDismissed_other": "{{count}} non scartati"
       }
+    },
+    "review": {
+      "column": "Ammissione",
+      "filterLabel": "Elenco di revisione di {{group}}",
+      "all": "Tutti i membri",
+      "state": {
+        "admitted": "Ammesso",
+        "proposed": "Proposto",
+        "removalProposed": "Proposto per la rimozione",
+        "dismissed": "Scartato",
+        "pinnedUnmatched": "Fissato, non corrispondente"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Registrato il {{date}}",
+      "reportedNote_one": "{{fields}} è riportato dal dispositivo stesso. Controlla organizzazione, sito e orario di registrazione di ogni proposta prima di ammetterla.",
+      "reportedNote_other": "{{fields}} sono riportati dal dispositivo stesso. Controlla organizzazione, sito e orario di registrazione di ogni proposta prima di ammetterla.",
+      "truncated": "Qui sono elencati solo i primi dispositivi dell'elenco di revisione. I conteggi sopra li comprendono tutti.",
+      "loading": "Caricamento dell'elenco di revisione…",
+      "error": "Impossibile caricare l'elenco di revisione: {{message}}",
+      "retry": "Riprova"
     }
   }
 }

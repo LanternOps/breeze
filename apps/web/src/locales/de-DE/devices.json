@@ -5853,6 +5853,26 @@
         "notDismissed_one": "{{count}} nicht verworfen",
         "notDismissed_other": "{{count}} nicht verworfen"
       }
+    },
+    "review": {
+      "column": "Aufnahme",
+      "filterLabel": "Prüfliste von {{group}}",
+      "all": "Alle Mitglieder",
+      "state": {
+        "admitted": "Aufgenommen",
+        "proposed": "Vorgeschlagen",
+        "removalProposed": "Zur Entfernung vorgeschlagen",
+        "dismissed": "Abgelehnt",
+        "pinnedUnmatched": "Angeheftet, nicht zutreffend"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Registriert {{date}}",
+      "reportedNote_one": "{{fields}} wird vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
+      "reportedNote_other": "{{fields}} werden vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
+      "truncated": "Hier sind nur die ersten Geräte der Prüfliste aufgeführt. Die Zahlen oben umfassen alle.",
+      "loading": "Prüfliste wird geladen…",
+      "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
+      "retry": "Erneut versuchen"
     }
   }
 }

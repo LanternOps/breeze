@@ -5853,6 +5853,26 @@
         "notDismissed_one": "{{count}} non rejeté",
         "notDismissed_other": "{{count}} non rejetés"
       }
+    },
+    "review": {
+      "column": "Admission",
+      "filterLabel": "Liste de révision de {{group}}",
+      "all": "Tous les membres",
+      "state": {
+        "admitted": "Admis",
+        "proposed": "Proposé",
+        "removalProposed": "Proposé pour retrait",
+        "dismissed": "Écarté",
+        "pinnedUnmatched": "Épinglé, sans correspondance"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Inscrit le {{date}}",
+      "reportedNote_one": "{{fields}} est signalé par l'appareil lui-même. Vérifiez l'organisation, le site et l'heure d'inscription de chaque proposition avant de l'admettre.",
+      "reportedNote_other": "{{fields}} sont signalés par l'appareil lui-même. Vérifiez l'organisation, le site et l'heure d'inscription de chaque proposition avant de l'admettre.",
+      "truncated": "Seuls les premiers appareils de la liste de révision sont affichés ici. Les totaux ci-dessus les couvrent tous.",
+      "loading": "Chargement de la liste de révision…",
+      "error": "Impossible de charger la liste de révision : {{message}}",
+      "retry": "Réessayer"
     }
   }
 }

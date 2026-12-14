@@ -5853,6 +5853,26 @@
         "notDismissed_one": "{{count}} not dismissed",
         "notDismissed_other": "{{count}} not dismissed"
       }
+    },
+    "review": {
+      "column": "Admission",
+      "filterLabel": "Review list of {{group}}",
+      "all": "All members",
+      "state": {
+        "admitted": "Admitted",
+        "proposed": "Proposed",
+        "removalProposed": "Proposed for removal",
+        "dismissed": "Dismissed",
+        "pinnedUnmatched": "Pinned, not matched"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Enrolled {{date}}",
+      "reportedNote_one": "{{fields}} is reported by the device itself. Check each proposal's organization, site and enrollment time before admitting it.",
+      "reportedNote_other": "{{fields}} are reported by the device itself. Check each proposal's organization, site and enrollment time before admitting it.",
+      "truncated": "Only the first devices of the review list are listed here. The counts above cover all of them.",
+      "loading": "Loading the review list…",
+      "error": "Could not load the review list: {{message}}",
+      "retry": "Retry"
     }
   }
 }

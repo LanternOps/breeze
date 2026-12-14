@@ -1,0 +1,116 @@
+// The review list behind the Devices list while a reviewed device group is chosen
+// (#13824 A3b). The server's verdict says whether the group is reviewed; only
+// then is the list read, so choosing an ordinary group costs no admissions request.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  GROUP_ADMISSION_STATES,
+  type FilterConditionGroup,
+  type GroupAdmissionCounts,
+  type GroupAdmissionDevice,
+  type GroupAdmissionState,
+} from '@breeze/shared';
+import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
+import { referencedGroupId } from '../deviceGroupMenuData';
+import { fetchAllAdmissions, type AllAdmissions } from './admissionApi';
+
+export const EMPTY_ADMISSION_COUNTS: GroupAdmissionCounts = {
+  admitted: 0, proposed: 0, removalProposed: 0, dismissed: 0, pinnedUnmatched: 0,
+};
+
+export interface ReviewList {
+  /** A reviewed group is chosen: the Admission column, filter and bulk actions show. */
+  active: boolean;
+  groupId: string | null;
+  /** A group is chosen, and the server has answered whether it is reviewed. */
+  groupChosen: boolean;
+  verdictKnown: boolean;
+  groupName: string;
+  /** The device-reported fields that make the group reviewed. */
+  fields: string[];
+  byId: Map<string, GroupAdmissionDevice>;
+  idsByState: Record<GroupAdmissionState, Set<string>>;
+  counts: GroupAdmissionCounts;
+  groupRevision: number;
+  truncated: boolean;
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
+}
+
+const emptyIdsByState = () =>
+  Object.fromEntries(GROUP_ADMISSION_STATES.map((s) => [s, new Set<string>()])) as Record<GroupAdmissionState, Set<string>>;
+
+interface Loaded {
+  groupId: string;
+  data: AllAdmissions | null;
+  error: string | null;
+  done: boolean;
+}
+
+export function useReviewList(
+  advancedFilter: FilterConditionGroup | null | undefined,
+  groups: ReadonlyArray<{ id: string; name: string }> | undefined,
+): ReviewList {
+  const groupId = referencedGroupId(advancedFilter ?? null);
+  const { verdictFor } = useGroupExecutionVerdicts(groupId ? [groupId] : []);
+  const execution = groupId ? verdictFor(groupId)?.execution : undefined;
+  const reviewed = execution?.source === 'admissions';
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [tick, setTick] = useState(0);
+  const generation = useRef(0);
+
+  useEffect(() => {
+    generation.current += 1;
+    const mine = generation.current;
+    if (!groupId || !reviewed) return;
+    fetchAllAdmissions(groupId)
+      .then((data) => { if (mine === generation.current) setLoaded({ groupId, data, error: null, done: true }); })
+      .catch((err: unknown) => {
+        if (mine !== generation.current) return;
+        setLoaded((prev) => ({
+          groupId,
+          data: prev?.groupId === groupId ? prev.data : null,
+          error: err instanceof Error && err.message ? err.message : 'error',
+          done: true,
+        }));
+      });
+    return () => { generation.current += 1; };
+  }, [groupId, reviewed, tick]);
+
+  const reload = useCallback(() => {
+    setLoaded((prev) => (prev ? { ...prev, done: false, error: null } : prev));
+    setTick((n) => n + 1);
+  }, []);
+
+  const mine = loaded && loaded.groupId === groupId ? loaded : null;
+  // A reviewed group whose list answers "no review list here" is not active.
+  const active = reviewed && !(mine?.done && mine.data === null && mine.error === null);
+  const data = active ? mine?.data ?? null : null;
+
+  const { byId, idsByState } = useMemo(() => {
+    const map = new Map<string, GroupAdmissionDevice>();
+    const ids = emptyIdsByState();
+    for (const d of data?.devices ?? []) {
+      map.set(d.id, d);
+      ids[d.admission.state].add(d.id);
+    }
+    return { byId: map, idsByState: ids };
+  }, [data]);
+
+  return {
+    active,
+    groupId: active ? groupId : null,
+    groupChosen: groupId !== null,
+    verdictKnown: execution !== undefined,
+    groupName: (groupId && groups?.find((g) => g.id === groupId)?.name) || '',
+    fields: execution?.fields ?? [],
+    byId,
+    idsByState,
+    counts: data?.counts ?? EMPTY_ADMISSION_COUNTS,
+    groupRevision: data?.groupRevision ?? 0,
+    truncated: data?.truncated ?? false,
+    loading: active && !(mine?.done ?? false),
+    error: active ? mine?.error ?? null : null,
+    reload,
+  };
+}

@@ -5853,6 +5853,26 @@
         "notDismissed_one": "{{count}} no descartado",
         "notDismissed_other": "{{count}} no descartados"
       }
+    },
+    "review": {
+      "column": "Admisión",
+      "filterLabel": "Lista de revisión de {{group}}",
+      "all": "Todos los miembros",
+      "state": {
+        "admitted": "Admitido",
+        "proposed": "Propuesto",
+        "removalProposed": "Propuesto para quitar",
+        "dismissed": "Descartado",
+        "pinnedUnmatched": "Fijado, sin coincidencia"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Inscrito {{date}}",
+      "reportedNote_one": "{{fields}} lo informa el propio dispositivo. Revisa la organización, el sitio y la hora de inscripción de cada propuesta antes de admitirla.",
+      "reportedNote_other": "{{fields}} los informa el propio dispositivo. Revisa la organización, el sitio y la hora de inscripción de cada propuesta antes de admitirla.",
+      "truncated": "Aquí solo se muestran los primeros dispositivos de la lista de revisión. Los totales de arriba los incluyen a todos.",
+      "loading": "Cargando la lista de revisión…",
+      "error": "No se pudo cargar la lista de revisión: {{message}}",
+      "retry": "Reintentar"
     }
   }
 }

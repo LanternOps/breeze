@@ -5853,6 +5853,26 @@
         "notDismissed_one": "{{count}} reddedilmemiş",
         "notDismissed_other": "{{count}} reddedilmemiş"
       }
+    },
+    "review": {
+      "column": "Kabul",
+      "filterLabel": "{{group}} inceleme listesi",
+      "all": "Tüm üyeler",
+      "state": {
+        "admitted": "Kabul edildi",
+        "proposed": "Önerildi",
+        "removalProposed": "Çıkarılması önerildi",
+        "dismissed": "Reddedildi",
+        "pinnedUnmatched": "Sabitlendi, eşleşmiyor"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Kayıt: {{date}}",
+      "reportedNote_one": "{{fields}} bilgisini cihazın kendisi bildirir. Kabul etmeden önce her önerinin kuruluşunu, sitesini ve kayıt zamanını kontrol edin.",
+      "reportedNote_other": "{{fields}} bilgilerini cihazın kendisi bildirir. Kabul etmeden önce her önerinin kuruluşunu, sitesini ve kayıt zamanını kontrol edin.",
+      "truncated": "İnceleme listesinin yalnızca ilk cihazları burada listelenir. Yukarıdaki sayılar hepsini kapsar.",
+      "loading": "İnceleme listesi yükleniyor…",
+      "error": "İnceleme listesi yüklenemedi: {{message}}",
+      "retry": "Yeniden dene"
     }
   }
 }
