@@ -69,6 +69,7 @@ import {
   executionGroupsForDevice,
   executionGroupsForDevices,
   readExecutionGroupMembers,
+  type DeviceGroupJudgeScope,
   storedDeviceIdsForGroups,
   storedGroupIdsForDevice,
   storedGroupIdsForDevices,
@@ -1209,15 +1210,18 @@ async function executionGatedHierarchy(
  * The candidate rows of an execution-gated feature for one device, keeping a
  * `device_group` row only when the device executes in that group: an ordinary
  * group it is a stored member of, a reviewed group a person admitted it to.
- * Only the groups that hold a candidate are judged, whole (`scope: 'group'`),
- * as the shared member reader judges them for the feature's device set
- * (`readExecutionGroupMembers`), so the device set and the winner agree. With
- * `executionGroupIds` the rows were read for those groups only and are kept.
+ * Only the groups that hold a candidate are judged. `scope` is the judge's
+ * member check: `group` (each whole group) for a feature with a device set,
+ * judged as the shared member reader judges it (`readExecutionGroupMembers`),
+ * so the device set and the winner agree; `device` (the device's own rows) for
+ * a per-device feature, as the standalone maintenance windows judge theirs.
+ * With `executionGroupIds` the rows were read for those groups only and are
+ * kept.
  */
 async function keepExecutionGroupRows<T extends { assignmentLevel: string; assignmentTargetId: string }>(
   deviceId: string,
   rows: T[],
-  options: { executionGroupIds?: readonly string[]; scan?: ExecutionTargetScan },
+  options: { scope: DeviceGroupJudgeScope; executionGroupIds?: readonly string[]; scan?: ExecutionTargetScan },
 ): Promise<T[]> {
   if (options.executionGroupIds) return rows;
   const groupTargets = [...new Set(rows
@@ -1225,7 +1229,7 @@ async function keepExecutionGroupRows<T extends { assignmentLevel: string; assig
     .map((row) => row.assignmentTargetId.toLowerCase()))];
   if (groupTargets.length === 0) return rows;
   const { executionGroupIds } = await executionGroupsForDevice(deviceId, {
-    scope: 'group', candidateGroupIds: groupTargets, ...(options.scan ? { scan: options.scan } : {}),
+    scope: options.scope, candidateGroupIds: groupTargets, ...(options.scan ? { scan: options.scan } : {}),
   });
   const runs = new Set(executionGroupIds.map((id) => id.toLowerCase()));
   return rows.filter((row) => row.assignmentLevel !== 'device_group' || runs.has(row.assignmentTargetId.toLowerCase()));
@@ -1239,10 +1243,10 @@ async function keepExecutionGroupRows<T extends { assignmentLevel: string; assig
  * automations and scripts for the device, as the standalone
  * `maintenance_windows` path in `maintenanceService.ts` does. A device_group
  * assignment is a candidate only when the group is one of the device's
- * execution groups ({@link keepExecutionGroupRows}): its stored members for an
- * ordinary group, the devices a person admitted for a reviewed group, nobody
- * for a refused group. A group set aside this way lets the next-ranked
- * assignment win.
+ * execution groups ({@link keepExecutionGroupRows}, judged on the device's own
+ * rows like a standalone window): its stored members for an ordinary group,
+ * the devices a person admitted for a reviewed group, nobody for a refused
+ * group. A group set aside this way lets the next-ranked assignment win.
  */
 export async function resolveMaintenanceConfigForDevice(
   deviceId: string
@@ -1295,7 +1299,8 @@ export async function resolveMaintenanceConfigForDevice(
       configPolicyAssignments.createdAt
     );
 
-  const candidates = await keepExecutionGroupRows(deviceId, rows, {});
+  // Per device, as `maintenanceService.ts` judges a standalone window's groups.
+  const candidates = await keepExecutionGroupRows(deviceId, rows, { scope: 'device' });
   if (candidates.length === 0) return null;
 
   const sorted = sortByHierarchy(candidates);
@@ -1432,7 +1437,7 @@ export async function resolveSoftwarePolicyWinnerForDevice(
       configPolicyAssignments.createdAt
     );
 
-  const candidates = await keepExecutionGroupRows(deviceId, rows, options);
+  const candidates = await keepExecutionGroupRows(deviceId, rows, { scope: 'group', ...options });
   if (candidates.length === 0) return null;
 
   const winner = sortByHierarchy(candidates)[0]!;

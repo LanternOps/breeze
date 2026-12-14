@@ -2731,10 +2731,13 @@ export const SOFTWARE_SERVICE_ONLY_CHECK_INTERVAL_SECONDS = 300;
  * Who can hold a software_compliance_status row for this device: the
  * software_policy resolver's rule (resolveSoftwarePolicyForDevice:
  * loadDeviceHierarchy drops the partner — ownership AND target — for an
- * unassigned_pool org; SQL role/OS filter). The security_agents resolver uses
- * the same rule over a SUBSET of the device's groups (execution-safe ones),
- * so this rule admits a superset of both: the pre-filter below can only ever
- * say "maybe" too often, never "no" wrongly.
+ * unassigned_pool org; SQL role/OS filter). It and the security_agents resolver take a
+ * group assignment only from the device's execution groups; for a device with a
+ * membership row in each of them, the stored groups read here are a superset,
+ * so the pre-filter below says "maybe" too often, never "no" wrongly. A device
+ * admitted to a reviewed group whose rule no longer matches it has no
+ * membership row, so a policy reaching it only through that group derives no
+ * watches for it here.
  */
 const SOFTWARE_SERVICE_WATCH_APPLICABILITY: ApplicabilityRule = {
   ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
