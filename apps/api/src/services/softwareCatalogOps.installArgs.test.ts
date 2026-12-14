@@ -307,3 +307,64 @@ describe('prepareSoftwareVersionUpdate on a built-in integration package', () =>
     expect(result).toMatchObject({ ok: true, updates: { silentInstallArgs: null } });
   });
 });
+
+describe('prepareSoftwareVersionUpdate: the supported OS list decides which devices auto-install the version', () => {
+  const denied = { reason: 'needs devices.execute' };
+  const executeGate = vi.fn(async () => denied as never);
+  beforeEach(() => {
+    executeGate.mockClear();
+    h.existingVersion = {
+      id: 'ver-1',
+      catalogId: 'cat-custom',
+      fileType: 'msi',
+      s3Key: 'software/org-1/cat-custom/ver-1/x.msi',
+      silentInstallArgs: GENERIC_MSI.install,
+      supportedOs: ['windows'],
+      installScriptsEnabled: false,
+      preInstallScript: null,
+      postInstallScript: null,
+    };
+  });
+  const update = (payload: Record<string, unknown>) => prepareSoftwareVersionUpdate({
+    auth: partnerAdmin,
+    catalogItem: catalogRow({ id: 'cat-custom', integrationProvider: null }),
+    requestedOrgId: undefined,
+    versionId: 'ver-1',
+    payload,
+    denyUnlessDevicesExecute: executeGate,
+  });
+
+  it('a changed supported OS list needs devices.execute, like an installer change', async () => {
+    const widened = await update({ supportedOs: null });
+    expect(widened).toEqual({ ok: false, denied });
+    expect(executeGate).toHaveBeenCalledWith('installer_change');
+  });
+
+  it('the stored list re-sent (any case or order) is no change and is not written', async () => {
+    const result = await update({ supportedOs: ['Windows'], releaseNotes: 'n' });
+    expect(executeGate).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok || !('updates' in result)) throw new Error('expected updates');
+    expect(result.updates).not.toHaveProperty('supportedOs');
+  });
+});
+
+describe('prepareSoftwareVersionUpdate: architecture is stored trimmed, as on create', () => {
+  beforeEach(() => {
+    h.existingVersion = { id: 'ver-1', catalogId: 'cat-custom', fileType: 'msi', s3Key: 'k', architecture: 'x86', supportedOs: ['windows'] };
+  });
+  const update = (architecture: string) => prepareSoftwareVersionUpdate({
+    auth: partnerAdmin,
+    catalogItem: catalogRow({ id: 'cat-custom', integrationProvider: null }),
+    requestedOrgId: undefined,
+    versionId: 'ver-1',
+    payload: { architecture },
+    denyUnlessDevicesExecute: noExecuteGate,
+  });
+
+  it.each([['x64 ', 'x64'], ['  ', null]])('%j is stored as %j', async (sent, stored) => {
+    const result = await update(sent);
+    if (!result.ok || !('updates' in result)) throw new Error('expected updates');
+    expect(result.updates.architecture).toBe(stored);
+  });
+});

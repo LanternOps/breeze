@@ -66,6 +66,7 @@ const REACH_FILES = [
 ];
 /** file -> reason. Add only with a reason a reviewer can check. */
 const REACH_EXEMPT: Record<string, string> = {
+  'services/orgLinkAccess.ts': 'Not a reach grant: it answers which link targets a caller is cut off from. For an all-organization partner member it mirrors computeAccessibleOrgIds (same status list, holding org excluded by UNASSIGNED_POOL_ORG_TYPE), so only an org that would be in that list yet is not counts as cut off; the caller gains no read of any organization from it.',
   'services/autopay/paymentSettingsView.ts': 'Fee authorization gaps positively select customer organizations only; holding organizations cannot match.',
   'jobs/peripheralJobs.ts': 'System reconciliation sweep, not a human org-reach computation: the org-status filter skips inactive tenants (#10362), and notParkedDeviceCondition() in the same where clause already excludes devices in the holding org.',
 };

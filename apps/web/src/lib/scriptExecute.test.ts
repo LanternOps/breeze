@@ -77,6 +77,20 @@ describe('postScriptExecute auth and trust handling', () => {
   });
 });
 
+describe('postScriptExecute requester-authority refusal (#13624)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows the refusal inline in the user\'s language, not a toast and not "run cancelled"', async () => {
+    fetchMock.mockResolvedValue(json(403, { error: 'server text', code: 'REQUESTER_NO_SCRIPT_AUTHORITY' }));
+    const err = await postScriptExecute('s-1', ['d-1'], {}, 'system', 'fb').catch((e) => e);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(err).toBeInstanceOf(ActionError);
+    expect(describeScriptExecuteError(err, t, new Map(), 'fb')).toBe(
+      'Your account has no partner or organization membership that lets it run scripts on this device.',
+    );
+  });
+});
+
 describe('describeScriptExecuteError', () => {
   it('does not invent a count when TOO_MANY_TARGETS carries none', () => {
     const msg = describeScriptExecuteError(new ActionError('server says 612 devices', 400, 'TOO_MANY_TARGETS', {}), t, new Map(), 'fb');

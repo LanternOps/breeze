@@ -263,7 +263,8 @@
       "running": "En cours",
       "success": "Réussi",
       "failed": "Échec",
-      "partial": "Partiel"
+      "partial": "Partiel",
+      "skipped": "Ignorée"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} action n'a pas pu être arrêtée et pourrait continuer à s'exécuter seule.",
       "uncancellableActions_other": "{{count}} actions n'ont pas pu être arrêtées et pourraient continuer à s'exécuter seules.",
       "cancelRunSuccess_one": "Annulé — {{count}} exécution arrêtée.",
-      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées."
+      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées.",
+      "loadMore": "Charger plus"
     },
     "timestamps": {
       "started": "Démarré le {{date}}",
@@ -349,8 +351,21 @@
       "truncated": "Sortie tronquée : le texte complet n’est pas affiché dans cette vue."
     },
     "errors": {
-      "cancelRun": "Impossible d'annuler l'exécution."
-    }
+      "cancelRun": "Impossible d'annuler l'exécution.",
+      "load": "Impossible de charger l'historique des exécutions.",
+      "forbidden": "Vous n'êtes pas autorisé à consulter l'historique des exécutions."
+    },
+    "skipReason": {
+      "no_target_devices": "Aucun appareil n'était ciblé.",
+      "no_admitted_members": "Le groupe examiné ne contient aucun appareil admis.",
+      "policy_inactive": "La politique de configuration n'est pas active.",
+      "all_devices_in_maintenance": "Tous les appareils ciblés étaient dans une fenêtre de maintenance."
+    },
+    "notAdmitted_one": "{{count}} proposition non admise",
+    "notAdmitted_other": "{{count}} propositions non admises",
+    "summaryMore": "Exécutions affichées : {{shown}}. Des exécutions plus anciennes sont disponibles.",
+    "loading": "Chargement…",
+    "noMatch": "Aucune exécution chargée n'a ce statut."
   },
   "automationsPage": {
     "fallback": {
@@ -704,7 +719,8 @@
         "device_pending_assignment": "L'appareil attend d'être affecté à une organisation ; script non mis en file d'attente",
         "maintenance_check_failed": "Le serveur n'a pas pu vérifier les fenêtres de maintenance de cet appareil ; script non mis en file d'attente",
         "insert_failed": "Le serveur n'a pas pu enregistrer cette exécution du script ; script non mis en file d'attente",
-        "delivery_cancelled_recorded": "L'appareil n'est plus éligible pour recevoir ce script ; exécution annulée"
+        "delivery_cancelled_recorded": "L'appareil n'est plus éligible pour recevoir ce script ; exécution annulée",
+        "requester_no_authority": "Votre compte n’a aucune adhésion à un partenaire ou à une organisation qui lui permette d’exécuter des scripts sur cet appareil"
       }
     },
     "confirm": {
@@ -739,7 +755,6 @@
       "selectedCount": "{{count}} groupe(s) sélectionné(s)",
       "dynamic": "Dynamique",
       "deviceCount": "{{count}} appareil(s)",
-      "refusedReason": "Indisponible comme cible d'exécution : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
       "loading": "Chargement des groupes d'appareils...",
       "loadFailed": "Impossible de charger les groupes d'appareils.",
       "retry": "Réessayer",

@@ -24,9 +24,10 @@ import {
 import { BareMetalRecoveryError, cancelBareMetalRecovery } from '../../services/bareMetalRecoveryService';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { randomUUID } from 'node:crypto';
 import { checkRestoreIntegrityRequest, recordRequestAuthorization, restoreIntegrityResponse } from './restoreIntegrityGate';
-import { isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
+import { checkpointRestoreRefusal, isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
 
 export const restoreRoutes = new Hono();
 
@@ -258,6 +259,11 @@ restoreRoutes.post(
       return c.json({ error: 'Snapshot not found' }, 404);
     }
 
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, payload.restoreType);
+      if (refusal) return c.json(refusal, 409);
+    }
+
     let selectedPaths: string[] = [];
     if (payload.restoreType === 'selective') {
       // The browse tree shows forward-slash paths; map each selection back to
@@ -382,7 +388,7 @@ restoreRoutes.post(
     let responseRow = row;
 
     try {
-      const { command, error } = await runInOrg(orgId, () =>
+      const { command, error, refusal } = await runInOrg(orgId, () =>
         queueCommandForExecution(
           row.deviceId,
           CommandTypes.BACKUP_RESTORE,
@@ -421,6 +427,7 @@ restoreRoutes.post(
           },
           result: 'failure',
         });
+        if (isTenantInactiveRefusal({ refusal })) return tenantInactiveRefusalResponse(c);
         return c.json({ error }, mapDispatchErrorStatus(error) as any);
       }
 

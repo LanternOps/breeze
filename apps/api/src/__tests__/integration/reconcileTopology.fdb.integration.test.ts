@@ -6,9 +6,16 @@ import { and, eq } from 'drizzle-orm';
 import { withSystemDbAccessContext } from '../../db';
 import { networkTopology, discoveredAssets } from '../../db/schema';
 import { reconcileTopology, MEASURED_EDGE_AGEOUT_FLOOR_MS } from '../../jobs/reconcileTopology';
-import type { DeviceAdjacency } from '../../jobs/discoveryWorker';
+import type { DeviceAdjacency, DiscoveredHostResult } from '../../jobs/discoveryWorker';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
+
+// The agent reports adjacency only for hosts it scanned, so each fixture scan
+// names its adjacency sources as hosts of the same result, inside the job's targets.
+function reconcileScan(orgId: string, siteId: string, adjacency: DeviceAdjacency[]) {
+  const hosts = adjacency.map((block) => ({ ip: block.sourceDeviceIp, assetType: 'network_device' })) as DiscoveredHostResult[];
+  return reconcileTopology(orgId, siteId, hosts, adjacency, { includedTargets: hosts.map((h) => h.ip), excludedTargets: [] });
+}
 
 const SWITCH_IP = '10.0.0.1';
 const HOST_MAC = 'aa:bb:cc:dd:ee:ff';
@@ -102,7 +109,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
     const manualId = manualRow.id;
     const manualVerifiedAt = manualRow.lastVerifiedAt;
 
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], fdbAdjacency()));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, fdbAdjacency()));
 
     // Manual edge unchanged: same id, untouched last_verified_at.
     const manualAfter = await getTestDb()
@@ -130,7 +137,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
 
     // Second reconcile: still exactly one manual + one fdb (upsert, no dupes).
     await new Promise((r) => setTimeout(r, 5));
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], fdbAdjacency()));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, fdbAdjacency()));
 
     const allAfter = await getTestDb()
       .select()
@@ -161,7 +168,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
       fdb: [{ mac: HOST_MAC, bridgePort: 5, ifName: 'Gi0/5' }],
     }];
 
-    await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency));
+    await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency));
 
     const fdbAfter = await getTestDb()
       .select()
@@ -179,7 +186,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
     }];
 
     await expect(
-      withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], adjacency)),
+      withSystemDbAccessContext(() => reconcileScan(orgId, siteId, adjacency)),
     ).resolves.toBeUndefined();
 
     const fdbAfter = await getTestDb()
@@ -191,7 +198,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
 
   describe('source-scoped fdb age-out', () => {
     it('re-observed fdb edge survives a second scan (bumped last_verified_at, one row)', async () => {
-      await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], fdbAdjacency()));
+      await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, fdbAdjacency()));
       // backdate beyond the floor so only a genuine re-observation keeps it.
       await getTestDb().update(networkTopology)
         .set({ lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_FLOOR_MS - 10_000) })
@@ -202,7 +209,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
       if (!staleVerified) throw new Error('expected a backdated fdb edge');
 
       // re-walk the SAME switch re-reporting the SAME host → edge re-observed.
-      await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], fdbAdjacency()));
+      await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, fdbAdjacency()));
       const rows = await getTestDb().select().from(networkTopology)
         .where(and(eq(networkTopology.orgId, orgId), eq(networkTopology.method, 'fdb')));
       expect(rows).toHaveLength(1);
@@ -210,13 +217,13 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
     });
 
     it('removes a host that disappeared from a re-walked switch fdb', async () => {
-      await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], fdbAdjacency()));
+      await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, fdbAdjacency()));
       // backdate beyond the floor, then re-walk the SAME switch with an EMPTY fdb
       // → the source is in scope and the host is no longer re-observed.
       await getTestDb().update(networkTopology)
         .set({ lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_FLOOR_MS - 10_000) })
         .where(and(eq(networkTopology.orgId, orgId), eq(networkTopology.method, 'fdb')));
-      await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], [{
+      await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, [{
         sourceDeviceIp: SWITCH_IP, lldp: [], cdp: [], fdb: [],
       }]));
       const fdbAfter = await getTestDb().select().from(networkTopology)
@@ -226,7 +233,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
 
     it("leaves an un-walked switch's fdb edge untouched", async () => {
       // Seed an fdb edge from switch A (SWITCH_IP) to the host.
-      await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], fdbAdjacency()));
+      await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, fdbAdjacency()));
       // backdate beyond the floor so age-out would fire if it were in scope.
       await getTestDb().update(networkTopology)
         .set({ lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_FLOOR_MS - 10_000) })
@@ -250,7 +257,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
         .returning({ id: discoveredAssets.id });
       if (!switchB) throw new Error('insert switch B returned no row');
 
-      await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], [{
+      await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, [{
         sourceDeviceIp: '10.0.0.2', lldp: [], cdp: [], fdb: [],
       }]));
 
@@ -275,7 +282,7 @@ describe('reconcileTopology — Phase 2 FDB attach (real DB)', () => {
         lastVerifiedAt: new Date(Date.now() - MEASURED_EDGE_AGEOUT_FLOOR_MS - 60_000),
       });
       // Walk the switch with an empty fdb → fdb age-out runs; manual is out of scope.
-      await withSystemDbAccessContext(() => reconcileTopology(orgId, siteId, [], [{
+      await withSystemDbAccessContext(() => reconcileScan(orgId, siteId, [{
         sourceDeviceIp: SWITCH_IP, lldp: [], cdp: [], fdb: [],
       }]));
       const manual = await getTestDb().select().from(networkTopology)

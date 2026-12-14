@@ -91,6 +91,10 @@ export default defineConfig({
       // beforeAll), so the unit runner's no-DB environment fails the suite on
       // connect. Belongs to vitest.integration.config.ts.
       'src/routes/agents/changes.integration.test.ts',
+      // Reported registry/config state real-DB test: the per-device lock and
+      // merges past the row limit need real Postgres. Belongs to
+      // vitest.integration.config.ts.
+      'src/routes/agents/state.integration.test.ts',
       // Fleet posture report real-DB test (#3244): the mixed
       // never-scanned/stale/clean/detected fixture needs real Postgres (the
       // shared integration setup + system DB context), so the no-DB unit
@@ -195,6 +199,9 @@ export default defineConfig({
       // list). NOT the same file as the co-located mocked unit suite
       // `mfaStepUpGrant.test.ts`, which stays on this runner.
       'src/services/mfaStepUpGrant.integration.test.ts',
+      // Real-Redis second-factor grant spend race; owned by
+      // vitest.integration.config.ts.
+      'src/middleware/provenSecondFactor.integration.test.ts',
       // Track D real-PostgreSQL suites. These import the shared integration
       // setup and are owned by vitest.integration.config.ts.
       'src/services/peripheralEffectivePolicy.integration.test.ts',

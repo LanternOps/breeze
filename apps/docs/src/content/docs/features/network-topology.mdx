@@ -278,6 +278,7 @@ An active measurement shows as **Measuring**. It changes to **Blocked**, with th
 
 - the measurement expires;
 - the collector moves or is removed;
+- the device's discovered address changes, or the device loses it;
 - the credentials or the polled port's identity change;
 - your permissions change;
 - **Interface health** is turned off.
@@ -353,6 +354,8 @@ Select a device or connection and click **Diagnose** to run a check from an agen
 | **Routed path trace** | An ICMP traceroute toward the observed gateway, or toward the configured target. |
 
 Every check except **Reported gateway** needs **Allow checks against explicitly configured outbound targets** to be on in the site's **Configuration** panel, with targets configured there. Choose an address family (IPv4, IPv6, or both, which runs two checks) and an eligible origin, then click **Run diagnostic**. Results stream back step by step, and you can **Stop** a run in progress.
+
+Every check runs on behalf of the person who started it. Before the command goes to the agent, and again before its result is published, Breeze checks that this person is still signed in with the same access. If they were signed out or lost a permission before the command was sent, the run is cancelled and nothing reaches the agent. If that happens after it was sent, the result is kept as history but not published.
 
 ### Traceroute limits
 

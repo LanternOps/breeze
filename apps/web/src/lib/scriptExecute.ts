@@ -52,7 +52,10 @@ export async function postScriptExecute(
     // Not 403: a trust-probation denial must still reach TrustProbationBanner.
     // A partner-group 403 is shown inline (describeScriptExecuteError) instead:
     // the toast would carry the code's generic copy, which is wrong here.
-    suppressErrorToast: (status, code) => status !== 403 || code === 'PARTNER_GROUP_TARGET_UNSUPPORTED',
+    // A requester-authority 403 (#13624) is shown inline too: its `errors:`
+    // copy is the message, and the toast would only repeat it.
+    suppressErrorToast: (status, code) =>
+      status !== 403 || code === 'PARTNER_GROUP_TARGET_UNSUPPORTED' || code === 'REQUESTER_NO_SCRIPT_AUTHORITY',
     onUnauthorized: () => { void navigateTo('/login', { replace: true }); },
   });
 }

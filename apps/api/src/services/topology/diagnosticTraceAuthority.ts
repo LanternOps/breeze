@@ -205,6 +205,16 @@ export type TopologyTraceAuthorityInput = {
   checkTrust?: boolean;
   /** Fail closed when the partner flag row is not visible to `reader`. */
   requirePartnerFlags?: boolean;
+  /**
+   * Delivery claims of a run that is neither a routed trace nor a policy
+   * occurrence: a partner-level requester's `users` row (org_id NULL) that
+   * `reader` cannot see is not read as a changed requester. The heartbeat
+   * claim reads under the agent's org-scoped context, which never sees that
+   * row. Every other check still runs (the permission version included), and
+   * the enqueue and result-publication fences, which read in system scope,
+   * still compare the row. A row that is visible is always compared.
+   */
+  allowUnreadablePartnerRequester?: boolean;
   permissionVersion?: (userId: string) => Promise<string | null>;
   trustAllowed?: (orgId: string, commandType: string, userId: string) => Promise<boolean>;
 };
@@ -218,14 +228,19 @@ export async function revalidateTopologyTraceAuthority(
   const authority = frozen.data;
 
   const user = await readRequester(input.reader, authority.userId);
-  if (
+  const unreadablePartnerRequester = !user
+    && input.allowUnreadablePartnerRequester === true
+    && authority.orgId === null
+    && authority.partnerId !== null;
+  // An unreadable partner-level requester is compared at enqueue and at publication instead.
+  if (!unreadablePartnerRequester && (
     !user ||
     user.status !== 'active' ||
     user.authEpoch !== authority.authEpoch ||
     user.mfaEpoch !== authority.mfaEpoch ||
     (user.orgId ?? null) !== authority.orgId ||
     (user.partnerId ?? null) !== authority.partnerId
-  ) {
+  )) {
     return 'requester_changed';
   }
 

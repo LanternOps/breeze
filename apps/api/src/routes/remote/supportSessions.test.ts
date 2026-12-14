@@ -402,6 +402,43 @@ describe('POST /support-sessions', () => {
   });
 });
 
+describe('POST /support-sessions — Quick Support org reactivation', () => {
+  it('records a reactivated Quick Support org in the creation audit row', async () => {
+    getOrCreateQuickSupportOrg.mockResolvedValueOnce({
+      orgId: 'qs-org',
+      siteId: 'qs-site',
+      reactivated: { priorStatus: 'suspended', wasDeleted: false },
+    } as any);
+    insertReturns.push([SESSION_ROW]);
+    await buildApp().request('/support-sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(logSessionAudit).toHaveBeenCalledWith(
+      'support_session_created',
+      'user-1',
+      'qs-org',
+      expect.objectContaining({
+        sessionId: 'sess-1',
+        quickSupportOrgReactivated: { priorStatus: 'suspended', wasDeleted: false },
+      }),
+      '203.0.113.7',
+    );
+  });
+
+  it('adds nothing to the audit row when the org was live', async () => {
+    insertReturns.push([SESSION_ROW]);
+    await buildApp().request('/support-sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const details = (logSessionAudit.mock.calls.at(-1) as unknown[])[3] as Record<string, unknown>;
+    expect(details).not.toHaveProperty('quickSupportOrgReactivated');
+  });
+});
+
 describe('GET /support-sessions/:id', () => {
   it('derives active status from a live remote session and reports device presence', async () => {
     selectResults.push([{ ...SESSION_ROW, status: 'ready', deviceId: 'dev-1' }]); // session

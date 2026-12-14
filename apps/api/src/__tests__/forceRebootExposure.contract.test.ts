@@ -31,6 +31,7 @@ const SRC = resolve(import.meta.dirname, '..');
 const ALLOWED: Record<string, string> = {
   'services/commandTypes.ts': 'the type constant',
   'services/commandClaimEligibility.ts': 'power-state barrier membership',
+  'services/deviceActionCommandRevalidation.ts': 'claim-time requester re-check',
   'services/commandOfflinePolicy.ts': 'live_only delivery window',
   'services/commandTimeouts.ts': 'execution budget',
   'services/partnerTrust.ts': 'gated (operator-directed) classification',

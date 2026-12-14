@@ -165,6 +165,7 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // #11736: snapshots reference the checkpoint header (ON DELETE RESTRICT), so it goes after backup_snapshots.
   // Its entries table has no device_id and cascades from the header.
   'backup_tree_checkpoints',
+  'backup_seed_series',
   'backup_jobs', 'backup_snapshot_retirements',
   // Application backup & DR
   'sql_instances', 'local_vaults', 'hyperv_vms',
@@ -178,7 +179,7 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // (ON DELETE SET NULL), so delete the state rows before the episodes.
   'monitor_device_state', 'monitor_episodes',
   'agent_health_observations', 'software_inventory_observations',
-  'device_group_memberships', 'group_membership_log',
+  'device_group_admissions', 'device_group_memberships', 'group_membership_log',
   'device_hardware',
   'device_hardware_components',
   'device_hardware_events',

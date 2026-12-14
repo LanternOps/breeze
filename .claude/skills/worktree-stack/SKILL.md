@@ -10,8 +10,12 @@ Loop for testing the current worktree end to end:
 1. Bring up the stack (per-worktree isolated): `pnpm wt-stack up`
    - Add `--shared` for the singleton stack (ports are always ephemeral, read from `.breeze-stack.json`).
    - Add `--rebuild` after Dockerfile or dependency changes.
+   - Add `--org-users` to seed an Org Admin and an Org Viewer. The Org Admin
+     is a second approver, so the admin can no longer self-approve.
 2. Read `.breeze-stack.json` at the worktree root for `baseUrl`, `apiUrl`,
    `portalUrl`, and admin creds (`admin@breeze.local` / `BreezeAdmin123!`).
+   With `--org-users`, `orgUsers` holds the Org Admin and the Org Viewer (no
+   `backup:read`) in Default Organization.
 3. Drive Playwright: `pnpm wt-stack test -- tests/<spec>.spec.ts`, or point the
    Playwright MCP browser at `baseUrl`.
 4. Tear down: `pnpm wt-stack down` (removes volumes by default). Run it from

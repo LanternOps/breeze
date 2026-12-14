@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const { showToastMock, orgScopeRef, authUserRef } = vi.hoisted(() => ({
@@ -883,5 +883,153 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       expect(toast.message).toMatch(/select an organization in the organization switcher/i);
       expect(toast.message).not.toBe('Organization ID required');
     });
+  });
+});
+
+describe('SsoProvidersPage per-provider redirect URI', () => {
+  const OWN = 'https://breeze.example.test/api/v1/sso/callback/pp-1';
+  beforeEach(() => {
+    fetchWithAuth.mockReset();
+    showToastMock.mockClear();
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    window.history.replaceState(null, '', '/settings/sso');
+  });
+
+  it("shows the provider's own redirect URI when editing a provider", async () => {
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
+      if (url === '/sso/providers/pp-1') {
+        return Promise.resolve(jsonRes({
+          data: {
+            ...PARTNER_PROVIDER,
+            hasClientSecret: true,
+            callback: {
+              redirectUriMode: 'shared',
+              providerCallbackUrl: OWN,
+              sharedCallbackUrl: 'https://breeze.example.test/api/v1/sso/callback',
+              sharedCallbackCutoff: null,
+            },
+          },
+        }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    expect(await screen.findByTestId('sso-callback-provider-url')).toHaveTextContent(OWN);
+    expect(screen.getByTestId('sso-callback-switch')).toBeInTheDocument();
+  });
+
+  describe('changing the issuer of a provider', () => {
+    const NEW_ISSUER = 'https://other-idp.example.com';
+    function routeProvider(redirectUriMode: 'shared' | 'per_provider') {
+      fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
+        if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
+        if (url === '/sso/providers/pp-1' && (!opts || !opts.method)) {
+          return Promise.resolve(jsonRes({
+            data: {
+              ...PARTNER_PROVIDER,
+              issuer: 'https://idp.example.com',
+              clientId: 'client-1',
+              scopes: 'openid profile email',
+              attributeMapping: { email: 'email', name: 'name' },
+              defaultRoleId: '',
+              allowedDomains: '',
+              hasClientSecret: true,
+              callback: {
+                redirectUriMode,
+                providerCallbackUrl: OWN,
+                sharedCallbackUrl: 'https://breeze.example.test/api/v1/sso/callback',
+                sharedCallbackCutoff: null,
+              },
+            },
+          }));
+        }
+        if (url === '/sso/providers/pp-1' && opts?.method === 'PATCH') {
+          return Promise.resolve(jsonRes({ data: PARTNER_PROVIDER }));
+        }
+        return Promise.resolve(jsonRes({ data: [] }));
+      });
+    }
+    const patchCalls = () => fetchWithAuth.mock.calls.filter(
+      (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+    );
+    async function openEditAndSave(issuer?: string) {
+      render(<SsoProvidersPage />);
+      await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      const save = await screen.findByRole('button', { name: /save changes/i });
+      await waitFor(() => expect((document.getElementById('provider-issuer') as HTMLInputElement).value)
+        .toBe('https://idp.example.com'));
+      if (issuer !== undefined) {
+        fireEvent.change(document.getElementById('provider-issuer')!, { target: { value: issuer } });
+      }
+      fireEvent.click(save);
+    }
+
+    it('asks for confirmation, naming the own redirect URI, before saving a provider on the shared one', async () => {
+      routeProvider('shared');
+      await openEditAndSave(NEW_ISSUER);
+
+      const dialog = await screen.findByTestId('sso-repoint-confirm-dialog');
+      expect(dialog).toHaveTextContent(OWN);
+      expect(dialog).toHaveTextContent(/register/i);
+      expect(patchCalls()).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId('sso-repoint-confirm'));
+
+      await waitFor(() => expect(patchCalls()).toHaveLength(1));
+      const body = JSON.parse((patchCalls()[0]![1] as { body: string }).body);
+      expect(body.issuer).toBe(NEW_ISSUER);
+    });
+
+    it('sends nothing when the administrator cancels', async () => {
+      routeProvider('shared');
+      await openEditAndSave(NEW_ISSUER);
+
+      const dialog = await screen.findByTestId('sso-repoint-confirm-dialog');
+      fireEvent.click(within(dialog.closest('[role="dialog"]') ?? dialog).getByRole('button', { name: /cancel/i }));
+
+      await waitFor(() => expect(screen.queryByTestId('sso-repoint-confirm-dialog')).toBeNull());
+      expect(patchCalls()).toHaveLength(0);
+    });
+
+    it('saves without asking when the issuer is unchanged', async () => {
+      routeProvider('shared');
+      await openEditAndSave();
+
+      await waitFor(() => expect(patchCalls()).toHaveLength(1));
+      expect(screen.queryByTestId('sso-repoint-confirm-dialog')).toBeNull();
+    });
+
+    it('saves without asking when the provider already uses its own redirect URI', async () => {
+      routeProvider('per_provider');
+      await openEditAndSave(NEW_ISSUER);
+
+      await waitFor(() => expect(patchCalls()).toHaveLength(1));
+      expect(screen.queryByTestId('sso-repoint-confirm-dialog')).toBeNull();
+    });
+  });
+
+  it('reports a passed test sign-in on return and clears it from the address bar', async () => {
+    window.history.replaceState(null, '', '/settings/sso?ssoCallbackTest=passed');
+    routes({ org: jsonRes({ data: [PARTNER_PROVIDER] }) });
+    render(<SsoProvidersPage />);
+
+    expect(await screen.findByTestId('sso-callback-test-result')).toHaveTextContent(/succeeded/i);
+    expect(window.location.search).toBe('');
+  });
+
+  it('reports a failed test sign-in on return', async () => {
+    window.history.replaceState(null, '', '/settings/sso?ssoCallbackTest=failed');
+    routes({ org: jsonRes({ data: [PARTNER_PROVIDER] }) });
+    render(<SsoProvidersPage />);
+
+    expect(await screen.findByTestId('sso-callback-test-result')).toHaveTextContent(/failed/i);
   });
 });

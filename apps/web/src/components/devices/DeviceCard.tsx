@@ -1,3 +1,4 @@
+import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, useStartChat } from "./startChat/useStartChat";
 import { useEffect, useState } from "react";
 import {
   Monitor,
@@ -318,6 +319,8 @@ export default function DeviceCard({
   const liveSessionTitle = notOnlineTitle(device.status, t);
   // UX gate; the terminal session (routes/remote) requires remote.access.
   const { can } = usePermissions();
+  const startChat = useStartChat();
+  const canStartChat = useCanStartChat();
   const canRemoteTerminal = can("remote", "access");
   const queuedCommandTitle = notQueueableTitle(device.status, t);
   // `title` alone is unreachable on touch and for AT (a disabled button leaves
@@ -327,6 +330,8 @@ export default function DeviceCard({
   const gateHintId = `device-${device.id}-action-gate-hint`;
 
   return (
+    <>
+    {startChat.dialog}
     <div
       onClick={() => onClick?.(device)}
       className="group relative cursor-pointer rounded-lg border bg-card p-4 shadow-xs transition hover:border-primary/50 hover:shadow-md"
@@ -499,6 +504,15 @@ export default function DeviceCard({
                   <FileCode className="h-4 w-4" />
                   {t("deviceCard.runScript")}{" "}
                 </button>
+                {canStartChat && device.status !== "decommissioned" && (
+                  <StartChatMenuItem
+                    gate={startChat.gateFor(device.id)}
+                    onSelect={() => {
+                      startChat.open(startChatDeviceFrom(device));
+                      setMenuOpen(false);
+                    }}
+                  />
+                )}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -663,5 +677,6 @@ export default function DeviceCard({
         </span>
       </div>
     </div>
+    </>
   );
 }

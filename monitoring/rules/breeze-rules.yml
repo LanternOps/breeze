@@ -550,6 +550,9 @@ groups:
   - name: breeze-anomaly-alerts
     interval: 1m
     rules:
+      # Sign-up and verify-email requests refused by their per-client limiter
+      # are not login attempts: they are counted in
+      # breeze_auth_rate_limited_total{route} and stay out of this alert.
       - alert: FailedLoginSpike
         expr: |
           sum(increase(breeze_failed_logins_total{job=~"breeze-api.*",reason!="refresh_store_unavailable"}[5m])) by (tenant) > 50

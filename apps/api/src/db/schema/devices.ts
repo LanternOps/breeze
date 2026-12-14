@@ -373,6 +373,7 @@ export const devices = pgTable('devices', {
   // not supported (absent from the beat = 0). NULL = not reported yet or the
   // last probe got no answer: a null beat never keeps a stored positive value.
   backupHypervCheckpointProtocolVersion: integer('backup_hyperv_checkpoint_protocol_version'),
+  backupSeedProtocolVersion: integer('backup_seed_protocol_version'),
   rollbackComponentVersions: jsonb('rollback_component_versions').$type<Record<string, string> | null>(),
   // Agent-reported build edition + migration-needed flag (heartbeat telemetry).
   // Non-sensitive; drives the self-hosted migration banner. Written unconditionally
@@ -476,6 +477,22 @@ export const devices = pgTable('devices', {
   logShippingFailingIdx: index('devices_log_shipping_failing_idx')
     .on(table.logShippingFailureStartedAt)
     .where(sql`log_shipping_failure_started_at IS NOT NULL`),
+  // Bearer-token lookups before any device is known (services/deviceCredentialLookup.ts).
+  agentTokenHashIdx: index('devices_agent_token_hash_idx')
+    .on(table.agentTokenHash)
+    .where(sql`agent_token_hash IS NOT NULL`),
+  previousTokenHashIdx: index('devices_previous_token_hash_idx')
+    .on(table.previousTokenHash)
+    .where(sql`previous_token_hash IS NOT NULL`),
+  helperTokenHashIdx: index('devices_helper_token_hash_idx')
+    .on(table.helperTokenHash)
+    .where(sql`helper_token_hash IS NOT NULL`),
+  previousHelperTokenHashIdx: index('devices_previous_helper_token_hash_idx')
+    .on(table.previousHelperTokenHash)
+    .where(sql`previous_helper_token_hash IS NOT NULL`),
+  pendingHelperTokenHashIdx: index('devices_pending_helper_token_hash_idx')
+    .on(table.pendingHelperTokenHash)
+    .where(sql`pending_helper_token_hash IS NOT NULL`),
 }));
 
 // Linked device profiles for multi-boot systems (#2138). One row per physical
@@ -755,6 +772,8 @@ export const deviceRegistryState = pgTable('device_registry_state', {
   valueName: text('value_name').notNull(),
   valueData: text('value_data'),
   valueType: varchar('value_type', { length: 64 }),
+  /** valueData holds only the start of a longer reported value. */
+  valueTruncated: boolean('value_truncated').notNull().default(false),
   collectedAt: timestamp('collected_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -767,6 +786,8 @@ export const deviceConfigState = pgTable('device_config_state', {
   filePath: text('file_path').notNull(),
   configKey: text('config_key').notNull(),
   configValue: text('config_value'),
+  /** configValue holds only the start of a longer reported value. */
+  valueTruncated: boolean('value_truncated').notNull().default(false),
   collectedAt: timestamp('collected_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 }, (table) => ({
@@ -791,6 +812,18 @@ export const deviceGroups = pgTable('device_groups', {
   evaluatedRevision: integer('evaluated_revision').notNull().default(0),
   evaluatedAt: timestamp('evaluated_at'),
   evaluationFailedOrgs: integer('evaluation_failed_orgs').notNull().default(0),
+  // The filter revision whose review state a save settled (#13824 C7): a
+  // partner-wide group's evaluation narrows its stored field list in a way
+  // that changes whether it is reviewed only for this revision. NULL: none.
+  reviewSettledRevision: integer('review_settled_revision'),
+  // When an evaluation of this org group last failed; cleared by the next
+  // evaluation that stamps the group (#13430).
+  evaluationFailedAt: timestamp('evaluation_failed_at'),
+  // Set in the transaction of a queued evaluation that changed this org
+  // group's members; cleared once the groups whose rules reference it are
+  // queued, unless a later evaluation set a newer mark. The 15-minute sweep
+  // queues a group whose mark is more than 5 minutes old (#13430).
+  fanOutOwedAt: timestamp('fan_out_owed_at'),
   parentId: uuid('parent_id'),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -823,6 +856,38 @@ export const deviceGroupMemberships = pgTable('device_group_memberships', {
     foreignColumns: [devices.id, devices.orgId],
     name: 'device_group_memberships_device_org_fk',
   }),
+}));
+
+// A person's decision about one device in one device group (#13824), kept
+// beside the rule's memberships. org_id is the DEVICE's organization, as on
+// memberships. The device composite FK is DEFERRABLE INITIALLY DEFERRED in
+// 2027-02-17-110000-device-group-admissions.sql (Drizzle has no deferrable
+// option): breeze_cascade_device_org_id() deletes these rows on a device org
+// move before COMMIT checks it. The deferred owner trigger in that migration
+// holds an org group's admission to that org and a partner group's to an org
+// of that partner.
+export const deviceGroupAdmissionStateEnum = pgEnum('device_group_admission_state', ['admitted', 'dismissed']);
+
+export const deviceGroupAdmissions = pgTable('device_group_admissions', {
+  groupId: uuid('group_id').notNull().references(() => deviceGroups.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull(),
+  orgId: uuid('org_id').notNull(),
+  state: deviceGroupAdmissionStateEnum('state').notNull(),
+  decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).defaultNow().notNull(),
+  /** device_groups.filter_revision the person saw when deciding. */
+  groupRevision: integer('group_revision').notNull(),
+  /** A person chose to keep the admission while the rule does not match. */
+  keptAt: timestamp('kept_at', { withTimezone: true }),
+}, (table) => ({
+  pk: primaryKey({ name: 'device_group_admissions_pkey', columns: [table.groupId, table.deviceId] }),
+  deviceOrgFk: foreignKey({
+    columns: [table.deviceId, table.orgId],
+    foreignColumns: [devices.id, devices.orgId],
+    name: 'device_group_admissions_device_org_fk',
+  }),
+  deviceIdx: index('device_group_admissions_device_idx').on(table.deviceId),
+  orgIdx: index('device_group_admissions_org_idx').on(table.orgId),
 }));
 
 // Audit log for group membership changes

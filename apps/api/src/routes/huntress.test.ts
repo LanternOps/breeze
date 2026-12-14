@@ -1075,6 +1075,74 @@ describe('huntress routes', () => {
     });
   });
 
+  describe('GET /incidents device link', () => {
+    // A stored device link is shown only while that device is in the incident's own organization: the device
+    // is joined on both its id and the incident's org, and the id returned is the joined device's, not the
+    // stored column. (This file's schema mock names columns by bare strings, so the compiled join carries
+    // them as parameters.)
+    it('joins the device on the incident org and returns the joined device id', async () => {
+      const captured: { projection?: Record<string, unknown>; join?: unknown } = {};
+      vi.mocked(db.select).mockImplementationOnce(((projection: Record<string, unknown>) => {
+        captured.projection = projection;
+        return {
+          from: vi.fn(() => ({
+            leftJoin: vi.fn((_table: unknown, on: unknown) => {
+              captured.join = on;
+              return {
+                where: vi.fn(() => ({
+                  orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(async () => []) })) })),
+                })),
+              };
+            }),
+          })),
+        };
+      }) as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async () => [{ count: 0 }]) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set());
+
+      const res = await app.request('/huntress/incidents');
+
+      expect(res.status).toBe(200);
+      const { PgDialect } = await import('drizzle-orm/pg-core');
+      const join = new PgDialect().sqlToQuery(captured.join as never);
+      // devices.id = incident.deviceId AND devices.orgId = incident.orgId
+      expect(join.params).toEqual(['deviceId', 'id', 'orgId', 'orgId']);
+      expect(captured.projection?.deviceId).toBe('id');
+    });
+    // The count query does not join devices, so the deviceId filter itself must require the device to be in
+    // the incident's org: a stored link to a device that has since moved to another org must not match.
+    it('matches the deviceId filter only against a device in the incident org', async () => {
+      const captured: { where?: unknown; countWhere?: unknown } = {};
+      vi.mocked(db.select).mockImplementationOnce((() => ({
+        from: vi.fn(() => ({
+          leftJoin: vi.fn(() => ({
+            where: vi.fn((w: unknown) => {
+              captured.where = w;
+              return { orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(async () => []) })) })) };
+            }),
+          })),
+        })),
+      })) as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async (w: unknown) => { captured.countWhere = w; return [{ count: 0 }]; }) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set());
+
+      const res = await app.request('/huntress/incidents?deviceId=22222222-2222-2222-2222-222222222222');
+
+      expect(res.status).toBe(200);
+      const { PgDialect } = await import('drizzle-orm/pg-core');
+      const where = new PgDialect().sqlToQuery(captured.countWhere as never);
+      expect(where.sql).toMatch(/exists \(select 1 from \$\d+ where \$\d+ = \$\d+ and \$\d+ = \$\d+\)/);
+      // devices.id = incident.deviceId AND devices.orgId = incident.orgId
+      const at = where.params.indexOf('22222222-2222-2222-2222-222222222222');
+      expect(where.params.slice(at + 2, at + 6)).toEqual(['id', 'deviceId', 'orgId', 'orgId']);
+      expect(captured.where).toBe(captured.countWhere);
+    });
+  });
+
   describe('GET /incidents disconnected source label (#12691)', () => {
     it('labels incidents whose integration is no longer active', async () => {
       vi.mocked(db.select).mockReturnValueOnce({

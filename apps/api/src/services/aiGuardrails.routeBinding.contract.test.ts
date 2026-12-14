@@ -83,7 +83,32 @@ export function permissionFromRequireArgs(args: string): string {
   throw new Error(`unrecognised requirePermission(...) form: ${args.trim().slice(0, 120)}`);
 }
 
-/** Every `requirePermission(...)` inside `slice`, in source order. */
+/**
+ * The own-organization read gate (#13578, middleware/orgReadOrOwnOrgRead.ts) is
+ * `organizations:read` for every caller except an organization-scope user
+ * reading its own organization. Read as `organizations:read`: a tool bound to
+ * such a route keeps that grant, so it is never weaker than the route (only
+ * stricter for that one organization-user case).
+ */
+const OWN_ORG_READ_GATE = /\brequireOrgReadOrOwnOrgRead\s*\(/g;
+const OWN_ORG_READ_GATE_SPEC = 'organizations:read';
+
+/**
+ * Projection read gates (#13584): a same-file `const <name> = markPermissionGate(…, 'primary|fallback')`
+ * that admits the PRIMARY grant to the full response and the fallback grant only
+ * to a narrowed projection the handler builds. Read as the primary grant, like the
+ * own-organization read gate: a tool bound to such a route keeps the primary
+ * grant (never weaker than the route's full response).
+ *
+ * Listed by name, never inferred from any `markPermissionGate` label: an
+ * either-or gate with no projection (billingPaymentSettings.ts) is not this.
+ * The gate's own label must name the listed grant first, or the binder throws.
+ */
+const PROJECTION_READ_GATES: ReadonlyMap<string, string> = new Map([
+  ['workTypeListGate', 'billing_profiles:read'], // routes/billingProfiles.ts GET /work-types
+]);
+
+/** Every `requirePermission(...)` inside `slice`, in source order, then any own-org read gate. */
 function requirePermissionsIn(slice: string): string[] {
   const out: string[] = [];
   const re = /\brequirePermission\s*\(/g;
@@ -93,6 +118,7 @@ function requirePermissionsIn(slice: string): string[] {
     const close = matchClose(slice, open, '(', ')');
     out.push(permissionFromRequireArgs(slice.slice(open + 1, close)));
   }
+  for (const _ of slice.matchAll(OWN_ORG_READ_GATE)) out.push(OWN_ORG_READ_GATE_SPEC);
   return out;
 }
 
@@ -110,6 +136,20 @@ export function permissionAliases(src: string): Map<string, string> {
     const open = src.indexOf('(', m.index + m[0].length - 1);
     const close = matchClose(src, open, '(', ')');
     aliases.set(m[1]!, permissionFromRequireArgs(src.slice(open + 1, close)));
+  }
+  const ownOrg = /\b(?:const|let)\s+(\w+)\s*=\s*requireOrgReadOrOwnOrgRead\s*\(/g;
+  while ((m = ownOrg.exec(src)) !== null) aliases.set(m[1]!, OWN_ORG_READ_GATE_SPEC);
+  const marked = /\b(?:const|let)\s+(\w+)\s*=\s*markPermissionGate\s*\(/g;
+  while ((m = marked.exec(src)) !== null) {
+    const spec = PROJECTION_READ_GATES.get(m[1]!);
+    if (!spec) continue;
+    const open = src.indexOf('(', m.index + m[0].length - 1);
+    const call = src.slice(open + 1, matchClose(src, open, '(', ')'));
+    const label = /['"]([^'"]+)['"]\s*,?\s*$/.exec(call)?.[1];
+    if (label?.split('|')[0] !== spec) {
+      throw new Error(`projection gate ${m[1]} is labelled "${label ?? '(none)'}", expected "${spec}|…"`);
+    }
+    aliases.set(m[1]!, spec);
   }
   return aliases;
 }
@@ -462,9 +502,9 @@ const BINDINGS: readonly Binding[] = [
   },
   { tool: 'manage_software_catalog', action: 'update', routeFile: 'software.ts', method: 'patch', path: '/catalog/:id', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'archive', routeFile: 'software.ts', method: 'delete', path: '/catalog/:id', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
-  { tool: 'manage_software_catalog', action: 'add_version', routeFile: 'software.ts', method: 'post', path: '/catalog/:id/versions', toolOnly: { extra: [], reason: 'No pre/post-install scripts; built-in and integration items refused; Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
+  { tool: 'manage_software_catalog', action: 'add_version', routeFile: 'software.ts', method: 'post', path: '/catalog/:id/versions', toolOnly: { extra: ['devices:execute'], reason: 'The route asks devices:execute in its handler (every new version becomes latest, which changes what armed auto-install runs), which the static route reader cannot see; No pre/post-install scripts; built-in and integration items refused; Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'update_version', routeFile: 'software.ts', method: 'patch', path: '/catalog/:id/versions/:versionId', toolOnly: { extra: [], reason: 'A version carrying a pre/post-install script is refused (REST requires devices:execute there); Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
-  { tool: 'manage_software_catalog', action: 'promote_version', routeFile: 'software.ts', method: 'post', path: '/catalog/:id/versions/:versionId/promote', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
+  { tool: 'manage_software_catalog', action: 'promote_version', routeFile: 'software.ts', method: 'post', path: '/catalog/:id/versions/:versionId/promote', toolOnly: { extra: ['devices:execute'], reason: 'The route asks devices:execute in its handler (a promote changes what armed auto-install runs), which the static route reader cannot see; Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'add_install_method', routeFile: 'softwareInstallMethods.ts', method: 'post', path: '/catalog/:id/install-methods', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11); the route applies the package routes\' ownership check (authorizeCatalogItemWrite, canManagePartnerWidePolicies for partner-wide parents).' } },
   { tool: 'manage_software_catalog', action: 'update_install_method', routeFile: 'softwareInstallMethods.ts', method: 'patch', path: '/catalog/:id/install-methods/:methodId', toolOnly: { extra: [], reason: 'Built-in and integration items refused (REST checks only on POST); Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
   { tool: 'manage_software_catalog', action: 'delete_install_method', routeFile: 'softwareInstallMethods.ts', method: 'delete', path: '/catalog/:id/install-methods/:methodId', toolOnly: { extra: [], reason: 'Refused to site- and device-restricted sessions, and never modifies an existing partner-wide item (W12-D10/D11).' } },
@@ -1457,6 +1497,39 @@ describe('extractor: route-registration permission parsing', () => {
       ['requireFixtureRead', 'devices:read'],
       ['requireFixtureWrite', 'devices:write'],
     ]);
+  });
+
+  // #13578 — the own-organization read gate is organizations:read for every
+  // caller except an organization user reading its own org. A tool bound to
+  // such a route keeps organizations:read (never weaker than the route).
+  it('reads the own-organization read gate as organizations:read, inline or aliased', () => {
+    const src = `
+      const requireOwnRead = requireOrgReadOrOwnOrgRead({ orgIdFrom: { param: 'id' } });
+      r.get('/inline', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => c.json({}));
+      r.get('/aliased', requireScope('organization'), requireOwnRead, async (c) => c.json({}));
+      r.get('/both', requireOrgReadOrOwnOrgRead(), requirePermission('devices', 'read'), async (c) => c.json({}));
+    `;
+    expect(routeRegistrationPermissions(src, 'get', '/inline')).toEqual(['organizations:read']);
+    expect(routeRegistrationPermissions(src, 'get', '/aliased')).toEqual(['organizations:read']);
+    expect(routeRegistrationPermissions(src, 'get', '/both')).toEqual(['devices:read', 'organizations:read']);
+  });
+
+  // #13584 — the work-type list projection gate reads as its primary grant, and
+  // only the listed gate does; its label must still name that grant first.
+  it('reads a listed projection gate as its primary grant and checks its label', () => {
+    const src = `
+      const workTypeListGate = markPermissionGate(async (c, next) => { await next(); }, 'billing_profiles:read|time_entries:write');
+      const otherGate = markPermissionGate(async (c, next) => { await next(); }, 'invoices:read|billing:manage');
+      r.get('/work-types', workTypeListGate, async (c) => c.json({}));
+      r.get('/other', otherGate, async (c) => c.json({}));
+    `;
+    expect(routeRegistrationPermissions(src, 'get', '/work-types')).toEqual(['billing_profiles:read']);
+    expect(routeRegistrationPermissions(src, 'get', '/other')).toEqual([]);
+    const relabelled = `
+      const workTypeListGate = markPermissionGate(async (c, next) => { await next(); }, 'time_entries:write|billing_profiles:read');
+      r.get('/work-types', workTypeListGate, async (c) => c.json({}));
+    `;
+    expect(() => routeRegistrationPermissions(relabelled, 'get', '/work-types')).toThrow(/projection gate workTypeListGate/);
   });
 });
 

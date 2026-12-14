@@ -11,6 +11,9 @@
  * call these), the agent capability group, and both handlers below.
  */
 import { proposeScriptInputSchema } from '@breeze/shared';
+import { onlyRetryablePatternCheckIssues } from '@breeze/shared/validators';
+import { PATTERN_CHECK_BUSY_MESSAGE } from './aiToolSchemas';
+
 import { aiScriptAuthoringEnabled } from '../config/env';
 import type { AiTool } from './aiTools';
 import { verifyDeviceAccess } from './aiTools';
@@ -28,6 +31,9 @@ import {
 } from './scriptProposals';
 import { projectFindings } from './scriptProposals/reviewFindings';
 import type { ScriptProposalReviewRow } from '../db/schema/scriptProposals';
+
+/** Later event-loop turns a spent pattern-check budget is re-checked on before the call answers busy. */
+const PATTERN_CHECK_RETRY_TURNS = 10;
 
 /** Spec §4.2: the inline wait before propose_script returns `pending`. */
 const INLINE_REVIEW_WAIT_MS = 45_000;
@@ -157,8 +163,19 @@ export function registerScriptProposalTools(aiTools: Map<string, AiTool>): void 
       // Tool catalog W04 (#5219): a proposal's author is an agent run or a chat
       // session; a flow is neither, and its run id is not an agent run id.
       if (isFlowPrincipal(auth)) return JSON.stringify({ error: 'flow_principal_unsupported', action: 'propose_script' });
-      const parsed = proposeScriptInputSchema.safeParse(input);
+      let parsed = proposeScriptInputSchema.safeParse(input);
+      // A refusal only because the shared per-turn pattern-check budget was
+      // spent says nothing about the claim: re-check on later turns, then
+      // answer "busy, retry" rather than invalid input.
+      for (let turn = 0; !parsed.success && turn < PATTERN_CHECK_RETRY_TURNS
+        && onlyRetryablePatternCheckIssues(parsed.error.issues); turn += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        parsed = proposeScriptInputSchema.safeParse(input);
+      }
       if (!parsed.success) {
+        if (onlyRetryablePatternCheckIssues(parsed.error.issues)) {
+          return JSON.stringify({ error: 'pattern_check_busy', message: PATTERN_CHECK_BUSY_MESSAGE });
+        }
         return JSON.stringify({ error: `invalid_input: ${parsed.error.issues.map((i) => i.message).join('; ')}` });
       }
       // The principal IS the author record. An agent run carries its run id

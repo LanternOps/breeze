@@ -40,6 +40,7 @@ import { webhookOriginChangeWouldRetainAuthorization } from './credentialOriginB
 import { alertSiteScopeByDeviceIds, validateNotificationChannelConfig } from '../routes/alerts/helpers';
 import { sanitizeThrownToolError } from './aiToolErrors';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { presentEndpointTarget, scrubUrlsInText, scrubUrlsInValue } from '../utils/endpointDisplay';
 
 // Network-monitor alerts embed the check target in their message and context,
@@ -711,6 +712,9 @@ export function registerAlertTools(aiTools: Map<string, AiTool>): void {
         const resolvedOrg = resolveWritableToolOrgId(auth, typeof input.orgId === 'string' && input.orgId ? input.orgId : undefined);
         if (!resolvedOrg.orgId) return JSON.stringify({ error: resolvedOrg.error ?? 'Organization context required' });
         const orgId = resolvedOrg.orgId;
+        // Neither Breeze-managed org (holding, Quick Support) takes configuration.
+        const managedOrg = await managedOrgRefusal(orgId);
+        if (managedOrg) return JSON.stringify({ error: managedOrg.error, code: managedOrg.code });
         if (!input.name) return JSON.stringify({ error: 'name is required' });
         if (!input.type) return JSON.stringify({ error: 'type is required (email, slack, teams, webhook, pagerduty, sms)' });
         if (!input.config) return JSON.stringify({ error: 'config is required (channel-specific settings)' });
@@ -759,6 +763,12 @@ export function registerAlertTools(aiTools: Map<string, AiTool>): void {
 
         const [existing] = await selectNotificationChannelsWithConfig(and(...conditions), { limit: 1 });
         if (!existing) return JSON.stringify({ error: 'Notification channel not found or access denied' });
+        // Neither Breeze-managed org takes configuration, on update as on
+        // create (same refusal as the HTTP route).
+        if (existing.orgId) {
+          const managedOrg = await managedOrgRefusal(existing.orgId);
+          if (managedOrg) return JSON.stringify({ error: managedOrg.error, code: managedOrg.code });
+        }
 
         // Partner-wide channels are administrable only with the partner-wide
         // capability (same gate as the HTTP route, #2130).

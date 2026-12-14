@@ -1091,8 +1091,8 @@ mod tests {
         base: &str,
     ) -> Result<u16, String> {
         let state = http_state(base);
-        let client = crate::client_for(&state, prepared.follow_redirects);
-        let follow = prepared.follow_redirects;
+        let client = crate::client_for(&state, prepared.redirect_is_answer);
+        let redirect_is_answer = prepared.redirect_is_answer;
         let url = reqwest::Url::parse(&format!("{base}{}", prepared.relative_path)).unwrap();
         let response = crate::send_helper_request(
             client,
@@ -1111,7 +1111,7 @@ mod tests {
             crate::HelperSendError::Request { error, .. } => error.to_string(),
         })?;
         let status = response.status().as_u16();
-        crate::refuse_redirect(follow, status)?;
+        crate::refuse_redirect(redirect_is_answer, status)?;
         Ok(status)
     }
 
@@ -1124,7 +1124,7 @@ mod tests {
             request.body_base64 = Some(STANDARD.encode(b"png"));
             request.body_content_type = Some("image/png".into());
             let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
-            assert!(!prepared.follow_redirects);
+            assert!(!prepared.redirect_is_answer);
             assert_eq!(send_as_helper_fetch(prepared, &base).await, Err(ERR_REDIRECT.to_string()), "{status}");
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             assert_eq!(*hits.lock().unwrap(), 1, "{status}: one request");
@@ -1139,7 +1139,7 @@ mod tests {
         let mut request = fetch_request(format!("{base}{}", download_path()), "GET", &[]);
         request.response_base64 = Some(true);
         let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
-        assert!(!prepared.follow_redirects);
+        assert!(!prepared.redirect_is_answer);
         assert_eq!(send_as_helper_fetch(prepared, &base).await, Err(ERR_REDIRECT.to_string()));
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert_eq!(*hits.lock().unwrap(), 1);
@@ -1149,12 +1149,25 @@ mod tests {
     #[tokio::test]
     async fn an_ordinary_json_call_keeps_the_shared_client() {
         let (target, target_seen) = capture_server(200, "application/json", b"{}".to_vec(), false).await;
-        let (base, _) = redirect_server(302, format!("http://{target}/api/v1/helper/requests")).await;
+        let (base, hits) = redirect_server(302, format!("http://{target}/api/v1/helper/requests")).await;
         let request = fetch_request(format!("{base}/api/v1/helper/requests"), "GET", &[]);
         let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
-        assert!(prepared.follow_redirects);
+        assert!(prepared.redirect_is_answer);
+        assert_eq!(send_as_helper_fetch(prepared, &base).await, Ok(302), "the 3xx is returned as it is");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(*hits.lock().unwrap(), 1, "one request");
+        assert!(target_seen.lock().unwrap().is_empty(), "nothing reaches the redirect target");
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_json_call_answered_directly_gets_its_answer() {
+        let (base, seen) = capture_server(200, "application/json", b"{}".to_vec(), false).await;
+        let base = format!("http://{base}");
+        let request = fetch_request(format!("{base}/api/v1/helper/requests"), "GET", &[]);
+        let prepared = crate::prepare_fetch(&base, &request, "main").unwrap();
+        assert!(prepared.redirect_is_answer);
         assert_eq!(send_as_helper_fetch(prepared, &base).await, Ok(200));
-        assert_eq!(target_seen.lock().unwrap().len(), 1, "the shared client follows as before");
+        assert_eq!(seen.lock().unwrap().len(), 1);
     }
 
     #[test]
@@ -1162,9 +1175,9 @@ mod tests {
         let lib = include_str!("lib.rs").split("\nmod tests {").next().unwrap();
         let f = &lib[lib.find("async fn helper_fetch(").unwrap()..];
         let f = &f[..f.find("\n}\n").unwrap()];
-        assert_eq!(f.matches("client_for(state, follow_redirects)").count(), 2, "first send and the retry");
+        assert_eq!(f.matches("client_for(state, redirect_is_answer)").count(), 2, "first send and the retry");
         assert!(!f.contains("state.client.clone()"), "{f}");
-        assert!(f.contains("refuse_redirect(follow_redirects, status)?;"), "{f}");
+        assert!(f.contains("refuse_redirect(redirect_is_answer, status)?;"), "{f}");
         let state = &lib[lib.find("fn build_http_state(").unwrap()..];
         let state = &state[..state.find("\n}\n").unwrap()];
         assert!(state.contains("build_no_redirect_client(&cfg)"), "{state}");

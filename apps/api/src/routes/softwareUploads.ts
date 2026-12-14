@@ -49,15 +49,18 @@ import { z } from 'zod';
 import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, stat, truncate, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { mkdir, stat, truncate } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { db } from '../db';
 import { softwareCatalog, softwareUploadSessions } from '../db/schema';
-import { getIdleTtlHours } from '../jobs/softwareUploadSessionCleanup';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import {
+  getIdleTtlHours,
+  removeUploadSessionTempFile,
+  uploadSessionTempPath,
+} from '../jobs/softwareUploadSessionCleanup';
+import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
 import { writeRouteAudit } from '../services/auditEvents';
 import { captureException } from '../services/sentry';
@@ -82,10 +85,12 @@ import {
 import {
   authorizeCatalogItemWrite,
   defaultSilentArgsForCatalogItem,
+  installerChangeSiteDenial,
   integrationInstallArgsError,
 } from '../services/softwareCatalogOps';
 import {
   authorizeUploadSessionAccess,
+  lockUploadOwnerForSessionCreate,
   softwarePackageObjectKey,
   uploadOwnerColumns,
   uploadOwnerOf,
@@ -126,8 +131,9 @@ const requireSoftwareExecute = requirePermission(
 /**
  * #6958 — the version rules of routes/software.ts for this third create path:
  * a Breeze built-in package takes no upload, `supportedOs` is de-duplicated
- * before the single-OS rule, a script needs devices.execute (it runs as
- * SYSTEM/root), and the install spec must validate. Checked at session create
+ * before the single-OS rule, the upload needs devices.execute (the installer
+ * becomes the latest version; a script runs as SYSTEM/root), a site-restricted
+ * caller is refused, and the install spec must validate. Checked at session create
  * (fail before 400MB move) AND at completion (the authoritative write: a
  * grant can be revoked mid-upload, and stored metadata is re-parsed there).
  * Returns the refusal response, or the normalized supportedOs and whether the
@@ -144,19 +150,23 @@ async function checkUploadInstallSpec(
     postInstallScript: string | null | undefined;
   },
 ): Promise<{ refused: Response } | { supportedOs: string[] | null | undefined; scriptsEnabled: boolean }> {
-  const auth = c.get('auth') as { scope: string };
+  const auth = c.get('auth') as AuthContext;
   if (catalogItem.builtinPackageKey != null && auth.scope !== 'system') {
     return { refused: c.json({ error: 'Built-in packages are managed by Breeze and cannot be changed' }, 403) };
   }
   const normalizedOs = normalizeSupportedOs(input.supportedOs);
   if (!normalizedOs.ok) return { refused: c.json({ error: normalizedOs.error }, 400) };
+  // The uploaded installer becomes the package's latest version, which armed
+  // auto-install picks up, so every upload needs devices.execute (as a script
+  // always did) and is refused for a site-restricted caller
+  // (services/softwareInstallerChange.ts).
+  const siteDenied = installerChangeSiteDenial(auth);
+  if (siteDenied) return { refused: c.json(siteDenied.body, siteDenied.status) };
   const scriptsEnabled = hasInstallScript(input);
-  if (scriptsEnabled) {
-    let allowed = false;
-    const res = await requireSoftwareExecute(c, async () => { allowed = true; });
-    if (!allowed) {
-      return { refused: res ?? c.json({ error: 'Install scripts require the devices.execute permission' }, 403) };
-    }
+  let allowed = false;
+  const res = await requireSoftwareExecute(c, async () => { allowed = true; });
+  if (!allowed) {
+    return { refused: res ?? c.json({ error: 'Uploading an installer requires the devices.execute permission' }, 403) };
   }
   const specError = installSpecError({ ...input, supportedOs: normalizedOs.value ?? null });
   if (specError) return { refused: c.json(specError, 400) };
@@ -185,12 +195,8 @@ export const MAX_ACTIVE_UPLOAD_BYTES_PER_ORG = 2.5 * 1024 * 1024 * 1024; // 2.5 
 // tmp was cleared, must both read as "different owner".
 export const PROCESS_INSTANCE_ID = randomUUID();
 
-export function uploadSessionTempPath(uploadId: string): string {
-  // Same staging dir as the legacy multipart route; distinct naming scheme
-  // (`session-<uuid>.part` vs `<uuid>.upload`) so the reaper can never touch
-  // the legacy route's in-flight files.
-  return join(tmpdir(), 'breeze-uploads', `session-${uploadId}.part`);
-}
+// Defined beside the cleanup job's orphan sweep, which must match its naming.
+export { uploadSessionTempPath };
 
 // ---------------------------------------------------------------------------
 // Per-session in-process write lock. The dashboard sends chunks sequentially,
@@ -357,6 +363,11 @@ softwareUploadRoutes.post(
     // owner out of the feature for up to (idle TTL + cron latency) hours.
     // `getIdleTtlHours()` is imported from the reaper job itself so the two
     // can never drift apart into independently-tuned copies of the same knob.
+    //
+    // The read and the insert below run under a per-owner advisory lock held
+    // until the request transaction commits: without it, concurrent creates
+    // for one owner each read the same usage and all insert past the caps.
+    await lockUploadOwnerForSessionCreate(owner);
     const idleCutoff = new Date(Date.now() - getIdleTtlHours() * 3_600_000);
     const createdBy = auth.user?.id ?? null;
     const [usage] = await db
@@ -495,6 +506,15 @@ softwareUploadRoutes.put(
     const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
     if ('refused' in loaded) return loaded.refused;
     const { session: owned, owner } = loaded;
+    // Only the session's creator writes its bytes. The creator passed the
+    // install-spec, devices.execute and site checks at create, and /complete
+    // hashes whatever is on disk, so another writer's bytes would be
+    // published under the creator's authorization. Same null-safe identity as
+    // the per-user session cap at create.
+    const callerUserId = (c.get('auth') as AuthContext).user?.id ?? null;
+    if ((owned.createdBy ?? null) !== callerUserId) {
+      return c.json({ error: 'Upload session not found' }, 404);
+    }
     if (owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
       return c.json(
         {
@@ -905,7 +925,8 @@ softwareUploadRoutes.post(
       // history use case but is intentionally unused today.
       await db.delete(softwareUploadSessions)
         .where(eq(softwareUploadSessions.id, uploadId));
-      await unlink(session.tempPath).catch(() => {});
+      // A failed unlink is reported; the cleanup job's orphan sweep retries it.
+      await removeUploadSessionTempFile(session.tempPath, `completed upload session ${uploadId}`);
 
       return c.json({ data: versionRecord }, 201);
     });
@@ -928,7 +949,8 @@ softwareUploadRoutes.delete(
       if ('refused' in loaded) return loaded.refused;
       const { session } = loaded;
 
-      await unlink(session.tempPath).catch(() => {});
+      // A failed unlink is reported; the cleanup job's orphan sweep retries it.
+      await removeUploadSessionTempFile(session.tempPath, `aborted upload session ${uploadId}`);
       await db.delete(softwareUploadSessions)
         .where(eq(softwareUploadSessions.id, uploadId));
       return c.json({ success: true });

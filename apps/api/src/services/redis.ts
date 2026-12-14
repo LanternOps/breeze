@@ -30,8 +30,12 @@ function isProductionEnv(): boolean {
   return raw === 'production' || raw === 'prod';
 }
 
+/**
+ * The hosted signal, read with the same vocabulary as `isHosted()` in
+ * config/env.ts (kept inline: this module stays a leaf).
+ */
 function isHostedSaas(): boolean {
-  return (process.env.IS_HOSTED ?? '').toLowerCase() === 'true';
+  return ['1', 'true', 'yes', 'on'].includes((process.env.IS_HOSTED ?? '').trim().toLowerCase());
 }
 
 function allowUnauthenticatedRedisOverride(): boolean {
@@ -54,13 +58,14 @@ const SELF_HOSTED_OPT_OUT_GUIDANCE =
   'If your deployment intentionally runs Redis on a private network without auth, set BREEZE_ALLOW_UNAUTH_REDIS=true to acknowledge the risk.';
 
 function failOrWarnAboutInsecureRedis(reason: string): void {
-  if (!isProductionEnv()) {
-    return;
-  }
-
-  // Hosted SaaS: always fail-closed.
+  // Hosted SaaS: always fail-closed, whatever NODE_ENV says. A hosted process
+  // started without NODE_ENV=production must not fall back to open Redis.
   if (isHostedSaas()) {
     throw new Error(`[Redis] ${reason}. ${INSECURE_REDIS_GUIDANCE}`);
+  }
+
+  if (!isProductionEnv()) {
+    return;
   }
 
   // Self-hosted prod: fail-closed by default. An explicit opt-out env

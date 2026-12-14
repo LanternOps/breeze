@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { Hono } from 'hono';
 import { createHash } from 'node:crypto';
+import { SQL } from 'drizzle-orm';
 
 const { admitPartnerDeviceCapacityMock } = vi.hoisted(() => ({
   admitPartnerDeviceCapacityMock: vi.fn(),
@@ -84,6 +85,8 @@ vi.mock('../../db/schema', () => ({
     previousTokenHash: 'previousTokenHash',
     previousTokenExpiresAt: 'previousTokenExpiresAt',
     agentTokenSuspendedAt: 'agentTokenSuspendedAt',
+    deviceRole: 'deviceRole',
+    deviceRoleSource: 'deviceRoleSource',
     possibleReplacementOfDeviceId: 'possibleReplacementOfDeviceId',
     enrollmentIp: 'enrollment_ip',
     createdAt: 'createdAt',
@@ -108,6 +111,10 @@ vi.mock('../../db/schema', () => ({
 
 vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
+}));
+
+vi.mock('../../services/refusalAuditAggregator', () => ({
+  recordAggregatedRefusal: vi.fn(),
 }));
 
 vi.mock('../../services/enrollmentKeySecurity', async () => {
@@ -222,6 +229,7 @@ import { partnerTrustMode } from '../../config/partnerTrustMode';
 import { evaluateCapability, unresolvedPartnerDecision } from '../../services/partnerTrust';
 import { issueMtlsCertForDevice } from './helpers';
 import { rateLimiter } from '../../services/rate-limit';
+import { recordAggregatedRefusal } from '../../services/refusalAuditAggregator';
 import {
   devices as devicesTable,
   deviceHardware as deviceHardwareTable,
@@ -834,12 +842,18 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
       error: 'Enrollment key not recognized',
       reason: 'enrollment_key_not_found',
     });
-    expect(writeAuditEvent).toHaveBeenCalledWith(
+    // An unknown key is refused before any tenant is known: counted per
+    // source and written once per interval, never one audit row per request.
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+    expect(recordAggregatedRefusal).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
-        details: { reason: 'enrollment_key_not_found' },
-        result: 'denied',
-      })
+      {
+        action: 'agent.enroll',
+        reason: 'enrollment_key_not_found',
+        resourceType: 'device',
+        errorMessage: 'Enrollment key not recognized',
+        sample: { hostname: 'host-1' },
+      },
     );
   });
 
@@ -1490,6 +1504,77 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
       expect.objectContaining({ deviceId: 'device-inplace', reenrollment: true }),
       'agent-enrollment', { siteId: expect.anything() },
     );
+  });
+
+  describe('re-enrollment keeps the role the agent does not decide', () => {
+    async function reenroll(stored: { deviceRole: string; deviceRoleSource: string }, reportedRole: string) {
+      const validToken = `valid-reenroll-role-${stored.deviceRole}-${stored.deviceRoleSource}-${reportedRole}`;
+      const validHash = createHash('sha256').update(validToken).digest('hex');
+      mockKeyLookup({
+        id: 'key-role', orgId: 'org-role', siteId: 'site-role', keySecretHash: null,
+        expiresAt: new Date(Date.now() + 3600_000), maxUsage: 10, usageCount: 0,
+      });
+      mockSelectRows([{ partnerId: 'partner-role' }]);
+      mockSelectRows([{
+        id: 'device-role', agentId: 'agent-id-role', status: 'offline', agentTokenHash: validHash,
+        previousTokenHash: null, previousTokenExpiresAt: null, agentTokenSuspendedAt: null,
+        ...stored,
+      }]);
+      const tx = mockTransaction({ id: 'device-role', orgId: 'org-role', siteId: 'site-role', hostname: 'host-1' }, 'key-role');
+      const resp = await buildApp().request('/agents/enroll', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-agent-reenrollment-token': validToken },
+        body: JSON.stringify({ ...baseEnrollBody, deviceRole: reportedRole }),
+      });
+      expect(resp.status).toBe(201);
+      expect(tx.deviceInsertValues).toHaveLength(0);
+      expect(tx.deviceUpdateValues).toHaveLength(1);
+      return tx.deviceUpdateValues[0]!;
+    }
+
+    // Recorded through the refusal aggregator: one row per change, not per report.
+    const withheldAudits = () => vi.mocked(recordAggregatedRefusal).mock.calls
+      .filter(([, event]) => (event as { action?: string }).action === 'device.role.self_reported_privileged_flip_blocked');
+
+    it('a device in the server role stays there when the new install reports another role, and the report is audited', async () => {
+      const set = await reenroll({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'workstation');
+      expect(set).not.toHaveProperty('deviceRole');
+      expect(set).not.toHaveProperty('deviceRoleSource');
+      expect(withheldAudits()).toHaveLength(1);
+      expect(withheldAudits()[0]![1]).toMatchObject({
+        resourceType: 'device',
+        subject: { orgId: 'org-role', resourceId: 'device-role', actorType: 'agent' },
+        sample: { from: 'server', reported: 'workstation' },
+      });
+    });
+
+    it('a re-enrollment does not move a device into the server role on its own report', async () => {
+      const set = await reenroll({ deviceRole: 'workstation', deviceRoleSource: 'auto' }, 'server');
+      expect(set).not.toHaveProperty('deviceRole');
+      expect(withheldAudits()).toHaveLength(1);
+    });
+
+    it('an operator-set role survives a re-enrollment, and no withheld report is audited', async () => {
+      const set = await reenroll({ deviceRole: 'workstation', deviceRoleSource: 'manual' }, 'nas');
+      expect(set).not.toHaveProperty('deviceRole');
+      expect(set).not.toHaveProperty('deviceRoleSource');
+      expect(withheldAudits()).toHaveLength(0);
+    });
+
+    it('a change between roles outside the server role still applies', async () => {
+      const set = await reenroll({ deviceRole: 'workstation', deviceRoleSource: 'auto' }, 'nas');
+      // Written by a SQL guard: only while the row still holds the role read
+      // before the transaction (rendered in enrollmentDeviceWrite.test.ts).
+      expect(set.deviceRole).toBeInstanceOf(SQL);
+      expect(set).not.toHaveProperty('deviceRoleSource');
+      expect(withheldAudits()).toHaveLength(0);
+    });
+
+    it('a server re-enrolling as a server keeps its role', async () => {
+      const set = await reenroll({ deviceRole: 'server', deviceRoleSource: 'auto' }, 'server');
+      expect(set.deviceRole ?? 'server').toBe('server');
+      expect(withheldAudits()).toHaveLength(0);
+    });
   });
 
   it('#8318 §6.4: refuses 409 reenrollment_conflict (audited, counted, no fresh row) when the matched row changed hands before the UPDATE', async () => {
@@ -3413,7 +3498,15 @@ describe('POST /agents/enroll — Quick Support ephemeral enrollment', () => {
     countWhere: unknown[];
   }
 
-  function mockSupportTransaction(countAtCap = 0): SupportTxSpy {
+  /**
+   * `sessionBindRows`: what the guarded session bind (`... WHERE status =
+   * 'claimed' RETURNING`) matches. `[]` stands in for a session a technician
+   * ended (or the reaper expired) after the claim check and before the bind.
+   */
+  function mockSupportTransaction(
+    countAtCap = 0,
+    sessionBindRows: Array<{ id: string }> = [{ id: 'session-1' }],
+  ): SupportTxSpy {
     const spy: SupportTxSpy = { deviceInsertValues: [], updates: [], countWhere: [] };
 
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
@@ -3443,7 +3536,11 @@ describe('POST /agents/enroll — Quick Support ephemeral enrollment', () => {
             return {
               where: vi.fn(() => Object.assign(
                 Promise.resolve(undefined) as any,
-                { returning: vi.fn().mockResolvedValue([{ id: 'key-support' }]) },
+                {
+                  returning: vi.fn().mockResolvedValue(
+                    table === supportSessionsTable ? sessionBindRows : [{ id: 'key-support' }],
+                  ),
+                },
               )),
             };
           }),
@@ -3508,6 +3605,34 @@ describe('POST /agents/enroll — Quick Support ephemeral enrollment', () => {
       table: supportSessionsTable,
       values: { deviceId: 'device-support' },
     });
+  });
+
+  it('a session ended while the enrollment was in flight refuses the enrollment and keeps the key unused', async () => {
+    // The claim check passed (status 'claimed'), then the technician ended the
+    // session before the bind ran: the bind matches no row. The device row
+    // must not commit, or it would be an ephemeral device with live
+    // credentials that no session links and no purge reaches.
+    arrangeSupportEnroll({ status: 'claimed', hardExpiresAt: new Date(Date.now() + 3600_000) });
+    const spy = mockSupportTransaction(0, []);
+
+    const resp = await enroll();
+
+    expect(resp.status).toBe(401);
+    const body = (await resp.json()) as Record<string, unknown>;
+    expect(body.reason).toBe('enrollment_key_expired');
+    expect(body).not.toHaveProperty('authToken');
+    // Refused inside the transaction, before the key is consumed.
+    expect(spy.updates.some((u) => u.table === enrollmentKeysTable)).toBe(false);
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        result: 'denied',
+        details: expect.objectContaining({
+          reason: 'support_session_ended_during_enrollment',
+          supportSessionId: 'session-1',
+        }),
+      }),
+    );
   });
 
   it.each(['ended', 'expired', 'pending'])(
@@ -3662,6 +3787,25 @@ describe('POST /agents/enroll — configurable per-IP rate limit (#7472)', () =>
     const resp = await post();
     expect(resp.status).toBe(429);
     expect(Number(resp.headers.get('Retry-After'))).toBeGreaterThan(0);
+  });
+
+  it('a refused request costs no database write: no audit row, no lookup, only an in-memory count', async () => {
+    (rateLimiter as Mock).mockResolvedValueOnce({ allowed: false, resetAt: new Date(Date.now() + 45000) });
+    const resp = await post();
+    expect(resp.status).toBe(429);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+    expect(db.select).not.toHaveBeenCalled();
+    expect(withSystemDbAccessContext).not.toHaveBeenCalled();
+    expect(recordAggregatedRefusal).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        action: 'agent.enroll',
+        reason: 'rate_limit',
+        resourceType: 'device',
+        errorMessage: 'Agent enrollment rate limit exceeded',
+        sample: { hostname: 'host-1' },
+      },
+    );
   });
 });
 

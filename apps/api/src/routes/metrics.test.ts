@@ -123,6 +123,7 @@ import {
 } from './metrics';
 import {
   recordAgentEnrollment,
+  recordAuthRateLimited,
   recordCommandDispatch,
   recordFailedLogin,
 } from '../services/anomalyMetrics';
@@ -1588,6 +1589,31 @@ describe('metrics routes', () => {
     ).toBe(true);
   });
 
+  it('counts limited sign-up and verify-email requests apart from failed logins', async () => {
+    recordAuthRateLimited('signup');
+    recordAuthRateLimited('verify_email');
+    recordAuthRateLimited('verify_email');
+
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 1')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 2')).toBe(true);
+    expect(body).not.toMatch(/breeze_failed_logins_total\{[^}]*reason="rate_limited_(signup|verify_email)"/);
+  });
+
+  it('the limited-request counter starts at zero for each route', async () => {
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 0')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 0')).toBe(true);
+  });
+
   it('redacts the tenant label on anomaly counters in production', async () => {
     const prevNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
@@ -1972,6 +1998,8 @@ describe('backup storage-session and helper-capability metrics', () => {
       recordStorageSessionObjects,
       recordStorageSessionMint,
     } = await import('../services/backupMetrics');
+    recordStorageSessionCall('snapshot_write', 'head', 200);
+    recordStorageSessionObjects('snapshot_write', 'HEAD', 2);
     recordStorageSessionCall('snapshot_read', 'resolve', 200);
     recordStorageSessionCall('snapshot_read', 'renew', 410);
     recordStorageSessionObjects('snapshot_read', 'GET', 7);
@@ -1980,13 +2008,17 @@ describe('backup storage-session and helper-capability metrics', () => {
 
     const calls = await seriesOf('breeze_backup_storage_session_calls_total');
     expect(calls).toEqual(expect.arrayContaining([
+      { labels: { scope: 'snapshot_write', op: 'head', status: '200' }, value: 1 },
       { labels: { scope: 'snapshot_read', op: 'resolve', status: '200' }, value: 1 },
       { labels: { scope: 'snapshot_read', op: 'renew', status: '410' }, value: 1 },
     ]));
     for (const s of calls) expect(Object.keys(s.labels).sort()).toEqual(['op', 'scope', 'status']);
 
     const objects = await seriesOf('breeze_backup_storage_session_objects_total');
-    expect(objects).toEqual([{ labels: { scope: 'snapshot_read', method: 'GET' }, value: 7 }]);
+    expect(objects).toEqual([
+      { labels: { scope: 'snapshot_write', method: 'HEAD' }, value: 2 },
+      { labels: { scope: 'snapshot_read', method: 'GET' }, value: 7 },
+    ]);
 
     const mints = await seriesOf('breeze_backup_storage_session_mint_total');
     expect(mints).toEqual(expect.arrayContaining([

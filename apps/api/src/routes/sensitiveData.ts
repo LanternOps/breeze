@@ -6,7 +6,7 @@ import { zValidator } from '../lib/validation';
 import { and, desc, eq, gte, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
-import { db } from '../db';
+import { db, runAfterDbContextCommit } from '../db';
 import {
   devices,
   organizations,
@@ -32,6 +32,7 @@ import {
   type SensitiveDataPolicyOwner,
 } from '../services/sensitiveDataPolicyAuthority';
 import { writeRouteAudit } from '../services/auditEvents';
+import { captureException } from '../services/sentry';
 import {
   recordSensitiveDataRemediationDecision,
   recordSensitiveDataScanQueued
@@ -39,6 +40,35 @@ import {
 
 import { notHoldingOrgCondition } from '../services/unassignedPool/selectorPredicate';
 export const sensitiveDataRoutes = new Hono();
+
+/**
+ * Adds the dispatch jobs for manual scans once the request transaction
+ * commits (a worker that ran first would not see the rows). Only the jobs
+ * actually added are counted as queued; a failure is logged and reported.
+ */
+function enqueueManualScansAfterCommit(scanIds: string[]): void {
+  runAfterDbContextCommit(`sensitive data: enqueue ${scanIds.length} manual scan(s)`, async () => {
+    const enqueueResults = await Promise.allSettled(scanIds.map((scanId) => enqueueSensitiveDataScan(scanId)));
+    const rejected = enqueueResults.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    // A scan whose pending dispatch job was reused was already counted when
+    // that job was added.
+    const added = enqueueResults.filter((result) => result.status === 'fulfilled' && result.value.added).length;
+    recordSensitiveDataScanQueued(added);
+    if (rejected.length > 0) {
+      console.error(`[sensitiveData] ${rejected.length}/${scanIds.length} manual scan job(s) could not be enqueued`);
+      const reason = rejected[0]!.reason;
+      captureException(reason instanceof Error ? reason : new Error(String(reason)));
+    }
+  });
+}
+
+/** The dispatch worker records `summary.throttle` when it reschedules a throttled scan. */
+function scanWasThrottled(summary: unknown): boolean {
+  return Boolean(summary) && typeof summary === 'object' && !Array.isArray(summary)
+    && (summary as Record<string, unknown>).throttle !== undefined
+    && (summary as Record<string, unknown>).throttle !== null;
+}
+
 const requireSensitiveDataRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action);
 const requireSensitiveDataWrite = requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action);
 const requireSensitiveDataExecute = requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action);
@@ -263,6 +293,33 @@ function asIso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
 }
 
+/**
+ * A site-restricted caller may change or delete only a policy that reaches no
+ * further than their own sites: a scheduled policy whose stored authority is
+ * restricted to a subset of the caller's sites, or a policy with no stored
+ * authority (no active schedule, so it reaches no device by itself) that the
+ * caller created. Anything else may apply across the organization (or
+ * partner) and stays with callers who have no site restriction. A create by
+ * a site-restricted caller always stores one of the two shapes allowed here:
+ * an active schedule records the caller's own site list as the policy's
+ * authority (and its targets must fit it), and any other policy records no
+ * authority and the caller as its creator.
+ */
+const SITE_RESTRICTED_POLICY_WRITE_MESSAGE = 'Site-restricted users can change or delete only sensitive data policies limited to their own sites';
+
+function siteRestrictedCallerMayWritePolicy(
+  policy: Pick<typeof sensitiveDataPolicies.$inferSelect, 'createdBy' | 'executionAuthorityKind' | 'executionAuthoritySiteIds'>,
+  permissions: UserPermissions | undefined,
+  callerId: string,
+): boolean {
+  const allowed = permissions?.allowedSiteIds;
+  if (!allowed) return true;
+  if (policy.executionAuthorityKind === null) return policy.createdBy === callerId;
+  if (policy.executionAuthorityKind !== 'organization_restricted') return false;
+  const sites = policy.executionAuthoritySiteIds ?? [];
+  return sites.length > 0 && sites.every((siteId) => allowed.includes(siteId));
+}
+
 function canAccessDeviceSite(device: { siteId?: string | null }, permissions: UserPermissions | undefined): boolean {
   if (!permissions?.allowedSiteIds) return true;
   return typeof device.siteId === 'string' && canAccessSite(permissions, device.siteId);
@@ -371,40 +428,6 @@ sensitiveDataRoutes.post(
       detectionClasses: resolvedClasses,
     });
 
-    if (idempotencyKey) {
-      const dedupeConditions: SQL[] = [
-        eq(sensitiveDataScans.idempotencyKey, idempotencyKey),
-        eq(sensitiveDataScans.requestFingerprint, requestFingerprint),
-        gte(sensitiveDataScans.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
-      ];
-      const orgCondition = auth.orgCondition(sensitiveDataScans.orgId);
-      if (orgCondition) dedupeConditions.push(orgCondition);
-
-      const existing = await db
-        .select({
-          id: sensitiveDataScans.id,
-          orgId: sensitiveDataScans.orgId,
-          deviceId: sensitiveDataScans.deviceId,
-          status: sensitiveDataScans.status,
-          createdAt: sensitiveDataScans.createdAt
-        })
-        .from(sensitiveDataScans)
-        .where(and(...dedupeConditions))
-        .orderBy(desc(sensitiveDataScans.createdAt));
-
-      if (existing.length > 0) {
-        return c.json({
-          data: {
-            scans: existing,
-            queued: existing.filter((scan) => scan.status === 'queued' || scan.status === 'running').length,
-            enqueueFailures: 0,
-            skippedDeviceIds: [],
-            idempotentReuse: true
-          }
-        }, 200);
-      }
-    }
-
     const deviceConditions: SQL[] = [inArray(devices.id, payload.deviceIds)];
     const orgCondition = auth.orgCondition(devices.orgId);
     if (orgCondition) deviceConditions.push(orgCondition);
@@ -429,6 +452,57 @@ sensitiveDataRoutes.post(
       .map((device) => device.id);
     if (siteDeniedDeviceIds.length > 0) {
       return c.json({ error: 'Access to one or more device sites denied' }, 403);
+    }
+
+    // An idempotent replay answers only after the device-site check above, and
+    // only with scans this same caller requested.
+    if (idempotencyKey) {
+      const dedupeConditions: SQL[] = [
+        eq(sensitiveDataScans.idempotencyKey, idempotencyKey),
+        eq(sensitiveDataScans.requestFingerprint, requestFingerprint),
+        eq(sensitiveDataScans.requestedBy, auth.user.id),
+        gte(sensitiveDataScans.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
+      ];
+      const scanOrgCondition = auth.orgCondition(sensitiveDataScans.orgId);
+      if (scanOrgCondition) dedupeConditions.push(scanOrgCondition);
+
+      const existing = await db
+        .select({
+          id: sensitiveDataScans.id,
+          orgId: sensitiveDataScans.orgId,
+          deviceId: sensitiveDataScans.deviceId,
+          status: sensitiveDataScans.status,
+          createdAt: sensitiveDataScans.createdAt,
+          summary: sensitiveDataScans.summary
+        })
+        .from(sensitiveDataScans)
+        .where(and(...dedupeConditions))
+        .orderBy(desc(sensitiveDataScans.createdAt));
+
+      if (existing.length > 0) {
+        // A retry of the same request is how a caller recovers a scan whose
+        // job was not added after the original commit: scans still waiting are
+        // enqueued again after this commit. The dispatch job id is stable per
+        // scan, so a job that is still pending is reused, not duplicated.
+        // A scan the worker throttled already has its own delayed retry job
+        // (under a different id), so enqueueing it again would start a second
+        // retry chain: those are left to that retry.
+        const waitingScanIds = existing
+          .filter((scan) => scan.status === 'queued' && !scanWasThrottled(scan.summary))
+          .map((scan) => scan.id);
+        if (waitingScanIds.length > 0) {
+          enqueueManualScansAfterCommit(waitingScanIds);
+        }
+        return c.json({
+          data: {
+            scans: existing.map(({ summary: _summary, ...scan }) => scan),
+            queued: existing.filter((scan) => scan.status === 'queued' || scan.status === 'running').length,
+            enqueueFailures: 0,
+            skippedDeviceIds: [],
+            idempotentReuse: true
+          }
+        }, 200);
+      }
     }
 
     const byId = new Map(availableDevices.map((device) => [device.id, device]));
@@ -466,18 +540,21 @@ sensitiveDataRoutes.post(
         orgId: sensitiveDataScans.orgId
       });
 
-    const enqueueResults = await Promise.allSettled(
-      createdScans.map((scan) => enqueueSensitiveDataScan(scan.id))
-    );
-
-    const enqueueFailures = enqueueResults.filter((result) => result.status === 'rejected').length;
-    recordSensitiveDataScanQueued(createdScans.length - enqueueFailures);
+    // The dispatch jobs are added once the request transaction commits: a
+    // worker that ran first would not see the rows and would skip them. A row
+    // whose job could not be added is enqueued again by a retry with the same
+    // Idempotency-Key, and otherwise failed at its queue expiry by the
+    // scheduler tick.
+    enqueueManualScansAfterCommit(createdScans.map((scan) => scan.id));
 
     return c.json({
       data: {
         scans: createdScans,
-        queued: createdScans.length - enqueueFailures,
-        enqueueFailures,
+        // Scans created in the queued state. Their jobs are added after
+        // commit, so an enqueue failure is not known when the response is
+        // sent; enqueueFailures is kept at 0 for response compatibility.
+        queued: createdScans.length,
+        enqueueFailures: 0,
         skippedDeviceIds,
         idempotentReuse: false
       }
@@ -1174,11 +1251,14 @@ sensitiveDataRoutes.put(
     const accessCondition = sensitivePolicyAccessCondition(auth);
     if (accessCondition) conditions.push(accessCondition);
 
+    // Locked until the request transaction ends, so the checks below judge
+    // the policy as it stands when the update lands.
     const [existing] = await db
       .select()
       .from(sensitiveDataPolicies)
       .where(and(...conditions))
-      .limit(1);
+      .limit(1)
+      .for('update');
 
     if (!existing) return c.json({ error: 'Policy not found' }, 404);
 
@@ -1186,6 +1266,9 @@ sensitiveDataRoutes.put(
     // capability (#2131).
     if (existing.orgId === null && !canManagePartnerWidePolicies(auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+    }
+    if (!siteRestrictedCallerMayWritePolicy(existing, c.get('permissions') as UserPermissions | undefined, auth.user.id)) {
+      return c.json({ error: SITE_RESTRICTED_POLICY_WRITE_MESSAGE }, 403);
     }
 
     const owner: SensitiveDataPolicyOwner = existing.orgId
@@ -1260,11 +1343,17 @@ sensitiveDataRoutes.delete(
       .select({
         id: sensitiveDataPolicies.id,
         name: sensitiveDataPolicies.name,
-        orgId: sensitiveDataPolicies.orgId
+        orgId: sensitiveDataPolicies.orgId,
+        createdBy: sensitiveDataPolicies.createdBy,
+        executionAuthorityKind: sensitiveDataPolicies.executionAuthorityKind,
+        executionAuthoritySiteIds: sensitiveDataPolicies.executionAuthoritySiteIds,
       })
       .from(sensitiveDataPolicies)
       .where(and(...conditions))
-      .limit(1);
+      .limit(1)
+      // Locked until the request transaction ends, so the checks below judge
+      // the policy as it stands when the delete lands.
+      .for('update');
 
     if (!existing) return c.json({ error: 'Policy not found' }, 404);
 
@@ -1272,6 +1361,9 @@ sensitiveDataRoutes.delete(
     // capability (#2131).
     if (existing.orgId === null && !canManagePartnerWidePolicies(auth)) {
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+    }
+    if (!siteRestrictedCallerMayWritePolicy(existing, c.get('permissions') as UserPermissions | undefined, auth.user.id)) {
+      return c.json({ error: SITE_RESTRICTED_POLICY_WRITE_MESSAGE }, 403);
     }
 
     await db.delete(sensitiveDataPolicies).where(eq(sensitiveDataPolicies.id, id));

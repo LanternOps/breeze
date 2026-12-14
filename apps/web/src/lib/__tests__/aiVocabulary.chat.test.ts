@@ -30,6 +30,7 @@ const ALLOW = new Set<string>([
   // exactly as the customer sees it ("the AI assistant").
   'tickets:ticketWorkbench.aiDraft.sendAsAi',
   'tickets:ticketWorkbench.aiDraft.reviewHint',
+  'tickets:ticketWorkbench.aiDraft.sentAsAi',
   'tickets:ticketWorkbench.aiDraft.heldTitle',
   'tickets:ticketWorkbench.aiDraft.stepUpNeedsDevice',
   'tickets:ticketWorkbench.aiDraft.hold.reply_class_not_allowed',

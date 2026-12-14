@@ -17,16 +17,61 @@ import { ERROR_IDS, logOauthDebug, logOauthError } from '../oauth/log';
 // commandQueue, etc.) that hang in unit-test sandboxes lacking Redis. The
 // rate-limit middleware itself only ever runs at request time.
 import { getRedis } from '../services/redis';
-import { rateLimiter } from '../services/rate-limit';
+import { rateLimiter, refundRateLimitEntries, reserveRateLimitSlot, restampRateLimitSlot } from '../services/rate-limit';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
 import { validateRedirectUris } from '../oauth/redirectUriPolicy';
+import { isServableProviderRequest } from '../oauth/providerRoutes';
 
 export const oauthRoutes = new Hono<{ Bindings: HttpBindings }>();
+
+/**
+ * What the provider bridge actually wrote to a Node response, recorded when the
+ * bridge settles. `completed` is true only when the response finished (Node's
+ * `finish`: every byte handed to the socket); a client that disconnects first,
+ * a response error, or a provider that throws leaves it false. Keyed on the
+ * Node ServerResponse, so it lives exactly as long as the request.
+ */
+type ProviderResponseOutcome = { completed: boolean; status: number };
+const providerResponseOutcomes = new WeakMap<object, ProviderResponseOutcome>();
+
+/** True only when the provider finished writing a 2xx response on `outgoing`. */
+function providerCompletedSuccess(outgoing: unknown): boolean {
+  if (!outgoing || typeof outgoing !== 'object') return false;
+  const outcome = providerResponseOutcomes.get(outgoing);
+  return !!outcome && outcome.completed && outcome.status >= 200 && outcome.status < 300;
+}
+
+/**
+ * Node requests on which the provider issued a token. The provider emits
+ * `grant.success` with the request's context only after a grant handler has
+ * accepted the grant and set the token response, so a caller without a valid
+ * grant cannot put a request here.
+ */
+const tokenIssuedRequests = new WeakSet<object>();
+const providersWatchedForIssuance = new WeakSet<object>();
+function watchTokenIssuance(provider: unknown): void {
+  if (!provider || typeof provider !== 'object' || providersWatchedForIssuance.has(provider)) return;
+  const on = (provider as { on?: unknown }).on;
+  if (typeof on !== 'function') return;
+  providersWatchedForIssuance.add(provider);
+  on.call(provider, 'grant.success', (ctx: { req?: unknown } | undefined) => {
+    if (ctx?.req && typeof ctx.req === 'object') tokenIssuedRequests.add(ctx.req);
+  });
+}
+
+/** True only when the provider issued a token on `incoming` and finished writing it on `outgoing`. */
+function providerIssuedToken(incoming: unknown, outgoing: unknown): boolean {
+  if (!incoming || typeof incoming !== 'object') return false;
+  return tokenIssuedRequests.has(incoming) && providerCompletedSuccess(outgoing);
+}
 
 if (MCP_OAUTH_ENABLED) {
   const REVOCATION_BODY_MAX_BYTES = 64 * 1024;
   const TOKEN_BODY_MAX_BYTES = 64 * 1024;
   const REGISTRATION_BODY_MAX_BYTES = 64 * 1024;
+  // Tokens issued per client per window, across all of that client's users.
+  const TOKEN_CLIENT_LIMIT = 30;
+  const TOKEN_CLIENT_WINDOW_SECONDS = 60;
   const OAUTH_ALLOWED_DCR_SCOPES = new Set(['openid', 'offline_access', 'mcp:read', 'mcp:write', 'mcp:execute']);
   const OAUTH_ALLOWED_DCR_GRANT_TYPES = new Set(['authorization_code', 'refresh_token']);
   const OAUTH_ALLOWED_DCR_RESPONSE_TYPES = new Set(['code']);
@@ -49,6 +94,14 @@ if (MCP_OAUTH_ENABLED) {
   }
 
   oauthRoutes.use('*', async (c, next) => {
+    // The provider also answers other spellings of its paths (letter case, a
+    // trailing slash); every check below compares exact paths. Refuse those
+    // spellings here so the provider only ever serves a path these checks saw.
+    const rawTarget = (c.env?.incoming as { url?: unknown } | undefined)?.url;
+    if (!isServableProviderRequest(typeof rawTarget === 'string' ? rawTarget : undefined, c.req.path)) {
+      return c.json({ error: 'invalid_request', error_description: 'unrecognized route' }, 404);
+    }
+
     // Rate-limit BUCKET IDENTITY, not the client's address: rateLimitIpKey folds
     // IPv6 to its /64 so a client that owns the whole subnet can't mint a fresh
     // bucket per request. Named `ipKey` so it is never mistaken for an address
@@ -63,7 +116,8 @@ if (MCP_OAUTH_ENABLED) {
     let windowSeconds = 0;
     let key = '';
 
-    if (isRegistrationPath && (c.req.method === 'POST' || c.req.method === 'PUT' || c.req.method === 'PATCH' || c.req.method === 'DELETE' || c.req.method === 'GET')) {
+    // HEAD is listed wherever GET is: the provider answers HEAD on its GET routes.
+    if (isRegistrationPath && (c.req.method === 'POST' || c.req.method === 'PUT' || c.req.method === 'PATCH' || c.req.method === 'DELETE' || c.req.method === 'GET' || c.req.method === 'HEAD')) {
       limit = 10;
       windowSeconds = 3600;
       key = `oauth:register:${ipKey}`;
@@ -75,10 +129,17 @@ if (MCP_OAUTH_ENABLED) {
       limit = 60;
       windowSeconds = 60;
       key = `oauth:revocation:ip:${ipKey}`;
-    } else if ((c.req.method === 'GET' || c.req.method === 'POST') && sub === '/auth') {
+    } else if ((c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'POST') && sub === '/auth') {
       limit = 20;
       windowSeconds = 60;
       key = `oauth:authorize:${ipKey}`;
+    } else if (c.req.method === 'POST' && sub === '/par') {
+      // A pushed authorization request needs only a public client id and is
+      // held in process memory until it expires, so it gets its own
+      // per-source bucket at the authorize rate.
+      limit = 20;
+      windowSeconds = 60;
+      key = `oauth:par:${ipKey}`;
     }
 
     if (limit) {
@@ -373,13 +434,34 @@ if (MCP_OAUTH_ENABLED) {
         }
       }
       if (clientId) {
-        const result = await rateLimiter(
-          getRedis(),
-          `oauth:token:client:${rateLimitKeyPart(clientId)}`,
-          30,
-          60,
-        );
-        if (!result.allowed) return c.json({ error: 'rate_limited' }, 429);
+        // The client-wide budget bounds tokens ISSUED per client, not
+        // attempts. Anyone can put a public client_id in a request body, so
+        // keeping a charge for a request whose grant fails would let one
+        // source spend the budget of every user of that client. Reserve a
+        // slot now, atomically (refused only when issued tokens and requests
+        // in flight already fill it, so concurrent exchanges cannot pass the
+        // limit together), and give it back below unless the provider issued
+        // a token and finished writing it: the provider's `grant.success` for
+        // this request, plus what the bridge recorded on the Node response
+        // (not `c.res.status`: a response nobody wrote reports Node's default
+        // 200, so a client that disconnects mid-request must not look like an
+        // issued token). Unauthenticated attempts stay bounded by the
+        // per-address bucket above.
+        const clientKey = `oauth:token:client:${rateLimitKeyPart(clientId)}`;
+        const reservation = await reserveRateLimitSlot(getRedis(), clientKey, TOKEN_CLIENT_LIMIT, TOKEN_CLIENT_WINDOW_SECONDS);
+        if (!reservation.allowed || !reservation.member) return c.json({ error: 'rate_limited' }, 429);
+        let issued = false;
+        try {
+          await next();
+          issued = providerIssuedToken(c.env?.incoming, c.env?.outgoing);
+        } finally {
+          if (!issued) await refundRateLimitEntries(getRedis(), clientKey, [reservation.member]);
+        }
+        // The slot was scored at admission; a kept charge counts from when
+        // the token was issued, so the window cannot run short by the time
+        // the exchange took.
+        if (issued) await restampRateLimitSlot(getRedis(), clientKey, reservation.member, TOKEN_CLIENT_WINDOW_SECONDS);
+        return;
       }
     }
 
@@ -669,6 +751,7 @@ if (MCP_OAUTH_ENABLED) {
 
   oauthRoutes.all('/*', async (c) => {
     const provider = await getProvider();
+    watchTokenIssuance(provider);
     const callback = provider.callback();
     const req = c.env.incoming;
     const res = c.env.outgoing;
@@ -687,6 +770,17 @@ if (MCP_OAUTH_ENABLED) {
     const alreadySent = (status: number) =>
       new Response(null, { status, headers: { 'x-hono-already-sent': '1' } });
 
+    // Node's `res.statusCode` is 200 until something writes a status, so it
+    // says nothing on its own about whether a response was sent. Every
+    // settle path below reports what was actually written: the provider's
+    // status once the response finished, 499 when the client went away first,
+    // 500 when the response failed or the provider threw. Later readers
+    // (the token budget, the request log, metrics) rely on this.
+    const settle = (resolve: (r: Response) => void, completed: boolean, status: number, response?: Response) => {
+      providerResponseOutcomes.set(res, { completed, status });
+      resolve(response ?? alreadySent(status));
+    };
+
     return new Promise<Response>((resolve) => {
       const cleanup = () => {
         res.removeListener('finish', onFinish);
@@ -695,11 +789,12 @@ if (MCP_OAUTH_ENABLED) {
       };
       const onFinish = () => {
         cleanup();
-        resolve(alreadySent(res.statusCode));
+        settle(resolve, true, res.statusCode);
       };
       const onClose = () => {
         cleanup();
-        resolve(alreadySent(res.statusCode || 499));
+        if (res.writableFinished) settle(resolve, true, res.statusCode);
+        else settle(resolve, false, 499);
       };
       const onError = (err: unknown) => {
         cleanup();
@@ -709,7 +804,8 @@ if (MCP_OAUTH_ENABLED) {
           err,
           context: { path: originalUrl },
         });
-        resolve(alreadySent(res.statusCode || 500));
+        if (res.writableFinished) settle(resolve, true, res.statusCode);
+        else settle(resolve, false, 500);
       };
       res.on('finish', onFinish);
       res.on('close', onClose);
@@ -724,7 +820,20 @@ if (MCP_OAUTH_ENABLED) {
           err,
           context: { path: originalUrl },
         });
-        resolve(alreadySent(res.statusCode || 500));
+        if (res.writableFinished) {
+          settle(resolve, true, res.statusCode);
+        } else if (res.headersSent) {
+          // Part of a response is already on the wire; it cannot be replaced.
+          settle(resolve, false, 500);
+          res.destroy();
+        } else {
+          // Nothing was written: answer 500 here. The already-sent marker
+          // would leave Node's default status, an empty 200.
+          settle(resolve, false, 500, new Response(JSON.stringify({ error: 'server_error' }), {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          }));
+        }
       }
     });
   });

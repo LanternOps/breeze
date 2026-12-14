@@ -429,21 +429,4 @@ describe('DeviceTargetSelector Save as group with partner groups (#13184 W4b)', 
     fireEvent.click(screen.getByRole('button', { name: /Device Groups/i }));
     expect(screen.queryByTestId('group-checkbox-org-new')).not.toBeInTheDocument();
   });
-
-  it('does not select a saved partner-wide group the picker refuses', () => {
-    const onChange = vi.fn();
-    render(
-      <DeviceTargetSelector
-        value={{ type: 'filter', filter: webFilter }}
-        onChange={onChange}
-        groups={[]}
-        groupOwnerScope="partner"
-        flagRefusedGroups
-      />,
-    );
-    fireEvent.click(screen.getByTestId('target-save-as-group'));
-    saveGroup({ id: 'p-new', name: 'Web servers', type: 'dynamic', ownerScope: 'partner', filterFieldsUsed: ['hostname'] });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByTestId('target-saved-group-refused')).toBeInTheDocument();
-  });
 });

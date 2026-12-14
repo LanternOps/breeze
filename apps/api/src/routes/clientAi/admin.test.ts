@@ -11,6 +11,7 @@ const {
   getOrgPolicyMock,
   txEvents,
   testAuth,
+  busyPatterns,
 } = vi.hoisted(() => ({
   dbSelectMock: vi.fn(),
   dbInsertMock: vi.fn(),
@@ -22,7 +23,30 @@ const {
   txEvents: [] as string[],
   /** Org-scope caller overrides; `null` keeps the default partner-scope caller. */
   testAuth: { ceiling: null as null | { allowedSiteIds?: string[]; allowedDeviceIds?: string[] } },
+  /** Custom-rule patterns whose check is refused as though the turn's probe budget were spent. */
+  busyPatterns: new Set<string>(),
 }));
+
+// The probe budget is shared by everything in one event-loop turn, so a
+// route test cannot spend it on demand. Patterns in `busyPatterns` get the
+// refusal the shared schema adds when the budget is spent.
+vi.mock('@breeze/shared/validators', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared/validators')>();
+  return {
+    ...actual,
+    dlpConfigSchema: actual.dlpConfigSchema.superRefine((config, ctx) => {
+      config.customRules.forEach((rule, index) => {
+        if (!busyPatterns.has(rule.pattern)) return;
+        ctx.addIssue({
+          code: 'custom',
+          message: 'unsafe or invalid pattern: pattern_check_budget_exceeded',
+          params: { patternCheck: 'pattern_check_budget_exceeded' },
+          path: ['customRules', index, 'pattern'],
+        });
+      });
+    }),
+  };
+});
 
 // Accessible org for the partner-scoped test auth context. Literal because
 // vi.mock factories are hoisted.
@@ -112,6 +136,7 @@ const AUTHED = { Authorization: 'Bearer token', 'Content-Type': 'application/jso
 
 beforeEach(() => {
   vi.clearAllMocks();
+  busyPatterns.clear();
   txEvents.length = 0;
   testAuth.ceiling = null;
   dbExecuteMock.mockImplementation(async () => []);
@@ -363,6 +388,39 @@ describe('client-ai admin — policy', () => {
     }
     expect(dbInsertMock).not.toHaveBeenCalled();
     expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  const customRule = (pattern: string, n = 1) => ({
+    id: `0b8f8f54-5555-4222-8333-${String(n).padStart(12, '0')}`,
+    name: `rule ${n}`,
+    pattern,
+    action: 'redact',
+  });
+
+  it('PUT answers 503 with Retry-After when pattern checks are refused only for a spent probe budget; nothing is written', async () => {
+    busyPatterns.add('EMP-[0-9]{6}');
+    const res = await buildApp().request(`/client-ai/admin/orgs/${ORG_ID}/policy`, {
+      method: 'PUT',
+      headers: AUTHED,
+      body: JSON.stringify({ dlpConfig: { customRules: [customRule('EMP-[0-9]{6}')] } }),
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('1');
+    expect(await res.json()).toMatchObject({ code: 'pattern_check_busy' });
+    expect(dbInsertMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('PUT still answers 400 when a spent-budget refusal comes with a pattern refused outright', async () => {
+    busyPatterns.add('EMP-[0-9]{6}');
+    const res = await buildApp().request(`/client-ai/admin/orgs/${ORG_ID}/policy`, {
+      method: 'PUT',
+      headers: AUTHED,
+      body: JSON.stringify({ dlpConfig: { customRules: [customRule('EMP-[0-9]{6}'), customRule('(a+)+$', 2)] } }),
+    });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('Retry-After')).toBeNull();
+    expect(dbInsertMock).not.toHaveBeenCalled();
   });
 
   it('PUT persists writeApproval and audits it as a changed key', async () => {

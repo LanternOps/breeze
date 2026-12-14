@@ -9,8 +9,9 @@ import { resolveAllMlFeatureFlagsForOrg } from '../services/mlFeatureFlags';
 import { isCallerVerificationEnabled } from '../services/callerVerification/gate';
 import { isPartnerLaneConfigured } from '../services/emailDomains/config';
 import { oemUpdatesFlagOn } from '../services/oemUpdates/flags';
-import { ERROR_CODES } from '@breeze/shared';
+import { ERROR_CODES, type SessionPreviewFeatures } from '@breeze/shared';
 import { previewedFeatureKeys } from '../services/featureMaturity';
+import { partnerPreviewGrants, previewKeysForGrants, previewPartnerIdForAuth, type PartnerPreviewGrant } from '../services/partnerFeaturePreviews';
 
 export const configRoutes = new Hono();
 
@@ -111,5 +112,28 @@ configRoutes.get(
 
     const flags = await resolveAllMlFeatureFlagsForOrg(orgId);
     return c.json({ orgId, mlFeatureFlags: flags, data: flags });
+  }
+);
+
+// GET /api/v1/config/preview-features: the preview features this session sees.
+// previewFeatures = server-wide keys ∪ the session partner's grants (still hidden and
+// partner-previewable). partnerPreviews lists that partner's grants with key and time
+// only, never the reason or who; [] for system scope. GET /config above stays env-only.
+configRoutes.get(
+  '/preview-features',
+  authMiddleware,
+  requireScope('organization', 'partner', 'system'),
+  async (c) => {
+    const auth = c.get('auth') as AuthContext;
+    const partnerId = previewPartnerIdForAuth(auth);
+    // One read: both fields come from the same grants, so they always agree. A failed read
+    // answers no grants (never throws), so previewFeatures is then the server-wide set.
+    const grants: readonly PartnerPreviewGrant[] = partnerId ? await partnerPreviewGrants(partnerId) : [];
+    const keys = previewKeysForGrants(grants);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json({
+      previewFeatures: [...keys],
+      partnerPreviews: grants.map((grant) => ({ key: grant.key, enabledAt: grant.enabledAt.toISOString() })),
+    } satisfies SessionPreviewFeatures);
   }
 );

@@ -25,6 +25,7 @@ import { importDirectoryContact } from '../contacts/import';
 import { withSubjectLocks } from './locks';
 import { CallerVerificationValidationError as Invalid } from './errors';
 import { markRequestAuditWritten } from '../auditRequestTracking';
+import type { UserPermissions } from '../permissions';
 
 export interface DirectoryUser { entraTenantId: string; entraOid: string; upn: string; displayName: string }
 export interface DirectorySearch { available: boolean; users: DirectoryUser[]; truncated: boolean }
@@ -82,13 +83,14 @@ export async function syncDirectory(
   auth: AuthContext,
   orgId: string,
   mappings: { contactId: string; entraOid: string }[],
+  permissions?: UserPermissions,
 ): Promise<{ imported: number; revoked: number; complete: boolean }> {
   const s = await snapshot(auth, orgId);
   if (!s) throw new Invalid('directory_unavailable', 'Directory unavailable');
   const seen = new Set(s.users.map((u) => u.id.toLowerCase()));
   for (const m of mappings) {
     if (!seen.has(m.entraOid.toLowerCase())) throw new Invalid('directory_unavailable', 'Selected user missing from sync');
-    await importDirectoryContact(auth, { orgId, contactId: m.contactId, directoryObjectId: m.entraOid, expectedTenantId: s.connection.tenantId }, 'directory_sync');
+    await importDirectoryContact(auth, { orgId, contactId: m.contactId, directoryObjectId: m.entraOid, expectedTenantId: s.connection.tenantId }, 'directory_sync', permissions);
   }
   if (s.truncated) return { imported: mappings.length, revoked: 0, complete: false };
   return withAuthDbAccessContext(auth, async () => {

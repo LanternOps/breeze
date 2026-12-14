@@ -55,6 +55,7 @@ import {
   getDeviceWithOrgCheck,
   SITE_ACCESS_DENIED,
 } from './helpers';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_CODE, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 export const oemUpdatesRoutes = new Hono();
 
@@ -76,6 +77,7 @@ const REFUSAL_MESSAGES: Record<OemDispatchRefusal, string> = {
   not_supported: "The vendor's tool does not support this model.",
   ephemeral: 'Vendor updates do not run on Quick Support devices.',
   parked: 'Assign this device to an organization before running vendor updates.',
+  tenant_inactive: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
   offline: 'The device is not online. Vendor updates only start on a device that is online now.',
   run_in_flight: 'A vendor update run is already in progress on this device.',
   no_open_categories: 'None of the update types available for this device can run with this reboot choice.',
@@ -95,6 +97,7 @@ const OBSERVE_REFUSAL_MESSAGES: Record<OemObserveRefusal, string> = {
   not_canary: 'Vendor observation is not enabled for this partner and manufacturer.',
   ephemeral: 'Vendor observation does not run on Quick Support devices.',
   parked: 'Assign this device to an organization before observing it.',
+  tenant_inactive: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
   decommissioned: 'Cannot send commands to a decommissioned device',
   not_applicable: 'Vendor observation does not apply to this device.',
   kill_switch: "Vendor observation is paused for this device's manufacturer.",
@@ -105,6 +108,11 @@ const OBSERVE_REFUSAL_MESSAGES: Record<OemObserveRefusal, string> = {
   trust_denied: "This partner's trust status does not allow running commands on devices.",
   cancelled_at_claim: 'The observation was cancelled before it reached the device.',
 };
+
+/** The shared code every route answers for a tenant that is not active; other refusals keep their own. */
+function oemRefusalWireCode(refusal: OemDispatchRefusal | OemObserveRefusal): string {
+  return refusal === 'tenant_inactive' ? TENANT_INACTIVE_COMMAND_REFUSAL_CODE : refusal;
+}
 
 function refusalStatus(refusal: OemDispatchRefusal | OemObserveRefusal): 403 | 404 | 409 {
   if (refusal === 'device_not_found') return 404;
@@ -182,7 +190,7 @@ oemUpdatesRoutes.post(
       if (!observed.ok) {
         return c.json({
           error: OBSERVE_REFUSAL_MESSAGES[observed.refusal],
-          code: observed.refusal,
+          code: oemRefusalWireCode(observed.refusal),
           ...(observed.refusal === 'agent_too_old' ? { minAgentVersion: OEM_OBSERVE_MIN_AGENT_VERSION } : {}),
         }, refusalStatus(observed.refusal));
       }
@@ -228,7 +236,7 @@ oemUpdatesRoutes.post(
       });
       return c.json({
         error: REFUSAL_MESSAGES[outcome.refusal],
-        code: outcome.refusal,
+        code: oemRefusalWireCode(outcome.refusal),
         ...(outcome.refusal === 'agent_too_old' ? { minAgentVersion: OEM_UPDATE_MIN_AGENT_VERSION } : {}),
       }, refusalStatus(outcome.refusal));
     }

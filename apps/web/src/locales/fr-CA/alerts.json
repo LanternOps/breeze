@@ -999,5 +999,13 @@
     "label": "Sujet",
     "backupWorkload": "Charge de sauvegarde",
     "topologySite": "Site de topologie"
+  },
+  "alertResolution": {
+    "automatically": "Automatiquement",
+    "reason": {
+      "condition_cleared": "La condition est revenue à la normale.",
+      "source_retired": "Le moniteur ne s'applique plus à cet appareil.",
+      "expired": "L’alerte a expiré."
+    }
   }
 }

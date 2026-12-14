@@ -169,6 +169,21 @@ describe('dns security retention sweep (#10020)', () => {
     }
   });
 
+  it('ignores a job payload that asks for a shorter default window or larger batches', async () => {
+    h.integrations = [{ id: INT_A, orgId: ORG, config: {}, isActive: true, lastSyncStatus: null }];
+    const before = Date.now();
+    await runDnsSecurityRetention({ defaultRetentionDays: 1, batchSize: 1_000_000, maxBatches: 1_000_000 });
+
+    const ev = render(pruneCalls().find((c) => c.table === 'dns_security_events' && render(c.where).params.includes(INT_A))!.where);
+    const cutoff = Date.parse(ev.params.find((p) => typeof p === 'string' && p.includes('T')) as string);
+    expect(cutoff).toBeLessThanOrEqual(Date.now() - 90 * DAY_MS + 1000);
+    expect(cutoff).toBeGreaterThanOrEqual(before - 90 * DAY_MS - 1000);
+    for (const c of pruneCalls()) {
+      expect(c.batchSize).toBe(__testOnly.BATCH_SIZE);
+      expect(c.maxBatches).toBe(__testOnly.MAX_BATCHES);
+    }
+  });
+
   it('skips integrations being deleted and re-enqueues a stranded delete', async () => {
     h.integrations = [
       { id: INT_DEL, orgId: ORG, config: {}, isActive: false, lastSyncStatus: DNS_INTEGRATION_DELETING_STATUS },
@@ -241,6 +256,7 @@ describe('dns security retention sweep (#10020)', () => {
     const worker = createDnsSecurityRetentionWorker() as unknown as {
       processor: (job: { name: string; data?: unknown }) => Promise<unknown>;
     };
+    h.integrations = [{ id: INT_DEL, isActive: false, lastSyncStatus: DNS_INTEGRATION_DELETING_STATUS }];
     h.markedRows = [{ id: INT_DEL }];
     h.lockedRows = [{ id: INT_DEL }];
     const deleted = await worker.processor({ name: __testOnly.DELETE_JOB_NAME, data: { integrationId: INT_DEL } });
@@ -346,17 +362,31 @@ describe('dns integration background delete (#10019)', () => {
     );
   });
 
-  it('re-asserts the deleting marker on an inactive row before draining (a racing sync may have overwritten it)', async () => {
-    h.markedRows = [{ id: INT_DEL }];
-    h.lockedRows = [{ id: INT_DEL }];
-    await runDnsIntegrationDelete({ integrationId: INT_DEL });
-    expect(h.marks).toHaveLength(1);
-    expect(h.marks[0]!.set).toEqual({ lastSyncStatus: DNS_INTEGRATION_DELETING_STATUS });
-    const markWhere = render(h.marks[0]!.where as SQL);
-    expect(markWhere.params).toEqual(expect.arrayContaining([INT_DEL, false]));
+  it('refuses an inactive integration the delete route never marked as deleting', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.integrations = [{ id: INT_A, isActive: false, lastSyncStatus: 'success' }];
+    h.markedRows = [{ id: INT_A }];
+    h.lockedRows = [{ id: INT_A }];
+
+    const result = await runDnsIntegrationDelete({ integrationId: INT_A });
+
+    expect(result.status).toBe('skipped_not_deleting');
+    expect(h.marks).toEqual([]);
+    expect(h.pruneMock).not.toHaveBeenCalled();
+    expect(h.deletes).toEqual([]);
   });
 
-  it('final delete locks the row only while it is still inactive', async () => {
+  it('never writes the deleting status itself: only the delete route sets it', async () => {
+    h.integrations = [{ id: INT_DEL, isActive: false, lastSyncStatus: DNS_INTEGRATION_DELETING_STATUS }];
+    h.markedRows = [{ id: INT_DEL }];
+    h.lockedRows = [{ id: INT_DEL }];
+    const result = await runDnsIntegrationDelete({ integrationId: INT_DEL });
+    expect(result.status).toBe('deleted');
+    expect(h.marks).toEqual([]);
+  });
+
+  it('final delete locks the row only while it is still inactive and marked deleting', async () => {
+    h.integrations = [{ id: INT_DEL, isActive: false, lastSyncStatus: DNS_INTEGRATION_DELETING_STATUS }];
     h.markedRows = [{ id: INT_DEL }];
     h.lockedRows = [{ id: INT_DEL }];
     await runDnsIntegrationDelete({ integrationId: INT_DEL });
@@ -365,9 +395,13 @@ describe('dns integration background delete (#10019)', () => {
     const idx = lock.params.indexOf('dfi.is_active');
     expect(idx).toBeGreaterThanOrEqual(0);
     expect(lock.params[idx + 1]).toBe(false);
+    const statusIdx = lock.params.indexOf('dfi.last_sync_status');
+    expect(statusIdx).toBeGreaterThanOrEqual(0);
+    expect(lock.params[statusIdx + 1]).toBe(DNS_INTEGRATION_DELETING_STATUS);
   });
 
   it('enqueues a continuation when events (not aggregations) hit the cap, and deletes nothing', async () => {
+    h.integrations = [{ id: INT_DEL, isActive: false, lastSyncStatus: DNS_INTEGRATION_DELETING_STATUS }];
     h.markedRows = [{ id: INT_DEL }];
     h.pruneMock
       .mockResolvedValueOnce({ deleted: 10, batches: 1, hasMore: false })

@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Richiesta di eliminazione account",
     "adminAccountDeletionRequests": "Richieste di eliminazione account",
     "adminAiKillSwitch": "Interruttore di emergenza IA",
+    "adminPreviewFeatures": "Funzionalità in anteprima",
     "adminConnectedApps": "App connesse (admin)",
     "adminLlmProviderCatalog": "Catalogo dei fornitori LLM",
     "adminQuarantined": "Dispositivi in quarantena",

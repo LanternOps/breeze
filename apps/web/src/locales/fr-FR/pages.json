@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Demande de suppression de compte",
     "adminAccountDeletionRequests": "Demandes de suppression de compte",
     "adminAiKillSwitch": "Coupe-circuit IA",
+    "adminPreviewFeatures": "Fonctionnalités en aperçu",
     "adminConnectedApps": "Applications connectées (admin)",
     "adminLlmProviderCatalog": "Catalogue des fournisseurs LLM",
     "adminQuarantined": "Appareils en quarantaine",

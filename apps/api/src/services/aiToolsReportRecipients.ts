@@ -128,7 +128,6 @@ export function registerReportRecipientsTool(aiTools: Map<string, AiTool>): void
 
         const out = await convertReportRecipient(
           reportId, auth, permissions, { email: email!, ...(name ? { name } : {}) }, auth.user.id,
-          { requireDeliveryGate: true, requireLegacyAddress: true },
         );
         if (!out.ok) return refusal(out);
         const { orgId, contact, createdContact } = out.value;

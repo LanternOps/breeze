@@ -14,7 +14,7 @@ import { ssoRoutes } from './sso';
 
 // Mirrors the route's signed binding-cookie derivation
 // (HMAC-SHA256 of `sso-login-state:<state>` keyed by the cookie secret) —
-// same helper as ./sso.test.ts:8-14.
+// same helper as ./sso.test.ts.
 const SSO_STATE_COOKIE_SECRET = 'test-sso-cookie-secret';
 function ssoStateCookieHeader(state: string): string {
   const value = createHmac('sha256', SSO_STATE_COOKIE_SECRET)
@@ -233,6 +233,7 @@ const ACTIVE_OIDC_PROVIDER = {
   partnerId: null,
   status: 'active',
   configVersion: 7,
+  redirectUriMode: 'shared',
   type: 'oidc',
   name: 'Okta',
   issuer: 'https://issuer.example.com',
@@ -397,6 +398,25 @@ describe('POST /sso/reauth/start', () => {
     // the precedent at sso.test.ts:1082-1083.
     expect(runOutsideDbContext).toHaveBeenCalled();
     expect(withSystemDbAccessContext).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['per_provider', new RegExp(`/api/v1/sso/callback/${PROVIDER_ID}$`)],
+    ['shared', /\/api\/v1\/sso\/callback$/],
+  ] as const)('sends the redirect URI for a provider in %s mode', async (mode, expected) => {
+    mockUserRow({ id: USER_ID, passwordHash: null });
+    mockSsoIdentityRows([{ providerId: PROVIDER_ID }]);
+    mockProviderRow({ ...ACTIVE_OIDC_PROVIDER, redirectUriMode: mode });
+    captureInsert();
+
+    const res = await app.request('/sso/reauth/start', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' }
+    });
+
+    expect(res.status).toBe(200);
+    const { authUrl } = await res.json();
+    expect(new URL(authUrl).searchParams.get('redirect_uri')).toMatch(expected);
   });
 
   // #9377: symmetric with the callback rows below — the started row names the
@@ -917,6 +937,49 @@ describe('GET /sso/callback — reauth mode (#4018)', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/settings/profile?ssoReauthError=config_changed');
     expect(mintStepUpGrant).not.toHaveBeenCalled();
+  });
+
+  it('refuses a re-auth response whose iss names a different provider, before the code is exchanged', async () => {
+    primeReauthCallback();
+
+    const res = await app.request(
+      `/sso/callback?code=oidc-code&state=state&iss=${encodeURIComponent('https://other-idp.example.net')}`,
+      { method: 'GET', headers: { cookie: ssoStateCookieHeader('state') } },
+    );
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/settings/profile?ssoReauthError=invalid_callback');
+    expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+    expect(mintStepUpGrant).not.toHaveBeenCalled();
+  });
+
+  it('refuses a re-auth on the shared address for a provider on its own address, before the code is exchanged', async () => {
+    primeReauthCallback({ provider: { ...ACTIVE_OIDC_PROVIDER, redirectUriMode: 'per_provider' } });
+
+    const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+      method: 'GET',
+      headers: { cookie: ssoStateCookieHeader('state') },
+    });
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/settings/profile?ssoReauthError=invalid_callback');
+    expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+    expect(mintStepUpGrant).not.toHaveBeenCalled();
+  });
+
+  it("completes a re-auth on the provider's own address", async () => {
+    primeReauthCallback({ provider: { ...ACTIVE_OIDC_PROVIDER, redirectUriMode: 'per_provider' } });
+
+    const res = await app.request(`/sso/callback/${PROVIDER_ID}?code=oidc-code&state=state`, {
+      method: 'GET',
+      headers: { cookie: ssoStateCookieHeader('state') },
+    });
+
+    expect(res.status).toBe(302);
+    expect(exchangeCodeForTokens).toHaveBeenCalledWith(expect.objectContaining({
+      redirectUri: expect.stringMatching(new RegExp(`/api/v1/sso/callback/${PROVIDER_ID}$`)),
+    }));
+    expect(mintStepUpGrant).toHaveBeenCalled();
   });
 
   it('keeps a disabled provider on the profile page, namespaced', async () => {

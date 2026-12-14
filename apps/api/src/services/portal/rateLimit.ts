@@ -38,6 +38,24 @@ export function portalAccountRateLimitKey(prefix: 'login' | 'forgot', normalized
   return `portal:${prefix}:account:${normalizedEmail}`;
 }
 
+/**
+ * Rate-limit key for one address asked about from one source (login,
+ * forgot-password). This is the bucket every request counts against, so a
+ * caller repeating requests for someone else's address is refused without
+ * refusing the owner of the address, who arrives from another source.
+ *
+ * Like `portalAccountRateLimitKey`, no `orgId` ever shapes it. The source key
+ * (`rateLimitIpKey`) never contains `|`, so the separator keeps two different
+ * (source, address) pairs from producing the same key.
+ */
+export function portalAccountSourceRateLimitKey(
+  prefix: 'login' | 'forgot',
+  normalizedEmail: string,
+  sourceKey: string,
+): string {
+  return `portal:${prefix}:account-source:${sourceKey}|${normalizedEmail}`;
+}
+
 export const portalRateLimitBuckets = new Map<string, {
   count: number;
   resetAtMs: number;
@@ -175,4 +193,44 @@ export async function checkRateLimit(
   portalRateLimitBuckets.set(key, bucket);
   capMapByOldest(portalRateLimitBuckets, PORTAL_RATE_BUCKET_CAP, (entry) => entry.lastSeenAtMs);
   return { allowed: true, retryAfterSeconds: 0 };
+}
+
+// Give back one attempt unless a block is already in force. One atomic step,
+// so a release racing other attempts on the same key never loses a count.
+const RELEASE_ATTEMPT_SCRIPT = `
+if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
+local n = redis.call('DECR', KEYS[1])
+if n <= 0 then redis.call('DEL', KEYS[1]) end
+return n
+`;
+
+/**
+ * Give back one attempt that `checkRateLimit` counted on `key`. A caller
+ * counts the attempt BEFORE checking a credential (so concurrent guesses each
+ * take their own slot) and releases it once the credential proved correct, so
+ * the bucket measures failed credentials only. A block already in force is
+ * never lifted, and the count never goes below zero.
+ */
+export async function releaseRateLimitAttempt(key: string, nowMs: number = Date.now()): Promise<void> {
+  if (PORTAL_USE_REDIS) {
+    const redis = getRedis();
+    if (!redis) return;
+    try {
+      await redis.eval(
+        RELEASE_ATTEMPT_SCRIPT,
+        2,
+        PORTAL_RATE_LIMIT_REDIS_KEYS.attempts(key),
+        PORTAL_RATE_LIMIT_REDIS_KEYS.block(key),
+      );
+    } catch (err) {
+      // Not releasing only leaves the attempt counted, the stricter outcome.
+      console.error('[portal] rate-limit release failed', err);
+    }
+    return;
+  }
+
+  const bucket = portalRateLimitBuckets.get(key);
+  if (!bucket || bucket.resetAtMs <= nowMs || bucket.blockedUntilMs > nowMs) return;
+  bucket.count = Math.max(0, bucket.count - 1);
+  bucket.lastSeenAtMs = nowMs;
 }

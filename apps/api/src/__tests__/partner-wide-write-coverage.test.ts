@@ -250,6 +250,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/pendingEmail.ts': 'pending-email state and auth epochs for the acting user only',
   'services/recoveryCodeAuth.ts': 'atomically consumes one recovery code belonging to the authenticating user',
 
+  'routes/userListPreferences.ts':
+    "writes only the caller's OWN users row (id = auth.user.id in both UPDATEs), one display-preference key; never partner-wide config",
   // --- cross-user credential / account-lifecycle writes on `users` ----------
   // (RMM-QA-166.) Shape 4 again, but the write is per-USER, never partner-wide
   // configuration: these two services set only credential and account-lifecycle
@@ -371,6 +373,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/aiModels/gatewayConnections.ts': 'W06 (#7604) gateway connection + manual model writes: partner-axis registry writes pinned to input.partnerId from auth, reached only from routes/aiModels/connections.ts (BILLING_MANAGE + MFA + requirePartnerWide → canManagePartnerWidePolicies, shared.ts) and the env bootstrap (system scope, its own partner); never sets capabilities',
   'services/aiModels/envOpenAiBootstrapStore.ts': 'W06 (#7604) Task 15 env bootstrap: boot-time only (no route reaches it), system context under the partner registry lock, every write pinned to the partner id being bootstrapped from the partner list; creates/re-syncs the env-managed connection + its offering and re-points that partner\'s chat default once (MCP_LLM_PROVIDER=openai-compatible, refused on hosted)',
   'services/aiModels/contextWindowObservation.ts': 'W02 (#11396, spec §3.3): gateway-internal, best-effort write of ONLY the three context_window_observed* columns of the offering whose wire model the endpoint rejected, keyed by the (offeringId, partnerId) pinned on the dispatch grant by connectionFactory.openGatewayGrant from the resolved model — never request input. System context after runOutsideDbContext, atomic compare on id + partner_id + the connection\'s current config_version; never touches enablement, profile, override, prices or updated_at. No route reaches it',
+  'services/aiModels/tokenLimitFieldStore.ts': '#13800: gateway-internal, best-effort write of ONLY the two token_limit_field* columns of the offering matching the grant\'s own connection id and wire model (never request input). System context after runOutsideDbContext, compare on the connection\'s current config_version; never touches enablement, prices, capabilities or updated_at. No route reaches it',
   'services/aiModels/offeringVerificationStore.ts':'W06 (#7604) Task 12: worker-only writer of a gateway offering\'s verification record (capabilities), run by the ai-model-discovery verify-offering job under system scope for the job\'s (offeringId, partnerId); the route that queues it (routes/aiModels/offerings.ts /verify) is gated BILLING_MANAGE + MFA + requirePartnerWide. Never enables, never takes caller-supplied capabilities',
   'services/aiModels/connectionSettings.ts':'gated at routes/aiModels/connections.ts (BILLING_MANAGE + canManagePartnerWidePolicies + MFA); partner-axis, pinned to input.partnerId from auth',
   'services/automationRuntime.ts': 'manual trigger gated at routes/automations.ts; webhook path requires the provisioned automation secret',
@@ -462,6 +465,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // routes/reports/core.ts (and generated through runs.ts), both of which call
   // canManagePartnerWidePolicies. Every writer below is org-axis by
   // construction: it sets or matches a concrete, non-null org_id.
+  'routes/reports/recipientRestamp.ts': 'moves only the execution stamp of a definition whose recipients its caller has just changed; the update runs after resolveReportOwnerAuthority(auth, owner, \'write\') in routes/reports/helpers.ts, which refuses a partner-owned definition unless canManagePartnerWidePolicies(auth), and its callers (the recipient writers) refuse a partner-owned definition before any write',
   'routes/reports/recipients.ts': 'recipient writers refuse a partner-owned definition with 409 partner_owned_report before any write; the only reports write (legacy emailRecipients cleanup in /recipients/convert) is keyed on the resolved non-null org_id',
   'services/aiAgents/narrativeReport.ts': 'system-authored weekly AI narrative: inserts with org_id = run.org_id and updates WHERE org_id = run.org_id — never a partner-owned row, no caller-facing surface',
   'services/aiAgents/fleetDesignReport.ts': 'system-authored Fleet Design: inserts with org_id = run.org_id and updates WHERE org_id = run.org_id — never a partner-owned row, no caller-facing surface',
@@ -482,6 +486,9 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // facts, not partner-wide configuration: a partner must never write them, so
   // canManagePartnerWidePolicies (which a partner admin passes) is the wrong gate.
   'services/entitlements.ts': 'commercial entitlement facts written only in system context by the platform-admin route routes/admin/entitlements.ts (platformAdminMiddleware + requireMfa) and, from W2, the billing/licence writers; no partner-scoped caller ever reaches these write primitives',
+  // Preview features per partner (#13604). Only a platform administrator switches a
+  // preview on or off for a partner, so canManagePartnerWidePolicies is the wrong check.
+  'services/partnerFeaturePreviews.ts': 'preview grants are written only in system context by the platform-admin routes in routes/admin/previewFeatures.ts (platformAdminMiddleware + requireMfa); no partner-scoped caller reaches these writes',
 };
 
 /**

@@ -52,7 +52,8 @@ const RECENT_ENROLLMENTS_LIMIT = 10;
  * own axis and NOT left to RLS alone.
  *  - organization scope → filter by the caller's `org_id` (never partner-wide,
  *    which would leak sibling-org invite counts to an org-scoped bearer).
- *  - partner scope → aggregate by `partner_id` across the whole partner.
+ *  - partner scope → aggregate by `partner_id`, limited to invites into the
+ *    organizations the caller can access.
  *  - anything else (system / missing axis) is rejected: fleet status is a
  *    per-tenant bootstrap tool with no well-defined system-wide meaning.
  */
@@ -67,7 +68,14 @@ export async function computeInviteFunnel(auth: AuthContext): Promise<InviteFunn
     if (!auth.partnerId) {
       throw new Error('get_invite_funnel: partner scope requires a partner context');
     }
-    inviteScopeCondition = eq(deploymentInvites.partnerId, auth.partnerId);
+    // An invite names the organization it enrolls into: count only invites
+    // into organizations this caller can access (a selected-organization
+    // member, or an OAuth client an organization has blocked, holds a partial
+    // list).
+    inviteScopeCondition = and(
+      eq(deploymentInvites.partnerId, auth.partnerId),
+      auth.orgCondition(deploymentInvites.orgId),
+    );
   } else {
     throw new Error(`get_invite_funnel: unsupported auth scope '${auth.scope}'`);
   }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/procspawn"
+	"github.com/breeze-rmm/agent/internal/wire"
 )
 
 func listServicesOS(search, statusFilter string) ([]ServiceInfo, error) {
@@ -140,14 +141,14 @@ func restartServiceOS(name string) error {
 // agent too; unit names never contain these characters.
 func refuseSystemStateUnit(name string) error {
 	if strings.ContainsAny(name, "*?[") {
-		return fmt.Errorf("service name must not contain wildcard characters")
+		return errorCodef(wire.ErrCodeInvalidArgument, "service name must not contain wildcard characters")
 	}
 	switch ext := path.Ext(name); ext {
 	case ".target", ".slice", ".scope", ".mount", ".automount", ".swap", ".device":
-		return fmt.Errorf("%s units cannot be started, stopped or restarted here", ext[1:])
+		return errorCodef(wire.ErrCodeProtectedService, "%s units cannot be started, stopped or restarted here", ext[1:])
 	}
 	if isSystemStateService(name) {
-		return fmt.Errorf("%s changes the device's power or boot state and cannot be started, stopped or restarted here", systemdUnitName(name))
+		return errorCodef(wire.ErrCodeProtectedService, "%s changes the device's power or boot state and cannot be started, stopped or restarted here", systemdUnitName(name))
 	}
 	return nil
 }

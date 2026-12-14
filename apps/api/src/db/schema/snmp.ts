@@ -53,6 +53,10 @@ export const snmpDevices = pgTable('snmp_devices', {
   // W01 (spec §7.1) — monotonic dispatch counter. W02 gates `cadence: 'slow'`
   // OID specs on `poll_seq % SLOW_CADENCE_EVERY === 0`. Unused in W01.
   pollSeq: integer('poll_seq').notNull().default(0),
+  // The id of the one poll the server is waiting on for this device: written
+  // when a poll is sent, cleared by the result that carries it. A result with
+  // no matching pending id is not stored. Single use; never exported.
+  pendingPollId: text('pending_poll_id'),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   // Target of the network printer tables' composite (snmp_device_id, org_id) FKs

@@ -17,6 +17,7 @@ const RESTORE_COMMAND_ID = '22222222-2222-4222-8222-222222222222';
 const queueCommandForExecutionMock = vi.fn();
 
 // Mock all services
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../services', () => ({}));
 
 vi.mock('../services/auditEvents', () => ({

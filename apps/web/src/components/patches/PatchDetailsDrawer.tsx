@@ -30,8 +30,9 @@ export type RingAutoApproval =
  * for Linux/third-party, #7800). Category overrides are not projected.
  * `firstSeen` here is the catalog import time, an upper bound on the per-device
  * first-seen the evaluator actually uses. A macOS major upgrade (non-Microsoft
- * `feature` category) is always manual, as in the evaluator (#13529); that
- * needs `patch.category`, which the catalog list often lacks for apple rows.
+ * `feature` category) is always manual, as in the evaluator (#13529). This
+ * reads the effective category the list endpoints send (#13576; see
+ * `Patch.category` for how each one picks it).
  */
 export function projectRingAutoApproval(patch: Patch, ring: UpdateRingItem): RingAutoApproval {
   const gate = ring.autoApprove;

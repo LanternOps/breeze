@@ -458,16 +458,34 @@ describe('executeAiTriageAction', () => {
     expect(gateInput(2).dedupeKey).toBe('event:run-fallback');
   });
 
-  it('omits alertContext (and issues no device query) when the trigger carries no severity', async () => {
+  it('a trigger that carries no severity is admitted at the lowest severity, never with the filters skipped', async () => {
+    mockDeviceTags([{ tags: ['prod'] }]);
     await __testOnly.executeAiTriageAction(
       { type: 'ai_triage' },
       0,
-      makeContext({ trigger: { ...DEFAULT_TRIGGER, severity: null } }),
+      makeContext({ trigger: { alertId: null, eventId: 'evt-1', severity: null, ruleId: null } }),
+    );
+
+    expect(createAndEnqueueAgentRunMock).toHaveBeenCalledTimes(1);
+    expect(gateInput().alertContext).toEqual({
+      severity: 'info',
+      ruleId: null,
+      siteId: 'site-1',
+      deviceTags: ['prod'],
+      category: null,
+      source: null,
+    });
+  });
+
+  it('omits alertContext (and issues no device query) for a run with no triggering event', async () => {
+    await __testOnly.executeAiTriageAction(
+      { type: 'ai_triage' },
+      0,
+      makeContext({ trigger: undefined }),
     );
 
     expect(createAndEnqueueAgentRunMock).toHaveBeenCalledTimes(1);
     const actual = gateInput();
-    expect(actual.alertContext).toBeUndefined();
     expect(actual).not.toHaveProperty('alertContext');
     expect(selectMock).not.toHaveBeenCalled();
   });

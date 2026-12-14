@@ -39,6 +39,8 @@ QuickBooks Online connects through Intuit's standard OAuth consent flow. Once co
 
 </Steps>
 
+Before it saves the connection, Breeze asks QuickBooks, with the access it was just granted, for the company information of the company named in Intuit's redirect. If QuickBooks does not confirm that company, Breeze saves nothing, records `accounting.connection.company_verification_failed` in the audit log, and the panel reports that the connection failed. Connect again from the start.
+
 <Aside type="note">
   Connecting and disconnecting QuickBooks are **MFA-gated** — you may be prompted to complete multi-factor authentication before the action goes through.
 </Aside>

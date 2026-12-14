@@ -68,7 +68,7 @@ A **Partner** represents a top-level tenant -- typically a Managed Service Provi
 | `slug` | `varchar(100)` | URL-safe unique identifier. Required. |
 | `type` | `enum` | One of `msp`, `enterprise`, `internal`. Defaults to `msp`. |
 | `plan` | `enum` | One of `free`, `starter`, `community`, `pro`, `enterprise`, `unlimited`. Defaults to `free`. |
-| `status` | `enum` | One of `pending`, `active`, `suspended`, `churned`. Defaults to `pending` for new registrations, `active` when provisioned by an admin. Partners with non-active status are blocked by the partner guard middleware. |
+| `status` | `enum` | One of `pending`, `active`, `suspended`, `churned`, `offboarding`. Defaults to `pending` for new registrations, `active` when provisioned by an admin. Partners with non-active status are blocked by the partner guard middleware, and their devices receive no new commands (see [Commands for devices that are not active](#commands-for-devices-that-are-not-active)). Their agents keep no live connection, and their automations do not run (see [Agent connections of organisations that are not active](#agent-connections-of-organisations-that-are-not-active) and [Automations of organisations that are not active](#automations-of-organisations-that-are-not-active)). |
 | `maxOrganizations` | `integer` | Optional cap on the number of organisations. |
 | `maxDevices` | `integer` | Optional cap on total devices across all organisations. |
 | `settings` | `jsonb` | Arbitrary partner-level settings (see below). |
@@ -176,13 +176,48 @@ The board is fully keyboard-navigable: **Arrow Up** / **Arrow Down** move betwee
 | Status | Description |
 |---|---|
 | `active` | Fully operational. Default. |
-| `suspended` | Access is restricted. Devices may still report but management actions are limited. |
+| `suspended` | Access is restricted. The organisation's agents cannot check in, its devices receive no new commands, and its automations do not run. |
 | `trial` | Evaluation period. |
 | `churned` | Customer has left. Retained for historical data. |
 | `offboarding` | Being wound down. |
 | `merging` | A merge into a surviving organisation is in progress. |
 | `archived` | Hidden from the active list and read-only. Restorable. |
 | `purging` | Archived data is being permanently deleted. |
+
+#### Commands for devices that are not active
+
+A device receives new commands only while its organisation is `active` or `trial` **and** its partner is `active`. For every other combination, including an organisation or partner that is `offboarding`, a command for the device is refused when it is requested, and no command is created.
+
+Agents of a `pending` partner, or of an organisation or partner that is suspended, churned or otherwise not active, cannot check in. An agent keeps checking in while it is being offboarded: when its organisation is `offboarding` and its partner is `active` or `offboarding`, or when its partner is `offboarding` and its organisation is `active` or `trial`. The only command such an agent receives is the agent removal that offboarding queues. Any other combination, for example an `offboarding` organisation of a suspended partner, cannot check in.
+
+These requests are still accepted:
+
+- removal of the agent;
+- requests that stop or cancel something already running on the device: ending a remote desktop, terminal, tunnel, chat or support session, cancelling a script, a reboot, a backup or a network diagnostic, retracting a message, and cleaning up a temporary elevation. They are accepted so the session or task can be closed on the server. An agent does not receive them while it cannot check in, and an agent that is being offboarded receives only the agent removal, so a stop or cancel does not reach it while it is offboarding.
+
+An action on one device that is refused for this reason answers `409` with code `TENANT_INACTIVE`, and no command is created. This covers, for example, device commands, reboot and auto-update, network isolation, vendor updates, Wake-on-LAN, file browser and disk cleanup actions, diagnostics, agent recovery, patch install and rollback, software update and uninstall, backup verification, Hyper-V and SQL Server backup and restore, file and VM restore, vault sync, built-in fix actions, mobile device actions, elevation requests, recovery keys and security threat actions. The body carries `code: "TENANT_INACTIVE"`. An end-user chat answers `409` with `error: "queue_failed"` and `code: "TENANT_INACTIVE"`.
+
+A manual file backup run is not refused when it is requested. It is accepted (or answered as offline when the device shows as offline), and its job then fails, because the backup is sent only over the agent's live connection, which an agent of an organisation or partner that is not active cannot open.
+
+An action on several devices answers with its usual status. Where it reports each failed device with a code, as bulk commands, bulk wake, end-user messages and audit baseline apply do, the refused device's code is `TENANT_INACTIVE`; vulnerability remediation skips the finding with the reason `tenant_inactive`. The other devices are handled normally.
+
+Script runs answer differently: each such device is listed as not run with the reason code `tenant_inactive`, and the run dialog shows that the device's organisation or partner is not active. The mobile app's run-script action answers `422` with `reasonCode: "tenant_inactive"`, not `409`. A script run records each such device as failed. Scheduled work continues for the other devices: an automation run records the refusal as that device's failure, and scheduled jobs either skip the device or record its run as failed. Commands created before the organisation or partner stopped being active stay recorded. An agent does not receive them while it cannot check in, and an agent that is being offboarded claims only the agent removal. Once the organisation and partner are active again, a command that has not expired by then can be delivered.
+
+#### Agent connections of organisations that are not active
+
+An agent keeps its live connection only while its organisation is `active` or `trial` and its partner is `active`. When the organisation or partner stops being active, the open connection is closed, and the agent cannot open a new one while either is not active. An agent that is being offboarded can still check in to receive the agent removal, as described above.
+
+Setting a partner to `pending` closes the open agent connections of all its organisations. Agent credentials and enrollment keys are kept.
+
+#### Automations of organisations that are not active
+
+An automation runs only while its organisation is `active` or `trial` and its partner is `active`. A partner-wide automation runs only while its partner is `active`, and acts only on devices of organisations that are active.
+
+- Scheduled and event-triggered automations of an organisation or partner that is not active do not run. The missed occurrences are not run later.
+- **Run now** for such an automation answers `409` with code `TENANT_INACTIVE`, and no run is created. The AI assistant's run action refuses it with the same code.
+- A webhook trigger for such an automation is refused with `403`. So is a webhook trigger for a partner-wide automation none of whose target organisations is active.
+- Configuration policy automations and policy remediation act only on devices of organisations that are active.
+- A run already in progress is not cancelled. It stops acting on devices whose organisation or partner is not active, records those devices as failed with the reason, and sends no failure notification for them.
 
 ### Organisation Fields
 
@@ -327,6 +362,9 @@ Both require partner scope, `organizations:write`, **and a satisfied MFA challen
 - A background reaper finalizes the drain once every device has uninstalled or the drain window closes (`OFFBOARDING_DRAIN_WINDOW_HOURS`, default 72h) — whichever comes first — cancelling any leftover uninstalls and severing agent credentials.
 - Where the drain lands depends on how it was started: [archiving](#archiving-an-organisation) an organisation routes it through `offboarding` and finalizes to `archived`; setting `status: "offboarding"` directly (e.g. via the API, outside the Archive flow) finalizes to `churned` instead.
 - The transition is reversible up until the reaper finalizes it — set `status` back to `active` (or `trial`) to abort the drain, cancel any un-collected uninstalls, and restore agent access.
+- If revoking access fails, the request returns an error and the organisation keeps its previous status with no uninstalls queued. Sending the request again is safe.
+- If the organisation changes status (for example, it is reactivated) before its uninstalls are queued, the request returns `409` and nothing is queued. Agents of a suspended organisation are let back in to collect their uninstall only once the organisation is offboarding.
+- If restoring agent access fails on reactivation, the request returns an error, the organisation reads `active`, and its agents stay locked out. Send the same request again to retry the restore.
 
 In the dashboard, the only way to reach `offboarding` is the **Archive** action described above — there is no separate "offboard" button. A churn-only drain (no archive) is only reachable directly via the API:
 
@@ -351,6 +389,8 @@ Preview first. The preview reports how many rows would move and which would be d
 | `GET` | `/orgs/organizations/merge-runs/:jobId` | Poll a running merge. |
 
 Merging carries the same partner-scope, `organizations:write` and MFA requirements as archiving. In the dashboard you must also type the organisation's name to confirm.
+
+Credentials bound to the merged organisation do not carry over: its API keys are revoked, its enrollment keys are expired, and so are the installers already downloaded for it that have not expired yet, so none of them can enroll devices into the survivor. The preview counts each. Download new installers from the surviving organisation.
 
 From v0.124.0 a merge also expires every live, not-yet-actuated PAM elevation request on the merged organisation's devices, each with an audit entry -- see [Moving a device or merging its organisation](/features/pam/#moving-a-device-or-merging-its-organisation). A nightly job later deletes PAM evidence older than 400 days from the retired shell the merge leaves behind, never from a live organisation.
 
@@ -591,8 +631,8 @@ These endpoints allow partner-scoped users to view and update their own partner 
 | `POST` | `/orgs/organizations` | `partner`, `system` | Create a new organisation. Partner-scoped users do not need to specify `partnerId`. |
 | `GET` | `/orgs/organizations/:id` | `partner`, `system` | Get an organisation by ID. Partner-scoped users can only access their own organisations. |
 | `GET` | `/orgs/organizations/:id/effective-settings` | `organization`, `partner`, `system` | The organisation's settings after partner settings are applied. See [Effective settings](#effective-settings) below. |
-| `PATCH` | `/orgs/organizations/:id` | `partner`, `system` | Update an organisation. The `partnerId` cannot be changed. Returns `400` if no fields provided. |
-| `DELETE` | `/orgs/organizations/:id` | `partner`, `system` | Soft-delete an organisation. Sets `deletedAt`. Returns `{ success: true }`. |
+| `PATCH` | `/orgs/organizations/:id` | `partner`, `system` | Update an organisation. The `partnerId` cannot be changed. Returns `400` if no fields provided, and `409` `ORG_PROTECTED` for an organisation Breeze manages (the Quick Support organisation, the unassigned-device holding organisation). |
+| `DELETE` | `/orgs/organizations/:id` | `partner`, `system` | Soft-delete an organisation. Sets `deletedAt`. Returns `{ success: true }`, or `409` `ORG_PROTECTED` for an organisation Breeze manages. |
 | `PATCH` | `/orgs/organizations/order` | `partner` | Set the partner's preferred organisation display order. Requires **full partner org access** (`orgAccess: 'all'`, or system scope) — a `partner`-scoped user with a restricted `orgAccess` gets `403`. Body `{ "orderedIds": ["<org-uuid>", ...] }`; unknown or deleted IDs are dropped, omitted orgs are appended in registration order. Persisted to partner settings and reflected by the list endpoints. Returns the sanitised `{ organizationOrder }`. |
 
 <Aside type="note">

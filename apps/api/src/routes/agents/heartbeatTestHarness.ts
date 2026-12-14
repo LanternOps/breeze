@@ -256,7 +256,7 @@ vi.mock('./helpers', () => ({
   // Mirrors the real helper: only a flip INTO 'server' from a different role
   // is withheld from auto-apply; every other transition passes through.
   shouldAutoApplyAgentReportedDeviceRole: vi.fn((current: string | null | undefined, reported: string) =>
-    reported !== 'server' || current === 'server'),
+    current === reported || (current !== 'server' && reported !== 'server')),
 }));
 
 const refreshReadinessMock = vi.hoisted(() => vi.fn());
@@ -264,12 +264,16 @@ vi.mock('../../services/bareMetalReadinessRefresh', () => ({
   refreshReadinessAfterRecovery: refreshReadinessMock,
 }));
 
-vi.mock('../../services/auditEvents', () => ({
+vi.mock('../../services/auditEvents', async (importOriginal) => ({
+  // The row builders stay real, for rows written later (the refusal aggregator).
+  ...(await importOriginal<typeof import('../../services/auditEvents')>()),
   writeAuditEvent: vi.fn(),
 }));
 
 vi.mock('../../services/deviceIpHistory', () => ({
-  processDeviceIPHistoryUpdate: vi.fn(),
+  processDeviceIPHistoryUpdate: vi.fn(async () => ({ insertedRows: 0 })),
+  checkIpHistoryNewRowBudget: vi.fn(async () => true),
+  recordIpHistoryNewRows: vi.fn(async () => undefined),
 }));
 
 const claimPendingCommandsForDeviceMock = vi.fn(async (): Promise<unknown[]> => []);
@@ -532,8 +536,20 @@ export function setupHeartbeatHarness() {
   insertMock.mockReset();
   getActiveTrustKeysetMock.mockResolvedValue([]);
   getActiveManifestKeyDelegationsMock.mockResolvedValue([]);
-  updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+  updateSets.length = 0;
+  updateMock.mockReturnValue({
+    set: vi.fn((values: Record<string, unknown>) => {
+      updateSets.push(values);
+      return { where: vi.fn(() => whereResultWithReturning()) };
+    }),
+  });
   insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+}
+
+/** Every `.set()` payload the beat passed to db.update since the harness was set up. */
+const updateSets: Record<string, unknown>[] = [];
+export function deviceUpdateSets(): readonly Record<string, unknown>[] {
+  return updateSets;
 }
 
 export function resetSelects(deviceOverrides: Record<string, unknown> = {}) {

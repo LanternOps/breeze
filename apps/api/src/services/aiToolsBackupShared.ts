@@ -34,6 +34,10 @@ export type SiteScopedSnapshot = {
   deviceId: string;
   /** backup_configs.id this snapshot was written under (nullable on legacy rows). */
   configId: string | null;
+  coverageKind: string | null;
+  seedPromotedAt: Date | null;
+  seedDroppedAt: Date | null;
+  fileIndexStatus: string;
   metadata: unknown;
   size: number | null;
   hardwareProfile: unknown;
@@ -65,6 +69,10 @@ export async function loadSnapshotWithSiteAccess(
       providerSnapshotId: backupSnapshots.snapshotId,
       deviceId: backupSnapshots.deviceId,
       configId: backupSnapshots.configId,
+      coverageKind: backupSnapshots.coverageKind,
+      seedPromotedAt: backupSnapshots.seedPromotedAt,
+      seedDroppedAt: backupSnapshots.seedDroppedAt,
+      fileIndexStatus: backupSnapshots.fileIndexStatus,
       metadata: backupSnapshots.metadata,
       size: backupSnapshots.size,
       hardwareProfile: backupSnapshots.hardwareProfile,

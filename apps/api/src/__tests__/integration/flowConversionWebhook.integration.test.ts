@@ -260,9 +260,11 @@ describe('legacy webhook forwarding across the switch (real Postgres + Redis, #5
     const again = await post(f.automationId, request);
     expect(again.status).toBe(409);
     expect(await again.json()).toEqual({ error: 'Duplicate webhook delivery' });
-    // A disabled, unconverted row stays 404.
+    // A disabled, unconverted row answers the generic 401, like any refusal before verification.
     await system(() => db.update(automations).set({ enabled: false }).where(eq(automations.id, f.automationId)));
-    expect((await post(f.automationId, signed(f.secret, JSON.stringify({ n: 3 })))).status).toBe(404);
+    const disabled = await post(f.automationId, signed(f.secret, JSON.stringify({ n: 3 })));
+    expect(disabled.status).toBe(401);
+    expect(await disabled.json()).toEqual({ error: 'Unauthorized' });
   });
 
   runDb('shadow row falls through to legacy and writes claims', async () => {
@@ -276,6 +278,26 @@ describe('legacy webhook forwarding across the switch (real Postgres + Redis, #5
     const claims = await claimsOf(f.automationId);
     expect(claims).toHaveLength(2);
     for (const c of claims) expect(c).toMatchObject({ engine: 'legacy', legacyRunId: body.run.id, conversionId: f.conversionId });
+  });
+
+  runDb('an unknown id, a disabled Job, a bad signature and a switched Job refuse with the same status, body and headers', async () => {
+    const legacy = await fixture('none');
+    const disabled = await fixture('none');
+    await system(() => db.update(automations).set({ enabled: false }).where(eq(automations.id, disabled.automationId)));
+    const switched = await fixture('switched');
+    const body = JSON.stringify({ n: 1 });
+    const answers = await Promise.all([
+      post(randomUUID(), signed('some-secret', body)),
+      post(disabled.automationId, signed(disabled.secret, body)),
+      post(legacy.automationId, signed('wrong-secret', body)),
+      post(switched.automationId, signed('wrong-secret', body)),
+    ].map(async (pending) => {
+      const res = await pending;
+      return { status: res.status, body: await res.json(), headers: [...res.headers.entries()].sort() };
+    }));
+    expect(answers[0]).toMatchObject({ status: 401, body: { error: 'Unauthorized' } });
+    expect(answers[0]!.headers).toContainEqual(['cache-control', 'no-store']);
+    for (const answer of answers.slice(1)) expect(answer).toEqual(answers[0]);
   });
 
   runDb('plain-secret header to a switched row is 401', async () => {

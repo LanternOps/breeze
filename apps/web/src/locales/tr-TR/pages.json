@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Hesap silme talebi",
     "adminAccountDeletionRequests": "Hesap silme talepleri",
     "adminAiKillSwitch": "Yapay Zeka Acil Durdurma Anahtarı",
+    "adminPreviewFeatures": "Önizleme özellikleri",
     "adminConnectedApps": "Bağlı uygulamalar (yönetici)",
     "adminLlmProviderCatalog": "LLM Sağlayıcı Kataloğu",
     "adminQuarantined": "Karantinaya alınmış cihazlar",

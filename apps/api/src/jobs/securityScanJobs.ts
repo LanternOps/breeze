@@ -17,7 +17,7 @@ import {
 } from '../services/featureConfigResolver';
 import { securityScanCron, type SecurityScanSettings } from '@breeze/shared';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
-import { parsePositiveIntEnv } from '../services/securityScanSweepConfig';
+import { parsePositiveIntEnv, scheduledScanQueueTtlMinutes } from '../services/securityScanSweepConfig';
 import { claimAndDispatchScan, type ClaimOutcome, type DispatchScanJobData } from './securityScanClaim';
 import { pumpSweeps, type PumpDispatchJob } from './securityScanSweepPump';
 import { captureException } from '../services/sentry';
@@ -113,21 +113,25 @@ export async function enqueueSweepPump(): Promise<void> {
  * #6263 W05 — the pump's admissions (sweep scans, and since #10057 gap 2 the
  * waiting Scan now rows it re-admits), each on the stable per-scan job id.
  */
-export async function enqueueSweepDispatches(jobs: readonly PumpDispatchJob[]): Promise<void> {
+export async function enqueueSweepDispatches(
+  jobs: readonly PumpDispatchJob[],
+): Promise<{ failed: PumpDispatchJob[] }> {
   // One failing add must not starve the rest of the batch: the rows stay
-  // queued and the next tick re-admits whatever did not make it.
-  let failed = 0;
+  // queued and the next tick re-admits whatever did not make it. The jobs that
+  // failed are returned so the pump can read their page again.
+  const failed: PumpDispatchJob[] = [];
   for (const job of jobs) {
     try {
       await addUniqueDispatchJob(job);
     } catch (error) {
-      failed++;
-      if (failed === 1) captureException(error instanceof Error ? error : new Error(String(error)));
+      failed.push(job);
+      if (failed.length === 1) captureException(error instanceof Error ? error : new Error(String(error)));
     }
   }
-  if (failed > 0) {
-    console.error(`[SecurityScanJobs] ${failed}/${jobs.length} sweep dispatch job(s) could not be enqueued; the next pump tick retries`);
+  if (failed.length > 0) {
+    console.error(`[SecurityScanJobs] ${failed.length}/${jobs.length} sweep dispatch job(s) could not be enqueued; the next pump tick retries`);
   }
+  return { failed };
 }
 
 /**
@@ -261,13 +265,19 @@ export async function schedulePolicyScans(
       // A queued SWEEP scan is not in flight and was inserted with
       // started_at = now(): the exclusion wraps the WHOLE predicate, or it
       // would also block this cron minute (#6263 W05-2).
-      sql`NOT (${securityScans.sweepId} IS NOT NULL AND ${securityScans.status} = 'queued') AND (${securityScans.status} IN ('queued','running') OR ${securityScans.startedAt} >= ${occurrence})`,
+      // An ISO string, not a Date: postgres.js cannot bind a Date inside a raw
+      // sql`` fragment, so the query threw whenever a device was eligible.
+      sql`NOT (${securityScans.sweepId} IS NOT NULL AND ${securityScans.status} = 'queued') AND (${securityScans.status} IN ('queued','running') OR ${securityScans.startedAt} >= ${occurrence.toISOString()})`,
     ));
   const busyIds = new Set(busy.map((b) => b.deviceId));
 
   const targets = deviceRows.filter((d) => admittedOrgIds.has(d.orgId) && !busyIds.has(d.id));
   if (targets.length === 0) return 0;
 
+  // A queue expiry on every row: the claim, the orphan finalizer and the
+  // sweep pump's re-admit all key on it, so a row whose job is lost is
+  // re-admitted or expired instead of staying `queued` (and busy) forever.
+  const queueExpiresAt = new Date(occurrence.getTime() + scheduledScanQueueTtlMinutes() * 60_000);
   const created = await db
     .insert(securityScans)
     .values(targets.map((device) => ({
@@ -277,10 +287,13 @@ export async function schedulePolicyScans(
       status: 'queued',
       startedAt: occurrence,
       initiatedBy: null,
+      queueExpiresAt,
     })))
     .returning({ id: securityScans.id });
 
-  await getSecurityScanQueue().addBulk(created.map((scan) => ({
+  // The jobs are added only after the scheduler's transaction commits: a
+  // worker that ran first would not see the row and would skip it.
+  const jobs = created.map((scan) => ({
     name: 'dispatch-scan',
     data: {
       type: 'dispatch-scan' as const,
@@ -295,7 +308,17 @@ export async function schedulePolicyScans(
       removeOnFail: { count: 500 },
       ...DISPATCH_RETRY,
     },
-  })));
+  }));
+  dbModule.runAfterDbContextCommit(`security scan: enqueue ${jobs.length} scheduled dispatch job(s)`, async () => {
+    try {
+      await getSecurityScanQueue().addBulk(jobs);
+    } catch (error) {
+      // The rows are committed with a queue expiry: the sweep pump re-admits
+      // them, and the orphan finalizer expires any that never run.
+      console.error(`[SecurityScanJobs] policy ${entry.configPolicyId}: ${jobs.length} scheduled dispatch job(s) could not be enqueued; the sweep pump re-admits them`, error);
+      captureException(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
 
   return created.length;
 }

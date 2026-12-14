@@ -105,6 +105,9 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
       if (resource === 'devices' && action === 'read' && c.req.header('x-deny-read') === 'true') {
         return c.json({ error: 'Permission denied' }, 403);
       }
+      if (resource === 'devices' && action === 'execute' && c.req.header('x-deny-execute') === 'true') {
+        return c.json({ error: 'Permission denied' }, 403);
+      }
       // Production `requirePermission` ALWAYS populates `permissions`; the
       // canAccessDeviceSite helper fails closed when it is absent (T10), so the
       // mock must mirror that — set an unrestricted context by default, and add
@@ -218,6 +221,7 @@ import { propagateCancelledDeviceCommand, cancelDeviceCommands } from '../../ser
 import { propagateTimedOutDeviceCommand } from '../../jobs/staleCommandReaper';
 import { applyAutomationActionTerminal } from '../../services/automationActionResults';
 import { MARK_FAILED_MIN_AGE_MS } from './commands';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
 describe('device commands routes', () => {
   let app: Hono;
@@ -546,6 +550,61 @@ describe('device commands routes', () => {
         failed: [{ deviceId: bulkIds[0], code: 'INSERT_FAILED', message: 'delivery failed' }],
       });
       expect(writeRouteAudit).toHaveBeenCalledOnce();
+    });
+
+    it("marks a device whose organization or partner is not active TENANT_INACTIVE and still queues the others", async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockImplementation(async (id) => ({ id, orgId: 'org-123', status: 'online' }) as never);
+      dispatchDeviceCommandMock.mockImplementationOnce(async () => ({
+        ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      }) as never);
+
+      const response = await sendBulk();
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({
+        commands: [{ deviceId: bulkIds[1] }],
+        failed: [{ deviceId: bulkIds[0], code: 'TENANT_INACTIVE', message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE }],
+        skipped: [],
+        queuedOffline: [],
+      });
+      expect(writeRouteAudit).toHaveBeenCalledOnce();
+    });
+
+    it('marks a device TENANT_INACTIVE when its delivery is refused because the tenant is not active', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockImplementation(async (id) => ({ id, orgId: 'org-123', status: 'online' }) as never);
+      const deliver = vi.fn(async () => ({ ok: false as const, code: 'tenant_inactive' as const, error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE }));
+      dispatchDeviceCommandMock.mockImplementationOnce(async ({ deviceId, type }) => ({
+        ok: true, command: { id: 'cmd-first', deviceId, type, status: 'pending', createdAt: new Date() },
+        delivery: 'queued_live', deliverBy: new Date(), deliver,
+      }) as never);
+
+      const response = await sendBulk();
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({
+        commands: [{ deviceId: bulkIds[1] }],
+        failed: [{ deviceId: bulkIds[0], code: 'TENANT_INACTIVE', message: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE }],
+      });
+    });
+
+    it('keeps INSERT_FAILED for a device waiting to be assigned', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockImplementation(async (id) => ({ id, orgId: 'org-123', status: 'online' }) as never);
+      dispatchDeviceCommandMock.mockImplementationOnce(async () => ({
+        ok: false,
+        code: 'device_pending_assignment',
+        error: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+      }) as never);
+
+      const response = await sendBulk();
+
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({
+        failed: [{
+          deviceId: bulkIds[0],
+          code: 'INSERT_FAILED',
+          message: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+        }],
+      });
     });
 
     it('queues commands for accessible, non-decommissioned devices', async () => {
@@ -1347,6 +1406,100 @@ describe('device commands routes', () => {
 
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: 'refused by the fence', code: 'BITLOCKER_SUSPEND_NOT_ALLOWED' });
+    });
+
+    const sendSingle = (headers: Record<string, string> = {}) => app.request('/devices/device-a/commands', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token', ...headers },
+      body: JSON.stringify({ type: 'reboot' }),
+    });
+    const tenantInactiveRefusal = { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } as const;
+
+    it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+        id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      dispatchDeviceCommandMock.mockResolvedValueOnce(tenantInactiveRefusal as never);
+
+      const res = await sendSingle();
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 TENANT_INACTIVE when delivery is refused because the tenant is not active', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+        id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      const deliver = vi.fn(async () => tenantInactiveRefusal);
+      dispatchDeviceCommandMock.mockResolvedValueOnce({
+        ok: true,
+        command: { id: 'cmd-a', deviceId: 'device-a', type: 'reboot', status: 'pending', createdAt: new Date() },
+        delivery: 'queued_live', deliverBy: new Date(), deliver,
+      } as never);
+
+      const res = await sendSingle();
+
+      expect(deliver).toHaveBeenCalledOnce();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('keeps answering 500 with the refusal text for a device waiting to be assigned', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+        id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      dispatchDeviceCommandMock.mockResolvedValueOnce({
+        ok: false,
+        code: 'device_pending_assignment',
+        error: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+      } as never);
+
+      const res = await sendSingle();
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({
+        error: 'This device is waiting to be assigned to an organization and can only receive removal commands',
+      });
+    });
+
+    it('keeps answering 403 for a caller without devices.execute when the tenant is not active', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValue({
+        id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online',
+      } as never);
+      dispatchDeviceCommandMock.mockResolvedValue(tenantInactiveRefusal as never);
+
+      const res = await sendSingle({ 'x-deny-execute': 'true' });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Permission denied' });
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps answering 404 for a device outside the caller's organizations when the tenant is not active", async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce(null);
+      dispatchDeviceCommandMock.mockResolvedValue(tenantInactiveRefusal as never);
+
+      const res = await sendSingle();
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Device not found' });
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps answering 403 for a device on a site the caller cannot access when the tenant is not active', async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
+        id: 'device-a', orgId: 'org-123', siteId: 'site-denied', hostname: 'host-a', status: 'online',
+      } as never);
+      dispatchDeviceCommandMock.mockResolvedValue(tenantInactiveRefusal as never);
+
+      const res = await sendSingle({ 'x-site-restricted': 'true' });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+      expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
     });
 
     it('writes sanitized command payload details to audit logs', async () => {
@@ -2445,6 +2598,22 @@ describe('device commands routes', () => {
       );
     });
 
+    it('cancel: a session that has not satisfied MFA is refused with no state change', async () => {
+      authState.mfa = false;
+      rigCancelTransaction({
+        existing: { id: COMMAND_ID, type: 'reboot', payload: {}, status: 'pending' },
+        updated: { id: COMMAND_ID },
+      });
+      const res = await app.request(`/devices/${DEVICE_ID}/commands/${COMMAND_ID}/cancel`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(cancelDeviceCommands).not.toHaveBeenCalled();
+    });
+
     it('cancel: refuses episode-owned isolation and directs the operator to Release', async () => {
       rigCancelTransaction({ existing: { id: COMMAND_ID, type: 'execute_containment', payload: { actionType: 'network_isolation' }, status: 'pending' }, updated: { id: COMMAND_ID } });
       isolationOwner.mockResolvedValueOnce({ id: 'episode' });
@@ -2546,6 +2715,19 @@ describe('device commands routes', () => {
         hostname: 'host-a',
         status: 'online',
       } as never);
+    });
+
+    it('a session that has not satisfied MFA is refused with no state change', async () => {
+      authState.mfa = false;
+      rig({
+        existing: { id: COMMAND_ID, type: 'install_patches', payload: {}, status: 'sent', executedAt: stale() },
+        updated: { id: COMMAND_ID },
+      });
+      const res = await post();
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(txUpdate).not.toHaveBeenCalled();
     });
 
     it('waits ten minutes before a sent command can be marked failed', () => {
@@ -2920,6 +3102,19 @@ describe('device commands routes', () => {
 
       expect(res.status).toBe(403);
       expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({ id: deviceId, orgId: 'org-123', status: 'online' } as never);
+      dispatchDeviceCommandMock.mockResolvedValueOnce({
+        ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      } as never);
+
+      const res = await send();
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
     });
   });
 });

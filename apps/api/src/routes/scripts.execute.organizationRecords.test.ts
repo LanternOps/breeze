@@ -214,6 +214,49 @@ describe('POST /scripts/:id/execute — audit rows per organization', () => {
     app.route('/scripts', scriptRoutes);
   });
 
+  // #13624 — a requester the delivery check would refuse for every device.
+  describe('a run refused for the requester\'s authority', () => {
+    it('answers 403 with the stable code and writes no script.execute row', async () => {
+      executeScriptOnDevicesMock.mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        code: 'REQUESTER_NO_SCRIPT_AUTHORITY',
+        error: 'Your account has no partner or organization membership that lets it run scripts on this device.',
+      });
+
+      const res = await app.request(`/scripts/${SCRIPT_ID}/execute`, post({ deviceIds: [D1] }));
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({
+        code: 'REQUESTER_NO_SCRIPT_AUTHORITY',
+        error: 'Your account has no partner or organization membership that lets it run scripts on this device.',
+      });
+      expect(rowsOf('script.execute')).toEqual([]);
+    });
+
+    it('records a group-target run\'s rejection under that code', async () => {
+      resolveScriptRunTargetsMock.mockResolvedValueOnce({
+        ok: true,
+        deviceIds: [D1],
+        resolvedDeviceOrgIds: resolvedIn([D1]),
+        warnings: [],
+        resolvedGroups: [group(G_A, ORG_A, 1)],
+      });
+      executeScriptOnDevicesMock.mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        code: 'REQUESTER_NO_SCRIPT_AUTHORITY',
+        error: 'no authority',
+      });
+
+      const res = await app.request(`/scripts/${SCRIPT_ID}/execute`, post({ target: { type: 'groups', groupIds: [G_A] } }));
+
+      expect(res.status).toBe(403);
+      expect(events().map((e) => [e.action, e.details?.outcome, e.details?.code]))
+        .toEqual([['script.execute_group_target', 'rejected', 'REQUESTER_NO_SCRIPT_AUTHORITY']]);
+    });
+  });
+
   describe('single-organization runs write the rows they always did', () => {
     it('a device-id run: one script.execute row under the organization, exact details', async () => {
       executeScriptOnDevicesMock.mockResolvedValueOnce(execution({

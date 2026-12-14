@@ -67,6 +67,7 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
+import { jobBatchBound } from './retentionBatch';
 
 const QUEUE_NAME = 'pam-evidence-retention';
 const JOB_NAME = 'pam-evidence-retention';
@@ -432,8 +433,8 @@ export function createPamEvidenceRetentionWorker(): Worker<PamEvidenceRetentionO
         return { skipped: true, rowsDeleted: 0 };
       }
       return prunePamEvidence({
-        batchSize: job.data?.batchSize,
-        maxBatches: job.data?.maxBatches,
+        batchSize: jobBatchBound(job.data?.batchSize, DEFAULT_BATCH_SIZE),
+        maxBatches: jobBatchBound(job.data?.maxBatches, DEFAULT_MAX_BATCHES),
       });
     },
     { connection: getBullMQConnection(), concurrency: 1 },

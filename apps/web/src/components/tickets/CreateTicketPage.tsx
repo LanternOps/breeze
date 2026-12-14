@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -13,6 +13,7 @@ import TicketFormFields from './TicketFormFields';
 import type { TicketPriority } from './ticketConfig';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useOrgScope } from '../../hooks/useOrgScope';
 
 interface Option { id: string; name: string }
 interface CategoryOption { id: string; name: string; parentId: string | null }
@@ -39,6 +40,8 @@ function parseOrgIdHash(hash: string): string | undefined {
 
 export default function CreateTicketPage() {
   const { t } = useTranslation('tickets');
+  const orgScope = useOrgScope();
+  const orgDefaultApplied = useRef(false);
   const [orgs, setOrgs] = useState<Option[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [orgId, setOrgId] = useHashState('', parseOrgIdHash);
@@ -122,6 +125,13 @@ export default function CreateTicketPage() {
   }, []);
 
   useEffect(() => { void loadOptions(); }, [loadOptions]);
+
+  // Resolve the header default once after hydration; explicit links and edits win.
+  useEffect(() => {
+    if (orgDefaultApplied.current || !orgScope.ready) return;
+    orgDefaultApplied.current = true;
+    if (orgScope.scope === 'org') setOrgId((current) => current || orgScope.orgId);
+  }, [orgScope.ready, orgScope.scope, orgScope.orgId, setOrgId]);
 
   // Build "Parent / Child" labels for category options; plain name when no parent.
   const categoryLabel = useMemo(() => {
@@ -274,7 +284,7 @@ export default function CreateTicketPage() {
       {!orgLocked && (
         <div>
           <label className="text-sm font-medium" htmlFor="ct-org">{t('common:labels.organization')}</label>
-          <select id="ct-org" value={orgId} onChange={(e) => setOrgId(e.target.value)} required className={selectCls} data-testid="create-ticket-org-input">
+          <select id="ct-org" value={orgId} onChange={(e) => { orgDefaultApplied.current = true; setOrgId(e.target.value); }} required className={selectCls} data-testid="create-ticket-org-input">
             <option value="">{t('createTicketPage.selectOrganization')}</option>
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>

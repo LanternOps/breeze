@@ -410,9 +410,16 @@ function HypervMethodFields({
           <option value="application">{i18n.t("backup:profiles.hypervConsistencyApp")}</option>
           <option value="crash">{i18n.t("backup:profiles.hypervConsistencyCrash")}</option>
         </select>
-        {checkpointSelected && (
+        {checkpointSelected ? (
           <p className="mt-1 text-xs text-muted-foreground">
             {i18n.t("backup:profiles.hypervConsistencyCheckpointNote")}
+          </p>
+        ) : (
+          <p
+            data-testid="backup-profile-hyperv-consistency-export-help"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {i18n.t("backup:profiles.hypervConsistencyExportHelp")}
           </p>
         )}
       </div>

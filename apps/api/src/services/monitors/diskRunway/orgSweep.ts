@@ -34,8 +34,7 @@ import { evaluateDiskRunwayAlertsForDevice, resolveAlert, RESOLVABLE_ALERT_STATU
 import { stageRetiredSubjectResolution } from '../../hardwareHealth/retirementOutbox';
 import { captureException } from '../../sentry';
 import { drainSubjectAlertOutbox } from '../../subjectAlertOutbox';
-import { isUnassignedPoolOrgType } from '../../unassignedPool/orgType';
-import { notParkedDeviceCondition } from '../../unassignedPool/selectorPredicate';
+import { alertEligibleDeviceCondition, isAlertEligibleOrg } from '../../alertSweepEligibility';
 import { daysBetween } from '../../volumeForecast';
 import { DISK_RUNWAY_MAX_FORECAST_AGE_DAYS } from './rule';
 
@@ -93,9 +92,7 @@ async function readGate(orgId: string): Promise<Gate | null> {
   if (!row) return null;
   const type = row.type === null ? null : str(row.type, 'organizations.type');
   return {
-    eligible: str(row.status, 'organizations.status') === 'active'
-      && type !== 'quick_support'
-      && !isUnassignedPoolOrgType(type),
+    eligible: isAlertEligibleOrg({ status: str(row.status, 'organizations.status'), type }),
     hasMonitor: row.has_monitor === true,
     hasOpenAlert: row.has_open_alert === true,
   };
@@ -149,8 +146,7 @@ export async function selectDiskRunwayCandidateDeviceIds(orgId: string, today: s
     SELECT devices.id AS device_id
     FROM devices
     WHERE devices.org_id = ${orgId}::uuid
-      AND devices.is_ephemeral = false
-      AND ${notParkedDeviceCondition()}
+      AND ${alertEligibleDeviceCondition()}
       AND devices.id IN (
         SELECT v.device_id FROM device_volumes v
         WHERE v.org_id = ${orgId}::uuid

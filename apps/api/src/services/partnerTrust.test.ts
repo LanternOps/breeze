@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { audit, publish, state, tryAutoPromote, dbUpdateChain, sendTrustApprovedEmail } = vi.hoisted(() => {
+const { audit, auditAsync, publish, state, tryAutoPromote, dbUpdateChain, sendTrustApprovedEmail } = vi.hoisted(() => {
   const chain = {
     set: vi.fn(() => chain),
     where: vi.fn(() => chain),
@@ -11,6 +11,7 @@ const { audit, publish, state, tryAutoPromote, dbUpdateChain, sendTrustApprovedE
   };
   return {
     audit: vi.fn(async () => {}),
+    auditAsync: vi.fn(async () => {}),
     publish: vi.fn(async () => 1),
     state: {
       trustState: 'probation' as 'probation' | 'trusted' | 'restricted',
@@ -33,7 +34,7 @@ const afterExit = vi.hoisted(() => {
   return { deferred, state, register };
 });
 
-vi.mock('./auditService', () => ({ createAuditLog: audit }));
+vi.mock('./auditService', () => ({ createAuditLog: audit, createAuditLogAsync: auditAsync }));
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => ({ publish })) }));
 vi.mock('../config/partnerTrustMode', () => ({ partnerTrustMode: vi.fn(() => 'enforce') }));
 vi.mock('../db', () => ({
@@ -49,23 +50,27 @@ vi.mock('./partnerTrust.repo', () => ({
   readTrust: vi.fn(async () => state),
   writeTrust: vi.fn(async () => 1),
   partnerForDevice: vi.fn(async () => 'p1'),
+  partnerForOrg: vi.fn(async () => 'p1'),
 }));
 vi.mock('./partnerTrustPromotion', () => ({ tryAutoPromote }));
 vi.mock('./partnerTrustPartnerMail', () => ({ sendTrustApprovedEmail }));
 vi.mock('./trustPage/servingSet', () => ({ scheduleServingRefreshForPartner: vi.fn() }));
 
+import { Hono } from 'hono';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import {
+  admitAgentEnrollTrust,
   evaluateCapability,
   evaluateCapabilityContinuation,
   evaluateCapabilityContinuationForState,
   GATED_COMMAND_TYPES,
   isLifecycleCommand,
   LIFECYCLE_COMMAND_TYPES,
+  requireCapability,
   setTrustState,
   unresolvedPartnerDecision,
 } from './partnerTrust';
-import { readTrust, writeTrust } from './partnerTrust.repo';
+import { partnerForOrg, readTrust, writeTrust } from './partnerTrust.repo';
 import { scheduleServingRefreshForPartner } from './trustPage/servingSet';
 
 function sourceFilesUnder(directory: string): string[] {
@@ -188,6 +193,7 @@ function agentDispatcherCommandTypes(): { commandTypes: string[]; unresolvedCons
 
 beforeEach(() => {
   audit.mockClear();
+  auditAsync.mockClear();
   vi.mocked(scheduleServingRefreshForPartner).mockClear();
   publish.mockClear();
   tryAutoPromote.mockClear();
@@ -666,5 +672,183 @@ describe('command allowlist', () => {
 
   it('an unknown command type is gated (fail closed)', () => {
     expect(isLifecycleCommand('brand_new_command')).toBe(false);
+  });
+});
+
+/** A device transaction double: the locked partner read and the counter write. */
+function enrollTx(row: { trustState: 'probation' | 'trusted' | 'restricted'; probationEnrollments: number } | null) {
+  const forUpdate = vi.fn(async () => (row ? [row] : []));
+  const updateWhere = vi.fn(async () => undefined);
+  const updateSet = vi.fn(() => ({ where: updateWhere }));
+  const tx = {
+    select: vi.fn(() => ({ from: () => ({ where: () => ({ for: forUpdate }) }) })),
+    update: vi.fn(() => ({ set: updateSet })),
+  };
+  return { tx, forUpdate, updateSet, updateWhere };
+}
+
+describe('admitAgentEnrollTrust (device admission for enrollment and console provisioning)', () => {
+  it('refuses a restricted partner and spends no probation enrollment', async () => {
+    const { tx, forUpdate } = enrollTx({ trustState: 'restricted', probationEnrollments: 0 });
+    const d = await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1', userId: 'u1' });
+    expect(d).toMatchObject({ allow: false, code: 'TRUST_RESTRICTED', capability: 'agent_enroll', reason: 'restricted' });
+    expect(forUpdate).toHaveBeenCalledWith('update');
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(auditAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'partner.trust.capability_denied',
+      resourceId: 'p1',
+      details: expect.objectContaining({ capability: 'agent_enroll', reason: 'restricted' }),
+    }));
+  });
+
+  it('admits a probation partner under the cap and counts the enrollment in the same transaction', async () => {
+    const { tx, updateSet } = enrollTx({ trustState: 'probation', probationEnrollments: 4 });
+    const d = await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1' });
+    expect(d).toEqual({ allow: true });
+    expect(tx.update).toHaveBeenCalledTimes(1);
+    expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ probationEnrollments: expect.anything() }));
+  });
+
+  it('refuses a probation partner at the cap using the row-locked count', async () => {
+    state.probationEnrollments = 0; // the unlocked read must not decide
+    const { tx } = enrollTx({ trustState: 'probation', probationEnrollments: 5 });
+    const d = await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1' });
+    expect(d).toMatchObject({ allow: false, code: 'TRUST_PROBATION', reason: 'probation_enrollment_cap' });
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('records the row-locked probation count and the lane on the denial audit, as enrollment does', async () => {
+    state.probationEnrollments = 0; // the unlocked read must not be what is recorded
+    const { tx } = enrollTx({ trustState: 'probation', probationEnrollments: 5 });
+    await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1', via: 'console_provision' });
+    expect(auditAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'partner.trust.capability_denied',
+      details: expect.objectContaining({ probationEnrollments: 5, via: 'console_provision' }),
+    }));
+  });
+
+  it('writes the denial audit only after the device transaction holding the partner lock has settled', async () => {
+    afterExit.state.hold = true;
+    try {
+      const { tx } = enrollTx({ trustState: 'restricted', probationEnrollments: 0 });
+      const d = await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1', via: 'console_provision' });
+      expect(d).toMatchObject({ allow: false, code: 'TRUST_RESTRICTED', reason: 'restricted' });
+      // Nothing written on a second connection while the locked transaction is open.
+      expect(audit).not.toHaveBeenCalled();
+      expect(auditAsync).not.toHaveBeenCalled();
+      expect(afterExit.deferred.map((x) => x.label)).toEqual(['partnerTrust.capabilityDenial']);
+      await afterExit.deferred[0]!.work();
+      // Written through the retrying writer: the deferred hook only logs a
+      // failure, so a throwing write would lose the row.
+      expect(audit).not.toHaveBeenCalled();
+      expect(auditAsync).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'partner.trust.capability_denied',
+        result: 'denied',
+        details: expect.objectContaining({ capability: 'agent_enroll', reason: 'restricted', via: 'console_provision' }),
+      }));
+    } finally {
+      afterExit.state.hold = false;
+      afterExit.deferred.length = 0;
+    }
+  });
+
+  it('a failed denial audit write does not fail a shadow-mode admission', async () => {
+    vi.mocked(partnerTrustMode).mockReturnValue('shadow');
+    afterExit.state.hold = true;
+    audit.mockRejectedValueOnce(new Error('audit insert failed'));
+    try {
+      const { tx } = enrollTx({ trustState: 'restricted', probationEnrollments: 0 });
+      const d = await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1' });
+      expect(d).toMatchObject({ allow: true, shadowDenied: { code: 'TRUST_RESTRICTED', reason: 'restricted' } });
+      expect(tx.update).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(partnerTrustMode).mockReturnValue('enforce');
+      afterExit.state.hold = false;
+      afterExit.deferred.length = 0;
+      audit.mockReset();
+      audit.mockImplementation(async () => {});
+    }
+  });
+
+  it('admits a trusted partner without counting or auditing', async () => {
+    const { tx } = enrollTx({ trustState: 'trusted', probationEnrollments: 0 });
+    expect(await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1' })).toEqual({ allow: true });
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a partner row that cannot be found under enforce', async () => {
+    const { tx } = enrollTx(null);
+    expect(await admitAgentEnrollTrust(tx as never, { partnerId: 'gone', orgId: 'o1' }))
+      .toMatchObject({ allow: false, code: 'TRUST_RESTRICTED', reason: 'partner_unresolved' });
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing and admits in off mode', async () => {
+    vi.mocked(partnerTrustMode).mockReturnValue('off');
+    const { tx } = enrollTx({ trustState: 'restricted', probationEnrollments: 0 });
+    expect(await admitAgentEnrollTrust(tx as never, { partnerId: 'p1', orgId: 'o1' })).toEqual({ allow: true });
+    expect(tx.select).not.toHaveBeenCalled();
+    vi.mocked(partnerTrustMode).mockReturnValue('enforce');
+  });
+});
+
+describe('requireCapability', () => {
+  beforeEach(() => {
+    vi.mocked(partnerForOrg).mockClear();
+  });
+
+  function appWith(auth: Record<string, unknown> | undefined) {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      if (auth) c.set('auth' as never, auth as never);
+      return next();
+    });
+    app.post('/x', requireCapability('installer_distribute'), (c) => c.json({ ok: true }));
+    return app;
+  }
+
+  it('refuses an organization session with no partner whose org resolves to no partner', async () => {
+    vi.mocked(partnerForOrg).mockResolvedValueOnce(null);
+    const res = await appWith({ scope: 'organization', partnerId: null, orgId: 'o1', user: { id: 'u1' } })
+      .request('/x', { method: 'POST' });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'TRUST_RESTRICTED', reason: 'partner_unresolved' });
+  });
+
+  it("gates an organization session with no partner claim on its org's partner", async () => {
+    state.trustState = 'restricted';
+    const res = await appWith({ scope: 'organization', partnerId: null, orgId: 'o1', user: { id: 'u1' } })
+      .request('/x', { method: 'POST' });
+    expect(res.status).toBe(403);
+    expect(partnerForOrg).toHaveBeenCalledWith('o1');
+    expect(await res.json()).toMatchObject({ error: 'TRUST_RESTRICTED', capability: 'installer_distribute' });
+  });
+
+  it("admits an organization session with no partner claim when its org's partner is trusted", async () => {
+    state.trustState = 'trusted';
+    const res = await appWith({ scope: 'organization', partnerId: null, orgId: 'o1', user: { id: 'u1' } })
+      .request('/x', { method: 'POST' });
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses a partner-scope session that carries no partner', async () => {
+    const res = await appWith({ scope: 'partner', partnerId: null, orgId: null, user: { id: 'u1' } })
+      .request('/x', { method: 'POST' });
+    expect(res.status).toBe(403);
+  });
+
+  it('admits a system session, which has no partner by design', async () => {
+    const res = await appWith({ scope: 'system', partnerId: null, orgId: null, user: { id: 'u1' } })
+      .request('/x', { method: 'POST' });
+    expect(res.status).toBe(200);
+  });
+
+  it('gates a partner session on its own partner (unchanged)', async () => {
+    state.trustState = 'restricted';
+    const res = await appWith({ scope: 'partner', partnerId: 'p1', orgId: null, user: { id: 'u1' } })
+      .request('/x', { method: 'POST' });
+    expect(res.status).toBe(403);
+    expect(partnerForOrg).not.toHaveBeenCalled();
   });
 });
