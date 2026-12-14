@@ -10,6 +10,7 @@ import {
   planDeviceMembershipChanges, readEvaluationDevice, schedulePeripheralMembershipChanges,
   type CandidateGroup, type EvaluationDevice,
 } from './deviceMembershipDiff';
+import { beginStatusGroupEvaluation } from './statusGroupPresence';
 
 export { schedulePeripheralMembershipChanges };
 
@@ -337,6 +338,9 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
   // rule here, in the same transaction. A partner-owned group's list narrows
   // only at the finalize of a complete evaluation (partnerGroupEvaluationJobs).
   await ensureFilterFieldsUsed(group.id, filter, group.filterFieldsUsed);
+  // Before any device is read: from here until this transaction ends no
+  // status change in the org is skipped on a recorded absence (#13956).
+  await beginStatusGroupEvaluation(orgId);
 
   const { matched: matchingIds, pinned: pinnedIds } = await resolveEffectiveGroupMembers(group, orgId);
 
