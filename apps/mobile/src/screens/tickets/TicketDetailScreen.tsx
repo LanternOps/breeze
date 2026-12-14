@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   KeyboardAvoidingView,
   Linking,
@@ -13,11 +14,11 @@ import {
   View,
 } from 'react-native';
 import type { NavigationProp, RouteProp } from '@react-navigation/native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 
 import { palette, radii, spacing, type } from '../../theme';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { applyStatusChange, syncTicketFromDetail } from '../../store/ticketsSlice';
+import { applyStatusChange, markRepliesRead, syncTicketFromDetail } from '../../store/ticketsSlice';
 import {
   needsAttentionChanged,
   pendingWritesChanged,
@@ -51,6 +52,7 @@ import {
   allowedQuickStatuses,
   changeTicketStatus,
   getTicket,
+  markTicketRepliesRead,
   statusRequiresResolutionNote,
   SYSTEM_COMMENT_TYPES,
   type TicketDetail,
@@ -84,6 +86,7 @@ import {
   visibleActivityCount,
 } from './ticketCopy';
 import {
+  autoReplyMode,
   buildCommentSubmission,
   COMMENT_MODES,
   composerPlaceholder,
@@ -101,6 +104,9 @@ import {
   stopComposerTicketId,
   stopOutcomeEffects,
 } from './timerOutcomeEffects';
+import { commentMeta, openingLine } from './assistThreadCopy';
+import { useTicketLive } from './useTicketLive';
+import { AssistLiveBar } from './components/AssistLiveBar';
 import { CommentAttachments } from './CommentAttachments';
 import {
   addPickedFiles,
@@ -159,6 +165,11 @@ const PERMISSION_CAPABILITY_NAME: Record<string, string> = {
 
 export function TicketDetailScreen() {
   const route = useRoute<DetailRoute>();
+  // Navigation can reuse the route. Keep drafts, measurements and sessions scoped to one ticket.
+  return <TicketDetail key={route.params.ticketId} route={route} />;
+}
+
+function TicketDetail({ route }: { route: DetailRoute }) {
   const navigation = useNavigation<NavigationProp<TicketsStackParamList>>();
   const { ticketId } = route.params;
   const dispatch = useAppDispatch();
@@ -224,6 +235,8 @@ export function TicketDetailScreen() {
   // Only the newest load() may publish; an earlier GET finishing later must not
   // replace a fresher ticket. Also gates writes after unmount.
   const loadGeneration = useRef(0);
+  const fullLoadPending = useRef(false);
+  const refreshing = useRef<Promise<void> | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -271,6 +284,7 @@ export function TicketDetailScreen() {
    */
   const load = useCallback(async (): Promise<boolean> => {
     const generation = ++loadGeneration.current;
+    fullLoadPending.current = true;
     const isCurrent = () => mounted.current && loadGeneration.current === generation;
     setLoading(true);
     setLoadError(null);
@@ -299,13 +313,64 @@ export function TicketDetailScreen() {
       setLoadError(apiError.message || 'Could not load this ticket.');
       return false;
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (isCurrent()) {
+        fullLoadPending.current = false;
+        setLoading(false);
+      }
     }
   }, [ticketId, dispatch]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const refreshThread = useCallback(() => {
+    // Ticks skip overlapping work. A push can wait for the same request before scrolling.
+    if (refreshing.current || fullLoadPending.current) return refreshing.current;
+    const generation = loadGeneration.current;
+    refreshing.current = getTicket(ticketId)
+      .then(next => {
+        if (mounted.current && generation === loadGeneration.current) setTicket(next);
+      })
+      .catch(() => {
+        // A missed tick is silent. The next tick retries.
+      })
+      .finally(() => { refreshing.current = null; });
+    return refreshing.current;
+  }, [ticketId]);
+
+  const live = useTicketLive(ticket, refreshThread);
+  const join = live?.actions.join;
+  useEffect(() => {
+    if (route.params.joinLive !== true || !join) return;
+    void join();
+    navigation.setParams({ joinLive: false });
+  }, [route.params.joinLive, join, navigation]);
+
+  // Read the latest draft only at the transition. Typing or clearing it is not a new intent.
+  const requestReply = useEffectEvent(() => {
+    setCommentMode(current => autoReplyMode(current, comment));
+  });
+  const liveState = live?.state;
+  useEffect(() => {
+    if (liveState?.kind === 'live') requestReply();
+  }, [liveState]);
+
+  const loaded = ticket !== null;
+  const lastCommentId = ticket?.comments.at(-1)?.id;
+  useFocusEffect(useCallback(() => {
+    if (!loaded) return;
+    const markRead = () => {
+      void markTicketRepliesRead(ticketId)
+        .then(() => dispatch(markRepliesRead(ticketId)))
+        .catch(() => console.warn('Could not mark ticket replies read', ticketId));
+    };
+    if (AppState.currentState === 'active') markRead();
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'active') markRead();
+    });
+    return () => subscription.remove();
+  }, [dispatch, loaded, lastCommentId, ticketId]));
 
   /**
    * #5366. Honour `focusComposer` once per navigation.
@@ -329,9 +394,51 @@ export function TicketDetailScreen() {
     // Re-seed the mode too: on a navigate to a ticket that is ALREADY mounted
     // react-navigation updates params in place, and the useState seed above
     // only ever runs on mount.
-    setCommentMode(initialCommentMode({ composeMode: composeModeParam }));
+    if (composeModeParam === 'reply') requestReply();
+    else setCommentMode(initialCommentMode({ composeMode: composeModeParam }));
     focusComposer();
   }, [focusComposerParam, composeModeParam, ticket, navigation, focusComposer]);
+
+  const { commentId } = route.params;
+  const replyTap = composeModeParam === 'reply' && !focusComposerParam;
+  const commentPositions = useRef(new Map<string, number>());
+  const [scrollTarget, setScrollTarget] = useState<{ id: string; y?: number }>();
+  const prepareScroll = useEffectEvent(async (id?: string) => {
+    // On an already open ticket the notification may be newer than the thread.
+    if (ticket && !ticket.comments.some(c => c.id === id)) await refreshThread();
+  });
+
+  useEffect(() => {
+    if (!commentId && !replyTap) return;
+    if (replyTap) requestReply();
+    let cancelled = false;
+    void prepareScroll(commentId).then(() => {
+      if (cancelled) return;
+      if (commentId) setScrollTarget({ id: commentId, y: commentPositions.current.get(commentId) });
+      else navigation.setParams({ composeMode: undefined, commentId: undefined });
+    });
+    return () => { cancelled = true; };
+  }, [commentId, replyTap, navigation]);
+
+  function recordPosition(id: string, y: number) {
+    commentPositions.current.set(id, y);
+    if (id === commentId) setScrollTarget(target => target?.id === id ? { id, y } : target);
+  }
+
+  useEffect(() => {
+    if (loading || !ticket || !scrollTarget || scrollTarget.id !== commentId) return;
+    const found = ticket.comments.some(c => c.id === commentId && isVisibleActivityEntry(c));
+    if (found && scrollTarget.y === undefined) return; // Wait for the row's onLayout.
+    const frame = requestAnimationFrame(() => {
+      if (found) scrollRef.current?.scrollTo({ y: scrollTarget.y, animated: true });
+      else scrollRef.current?.scrollToEnd({ animated: true });
+      setScrollTarget(undefined);
+      navigation.setParams(replyTap
+        ? { composeMode: undefined, commentId: undefined }
+        : { commentId: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loading, ticket, scrollTarget, commentId, navigation, replyTap]);
 
   /**
    * Prepare and upload ONE chip's file.
@@ -749,6 +856,7 @@ export function TicketDetailScreen() {
   // Null when the ticket has no internal number (hand-inserted rows only);
   // hide the reference rather than invent one, as the web queue does.
   const ref = ticketRef(ticket);
+  const opening = openingLine(ticket);
 
   return (
     <KeyboardAvoidingView
@@ -799,7 +907,7 @@ export function TicketDetailScreen() {
           <Text style={styles.metaDim}>Requester {requesterLabel(ticket)}</Text>
         ) : null}
 
-        {ticket.description ? (
+        {ticket.assist?.entryPoint !== 'technician' && ticket.description ? (
           <View style={styles.card}>
             <Text style={styles.body}>{ticket.description}</Text>
           </View>
@@ -911,6 +1019,7 @@ export function TicketDetailScreen() {
         <Text style={styles.sectionHeader}>
           ACTIVITY{activityCount ? ` (${activityCount})` : ''}
         </Text>
+        {opening ? <Text style={styles.metaDim}>{opening}</Text> : null}
         {/* Gate on the rendered count, not the raw array: a ticket whose only
             rows are blank system entries would otherwise show the header over
             nothing at all. */}
@@ -930,17 +1039,16 @@ export function TicketDetailScreen() {
               // Activity entries are not comments: no author chip, no INTERNAL
               // badge (they are non-public by nature), and dimmed.
               return (
-                <View key={c.id} style={styles.activityRow}>
+                <View key={c.id} onLayout={e => recordPosition(c.id, e.nativeEvent.layout.y)} style={styles.activityRow}>
                   <Text style={styles.activityText}>{c.content}</Text>
                   <Text style={styles.metaDim}>{relativeTime(c.createdAt)}</Text>
                 </View>
               );
             }
             return (
-            <View key={c.id} style={styles.card}>
+            <View key={c.id} onLayout={e => recordPosition(c.id, e.nativeEvent.layout.y)} style={styles.card}>
               <View style={styles.commentHeader}>
-                <Text style={styles.commentAuthor}>{c.authorName || 'Unknown'}</Text>
-                <Text style={styles.metaDim}>{relativeTime(c.createdAt)}</Text>
+                <Text style={styles.commentAuthor}>{commentMeta(c, Date.now())}</Text>
               </View>
               {c.deleted ? (
                 // The API blanks `content` for soft-deleted comments and flags
@@ -972,6 +1080,8 @@ export function TicketDetailScreen() {
             );
           })
         )}
+
+        <AssistLiveBar live={live} />
 
         {/* The whole composer is wrapped so the internal wash covers every
             control that belongs to the pending comment — a tint on the text

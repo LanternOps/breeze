@@ -169,6 +169,16 @@ describe('navigateToTicket composer params (#5366)', () => {
     });
   });
 
+  it('threads an explicit live request through the buffer and omits it on a reply tap', () => {
+    navigateToTicket('t1', { joinLive: true });
+    ref.ready = true;
+    flushPendingNavigation();
+    navigateToTicket('t1', { composeMode: 'reply' });
+
+    expect(ref.navigate.mock.calls[0]?.[1]?.params).toStrictEqual({ ticketId: 't1', joinLive: true });
+    expect(ref.navigate.mock.calls[1]?.[1]?.params).toStrictEqual({ ticketId: 't1', composeMode: 'reply' });
+  });
+
   it('navigateToTicket threads commentId without focusing or copying message text', () => {
     ref.ready = true;
     const options = {

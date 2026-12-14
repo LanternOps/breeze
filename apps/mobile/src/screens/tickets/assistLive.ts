@@ -130,7 +130,7 @@ export function createLiveSession(deps: LiveDeps) {
     } catch {
       result = { ok: false, code: 'error' };
     }
-    if (disposed) return;
+    // A join that lost its owner (left, backgrounded or disposed) gives its claim back.
     if (!isCurrent(joining)) {
       if (result.ok) await release(result.claimId);
       return;

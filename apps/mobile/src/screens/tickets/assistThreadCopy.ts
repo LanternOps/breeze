@@ -28,3 +28,8 @@ export function commentMeta(comment: TicketComment, now: number): string {
   const time = compactTime(now - Date.parse(comment.createdAt));
   return [comment.authorName, channelLabel(comment.channel), time].filter(Boolean).join(' · ');
 }
+
+export const takeoverConfirmation = {
+  message: 'The other technician will leave live and keep their draft.',
+  cancel: 'Cancel',
+};

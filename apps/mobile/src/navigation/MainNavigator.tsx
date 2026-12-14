@@ -59,6 +59,7 @@ export type SystemsStackParamList = {
  */
 export type TicketDetailParams = {
   commentId?: string;
+  joinLive?: boolean;
   ticketId: string;
   composeMode?: CommentMode;
   focusComposer?: boolean;

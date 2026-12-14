@@ -153,7 +153,9 @@ it.each(['join', 'renew'])('ignores late %s after dispose', async operation => {
   await joining;
   await advance(60000);
   expect(onChange).not.toHaveBeenCalled();
-  expect(api.leavePresence).not.toHaveBeenCalled();
+  // A claim granted after dispose is handed back; a disposed live claim is not touched by a late renew.
+  if (operation === 'join') expect(api.leavePresence).toHaveBeenCalledWith('t1', 'c1');
+  else expect(api.leavePresence).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
 
