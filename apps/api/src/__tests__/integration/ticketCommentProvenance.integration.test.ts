@@ -37,7 +37,7 @@ describe('ticket comment provenance', () => {
       ['Email owner', { authorType: 'email', senderContactId: contact!.id }, 'email', 'requester'],
       ['Email guest', { authorType: 'email', senderContactId: other!.id }, 'email', 'participant'],
       ['Email portal sender', { authorType: 'email', portalUserId: requester!.id }, 'email', 'requester'],
-      ['Outlook link', { authorType: 'email' }, 'email', 'technician'],
+      ['Outlook link', { authorType: 'email' }, 'email', 'participant'],
       ['AI', { authorType: 'ai_agent', isPublic: false }, 'console', 'ai_assistant'],
       ['AI origin', { authorType: 'email', originPrincipalKind: 'ai_agent', isPublic: false,
         originalAuthorKind: 'requester' }, 'console', 'ai_assistant'],

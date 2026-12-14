@@ -299,6 +299,20 @@ async function activeRequest() {
 }
 
 describe('Assist request summary replies', () => {
+  it('counts a legacy email with no matched sender as a provider reply and shows it as staff', async () => {
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const f = await activeRequest();
+    const createdAt = new Date(Date.now() + 60_000);
+    await getTestDb().insert(ticketComments).values({
+      ticketId: f.ticketId, content: 'Unmatched email', authorType: 'email', createdAt,
+    });
+    const [summary] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(summary?.lastReplyAt).toBe(createdAt.toISOString());
+    expect(await getAssistRequestThread(f.device, f.principal, f.id, undefined, f.inHelper)).toMatchObject({
+      messages: [{ from: 'you', body: f.input.text }, { from: 'staff', body: 'Unmatched email' }],
+    });
+  });
+
   it('shows the latest provider reply and counts a later requester reply as activity', async () => {
     const f = await activeRequest();
     const providerAt = new Date(Date.now() + 60_000);

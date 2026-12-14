@@ -20,7 +20,7 @@ import { normalizeMailgunForm } from './mailgun';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { maybeSendAutoresponse } from './autoresponder';
 import { applyDefaultInboundAssignee } from './defaultAssignee';
-import { insertEmailAuthoredComment } from './emailComments';
+import { emailAuthorRole, insertEmailAuthoredComment } from './emailComments';
 import { matchContactByEmail } from '../contacts/crud';
 import { hasStoredAttachments, persistInboundAttachments, withInboundAttachmentNote } from './inboundAttachments';
 import { captureException, captureMessage } from '../sentry';
@@ -1164,12 +1164,11 @@ async function appendInboundComment(
   const authorName = sender?.name ?? n.fromName ?? n.from;
   const ticketId = ticket.id;
   const senderContactId = await senderContactIdFor(n, ticket.orgId);
-  const isRequester = (sender != null && sender.id === ticket.submittedBy)
-    || (senderContactId != null && senderContactId === ticket.requesterContactId);
+  const senderPortalUserId = sender?.id ?? null;
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
-    authorRole: isRequester ? 'requester' : 'participant',
-    senderPortalUserId: sender?.id ?? null,
+    authorRole: emailAuthorRole({ ticket, senderPortalUserId, senderContactId }),
+    senderPortalUserId,
     senderContactId,
     authorName,
     content: withInboundAttachmentNote(n.text, n)

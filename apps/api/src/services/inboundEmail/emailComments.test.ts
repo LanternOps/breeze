@@ -27,10 +27,27 @@ vi.mock('../../db', () => ({
 vi.mock('../ticketService', () => ({ announceCustomerComment: announceMock }));
 
 import { db } from '../../db';
-import { insertEmailAuthoredComment } from './emailComments';
+import { emailAuthorRole, insertEmailAuthoredComment } from './emailComments';
 
 const TICKET_ID = '00000000-0000-4000-8000-000000000001';
 const ORG_ID = '00000000-0000-4000-8000-000000000002';
+
+describe('emailAuthorRole', () => {
+  const ticket = { submittedBy: 'portal', requesterContactId: 'contact' };
+  const own = { fromEmail: ' Tech@Example.com ', technicianEmail: ' tech@example.COM ' };
+
+  it.each([
+    ['portal requester', { senderPortalUserId: 'portal' }, 'requester'],
+    ['contact requester', { senderContactId: 'contact' }, 'requester'],
+    ['technician address ignoring case and whitespace', own, 'technician'],
+    ['other portal user', { senderPortalUserId: 'other' }, 'participant'],
+    ['unmatched address', { fromEmail: 'other@example.com', technicianEmail: own.technicianEmail }, 'participant'],
+    ['requester before technician', { ...own, senderContactId: 'contact' }, 'requester'],
+    ['no technician email', { fromEmail: own.fromEmail }, 'participant'],
+  ] as const)('classifies %s', (_, sender, expected) => {
+    expect(emailAuthorRole({ ticket, senderPortalUserId: null, senderContactId: null, ...sender })).toBe(expected);
+  });
+});
 
 describe('insertEmailAuthoredComment', () => {
   beforeEach(() => {

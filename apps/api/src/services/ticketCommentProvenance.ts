@@ -27,7 +27,6 @@ export function commentAuthorRoleSql(c: typeof ticketComments, t: typeof tickets
     when ${systemAuthored(c)} then 'system'
     when ${aiAuthored(c)} then 'ai_assistant'
     when ${c.originalAuthorKind} = 'requester' or ${c.authorType} = 'assist' then 'requester'
-    when ${c.authorType} = 'email' and ${c.portalUserId} is null and ${c.senderContactId} is null then 'technician'
     when ${c.authorType} in ('portal', 'email') then case
       when (${c.portalUserId} is not null and ${c.portalUserId} = ${t.submittedBy})
         or (${c.senderContactId} is not null and ${c.senderContactId} = ${t.requesterContactId}) then 'requester'

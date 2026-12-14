@@ -7,6 +7,21 @@ import { announceCustomerComment } from '../ticketService';
 import { lockTicketForWrite } from '../ticketRowLock';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
 
+export function emailAuthorRole(input: {
+  ticket: { submittedBy: string | null; requesterContactId: string | null };
+  senderPortalUserId: string | null;
+  senderContactId: string | null;
+  fromEmail?: string;
+  technicianEmail?: string;
+}): TicketAuthorRole {
+  const { ticket, senderPortalUserId, senderContactId } = input;
+  if ((senderPortalUserId != null && senderPortalUserId === ticket.submittedBy)
+    || (senderContactId != null && senderContactId === ticket.requesterContactId)) return 'requester';
+
+  const from = input.fromEmail?.trim().toLowerCase();
+  return from && from === input.technicianEmail?.trim().toLowerCase() ? 'technician' : 'participant';
+}
+
 export interface EmailCommentInput {
   ticketId: string;
   authorRole: TicketAuthorRole;

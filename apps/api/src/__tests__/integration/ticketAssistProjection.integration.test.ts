@@ -103,6 +103,19 @@ async function world() {
 const detail = async (token: string, ticketId: string) => get(token, `/tickets/${ticketId}`);
 
 describe('ticket routes: the Assist request block and continuedAs (#13240 W05)', () => {
+  it('shows a legacy email with no matched sender as a participant in ticket detail', async () => {
+    const w = await world();
+    const t = await w.assistTicket(w.orgA, w.devA1, w.devA1);
+    await getTestDb().execute(sql`
+      INSERT INTO ticket_comments (ticket_id, author_type, content)
+      VALUES (${t.id}, 'email', 'Unmatched email')`);
+    const res = await detail(w.partner, t.id);
+    expect(res.status).toBe(200);
+    expect(res.body.data.comments).toContainEqual(expect.objectContaining({
+      content: 'Unmatched email', authorRole: 'participant',
+    }));
+  }, 120_000);
+
   it('a site-restricted technician keeps the block but sees the origin hostname and the live ticket only inside its sites', async () => {
     const w = await world();
     const siteRestricted = await w.orgUser(w.orgA, [w.siteA]);
