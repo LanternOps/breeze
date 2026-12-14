@@ -24,18 +24,22 @@ export interface TicketAssistLive {
   self: boolean;
 }
 
+/** The ticket detail's assist block; list rows carry `TicketAssistBlock` without `live`. */
+export type TicketAssistDetailBlock = TicketAssistBlock & { live: TicketAssistLive | null };
+
+function warnLiveReadFailed(err: unknown): void {
+  console.warn('[tickets] live presence read failed', { error: err instanceof Error ? err.message : String(err) });
+}
+
 /**
+ * Who is live on the ticket, for the ticket detail only (one Redis read).
  * Redis only. Run outside any withDbTransaction callback and outside any
- * Promise.all with database queries. A store failure yields null.
+ * Promise.all with database queries. A store failure is logged and yields null.
+ * Only the holder's display name and whether it is the caller leave the server.
  */
 export async function loadAssistLive(ticketId: string, userId: string): Promise<TicketAssistLive | null> {
-  try {
-    const holder = await readAssistPresenceHolder(ticketId);
-    return holder ? { name: holder.name, self: holder.userId === userId } : null;
-  } catch (err) {
-    console.warn('[tickets] live presence read failed', { error: err instanceof Error ? err.message : String(err) });
-    return null;
-  }
+  const holder = await readAssistPresenceHolder(ticketId, warnLiveReadFailed);
+  return holder ? { name: holder.name, self: holder.userId === userId } : null;
 }
 
 /** Where the conversation of a continued or merged request carries on. */

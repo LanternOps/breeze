@@ -159,10 +159,23 @@ export async function readAssistPresence(ticketId: string): Promise<{ name: stri
   return holder && { name: holder.name };
 }
 
-export async function readAssistPresenceHolder(ticketId: string): Promise<{ userId: string; name: string } | null> {
+/**
+ * A store failure reads as nobody live. `onStoreError` hears about the failed
+ * store call only (not an absent client or a malformed value), so a caller
+ * that should log it can.
+ */
+export async function readAssistPresenceHolder(
+  ticketId: string, onStoreError?: (err: unknown) => void,
+): Promise<{ userId: string; name: string } | null> {
+  let raw: string | null | undefined;
   try {
-    const raw = await getRedis()?.get(presenceKey(ticketId));
-    if (!raw) return null;
+    raw = await getRedis()?.get(presenceKey(ticketId));
+  } catch (err) {
+    onStoreError?.(err);
+    return null;
+  }
+  if (!raw) return null;
+  try {
     const value = storedPresence.safeParse(JSON.parse(raw));
     return value.success ? { userId: value.data.userId, name: value.data.name } : null;
   } catch {

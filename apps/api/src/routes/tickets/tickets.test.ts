@@ -2926,7 +2926,7 @@ describe('who is live on the ticket detail (#13986)', () => {
     readAssistPresenceHolder.mockResolvedValueOnce(sam);
     const body = await (await detail()).json();
     expect(body.data.assist.live).toEqual({ name: 'Sam', self: false });
-    expect(readAssistPresenceHolder).toHaveBeenCalledWith(TICKET_ID);
+    expect(readAssistPresenceHolder).toHaveBeenCalledWith(TICKET_ID, expect.any(Function));
     expect(JSON.stringify(body)).not.toContain('u-sam');
   });
 
@@ -2943,8 +2943,11 @@ describe('who is live on the ticket detail (#13986)', () => {
     expect(body.data.assist.live).toEqual({ name: '', self: false });
   });
 
-  it('returns the ticket and warns once without the subject when Redis rejects', async () => {
-    readAssistPresenceHolder.mockRejectedValueOnce(new Error('Redis unavailable'));
+  it('returns the ticket and warns once without the subject when the presence store fails', async () => {
+    readAssistPresenceHolder.mockImplementationOnce(async (_ticketId, onStoreError) => {
+      onStoreError?.(new Error('Redis unavailable'));
+      return null;
+    });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const res = await detail();

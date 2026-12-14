@@ -208,8 +208,11 @@ describe('loadAssistLive', () => {
     await expect(loadAssistLive(T1.id, 'u-alex')).resolves.toBeNull();
   });
 
-  it('warns once and returns null on an unexpected throw', async () => {
-    readHolder.mockRejectedValueOnce('offline');
+  it('warns once and returns null when the store fails', async () => {
+    readHolder.mockImplementationOnce(async (_ticketId, onStoreError) => {
+      onStoreError?.('offline');
+      return null;
+    });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       await expect(loadAssistLive(T1.id, 'u-alex')).resolves.toBeNull();
