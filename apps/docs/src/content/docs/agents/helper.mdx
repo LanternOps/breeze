@@ -166,7 +166,7 @@ Assist provides a conversational AI interface for end users. Chat sessions are p
 
 <Steps>
 
-1. Click the Breeze tray icon and select **Chat** (or open the Assist window).
+1. Click the Breeze tray icon and select **Open Breeze Assist**, then use the Assistant tab.
 
 2. Assist authenticates to the API and creates a new AI session. Where [per-person sign-in](#per-person-sign-in) is on, the session belongs to the signed-in account and only that account sees it in Assist. Staff with the AI sessions read-all permission see each session's first line, turn count and flag in **Settings → AI Usage**.
 
@@ -372,7 +372,7 @@ Assist always runs in the user's session and always shows its tray icon. Its mai
 
 The tray menu has no **Exit** item. The agent restarts an exited Assist within about 30 seconds, so Exit only made the window come back. Launching Assist by hand (Start menu, Dock, double-click) opens the window. The agent always passes `--config`, and a launch without it counts as manual; `--show` forces the window open in either case. On Windows, launching it again while it already runs in the tray shows the running instance's window instead of starting a second copy.
 
-The tray menu lists, in order: **Open Breeze Assist** (or **Open** and the app name the policy sets), **Send a request** (the policy's **Requests in Assist** switch; it opens the request form, or the Assistant tab where [requests are not available](#what-requests-need)), **My requests (***n***)** while the person has open requests, **This computer** (the **This computer tab** switch), **Open Breeze Portal**, up to eight **custom links**, then **Notifications** and **Open chat** while they have something to show. The tooltip reads "*app name* Support", or "Breeze Assist" when the policy sets no name.
+The tray menu lists, in order: **Open Breeze Assist** (or **Open** and the app name the policy sets), **Send a request** (the policy's **Requests in Assist** switch; it opens the request form, or the Assistant tab where [requests are not available](#what-requests-need)), **My requests (***n***)** while the person has open requests, **This computer** (the **This computer tab** switch), **Open Breeze Portal**, up to eight **custom links**, then **Notifications** when there are notices to show. The tooltip reads "*app name* Support", or "Breeze Assist" when the policy sets no name.
 
 ### Tray icon
 
@@ -419,6 +419,7 @@ Everything below is on the **Breeze Assist** tab of a [configuration policy](/fe
 | **Assistant** | On | Breeze AI in the **Assistant** tab. Turned off, Assist keeps Home, **This computer**, requests and the contact card. The tab is also hidden when AI is not set up or is turned off for the partner or organization. When the organization's AI allowance is used up, the tab stays and says the assistant is not available right now, with **Send a request**. |
 | **Tab that opens first** | Home | **Home**, **Assistant**, **Requests** or **This computer**. When that tab is not available on a device, Assist opens on Home. |
 | **Requests in Assist** | On | **Send a request** in the tray menu and on Home, and the **Requests** tab, where [requests are available](#what-requests-need). When requests are not available, **Send a request** opens the Assistant tab. |
+| **Endpoint messaging** | Off | Lets technicians [send a one-way message or start a request](/features/endpoint-messaging/). **Start chat** also needs **Requests in Assist**. |
 | **This computer tab** | On | The **This computer** tab and its tray menu item. |
 | **Open Breeze Portal** and **Custom Portal URL** | On, server URL | The portal item in the tray menu. |
 | **Custom links** | None | Up to 8 links in the tray menu. See [Window and Tray Behavior](#window-and-tray-behavior). |
@@ -441,7 +442,7 @@ Requests appear in Assist when all of these are true for the device:
 2. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
 3. **The policy's Requests in Assist switch is on.**
 4. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
-5. **The device uses [per-person sign-in](#per-person-sign-in).** The agent reports that it can sign people in and the device has started using it. A device re-enrolled with an older agent hides requests until the agent is updated. Each request is filed by the person signed in at the computer; on Windows that is the console session.
+5. **The device uses [per-person sign-in](#per-person-sign-in).** The agent reports that it can sign people in and the device has started using it. A device re-enrolled with an older agent hides requests until the agent is updated. The person signed in at the computer files requests from Assist. On Windows that is the console session.
 
 When any of these is not true, Assist hides the request tiles, the **Requests** tab and **Talk to a person**, and Home shows your contact card. Nothing is shown greyed out.
 
@@ -455,6 +456,12 @@ Each request, and each assistant conversation, belongs to one operating-system a
 - **Each person's list of past conversations starts when the device starts using per-person sign-in.**
 - **When the credential cannot be renewed** (for example, the agent service is stopped or offline), the Assistant and Requests tabs say they are reconnecting and carry on by themselves. Home, **This computer** and the contact card keep working, and the reconnecting line offers your support phone.
 - **The credential ends** when the person signs out, when the device is re-enrolled or reattached, when it moves to another organization, and when Assist is turned off for the device. Turning only the **Assistant** switch off does not end it.
+
+### Requests started by a technician
+
+With **Endpoint messaging** on, a technician can choose [Start chat](/features/endpoint-messaging/#start-chat) on a device and select an OS account that used Breeze Assist there in the last 30 days. **Send and join** creates a ticket assigned to the technician and a request for that account.
+
+When Assist is in the background, it shows **IT sent you a message** without the message text. Clicking the notification opens the request, or the **Requests** list if several new requests arrived together. The thread begins with a line such as "Sam started this request" and shows the opening message once. Assist never opens a separate chat window.
 
 ### What a person sends
 
@@ -642,9 +649,9 @@ Each request route takes the person from the [per-person credential](#per-person
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/helper/requests` | Send a request (with a client nonce, so a repeat returns the first request) |
-| GET | `/helper/requests` | The person's own requests, newest activity first |
-| GET | `/helper/requests/unread` | How many requests have new replies, and how many are open |
-| GET | `/helper/requests/:id` | The conversation: the description, then public replies, oldest first, and who is live |
+| GET | `/helper/requests` | The person's own requests, newest activity first, with `startedBy` when a technician started the request |
+| GET | `/helper/requests/unread` | Unread and open counts. An unread entry has `started: true` for a technician-started request the person has never read. |
+| GET | `/helper/requests/:id` | Public messages oldest first and who is live. When a technician starts the request, the thread includes `startedBy` and the first message, with no separate description. |
 | POST | `/helper/requests/:id/replies` | Reply, optionally with uploaded screenshots |
 | POST | `/helper/requests/:id/read` | Mark the conversation read up to what Assist showed |
 | POST | `/helper/requests/:id/attachments` | Upload a screenshot (PNG, JPEG or WebP bytes) |

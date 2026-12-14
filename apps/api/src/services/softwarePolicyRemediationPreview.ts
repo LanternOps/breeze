@@ -14,11 +14,18 @@
  * device whose row carries only `missing` violations is not a target here.
  * Per-device dedupe mirrors the worker's normalizeSoftwareKey — trimmed,
  * lower-cased (name, version) — so the preview count is the command count.
+ *
+ * Coverage (#13824 A3c). The preview and the manual remediation select only
+ * devices the policy covers when the selection is made
+ * (`resolveSoftwarePolicyCoverage`, the compliance worker's own device set: the
+ * policy's assignments, a group's execution members, the winning software
+ * policy per device). The compliance rows are kept as history.
  */
 
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { devices, softwareComplianceStatus } from '../db/schema';
+import { resolveSoftwarePolicyCoverage } from './featureConfigResolver';
 
 /** Upper bound on one remediation request — the remediate route's explicit
  *  deviceIds schema, its legacy implicit selection, and this preview. */
@@ -127,21 +134,39 @@ export function summarizeRemediationTargets(rows: RemediationPreviewRow[]): Reme
 }
 
 /**
+ * The devices `policyId` covers now, as the compliance worker resolves them;
+ * with `restrictToDeviceIds`, only those of them. Runs in the caller's context.
+ */
+export async function remediationCoveredDeviceIds(
+  policyId: string,
+  restrictToDeviceIds?: readonly string[],
+): Promise<string[]> {
+  if (restrictToDeviceIds?.length === 0) return [];
+  const coverage = await resolveSoftwarePolicyCoverage(policyId, restrictToDeviceIds ? { restrictToDeviceIds } : {});
+  return coverage.appliesToDeviceIds;
+}
+
+/**
  * Conditions selecting a policy's violating devices the caller may act on.
  * `orgCondition` is the caller's tenant filter on devices.org_id (undefined =
  * unrestricted system scope); `siteAllowedDeviceIds` is the app-layer site
- * ceiling (null = no site restriction). Returns null when the caller can reach
- * no devices at all. Shared by this preview and the remediate route's legacy
- * implicit path so the two cannot drift.
+ * ceiling (null = no site restriction); `coveredDeviceIds` are the devices the
+ * policy covers now ({@link remediationCoveredDeviceIds}). Returns null when
+ * the caller can reach no devices at all. Shared by this preview and the
+ * remediate route's legacy implicit path so the two cannot drift.
  */
 export function implicitRemediationConditions(
   policyId: string,
   orgCondition: SQL | undefined,
   siteAllowedDeviceIds: string[] | null,
+  coveredDeviceIds: readonly string[],
 ): SQL[] | null {
+  if (coveredDeviceIds.length === 0) return null;
   const conditions: SQL[] = [
     eq(softwareComplianceStatus.policyId, policyId),
     eq(softwareComplianceStatus.status, 'violation'),
+    // One array parameter, however many devices the policy covers.
+    sql`${softwareComplianceStatus.deviceId} = ANY(${sql.param([...coveredDeviceIds])}::uuid[])`,
   ];
   if (orgCondition) conditions.push(orgCondition);
   if (siteAllowedDeviceIds) {
@@ -160,8 +185,8 @@ export type RemediationPreviewResult = RemediationPreviewSummary & {
 
 /**
  * Resolve and summarize the uninstall target set for a policy. Narrowed to
- * devices whose violations contain an `unauthorized` entry — the only kind the
- * uninstall worker acts on — ordered by hostname, capped at
+ * devices the policy covers now whose violations contain an `unauthorized`
+ * entry — the only kind the uninstall worker acts on — ordered by hostname, capped at
  * MAX_REMEDIATION_DEVICES, with a separate uncapped COUNT(DISTINCT) so a
  * capped run says so rather than reporting the cap as the total.
  */
@@ -170,7 +195,9 @@ export async function queryRemediationPreview(input: {
   orgCondition: SQL | undefined;
   siteAllowedDeviceIds: string[] | null;
 }): Promise<RemediationPreviewResult> {
-  const base = implicitRemediationConditions(input.policyId, input.orgCondition, input.siteAllowedDeviceIds);
+  const base = implicitRemediationConditions(
+    input.policyId, input.orgCondition, input.siteAllowedDeviceIds, await remediationCoveredDeviceIds(input.policyId),
+  );
 
   let rows: RemediationPreviewRow[] = [];
   let total = 0;

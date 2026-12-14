@@ -179,7 +179,7 @@ const assistInfo = { entryPoint: 'form' as const, wantsPerson: false, blocking: 
 function liveState(overrides: Partial<AssistLive> = {}): AssistLive {
   return {
     available: true, joined: false, joining: false, error: null, takenBy: null, tookOverFrom: null,
-    heldBy: null, elsewhere: null, carried: false, join: vi.fn(), leave: vi.fn(), takeOver: vi.fn(),
+    heldBy: null, selfElsewhere: false, elsewhere: null, carried: false, join: vi.fn(), leave: vi.fn(), takeOver: vi.fn(),
     switchHere: vi.fn(), keepOpen: vi.fn(), ...overrides,
   };
 }
@@ -264,7 +264,7 @@ describe('TicketComposerZone Join live', () => {
   });
 
   it('offers to continue a session from another device with a plain join', () => {
-    const live = liveState();
+    const live = liveState({ selfElsewhere: true });
     renderLiveZone(live, { assist: { ...assistInfo, live: { name: 'Sam', self: true } } });
     const toggle = screen.getByTestId('ticket-assist-live-toggle');
     expect(toggle).toHaveTextContent('Continue live here');
@@ -272,6 +272,11 @@ describe('TicketComposerZone Join live', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(live.join).toHaveBeenCalledTimes(1);
     expect(live.takeOver).not.toHaveBeenCalled();
+  });
+
+  it('offers Join live when the ticket\'s own presence is the claim this client just left (#14036)', () => {
+    renderLiveZone(liveState({ selfElsewhere: false }), { assist: { ...assistInfo, live: { name: 'Sam', self: true } } });
+    expect(screen.getByTestId('ticket-assist-live-toggle')).toHaveTextContent('Join live');
   });
 
   it('explains when the claim moved and offers to continue here', () => {

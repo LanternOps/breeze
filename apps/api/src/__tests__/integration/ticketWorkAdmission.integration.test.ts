@@ -20,6 +20,7 @@ import {
   resolveTicketWorkAdmission,
 } from '../../services/aiAgents/ticketWorkAdmission';
 import { confirmTicketDevice } from '../../services/ticketDeviceConfirm';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { createAndEnqueueAgentRun, registerAgentRunEnqueuer } from '../../services/aiAgents/runService';
 import { launchTicketWorkRun } from '../../services/aiAgents/ticketWorkLauncher';
 import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
@@ -180,6 +181,42 @@ describe('resolveTicketWorkAdmission', () => {
     await getTestDb().execute(sql`UPDATE tickets SET device_id = ${foreign}, device_link_source = 'technician',
       device_link_confirmed_by = ${s.tech}, device_link_confirmed_at = now() WHERE id = ${t.id}`);
     expect(await admit(s, t.id)).toEqual({ admit: false, reason: 'device_out_of_scope' });
+  });
+
+  runDb('an agent scoped to a reviewed group admits a device a person admitted to it, not a proposed member (#13950)', async () => {
+    const s = await scenario();
+    __setReviewedGroupsExecuteForTest(true);
+    try {
+      const db0 = getTestDb();
+      const group = async (type: 'static' | 'dynamic', filter: unknown, fields: string[]) => (await db0.execute<{ id: string }>(sql`
+        INSERT INTO device_groups (org_id, name, type, filter_conditions, filter_fields_used)
+        VALUES (${s.org.id}::uuid, ${`twa-${randomUUID().slice(0, 8)}`}, ${type},
+                ${filter === null ? null : JSON.stringify(filter)}::jsonb, ${`{${fields.join(',')}}`}::text[])
+        RETURNING id
+      `))[0]!.id;
+      // A hostname rule: a field the device reports about itself, so a person reviews who is in it.
+      const reviewed = await group('dynamic', { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'host' }] }, ['hostname']);
+      const ordinary = await group('static', null, []);
+      for (const groupId of [reviewed, ordinary]) {
+        await db0.execute(sql`INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
+          VALUES (${s.d1}::uuid, ${groupId}::uuid, ${s.org.id}::uuid, ${groupId === reviewed ? 'dynamic_rule' : 'manual'})`);
+      }
+      const scopeTo = (groupId: string) => withSystemDbAccessContext(() => db.update(aiAgents)
+        .set({ triggers: { ticketWorkRuns: true, deviceGroupIds: [groupId] } } as never)
+        .where(eq(aiAgents.orgId, s.org.id)));
+      const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+
+      await scopeTo(reviewed);
+      expect(await admit(s, t.id)).toEqual({ admit: false, reason: 'device_out_of_scope' });
+      await db0.execute(sql`INSERT INTO device_group_admissions (group_id, device_id, org_id, state, group_revision)
+        VALUES (${reviewed}::uuid, ${s.d1}::uuid, ${s.org.id}::uuid, 'admitted', 1)`);
+      expect(await admit(s, t.id)).toEqual({ admit: true, ground: 'technician_attestation', deviceId: s.d1 });
+
+      await scopeTo(ordinary);
+      expect(await admit(s, t.id)).toEqual({ admit: true, ground: 'technician_attestation', deviceId: s.d1 });
+    } finally {
+      __setReviewedGroupsExecuteForTest(null);
+    }
   });
 
   runDb('a decommissioned device → device_decommissioned', async () => {

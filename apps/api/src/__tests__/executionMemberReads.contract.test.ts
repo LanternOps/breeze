@@ -59,18 +59,85 @@ const ALLOWED: Record<string, string> = {
 };
 
 /**
- * Files that select stored members and judge nothing, classified when reviewed
- * groups started running (#13824 A3a): none of them runs anything on a group's
- * devices, so they keep reading stored members. Named so a later change is seen.
- * (`services/securityScanSweepTargets.ts`, which queues scans on a group's
- * devices, reads them through the shared reader's protective form instead.)
+ * Every other file that selects `device_group_memberships`, with what it does
+ * with the rows (#13824 A3a, completed in A3c #13950). The rule: a path that
+ * selects devices to ACT on through a group (run, install, remove, change,
+ * send to the device, suppress) reads the group's execution members through
+ * the shared reader: admitted devices for a reviewed group, nobody for a
+ * refused group, stored members for an ordinary group. A path that only shows,
+ * counts, authorizes, maintains the rows themselves, or applies a restrict-only
+ * or protective feature (CONFIG_POLICY_FEATURE_TRUST_TIER `protective`) may keep
+ * the stored members, and is named here with why. None of them judges groups:
+ * a file that judges reads through the shared reader. A new reader fails the
+ * test until it moves to the reader or is named here.
  */
-const CLASSIFIED_STORED_READERS: Record<string, string> = {
-  // manage_groups: shows a group with its stored members (its execution summary labels a
-  // reviewed group's count), and checks the caller may change each member it adds or removes.
-  'services/aiToolsFleet.ts': 'displays stored members and checks membership writes; runs nothing',
-  // A fleet design's drift report counts the devices its assignments reach.
-  'services/fleetDesign/drift.ts': 'counts assigned devices for a drift report; runs nothing',
+type StoredUse = 'shows' | 'protects' | 'maintains' | 'authorizes' | 'rules' | 'schema';
+const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
+  // The table itself, and the registries that name it.
+  'db/schema/devices.ts': { use: 'schema', why: 'defines the table' },
+  'services/deviceCascadeTables.ts': { use: 'schema', why: 'names the table in the device cascade list' },
+  'services/orgMergeRegistry.ts': { use: 'schema', why: 'names the table in the org merge registry' },
+  'services/tenantExportPolicyRegistry.ts': { use: 'schema', why: 'names the table in the tenant export policy' },
+  'services/deviceInstallBoundary/classification.ts': { use: 'schema', why: 'names the table in the install-boundary classification' },
+  'services/deviceInstallBoundary/orgMoveParity.ts': { use: 'schema', why: 'names the table in the org move parity list' },
+  // Writing and evaluating the rows.
+  'services/groupMembership.ts': { use: 'maintains', why: 'evaluates group rules and writes, pins and removes membership rows' },
+  'services/deviceMembershipDiff.ts': { use: 'maintains', why: 'computes and applies a device\'s membership diff' },
+  'services/partnerGroupEvaluation.ts': { use: 'maintains', why: 'reconciles a partner group\'s rows with its rule' },
+  'jobs/decommissionedGroupMembershipReconcile.ts': { use: 'maintains', why: 'queues re-evaluation of groups holding decommissioned devices' },
+  'services/deviceGroupDelete.ts': { use: 'maintains', why: 'deletes a group\'s rows and re-evaluates the devices it held' },
+  'services/deviceGroupSave.ts': { use: 'maintains', why: 'counts and rewrites a group\'s rows on save' },
+  'services/deviceOrgMove/moveDeviceOrgInTransaction.ts': { use: 'maintains', why: 'removes a moving device\'s rows' },
+  'services/tenantCascade.ts': { use: 'maintains', why: 'deletes rows with their tenant' },
+  'services/filterEngine.ts': { use: 'rules', why: 'compiles a rule\'s group condition; an execution path that takes a filter naming a group has it judged first (`deploymentTargetResolver.ts`)' },
+  'routes/groups.ts': { use: 'shows', why: 'lists and counts a group\'s members for the group views, and checks a row before a pin or removal' },
+  'services/fleetDesign/apply.ts': { use: 'maintains', why: 'sets the members of the static group a fleet design owns' },
+  'services/fleetDesign/rollback.ts': { use: 'maintains', why: 'restores the members of the static group a fleet design owns' },
+  'services/fleetDesign/preview.ts': { use: 'shows', why: 'shows how a fleet design apply changes the members of its own static group' },
+  'services/fleetDesign/applyTargets.ts': { use: 'shows', why: 'fingerprints the members a fleet design apply was previewed with, to refuse a stale apply' },
+  'services/fleetDesign/drift.ts': { use: 'shows', why: 'counts assigned devices for a drift report; runs nothing' },
+  // Showing and counting.
+  'routes/devices/core.ts': { use: 'shows', why: 'filters the device list by group and lists a device\'s groups' },
+  'services/deviceListQuery/groups.ts': { use: 'shows', why: 'filters device list queries by group' },
+  'routes/partnerApi/devices.ts': { use: 'shows', why: 'lists each device\'s groups in the partner API device list' },
+  'routes/analytics.ts': { use: 'shows', why: 'measures an SLA definition over a group\'s devices for a report' },
+  'routes/monitorDefinitions.ts': { use: 'shows', why: 'lists the devices a monitor\'s policies are assigned to, for the monitor view' },
+  'services/maintenanceWindowProjection.ts': { use: 'shows', why: 'projects the next maintenance window for display' },
+  'services/aiToolsFleet.ts': { use: 'shows', why: 'manage_groups shows a group with its stored members (its execution summary labels a reviewed group\'s count), and checks the caller may change each member it adds or removes' },
+  'services/aiAgents/designEvidence.ts': { use: 'shows', why: 'gathers group names as evidence for a design write-up' },
+  'services/contacts/responsibilities.ts': { use: 'shows', why: 'finds the contacts responsible for a device through its groups' },
+  'services/monitors/conversion/convert.ts': { use: 'shows', why: 'previews what converting legacy alert rules to monitors changes per device' },
+  'services/monitors/conversion/legacyBaseline.ts': { use: 'shows', why: 'reads the legacy alerting baseline a conversion is compared against' },
+  // Authorizing.
+  'services/configPolicyCodeAuthoring.ts': { use: 'authorizes', why: 'checks which assignments a policy being authored could take over' },
+  // Protective features and detection.
+  'services/deviceHierarchy.ts': { use: 'protects', why: 'loads the stored groups the protective heartbeat resolvers match on; the execution-gated ones judge them (`executionGatedAssignments.ts`)' },
+  'services/peripheralEffectivePolicy.ts': { use: 'protects', why: 'peripheral_control is protective: a device\'s peripheral policy from its stored groups' },
+  'jobs/peripheralJobs.ts': { use: 'protects', why: 'which devices to re-push peripheral policy to; each push resolves the device\'s own policy (peripheralEffectivePolicy.ts), so a narrower list would leave a stored member\'s policy stale' },
+  'services/oemUpdates/resolver.ts': { use: 'protects', why: 'oem_updates is protective; its maintenance gate reads the execution-gated maintenance answer' },
+  'services/oemUpdates/policySideStore.ts': { use: 'protects', why: 'oem_updates is protective: the per-device policy side row from its stored groups' },
+  'services/timeSync/settings.ts': { use: 'protects', why: 'time_sync is protective' },
+  'services/workloads/settings.ts': { use: 'protects', why: 'workload_inventory is protective (read-only enumeration)' },
+  'services/warrantyPolicyResolution.ts': { use: 'protects', why: 'warranty is protective (informational alerts)' },
+  'services/alertService.ts': { use: 'protects', why: 'chooses which alert rules evaluate a device: detection; a monitor that acts is resolved through monitorResolver.ts' },
+  'jobs/backupSlaWorker.ts': { use: 'protects', why: 'measures backup SLA compliance over a group\'s devices: detection' },
+};
+
+/**
+ * Readers that act on a group's devices and read through the shared reader
+ * since #13950, each with the call it reads through. None of them selects
+ * memberships itself.
+ */
+const ACTING_READERS: Record<string, RegExp> = {
+  'routes/endpointMessages/resolveTargets.ts': /\breadExecutionGroupMembers\s*\(/,
+  'services/monitors/monitorResolver.ts': /\bkeepExecutionGroupAssignments\s*\(/,
+  'services/helperSettings.ts': /\bexecutionCandidatesWithLink\s*\(/,
+  'routes/agents/helpers.ts': /\bexecutionCandidatesWithLink\s*\(/,
+  'services/aiAgents/runResourceScope.ts': /\bexecutionGroupsAmong\s*\(/,
+  'services/aiAgents/runService.ts': /\bexecutionGroupsAmong\s*\(/,
+  'services/aiAgents/ticketWorkAdmission.ts': /\bexecutionGroupsAmong\s*\(/,
+  'services/executionGatedAssignments.ts': /\bexecutionGroupsForDevice\s*\(/,
+  'services/softwarePolicyRemediationPreview.ts': /\bresolveSoftwarePolicyCoverage\s*\(/,
 };
 
 /** Callers of the judge that read no members at all: they only word warnings. Named so a later change is seen. */
@@ -137,8 +204,22 @@ describe('execution member reads', () => {
     }
   });
 
+  it('every file that selects device_group_memberships is the shared reader, a named judge, or a classified stored reader', () => {
+    const readers = files.filter((path) => SELECTS_MEMBERSHIPS.test(code(path))).map(rel).sort();
+    const named = ['services/executionGroupMemberRows.ts', ...Object.keys(ALLOWED), ...Object.keys(STORED_MEMBER_READERS)].sort();
+    expect(readers, 'an unclassified reader: read through the shared reader if it acts, or name it with why').toEqual(named);
+  });
+
+  it('the readers that act read through the shared reader and select no memberships themselves', () => {
+    for (const [path, call] of Object.entries(ACTING_READERS)) {
+      const source = code(join(apiSrc, path));
+      expect(call.test(source), `${path} reads through the shared reader`).toBe(true);
+      expect(SELECTS_MEMBERSHIPS.test(source), `${path} selects no memberships`).toBe(false);
+    }
+  });
+
   it('the classified stored-member readers still select memberships and judge nothing', () => {
-    for (const path of Object.keys(CLASSIFIED_STORED_READERS)) {
+    for (const path of Object.keys(STORED_MEMBER_READERS)) {
       const source = code(join(apiSrc, path));
       expect(SELECTS_MEMBERSHIPS.test(source), `${path} selects memberships`).toBe(true);
       expect(JUDGES.test(source), `${path} judges no groups (a judging file reads through the shared reader)`).toBe(false);
