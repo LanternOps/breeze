@@ -299,7 +299,7 @@ To target these devices, build the group on fields Breeze accepts for targeting,
 
 ## Reviewed groups
 
-A device group whose rules use a field the device reports about itself (hostname, tags, device role, custom fields, installed software and the others [listed above](#dynamic-groups-as-execution-targets)), or that references such a group, is a **reviewed group**. Its rule proposes devices; a person admits them. Jobs on a reviewed group (scripts, automations, software policies, update rings, the execution-gated policy features and flows) run only on admitted devices. Nothing is admitted automatically, and the AI assistant cannot admit.
+A device group whose rules use a field the device reports about itself (hostname, tags, device role, custom fields, installed software and the others [listed above](#dynamic-groups-as-execution-targets)), or that references such a group, is a **reviewed group**. Its rule proposes devices; a person admits them. Jobs on a reviewed group (scripts, automations, software policies and their installs and removals, configuration-policy maintenance windows, update rings, the execution-gated policy features and flows) run only on admitted devices. Nothing is admitted automatically, and the AI assistant cannot admit.
 
 A device that matches the rule but is not admitted yet is still restricted by the group, as [above](#dynamic-groups-as-execution-targets): a containment, remote-access or Assist policy assigned through the group can narrow what it gets, but grants it nothing until it is admitted.
 

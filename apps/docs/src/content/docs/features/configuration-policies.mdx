@@ -465,7 +465,9 @@ A policy feature that runs something (automations, scripts and the other executi
 
 A scheduled policy automation on a reviewed group records how many of the group's devices were not admitted. When none is admitted, the slot is recorded as skipped with reason `no_admitted_members`: the policy runs on a reviewed device group and no device of it is admitted yet; admit devices from the group's review list.
 
-Patch policies are protective: a group assignment reaches every stored member and, for a reviewed group, its admitted devices too. A device's winning patch policy is decided over the same groups.
+A software policy assigned to a reviewed group installs and removes software only on the group's admitted devices. The devices it applies to (the compliance check and its **Applies to** count) and each device's winning software policy are both decided over the groups the device runs in, so they agree. The same winner decides PAM elevation rules that come from a software policy. A configuration-policy maintenance window assigned to a reviewed group applies to its admitted devices in the same way. A member that is waiting or dismissed takes its software policy and maintenance window from the broader assignment.
+
+Patch policies are protective: a group assignment reaches every stored member and, for a reviewed group, its admitted devices too. A device's winning patch policy is decided over the same groups. Scheduled security scans, peripheral control and the Wake-on-LAN status list also keep covering every stored member of a group.
 
 ## Per-device compliance status
 
