@@ -99,7 +99,7 @@ describe('TicketRequesterBlock requester contact trust', () => {
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
       expect(onSave).toHaveBeenCalledWith({
         submittedBy: null, submitterName: 'New Person', submitterEmail: email || null,
-        ...(optIn ? { saveRequesterContact: true } : { requesterContactId: null }),
+        ...(email ? (optIn ? { saveRequesterContact: true } : {}) : { requesterContactId: null }),
       });
     });
 

@@ -2896,7 +2896,7 @@ describe('TicketWorkbench requester editing + device link', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1', expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ submittedBy: null, submitterName: 'Jane Doe', submitterEmail: 'bob@acme.test', requesterContactId: null })
+        body: JSON.stringify({ submittedBy: null, submitterName: 'Jane Doe', submitterEmail: 'bob@acme.test' })
       }));
     });
   });

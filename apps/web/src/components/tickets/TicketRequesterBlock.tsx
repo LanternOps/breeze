@@ -107,7 +107,9 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     } else if (reqSel === MANUAL_REQUESTER) {
       patch = {
         submittedBy: null, submitterName: reqName.trim() || null, submitterEmail: reqEmail.trim() || null,
-        ...(reqEmail.trim() && saveRequesterContact ? { saveRequesterContact: true } : { requesterContactId: null }),
+        ...(reqEmail.trim()
+          ? (saveRequesterContact ? { saveRequesterContact: true } : {})
+          : { requesterContactId: null }),
       };
     } else {
       patch = { submittedBy: null, submitterName: null, submitterEmail: null, requesterContactId: null };
