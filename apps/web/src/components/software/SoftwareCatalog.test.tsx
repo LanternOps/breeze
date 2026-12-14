@@ -79,9 +79,13 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
   }),
 }));
 
-const perms = vi.hoisted(() => ({ can: (_resource: string, _action: string): boolean => true }));
+const perms = vi.hoisted(() => ({
+  can: (_resource: string, _action: string): boolean => true,
+  // `undefined` while the account's permissions are still loading.
+  list: [] as unknown[] | undefined,
+}));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => perms.can(r, a) }),
+  usePermissions: () => ({ permissions: perms.list, can: (r: string, a: string) => perms.can(r, a) }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -830,6 +834,30 @@ describe('SoftwareCatalog deploy hand-off by reference (#13852)', () => {
     showToast.mockReset();
     window.sessionStorage.clear();
     perms.can = () => true;
+    perms.list = [];
+  });
+
+  it('says the selection is gone when a stored selection holds no devices', async () => {
+    routeWithTargets();
+    setHash(`deploy=@${putSelection({ mode: 'ids', ids: [] })}`);
+    render(<SoftwareCatalog />);
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'The device selection is no longer available. Select the devices again on the Devices page.',
+      }),
+    );
+    expect(screen.queryByTestId('wizard')).not.toBeInTheDocument();
+  });
+
+  it('resolves a matching selection while the account\'s permissions are still loading', async () => {
+    perms.can = () => false;
+    perms.list = undefined;
+    routeWithTargets();
+    setHash(`deploy=@${putSelection({ mode: 'matching', query: QUERY, excluded: [] })}`);
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('software-deploy-matching-confirm')).toBeInTheDocument();
+    expect(targetsBodies).toHaveLength(1);
   });
 
   it('opens the wizard with every id of a stored selection and deletes it', async () => {

@@ -321,12 +321,20 @@ function deploySoftwareHandoff(t: DeviceTranslation): DeviceActionHandler {
             ids: targets.ids.filter((_, i) => targets.facts[i]?.class === 'agent').map(deviceIdOf),
           }
         : { mode: 'matching', query: targets.query, excluded: targets.excluded };
+    if (selection.mode === 'ids' && selection.ids.length === 0) {
+      showToast({
+        type: 'error',
+        message: t('common:list.bulk.noneEligible', { action: t('devices:deviceListV2.actions.deploySoftware') }),
+      });
+      return;
+    }
     let path: string;
     try {
       path = deployHandoffPath(putSelection(selection));
     } catch (err) {
       if (!(err instanceof SelectionHandoffError)) throw err;
       if (selection.mode === 'ids' && selection.ids.length <= LEGACY_DEPLOY_HASH_MAX_IDS) {
+        console.warn('[devices] the deploy selection could not be stored; it goes in the link instead', err);
         path = `/software#deploy=${selection.ids.join(',')}`;
       } else {
         console.error('[devices] the deploy selection could not be stored', err);

@@ -475,6 +475,17 @@ describe('OrgDevicesTab with the device_list_v2 preview', () => {
     expect(screen.queryByTestId('org-devices-list-v2-table-sort-role')).toBeNull();
   });
 
+  it('stays pinned to the record org while the switcher points at another org', async () => {
+    useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false } as never);
+    const queries = serveQuery([summaryRow()]);
+    const { orgFetch } = makeRecordingOrgFetch({});
+    render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" orgFetch={orgFetch} />);
+    await screen.findAllByText('acme-laptop-01');
+    expect(queries.length).toBeGreaterThan(0);
+    for (const query of queries) expect(query.scope).toEqual({ orgIds: [RECORD_ORG] });
+    expect(screen.queryByTestId('org-devices-list-v2-table-sort-organization')).toBeNull();
+  });
+
   it('keeps the list settings under org.devices', async () => {
     serveQuery([summaryRow()]);
     const { orgFetch } = makeRecordingOrgFetch({});

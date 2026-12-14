@@ -450,6 +450,16 @@ describe('deploy-software hand-off', () => {
     expect(takeSelection(nonce)).toEqual({ mode: 'ids', ids: ['dev-0', 'dev-1', 'dev-2'] });
   });
 
+  it('says nothing applies and stays put when no ticked row is an agent', async () => {
+    const rows = [row({ id: 'net-1', class: 'network' })];
+    await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
+    expect(nav.navigateTo).not.toHaveBeenCalled();
+    expect(nav.showToast).toHaveBeenCalledWith({
+      type: 'error',
+      message: i18n.t('common:list.bulk.noneEligible', { action: t('deviceListV2.actions.deploySoftware') }),
+    });
+  });
+
   it('carries 600 ticked agents as 600', async () => {
     const rows = Array.from({ length: 600 }, (_, i) => row({ id: `dev-${i}` }));
     await action('deploy-software').run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });

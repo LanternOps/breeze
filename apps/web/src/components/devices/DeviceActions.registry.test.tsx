@@ -133,6 +133,18 @@ describe('labels come from the registry', () => {
   });
 });
 
+describe('the list\'s rules these cases rely on', () => {
+  it('queues Run script for an offline agent and refuses it only for a removed one (#13116)', () => {
+    expect(listReason('run-script', 'offline')).toBeUndefined();
+    expect(listReason('run-script', 'decommissioned')).toBeDefined();
+  });
+
+  it('needs an online agent for Connect', () => {
+    expect(listReason('connect', 'online')).toBeUndefined();
+    expect(listReason('connect', 'offline')).toBeDefined();
+  });
+});
+
 describe.each(STATUSES)('a %s agent: the record page gives the list\'s reason', (status) => {
   it('Run script is disabled exactly when the list disables it, with the same reason (#13116)', () => {
     render(<DeviceActions device={{ ...base, status }} />);

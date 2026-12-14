@@ -273,20 +273,22 @@ export default function SoftwareCatalog() {
     closeDeployWizard();
     openDeploymentDetail(id);
   };
-  // The registry's Deploy software (#13852): the confirm's label, and whether
-  // this account may deploy at all. `permissions` is what `can` reads.
+  // The registry's Deploy software (#13852): the confirm's label and limits.
+  // The server checks the deploy itself; this page refuses a handed-over
+  // selection up front only once the account's permissions are known and do
+  // not include deploying, so a slow permissions read never drops it.
   const deployAction = useMemo(
-    () => deviceActionFor("deploy-software", { t: tDevices, can }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tDevices, permissions],
+    () => deviceActionFor("deploy-software", { t: tDevices, can: () => true }),
+    [tDevices],
   );
+  const deployPermitted =
+    permissions === undefined || deviceActionFor("deploy-software", { t: tDevices, can }) !== null;
   const openDeployForDevices = (ids: string[]) => {
     setDeployCatalogId(undefined); // no package preselected — user picks first
     setDeployDeviceIds(ids);
     setShowDeployWizard(true);
   };
-  // An "all matching" selection handed over by the device list, waiting for
-  // the account's permissions before it is resolved.
+  // An "all matching" selection handed over by the device list, to resolve.
   const [matchingHandoff, setMatchingHandoff] = useState<Extract<
     HandoffSelection<DeviceListQuery>,
     { mode: "matching" }
@@ -312,6 +314,7 @@ export default function SoftwareCatalog() {
       }
       if (selection.mode === "ids") {
         if (selection.ids.length > 0) openDeployForDevices(selection.ids);
+        else showToast({ type: "warning", message: i18n.t("devices:deviceListV2.deploy.selectionGone") });
         return;
       }
       setMatchingHandoff(selection);
@@ -321,17 +324,15 @@ export default function SoftwareCatalog() {
     return () => window.removeEventListener("hashchange", consumeDeployHash);
   }, []);
   // Resolve a handed-over "all matching" selection on the server, for
-  // deploy-software, once the account's permissions are known. A newer
-  // hand-off, or leaving the page, drops an older answer.
-  const permissionsKnown = permissions !== undefined;
+  // deploy-software. A newer hand-off, or leaving the page, drops an older answer.
   const resolveSeq = useRef(0);
   useEffect(() => () => {
     resolveSeq.current += 1;
   }, []);
   useEffect(() => {
-    if (!matchingHandoff || !permissionsKnown) return;
+    if (!matchingHandoff) return;
     setMatchingHandoff(null);
-    if (!deployAction) {
+    if (!deployPermitted || !deployAction) {
       showToast({ type: "error", message: i18n.t("devices:deviceListV2.deploy.unavailable") });
       return;
     }
@@ -352,7 +353,7 @@ export default function SoftwareCatalog() {
         });
       },
     );
-  }, [matchingHandoff, permissionsKnown, deployAction]);
+  }, [matchingHandoff, deployPermitted, deployAction]);
   // #6960: consume #versions=<catalogId> once the catalog is loaded — open that
   // package on its Versions tab (an unknown id opens nothing), then clear the
   // hash so a refresh doesn't re-open it.
