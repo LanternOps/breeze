@@ -1,7 +1,8 @@
-import type { AssistRecipient, AssistRecipients, StartBody, StartFailure } from '../../services/assistStart';
+import type { AssistRecipient, AssistRecipients, StartBody, StartFailure, startAssistRequest } from '../../services/assistStart';
+import { messageLimit, startErrorCopy } from './startChatCopy';
 
 export const subjectLimit = 120;
-export const messageLimit = 10000;
+export { messageLimit };
 
 export function orderRecipients(recipients: AssistRecipient[]): AssistRecipient[] {
   return [...recipients].sort((a, b) =>
@@ -54,6 +55,19 @@ export function reconcileRecipients(draft: StartChatDraft, recipients: AssistRec
 
 export function afterFailure(draft: StartChatDraft, reason: StartFailure['reason']): StartChatDraft {
   return reason === 'nonce_conflict' ? { ...draft, clientNonce: null } : draft;
+}
+
+export function planOutcome(attempt: { draft: StartChatDraft }, result: Awaited<ReturnType<typeof startAssistRequest>>) {
+  if (result.ok) {
+    return {
+      kind: 'open', ticketId: result.ticketId,
+      options: { composeMode: 'reply', focusComposer: true, joinLive: true },
+    } as const;
+  }
+  return {
+    kind: 'retry', draft: afterFailure(attempt.draft, result.reason),
+    error: startErrorCopy(result), reload: result.reason === 'recipient_changed',
+  } as const;
 }
 
 // Store the nonce before dispatch. An ambiguous result must replay the same request.

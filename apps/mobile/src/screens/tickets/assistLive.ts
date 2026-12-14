@@ -2,6 +2,7 @@ import type { PresenceResult } from '../../services/assistPresence';
 
 export const LIVE_HEARTBEAT_MS = 20_000;
 export const LIVE_REFRESH_MS = 3_000;
+export const LIVE_HIDDEN_MS = 25_000;
 export const LIVE_TTL_MS = 45_000;
 
 type Holder = { name: string; self: boolean };
@@ -32,8 +33,22 @@ export function createLiveSession(deps: LiveDeps) {
   let heartbeat: ReturnType<typeof setTimeout> | undefined;
   let refresh: ReturnType<typeof setTimeout> | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
+  let hidden: ReturnType<typeof setTimeout> | undefined;
+  // The screen can be hidden before a join resolves; live then starts its hidden countdown at once.
+  let screenHidden = false;
+
+  function clearHidden() {
+    deps.clearTimeout(hidden);
+    hidden = undefined;
+  }
+
+  function armHidden() {
+    if (!screenHidden || state.kind !== 'live' || !isCurrent(state) || hidden !== undefined) return;
+    hidden = deps.setTimeout(() => { void leave('away'); }, LIVE_HIDDEN_MS);
+  }
 
   function stopTimers() {
+    clearHidden();
     deps.clearTimeout(heartbeat);
     deps.clearTimeout(refresh);
     deps.clearTimeout(expiry);
@@ -116,6 +131,7 @@ export function createLiveSession(deps: LiveDeps) {
     refresh = deps.setTimeout(refreshThread, LIVE_REFRESH_MS);
     scheduleExpiry();
     change(active);
+    armHidden();
   }
 
   async function join(opts?: Parameters<typeof api.joinPresence>[1]) {
@@ -171,6 +187,14 @@ export function createLiveSession(deps: LiveDeps) {
     switchHere: () => join(takeoverOnSwitch ? { takeover: true, switchTicket: true } : { switchTicket: true }),
     leave: () => leave('left'),
     onBackground: () => leave('away'),
+    onHidden() {
+      screenHidden = true;
+      armHidden();
+    },
+    onVisible() {
+      screenHidden = false;
+      clearHidden();
+    },
     dispose() {
       disposed = true;
       stopTimers();

@@ -53,10 +53,12 @@ it.each([
   [404, { code: 'not_found' }, 'error'],
   [429, { error: 'slow down' }, 'error'],
   [409, { error: 'ticket_closed' }, 'error'],
-  [409, { code: 'presence_held' }, 'error'],
+  [409, { code: 'presence_held' }, 'presence_held'],
 ] as const)('maps %i %j to %s', async (statusCode, body, code) => {
   coreRequest.mockRejectedValueOnce({ statusCode, body });
-  expect(await renewPresence('t1', 'c1')).toEqual({ ok: false, code });
+  expect(await renewPresence('t1', 'c1')).toEqual({
+    ok: false, code, ...(code === 'presence_held' && { liveName: '' }),
+  });
 });
 
 it('handles network failures', async () => {
@@ -89,4 +91,29 @@ it('preserves the parsed refusal alongside existing ApiError fields', async () =
 it('can confirm both conflicts in a single join', async () => {
   await joinPresence('t1', { takeover: true, switchTicket: true });
   expect(coreRequest).toHaveBeenCalledWith(path + 'client=mobile&takeover=1&switch=1', { method: 'PUT' });
+});
+
+it.each([
+  {},
+  { live: response.live, expiresInMs: 45000, previous: null },
+  { ...response, live: {} },
+  { ...response, expiresInMs: '45' },
+  { ...response, previous: {} },
+])('rejects malformed success %j', async body => {
+  coreRequest.mockResolvedValueOnce(body);
+  expect(await joinPresence('t1')).toEqual({ ok: false, code: 'error' });
+});
+
+it('accepts an omitted previous holder', async () => {
+  coreRequest.mockResolvedValueOnce({ claimId: 'c1', live: response.live, expiresInMs: 45000 });
+  expect(await joinPresence('t1')).toEqual(success);
+});
+
+it.each([
+  { code: 'presence_held' },
+  { code: 'presence_taken', live: {} },
+  { code: 'presence_moved', live: { name: 42 } },
+])('preserves a nameless conflict %j', async body => {
+  coreRequest.mockRejectedValueOnce({ statusCode: 409, body });
+  expect(await joinPresence('t1')).toEqual({ ok: false, code: body.code, liveName: '' });
 });

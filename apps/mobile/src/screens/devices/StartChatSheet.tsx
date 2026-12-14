@@ -6,13 +6,13 @@ import {
 
 import { navigateToTicket, navigationRef } from '../../navigation/navigationRef';
 import {
-  getAssistRecipients, startAssistRequest, startFailure, type AssistRecipients,
+  getAssistRecipients, startAssistRequest, type AssistRecipients,
 } from '../../services/assistStart';
 import { radii, spacing, type, useApprovalTheme } from '../../theme';
-import { chatCopy as copy, explanationSentence, messageLimitCopy, refusalCopy, startErrorCopy } from './startChatCopy';
+import { chatCopy as copy, explanationSentence, loadErrorCopy, messageLimitCopy, refusalCopy } from './startChatCopy';
 import {
-  afterFailure, canSend, chatAvailability, createStartChatDraft, editDraft, initialRecipient,
-  orderRecipients, prepareSend, reconcileRecipients, subjectLimit, type StartChatDraft,
+  canSend, chatAvailability, createStartChatDraft, editDraft, initialRecipient,
+  orderRecipients, planOutcome, prepareSend, reconcileRecipients, subjectLimit, type StartChatDraft,
 } from './startChatForm';
 
 interface Props {
@@ -42,7 +42,7 @@ export function StartChatSheet({ deviceId, hostname, offline }: Props) {
         ? reconcileRecipients(previous, recipients)
         : createStartChatDraft(initialRecipient(recipients)));
     }).catch(error => {
-      if (current) setLoadError(startErrorCopy(startFailure(error)));
+      if (current) setLoadError(loadErrorCopy(error));
     });
     return () => { current = false; };
   }, [deviceId, revision]);
@@ -88,14 +88,15 @@ export function StartChatSheet({ deviceId, hostname, offline }: Props) {
     const result = await startAssistRequest(deviceId, attempt.body);
     inFlight.current = false;
     setSending(false);
-    if (result.ok) {
+    const outcome = planOutcome(attempt, result);
+    if (outcome.kind === 'open') {
       close();
-      navigateToTicket(result.ticketId, { composeMode: 'reply', focusComposer: true, joinLive: true });
+      navigateToTicket(outcome.ticketId, outcome.options);
       return;
     }
-    setDraft(afterFailure(attempt.draft, result.reason));
-    setSendError(startErrorCopy(result));
-    if (result.reason === 'recipient_changed') reload();
+    setDraft(outcome.draft);
+    setSendError(outcome.error);
+    if (outcome.reload) reload();
   }
 
   const field = {

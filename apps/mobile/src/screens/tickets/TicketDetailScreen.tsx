@@ -363,7 +363,10 @@ function TicketDetail({ route }: { route: DetailRoute }) {
     const markRead = () => {
       void markTicketRepliesRead(ticketId)
         .then(() => dispatch(markRepliesRead(ticketId)))
-        .catch(() => console.warn('Could not mark ticket replies read', ticketId));
+        .catch(error => {
+          const status = typeof error?.statusCode === 'number' ? error.statusCode : error?.name ?? 'Error';
+          console.warn('Could not mark ticket replies read', ticketId, status);
+        });
     };
     if (AppState.currentState === 'active') markRead();
     const subscription = AppState.addEventListener('change', next => {

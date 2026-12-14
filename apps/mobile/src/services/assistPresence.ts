@@ -21,10 +21,7 @@ function refusal(error: unknown): PresenceResult {
       case 'presence_held':
       case 'presence_moved':
       case 'presence_taken':
-        if (isRecord(live) && typeof live.name === 'string') {
-          return { ok: false, code, liveName: live.name };
-        }
-        break;
+        return { ok: false, code, liveName: isRecord(live) && typeof live.name === 'string' ? live.name : '' };
       case 'live_elsewhere':
         if (ticket === null) return { ok: false, code, ticketId: null, ticketNumber: null };
         if (isRecord(ticket) && typeof ticket.id === 'string' && typeof ticket.number === 'string') {
@@ -46,10 +43,10 @@ function endpoint(ticketId: string) {
 async function put(ticketId: string, query: string): Promise<PresenceResult> {
   try {
     const { claimId, live, previous, expiresInMs } = await coreRequest<{
-      claimId: string; live: { name: string }; previous: { name: string } | null; expiresInMs: number;
+      claimId: string; live: { name: string }; previous?: { name: string } | null; expiresInMs: number;
     }>(endpoint(ticketId) + query, { method: 'PUT' });
     if (!claimId || typeof claimId !== 'string' || typeof live?.name !== 'string'
-      || typeof expiresInMs !== 'number' || (previous !== null && typeof previous?.name !== 'string')) {
+      || typeof expiresInMs !== 'number' || (previous != null && typeof previous.name !== 'string')) {
       return { ok: false, code: 'error' };
     }
     return { ok: true, claimId, liveName: live.name, previousName: previous?.name ?? null, expiresInMs };

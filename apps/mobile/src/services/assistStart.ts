@@ -1,4 +1,4 @@
-import { coreRequest, type ApiError } from './api';
+import { ApiError, coreRequest } from './api';
 
 export type AssistStartRefusal =
   | 'requests_off' | 'messaging_off' | 'agent_unsupported' | 'no_recipient'
@@ -31,8 +31,12 @@ export type StartFailure =
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'network' | 'error'; message?: string };
 
-export function getAssistRecipients(deviceId: string): Promise<AssistRecipients> {
-  return coreRequest(`/devices/${encodeURIComponent(deviceId)}/assist-recipients`);
+export async function getAssistRecipients(deviceId: string): Promise<AssistRecipients> {
+  const body = await coreRequest<AssistRecipients>(`/devices/${encodeURIComponent(deviceId)}/assist-recipients`);
+  if (!body || typeof body !== 'object' || typeof body.available !== 'boolean' || !Array.isArray(body.recipients)) {
+    throw new ApiError({ code: 'bad_response', message: 'Invalid account response.' });
+  }
+  return body;
 }
 
 export function startFailure(error: unknown): StartFailure {

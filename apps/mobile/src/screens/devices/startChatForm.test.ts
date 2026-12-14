@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import {
   canSend, chatAvailability, createStartChatDraft, editDraft, initialRecipient, orderRecipients,
-  prepareSend, reconcileRecipients, afterFailure, subjectFromMessage,
+  planOutcome, prepareSend, reconcileRecipients, afterFailure, subjectFromMessage,
 } from './startChatForm';
-import { explanationSentence, messageLimitCopy, refusalCopy, startErrorCopy } from './startChatCopy';
+import { explanationSentence, loadErrorCopy, messageLimitCopy, refusalCopy, startErrorCopy } from './startChatCopy';
 
 const dana = { ref: 'd', displayName: 'Dana', openRequests: [] };
 const sam = { ref: 's', displayName: 'Sam', signedInNow: true, openRequests: [] };
@@ -84,4 +84,30 @@ it('explains an oversized paste without truncating the draft', () => {
   expect(prepareSend(oversized, () => 'unused')).toBeNull();
   expect(messageLimitCopy(oversized.message)).toContain('10,000');
   expect(messageLimitCopy(message.slice(1))).toBeNull();
+});
+
+const loadFallback = 'Could not load the OS accounts. Try again.';
+it.each([
+  [new Error('offline'), 'Check your connection and try again.'],
+  [{ statusCode: 404 }, 'This device could not be found.'],
+  [{ statusCode: 403, body: { error: 'human_session_required' } }, 'Sign in with a technician account to start a chat.'],
+  [{ statusCode: 403 }, loadFallback],
+  [{ statusCode: 500 }, loadFallback],
+  [{ code: 'bad_response' }, loadFallback],
+] as const)('explains account load failures %j', (error, expected) => {
+  expect(loadErrorCopy(error)).toBe(expected);
+});
+
+it('opens a successful chat ready for a live reply', () => {
+  expect(planOutcome({ draft: sent }, { ok: true, ticketId: 't1', ticketNumber: 'T-1' })).toStrictEqual({
+    kind: 'open', ticketId: 't1', options: { composeMode: 'reply', focusComposer: true, joinLive: true },
+  });
+});
+
+it.each(['recipient_changed', 'nonce_conflict', 'network', 'error'] as const)('plans a retry after %s', reason => {
+  const failure = { ok: false, reason } as const;
+  const expected = { ...sent, clientNonce: reason === 'nonce_conflict' ? null : 'first' };
+  expect(planOutcome({ draft: sent }, failure)).toStrictEqual({
+    kind: 'retry', draft: expected, error: startErrorCopy(failure), reload: reason === 'recipient_changed',
+  });
 });

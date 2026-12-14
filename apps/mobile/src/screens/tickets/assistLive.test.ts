@@ -247,3 +247,80 @@ it('keeps an explicit takeover when the server also requires a switch', async ()
   expect(api.joinPresence).toHaveBeenLastCalledWith('t1', { takeover: true, switchTicket: true });
   expect(session.state).toEqual(live);
 });
+
+it('keeps renewing when visible again after 24,999 ms', async () => {
+  const { session, api } = setup();
+  await session.join();
+  session.onHidden();
+  await advance(24_999);
+  session.onVisible();
+  await advance(15_001);
+  expect(session.state).toEqual(live);
+  expect(api.renewPresence).toHaveBeenCalledTimes(2);
+  expect(api.leavePresence).not.toHaveBeenCalled();
+});
+
+it('releases once at 25,000 ms from the first blur and stops all timers', async () => {
+  const { session, api } = setup();
+  await session.join();
+  session.onHidden();
+  await advance(10_000);
+  session.onHidden();
+  await advance(14_999);
+  expect(api.leavePresence).not.toHaveBeenCalled();
+  await advance(1);
+  expect(api.leavePresence).toHaveBeenCalledExactlyOnceWith('t1', 'c1');
+  expect(session.state).toEqual({ kind: 'ended', reason: 'away' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('ignores blur while idle', async () => {
+  const { session, api } = setup();
+  session.onHidden();
+  expect(vi.getTimerCount()).toBe(0);
+  await advance(25_000);
+  for (const call of Object.values(api)) expect(call).not.toHaveBeenCalled();
+});
+
+it.each(['live', 'joining'])('releases on unmount while %s without notifying after disposal', async phase => {
+  const { session, api, onChange } = setup();
+  const request = pending();
+  if (phase === 'joining') api.joinPresence.mockReturnValueOnce(request.promise);
+  const joining = session.join();
+  if (phase === 'live') await joining;
+  void session.leave();
+  session.dispose();
+  onChange.mockClear();
+  if (phase === 'joining') request.resolve(claim);
+  await joining;
+  await advance(0);
+  expect(api.leavePresence).toHaveBeenCalledExactlyOnceWith('t1', 'c1');
+  expect(onChange).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('starts the hidden countdown when a join resolves while the screen is hidden', async () => {
+  const { session, api } = setup();
+  const join = pending();
+  api.joinPresence.mockReturnValueOnce(join.promise);
+  const joining = session.join();
+  session.onHidden();
+  join.resolve(claim);
+  await joining;
+  expect(session.state).toEqual(live);
+  await advance(25000);
+  expect(api.leavePresence).toHaveBeenCalledWith('t1', 'c1');
+  expect(session.state).toEqual({ kind: 'ended', reason: 'away' });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('does not start a countdown after the screen is visible again', async () => {
+  const { session, api } = setup();
+  session.onHidden();
+  session.onVisible();
+  await session.join();
+  await advance(25000);
+  expect(api.leavePresence).not.toHaveBeenCalled();
+  expect(session.state).toEqual(live);
+  session.dispose();
+});

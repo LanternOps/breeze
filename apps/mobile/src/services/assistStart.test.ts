@@ -3,7 +3,15 @@ import { getAssistRecipients, startAssistRequest, startFailure } from './assistS
 import { createStartChatDraft, editDraft, prepareSend } from '../screens/devices/startChatForm';
 
 const coreRequest = vi.fn();
-vi.mock('./api', () => ({ coreRequest: (...args: unknown[]) => coreRequest(...args) }));
+vi.mock('expo-secure-store', () => ({}));
+vi.mock('@sentry/react-native', () => ({ captureMessage: vi.fn() }));
+vi.mock('./serverConfig', () => ({ getServerUrl: vi.fn() }));
+vi.mock('./installationId', () => ({ getOrCreateInstallationId: vi.fn() }));
+vi.mock('./csrfToken', () => ({}));
+vi.mock('./api', async importOriginal => ({
+  ...await importOriginal<typeof import('./api')>(),
+  coreRequest: (...args: unknown[]) => coreRequest(...args),
+}));
 beforeEach(() => { coreRequest.mockReset(); });
 
 const body = {
@@ -60,3 +68,10 @@ it('retries timeout and server failures with the original nonce', async () => {
   expect(coreRequest.mock.calls[1]).toEqual(coreRequest.mock.calls[0]);
   expect(generate).toHaveBeenCalledTimes(1);
 });
+
+it.each([null, 'invalid', {}, { available: 'yes', recipients: [] }, { available: true, recipients: {} }])(
+  'rejects malformed account data %j', async value => {
+    coreRequest.mockResolvedValueOnce(value);
+    await expect(getAssistRecipients('d')).rejects.toMatchObject({ name: 'ApiError', code: 'bad_response' });
+  },
+);

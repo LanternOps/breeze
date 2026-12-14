@@ -64,6 +64,7 @@ export async function registerForPushNotifications(): Promise<PushRegistrationOu
     if (typeof version === 'string' && version.length > 0 && version.length <= 50) {
       await apiRegisterPushToken(token, platform, version);
     } else {
+      console.warn('Push registered without an app version');
       await apiRegisterPushToken(token, platform);
     }
 

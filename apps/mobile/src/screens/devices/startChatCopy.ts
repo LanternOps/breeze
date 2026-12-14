@@ -1,5 +1,7 @@
 import type { AssistStartRefusal, StartFailure } from '../../services/assistStart';
-import { messageLimit } from './startChatForm';
+import type { ApiError } from '../../services/api';
+
+export const messageLimit = 10000;
 
 export function messageLimitCopy(message: string): string | null {
   return message.length > messageLimit ? 'Shorten your message to 10,000 characters or fewer.' : null;
@@ -39,6 +41,16 @@ const refusals: Record<AssistStartRefusal, string> = {
 
 export function refusalCopy(reason: AssistStartRefusal): string {
   return refusals[reason];
+}
+
+export function loadErrorCopy(error: unknown): string {
+  const { statusCode, code, body } = (error ?? {}) as Partial<ApiError>;
+  if (!statusCode && code !== 'bad_response') return startErrorCopy({ ok: false, reason: 'network' });
+  if (statusCode === 404) return startErrorCopy({ ok: false, reason: 'not_found' });
+  if (statusCode === 403 && body?.error === 'human_session_required') {
+    return startErrorCopy({ ok: false, reason: 'human_session_required' });
+  }
+  return 'Could not load the OS accounts. Try again.';
 }
 
 export function startErrorCopy(failure: StartFailure): string {

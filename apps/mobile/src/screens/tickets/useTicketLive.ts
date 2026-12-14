@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 
 import * as api from '../../services/assistPresence';
 import type { TicketDetail } from '../../services/tickets';
@@ -34,6 +35,11 @@ export function useTicketLive(ticket: TicketDetail | null, onRefresh: () => void
       current.dispose();
     };
   }, [ticketId]);
+
+  useFocusEffect(useCallback(() => {
+    session?.onVisible();
+    return () => session?.onHidden();
+  }, [session]));
 
   if (!ticket?.assist || !session) return null;
   return {
