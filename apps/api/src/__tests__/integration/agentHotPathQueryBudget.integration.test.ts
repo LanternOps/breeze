@@ -189,6 +189,13 @@ import { ExtensionContributionRegistry } from '../../extensions/contributionRegi
 import { createEnabledGate, mountExtensionGatewayWithEnabledGate } from '../../extensions/enabledGate';
 import { mountExtensionGateway } from '../../extensions/gateway';
 import { createExtensionStateStore } from '../../extensions/stateStore';
+import {
+  installRedisRoundTripRecorder,
+  startRedisRecording,
+  stopRedisRecording,
+  summarizeRedisCalls,
+  type RedisCallSummary,
+} from './redisRoundTripRecorder';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -289,6 +296,8 @@ interface Measurement {
   savepoints: number;
   statements: number;
   buckets: Record<Bucket, number>;
+  /** #13889: the Redis commands and round trips the same window issued. */
+  redis?: RedisCallSummary;
 }
 
 function summarize(status: number, statements: string[]): Measurement {
@@ -311,6 +320,8 @@ async function measure(run: () => Promise<Response>): Promise<Measurement> {
   recorder.params = [];
   recorder.connections = [];
   recorder.recording = true;
+  installRedisRoundTripRecorder([getTestRedis()]);
+  startRedisRecording();
   try {
     const response = await run();
     // Deferred post-transaction work (runAfterDbContextExit) is part of the
@@ -319,9 +330,16 @@ async function measure(run: () => Promise<Response>): Promise<Measurement> {
     if (process.env.DUMP_8053) {
       console.log(recorder.statements.map((s, i) => `${i}: ${s.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n'));
     }
-    return summarize(response.status, recorder.statements);
+    const redis = summarizeRedisCalls(stopRedisRecording());
+    if (process.env.DUMP_13889) {
+      const { appendFileSync } = await import('node:fs');
+      appendFileSync(process.env.DUMP_13889, `[redis] ${expect.getState().currentTestName}: ${redis.commands} commands / ${redis.roundTrips} round trips\n`
+        + redis.trips.map((t, i) => `  ${i}: [${t.commands.join(' ')}] ${t.caller}`).join('\n') + '\n');
+    }
+    return { ...summarize(response.status, recorder.statements), redis };
   } finally {
     recorder.recording = false;
+    stopRedisRecording();
   }
 }
 
