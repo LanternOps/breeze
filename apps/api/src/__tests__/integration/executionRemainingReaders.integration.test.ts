@@ -61,6 +61,7 @@ import { __setReviewedGroupsExecuteForTest, reviewedGroupsExecute } from '../../
 import { resetRefusedExecutionGroupAuditThrottle } from '../../services/executionTargetGating';
 import { resolveDeviceHelperSettings } from '../../services/helperSettings';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
+import { resolveOemUpdatesLinksForDevices } from '../../services/oemUpdates/resolver';
 import { queryRemediationPreview } from '../../services/softwarePolicyRemediationPreview';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -153,6 +154,9 @@ async function seed() {
     await db.insert(configPolicyOnedriveSettings).values({ featureLinkId, orgId, filesOnDemand });
   }
 
+  // Vendor updates (protective) on the reviewed group.
+  await link(onGroup, 'oem_updates', {});
+
   // Monitors. One that runs a script on the device, one whose alert runs a response, one that only detects.
   const monitor = async (label: string, kind: 'script' | 'cpu', responses: Array<Record<string, unknown>> = []) => {
     const [row] = await db.insert(monitorDefinitions).values({
@@ -198,7 +202,7 @@ async function seed() {
   };
   const softwareIds = { reviewed: await software(gReviewed), ordinary: await software(gStatic), refused: await software(gCycle) };
 
-  return { partnerId, orgId, d, cycleOnly, gReviewed, gStatic, gCycle, monitors, softwareIds };
+  return { partnerId, orgId, d, cycleOnly, gReviewed, gStatic, gCycle, monitors, softwareIds, onGroup };
 }
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
@@ -415,6 +419,11 @@ describe('paths that only show, count or protect keep a group\'s stored members 
       orgId: f.orgId, partnerId: null, isActive: true, targetType: 'group', targetIds: { groupIds: [f.gReviewed] },
     }));
     expect(symbols(f.d, ids)).toEqual(['A', 'P', 'X']);
+  });
+
+  it('vendor updates (protective): the reviewed group\'s link covers its stored members', async () => {
+    const links = await asSystem(() => resolveOemUpdatesLinksForDevices(Object.values(f.d)));
+    expect(symbols(f.d, [...links].filter(([, l]) => l.assignedPolicyId === f.onGroup).map(([id]) => id))).toEqual(['A', 'P', 'X']);
   });
 
   it('backup SLA: compliance is measured over the stored members', async () => {
