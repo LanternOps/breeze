@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import TicketsPage from './TicketsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
@@ -11,6 +12,11 @@ import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
 import { useUiStore } from '../../stores/uiStore';
+
+vi.mock('../../stores/ticketSessionStore', async () => {
+  const { create } = await import('zustand');
+  return { useTicketSessionStore: create(() => ({ repliesRead: null })) };
+});
 
 // Mutable grant set the mocked auth store reads from. usePermissions() reads
 // `user.permissions` via the selector form; assignMe reads `getState().user.id`.
@@ -201,6 +207,29 @@ describe('TicketsPage', () => {
     fetchConfigMock.mockResolvedValue(null);
     // Focus is in place at every width; a wide window keeps the old fixtures honest.
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
+  });
+
+  it('keeps a reply marked while the queue request was in flight', async () => {
+    mockListApi([]);
+    const fallback = fetchMock.getMockImplementation()!;
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    fetchMock.mockImplementation((url, init) => String(url).startsWith('/tickets?') ? pending : fallback(url, init));
+    render(<TicketsPage />);
+    await waitFor(() => expect(ticketFetchUrls().length).toBeGreaterThan(0));
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    finish(makeJsonResponse({ data: [{ ...healthy, unreadReplies: 2 }] }));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+  });
+
+  it('clears only the marked ticket’s unread reply count', async () => {
+    mockListApi([{ ...healthy, unreadReplies: 2 }, { ...atRisk, unreadReplies: 1 }]);
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('2');
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+    expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('1');
   });
 
   it('shows "Import tickets" only to a partner-scope, partner-wide admin (#8313)', async () => {

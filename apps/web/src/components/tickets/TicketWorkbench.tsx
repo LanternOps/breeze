@@ -293,6 +293,9 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
   useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
+  useEffect(() => {
+    if (ticket?.comments && ticket.id === ticketId) useTicketSessionStore.getState().noteThreadShown(ticketId, ticket);
+  }, [ticketId, ticket]);
   const assistLive = useAssistLive({ ticketId, ticket, reloadFeed: reloadLiveFeed, reloadTicket: reloadAfterRefusedJoin });
 
   // Bulk actions in the queue mutate tickets behind the pane's back; the parent

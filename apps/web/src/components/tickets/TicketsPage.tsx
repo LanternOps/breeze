@@ -22,6 +22,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePermissions } from '../../lib/permissions';
 import { useQueueKeyboard } from './useQueueKeyboard';
 import { formatRelative, NEUTRAL_CHIP_TEXT, slaState, ticketDisplayNumber, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useUiStore } from '../../stores/uiStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -188,6 +189,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // After a resolve in focus: the next ticket, offered (never opened for you).
   const [nextOffer, setNextOffer] = useState<{ fromId: string; ticket: TicketSummary } | null>(null);
   const fetchSeq = useRef(0);
+  const readDuringFetch = useRef<Set<string> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
   // This page's own path + query, kept current by writeHash: a popstate that
@@ -291,6 +293,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const fetchTickets = useCallback(async () => {
     if (ticketQuery === null) { setLoading(tab !== 'review' && !tabReady); return; }
     const seq = ++fetchSeq.current;
+    const marked = new Set<string>();
+    readDuringFetch.current = marked;
     setLoading(true);
     setError(undefined);
     try {
@@ -301,13 +305,18 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
       const body = await res.json();
       if (seq !== fetchSeq.current) return;
-      setTickets(body.data ?? []);
+      // Opening a deep link can mark the thread before this older list response lands.
+      const rows: TicketSummary[] = body.data ?? [];
+      setTickets(marked.size ? rows.map(row => marked.has(row.id) ? { ...row, unreadReplies: 0 } : row) : rows);
       setLoadedQuery(ticketQuery);
     } catch (e) {
       if (seq !== fetchSeq.current) return;
       setError(e instanceof Error ? e.message : stableT('ticketsPage.loadFailed'));
     } finally {
-      if (seq === fetchSeq.current) setLoading(false);
+      if (seq === fetchSeq.current) {
+        readDuringFetch.current = null;
+        setLoading(false);
+      }
     }
   }, [ticketQuery, stableT, tab, tabReady]);
 
@@ -340,6 +349,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const patchTicketRow = useCallback((id: string, patch: Partial<TicketSummary>) => {
     setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
+
+  // Page and dock marks can finish together. Apply each before React batches renders.
+  useEffect(() => useTicketSessionStore.subscribe(({ repliesRead }, prev) => {
+    if (!repliesRead || repliesRead === prev.repliesRead) return;
+    readDuringFetch.current?.add(repliesRead.ticketId);
+    patchTicketRow(repliesRead.ticketId, { unreadReplies: 0 });
+  }), [patchTicketRow]);
 
   // #9564: the ticket the user just changed in focus, held so a reconcile that
   // drops it from the current view (resolving from "All open", reassigning out
