@@ -2,11 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import EarlierChats from '../endpointMessages/EarlierChats';
 import SlaChip from './SlaChip';
 import { statusConfig, priorityConfig, type TicketSummary } from './ticketConfig';
 import { cn } from '@/lib/utils';
 
-export default function DeviceTicketsTab({ deviceId, orgId }: { deviceId: string; orgId?: string }) {
+type DeviceTicketsProps = { deviceId: string; orgId?: string };
+
+export default function DeviceTicketsTab(props: DeviceTicketsProps) {
+  return (
+    <>
+      <TicketList {...props} />
+      <EarlierChats {...props} />
+    </>
+  );
+}
+
+function TicketList({ deviceId, orgId }: DeviceTicketsProps) {
   const { t } = useTranslation('tickets');
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
   const [loading, setLoading] = useState(true);
