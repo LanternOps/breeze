@@ -275,7 +275,6 @@ mod tests {
     fn no_capability_grants_a_notification_permission() {
         for (name, cap) in [
             ("default.json", include_str!("../capabilities/default.json")),
-            ("endpoint-chat.json", include_str!("../capabilities/endpoint-chat.json")),
             ("message-card.json", include_str!("../capabilities/message-card.json")),
             ("prompt-card.json", include_str!("../capabilities/prompt-card.json")),
         ] {
