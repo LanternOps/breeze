@@ -5037,16 +5037,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Live-Chat",
-    "tabTitle": "Live-Chat mit der Person an diesem Gerät",
-    "unsupported": "Kein Chat auf diesem Gerät. Der Chat benötigt Breeze Assist in einer Windows-Konsolensitzung.",
     "footer": "Der Benutzer sieht dies als Chatfenster. Ein Chat gewährt nie Fernzugriff.",
-    "startHeading": "Chat starten",
-    "firstMessageLabel": "Erste Nachricht",
-    "startChat": "Chat starten",
-    "starting": "Wird gestartet...",
-    "recentHeading": "Letzte Chats",
-    "empty": "Noch keine Chats mit diesem Gerät.",
     "loadFailed": "Chats konnten nicht geladen werden.",
     "loading": "Wird geladen...",
     "back": "Zurück zu den Chats",
@@ -5055,7 +5046,6 @@
     "messageLabel": "Nachricht",
     "send": "Senden",
     "sending": "Wird gesendet...",
-    "openExisting": "Bestehenden Chat öffnen",
     "user": "Benutzer",
     "technician": "Techniker",
     "fromUser": "{{name}} (Benutzer)",
@@ -5064,15 +5054,11 @@
       "opening": "Warten, bis der Benutzer das Chatfenster sieht...",
       "open": "Chat geöffnet",
       "closed": "Dieser Chat wurde beendet.",
-      "expired": "Dieser Chat wurde nach 30 Minuten Inaktivität beendet.",
-      "failed": "Der Chat konnte nicht gestartet werden."
+      "expired": "Dieser Chat wurde nach 30 Minuten Inaktivität beendet."
     },
     "statusShort": {
       "opening": "Wird geöffnet",
-      "open": "Offen",
-      "closed": "Beendet",
-      "expired": "Abgelaufen",
-      "failed": "Fehlgeschlagen"
+      "open": "Offen"
     },
     "errors": {
       "chat_requires_assist": "Der Chat benötigt Breeze Assist in einer Windows-Konsolensitzung.",
@@ -5088,7 +5074,6 @@
       "no_permission": "Sie haben keine Berechtigung, mit diesem Gerät zu chatten.",
       "device_not_found": "Dieses Gerät wurde nicht gefunden.",
       "generic": "Beim Chat ist etwas schiefgelaufen. Versuchen Sie es erneut.",
-      "open_failed": "Der Chat konnte nicht gestartet werden. Versuchen Sie es erneut.",
       "send_failed": "Die Nachricht konnte nicht gesendet werden. Versuchen Sie es erneut.",
       "close_failed": "Der Chat konnte nicht beendet werden. Versuchen Sie es erneut."
     },

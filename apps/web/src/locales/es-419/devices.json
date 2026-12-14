@@ -5037,16 +5037,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Chat en vivo",
-    "tabTitle": "Chat en vivo con la persona que usa este dispositivo",
-    "unsupported": "Este dispositivo no tiene chat. El chat requiere Breeze Assist en una sesión de consola de Windows.",
     "footer": "El usuario lo ve como una ventana de chat. Un chat nunca otorga acceso remoto.",
-    "startHeading": "Iniciar un chat",
-    "firstMessageLabel": "Primer mensaje",
-    "startChat": "Iniciar chat",
-    "starting": "Iniciando...",
-    "recentHeading": "Chats recientes",
-    "empty": "Aún no hay chats con este dispositivo.",
     "loadFailed": "No se pudieron cargar los chats.",
     "loading": "Cargando...",
     "back": "Volver a los chats",
@@ -5055,7 +5046,6 @@
     "messageLabel": "Mensaje",
     "send": "Enviar",
     "sending": "Enviando...",
-    "openExisting": "Abrir el chat existente",
     "user": "Usuario",
     "technician": "Técnico",
     "fromUser": "{{name}} (usuario)",
@@ -5064,15 +5054,11 @@
       "opening": "Esperando a que el usuario vea la ventana de chat...",
       "open": "Chat abierto",
       "closed": "Este chat finalizó.",
-      "expired": "Este chat finalizó tras 30 minutos de inactividad.",
-      "failed": "No se pudo iniciar el chat."
+      "expired": "Este chat finalizó tras 30 minutos de inactividad."
     },
     "statusShort": {
       "opening": "Abriendo",
-      "open": "Abierto",
-      "closed": "Finalizado",
-      "expired": "Vencido",
-      "failed": "Con error"
+      "open": "Abierto"
     },
     "errors": {
       "chat_requires_assist": "El chat requiere Breeze Assist en una sesión de consola de Windows.",
@@ -5088,7 +5074,6 @@
       "no_permission": "No tienes permiso para chatear con este dispositivo.",
       "device_not_found": "No se encontró este dispositivo.",
       "generic": "Algo salió mal con el chat. Inténtalo de nuevo.",
-      "open_failed": "No se pudo iniciar el chat. Inténtalo de nuevo.",
       "send_failed": "No se pudo enviar el mensaje. Inténtalo de nuevo.",
       "close_failed": "No se pudo finalizar el chat. Inténtalo de nuevo."
     },
