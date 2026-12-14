@@ -83,7 +83,7 @@ import { __setReviewedGroupsExecuteForTest, reviewedGroupsExecute } from '../../
 import { resetRefusedExecutionGroupAuditThrottle } from '../../services/executionTargetGating';
 import { decideGroupAdmissions } from '../../services/groupAdmissions';
 import { loadAndResolveEffectivePeripheralPolicySet, type PeripheralPolicyV2 } from '../../services/peripheralEffectivePolicy';
-import { resolvePeripheralLinkAffectedDeviceIds } from '../../services/peripheralLinkReconcileTrigger';
+import { resolvePeripheralLinkAffectedDeviceIds, schedulePeripheralReconcileForGroupStanding } from '../../services/peripheralLinkReconcileTrigger';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -418,6 +418,14 @@ describe('a person\'s admission decision re-pushes the peripheral rule (#14050)'
     queueAdds.length = 0;
     expect((await decideAs('remove', [t.d.P])).ok).toBe(true);
     await vi.waitFor(() => expect(pushedDevices()).toEqual([t.d.P]));
+  });
+
+  it('a group moving into or out of review re-pushes its stored members once the save commits', async () => {
+    await peripheral(t, 'group-allow', { action: 'allow', target: { type: 'group', groupId: t.groups.reviewed } });
+    await runOutsideDbContext(() => withDbAccessContext(orgContext(t.orgId, randomUUID()), async () => {
+      schedulePeripheralReconcileForGroupStanding(t.groups.reviewed, 'group_review_changed');
+    }));
+    await vi.waitFor(() => expect(pushedDevices()).toEqual([t.d.P, t.d.A, t.d.X].sort()));
   });
 
   it('a group with no peripheral rule queues nothing', async () => {
