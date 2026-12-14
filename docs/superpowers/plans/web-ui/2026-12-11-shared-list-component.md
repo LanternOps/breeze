@@ -486,6 +486,18 @@ whose confirm step calls it and decides its shape (an optional prop, so adding i
 bulk action's `run` receives every ticked row (`ids` with aligned `facts`) or the captured matching
 query; eligibility gates the control and gives the skip count, it does not filter the targets.
 
+W3a2 as built (additive): the confirm step of "select all matching" lives in the device preset
+(`components/devices/list/MatchingConfirmDialog.tsx`, called from `DeviceListView`'s action `run`), so
+`ObjectList` gains no `onMatchingResolve`. `ObjectList` gains `renderBody(rows)` (the grid view draws
+the page as cards: same source, states and pager), `liveRow(row)` (live changes patched into the
+page's rows in place) and `ListToolbarApi.selection` (ticked row ids, or all matching with its
+exclusions; the CSV menu reads it). `ListColumn` gains `sortDisabledReason` (a header that cannot
+sort now says why: class `all` and the asset classes sort only by `DEVICE_LIST_CLASS_SORT_KEYS`,
+`@breeze/shared`, pinned to the API's `classes.ts` by a test). The web `MatchingResolution.skipped`
+keys are the server's (`MatchingSkipReason`: `excluded`, `notAgent`, `notManual`, `decommissioned`,
+`status`). The three CSV exports (this page, the ticked rows, all matching) all go through
+`/devices/query/export`, the page by its row ids, so every file has the one format of the owner ruling.
+
 Exports from `components/shared/list/index.ts`: `ObjectList`, `ColumnChooser`, `BulkBar`, `ListPager`,
 `ListStates`, `useListHashState`, `useListSelection`, `useListPreferences`, `DeviceCell` (W7).
 

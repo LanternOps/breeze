@@ -58,6 +58,16 @@ vi.mock('../../db', () => ({
   },
 }));
 
+// Review-change reads and row locks hit the database, which this unit test mocks
+// with ordered queues; stub them so they consume nothing.
+vi.mock('../../services/deviceGroupRowLocks', () => ({ lockGroupRows: vi.fn(async () => []) }));
+vi.mock('../../services/deviceGroupReviewChange', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/deviceGroupReviewChange')>(),
+  readReviewSnapshot: vi.fn(async () => ({ kinds: new Map(), revisions: new Map(), members: new Map(), admitted: new Map() })),
+  clearGroupAdmissions: vi.fn(async () => new Map()),
+  auditAppliedReviewChanges: vi.fn(),
+}));
+
 vi.mock('../../db/schema', () => ({
   devices: { id: 'id', orgId: 'orgId', siteId: 'siteId' },
   deviceGroups: { id: 'id', orgId: 'orgId', siteId: 'siteId', name: 'name' },
@@ -66,6 +76,8 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('../../middleware/auth', () => ({
+  requireInteractiveSession: vi.fn(() => (_c: any, next: any) => next()),
+  isInteractiveUserSession: vi.fn(() => true),
   authMiddleware: vi.fn((_c: any, next: any) => next()),
   requireScope: vi.fn(() => (_c: any, next: any) => next()),
   requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {

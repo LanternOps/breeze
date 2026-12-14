@@ -63,7 +63,12 @@ describe('device group target judging', () => {
       // One device, with the whole-group reads behind an exclusion kept for a caller's scan.
       'apps/api/src/services/maintenanceService.ts': ['device+scan'],
       'apps/api/src/services/configurationPolicy.ts': ['device'],
-      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group+scan', 'device'],
+      // featureConfigResolver, in file order: the automation winner (group+scan); an execution-gated
+      // winner's candidate groups, per device for a maintenance window (device) and whole for a
+      // software policy (group+scan); the software-policy batch winner (group+scan); the capability
+      // expansion of a group assignment (group+scan); security agents per device (device) and in a
+      // batch (group+scan); containment permits (device).
+      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group+scan', 'group+scan', 'group+scan', 'device', 'group+scan', 'device'],
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
@@ -73,8 +78,6 @@ describe('device group target judging', () => {
       'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
       'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
-      // What a feature does with a chosen group, for a picker (POST /groups/execution-verdicts).
-      'apps/api/src/routes/groupsExecution.ts': ['group'],
       // The save-time rule for a standalone automation's or a deployment's groups target.
       'apps/api/src/services/groupTargetSaveRule.ts': ['group'],
       // The groups an automation's or a flow step's condition array names.
@@ -82,6 +85,8 @@ describe('device group target judging', () => {
       // A partner's own groups as an execution target (a partner-wide automation's
       // groups target, a partner user's script run): one scan per resolution, every owner org.
       'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
+      // A security-scan sweep's groups scope: protective (every stored member and a reviewed group's admitted devices).
+      'apps/api/src/services/securityScanSweepTargets.ts': ['group'],
     });
   });
 

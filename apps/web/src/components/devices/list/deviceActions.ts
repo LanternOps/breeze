@@ -1,7 +1,7 @@
 /**
  * The device list's action registry (feature #13852, plan W2b Task 3): one
  * `ObjectAction` per bulk action id in `DEVICE_BULK_ACTIONS`, plus the row-only
- * Connect, View and Edit. The bulk bar and the row menu read the same entries,
+ * Connect, View, Edit and Start chat. The bulk bar and the row menu read the same entries,
  * so an action is gated the same way on both.
  *
  * - Eligibility (`appliesTo`) reuses `bulkActionGating.ts`: queued commands and
@@ -37,7 +37,9 @@ import {
   notQueueableTitle,
 } from '../bulkActionGating';
 
-export type RowOnlyDeviceActionId = 'connect' | 'view' | 'edit';
+export const START_CHAT_ACTION_ID = 'start-chat';
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', START_CHAT_ACTION_ID] as const;
+export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
 export type DeviceActionId = DeviceBulkActionId | RowOnlyDeviceActionId;
 export type DeviceAction = ObjectAction<DeviceRow, DeviceListQuery>;
 export type DeviceActionHandler = (targets: ActionTargets<DeviceListQuery>) => Promise<void>;
@@ -62,7 +64,7 @@ export interface DeviceActionOptions {
 
 const BULK_ACTION_IDS = Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[];
 
-export const DEVICE_ACTION_IDS: readonly DeviceActionId[] = [...BULK_ACTION_IDS, 'connect', 'view', 'edit'];
+export const DEVICE_ACTION_IDS: readonly DeviceActionId[] = [...BULK_ACTION_IDS, ...ROW_ONLY_IDS];
 
 /** The permission each action's API route requires (UX gate; the API re-checks). */
 export const DEVICE_ACTION_PERMISSIONS: Record<
@@ -74,6 +76,8 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   'reboot-safe-mode': { resource: 'devices', action: 'execute' },
   shutdown: { resource: 'devices', action: 'execute' },
   lock: { resource: 'devices', action: 'execute' },
+  // The API also requires tickets:write. DeviceListView checks it and the dialog shows a server refusal.
+  [START_CHAT_ACTION_ID]: { resource: 'endpoint_messages', action: 'send' },
   'send-message': { resource: 'endpoint_messages', action: 'send' },
   'run-script': { resource: 'scripts', action: 'execute' }, // POST /scripts/:id/execute
   'deploy-software': { resource: 'devices', action: 'execute' }, // POST /software/deployments
@@ -214,6 +218,12 @@ function confirmFor(id: DeviceBulkActionId): DeviceAction['confirm'] {
 
 function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spec & { appliesTo: (row: DeviceRow) => Verdict }> {
   return {
+    [START_CHAT_ACTION_ID]: {
+      label: t('devices:startChat.menuLabel'),
+      surfaces: ['row'],
+      visibleFor: (row) => isAgent(row) && !isRemoved(row),
+      appliesTo: () => true,
+    },
     // A live session needs a connected agent.
     connect: {
       label: t('devices:deviceListV2.actions.connect'),
@@ -278,11 +288,11 @@ export function buildDeviceActions(opts: DeviceActionOptions): DeviceAction[] {
   }
 
   const rowOnly = rowOnlyActions(t);
-  for (const id of ['connect', 'view', 'edit'] as const) {
+  for (const id of ROW_ONLY_IDS) {
     const handler = allowed(id);
     if (!handler) continue;
     const spec = rowOnly[id];
-    actions.push({
+    const action: DeviceAction = {
       id,
       label: spec.label,
       permission: deviceActionPermission(id),
@@ -294,8 +304,14 @@ export function buildDeviceActions(opts: DeviceActionOptions): DeviceAction[] {
       confirm: 'none',
       run: handler,
       surfaces: spec.surfaces,
-      primary: true,
-    });
+      primary: spec.primary,
+    };
+    if (id === START_CHAT_ACTION_ID) {
+      // If Run script is absent, keep chat ahead of destructive actions.
+      actions.splice(actions.findIndex(a => a.id === 'run-script') + 1, 0, action);
+    } else {
+      actions.push(action);
+    }
   }
   return actions;
 }

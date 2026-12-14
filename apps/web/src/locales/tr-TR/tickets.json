@@ -63,6 +63,12 @@
     "button": "Hazır yanıt"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Önceki sohbetler",
+      "empty": "Önceki sohbet yok.",
+      "readOnly": "Önceki sohbetler salt okunurdur. Yeni bir konuşma için “Sohbeti başlat” seçeneğini kullanın.",
+      "ended": "Sona erdi"
+    },
     "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
     "empty": "Bu cihaz için bilet yok.",

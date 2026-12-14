@@ -216,7 +216,11 @@ function LiveLine({ id, canJoin }: { id: string; canJoin: boolean }) {
     return (
       <>
         {current?.end && <span>{t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${current.end}`, { name })}</span>}
-        {canJoin && <button type="button" className={action} onClick={() => void join(id)}>{t('ticketWorkbench.assistLive.join')}</button>}
+        {canJoin && (
+          <button type="button" className={action} onClick={() => void join(id)}>
+            {current?.end === 'connection' ? t('devices:startChat.retryJoin') : t('ticketWorkbench.assistLive.join')}
+          </button>
+        )}
       </>
     );
   }

@@ -130,6 +130,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/configPolicyAppliesTo.ts': 'list and detail read model; no fan-out',
   'services/configPolicyLegibleAssignments.ts': 'read model: which assignment rows of a policy the caller may see (W03a); resolves target orgs, selects no fan-out targets',
   'services/configPolicyReach.ts': 'policy reach counts; no fan-out',
+  'services/groupAdmissions.ts': 'read model + person-chosen write (#13832): the review list and counts of one reviewed group over the devices of its own org and site, and a person\'s admit, dismiss or remove of device ids they name, each checked against the group\'s org and site; selects no fan-out targets and runs nothing',
   'services/configPolicyPrecedence.ts': 'per-feature outranked counts over a policy reach; no fan-out',
   'services/partnerGroupPreview.ts': 'read-only partner-group preview; eligible org discovery excludes Quick Support/holding orgs and evaluation intersects the caller accessible orgs',
   'services/accounting/accountingMappingService.ts': 'billing: accounting device counts',

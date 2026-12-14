@@ -10,6 +10,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import type { DeviceListViewProps } from './list/DeviceListView';
+import { sendBulkCommand } from '../../services/deviceActions';
+import { showToast } from '../shared/Toast';
 
 // The device_list_v2 switch on the Devices page (#13852 W2c): with the preview
 // off the page is exactly the old list; with it on the page mounts the new
@@ -257,6 +259,7 @@ function jsonResponse(payload: unknown, status = 200) {
 }
 
 const DEV_1 = '11111111-1111-4111-8111-111111111111';
+const OFF_PAGE = '22222222-2222-4222-8222-222222222222';
 
 function summary(id: string, hostname: string): DeviceSummary {
   return {
@@ -384,6 +387,64 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.queryByTestId('pick-script')).toBeNull();
   });
 
+  it('a confirmed "all matching" reboot sends the resolved ids, including devices on pages never shown', async () => {
+    setPreview('on');
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}], failed: [], skipped: [] } as never);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    const row = summary(DEV_1, 'host-alpha');
+    act(() => listView.props!.onRowsLoaded!([row]));
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('reboot', { deviceIds: [DEV_1, OFF_PAGE], knownRows: [row] });
+    });
+    expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1, OFF_PAGE], 'reboot');
+  });
+
+  it('a confirmed "all matching" script run opens the picker for every resolved device', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('run-script', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(await screen.findByTestId('pick-script')).toBeInTheDocument();
+  });
+
+  it('a confirmed "all matching" message opens the message dialog for the resolved devices', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('send-message', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a confirmed "all matching" manual-asset delete asks first and sends no agent command', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('delete-manual', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(await screen.findByTestId('confirm-bulk-delete-manual')).toBeInTheDocument();
+    expect(sendBulkCommand).not.toHaveBeenCalled();
+  });
+
+  it('a one-organization action whose organization cannot be told says so and runs nothing', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('add-to-group', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'The organization of the matching devices could not be determined. Tick the devices on the page instead.',
+    });
+  });
+
   it('hands over a handler for every bulk action, and Compare while device_compare is previewed', async () => {
     useFeaturesStore.setState({
       loaded: true,
@@ -416,12 +477,15 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(fetchAllDevices).not.toHaveBeenCalled();
   });
 
-  it('the grid toggle stays on the old path', async () => {
+  it('the grid view draws the new list\'s page as cards, without the whole-fleet read', async () => {
     setPreview('on');
     render(<DevicesPage />);
     await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.gridCard).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
-    await waitFor(() => expect(fetchAllDevices).toHaveBeenCalled());
-    expect(await screen.findByTestId('device-grid-header-strip')).toBeInTheDocument();
+    await waitFor(() => expect(listView.props!.gridCard).toBeInstanceOf(Function));
+    expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-grid-header-strip')).toBeNull();
+    expect(fetchAllDevices).not.toHaveBeenCalled();
   });
 });

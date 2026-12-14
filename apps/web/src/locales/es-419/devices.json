@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Iniciar chat",
+    "title": "Iniciar chat",
+    "who": "Con quién",
+    "signedInNow": "Sesión activa",
+    "sharedAccount": "Esta solicitud pertenece a esa cuenta.",
+    "openRequests": "Solicitudes abiertas",
+    "openTicket": "Abrir ticket",
+    "firstMessage": "Mensaje",
+    "subject": "Asunto",
+    "explain": "{{name}} recibe una notificación en {{device}} y el chat se abre como una solicitud en Breeze Assist. Se crea un ticket y se te asigna.",
+    "explainOffline": "{{device}} está sin conexión. {{name}} verá el mensaje cuando el dispositivo vuelva a conectarse.",
+    "send": "Enviar y unirse",
+    "noAccount": "Nadie ha usado Breeze Assist en este dispositivo en los últimos 30 días.",
+    "createTicket": "Crear ticket",
+    "sendMessage": "Enviar mensaje",
+    "maybeSent": "Es posible que tu envío anterior ya haya creado un ticket. Revisa las solicitudes abiertas de arriba antes de volver a enviar el mensaje.",
+    "accountsChanged": "Las cuentas del sistema operativo de este dispositivo cambiaron. Vuelve a elegir una cuenta. Tu mensaje se conserva.",
+    "loadFailed": "No se pudieron cargar las cuentas de este dispositivo.",
+    "retry": "Reintentar",
+    "retryJoin": "Volver a intentar unirse",
+    "created": "Se creó {{number}}",
+    "reasons": {
+      "requests_off": "Las solicitudes están desactivadas para esta organización.",
+      "messaging_off": "La mensajería está desactivada en la política de configuración de este dispositivo.",
+      "agent_unsupported": "El agente de este dispositivo es demasiado antiguo para admitir solicitudes.",
+      "no_recipient": "Nadie ha usado Breeze Assist en este dispositivo en los últimos 30 días.",
+      "no_permission": "No tienes permiso para iniciar un chat.",
+      "rate_limited": "Se iniciaron demasiados chats. Vuelve a intentarlo en un minuto."
+    }
+  },
   "timeSync": {
     "title": "Hora",
     "loading": "Cargando el estado de la hora…",
@@ -2993,7 +3024,9 @@
       "bulkWakeAllBlockedByPolicy": "No se envió ningún wake: {{count}} bloqueados por la política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} no se pudieron verificar, inténtalo de nuevo",
       "bulkWakeAllLookupFailed": "No se envió ningún wake: {{count}} no se pudieron verificar, inténtalo de nuevo",
-      "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará cuando el dispositivo se reconecte"
+      "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará cuando el dispositivo se reconecte",
+      "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página.",
+      "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
     },
     "tryAgain": "Intentar otra vez",
     "unknownDevice": "Desconocido",
@@ -5005,16 +5038,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Chat en vivo",
-    "tabTitle": "Chat en vivo con la persona que usa este dispositivo",
-    "unsupported": "Este dispositivo no tiene chat. El chat requiere Breeze Assist en una sesión de consola de Windows.",
     "footer": "El usuario lo ve como una ventana de chat. Un chat nunca otorga acceso remoto.",
-    "startHeading": "Iniciar un chat",
-    "firstMessageLabel": "Primer mensaje",
-    "startChat": "Iniciar chat",
-    "starting": "Iniciando...",
-    "recentHeading": "Chats recientes",
-    "empty": "Aún no hay chats con este dispositivo.",
     "loadFailed": "No se pudieron cargar los chats.",
     "loading": "Cargando...",
     "back": "Volver a los chats",
@@ -5023,7 +5047,6 @@
     "messageLabel": "Mensaje",
     "send": "Enviar",
     "sending": "Enviando...",
-    "openExisting": "Abrir el chat existente",
     "user": "Usuario",
     "technician": "Técnico",
     "fromUser": "{{name}} (usuario)",
@@ -5032,15 +5055,11 @@
       "opening": "Esperando a que el usuario vea la ventana de chat...",
       "open": "Chat abierto",
       "closed": "Este chat finalizó.",
-      "expired": "Este chat finalizó tras 30 minutos de inactividad.",
-      "failed": "No se pudo iniciar el chat."
+      "expired": "Este chat finalizó tras 30 minutos de inactividad."
     },
     "statusShort": {
       "opening": "Abriendo",
-      "open": "Abierto",
-      "closed": "Finalizado",
-      "expired": "Vencido",
-      "failed": "Con error"
+      "open": "Abierto"
     },
     "errors": {
       "chat_requires_assist": "El chat requiere Breeze Assist en una sesión de consola de Windows.",
@@ -5056,7 +5075,6 @@
       "no_permission": "No tienes permiso para chatear con este dispositivo.",
       "device_not_found": "No se encontró este dispositivo.",
       "generic": "Algo salió mal con el chat. Inténtalo de nuevo.",
-      "open_failed": "No se pudo iniciar el chat. Inténtalo de nuevo.",
       "send_failed": "No se pudo enviar el mensaje. Inténtalo de nuevo.",
       "close_failed": "No se pudo finalizar el chat. Inténtalo de nuevo."
     },
@@ -5709,6 +5727,40 @@
     },
     "columns": {
       "organizationHidden": "Oculta porque hay una organización seleccionada"
+    },
+    "classes": {
+      "sortNotForClass": "Esta columna no se puede ordenar mientras se muestra esta clase de dispositivo."
+    },
+    "matching": {
+      "title": "{{action}}: todos los dispositivos coincidentes",
+      "included": "Incluidos: {{formatted}}",
+      "skippedHeading": "Omitidos:",
+      "skipped": {
+        "excluded": "Desmarcados: {{formatted}}",
+        "notAgent": "No son dispositivos con agente: {{formatted}}",
+        "notManual": "No son activos manuales: {{formatted}}",
+        "decommissioned": "Quitados: {{formatted}}",
+        "status": "En un estado que esta acción omite: {{formatted}}"
+      },
+      "deviceReported": "Seleccionados por {{fields}}, valores que los dispositivos informan sobre sí mismos.",
+      "groupHidden": "Seleccionados por un grupo de dispositivos cuya regla puede usar valores que los dispositivos informan sobre sí mismos.",
+      "requestFailed": "No se pudieron cargar los dispositivos coincidentes. Inténtelo de nuevo."
+    },
+    "export": {
+      "label": "Exportar CSV",
+      "page": "Esta página",
+      "selection": "Seleccionados ({{formatted}})",
+      "selectionEmpty": "Marque filas para exportarlas.",
+      "selectionExcluded": "No se pueden exportar todos los coincidentes con filas desmarcadas. Exporte todos los coincidentes o marque las filas.",
+      "matching": "Todos los coincidentes ({{formatted}})",
+      "tooMany": "Una exportación admite hasta {{max}} filas. Acote el filtro.",
+      "totalUnknown": "Todavía no se conoce el número de filas coincidentes.",
+      "failed": "La exportación falló. Inténtelo de nuevo.",
+      "nothing": "Nada coincide con el filtro."
+    },
+    "live": {
+      "changed": "La lista cambió.",
+      "refresh": "Actualizar"
     }
   }
 }

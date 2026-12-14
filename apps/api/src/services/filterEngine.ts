@@ -337,11 +337,16 @@ function getColumnForField(field: string): { table: 'devices' | 'hardware' | 'ne
  * prefix (Postgres ARE supports the non-capturing inner group), then drop only
  * whole trailing zero segments. numeric[] keeps long build numbers exact and
  * compares lexicographically after that normalization. No prefix yields NULL.
- * Trim the same whitespace as JS String.trim(), including tabs and Unicode.
+ * Trims as JS `trim()` does (`jsTrimSql`).
  */
 export function softwareVersionKeySql(expr: SQL<unknown>): SQL<unknown> {
+  return sql`string_to_array(regexp_replace(substring(${jsTrimSql(expr)} from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+}
+
+/** `btrim` of the whitespace JS `String.prototype.trim()` removes, tabs and Unicode spaces included. */
+export function jsTrimSql(expr: SQL<unknown>): SQL<unknown> {
   const trimChars = sql.raw("'\u0009\u000A\u000B\u000C\u000D\u0020\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'");
-  return sql`string_to_array(regexp_replace(substring(btrim(${expr}, ${trimChars}) from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+  return sql`btrim(${expr}, ${trimChars})`;
 }
 
 export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {

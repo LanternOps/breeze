@@ -15,7 +15,7 @@
  * RLS, the real SQL and the caller's context are exercised by
  * configPolicyReach.integration.test.ts against Postgres.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
@@ -30,6 +30,8 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
     /** The LIMIT each child read carried (undefined: none). */
     childLimits: [] as Array<number | undefined>,
     accessWhere: [] as unknown[],
+    /** Admitted (group, device) rows the admissions read returns. */
+    admitted: [] as Array<{ groupId: string; deviceId: string }>,
     /** Devices the final read no longer returns (deleted between reads). */
     vanished: [] as string[],
     tableReads: new Map<unknown, number>(),
@@ -38,6 +40,8 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
   mockResolveSafe: vi.fn(async (groupIds: string[]) => ({
     allowedGroupIds: groupIds,
     refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: 'refused_fields'; causeGroupId: string }>,
+    reviewableGroupIds: [] as string[],
+    revisions: new Map<string, number>(),
   })),
   mockAudit: vi.fn(),
   mockAccessCondition: vi.fn((): unknown => undefined),
@@ -48,7 +52,8 @@ vi.mock('../db', () => ({ db: { select: selectMock } }));
 vi.mock('./executionTargetGating', () => ({
   resolveExecutionSafeGroupIds: (ids: string[]) => mockResolveSafe(ids),
   // The shared execution member reader (#13824) judges through this.
-  judgeExecutionTargetGroups: (ids: string[]) => mockResolveSafe(ids),
+  // One group read per judgement, as the real judge reports a group with no references.
+  judgeExecutionTargetGroups: (ids: string[], opts?: { onRead?: () => void }) => { opts?.onRead?.(); return mockResolveSafe(ids); },
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAudit(...args),
 }));
 
@@ -59,9 +64,11 @@ vi.mock('./configurationPolicy', () => ({
 import {
   configPolicyAssignments,
   configurationPolicies,
+  deviceGroupAdmissions,
   deviceGroupMemberships,
   devices,
 } from '../db/schema';
+import { __setReviewedGroupsExecuteForTest } from './executionGroupMembers';
 import {
   REACH_CHILD_POLICY_LIMIT,
   REACH_STATEMENT_BUDGET,
@@ -120,6 +127,9 @@ function answer(cols: Record<string, unknown>, table: unknown, where: unknown, l
       .filter((group) => params.includes(group))
       .map((group) => ({ groupId: group, deviceId: d.id })));
   }
+  if (table === deviceGroupAdmissions) {
+    return state.admitted.filter((a) => (params as unknown[]).some((p) => Array.isArray(p) ? p.includes(a.groupId) : p === a.groupId));
+  }
   throw new Error('unexpected table');
 }
 
@@ -153,7 +163,13 @@ function row(configPolicyId: string, level: string, targetId: string, filters: {
 }
 const auth = { scope: 'partner', partnerId: PARTNER } as never;
 
+// The bounds below predate reviewed groups running (#13824): they pin the
+// switch off, where a device group reads its members and devices only. The
+// 'while reviewed groups run' block covers the switch on.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
 afterEach(() => {
+  __setReviewedGroupsExecuteForTest(null);
+  state.admitted = [];
   state.policies = [];
   state.assignments = [];
   state.devices = [];
@@ -273,7 +289,7 @@ describe('computePolicyReach', () => {
 
   it('reach never writes an audit row', async () => {
     // A group keyed on an agent-reported field: the scheduler audits it; reach must not.
-    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
+    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'g1' }], reviewableGroupIds: [], revisions: new Map() });
     state.devices = [device('d1', { groups: ['g1'] })];
     state.policies = [{ id: 'p1', orgId: ORG_A, partnerId: null }];
     state.assignments = [row('p1', 'device_group', 'g1')];
@@ -679,7 +695,7 @@ describe('computeAssignmentDelta (the staged Apply dry run, #12466)', () => {
 
   it('never writes an audit row', async () => {
     state.devices = [device('d1', { groups: ['g1'] })];
-    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
+    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'], reason: 'refused_fields' as const, causeGroupId: 'g1' }], reviewableGroupIds: [], revisions: new Map() });
 
     await computeAssignmentDelta(auth, owner, [], [r('device_group', 'g1')]);
 
@@ -721,5 +737,61 @@ describe('computeAssignmentDelta (the staged Apply dry run, #12466)', () => {
 
     expect(delta.added).toBe(1);
     expect(delta.partial).toBe(true);
+  });
+});
+
+describe('expandAssignmentsToDevices while reviewed groups run (#13824)', () => {
+  beforeEach(() => {
+    __setReviewedGroupsExecuteForTest(true);
+    mockResolveSafe.mockReset();
+    mockResolveSafe.mockImplementation(async (groupIds: string[]) => ({
+      allowedGroupIds: groupIds, refusedGroups: [], reviewableGroupIds: [], revisions: new Map(),
+    }));
+  });
+
+  it('a device group needs four statements before it is expanded', async () => {
+    state.devices = [device('d1', { groups: ['g1'] })];
+    const budget = { remaining: 3 };
+
+    const out = await expandAssignmentsToDevices([row('x', 'device_group', 'g1')], { policyOrgId: ORG_A, policyPartnerId: null }, new Map(), budget);
+
+    expect(out.complete).toBe(false);
+    expect([...out.deviceIds]).toEqual([]);
+    expect(budget.remaining).toBe(3);
+    expect(mockResolveSafe).not.toHaveBeenCalled();
+  });
+
+  it('an accepted group is charged what it ran: the judgement, the members and the devices', async () => {
+    state.devices = [device('d1', { groups: ['g1'] })];
+    const budget = { remaining: 10 };
+
+    const out = await expandAssignmentsToDevices([row('x', 'device_group', 'g1')], { policyOrgId: ORG_A, policyPartnerId: null }, new Map(), budget);
+
+    expect([...out.deviceIds]).toEqual(['d1']);
+    expect(budget.remaining).toBe(7);
+  });
+
+  it('a reviewed group is charged its admissions read too, and reaches its admitted devices', async () => {
+    state.devices = [device('d1', { groups: ['g1'] }), device('d2')];
+    state.admitted = [{ groupId: 'g1', deviceId: 'd2' }];
+    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [], reviewableGroupIds: ['g1'], revisions: new Map() });
+    const budget = { remaining: 10 };
+
+    const out = await expandAssignmentsToDevices([row('x', 'device_group', 'g1')], { policyOrgId: ORG_A, policyPartnerId: null }, new Map(), budget);
+
+    expect([...out.deviceIds].sort()).toEqual(['d1', 'd2']);
+    expect(budget.remaining).toBe(6);
+  });
+
+  it('a request never runs more statements than its budget for groups with no references', async () => {
+    state.devices = [];
+    state.policies = [{ id: 'p1', orgId: ORG_A, partnerId: null }];
+    // An empty group runs two statements (judgement, members): 120 of them are past the budget.
+    for (let i = 0; i < 120; i += 1) state.assignments.push(row('p1', 'device_group', `g${i}`));
+
+    const reach = await computePolicyReach(auth, ['p1']);
+
+    expect(reach.get('p1')?.partial).toBe(true);
+    expect(statementsRun()).toBeLessThanOrEqual(REACH_STATEMENT_BUDGET);
   });
 });

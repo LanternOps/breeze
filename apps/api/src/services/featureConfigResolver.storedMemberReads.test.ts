@@ -30,7 +30,7 @@ import { configPolicyAssignments, configPolicyEffectiveFeatureLinks, devices } f
 import { storedDeviceIdsForGroups, storedGroupIdsForDevice, storedGroupIdsForDevices } from './executionGroupMembers';
 import {
   resolveAllVulnerabilityEnabledDevices,
-  resolveAssignmentDeviceIds,
+  resolveAssignmentDeviceIdsForProtection,
   resolvePatchPolicyWinnersForDevices,
 } from './featureConfigResolver';
 
@@ -97,17 +97,17 @@ describe('resolvePatchPolicyWinnersForDevices', () => {
   });
 });
 
-describe('resolveAssignmentDeviceIds', () => {
+describe('resolveAssignmentDeviceIdsForProtection', () => {
   it('expands a device_group assignment to the group\'s stored members from the shared reader', async () => {
     vi.mocked(storedDeviceIdsForGroups).mockResolvedValue(new Map([[GROUP_1, [DEVICE_1, DEVICE_2]]]));
 
-    expect(await resolveAssignmentDeviceIds('device_group', GROUP_1)).toEqual([DEVICE_1, DEVICE_2]);
+    expect(await resolveAssignmentDeviceIdsForProtection('device_group', GROUP_1)).toEqual([DEVICE_1, DEVICE_2]);
     expect(storedDeviceIdsForGroups).toHaveBeenCalledWith([GROUP_1]);
   });
 
   it('an empty group expands to no devices', async () => {
     vi.mocked(storedDeviceIdsForGroups).mockResolvedValue(new Map([[GROUP_1, []]]));
-    expect(await resolveAssignmentDeviceIds('device_group', GROUP_1)).toEqual([]);
+    expect(await resolveAssignmentDeviceIdsForProtection('device_group', GROUP_1)).toEqual([]);
     expect(storedDeviceIdsForGroups).toHaveBeenCalledWith([GROUP_1]);
   });
 });

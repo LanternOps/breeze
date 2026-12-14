@@ -693,8 +693,6 @@
         "portalUrl": "portalUrl",
         "endpointMessaging": "Messagerie des terminaux",
         "endpointMessagingHelp": "Permet aux techniciens d'envoyer des messages à la personne devant l'appareil.",
-        "allowUserReply": "Autoriser les réponses de l'utilisateur",
-        "allowUserReplyHelp": "Permet à la personne devant l'appareil de répondre dans un chat lancé par un technicien. Désactivé, les chats sont à sens unique.",
         "brandingTitle": "Personnalisation d'Assist",
         "brandingHelp": "Textes et couleurs affichés dans Assist. Laissez un champ vide pour hériter. Les logos, liens et styles personnalisés ne sont pas pris en charge.",
         "brandingDisplayName": "Nom affiché",

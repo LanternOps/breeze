@@ -594,6 +594,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'fleetFindings.ts': { tools: ['get_fleet_findings', 'manage_fleet_findings'] }, // W12 (#6782): acknowledge / dismiss / reopen; remediate stays UI-only
   'google.ts': { exempt: 'vendor_console_admin' },
   'groups.ts': { tools: ['manage_groups'] },
+  'groupsAdmissions.ts': { exempt: 'tool_in_later_wave', note: 'GET and POST /groups/:id/admissions, mounted by groups.ts: the review list of a reviewed group and a person\'s admit, dismiss and remove (#13832, feature #13824 A3a). The assistant reads the review list through manage_groups in A5 (#13824); admitting, dismissing and removing stay a person\'s, with MFA.' },
   'groupsExecution.ts': { exempt: 'internal_plumbing', note: 'POST /groups/execution-verdicts, mounted by groups.ts: what an execution feature does with a group, for the web target pickers before a save (#13824 A0a). The assistant reads a group\'s review state through manage_groups in a later wave of that feature.' },
   'groupsUnconverted.ts': { exempt: 'internal_plumbing', note: 'Handler of GET /groups/unconverted-saved-filters, mounted by groups.ts: a list of saved filters the conversion leaves unconverted, for the web during the saved filter migration (#13184 C10); removed with saved_filters (W6b). Not a router.' },
   'helper/index.ts': { exempt: 'device_helper' },

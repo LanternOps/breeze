@@ -4,6 +4,7 @@ import { db, getCurrentDbAccessContext, hasDbAccessContext } from '../db';
 import { deviceGroups, deviceGroupMemberships, devices, groupMembershipLog } from '../db/schema';
 import { deviceMatchesFilter, evaluateFilter, extractFieldsFromFilter } from './filterEngine';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
+import { storedFieldListChangesReview } from './deviceGroupTargetJudge';
 import { acquirePartnerGroupRowLocks, acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock } from './deviceGroupOwnership';
 import {
   GROUP_FILTER_SCOPE, acquireDeviceReevaluationLock, applyDeviceMembershipPlan, canJoinPartnerGroups, ownsDevice,
@@ -211,7 +212,11 @@ async function ensureFilterFieldsUsed(
   const extracted = uniqueFields(extractFieldsFromFilter(filter));
   const existing = currentFields ?? [];
 
-  if (extracted.length > 0 && !sameFieldSet(extracted, existing)) {
+  // Never the write that moves a group out of review (#13824 C7): a stale
+  // list that still names a device-reported field the rule no longer uses
+  // stays, and only a save of the group, with its confirmation, narrows it.
+  if (extracted.length > 0 && !sameFieldSet(extracted, existing)
+    && !storedFieldListChangesReview(filter, existing, extracted)) {
     await db
       .update(deviceGroups)
       .set({ filterFieldsUsed: extracted })

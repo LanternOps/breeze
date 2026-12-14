@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Sohbeti başlat",
+    "title": "Sohbeti başlat",
+    "who": "Kiminle",
+    "signedInNow": "Şu anda oturum açık",
+    "sharedAccount": "Bu istek o hesaba aittir.",
+    "openRequests": "Açık istekler",
+    "openTicket": "Bileti aç",
+    "firstMessage": "Mesaj",
+    "subject": "Konu",
+    "explain": "{{name}}, {{device}} cihazında bir bildirim alır ve sohbet Breeze Assist’te istek olarak açılır. Bir bilet oluşturulur ve size atanır.",
+    "explainOffline": "{{device}} çevrimdışı. Cihaz tekrar çevrimiçi olduğunda {{name}} mesajı görecek.",
+    "send": "Gönder ve katıl",
+    "noAccount": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
+    "createTicket": "Bilet oluştur",
+    "sendMessage": "Mesaj gönder",
+    "maybeSent": "Önceki gönderiminizde bir bilet oluşturulmuş olabilir. Yeniden göndermeden önce yukarıdaki açık istekleri kontrol edin.",
+    "accountsChanged": "Bu cihazdaki işletim sistemi hesapları değişti. Yeniden bir hesap seçin. Mesajınız korunuyor.",
+    "loadFailed": "Bu cihazdaki hesaplar yüklenemedi.",
+    "retry": "Yeniden dene",
+    "retryJoin": "Katılmayı yeniden dene",
+    "created": "{{number}} oluşturuldu",
+    "reasons": {
+      "requests_off": "Bu kuruluş için istekler kapalı.",
+      "messaging_off": "Bu cihazın yapılandırma ilkesinde mesajlaşma kapalı.",
+      "agent_unsupported": "Bu cihazdaki aracı, istekleri destekleyemeyecek kadar eski.",
+      "no_recipient": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
+      "no_permission": "Sohbet başlatma izniniz yok.",
+      "rate_limited": "Çok fazla sohbet başlatıldı. Bir dakika sonra yeniden deneyin."
+    }
+  },
   "timeSync": {
     "title": "Saat",
     "loading": "Saat durumu yükleniyor…",
@@ -2998,7 +3029,9 @@
       "bulkWakeAllBlockedByPolicy": "Uyandırma gönderilmedi: {{count}} cihaz Wake-on-LAN ilkesi tarafından engellendi",
       "bulkWakeLookupFailedSkipped": "{{count}} cihaz denetlenemedi, tekrar deneyin",
       "bulkWakeAllLookupFailed": "Uyandırma gönderilmedi: {{count}} cihaz denetlenemedi, tekrar deneyin",
-      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz yeniden bağlandığında çalışacak"
+      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz yeniden bağlandığında çalışacak",
+      "matchingOrgUnknown": "Eşleşen cihazların kuruluşu belirlenemedi. Bunun yerine sayfadaki cihazları işaretleyin.",
+      "matchingBusy": "Başka bir işlem hâlâ sürüyor. Bittiğinde yeniden deneyin."
     },
     "tryAgain": "Tekrar deneyin",
     "unknownDevice": "Bilinmiyor",
@@ -5005,16 +5038,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Sohbet",
-    "tabTitle": "Bu cihazdaki kişiyle canlı sohbet",
-    "unsupported": "Bu cihazda sohbet yok. Sohbet, bir Windows konsol oturumunda Breeze Assist gerektirir.",
     "footer": "Kullanıcı bunu bir sohbet penceresi olarak görür. Sohbet hiçbir zaman uzaktan erişim vermez.",
-    "startHeading": "Sohbet başlat",
-    "firstMessageLabel": "İlk mesaj",
-    "startChat": "Sohbeti başlat",
-    "starting": "Başlatılıyor...",
-    "recentHeading": "Son sohbetler",
-    "empty": "Bu cihazla henüz sohbet yok.",
     "loadFailed": "Sohbetler yüklenemedi.",
     "loading": "Yükleniyor...",
     "back": "Sohbetlere dön",
@@ -5023,7 +5047,6 @@
     "messageLabel": "Mesaj",
     "send": "Gönder",
     "sending": "Gönderiliyor...",
-    "openExisting": "Mevcut sohbeti aç",
     "user": "Kullanıcı",
     "technician": "Teknisyen",
     "fromUser": "{{name}} (kullanıcı)",
@@ -5032,15 +5055,11 @@
       "opening": "Kullanıcının sohbet penceresini görmesi bekleniyor...",
       "open": "Sohbet açık",
       "closed": "Bu sohbet sona erdi.",
-      "expired": "Bu sohbet 30 dakikalık hareketsizlikten sonra sona erdi.",
-      "failed": "Sohbet başlatılamadı."
+      "expired": "Bu sohbet 30 dakikalık hareketsizlikten sonra sona erdi."
     },
     "statusShort": {
       "opening": "Açılıyor",
-      "open": "Açık",
-      "closed": "Bitti",
-      "expired": "Süresi doldu",
-      "failed": "Başarısız"
+      "open": "Açık"
     },
     "errors": {
       "chat_requires_assist": "Sohbet, bir Windows konsol oturumunda Breeze Assist gerektirir.",
@@ -5056,7 +5075,6 @@
       "no_permission": "Bu cihazla sohbet etme izniniz yok.",
       "device_not_found": "Bu cihaz bulunamadı.",
       "generic": "Sohbetle ilgili bir sorun oluştu. Tekrar deneyin.",
-      "open_failed": "Sohbet başlatılamadı. Tekrar deneyin.",
       "send_failed": "Mesaj gönderilemedi. Tekrar deneyin.",
       "close_failed": "Sohbet bitirilemedi. Tekrar deneyin."
     },
@@ -5709,6 +5727,40 @@
     },
     "columns": {
       "organizationHidden": "Tek bir kuruluş seçili olduğu için gizlendi"
+    },
+    "classes": {
+      "sortNotForClass": "Bu cihaz sınıfı gösterilirken bu sütuna göre sıralanamaz."
+    },
+    "matching": {
+      "title": "{{action}}: eşleşen tüm cihazlar",
+      "included": "Dahil: {{formatted}}",
+      "skippedHeading": "Atlanan:",
+      "skipped": {
+        "excluded": "İşareti kaldırılan: {{formatted}}",
+        "notAgent": "Agent cihazı olmayan: {{formatted}}",
+        "notManual": "Manuel varlık olmayan: {{formatted}}",
+        "decommissioned": "Çıkarılan: {{formatted}}",
+        "status": "Bu işlemin atladığı bir durumda: {{formatted}}"
+      },
+      "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
+      "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
+      "requestFailed": "Eşleşen cihazlar yüklenemedi. Yeniden deneyin."
+    },
+    "export": {
+      "label": "CSV dışa aktar",
+      "page": "Bu sayfa",
+      "selection": "Seçilen ({{formatted}})",
+      "selectionEmpty": "Dışa aktarmak için satırları işaretleyin.",
+      "selectionExcluded": "İşareti kaldırılmış satırlar varken eşleşenlerin tümü dışa aktarılamaz. Eşleşenlerin tümünü dışa aktarın veya satırları işaretleyin.",
+      "matching": "Eşleşenlerin tümü ({{formatted}})",
+      "tooMany": "Bir dışa aktarma en fazla {{max}} satır içerir. Filtreyi daraltın.",
+      "totalUnknown": "Eşleşen satır sayısı henüz bilinmiyor.",
+      "failed": "Dışa aktarma başarısız oldu. Yeniden deneyin.",
+      "nothing": "Filtreyle eşleşen bir şey yok."
+    },
+    "live": {
+      "changed": "Liste değişti.",
+      "refresh": "Yenile"
     }
   }
 }

@@ -148,6 +148,17 @@ export function ListTable<Row>({
                 namespace="common"
                 testId={`${testId}-sort-${col.id}`}
               />
+            ) : col.sortDisabledReason ? (
+              <th
+                key={col.id}
+                scope="col"
+                title={col.sortDisabledReason}
+                className={cn('px-3 py-3 font-medium', col.align === 'right' && 'text-right')}
+                data-testid={`${testId}-sort-disabled-${col.id}`}
+              >
+                {col.label}
+                <span className="sr-only">{col.sortDisabledReason}</span>
+              </th>
             ) : (
               <th
                 key={col.id}

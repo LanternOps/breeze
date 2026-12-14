@@ -87,12 +87,15 @@ export interface AssignmentExpansionOptions {
    * Audit action recorded for a refused group. `null` records nothing: a read
    * that only counts devices (policy reach, #12465) must never write audit
    * rows. With 'exclude' the refusal is still returned in `refusedGroups`;
-   * with 'resolve' and no audit nothing uses the verdict, so the group is not
-   * judged at all and `refusedGroups` is empty.
+   * with 'resolve' and no audit nothing uses the verdict and `refusedGroups`
+   * is empty (the group is judged only to find a reviewed group's admitted
+   * devices, while reviewed groups run).
    */
   auditAction: string | null;
   /** Shared by every expansion of one scan, so each group's member check runs once. */
   scan?: ExecutionTargetScan;
+  /** Called once for every statement the expansion runs: policy reach charges its budget with it. */
+  onRead?: () => void;
 }
 
 export interface ExpandedAssignment {
@@ -165,6 +168,7 @@ async function selectCandidates(
     // NOTE: this does NOT filter organizations by billing status, unlike the
     // auth-layer visibility scope. Patching a device is a security action that
     // should keep running for an org in a lapsed billing state.
+    options.onRead?.();
     const rows = await db
       .select(candidateColumns)
       .from(devices)
@@ -177,6 +181,7 @@ async function selectCandidates(
 
   switch (level) {
     case 'device': {
+      options.onRead?.();
       const rows = await db
         .select(candidateColumns)
         .from(devices)
@@ -200,7 +205,7 @@ async function selectCandidates(
         memberIds = read.groups.flatMap((group) => group.deviceIds);
         refusedGroups = read.refusedGroups;
       } else {
-        const read = await readProtectiveGroupMembers([targetId], { judge: options.auditAction !== null, scan: options.scan });
+        const read = await readProtectiveGroupMembers([targetId], { judge: options.auditAction !== null, scan: options.scan, onRead: options.onRead });
         memberIds = read.members.get(targetId.toLowerCase()) ?? [];
         refusedGroups = read.refusedGroups;
       }
@@ -213,6 +218,7 @@ async function selectCandidates(
       // hold tens of thousands of members). #3182: an org-owned group must
       // share the device's org; a partner-owned group must belong to that
       // org's partner. Enforce the owner rule even under a system DB context.
+      options.onRead?.();
       const rows = await db
         .select(candidateColumns)
         .from(devices)
@@ -225,6 +231,7 @@ async function selectCandidates(
     case 'site':
     case 'organization': {
       const targetCondition = level === 'site' ? eq(devices.siteId, targetId) : eq(devices.orgId, targetId);
+      options.onRead?.();
       const rows = await db
         .select(candidateColumns)
         .from(devices)

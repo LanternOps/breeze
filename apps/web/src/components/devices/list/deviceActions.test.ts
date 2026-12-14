@@ -32,7 +32,7 @@ import {
 const t = i18n.getFixedT('en', 'devices');
 
 const BULK_IDS = Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[];
-const ROW_ONLY_IDS = ['connect', 'view', 'edit'] as const;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat'] as const;
 
 function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
   const cls = overrides.class ?? 'agent';
@@ -119,7 +119,7 @@ function action(id: DeviceActionId, actions = build()): DeviceAction {
 }
 
 describe('device action registry', () => {
-  it('has one action per bulk action id plus Connect, View and Edit', () => {
+  it('has one action per bulk action id plus Connect, View, Edit and Start chat', () => {
     const ids = build().map((a) => a.id).sort();
     expect(ids).toEqual([...BULK_IDS, ...ROW_ONLY_IDS].sort());
     expect([...DEVICE_ACTION_IDS].sort()).toEqual(ids);
@@ -272,6 +272,23 @@ describe('appliesTo', () => {
 });
 
 describe('row menus', () => {
+  it('places Start chat after Run script in the row menu', () => {
+    const ids = build().filter(a => a.surfaces.includes('row')).map(a => a.id);
+    expect(ids.indexOf('start-chat')).toBe(ids.indexOf('run-script') + 1);
+  });
+
+  it('offers Start chat only on active agent rows with a handler', () => {
+    const chat = action('start-chat');
+    expect(chat.surfaces).toEqual(['row']);
+    expect(chat.visibleFor?.(row())).toBe(true);
+    expect(chat.visibleFor?.(row({ status: 'offline' }))).toBe(true);
+    expect(chat.visibleFor?.(row({ status: 'decommissioned' }))).toBe(false);
+    expect(chat.visibleFor?.(row({ class: 'manual' }))).toBe(false);
+    expect(chat.visibleFor?.(row({ class: 'network' }))).toBe(false);
+    expect(byId(build({ handlers: {} })).has(chat.id)).toBe(false);
+    expect(build().filter(a => a.surfaces.includes('bulk')).map(a => a.id)).not.toContain(chat.id);
+  });
+
   it('has exactly one primary inline action per row class: Connect, View, Edit', () => {
     const actions = build();
     const primaryFor = (r: DeviceRow) =>
@@ -321,6 +338,7 @@ describe('permissions', () => {
     ['reboot-safe-mode', 'devices:execute'],
     ['shutdown', 'devices:execute'],
     ['lock', 'devices:execute'],
+    ['start-chat', 'endpoint_messages:send'],
     ['send-message', 'endpoint_messages:send'],
     ['run-script', 'scripts:execute'],
     ['deploy-software', 'devices:execute'],

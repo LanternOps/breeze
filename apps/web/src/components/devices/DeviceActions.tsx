@@ -1,8 +1,10 @@
+import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, useStartChat, START_CHAT_ACTION_ID } from "./startChat/useStartChat";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useMenuKeyboard } from "../billing/shared/menuKeyboard";
 import { usePermissions } from "../../lib/permissions";
 import {
+  MessageSquarePlus,
   Play,
   RotateCcw,
   RotateCw,
@@ -382,6 +384,17 @@ function DropdownPopup({
   const { open, listRef, rootRef } = useContext(DropdownContext);
   const [style, setStyle] = useState<CSSProperties>({ position: "fixed", top: 0, right: 0 });
 
+  // A server gate can disable the focused item after the popup has opened.
+  // Keep arrow keys and Escape working if the browser drops focus to body.
+  const focusedItem = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const item = focusedItem.current;
+    if (!open || !item?.matches(":disabled") || !listRef.current?.contains(item)) return;
+    if (document.activeElement === item || document.activeElement === document.body) {
+      listRef.current.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+    }
+  });
+
   useLayoutEffect(() => {
     if (!open || sheetClassName) return;
     const place = () => {
@@ -411,6 +424,7 @@ function DropdownPopup({
   return createPortal(
     <div
       ref={listRef}
+      onFocusCapture={(event) => { focusedItem.current = event.target; }}
       role="menu"
       aria-label={label}
       data-testid={testId}
@@ -442,6 +456,8 @@ export default function DeviceActions({
 }: DeviceActionsProps) {
   const { t } = useTranslation("devices");
   const { can } = usePermissions();
+  const startChat = useStartChat();
+  const canStartChat = useCanStartChat();
   // UX gate; POST /devices/:id/commands requires devices.execute.
   // #10838: and the server must not have hidden it (wakeAvailability.show).
   const canWake = can("devices", "execute") && device.wakeAvailability?.show !== false;
@@ -734,6 +750,16 @@ export default function DeviceActions({
       </button>
     );
 
+  const chatGate = menuOpen && canStartChat && (device.deviceClass ?? "agent") === "agent" && device.status !== "decommissioned"
+    ? startChat.gateFor(device.id)
+    : undefined;
+  const openChat = () => {
+    moreTriggerRef.current?.focus();
+    closeMenus();
+    startChat.open(startChatDeviceFrom(device));
+  };
+  const chatMenuItem = chatGate && <StartChatMenuItem menuRole gate={chatGate} onSelect={openChat} />;
+
   // One copy for the compact and desktop "…" menus (the phone sheet builds its
   // own via sheetItem), so the two cannot drift.
   const restartAgentMenuItem = canRecoverAgent ? (
@@ -781,6 +807,7 @@ export default function DeviceActions({
                 <Play className="h-4 w-4" />
                 {runScriptLabel}{" "}
               </button>
+              {chatMenuItem}
               <ConnectDesktopButton
                 deviceId={device.id}
                 compact
@@ -927,6 +954,7 @@ export default function DeviceActions({
 
         {forceRebootDialog}
         {runVendorUpdatesDialog}
+        {startChat.dialog}
         {isolationMenu.dialog}
         {modalType === "decommission" ? (
           <RemoveDeviceDialog
@@ -996,6 +1024,7 @@ export default function DeviceActions({
       reason?: string;
       tone?: "warning" | "destructive";
       testId?: string;
+      onSelect?: () => void;
     }) => (
       <button
         key={opts.action}
@@ -1003,9 +1032,13 @@ export default function DeviceActions({
         role="menuitem"
         tabIndex={-1}
         data-testid={opts.testId}
+        disabled={!!opts.onSelect && !!opts.reason}
+        title={opts.onSelect ? opts.reason : undefined}
         aria-disabled={opts.reason ? true : undefined}
         onClick={() => {
-          if (!opts.reason) void handleAction(opts.action);
+          if (opts.reason) return;
+          if (opts.onSelect) opts.onSelect();
+          else void handleAction(opts.action);
         }}
         className={`flex min-h-11 w-full items-start gap-3 px-4 py-2.5 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-transparent ${
           opts.tone === "destructive"
@@ -1093,6 +1126,14 @@ export default function DeviceActions({
                 icon: <Play className="h-4 w-4" />,
                 reason: runScriptUnavailableTitle,
               })}
+            {chatGate && sheetItem({
+              action: START_CHAT_ACTION_ID,
+              label: t("devices:startChat.menuLabel"),
+              icon: <MessageSquarePlus className="h-4 w-4" />,
+              reason: chatGate.disabledReason,
+              testId: "device-action-start-chat",
+              onSelect: openChat,
+            })}
             <ConnectDesktopButton
               deviceId={device.id}
               compact
@@ -1418,6 +1459,7 @@ export default function DeviceActions({
           </button>
           <DropdownPopup>
               {isolationMenu.item}
+              {chatMenuItem}
               <button
                 type="button"
                 onClick={() => handleAction("refresh")}
@@ -1520,6 +1562,7 @@ export default function DeviceActions({
 
       {forceRebootDialog}
       {runVendorUpdatesDialog}
+      {startChat.dialog}
       {isolationMenu.dialog}
       {modalType === "decommission" ? (
         <RemoveDeviceDialog

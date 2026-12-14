@@ -139,6 +139,15 @@ describe('ListTable', () => {
     expect(screen.queryByTestId('lt-sort-note')).toBeNull();
   });
 
+  it('draws a column with sortDisabledReason as a header without a sort button that says why', () => {
+    const cols = COLS.map((c) => (c.id === 'note' ? { ...c, sortDisabledReason: 'Not for every class' } : c));
+    setup({ columns: cols });
+    const note = screen.getByTestId('lt-sort-disabled-note');
+    expect(note).toHaveAttribute('title', 'Not for every class');
+    expect(within(note).queryByRole('button')).toBeNull();
+    expect(within(note).getByText('Not for every class')).toHaveClass('sr-only');
+  });
+
   it('sets aria-rowcount to total + 1, or -1 when the total is unknown', () => {
     const { unmount } = setup({ total: 120 });
     expect(screen.getByRole('table')).toHaveAttribute('aria-rowcount', '121');

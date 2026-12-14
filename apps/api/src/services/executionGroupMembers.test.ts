@@ -6,6 +6,7 @@ const { judgeMock, rows } = vi.hoisted(() => ({
     readStoredDeviceGroupRows: vi.fn(),
     readStoredGroupIds: vi.fn(),
     readAdmittedDeviceGroupRows: vi.fn(),
+    readStoredAndAdmittedDeviceGroupRows: vi.fn(),
     readGroupMemberRows: vi.fn(),
     readAdmittedMemberRows: vi.fn(),
     countNotAdmitted: vi.fn(),
@@ -60,6 +61,11 @@ const mixed = () => judgement({
 beforeEach(() => {
   judgeMock.mockReset();
   for (const fn of Object.values(rows)) fn.mockReset();
+  // The combined read answers from the two single reads' mocks.
+  rows.readStoredAndAdmittedDeviceGroupRows.mockImplementation(async (ids: readonly string[], options: unknown) => ({
+    stored: await rows.readStoredDeviceGroupRows(ids, options),
+    admitted: await rows.readAdmittedDeviceGroupRows(ids, options),
+  }));
   rows.readStoredDeviceGroupRows.mockResolvedValue([]);
   rows.readAdmittedDeviceGroupRows.mockResolvedValue([]);
   rows.readGroupMemberRows.mockResolvedValue([]);
@@ -67,26 +73,33 @@ beforeEach(() => {
   rows.countNotAdmitted.mockResolvedValue(new Map());
   rows.readGroupRevisions.mockResolvedValue(new Map([[G(1), 3], [G(2), 5], [G(3), 1]]));
 });
+// Each case states the switch it needs; without one it runs with the switch
+// off, the answers from before reviewed groups ran.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
 afterEach(() => __setReviewedGroupsExecuteForTest(null));
 
 describe('reviewedGroupsExecute', () => {
-  it('is off by default and only a test can turn it on', () => {
-    expect(reviewedGroupsExecute()).toBe(false);
-    __setReviewedGroupsExecuteForTest(true);
+  beforeEach(() => __setReviewedGroupsExecuteForTest(null));
+
+  it('is on by default and only a test can turn it off', () => {
     expect(reviewedGroupsExecute()).toBe(true);
+    __setReviewedGroupsExecuteForTest(false);
+    expect(reviewedGroupsExecute()).toBe(false);
   });
 
   it('refuses the override outside a test run', () => {
     vi.stubEnv('VITEST', '');
     vi.stubEnv('NODE_ENV', 'production');
     try {
-      expect(() => __setReviewedGroupsExecuteForTest(true)).toThrow(/tests only/);
+      expect(() => __setReviewedGroupsExecuteForTest(false)).toThrow(/tests only/);
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(reviewedGroupsExecute()).toBe(false);
+    expect(reviewedGroupsExecute()).toBe(true);
   });
 });
+
+
 
 describe('readExecutionGroupMembers', () => {
   it('members source returns the stored members of an accepted group, as read today', async () => {
@@ -173,7 +186,7 @@ describe('readExecutionGroupMembers', () => {
     expect(judgeMock).toHaveBeenCalledTimes(2);
     expect(result).toEqual({
       groups: [],
-      refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(1) }],
+      refusedGroups: [{ id: G(1), refusedFields: ['changed_while_read'], reason: 'unavailable', causeGroupId: G(1) }],
     });
   });
 
@@ -237,6 +250,7 @@ describe('executionGroupsForDevice', () => {
       storedGroupIds: [G(1), G(2), G(3)],
       executionGroupIds: [G(1)],
       refusedGroups: [hostnameRefusal(G(2)), cycleRefusal(G(3))],
+      notAdmittedGroupIds: [],
     });
     expect(rows.readAdmittedDeviceGroupRows).not.toHaveBeenCalled();
     expect(judgeMock).toHaveBeenCalledWith([G(1), G(2), G(3)], { members: { scope: 'device', deviceId: D(1) } });
@@ -255,7 +269,7 @@ describe('executionGroupsForDevice', () => {
 
   it('reads and judges nothing for an empty candidate list', async () => {
     const result = await executionGroupsForDevice(D(1), { scope: 'group', candidateGroupIds: [] });
-    expect(result).toEqual({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] });
+    expect(result).toEqual({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] , notAdmittedGroupIds: [] });
     expect(rows.readStoredDeviceGroupRows).not.toHaveBeenCalled();
     expect(judgeMock).not.toHaveBeenCalled();
   });
@@ -269,17 +283,18 @@ describe('executionGroupsForDevice', () => {
     const result = await executionGroupsForDevice(D(1), { scope: 'device' });
 
     expect(judgeMock).toHaveBeenCalledWith([G(1), G(2)], { members: { scope: 'device', deviceId: D(1) } });
-    expect(result).toEqual({ storedGroupIds: [G(1)], executionGroupIds: [G(1), G(2)], refusedGroups: [] });
+    expect(result).toEqual({ storedGroupIds: [G(1)], executionGroupIds: [G(1), G(2)], refusedGroups: [] , notAdmittedGroupIds: [] });
   });
 
-  it('with the switch on a stored member of a reviewable group with no admitted row stays refused and stays stored', async () => {
+  it('with the switch on a stored member of a reviewable group with no admitted row waits, not refused, and stays stored', async () => {
     __setReviewedGroupsExecuteForTest(true);
     rows.readStoredDeviceGroupRows.mockResolvedValue([stored(G(2), 5)]);
     judgeMock.mockResolvedValue(mixed());
 
     const result = await executionGroupsForDevice(D(1), { scope: 'device' });
 
-    expect(result).toEqual({ storedGroupIds: [G(2)], executionGroupIds: [], refusedGroups: [hostnameRefusal(G(2))] });
+    // The device waits in the group's review list: nothing to audit as a refusal.
+    expect(result).toEqual({ storedGroupIds: [G(2)], executionGroupIds: [], refusedGroups: [], notAdmittedGroupIds: [G(2)] });
   });
 
   it('a revision change between the device read and the judgement re-reads and re-judges once', async () => {
@@ -312,7 +327,8 @@ describe('executionGroupsForDevice', () => {
     expect(result).toEqual({
       storedGroupIds: [G(1)],
       executionGroupIds: [],
-      refusedGroups: [{ id: G(1), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(1) }],
+      refusedGroups: [{ id: G(1), refusedFields: ['changed_while_read'], reason: 'unavailable', causeGroupId: G(1) }],
+      notAdmittedGroupIds: [],
     });
   });
 
@@ -322,7 +338,7 @@ describe('executionGroupsForDevice', () => {
     judgeMock.mockResolvedValue(judgement({ refusedGroups: [unseen] }));
 
     expect(await executionGroupsForDevice(D(1), { scope: 'device' }))
-      .toEqual({ storedGroupIds: [G(9)], executionGroupIds: [], refusedGroups: [unseen] });
+      .toEqual({ storedGroupIds: [G(9)], executionGroupIds: [], refusedGroups: [unseen] , notAdmittedGroupIds: [] });
   });
 });
 
@@ -334,7 +350,7 @@ describe('executionGroupsForDevices', () => {
 
     const result = await executionGroupsForDevices([upper], { scope: 'device' });
 
-    expect(result.get(upper)).toEqual({ storedGroupIds: [G(1)], executionGroupIds: [G(1)], refusedGroups: [] });
+    expect(result.get(upper)).toEqual({ storedGroupIds: [G(1)], executionGroupIds: [G(1)], refusedGroups: [] , notAdmittedGroupIds: [] });
   });
 
   it('reads every device\'s rows once and, by whole group, judges each group once for all of them', async () => {
@@ -349,9 +365,25 @@ describe('executionGroupsForDevices', () => {
 
     expect(rows.readStoredDeviceGroupRows).toHaveBeenCalledTimes(1);
     expect(judgeMock).toHaveBeenCalledTimes(1);
-    expect(result.get(D(1))).toEqual({ storedGroupIds: [G(1)], executionGroupIds: [G(1)], refusedGroups: [] });
-    expect(result.get(D(2))).toEqual({ storedGroupIds: [G(1), G(2)], executionGroupIds: [G(1)], refusedGroups: [hostnameRefusal(G(2))] });
-    expect(result.get(D(3))).toEqual({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] });
+    expect(result.get(D(1))).toEqual({ storedGroupIds: [G(1)], executionGroupIds: [G(1)], refusedGroups: [] , notAdmittedGroupIds: [] });
+    expect(result.get(D(2))).toEqual({ storedGroupIds: [G(1), G(2)], executionGroupIds: [G(1)], refusedGroups: [hostnameRefusal(G(2))] , notAdmittedGroupIds: [] });
+    expect(result.get(D(3))).toEqual({ storedGroupIds: [], executionGroupIds: [], refusedGroups: [] , notAdmittedGroupIds: [] });
+  });
+
+  it('by whole group with reviewed groups on, an admitted device runs the reviewed group and a proposed one waits, not refused', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    rows.readStoredDeviceGroupRows.mockResolvedValue([
+      { deviceId: D(1), groupId: G(2), revision: 5 },
+      { deviceId: D(2), groupId: G(2), revision: 5 },
+    ]);
+    rows.readAdmittedDeviceGroupRows.mockResolvedValue([{ deviceId: D(1), groupId: G(2), revision: 5 }]);
+    judgeMock.mockResolvedValue(mixed());
+
+    const result = await executionGroupsForDevices([D(1), D(2)], { scope: 'group', scan: createExecutionTargetScan() });
+
+    expect(judgeMock).toHaveBeenCalledTimes(1);
+    expect(result.get(D(1))).toEqual({ storedGroupIds: [G(2)], executionGroupIds: [G(2)], refusedGroups: [], notAdmittedGroupIds: [] });
+    expect(result.get(D(2))).toEqual({ storedGroupIds: [G(2)], executionGroupIds: [], refusedGroups: [], notAdmittedGroupIds: [G(2)] });
   });
 
   it('by device, judges each device on its own rows', async () => {
