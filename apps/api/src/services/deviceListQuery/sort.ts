@@ -14,10 +14,12 @@
  * `2027-02-17-140000-natural-sort-collation.sql`): digit runs by value
  * (`host-2` before `host-10`), case and accents folded, as the old browser list
  * compared every text column (`Intl.Collator(undefined, { numeric: true,
- * sensitivity: 'base' })`). The collation is nondeterministic, so names it
- * calls equal (`host-2`, `HOST-02`) fall to the tie-breakers, as the browser's
- * do. It is applied only to the sort value, never to a column, a filter or the
- * search (Postgres 16 refuses ILIKE under a nondeterministic collation).
+ * sensitivity: 'base' })`; the server uses the root locale, one order for
+ * everyone). The collation is nondeterministic, so names it calls equal
+ * (`host-2`, `HOST-02`) fall to the tie-breakers (class, then id), as the
+ * browser's default order falls to id. It is applied only to the sort value,
+ * never to a column, a filter or the search (Postgres refuses ILIKE under a
+ * nondeterministic collation, and LIKE before 18).
  * Version columns order by their numeric parts.
  */
 import { sql, type SQL } from 'drizzle-orm';
@@ -142,7 +144,7 @@ function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   helperVersion: softwareVersionKeySql(sql`${devices.helperVersion}`),
   serverUrl: natural(sql`substring(${devices.agentServerUrl} from '^[A-Za-z][A-Za-z0-9+.-]*://([^/?#:]+)')`),
   wanIp: blankless(sql`${devices.lastSeenIp}`),
-  // Collated here, not in lanIpSql(): the row columns read it too.
+  // Collated here, not in lanIpSql(): it also feeds the `lan_ip` row column, which stays uncollated.
   lanIp: natural(lanIpSql()),
   tags: natural(sql`nullif(array_to_string(${devices.tags}, ', '), '')`),
   lastUser: blankless(sql`${devices.lastUser}`),

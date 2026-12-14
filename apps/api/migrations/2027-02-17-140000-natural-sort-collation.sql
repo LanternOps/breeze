@@ -3,7 +3,9 @@
 -- `POST /devices/query` orders its text sort keys (device name, organization,
 -- site, IP, serial, ...) under this collation, so `host-2` sorts before
 -- `host-10` and case and accents are folded, matching the browser list it
--- replaces (`Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })`).
+-- replaces (`Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })`)
+-- in locales without their own collation rules: the server has one order for
+-- everyone.
 --
 -- ICU root locale, numeric digit runs (`kn`), primary strength (`ks-level1`).
 -- Nondeterministic: strings equal at primary strength (`host-2`, `HOST-02`,
@@ -11,10 +13,10 @@
 -- them; a deterministic collation would break those ties bytewise instead.
 --
 -- The collation is applied only to sort values in ORDER BY, never to a column
--- or an index: Postgres 16 refuses LIKE/ILIKE under a nondeterministic
--- collation, and no index means an ICU upgrade (a `collversion` change) has
--- nothing to rebuild; `ALTER COLLATION public.natural_sort REFRESH VERSION`
--- clears the warning.
+-- or an index: Postgres refuses ILIKE (and LIKE before 18) under a
+-- nondeterministic collation, and no index means an ICU upgrade (a
+-- `collversion` change) has nothing to rebuild;
+-- `ALTER COLLATION public.natural_sort REFRESH VERSION` clears the warning.
 --
 -- Needs a server built with ICU (the official postgres and pgvector images,
 -- Debian and Alpine, and the major managed services are). No row writes, no

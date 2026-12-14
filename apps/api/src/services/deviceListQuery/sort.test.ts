@@ -23,6 +23,12 @@ const NATURAL_AGENT_KEYS: DeviceListSortKey[] = [
   'serverUrl', 'wanIp', 'lanIp', 'tags', 'lastUser', 'desktopAccess', 'serial', 'productSku', 'hardwareModel',
 ];
 
+/** The agent keys whose value is a number, time, rank or version key: never collated. */
+const NON_TEXT_AGENT_KEYS: DeviceListSortKey[] = [
+  'isHeadless', 'status', 'pendingReboot', 'cpu', 'ram', 'power', 'cores', 'ramTotal', 'diskTotal', 'lastSeen',
+  'agentVersion', 'watchdogVersion', 'helperVersion', 'uptime', 'enrolled', 'reliability', 'hardwareHealth', 'warranty',
+];
+
 describe('buildDeviceListOrder', () => {
   it('compiles every agent DEVICE_LIST_SORT key in both directions', () => {
     for (const key of DEVICE_LIST_SORT_KEYS.filter((k) => !NON_AGENT_KEYS.has(k))) {
@@ -80,10 +86,14 @@ describe('buildDeviceListOrder', () => {
   });
 
   it('leaves numbers, times, ranks and versions out of the text collation', () => {
-    for (const key of agentSortKeys().filter((k) => !NATURAL_AGENT_KEYS.includes(k) && k !== 'class')) {
+    for (const key of NON_TEXT_AGENT_KEYS) {
       const [first] = render(buildDeviceListOrder({ key, dir: 'asc' }).orderBy);
       expect(first, key).not.toContain('COLLATE');
     }
+  });
+
+  it('classifies every agent sort key as text or not, so a new key must choose', () => {
+    expect(new Set(agentSortKeys())).toEqual(new Set([...NATURAL_AGENT_KEYS, ...NON_TEXT_AGENT_KEYS, 'class']));
   });
 
   it('orders a custom field\'s text value in natural order, and only its text value', () => {

@@ -7,12 +7,16 @@
  * (`apps/web/src/components/devices/DeviceList.tsx` nameCollator and
  * `mergedListFilter.ts` sortByDisplayName): digit runs by value, case and
  * accents folded, blanks last, then the id. The server orders text keys under
- * the `public.natural_sort` ICU collation. Each test runs both on one fixture
- * and compares the orders.
+ * the `public.natural_sort` ICU collation. Where a test sorts names, it
+ * compares the server's order with that comparator on one fixture; the others
+ * pin small hand-written orders, run every sort key once, check the
+ * collation's definition, and check that search is unaffected.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { DEVICE_LIST_SORT_KEYS } from '@breeze/shared';
 import { getTestDb } from './setup';
 import { customFieldDefinitions, deviceCustomFieldValues } from '../../db/schema';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -170,6 +174,8 @@ describe('POST /devices/query: natural name order', () => {
     const paged = await allIds(caller, {}, 25);
     expect(new Set(paged).size).toBe(rows.length);
     expect(paged).toEqual(expected);
+    // Descending pages are the exact reverse: equal names fall to id descending.
+    expect(await allIds(caller, { sort: { key: 'hostname', dir: 'desc' } }, 25)).toEqual([...expected].reverse());
 
     // Page 1 ends inside the host-24 group and page 2 starts in it.
     const nameOf = new Map<string, string>(rows.map((r) => [r.id, r.name.toLowerCase().replace(/-0+/, '-')]));
@@ -194,20 +200,23 @@ describe('POST /devices/query: natural name order', () => {
       { orgId, siteId, name: 'asset-02' },
       { orgId, siteId, name: 'Àsset-100' },
     ]);
+    // A manual asset whose name is only whitespace is blank: last in both directions.
+    const [blankManual] = await insertManualAssets([{ orgId, siteId, name: ' \t ' }]);
     const rows = [
       ...['asset-2', 'asset-10', 'Asset-3'].map((name, i) => ({ id: `agent:${agent[i]}`, cls: 'agent', name })),
       ...['asset-1', 'ASSET-20', 'Asset-2'].map((name, i) => ({ id: `network:${network[i]}`, cls: 'network', name })),
       ...['asset-9', 'asset-02', 'Àsset-100'].map((name, i) => ({ id: `manual:${manual[i]}`, cls: 'manual', name })),
     ];
+    const blank = `manual:${blankManual}`;
     // The union's tie-break: class (agent, manual, network), then id.
-    const expected = [...rows].sort((a, b) => browserCollator.compare(a.name, b.name)
-      || a.cls.localeCompare(b.cls) || a.id.localeCompare(b.id)).map((r) => r.id);
+    const expected = [...[...rows].sort((a, b) => browserCollator.compare(a.name, b.name)
+      || a.cls.localeCompare(b.cls) || a.id.localeCompare(b.id)).map((r) => r.id), blank];
 
     const { rowIds } = await rowsOf(await caller.post(listQuery({ class: 'all' })));
     expect(rowIds).toEqual(expected);
     const nameOf = new Map<string, string>(rows.map((r) => [r.id, r.name]));
     // Equal names (asset-2, asset-02, Asset-2) sit together; digit runs order by value.
-    const lowered = rowIds.map((id) => nameOf.get(id)!.toLowerCase().replace('à', 'a').replace(/-0+/, '-'));
+    const lowered = rowIds.slice(0, -1).map((id) => nameOf.get(id)!.toLowerCase().replace('à', 'a').replace(/-0+/, '-'));
     expect(lowered).toEqual(['asset-1', 'asset-2', 'asset-2', 'asset-2', 'asset-3', 'asset-9', 'asset-10', 'asset-20', 'asset-100']);
 
     // Paging the union through the equal names keeps each row once.
@@ -220,8 +229,69 @@ describe('POST /devices/query: natural name order', () => {
 
     // Descending: names reversed, ties by class then id descending.
     const { rowIds: desc } = await rowsOf(await caller.post(listQuery({ class: 'all', sort: { key: 'hostname', dir: 'desc' } })));
-    expect(desc).toEqual([...rows].sort((a, b) => browserCollator.compare(b.name, a.name)
-      || b.cls.localeCompare(a.cls) || b.id.localeCompare(a.id)).map((r) => r.id));
+    expect(desc).toEqual([...[...rows].sort((a, b) => browserCollator.compare(b.name, a.name)
+      || b.cls.localeCompare(a.cls) || b.id.localeCompare(a.id)).map((r) => r.id), blank]);
+
+    // The manual list alone: same natural order, the blank name last.
+    const { rowIds: manualOnly } = await rowsOf(await caller.post(listQuery({ class: 'manual', sort: { key: 'hostname', dir: 'asc' } })));
+    expect(manualOnly).toEqual([`manual:${manual[1]}`, `manual:${manual[0]}`, `manual:${manual[2]}`, blank]);
+  });
+
+  runDb('network and manual text keys order naturally', async () => {
+    const { caller, orgId, siteId } = await seedOrg();
+    const network = await insertNetworkAssets([
+      { orgId, siteId, tags: ['Floor 10'] },
+      { orgId, siteId, tags: ['floor 9'] },
+      { orgId, siteId, tags: ['FLOOR 1'] },
+    ]);
+    const manual = await insertManualAssets([
+      { orgId, siteId, serialNumber: 'SN-100', location: 'Room 2' },
+      { orgId, siteId, serialNumber: 'sn-20', location: 'room 10' },
+      { orgId, siteId, serialNumber: 'Sn-3', location: 'ROOM 1' },
+    ]);
+    const net = (i: number) => `network:${network[i]}`;
+    const man = (i: number) => `manual:${manual[i]}`;
+    expect((await rowsOf(await caller.post(listQuery({ class: 'network', sort: { key: 'tags', dir: 'asc' } })))).rowIds)
+      .toEqual([net(2), net(1), net(0)]);
+    expect((await rowsOf(await caller.post(listQuery({ class: 'manual', sort: { key: 'serial', dir: 'asc' } })))).rowIds)
+      .toEqual([man(2), man(1), man(0)]);
+    expect((await rowsOf(await caller.post(listQuery({ class: 'manual', sort: { key: 'location', dir: 'desc' } })))).rowIds)
+      .toEqual([man(1), man(0), man(2)]);
+  });
+
+  runDb('every sort key of every class runs on Postgres in both directions', async () => {
+    // Collations fail at run time (a non-text value, a clash between union
+    // branches), which rendered SQL cannot show: run each key once.
+    const { caller, orgId, siteId } = await seedOrg();
+    await insertDevices([{ orgId, siteId, hostname: 'host-2', tags: ['a'] }, { orgId, siteId, hostname: 'host-10' }]);
+    await insertNetworkAssets([{ orgId, siteId, hostname: 'net-2', tags: ['b'] }]);
+    await insertManualAssets([{ orgId, siteId, name: 'manual-2', serialNumber: 'S-1', assetTag: 'T-1', location: 'L-1' }]);
+    let accepted = 0;
+    for (const cls of ['agent', 'network', 'manual', 'all'] as const) {
+      for (const key of DEVICE_LIST_SORT_KEYS) {
+        for (const dir of ['asc', 'desc'] as const) {
+          const res = await caller.post(listQuery({ class: cls, sort: { key, dir } }));
+          // 400 is a key the class does not have (INVALID_LIST_QUERY); anything else is a failure.
+          if (res.status === 400) {
+            expect((await res.json() as { code?: string }).code, `${cls} ${key} ${dir}`).toBe('INVALID_LIST_QUERY');
+            continue;
+          }
+          expect(res.status, `${cls} ${key} ${dir}: ${res.status === 200 ? '' : await res.text()}`).toBe(200);
+          accepted += 1;
+        }
+      }
+    }
+    // Every agent key, the network and manual keys, and the union's common keys.
+    expect(accepted).toBeGreaterThan(DEVICE_LIST_SORT_KEYS.length * 2);
+  });
+
+  runDb('the natural_sort collation is ICU und-u-kn-ks-level1 and nondeterministic', async () => {
+    const [row] = await getTestDb().execute(sql`
+      SELECT c.collprovider::text AS provider, c.collisdeterministic AS deterministic,
+             coalesce(to_jsonb(c)->>'colllocale', to_jsonb(c)->>'colliculocale') AS locale
+        FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace
+       WHERE n.nspname = 'public' AND c.collname = 'natural_sort'`) as unknown as Array<Record<string, unknown>>;
+    expect(row).toEqual({ provider: 'i', deterministic: false, locale: 'und-u-kn-ks-level1' });
   });
 
   runDb('organization, site and other text keys order naturally too', async () => {

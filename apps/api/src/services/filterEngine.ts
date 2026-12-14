@@ -337,7 +337,7 @@ function getColumnForField(field: string): { table: 'devices' | 'hardware' | 'ne
  * prefix (Postgres ARE supports the non-capturing inner group), then drop only
  * whole trailing zero segments. numeric[] keeps long build numbers exact and
  * compares lexicographically after that normalization. No prefix yields NULL.
- * Trim the same whitespace as JS String.trim(), including tabs and Unicode.
+ * Trims as JS `trim()` does (`jsTrimSql`).
  */
 export function softwareVersionKeySql(expr: SQL<unknown>): SQL<unknown> {
   return sql`string_to_array(regexp_replace(substring(${jsTrimSql(expr)} from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;

@@ -50,7 +50,7 @@ Breeze states only what CI tests:
 
 The default stays 16. Moving it is a separate, announced decision.
 
-The server must be built with **ICU** support. The official `postgres` and `pgvector/pgvector` images (Debian and Alpine) and the major managed services are. Breeze creates one ICU collation, `public.natural_sort`, so the device list sorts names naturally (`host-2` before `host-10`). On a server without ICU, the API refuses to start, with a migration error that names the problem. After an operating-system or ICU upgrade, Postgres may warn that the collation version changed. No index uses this collation, so nothing needs rebuilding: run `ALTER COLLATION public.natural_sort REFRESH VERSION;` to clear the warning.
+The server must be built with **ICU** support. The official `postgres` images (Debian and Alpine variants), the `pgvector/pgvector` images and the major managed services are. Breeze creates one ICU collation, `public.natural_sort`, so the device list sorts names naturally (`host-2` before `host-10`). On a server without ICU, the migration fails with an error that names the problem, and the API does not start. If you run migrations yourself (`AUTO_MIGRATE=false`), the error appears in that run, and sorting the device list fails until the migration has applied. After an operating-system or ICU upgrade, Postgres may warn that the collation version changed when the collation is first used. No index uses this collation, so nothing needs rebuilding. To clear the warning, run `ALTER COLLATION public.natural_sort REFRESH VERSION;` as the database owner.
 
 **Running 17 or 18:**
 
