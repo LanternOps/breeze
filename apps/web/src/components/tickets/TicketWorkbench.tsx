@@ -40,6 +40,7 @@ import WispTalkButton from '@/components/wisp/WispTalkButton';
 
 interface Props {
   ticketId: string;
+  focusCommentId?: string | null;
   onChanged?: () => void;       // queue refresh hook (debounced background reconcile)
   // Optimistic row patch: lets the host update the matching queue row in place
   // the instant a mutation lands, so the list reflects the change without waiting
@@ -84,7 +85,7 @@ function sameTicket(a: TicketDetail, b: TicketDetail): boolean {
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 }
 
-export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, onDeleted, onMerged, onReady, expanded, namesPage, resolveRequestToken, composeRequest, refreshToken, assignees: assigneesProp, categories = [], resolveToast = true }: Props) {
+export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, onTicketPatched, onDeleted, onMerged, onReady, expanded, namesPage, resolveRequestToken, composeRequest, refreshToken, assignees: assigneesProp, categories = [], resolveToast = true }: Props) {
   const { t } = useTranslation('tickets');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
@@ -124,6 +125,13 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   // Below 1024px the conversation and the situation column are two tabs.
   const wide = useMediaQuery('(min-width: 1024px)', true);
   const [focusTab, setFocusTab] = useState<FocusTab>('conversation');
+  // Reveal the tab before the feed consumes the anchor, including late arrivals.
+  const anchor = focusCommentId && ticket?.comments?.find(c =>
+    c.id === focusCommentId && !c.deleted && (c.commentType === 'comment' || c.commentType === 'internal')
+  )?.id;
+  useEffect(() => {
+    if (anchor) setFocusTab('conversation');
+  }, [anchor]);
   const tabRefs = useRef<Record<FocusTab, HTMLButtonElement | null>>({ conversation: null, details: null });
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { can } = usePermissions();
@@ -839,6 +847,7 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
         >
           <div className="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible max-sm:basis-auto">
             <TicketConversation
+              focusCommentId={wide || focusTab === 'conversation' ? anchor : null}
               ticket={ticket}
               merged={merged}
               onSaveDescription={(description) => handleFieldSave({ description })}

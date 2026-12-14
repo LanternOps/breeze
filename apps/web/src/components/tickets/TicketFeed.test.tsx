@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import TicketFeed from './TicketFeed';
+import { parseQueueHash } from './ticketsPageHash';
 import type { TicketComment } from './ticketConfig';
 
 let seq = 0;
@@ -595,4 +596,63 @@ describe('TicketFeed compact thread', () => {
     rerender(<TicketFeed compact ticketId="t2" comments={comments} />);
     expect(shown()).toHaveLength(20);
   });
+});
+
+describe.each([false, true])('conversation metadata (compact=%s)', compact => {
+  it('shows the channel as muted text with the time only for external channels', () => {
+    const channels = ['email', 'assist', 'portal', 'console', null, undefined] as const;
+    render(<TicketFeed compact={compact} comments={channels.map((channel, i) =>
+      makeComment({ id: String(i), channel, authorName: 'Dana', createdAt: '2026-06-01T10:38:00' })
+    )} />);
+    for (const [i, label] of ['Email', 'Breeze Assist', 'Portal'].entries()) {
+      const header = screen.getByTestId(`ticket-comment-${i}`).firstElementChild!;
+      expect(header).toHaveTextContent('Dana');
+      expect(header.querySelector('[title]')).toHaveTextContent(new RegExp(`^${label} · .*10:38`));
+      expect(header).toHaveClass('text-muted-foreground');
+      expect(header.querySelector('[title]')?.className).not.toContain('text-');
+    }
+    for (const i of [3, 4, 5]) expect(screen.getByTestId(`ticket-comment-${i}`)).not.toHaveTextContent('·');
+  });
+
+  it('centers and briefly marks a hash target once when it arrives, including older messages', () => {
+    vi.useFakeTimers();
+    const scroll = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      const comments = Array.from({ length: 21 }, (_, i) => makeComment({ id: String(i) }));
+      const focusCommentId = parseQueueHash('T-1&comment=older').comment;
+      const feed = (id: string | null) => <TicketFeed compact={compact} comments={[...comments]} focusCommentId={id} />;
+      const { rerender } = render(feed(focusCommentId));
+      expect(scroll).not.toHaveBeenCalled();
+      comments.unshift(makeComment({ id: 'older' }));
+      rerender(feed(focusCommentId));
+      const target = screen.getByTestId('ticket-comment-older');
+      expect(scroll.mock.instances[0]).toBe(target);
+      expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+      expect(target).toHaveAttribute('data-focused', 'true');
+      act(() => vi.advanceTimersByTime(3000));
+      rerender(feed(focusCommentId));
+      expect(target).not.toHaveAttribute('data-focused');
+      expect(scroll).toHaveBeenCalledTimes(1);
+      rerender(feed('20'));
+      expect(screen.getByTestId('ticket-comment-20')).toHaveAttribute('data-focused', 'true');
+      expect(scroll).toHaveBeenCalledTimes(2);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+      vi.useRealTimers();
+    }
+  });
+});
+
+it('uses explicit roles for attribution and protects customer words from edits', () => {
+  const roles = ['requester', 'participant', 'technician', 'ai_assistant', 'system'] as const;
+  render(<TicketFeed comments={roles.map((authorRole, i) =>
+    makeComment({ id: authorRole, authorRole, authorType: i < 2 ? 'user' : 'assist' })
+  )} canManageComment={() => true} onEditComment={vi.fn()} />);
+  for (const role of roles.slice(0, 2)) {
+    expect(screen.getByTestId(`ticket-comment-requester-${role}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`ticket-comment-edit-${role}`)).toBeNull();
+  }
+  for (const role of roles.slice(2)) expect(screen.queryByTestId(`ticket-comment-requester-${role}`)).toBeNull();
 });

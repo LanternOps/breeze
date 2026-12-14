@@ -9,6 +9,7 @@ import { TicketProposalCard } from '../aiAgents/TicketProposalCard';
 import { carriedFromTicket, useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import MaturityBadge from '@/components/shared/MaturityBadge';
+import { hashFor } from './ticketsPageHash';
 import TicketComposer from './TicketComposer';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
@@ -393,7 +394,14 @@ export default function TicketComposerZone({
                   ) : live.error ? (
                     t(/* i18n-dynamic */ `ticketWorkbench.assistLive.ended.${live.error}`)
                   ) : live.elsewhere ? (
-                    t('ticketWorkbench.assistLive.elsewhere', { number: live.elsewhere.number })
+                    <>
+                      {t('ticketWorkbench.assistLive.elsewhereLink')}{' '}
+                      <a
+                        href={'/tickets' + hashFor({ selection: live.elsewhere.number })}
+                        className="font-medium text-primary-ink hover:underline"
+                        data-testid="ticket-assist-live-elsewhere-link"
+                      >{live.elsewhere.number}</a>.
+                    </>
                   ) : live.elsewhereUnknown ? (
                     t('ticketWorkbench.assistLive.elsewhereUnknown')
                   ) : holder ? (
@@ -458,6 +466,7 @@ export default function TicketComposerZone({
             hidden={formOpen}
             requesterName={ticket.submitterName}
             requesterEmail={ticket.submitterEmail ?? null}
+            replyChannel={ticket.assist ? 'assist' : ticket.submitterEmail ? 'email' : null}
             onSend={onSend}
             onUploadAttachment={onUploadAttachment}
             templates={templates}

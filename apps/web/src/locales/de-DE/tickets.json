@@ -202,7 +202,6 @@
     },
     "modeLabel": "Sichtbarkeit des Kommentars",
     "recipient": {
-      "emails": "E-Mail an {{recipient}}",
       "none": "Keine E-Mail-Adresse des Anforderers hinterlegt. Die Antwort wird im Ticket gespeichert, niemand erhält eine E-Mail."
     }
   },

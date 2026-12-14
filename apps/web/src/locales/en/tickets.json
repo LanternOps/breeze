@@ -202,7 +202,6 @@
     },
     "modeLabel": "Comment visibility",
     "recipient": {
-      "emails": "Emails {{recipient}}",
       "none": "No requester email on file. The reply is saved to the ticket and nobody is emailed."
     }
   },

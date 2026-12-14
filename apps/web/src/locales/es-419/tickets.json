@@ -202,7 +202,6 @@
     },
     "modeLabel": "Visibilidad del comentario",
     "recipient": {
-      "emails": "Se envía por correo a {{recipient}}",
       "none": "No hay correo del solicitante registrado. La respuesta se guarda en el ticket y no se envía ningún correo."
     }
   },

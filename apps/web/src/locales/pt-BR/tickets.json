@@ -202,7 +202,6 @@
     },
     "modeLabel": "Visibilidade do comentário",
     "recipient": {
-      "emails": "Enviado por e-mail para {{recipient}}",
       "none": "Nenhum e-mail do solicitante cadastrado. A resposta fica salva no chamado e ninguém recebe e-mail."
     }
   },

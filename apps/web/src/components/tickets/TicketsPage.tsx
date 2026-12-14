@@ -1066,6 +1066,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           <div className="min-h-0 flex-1">
             {focusTicketId ? (
               <TicketWorkbench
+                focusCommentId={queueHash.comment}
                 ticketId={focusTicketId}
                 namesPage
                 resolveToast={resolveToastFor}

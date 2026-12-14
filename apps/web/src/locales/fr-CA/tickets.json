@@ -202,7 +202,6 @@
     },
     "modeLabel": "Visibilité du commentaire",
     "recipient": {
-      "emails": "Envoyé par courriel à {{recipient}}",
       "none": "Aucun courriel du demandeur au dossier. La réponse est enregistrée dans le billet, sans envoi de courriel."
     }
   },

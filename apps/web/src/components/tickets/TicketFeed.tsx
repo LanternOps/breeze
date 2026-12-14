@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useMemo, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -27,6 +27,28 @@ function isSystemAuthored(c: TicketComment): boolean {
  */
 export function isRequesterAuthored(c: TicketComment): boolean {
   return c.authorType === 'assist' || c.authorType === 'portal' || c.authorType === 'email' || Boolean(c.portalUserId);
+}
+
+export function isCustomerSide(c: TicketComment): boolean {
+  return c.authorRole == null
+    ? isRequesterAuthored(c)
+    : c.authorRole === 'requester' || c.authorRole === 'participant';
+}
+
+/** The time, with how the message came ("Email · Jun 1, 10:38") as quiet text:
+ *  no colour of its own. `console` and an unknown channel show the time only. */
+function CommentTime({ comment }: { comment: TicketComment }) {
+  const { t } = useTranslation('tickets');
+  const { channel, createdAt } = comment;
+  const label = channel === 'assist' ? t('ticketFeed.channel.assist')
+    : channel === 'email' ? t('ticketFeed.channel.email')
+    : channel === 'portal' ? t('ticketFeed.channel.portal') : null;
+  const time = formatDateTime(createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return (
+    <span className="ml-auto" title={formatDateTime(createdAt)}>
+      {label ? `${label} · ${time}` : time}
+    </span>
+  );
 }
 
 // Comment actions: revealed on hover and keyboard focus, always shown where
@@ -122,6 +144,7 @@ interface FeedProps {
   /** Inside the focus conversation, which already pads the thread. */
   embedded?: boolean;
   compact?: boolean;
+  focusCommentId?: string | null;
 }
 
 export default function TicketFeed(props: FeedProps) {
@@ -130,29 +153,33 @@ export default function TicketFeed(props: FeedProps) {
 
 const COMPACT_BATCH = 20;
 
-function CompactFeed({ ticketId, comments, mergedFromNumbers, embedded }: FeedProps) {
+function CompactFeed({ ticketId, focusCommentId, comments, mergedFromNumbers, embedded }: FeedProps) {
   const { t } = useTranslation('tickets');
   const [limit, setLimit] = useState(COMPACT_BATCH);
   const messages = useMemo(() => comments.filter(
     c => c.isPublic && c.commentType === 'comment' && !isSystemAuthored(c)
   ), [comments]);
 
+  const targetIndex = focusCommentId ? messages.findIndex(c => c.id === focusCommentId) : -1;
+  const visible = targetIndex < 0 ? limit : Math.max(limit, messages.length - targetIndex);
+
   // Share the row renderer without forwarding any mutation handlers.
   return (
     <>
-      {messages.length > limit && (
+      {messages.length > visible && (
         <button
           type="button"
           className="w-full rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
           data-testid="ticket-feed-show-earlier"
-          onClick={() => setLimit(current => current + COMPACT_BATCH)}
+          onClick={() => setLimit(visible + COMPACT_BATCH)}
         >
           {t('ticketFeed.showEarlier')}
         </button>
       )}
       <FeedRows
         ticketId={ticketId}
-        comments={messages.slice(-limit)}
+        focusCommentId={focusCommentId}
+        comments={messages.slice(-visible)}
         mergedFromNumbers={mergedFromNumbers}
         embedded={embedded}
       />
@@ -161,6 +188,7 @@ function CompactFeed({ ticketId, comments, mergedFromNumbers, embedded }: FeedPr
 }
 
 function FeedRows({
+  focusCommentId,
   ticketId,
   comments,
   onEditComment,
@@ -176,12 +204,29 @@ function FeedRows({
   const [draft, setDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const target = useRef<HTMLDivElement>(null);
+  const lastFocused = useRef<string | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusCommentId || !target.current || lastFocused.current === focusCommentId) return;
+    lastFocused.current = focusCommentId;
+    target.current.scrollIntoView?.({ block: 'center' });
+    setHighlight(focusCommentId);
+  }, [focusCommentId, comments]);
+
+  useEffect(() => {
+    if (!highlight) return;
+    const timer = window.setTimeout(() => setHighlight(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [highlight]);
+
   if (comments.length === 0) {
     return <p className={cn('text-sm text-muted-foreground', embedded ? 'px-1 py-2' : 'px-4 py-8 text-center')} data-testid="ticket-feed-empty">{t('ticketFeed.empty')}</p>;
   }
 
   const canManage = (c: TicketComment): boolean => !isSystemAuthored(c) && Boolean(canManageComment?.(c));
-  const canEdit = (c: TicketComment): boolean => canManage(c) && !isRequesterAuthored(c);
+  const canEdit = (c: TicketComment): boolean => canManage(c) && !isRequesterAuthored(c) && !isCustomerSide(c);
 
   const openEditor = (id: string, content: string) => {
     setEditingId(id);
@@ -219,8 +264,10 @@ function FeedRows({
           ) : (
             <div
               key={b.item.id}
+              ref={b.item.id === focusCommentId ? target : undefined}
+              data-focused={highlight === b.item.id || undefined}
               className={cn(
-                'group rounded-lg border p-3',
+                'group rounded-lg border p-3 transition-shadow data-[focused=true]:ring-2 data-[focused=true]:ring-ring',
                 // The amber wash re-points muted ink at the foreground: grey
                 // --muted-foreground is 4.2–4.4:1 on it in light.
                 !b.item.isPublic && 'border-warning/30 bg-warning/10 [--muted-foreground:var(--foreground)_/_0.7]'
@@ -228,8 +275,8 @@ function FeedRows({
               data-testid={`ticket-comment-${b.item.id}`}
             >
               <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{b.item.authorName ?? (isRequesterAuthored(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
-                {isRequesterAuthored(b.item) && b.item.authorName && (
+                <span className="font-medium text-foreground">{b.item.authorName ?? (isCustomerSide(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
+                {isCustomerSide(b.item) && b.item.authorName && (
                   // Same tag as message 1 (the description): who is speaking.
                   <span data-testid={`ticket-comment-requester-${b.item.id}`}>{t('ticketFeed.requester')}</span>
                 )}
@@ -249,9 +296,7 @@ function FeedRows({
                 {b.item.editedAt && (
                   <span data-testid={`ticket-comment-edited-${b.item.id}`} title={formatDateTime(b.item.editedAt)}>{t('ticketFeed.edited')}</span>
                 )}
-                <span className="ml-auto" title={formatDateTime(b.item.createdAt)}>
-                  {formatDateTime(b.item.createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                </span>
+                <CommentTime comment={b.item} />
                 {canEdit(b.item) && onEditComment && (
                   <button
                     type="button"

@@ -202,7 +202,6 @@
     },
     "modeLabel": "Visibilité du commentaire",
     "recipient": {
-      "emails": "Envoyé par e-mail à {{recipient}}",
       "none": "Aucune adresse e-mail du demandeur enregistrée. La réponse est enregistrée dans le ticket, sans envoi d'e-mail."
     }
   },

@@ -202,7 +202,6 @@
     },
     "modeLabel": "Visibilità del commento",
     "recipient": {
-      "emails": "Inviata via email a {{recipient}}",
       "none": "Nessuna email del richiedente registrata. La risposta viene salvata nel ticket e non parte nessuna email."
     }
   },

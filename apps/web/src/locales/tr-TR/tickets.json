@@ -202,7 +202,6 @@
     },
     "modeLabel": "Yorum görünürlüğü",
     "recipient": {
-      "emails": "{{recipient}} adresine e-postayla gönderilir",
       "none": "Talep edenin kayıtlı e-postası yok. Yanıt bilete kaydedilir, kimseye e-posta gönderilmez."
     }
   },
