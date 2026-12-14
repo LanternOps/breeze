@@ -1,7 +1,8 @@
+import { commentAuthorRoleSql, commentChannelSql } from '../../services/ticketCommentProvenance';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
@@ -598,8 +599,13 @@ ticketsRoutes.get(
       : null;
 
     const commentRows = await db
-      .select()
+      .select({
+        ...getTableColumns(ticketComments),
+        channel: commentChannelSql(ticketComments),
+        authorRole: commentAuthorRoleSql(ticketComments, tickets),
+      })
       .from(ticketComments)
+      .innerJoin(tickets, eq(tickets.id, ticketComments.ticketId))
       .where(eq(ticketComments.ticketId, id))
       .orderBy(asc(ticketComments.createdAt));
     // W08 #3902: one extra query, grouped in memory — a join onto commentRows

@@ -8,6 +8,7 @@ import { ticketDisplayNumber, type TicketDetail } from './ticketConfig';
 interface Props {
   ticket: TicketDetail;
   merged: boolean;
+  compact?: boolean;
   onSaveDescription: (description: string) => void;
   onEditComment?: (commentId: string, content: string) => void;
   onDeleteComment?: (commentId: string) => void;
@@ -22,7 +23,7 @@ interface Props {
  * description, as message 1), then the feed. Message bodies hold a reading
  * measure near 72ch; the column itself may be wider.
  */
-export default function TicketConversation({ ticket, merged, onSaveDescription, onEditComment, onDeleteComment, canManageAnyComment, mergedFromNumbers }: Props) {
+export default function TicketConversation({ ticket, merged, compact, onSaveDescription, onEditComment, onDeleteComment, canManageAnyComment, mergedFromNumbers }: Props) {
   const { t } = useTranslation('tickets');
   const [editing, setEditing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -54,7 +55,7 @@ export default function TicketConversation({ ticket, merged, onSaveDescription, 
           <time className="ml-auto" dateTime={ticket.createdAt} title={formatDateTime(ticket.createdAt)}>
             {formatDateTime(ticket.createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
           </time>
-          {!merged && !editing && (
+          {!compact && !merged && !editing && (
             <button
               type="button"
               onClick={() => setEditing(true)}
@@ -65,7 +66,7 @@ export default function TicketConversation({ ticket, merged, onSaveDescription, 
             </button>
           )}
         </div>
-        {editing && !merged ? (
+        {editing && !merged && !compact ? (
           <div className="space-y-2">
             <textarea
               ref={textareaRef}
@@ -116,6 +117,7 @@ export default function TicketConversation({ ticket, merged, onSaveDescription, 
         canManageComment={(c) => !merged && (canManageAnyComment || !isRequesterAuthored(c))}
         mergedFromNumbers={mergedFromNumbers}
         embedded
+        compact={compact}
       />
     </div>
   );

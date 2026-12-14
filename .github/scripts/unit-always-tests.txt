@@ -342,6 +342,7 @@ apps/api/src/db/schema/remoteSessionEndReason.test.ts
 apps/api/src/db/schema/reports.test.ts
 apps/api/src/db/schema/scripts.test.ts
 apps/api/src/db/schema/ticketAttachments.artifact.test.ts
+apps/api/src/db/schema/ticketEnums.test.ts
 apps/api/src/db/schema/ticketOutbox.test.ts
 apps/api/src/db/securityAgentStatusVendorBitdefender.migration.test.ts
 apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.ts

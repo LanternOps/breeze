@@ -536,3 +536,63 @@ describe('TicketFeed AI reply badge', () => {
     expect(screen.getAllByTestId('ticket-feed-ai-reply-badge')).toHaveLength(1);
   });
 });
+
+describe('TicketFeed compact thread', () => {
+  const mixed = [
+    makeComment({ id: 'public', content: 'Public reply', attachments: [{
+      id: 'file', commentId: 'public', contentType: 'application/pdf', byteSize: 10,
+      originalFilename: 'reply.pdf', createdAt: '2026-08-30T10:00:00.000Z',
+    }] }),
+    makeComment({ id: 'note', isPublic: false, content: 'Internal note' }),
+    makeComment({ id: 'internal', commentType: 'internal' }),
+    makeComment({ id: 'auto', originPrincipalKind: 'system' }),
+    makeComment({ id: 'event', commentType: 'system', content: 'Ticket event' }),
+  ];
+  const props = {
+    ticketId: 't1', comments: mixed, canManageComment: () => true,
+    onEditComment: vi.fn(), onDeleteComment: vi.fn(), onDeleteAttachment: vi.fn(),
+  };
+
+  it('keeps the full feed structure and controls by default', () => {
+    const { container, rerender } = render(<TicketFeed {...props} />);
+    const html = container.innerHTML;
+    expect(screen.getByTestId('ticket-feed').children).toHaveLength(5);
+    expect(screen.getByText('Internal note')).toBeInTheDocument();
+    expect(screen.getByText('Ticket event')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-comment-edit-public')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-comment-delete-public')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-attachment-delete-file')).toBeInTheDocument();
+    rerender(<TicketFeed {...props} compact={false} />);
+    expect(container.innerHTML).toBe(html);
+  });
+
+  it('shows only public messages and their attachments without any edit or delete controls', () => {
+    render(<TicketFeed {...props} compact />);
+    expect(screen.getByTestId('ticket-feed').children).toHaveLength(1);
+    expect(screen.getByText('Public reply')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-attachment-file-file')).toBeInTheDocument();
+    expect(screen.queryByTestId(/ticket-(comment|attachment)-(edit|delete)-/)).toBeNull();
+  });
+
+  it('shows the empty state when all rows are hidden', () => {
+    render(<TicketFeed compact comments={mixed.slice(1)} />);
+    expect(screen.getByTestId('ticket-feed-empty')).toBeInTheDocument();
+  });
+
+  it.each([40, 41])('reveals %i public messages in groups of 20, newest group first', (count) => {
+    const messages = Array.from({ length: count }, (_, i) => makeComment({ content: 'Reply ' + (i + 1) }));
+    const comments = [...messages, ...mixed.slice(1)];
+    const { rerender } = render(<TicketFeed compact ticketId="t1" comments={comments} />);
+    const shown = () => screen.getAllByText(/^Reply /).map(el => el.textContent);
+    expect(shown()).toEqual(messages.slice(-20).map(c => c.content));
+    const earlier = screen.getByTestId('ticket-feed-show-earlier');
+    expect(earlier).toHaveTextContent('Show earlier');
+    fireEvent.click(earlier);
+    expect(shown()).toEqual(messages.slice(-40).map(c => c.content));
+    if (count > 40) fireEvent.click(screen.getByTestId('ticket-feed-show-earlier'));
+    expect(shown()).toHaveLength(count);
+    expect(screen.queryByTestId('ticket-feed-show-earlier')).toBeNull();
+    rerender(<TicketFeed compact ticketId="t2" comments={comments} />);
+    expect(shown()).toHaveLength(20);
+  });
+});

@@ -334,6 +334,7 @@ async function mergeInTx(
     {
       ticketId: dstId,
       ...actorAuthorFields(actor),
+      channel: 'console', authorRole: 'system',
       commentType: 'system' as const,
       content,
       isPublic: false,
@@ -343,6 +344,7 @@ async function mergeInTx(
     {
       ticketId: srcId,
       ...actorAuthorFields(actor),
+      channel: 'console', authorRole: 'system',
       commentType: 'system' as const,
       content: `Merged into ${dstNumber}`,
       isPublic: false,
