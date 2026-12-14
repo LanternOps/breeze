@@ -112,14 +112,13 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   'services/configPolicyCodeAuthoring.ts': { use: 'authorizes', why: 'checks which assignments a policy being authored could take over' },
   // Protective features and detection.
   'services/deviceHierarchy.ts': { use: 'protects', why: 'loads the stored groups the protective heartbeat resolvers match on; the execution-gated ones judge them (`executionGatedAssignments.ts`)' },
-  'services/peripheralEffectivePolicy.ts': { use: 'protects', why: 'peripheral_control is protective: a device\'s peripheral policy from its stored groups' },
-  'jobs/peripheralJobs.ts': { use: 'protects', why: 'which devices to re-push peripheral policy to; each push resolves the device\'s own policy (peripheralEffectivePolicy.ts), so a narrower list would leave a stored member\'s policy stale' },
+  'jobs/peripheralJobs.ts': { use: 'protects', why: 'which devices to re-push peripheral policy to: every stored member, since a group\'s rule can still make the rule of a member that does not run in the group stricter; each push resolves the device\'s own policy (peripheralEffectivePolicy.ts)' },
   'services/oemUpdates/resolver.ts': { use: 'protects', why: 'oem_updates is protective; its maintenance gate reads the execution-gated maintenance answer' },
   'services/oemUpdates/policySideStore.ts': { use: 'protects', why: 'oem_updates is protective: the per-device policy side row from its stored groups' },
   'services/timeSync/settings.ts': { use: 'protects', why: 'time_sync is protective' },
   'services/workloads/settings.ts': { use: 'protects', why: 'workload_inventory is protective (read-only enumeration)' },
   'services/warrantyPolicyResolution.ts': { use: 'protects', why: 'warranty is protective (informational alerts)' },
-  'services/alertService.ts': { use: 'protects', why: 'chooses which alert rules evaluate a device: detection; a monitor that acts is resolved through monitorResolver.ts' },
+  'services/alertService.ts': { use: 'protects', why: 'chooses which alert rules evaluate a device: detection; a monitor that acts is resolved through monitorResolver.ts, and an automation the alert starts acts only on the rule group\'s execution members (alertRuleGroupReach.ts)' },
   'jobs/backupSlaWorker.ts': { use: 'protects', why: 'measures backup SLA compliance over a group\'s devices: detection' },
 };
 
@@ -138,6 +137,21 @@ const ACTING_READERS: Record<string, RegExp> = {
   'services/aiAgents/ticketWorkAdmission.ts': /\bexecutionGroupsAmong\s*\(/,
   'services/executionGatedAssignments.ts': /\bexecutionGroupsForDevice\s*\(/,
   'services/softwarePolicyRemediationPreview.ts': /\bresolveSoftwarePolicyCoverage\s*\(/,
+  'services/alertRuleGroupReach.ts': /\bexecutionGroupsForDevice\s*\(/,
+};
+
+/**
+ * Readers that apply a group's rule in full where the device executes in the
+ * group and only as a restriction where it does not (#14050): they read the
+ * device's stored groups through the shared reader and judge the ones that
+ * carry a rule. None of them selects memberships itself.
+ */
+const MIXED_READERS: Record<string, { stored: RegExp; judged: RegExp; why: string }> = {
+  'services/peripheralEffectivePolicy.ts': {
+    stored: /\bstoredGroupIdsForDevice\s*\(/,
+    judged: /\bexecutionGroupsForDevice\s*\(/,
+    why: 'a group\'s peripheral rule applies in full where the device runs in the group, and otherwise only per device class where it is at least as strict as the rule without the group (peripheralStrictness.ts)',
+  },
 };
 
 /** Callers of the judge that read no members at all: they only word warnings. Named so a later change is seen. */
@@ -215,6 +229,16 @@ describe('execution member reads', () => {
       const source = code(join(apiSrc, path));
       expect(call.test(source), `${path} reads through the shared reader`).toBe(true);
       expect(SELECTS_MEMBERSHIPS.test(source), `${path} selects no memberships`).toBe(false);
+    }
+  });
+
+  it('the mixed readers read stored groups and judge them through the shared reader, selecting no memberships themselves', () => {
+    for (const [path, { stored, judged }] of Object.entries(MIXED_READERS)) {
+      const source = code(join(apiSrc, path));
+      expect(stored.test(source), `${path} reads the device's stored groups through the shared reader`).toBe(true);
+      expect(judged.test(source), `${path} judges them through the shared reader`).toBe(true);
+      expect(SELECTS_MEMBERSHIPS.test(source), `${path} selects no memberships`).toBe(false);
+      expect(path in STORED_MEMBER_READERS, `${path} is not also a stored-member reader`).toBe(false);
     }
   });
 

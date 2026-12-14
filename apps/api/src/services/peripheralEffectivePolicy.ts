@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { and, eq, or } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
-  deviceGroupMemberships,
   devices,
   organizations,
   peripheralPolicies,
@@ -12,7 +11,7 @@ import {
   type PeripheralPolicyTargetIds,
   type PeripheralPolicyTargetType,
 } from '../db/schema';
-import { executionGroupsForDevice } from './executionGroupMembers';
+import { executionGroupsForDevice, storedGroupIdsForDevice } from './executionGroupMembers';
 import {
   loadLinkedPeripheralPolicyIds,
   loadPeripheralControlLinkCandidates,
@@ -270,17 +269,10 @@ export async function loadAndResolveEffectivePeripheralPolicySetInCurrentDbConte
     .limit(1);
   if (!organization) return null;
 
-  // The device's stored groups. A group whose membership the device's own
-  // reported values decide (one the device waits to be admitted to, or a
-  // refused one) may only make its peripheral rule stricter: see
+  // The device's stored groups. A reviewed group the device is not admitted
+  // to, or a refused group, may only make its peripheral rule stricter: see
   // restrictOnlyPeripheralGroups below.
-  const membershipRows = await db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(and(
-      eq(deviceGroupMemberships.deviceId, device.id),
-      eq(deviceGroupMemberships.orgId, device.orgId),
-    ));
+  const storedGroupIds = await storedGroupIdsForDevice(device.id);
 
   const policyRows = await db
     .select()
@@ -305,7 +297,7 @@ export async function loadAndResolveEffectivePeripheralPolicySetInCurrentDbConte
     orgId: device.orgId,
     partnerId: organization.partnerId,
     siteId: device.siteId,
-    groupIds: membershipRows.map((row) => row.groupId).sort(compareText),
+    groupIds: [...storedGroupIds].sort(compareText),
   };
   const withGroups = resolveEffectivePeripheralPolicySet({
     identity,

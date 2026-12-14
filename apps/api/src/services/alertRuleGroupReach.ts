@@ -21,6 +21,11 @@
  * (`jobs/automationWorker.ts` `admitTriggerEvent`, including automations an
  * AI agent or a monitor manages), a configuration policy's event automations
  * (`queueEventTriggers`), and event flows (`services/flows/eventTrigger.ts`).
+ * The other consumers of alert events run nothing on the device through the
+ * rule: notifications, outbound webhooks and PSA tickets report the alert;
+ * AI alert verdicts and fix-memory research run read-only tool sets, and fix
+ * memory attaches suggestions; Wisp acts within its grant's organization,
+ * whatever rule raised the alert.
  * Runs in the caller's DB context; the callers run in system context.
  */
 import { and, eq } from 'drizzle-orm';

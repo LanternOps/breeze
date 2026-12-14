@@ -1,6 +1,6 @@
 /**
- * Peripheral rules through a group whose membership the device's own reported
- * values decide (#13824 A3d, #14050). Same tenant shape as
+ * Peripheral rules through a reviewed or a refused group (#13824 A3d, #14050).
+ * Same tenant shape as
  * `executionRemainingReaders`: a reviewed group bound to site 1 whose rule keys
  * on `hostname`, and its devices
  *
@@ -26,9 +26,26 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { queueAdds } = vi.hoisted(() => ({
+const { queueAdds, recorder } = vi.hoisted(() => ({
   queueAdds: [] as Array<{ name: string; data: Record<string, unknown> }>,
+  recorder: { recording: false, statements: [] as string[] },
 }));
+// Counts the statements the API pool sends (the query budget's postgres.js debug hook).
+vi.mock('postgres', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('postgres')>();
+  const original = (actual as unknown as { default: (...args: unknown[]) => unknown }).default;
+  const wrapped = (...args: unknown[]) => {
+    const urlOrOptions = args[0];
+    const options = (typeof urlOrOptions === 'string' ? args[1] : urlOrOptions) as { connection?: { application_name?: string } } | undefined;
+    if (options?.connection?.application_name === 'breeze-api') {
+      const instrumented = { ...options, debug: (_c: number, query: string) => { if (recorder.recording) recorder.statements.push(query); } };
+      return typeof urlOrOptions === 'string' ? original(urlOrOptions, instrumented) : original(instrumented);
+    }
+    return original(...args);
+  };
+  Object.assign(wrapped, original);
+  return { ...actual, default: wrapped };
+});
 vi.mock('bullmq', async (importOriginal) => ({
   ...(await importOriginal<typeof import('bullmq')>()),
   Queue: class {
@@ -180,6 +197,16 @@ async function ruleOf(devices: Record<string, string>, deviceClass: string): Pro
   }
   return out;
 }
+
+/**
+ * Statements of one device's peripheral resolution, measured. With no group
+ * rule it is the count before #14050 (12, measured on origin/main): no group
+ * is judged. A group that carries a rule adds two: the device's rows in that
+ * group and their judgement. The resolution runs in the peripheral push job,
+ * not on the heartbeat.
+ */
+const NO_GROUP_RULE_STATEMENTS = 12;
+const GROUP_RULE_STATEMENTS = 14;
 
 let t: Tenant;
 
@@ -398,5 +425,34 @@ describe('a person\'s admission decision re-pushes the peripheral rule (#14050)'
     // Give the after-commit work time to run before asserting nothing was queued.
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(pushedDevices()).toEqual([]);
+  });
+});
+
+describe('statements per resolution (#14050)', () => {
+  /** Data statements of one resolution, transaction bookkeeping left out. */
+  const statementsFor = async (deviceId: string) => {
+    // Once unrecorded first, so a one-time process cache fill is not counted.
+    await effective(deviceId);
+    recorder.statements.length = 0;
+    recorder.recording = true;
+    try {
+      await effective(deviceId);
+    } finally {
+      recorder.recording = false;
+    }
+    return recorder.statements.filter((q) => !/^(begin|commit|rollback|savepoint|release|select set_config)/i.test(q.trim())).length;
+  };
+
+  it('a device whose groups carry no peripheral rule pays no statement for judging them', async () => {
+    await peripheral(t, 'org-block', { action: 'block', target: { type: 'organization' } });
+    expect(await statementsFor(t.d.P)).toBe(NO_GROUP_RULE_STATEMENTS);
+    expect(await statementsFor(t.d.N)).toBe(NO_GROUP_RULE_STATEMENTS);
+  });
+
+  it('a device in a group that carries a peripheral rule pays the judgement of that group only', async () => {
+    await peripheral(t, 'org-block', { action: 'block', target: { type: 'organization' } });
+    await peripheral(t, 'group-allow', { action: 'allow', target: { type: 'group', groupId: t.groups.reviewed } });
+    expect(await statementsFor(t.d.P)).toBe(GROUP_RULE_STATEMENTS);
+    expect(await statementsFor(t.d.A)).toBe(GROUP_RULE_STATEMENTS);
   });
 });

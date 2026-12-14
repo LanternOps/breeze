@@ -1,8 +1,8 @@
 /**
- * How strict one peripheral rule is against another, for a group whose
- * membership the device's own reported values decide (#13824 A3d). Such a
- * group's peripheral rule applies to a device that is not admitted to it only
- * where it is at least as strict as the rule the device gets without the group.
+ * How strict one peripheral rule is against another (#13824 A3d). The
+ * peripheral rule of a reviewed group applies to a member that is not
+ * admitted to it, and that of a refused group to every member, only where it
+ * is at least as strict as the rule the device gets without the group.
  *
  * What the agent does with one effective rule per device class
  * (`agent/internal/peripheral/v2.go` `evaluateEffectiveV2`, `evaluate.go`
