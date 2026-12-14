@@ -92,6 +92,35 @@ describe('buildClassUnionOrder', () => {
     expect(() => buildClassUnionOrder({ key: 'cpu', dir: 'asc' }, ['manual'])).toThrow(DeviceListQueryError);
   });
 
+  it("orders the common text keys in natural order in every branch of class 'all'", () => {
+    for (const key of ['hostname', 'organization', 'site', 'lanIp'] as const) {
+      const order = buildClassUnionOrder({ key, dir: 'asc' }, ['agent', 'manual', 'network']);
+      for (const cls of ['agent', 'manual', 'network'] as const) {
+        const value = render(order.value[cls]!).sql;
+        // A manual asset has no IP: its blank carries no collation and takes the union's.
+        if (key === 'lanIp' && cls === 'manual') expect(value).toBe('(NULL::text)::text');
+        else expect(value, `${key} ${cls}`).toMatch(/COLLATE public\.natural_sort\)::text$/);
+      }
+    }
+  });
+
+  it('orders the text keys of a single asset class in natural order', () => {
+    const keys = {
+      network: ['hostname', 'organization', 'site', 'lanIp', 'type', 'source', 'tags'],
+      manual: ['hostname', 'organization', 'site', 'type', 'tags', 'serial', 'assetTag', 'location'],
+    } as const;
+    for (const cls of ['network', 'manual'] as const) {
+      for (const key of keys[cls]) {
+        const order = buildClassUnionOrder({ key, dir: 'desc' }, [cls]);
+        expect(render(order.value[cls]!).sql, `${cls} ${key}`).toMatch(/ COLLATE public\.natural_sort$/);
+      }
+      for (const key of ['lastSeen', 'enrolled', 'status'] as const) {
+        const order = buildClassUnionOrder({ key, dir: 'desc' }, [cls]);
+        expect(render(order.value[cls]!).sql, `${cls} ${key}`).not.toContain('COLLATE');
+      }
+    }
+  });
+
   it("casts each branch's value to one type in a union", () => {
     const order = buildClassUnionOrder({ key: 'lastSeen', dir: 'desc' }, ['agent', 'manual', 'network']);
     for (const cls of ['agent', 'manual', 'network'] as const) {

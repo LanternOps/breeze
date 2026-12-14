@@ -10,8 +10,17 @@
  * `LIMIT 1`, so ordering never multiplies rows. A `custom.<key>` sort reads the
  * device's value through one lateral join (`CUSTOM_SORT_ALIAS`).
  *
- * Strings order case-insensitively and lexically (`host-10` before `host-2`);
- * version columns order by their numeric parts.
+ * Text orders naturally under the `public.natural_sort` ICU collation (migration
+ * `2027-02-18-110000-natural-sort-collation.sql`): digit runs by value
+ * (`host-2` before `host-10`), case and accents folded, as the old browser list
+ * compared every text column (`Intl.Collator(undefined, { numeric: true,
+ * sensitivity: 'base' })`; the server uses the root locale, one order for
+ * everyone). The collation is nondeterministic, so names it calls equal
+ * (`host-2`, `HOST-02`) fall to the tie-breakers (class, then id), as the
+ * browser's default order falls to id. It is applied only to the sort value,
+ * never to a column, a filter or the search (Postgres refuses ILIKE under a
+ * nondeterministic collation, and LIKE before 18).
+ * Version columns order by their numeric parts.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import {
@@ -32,7 +41,7 @@ import {
   organizations,
   sites,
 } from '../../db/schema';
-import { softwareVersionKeySql } from '../filterEngine';
+import { jsTrimSql, softwareVersionKeySql } from '../filterEngine';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
 
@@ -51,7 +60,16 @@ export const STATUS_RANK: Record<string, number> = {
   unknown: 7,
 };
 
-const blankless = (expr: SQL): SQL => sql`lower(nullif(btrim(${expr}), ''))`;
+/** A text sort value in natural order. Apply it to the value as sorted, after any trim or `nullif`. */
+export const natural = (expr: SQL): SQL => sql`${expr} COLLATE public.natural_sort`;
+
+const blankless = (expr: SQL): SQL => natural(sql`nullif(btrim(${expr}), '')`);
+
+/**
+ * A row name as the old list's natural order read it: trimmed as JS `trim()`
+ * trims, blank (sorted last) when nothing is left.
+ */
+export const naturalName = (expr: SQL): SQL => natural(sql`nullif(${jsTrimSql(expr)}, '')`);
 
 function rankCase(expr: SQL, ranks: Record<string, number>): SQL {
   const arms = Object.entries(ranks).map(([value, rank]) => sql`WHEN ${value} THEN ${rank}::int`);
@@ -85,8 +103,12 @@ export function lanIpSql(): SQL {
      LIMIT 1)`;
 }
 
-/** The natural order and the Device column: display name, else hostname. */
-export const nameExpr = (): SQL => sql`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
+/**
+ * The natural order and the Device column: display name, else hostname
+ * (`displayName || hostname` in the browser: only an empty display name falls
+ * back), then trimmed, so a name of spaces only is blank and sorts last.
+ */
+export const nameExpr = (): SQL => naturalName(sql`coalesce(nullif(${devices.displayName}, ''), ${devices.hostname})`);
 
 /**
  * Agent-device sort expressions. `null` means the value is the same for every
@@ -97,9 +119,9 @@ function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   return {
   hostname: nameExpr(),
   class: null,
-  organization: sql`lower(${organizations.name})`,
-  site: sql`lower(${sites.name})`,
-  os: sql`${devices.osType}::text`,
+  organization: natural(sql`${organizations.name}`),
+  site: natural(sql`${sites.name}`),
+  os: natural(sql`${devices.osType}::text`),
   osVersion: blankless(sql`${devices.osVersion}`),
   osBuild: blankless(sql`${devices.osBuild}`),
   architecture: blankless(sql`${devices.architecture}`),
@@ -120,14 +142,15 @@ function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   agentVersion: softwareVersionKeySql(sql`${devices.agentVersion}`),
   watchdogVersion: softwareVersionKeySql(sql`${devices.watchdogVersion}`),
   helperVersion: softwareVersionKeySql(sql`${devices.helperVersion}`),
-  serverUrl: sql`lower(substring(${devices.agentServerUrl} from '^[A-Za-z][A-Za-z0-9+.-]*://([^/?#:]+)'))`,
+  serverUrl: natural(sql`substring(${devices.agentServerUrl} from '^[A-Za-z][A-Za-z0-9+.-]*://([^/?#:]+)')`),
   wanIp: blankless(sql`${devices.lastSeenIp}`),
-  lanIp: lanIpSql(),
-  tags: sql`lower(nullif(array_to_string(${devices.tags}, ', '), ''))`,
+  // Collated here, not in lanIpSql(): it also feeds the `lan_ip` row column, which stays uncollated.
+  lanIp: natural(lanIpSql()),
+  tags: natural(sql`nullif(array_to_string(${devices.tags}, ', '), '')`),
   lastUser: blankless(sql`${devices.lastUser}`),
   uptime: sql`(CASE WHEN ${devices.status} = 'online' THEN ${devices.uptimeSeconds} END)`,
   enrolled: sql`${devices.enrolledAt}`,
-  desktopAccess: sql`nullif(${devices.desktopAccess}->>'mode', '')`,
+  desktopAccess: natural(sql`nullif(${devices.desktopAccess}->>'mode', '')`),
   reliability: sql`${deviceReliability.reliabilityScore}`,
   hardwareHealth: rankCase(sql`${deviceHardwareHealth.health}::text`, HARDWARE_HEALTH_RANK),
   warranty: sql`(SELECT ${deviceWarranty.warrantyEndDate} FROM ${deviceWarranty}
@@ -213,7 +236,7 @@ export function buildDeviceListOrder(
 function customOrder(fieldKey: string, dir: DeviceListSortDir, ties: SQL[]): DeviceListOrder {
   const alias = sql.raw(CUSTOM_SORT_ALIAS);
   const lateralJoin = sql`LEFT JOIN LATERAL (
-    SELECT v.value_number, v.value_date, v.value_bool, lower(v.value_text) AS value_text
+    SELECT v.value_number, v.value_date, v.value_bool, v.value_text
       FROM ${deviceCustomFieldValues} v
      WHERE v.device_id = ${devices.id} AND v.field_key = ${fieldKey}
      LIMIT 1) ${alias} ON true`;
@@ -224,7 +247,7 @@ function customOrder(fieldKey: string, dir: DeviceListSortDir, ties: SQL[]): Dev
       sql`${alias}.value_number ${d}`,
       sql`${alias}.value_date ${d}`,
       sql`${alias}.value_bool ${d}`,
-      sql`${alias}.value_text ${d}`,
+      sql`${natural(sql`${alias}.value_text`)} ${d}`,
       ...ties,
     ],
   };
