@@ -29,7 +29,7 @@ export const REVIEW_STATE_MAX_LIMIT = 40;
 const REVIEW_STATE_NOTE = 'Jobs on this group run only on the admitted devices. '
   + 'A person signed in to the dashboard admits, dismisses and removes devices in the Devices list; no assistant tool does.';
 
-/** review_state on a partner-wide group: the review route answers it with the same code. */
+/** The assistant reads review lists only for organization-owned groups. */
 export const PARTNER_GROUP_REVIEW_NOT_HERE_BODY = {
   error: 'The review list of a partner-wide device group cannot be read here.',
   code: ERROR_CODES.PARTNER_GROUP_READ_ONLY,
@@ -41,14 +41,14 @@ export const PARTNER_GROUP_REVIEW_NOT_HERE_BODY = {
  * already resolved the group under its organization and site access.
  */
 export async function readGroupReviewState(
-  group: AdmissionGroup & { filterRevision: number },
+  group: Extract<AdmissionGroup, { orgId: string }> & { filterRevision: number },
   input: { admissionState?: GroupAdmissionState; cursor?: string; limit?: number },
   auth: Pick<AuthContext, 'allowedSiteIds'>,
 ): Promise<Record<string, unknown>> {
   if (!(await isReviewableGroup(group.id))) return groupNotReviewedRefusal().body;
   const limit = Math.min(Math.max(1, Number(input.limit) || REVIEW_STATE_DEFAULT_LIMIT), REVIEW_STATE_MAX_LIMIT);
   const page = await listGroupAdmissions(
-    { id: group.id, orgId: group.orgId, siteId: group.siteId, name: group.name, type: group.type, filterConditions: group.filterConditions },
+    group,
     { state: input.admissionState, cursor: input.cursor, limit },
     { allowedSiteIds: auth.allowedSiteIds ?? null },
   );

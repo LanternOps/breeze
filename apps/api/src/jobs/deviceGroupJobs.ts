@@ -55,6 +55,12 @@ import {
   emitDeviceChange,
   initializeDeviceEventHandlers,
 } from '../events/deviceEvents';
+import {
+  forgetStatusGroupsAbsent,
+  readStatusGroupPresence,
+  recordStatusGroupsAbsent,
+  statusGroupsKnownAbsent,
+} from '../services/statusGroupPresence';
 
 const { db } = dbModule;
 
@@ -301,11 +307,25 @@ const afterCommitEnqueueChains = new Map<string, Promise<unknown>>();
  */
 export function requestDeviceGroupReevaluationAfterCommit(
   request: DeviceGroupReevaluationRequest,
+  opts: { skipWhen?: () => Promise<boolean> } = {},
 ): void {
   dbModule.runAfterDbContextCommit(`deviceGroupReevaluation.${request.reason}`, () => {
     const previous = afterCommitEnqueueChains.get(request.deviceId) ?? Promise.resolve();
-    // `requestDeviceGroupReevaluation` never rejects, so neither does the chain.
-    const current = previous.then(() => requestDeviceGroupReevaluation(request));
+    // `requestDeviceGroupReevaluation` never rejects, and a failed `skipWhen`
+    // queues the request, so neither does the chain (a rejected tail would
+    // block every later enqueue for this device).
+    const current = previous.then(async () => {
+      try {
+        if (opts.skipWhen && await opts.skipWhen()) {
+          statusSkipCounter.inc({ stage: 'enqueue' });
+          return null;
+        }
+      } catch (error) {
+        // Never lose the request to a failed check: queue it.
+        console.warn(`[DeviceGroupJobs] skip check failed for device ${request.deviceId}; queueing the re-evaluation:`, error);
+      }
+      return requestDeviceGroupReevaluation(request);
+    });
     afterCommitEnqueueChains.set(request.deviceId, current);
     void current.then(() => {
       if (afterCommitEnqueueChains.get(request.deviceId) === current) {
@@ -341,6 +361,13 @@ export function previousDeviceStatus(): SQL<string | null> {
  * Otherwise requests a `device.updated` re-evaluation with `changedFields:
  * ['status']`, so only dynamic groups whose rule uses `status` are evaluated.
  *
+ * No job at all when the organization is known to have no dynamic group that
+ * can use status (#13956, `services/statusGroupPresence.ts`). Checked after the
+ * writer commits: a whole-group evaluation that began before the check has
+ * already ended what was known, and one that begins later reads this
+ * transition's committed status. With nothing known, or Redis unavailable,
+ * the request is queued as before.
+ *
  * The enqueue goes through `requestDeviceGroupReevaluationAfterCommit`: it waits
  * for the caller's outermost transaction to commit (and is dropped if it rolls
  * back), and starts at once when the caller holds no DB context. A device that
@@ -362,7 +389,60 @@ export function requestStatusTransitionReevaluation(args: {
     eventType: 'device.updated',
     changedFields: ['status'],
     reason: 'status_transition',
+  }, { skipWhen: () => statusGroupsKnownAbsent(args.orgId) });
+}
+
+export const DEVICE_GROUP_STATUS_REEVAL_SKIPPED_METRIC = 'breeze_device_group_status_reeval_skipped_total';
+
+/**
+ * Status re-evaluations not run because the organization was known to have no
+ * dynamic group that can use status (#13956): `enqueue` = no job was queued,
+ * `worker` = a queued job opened no transaction.
+ */
+const statusSkipCounter: Counter<'stage'> =
+  (metricsRegistry.getSingleMetric(DEVICE_GROUP_STATUS_REEVAL_SKIPPED_METRIC) as Counter<'stage'> | undefined)
+  ?? new Counter({
+    name: DEVICE_GROUP_STATUS_REEVAL_SKIPPED_METRIC,
+    help: 'Device status re-evaluations skipped because no dynamic group in the organization can use status (#13956)',
+    labelNames: ['stage'],
+    registers: [metricsRegistry],
   });
+
+/** A job that changes nothing but status: the only kind a known absence lets us skip. */
+function isStatusOnlyJob(data: DeviceGroupReevaluationJobData): boolean {
+  return data.eventType === 'device.updated'
+    && (data.changedFields ?? []).length > 0
+    && (data.changedFields ?? []).every((field) => field === 'status');
+}
+
+/** A job whose evaluation reads the status groups, so it can learn whether there are any. */
+function carriesStatus(data: DeviceGroupReevaluationJobData): boolean {
+  return data.eventType === 'device.updated' && (data.changedFields ?? []).includes('status');
+}
+
+/**
+ * Whether any dynamic group the device's organization can see might use
+ * status: an org group, or a group of the org's partner, whose stored field
+ * list contains `status` or is empty. A superset of the candidates
+ * `evaluateDeviceGroupMemberships` selects for a status change (it also
+ * requires a readable rule, and partner groups only for organizations that
+ * can join them), so `false` means that evaluation would find no group.
+ *
+ * The outer column is spelled `"devices"."org_id"`: an interpolated drizzle
+ * column renders unqualified in a single-table statement and would bind to
+ * the subquery's own `org_id` (#9692).
+ */
+function statusGroupsVisibleSql(): SQL<boolean> {
+  return sql<boolean>`EXISTS (
+    SELECT 1 FROM device_groups AS sg
+    WHERE sg.type = 'dynamic'
+      AND sg.filter_conditions IS NOT NULL
+      AND (sg.filter_fields_used && ARRAY['status']::text[]
+        OR cardinality(coalesce(sg.filter_fields_used, '{}'::text[])) = 0)
+      AND (sg.org_id = "devices"."org_id"
+        OR (sg.org_id IS NULL AND sg.partner_id = (
+          SELECT so.partner_id FROM organizations AS so WHERE so.id = "devices"."org_id")))
+  )`;
 }
 
 export const DEVICE_GROUP_REEVAL_CHANGED_FIELD_METRIC = 'breeze_device_group_reeval_changed_field_total';
@@ -399,12 +479,16 @@ function countChangedFields(data: DeviceGroupReevaluationJobData): void {
  */
 export async function processDeviceGroupReevaluation(
   data: DeviceGroupReevaluationJobData,
-): Promise<{ evaluated: boolean; orgId: string | null }> {
+): Promise<DeviceGroupReevaluationOutcome> {
   // Re-read the device's own org rather than trusting the payload: the job
   // outlives the request that produced it, and a membership write stamped from
-  // a stale org id is a cross-tenant row.
+  // a stale org id is a cross-tenant row. A job carrying `status` also learns,
+  // in the same statement, whether any group there might use status (#13956).
   const [device] = await db
-    .select({ orgId: devices.orgId })
+    .select({
+      orgId: devices.orgId,
+      statusGroups: carriesStatus(data) ? statusGroupsVisibleSql() : sql<null>`NULL::boolean`,
+    })
     .from(devices)
     .where(eq(devices.id, data.deviceId))
     .limit(1);
@@ -441,12 +525,26 @@ export async function processDeviceGroupReevaluation(
   // every job would be a silent no-op. Idempotent.
   initializeDeviceEventHandlers();
   countChangedFields(data);
+  const statusGroups = typeof device.statusGroups === 'boolean' ? device.statusGroups : undefined;
+
+  // A status-only change with no group that could use status: the evaluation
+  // would select no candidate group and write nothing, so do not run it.
+  if (statusGroups === false && isStatusOnlyJob(data)) {
+    return { evaluated: false, orgId: device.orgId, statusGroups };
+  }
 
   await emitDeviceChange(
     createDeviceChangeEvent(data.eventType, data.deviceId, device.orgId, data.changedFields ?? []),
   );
 
-  return { evaluated: true, orgId: device.orgId };
+  return { evaluated: true, orgId: device.orgId, statusGroups };
+}
+
+export interface DeviceGroupReevaluationOutcome {
+  evaluated: boolean;
+  orgId: string | null;
+  /** Set for a job carrying `status`: whether a group there might use status. */
+  statusGroups?: boolean;
 }
 
 /**
@@ -457,7 +555,26 @@ export async function processDeviceGroupReevaluation(
 export async function runDeviceGroupReevaluationJob(
   data: DeviceGroupReevaluationJobData,
 ): Promise<{ evaluated: boolean; orgId: string | null }> {
-  return runWithSystemDbAccess(() => processDeviceGroupReevaluation(data));
+  // #13956: read the organization's status-group generation BEFORE the
+  // transaction, so an absence learned below is recorded under a generation
+  // no older than the query's snapshot (services/statusGroupPresence.ts).
+  const presence = carriesStatus(data) ? await readStatusGroupPresence(data.orgId) : null;
+  if (presence?.absent && isStatusOnlyJob(data)) {
+    // Queued before the absence was known: nothing to evaluate, no transaction.
+    // Keyed by the payload's org: a device moved since is evaluated in its new
+    // org by the move's own device.created job, which reads current status.
+    statusSkipCounter.inc({ stage: 'worker' });
+    return { evaluated: false, orgId: null };
+  }
+
+  const outcome = await runWithSystemDbAccess(() => processDeviceGroupReevaluation(data));
+
+  // Only for the organization the generation was read for.
+  if (presence && outcome.orgId === data.orgId && outcome.statusGroups !== undefined) {
+    if (!outcome.statusGroups) await recordStatusGroupsAbsent(data.orgId, presence.generation);
+    else if (presence.absent) await forgetStatusGroupsAbsent(data.orgId);
+  }
+  return { evaluated: outcome.evaluated, orgId: outcome.orgId };
 }
 
 /**

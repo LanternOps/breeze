@@ -161,12 +161,13 @@ describe('manage_groups review_state', () => {
     expect(listMock).not.toHaveBeenCalled();
   });
 
-  it('answers a partner-wide group as the review route does', async () => {
+  it('refuses a partner-wide review even for a partner operator with access to every organization', async () => {
     groupLookupReturns(kioskGroup({ orgId: null, partnerId: 'p-1' }));
     const partnerAuth = auth({ scope: 'partner', partnerOrgAccess: 'all' } as Partial<AuthContext>);
     const body = JSON.parse(await handler()({ action: 'review_state', groupId: GROUP_ID }, partnerAuth));
     expect(body.code).toBe(ERROR_CODES.PARTNER_GROUP_READ_ONLY);
     expect(body.error).toBe('The review list of a partner-wide device group cannot be read here.');
+    expect(reviewableMock).not.toHaveBeenCalled();
     expect(listMock).not.toHaveBeenCalled();
   });
 

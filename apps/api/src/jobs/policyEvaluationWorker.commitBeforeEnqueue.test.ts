@@ -4,9 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * #7347 — policy-evaluation remediation must not enqueue `execute-run` before
  * the transaction that created the automation_runs row has committed.
  *
- * `evaluate-policy` and `scan-config-policy-compliance` each evaluate inside
- * one system transaction, and a non-compliant device's remediation run row is
- * INSERTed there. The execute-run worker loads the run on its own connection,
+ * `evaluate-policy` evaluates inside one system transaction, and a
+ * non-compliant device's remediation run row is INSERTed there. The execute-run worker loads the run on its own connection,
  * so an enqueue made inside that transaction lets it find no run and throw
  * `Automation run not found`; a rollback leaves a job for a run that never
  * existed. Same class as #7187 (automation trigger handlers).
@@ -14,6 +13,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * Proven here through the real BullMQ processor: evaluation runs with the
  * transaction open and `deferEnqueue` set, the returned `afterCommit` runs with
  * no transaction open, and a transaction that fails to commit enqueues nothing.
+ *
+ * `scan-config-policy-compliance` owns its transactions (#13957): one per batch
+ * of devices, each handed on after it commits. The processor must call it with
+ * no transaction open; its per-batch commit-then-hand-on is proven in
+ * policyEvaluationService.complianceScanBatches.test.ts.
  */
 
 const txState = vi.hoisted(() => ({ depth: 0, open: 0, failNextCommit: false }));
@@ -67,7 +71,7 @@ vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }))
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 vi.mock('../services/policyEvaluationService', () => ({
   evaluatePolicy: evaluatePolicyMock,
-  scanAndEvaluateConfigPolicyCompliance: scanConfigMock,
+  scanAndEvaluateConfigPolicyComplianceInBatches: scanConfigMock,
 }));
 
 import { createPolicyEvaluationWorker } from './policyEvaluationWorker';
@@ -105,8 +109,8 @@ beforeEach(() => {
     };
   });
   scanConfigMock.mockImplementation(async () => {
-    events.push({ event: 'run_created', depth: txState.depth, open: txState.open });
-    return { rulesScanned: 1, devicesEvaluated: 1, devicesFailed: 1, ruleSetsFailed: 2, results: [], afterCommit: afterCommitMock };
+    events.push({ event: 'scan_started', depth: txState.depth, open: txState.open });
+    return { rulesScanned: 1, devicesEvaluated: 3, devicesFailed: 1, ruleSetsFailed: 2, devicesSkipped: 1, results: [] };
   });
   createPolicyEvaluationWorker();
 });
@@ -129,25 +133,19 @@ describe('policy evaluation enqueues remediation runs only after they commit (#7
     expect(events.indexOf(enqueued!)).toBeGreaterThan(events.indexOf(created!));
   });
 
-  it('scan-config-policy-compliance: evaluates deferred inside the transaction, enqueues after it commits', async () => {
+  it('scan-config-policy-compliance: runs the batched scan with no transaction open (#13957)', async () => {
     const result = await captured.processor!(CONFIG_SCAN_JOB);
 
-    expect(result).toEqual({ rulesScanned: 1, devicesEvaluated: 1, devicesFailed: 1, ruleSetsFailed: 2 });
-    expect(scanConfigMock).toHaveBeenCalledWith(expect.objectContaining({ deferEnqueue: true }));
-    const created = events.find((e) => e.event === 'run_created');
-    const enqueued = events.find((e) => e.event === 'enqueue');
-    expect(created).toMatchObject({ open: 1 });
-    expect(enqueued).toMatchObject({ depth: 0, open: 0 });
+    expect(result).toEqual({ rulesScanned: 1, devicesEvaluated: 3, devicesFailed: 1, ruleSetsFailed: 2, devicesSkipped: 1 });
+    expect(scanConfigMock).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([{ event: 'scan_started', depth: 0, open: 0 }]);
   });
 
-  it.each([
-    ['evaluate-policy', EVALUATE_JOB],
-    ['scan-config-policy-compliance', CONFIG_SCAN_JOB],
-  ])('%s: a transaction that rolls back enqueues nothing', async (name, queueJob) => {
-    if (name === 'evaluate-policy') mockPolicyRow([POLICY]);
+  it('evaluate-policy: a transaction that rolls back enqueues nothing', async () => {
+    mockPolicyRow([POLICY]);
     txState.failNextCommit = true;
 
-    await expect(captured.processor!(queueJob)).rejects.toThrow('commit failed');
+    await expect(captured.processor!(EVALUATE_JOB)).rejects.toThrow('commit failed');
 
     expect(afterCommitMock).not.toHaveBeenCalled();
   });
@@ -155,7 +153,8 @@ describe('policy evaluation enqueues remediation runs only after they commit (#7
   it('config scan: a missing-table error is still swallowed as before', async () => {
     scanConfigMock.mockRejectedValueOnce(Object.assign(new Error('relation missing'), { cause: { code: '42P01' } }));
 
-    await expect(captured.processor!(CONFIG_SCAN_JOB)).resolves.toEqual({ rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0 });
-    expect(afterCommitMock).not.toHaveBeenCalled();
+    await expect(captured.processor!(CONFIG_SCAN_JOB)).resolves.toEqual({
+      rulesScanned: 0, devicesEvaluated: 0, devicesFailed: 0, ruleSetsFailed: 0, devicesSkipped: 0,
+    });
   });
 });

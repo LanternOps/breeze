@@ -2202,10 +2202,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (deviceSiteDenied(auth, group.siteId)) return JSON.stringify({ error: 'Group not found or access denied' });
         // Exact-device axis (#6096): the review list and its counts are group-wide.
         if (auth.allowedDeviceIds) return JSON.stringify({ error: DEVICE_SCOPE_FLEET_DENIED_MESSAGE });
-        // The review route answers a partner-wide group with the same code (PARTNER_GROUP_READ_ONLY).
-        if (group.orgId === null) return JSON.stringify(PARTNER_GROUP_REVIEW_NOT_HERE_BODY);
+        // Partner operators can read partner-wide reviews through the route only.
+        const { id, orgId, siteId, name, type, filterConditions, filterRevision } = group;
+        if (orgId === null) return JSON.stringify(PARTNER_GROUP_REVIEW_NOT_HERE_BODY);
 
-        return JSON.stringify(await readGroupReviewState({ ...group, orgId: group.orgId }, {
+        return JSON.stringify(await readGroupReviewState({ id, orgId, siteId, name, type, filterConditions, filterRevision }, {
           admissionState: input.admissionState as GroupAdmissionState | undefined,
           cursor: typeof input.cursor === 'string' ? input.cursor : undefined,
           limit: input.limit as number | undefined,
