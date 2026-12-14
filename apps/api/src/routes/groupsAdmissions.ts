@@ -15,8 +15,13 @@
  *    answered per id; the decisions and their audit rows commit together
  *    (`services/groupAdmissions.ts`).
  *
- * Partner-wide groups are reviewed in a later wave: both routes answer them
- * as read-only here.
+ * A partner-wide group (#13824 A4a, spec §8 ruling 3) is reviewed by the
+ * partner's operators: its review list is read in a partner session of its
+ * partner (or system scope), over the organizations the caller can see, and
+ * only an operator with access to every organization of the partner
+ * (`canManagePartnerWidePolicies`) decides, for devices of any of them. An
+ * organization user who can see the group (it belongs to the organization's
+ * partner) gets 403 on both routes.
  *
  * Mounted by `routes/groups.ts` behind its `authMiddleware`.
  */
@@ -33,9 +38,9 @@ import {
 import { requireInteractiveSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { zValidator } from '../lib/validation';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
-import { canReadGroup } from '../services/deviceGroupReadAccess';
+import { canListGroupMembers, canReadGroup } from '../services/deviceGroupReadAccess';
 import { groupSiteAllowed } from '../services/groupSiteAccess';
-import { PARTNER_GROUP_READ_ONLY_BODY } from '../services/deviceGroupOwnership';
+import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import {
   decideGroupAdmissions,
   groupNotReviewedRefusal,
@@ -77,18 +82,41 @@ type ResolvedGroup =
   | { ok: true; group: AdmissionGroup; revision: number }
   | { ok: false; response: Response };
 
+/** Review lists of partner-wide groups are read by the partner's operators. */
+const PARTNER_GROUP_REVIEW_DENIED_MESSAGE = 'A partner-wide group\'s members are reviewed by the partner\'s operators';
+
 /**
  * The group, as the group routes resolve it: unknown and unreadable ids answer
- * the same 404, a site-bound group outside the caller's sites 403, and a
- * partner-wide group is read-only here.
+ * the same 404 and a site-bound group outside the caller's sites 403. A
+ * partner-wide group is resolved in a partner session of its partner or in
+ * system scope (an organization user who can see it gets 403); a decision on
+ * one also needs access to every organization of the partner.
  */
-async function resolveGroup(c: Context, id: string): Promise<ResolvedGroup> {
+async function resolveGroup(c: Context, id: string, purpose: 'read' | 'decide'): Promise<ResolvedGroup> {
   const auth = c.get('auth') as AuthContext;
   const perms = c.get('permissions') as UserPermissions | undefined;
   const row = await readAdmissionGroup(id);
-  if (!row || !(await canReadGroup(row, auth))) return { ok: false, response: c.json({ error: 'Group not found' }, 404) };
+  if (!row) return { ok: false, response: c.json({ error: 'Group not found' }, 404) };
+  if (!(await canReadGroup(row, auth))) {
+    // An organization user sees its partner's groups (the group read view);
+    // their review belongs to the partner.
+    if (row.orgId === null && (await canListGroupMembers(row, auth))) {
+      return { ok: false, response: c.json({ error: PARTNER_GROUP_REVIEW_DENIED_MESSAGE }, 403) };
+    }
+    return { ok: false, response: c.json({ error: 'Group not found' }, 404) };
+  }
   if (!groupSiteAllowed(row, perms)) return { ok: false, response: c.json({ error: 'Access to this site denied' }, 403) };
-  if (row.orgId === null) return { ok: false, response: c.json(PARTNER_GROUP_READ_ONLY_BODY, 400) };
+  if (row.orgId === null) {
+    if (row.partnerId === null) return { ok: false, response: c.json({ error: 'Group not found' }, 404) };
+    if (purpose === 'decide' && !canManagePartnerWidePolicies(auth)) {
+      return { ok: false, response: c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403) };
+    }
+    return {
+      ok: true,
+      revision: row.filterRevision,
+      group: { id: row.id, orgId: null, partnerId: row.partnerId, siteId: null, name: row.name, type: row.type, filterConditions: row.filterConditions },
+    };
+  }
   return {
     ok: true,
     revision: row.filterRevision,
@@ -107,7 +135,7 @@ groupsAdmissionsRoutes.get(
     const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
     const query = c.req.valid('query');
-    const resolved = await resolveGroup(c, id);
+    const resolved = await resolveGroup(c, id, 'read');
     if (!resolved.ok) return resolved.response;
     if (!(await isReviewableGroup(resolved.group.id))) {
       const refusal = groupNotReviewedRefusal();
@@ -135,7 +163,7 @@ groupsAdmissionsRoutes.post(
     const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
     const input = c.req.valid('json');
-    const resolved = await resolveGroup(c, id);
+    const resolved = await resolveGroup(c, id, 'decide');
     if (!resolved.ok) return resolved.response;
 
     const decided = await decideGroupAdmissions(resolved.group, input, {

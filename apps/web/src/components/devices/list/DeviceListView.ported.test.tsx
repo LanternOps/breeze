@@ -864,7 +864,7 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
     const { enabled, disabled } = await driveBulkBar(handlers);
     expect(enabled.filter((id) => REMOVED_ONLY_BULK_ACTIONS.has(id))).toEqual([]);
     expect(disabled).toEqual(expect.arrayContaining([...REMOVED_ONLY_BULK_ACTIONS]));
-    expect(enabled).toEqual(expect.arrayContaining(['reboot', 'run-script', 'wake']));
+    expect(enabled).toEqual(expect.arrayContaining(['reboot', 'run-script']));
   });
 
   it('classifies every emitted action, in BOTH selection states, into exactly one set', async () => {

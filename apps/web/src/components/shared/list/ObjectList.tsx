@@ -55,6 +55,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   getRowLabel?(row: Row): string;
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
+  /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
+  bulkEmptyHint?: string;
   /** Row and bulk surfaces. */
   actions?: ObjectAction<Row, Q>[];
   /** The filter toolbar; a function receives the list's filter state. */
@@ -117,6 +119,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     getRowId,
     getRowFacts,
     isSelectable,
+    bulkEmptyHint,
     actions = [],
     toolbar,
     presetChip,
@@ -446,6 +449,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onRun={runBulk}
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
+          emptyHint={bulkEmptyHint}
           testId={`${testId}-bulk`}
         />
       )}

@@ -80,6 +80,12 @@ export interface ListTableProps<Row> {
 
 const checkboxClass = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
 
+/**
+ * The row-actions column stays at the right edge of the card while a wide table
+ * scrolls inside it, so the row menu is never scrolled out of reach.
+ */
+const STICKY_END = 'sticky right-0 z-[1] bg-muted shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+
 export function ListTable<Row>({
   label,
   columns,
@@ -170,7 +176,7 @@ export function ListTable<Row>({
             ),
           )}
           {renderRowActions && (
-            <th scope="col" className="px-3 py-3">
+            <th scope="col" className={cn('px-3 py-3', STICKY_END)}>
               <span className="sr-only">{t('list.row.actionsHeader')}</span>
             </th>
           )}
@@ -220,7 +226,9 @@ export function ListTable<Row>({
                 </td>
               ))}
               {renderRowActions && (
-                <td className="px-3 py-2 text-sm tabular-nums align-middle">{renderRowActions(row, i)}</td>
+                <td className={cn('px-3 py-2 text-sm tabular-nums align-middle', STICKY_END, 'bg-card')}>
+                  {renderRowActions(row, i)}
+                </td>
               )}
             </tr>
           );

@@ -484,7 +484,7 @@
       },
       "clearSessions": {
         "title": "Borrar sesiones",
-        "message": "¿Finalizar todas las sesiones remotas activas para {{hostname}}? Esto desconectará a todos los usuarios actualmente conectados a través de terminal, escritorio o transferencia de archivos.",
+        "message": "¿Finalizar sus propias sesiones remotas atascadas para {{hostname}}? Esto termina los intentos de conexión que usted inició y que nunca se completaron. Las sesiones de otros usuarios y las sesiones conectadas no se ven afectadas.",
         "confirm": "Borrar sesiones"
       },
       "installHomebrew": {
@@ -5704,7 +5704,10 @@
       "edit": "Editar",
       "reasons": {
         "manualOnly": "Se aplica solo a activos manuales",
-        "removedOnly": "Se aplica solo a dispositivos quitados"
+        "removedOnly": "Se aplica solo a dispositivos quitados",
+        "noBulkAccess": "No tiene permiso para ejecutar acciones masivas en dispositivos.",
+        "alreadyOnline": "Ya está en línea",
+        "notInMaintenance": "No está en mantenimiento"
       }
     },
     "loadError": {

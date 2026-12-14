@@ -484,7 +484,7 @@
       },
       "clearSessions": {
         "title": "Sitzungen beenden",
-        "message": "Alle aktiven Remote-Sitzungen für {{hostname}} beenden? Dadurch werden alle derzeit über Terminal, Desktop oder Dateiübertragung verbundenen Benutzer getrennt.",
+        "message": "Ihre eigenen hängengebliebenen Remote-Sitzungen für {{hostname}} beenden? Dadurch werden von Ihnen gestartete Verbindungsversuche beendet, die nie abgeschlossen wurden. Sitzungen anderer Benutzer und bestehende Verbindungen sind nicht betroffen.",
         "confirm": "Sitzungen beenden"
       },
       "installHomebrew": {
@@ -5704,7 +5704,10 @@
       "edit": "Bearbeiten",
       "reasons": {
         "manualOnly": "Gilt nur für manuelle Assets",
-        "removedOnly": "Gilt nur für entfernte Geräte"
+        "removedOnly": "Gilt nur für entfernte Geräte",
+        "noBulkAccess": "Sie haben keine Berechtigung, Massenaktionen auf Geräten auszuführen.",
+        "alreadyOnline": "Bereits online",
+        "notInMaintenance": "Nicht im Wartungsmodus"
       }
     },
     "loadError": {
