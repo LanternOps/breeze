@@ -18,6 +18,8 @@ export interface ListColumn<Row> {
   label: string; // i18n'd
   cell: (row: Row) => ReactNode;
   sortKey?: string; // present only if the source can sort on it
+  /** Set without `sortKey`: why the column cannot be sorted right now (shown on its header). */
+  sortDisabledReason?: string;
   defaultVisible?: boolean;
   locked?: boolean; // cannot be hidden
   available?: (ctx: ListContext) => boolean | { reason: string };

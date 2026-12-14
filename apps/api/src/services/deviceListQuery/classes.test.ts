@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_LIST_CLASS_SORT_KEYS, DEVICE_LIST_SORT_KEYS, type FilterConditionGroup } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
@@ -99,4 +99,22 @@ describe('buildClassUnionOrder', () => {
     }
     expect(order.dir).toBe('desc');
   });
+});
+
+describe('DEVICE_LIST_CLASS_SORT_KEYS (the web disables the other sort headers)', () => {
+  const classesOf = { all: ['agent', 'network', 'manual'], network: ['network'], manual: ['manual'] } as const;
+  for (const cls of ['all', 'network', 'manual'] as const) {
+    it(`lists exactly the column keys a page of class ${cls} accepts`, () => {
+      const accepted = DEVICE_LIST_SORT_KEYS.filter((key) => {
+        try {
+          buildClassUnionOrder({ key, dir: 'asc' }, classesOf[cls]);
+          return true;
+        } catch (err) {
+          if (!(err instanceof DeviceListQueryError)) throw err;
+          return false;
+        }
+      });
+      expect([...accepted].sort()).toEqual([...DEVICE_LIST_CLASS_SORT_KEYS[cls]].sort());
+    });
+  }
 });

@@ -215,3 +215,25 @@ export function isDeviceListSortKey(key: string): key is DeviceListSortKey {
   if (COLUMN_SORT_KEY_SET.has(key)) return true;
   return key.startsWith('custom.') && CUSTOM_FIELD_KEY_PATTERN.test(key.slice('custom.'.length));
 }
+
+/**
+ * The column sort keys a page of network assets, manual assets or all three
+ * classes accepts (`POST /devices/query`): each asset class has its own few
+ * keys, and class `all` sorts only by the projection common to the three
+ * (name, class, organization, site, status, last seen, IP). Agents sort by
+ * every key. Mirrors `classes.ts` in the API; its test keeps the two equal.
+ */
+export const DEVICE_LIST_CLASS_SORT_KEYS: Readonly<Record<'all' | 'network' | 'manual', readonly DeviceListColumnSortKey[]>> = {
+  all: ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp'],
+  network: ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp', 'type', 'source', 'enrolled', 'tags'],
+  manual: [
+    'hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp',
+    'type', 'enrolled', 'tags', 'serial', 'assetTag', 'location',
+  ],
+};
+
+/** Whether a page of `cls` rows can be ordered by `key` (projection keys aside). */
+export function deviceListSortKeyAllowed(cls: 'agent' | 'network' | 'manual' | 'all', key: string): boolean {
+  if (cls === 'agent') return isDeviceListSortKey(key);
+  return (DEVICE_LIST_CLASS_SORT_KEYS[cls] as readonly string[]).includes(key);
+}

@@ -222,14 +222,6 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
   });
 
-  it('ignores a device class in the URL: this list reads agents only', async () => {
-    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
-    window.history.replaceState(null, '', '/devices#class=network');
-    renderView();
-    await findRow('host-1');
-    expect(queries.every((q) => q.class === 'agent')).toBe(true);
-  });
-
   it('reports each page of rows it loads to the page', async () => {
     serve(() => ({ rows: [summary(1), summary(2)], total: 2 }));
     const onRowsLoaded = vi.fn();

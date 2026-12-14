@@ -3,8 +3,10 @@
  * the device preset (W2b's client, columns and actions) and the Devices filter
  * toolbar. Every page that lists devices mounts this component.
  *
- * - Rows come from `POST /devices/query`, read one page at a time. This wave
- *   reads agents only; the class segment arrives with the server's classes.
+ * - Rows come from `POST /devices/query`, read one page at a time, for the
+ *   class in the URL (agents when it names none). The class segment shows the
+ *   server's count of each class; "All" is the server's union of the three, and
+ *   a column the class cannot sort by loses its sort control with the reason.
  * - A `preset` is a locked filter ANDed with the user's (preset first), shown
  *   as a chip, with an "Open in Devices" link that carries both.
  * - Actions are W2b's registry; `run` hands the page's handler the ticked rows.
@@ -16,10 +18,11 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DeviceListQuery, FilterConditionGroup } from '@breeze/shared';
+import { deviceListSortKeyAllowed } from '@breeze/shared';
+import type { DeviceListClass, DeviceListQuery, DeviceRowClass, FilterConditionGroup } from '@breeze/shared';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
-import type { ActionTargets, ListSource, ObjectAction } from '../../shared/list/types';
-import { EMPTY_LIST_HASH_STATE, writeListHash } from '../../shared/list/useListHashState';
+import type { ActionTargets, ListColumn, ListSource, ObjectAction } from '../../shared/list/types';
+import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import { showToast } from '../../shared/Toast';
 import {
@@ -31,9 +34,11 @@ import {
 } from '../../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 import { usePermissions } from '../../../lib/permissions';
+import { ENABLE_NETWORK_DEVICES_IN_LIST } from '../../../lib/featureFlags';
 import { URL_CHANGE_EVENT, replaceUrl } from '../../../lib/replaceUrl';
 import { useAuthStore } from '../../../stores/auth';
 import { useCustomFieldDefinitionsStore } from '../../../stores/customFieldDefinitions';
+import { DeviceClassSegment } from '../DeviceClassSegment';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from '../DeviceFilterToolbar';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { buildDeviceActions, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
@@ -78,6 +83,40 @@ export interface DeviceListViewProps {
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const LEGACY_LIST_IDS: ReadonlySet<string> = new Set([DEVICES_LIST_ID, ORG_DEVICES_LIST_ID]);
+
+const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
+
+/** The class the list shows: the URL's, else agents (the page opens on Agent, #5874). */
+export function listClassFromHash(hash: string, hashPrefix?: string): DeviceListClass {
+  const cls = parseListHash(hash, { hashPrefix }).cls;
+  return cls && (LIST_CLASSES as readonly string[]).includes(cls) ? (cls as DeviceListClass) : 'agent';
+}
+
+/**
+ * The query without a sort the class cannot take: class `all` orders only by
+ * the columns the three classes share, and an asset class by its own few, so
+ * a sort carried over from the agent list falls back to the natural order
+ * instead of a 400.
+ */
+export function withClassSort(query: DeviceListQuery): DeviceListQuery {
+  if (!query.sort || deviceListSortKeyAllowed(query.class, query.sort.key)) return query;
+  const { sort: _dropped, ...rest } = query;
+  return rest;
+}
+
+/** Columns the class cannot sort by lose their sort control and say why. */
+function columnsForClass(
+  columns: ListColumn<DeviceRow>[],
+  cls: DeviceListClass,
+  reason: string,
+): ListColumn<DeviceRow>[] {
+  if (cls === 'agent') return columns;
+  return columns.map((col) =>
+    col.sortKey && !deviceListSortKeyAllowed(cls, col.sortKey)
+      ? { ...col, sortKey: undefined, sortDisabledReason: reason }
+      : col,
+  );
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -150,12 +189,16 @@ export function DeviceListView(props: DeviceListViewProps) {
     // Once per mount: later hash changes are the list's own.
   }, []);
 
+  // The class the list shows, read from the URL the list writes.
+  const [listClass, setListClass] = useState<DeviceListClass>('agent');
+
   // Every URL change the list makes is written to the old keys too.
   useEffect(() => {
     if (!ready || typeof window === 'undefined') return undefined;
     const sync = () => {
       const next = mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix });
       if (next !== null) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+      setListClass(listClassFromHash(window.location.hash, hashPrefix));
     };
     sync();
     window.addEventListener(URL_CHANGE_EVENT, sync);
@@ -173,15 +216,19 @@ export function DeviceListView(props: DeviceListViewProps) {
   const onRowsLoadedRef = useRef(onRowsLoaded);
   onRowsLoadedRef.current = onRowsLoaded;
 
+  // The server's count of each class for the current filter; a page turn that
+  // reuses the total keeps the last counts.
+  const [classCounts, setClassCounts] = useState<Record<DeviceRowClass, number> | null>(null);
+
   const presetFilter = preset?.filter ?? null;
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
     () => ({
       kind: 'server',
-      // This wave reads agents only: a class in the URL is not sent.
       toServerQuery: (state) =>
-        toDeviceListQuery({ ...state, cls: undefined }, context, { preset: presetFilter, includeDecommissioned }),
+        withClassSort(toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned })),
       load: async (query, signal) => {
         const page = await loadDevicePage(query, signal);
+        if (page.classCounts) setClassCounts(page.classCounts as Record<DeviceRowClass, number>);
         for (const row of page.rows) seenRows.current.set(row.rowId, row);
         setPageDeviceIds(page.rows.map((row) => row.id));
         onRowsLoadedRef.current?.(page.rows);
@@ -197,7 +244,12 @@ export function DeviceListView(props: DeviceListViewProps) {
   useEffect(() => {
     void fetchCustomFields();
   }, [fetchCustomFields]);
-  const columns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
+  const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
+  const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
+  const columns = useMemo(
+    () => columnsForClass(deviceColumns, listClass, sortNotForClass),
+    [deviceColumns, listClass, sortNotForClass],
+  );
 
   // Handlers are read when an action runs, so a page passing a new object each
   // render does not rebuild the actions; the set of ids does.
@@ -243,8 +295,26 @@ export function DeviceListView(props: DeviceListViewProps) {
     // `can` is rebuilt every render; `permissions` is what it reads.
   }, [t, permissions, handlerKey, messagingEnabled, pageActions]);
 
+  // The class segment appears once there is more than agents to choose from,
+  // or the list already shows another class (so the choice stays undoable).
+  const networkCount = ENABLE_NETWORK_DEVICES_IN_LIST ? (classCounts?.network ?? 0) : 0;
+  const showClassSegment =
+    classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
+
   const toolbar = (api: ListToolbarApi) => (
     <>
+      {showClassSegment && classCounts && (
+        <DeviceClassSegment
+          value={listClass}
+          counts={{
+            all: classCounts.agent + networkCount + classCounts.manual,
+            agent: classCounts.agent,
+            network: networkCount,
+            manual: classCounts.manual,
+          }}
+          onChange={(next) => api.setClass(next)}
+        />
+      )}
       <DeviceFilterToolbar
         value={api.filter}
         onChange={api.setFilter}

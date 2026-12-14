@@ -5709,6 +5709,9 @@
     },
     "columns": {
       "organizationHidden": "Hidden because one organization is selected"
+    },
+    "classes": {
+      "sortNotForClass": "This column can't be sorted while this device class is shown."
     }
   }
 }
