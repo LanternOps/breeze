@@ -530,11 +530,6 @@ type Heartbeat struct {
 	endpointMessages     *messageStore
 	endpointMessagesOnce sync.Once
 	messageEventSink     func(messageEvent)
-	// Endpoint live chat (#8743): in-memory conversation store and the
-	// injectable reply-post seam (nil = post to the API; tests override it).
-	endpointChat     *chatStore
-	endpointChatOnce sync.Once
-	chatReplySink    func(chatReplyEvent) (int, error)
 	// unifiCollectorWake is signalled when configUpdate says this device has
 	// UniFi collectors (#7970); see unifi_collector_hint.go.
 	unifiCollectorWake atomic.Pointer[func()]
@@ -2173,12 +2168,6 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 		log.Debug("notify result from user helper", "uid", session.UID)
 	case ipc.TypeMessagePresented, ipc.TypeMessageAck, ipc.TypeMessageDismissed:
 		h.handleMessageEventFromHelper(session, env)
-	case ipc.TypeChatReply:
-		h.handleChatReplyFromHelper(session, env)
-	case ipc.TypeChatPresented:
-		// A chat_presented answering a live chat_open/chat_message is consumed
-		// by its waiter; one arriving here follows a replay and is ignored.
-		log.Debug("unsolicited chat_presented ignored", "sessionId", session.SessionID)
 	case ipc.TypeSASRequest:
 		go func() {
 			defer func() {
@@ -7908,7 +7897,6 @@ func (h *Heartbeat) handleHelperSessionAuthenticated(session *sessionbroker.Sess
 	// Endpoint messaging (#8293): resend still-open cards to a (re)started
 	// Assist helper. Independent of the token push below.
 	h.replayEndpointMessages(session)
-	h.replayChat(session)
 	h.announceRestoredRestart()
 	// Per-person credential (#13240 W04): its own eligibility and console
 	// rules live in principal_tokens.go and OwnerKeyForSession.

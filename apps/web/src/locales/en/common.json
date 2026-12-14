@@ -757,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Help and docs",
+      "ticketReply": "Ticket reply",
       "helpTitle": "Help & Docs (Cmd+Shift+H)",
       "theme": "Theme",
       "themeOptions": {
@@ -836,6 +837,9 @@
       "partnerWide": "Partner-wide"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Open"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} unread",
       "ariaUnread_one": "Notifications, {{count}} unread",
@@ -3073,7 +3077,8 @@
       "label": "Sort by",
       "none": "Default order",
       "optionAsc": "{{column}}, ascending",
-      "optionDesc": "{{column}}, descending"
+      "optionDesc": "{{column}}, descending",
+      "refused": "This list can't be sorted that way here, so it is shown in its default order."
     },
     "preset": {
       "locked": "This filter is part of the list and cannot be removed."

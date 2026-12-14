@@ -757,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Ayuda y documentos",
+      "ticketReply": "Respuesta al ticket",
       "helpTitle": "Ayuda y documentos (Cmd+Mayús+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -836,6 +837,9 @@
       "partnerWide": "Todo el socio"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Abrir"
+      },
       "title": "Notificaciones",
       "ariaUnread": "Notificaciones, {{count}} no leído",
       "ariaUnread_one": "Notificaciones, {{count}} no leído",
@@ -3073,7 +3077,8 @@
       "label": "Ordenar por",
       "none": "Orden predeterminado",
       "optionAsc": "{{column}}, ascendente",
-      "optionDesc": "{{column}}, descendente"
+      "optionDesc": "{{column}}, descendente",
+      "refused": "La lista no se puede ordenar así aquí, así que se muestra en su orden predeterminado."
     },
     "preset": {
       "locked": "Este filtro es parte de la lista y no se puede quitar."

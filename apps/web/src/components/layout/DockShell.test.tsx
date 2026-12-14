@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAiStore } from '@/stores/aiStore';
-import { useDockStore } from '@/stores/dockStore';
+import { resetTicketSessionStoreForTests, useTicketSessionStore } from '@/stores/ticketSessionStore';
+import { claimDock, useDockStore } from '@/stores/dockStore';
 import { useHelpStore } from '@/stores/helpStore';
 import DockShell from './DockShell';
 
@@ -12,13 +13,17 @@ vi.mock('@/lib/permissions', () => ({
       resource === 'ai_sessions' && action === 'use' && permState.canUseAi,
   }),
 }));
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
-vi.mock('@/stores/orgStore', () => ({ useOrgStore: { getState: () => ({ currentOrgId: null }) } }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: { subscribe: vi.fn(), getState: () => ({}) } }));
+vi.mock('@/stores/orgStore', () => ({ useOrgStore: { subscribe: vi.fn(), getState: () => ({ currentOrgId: null, organizations: [] }) } }));
 vi.mock('@/components/ai/AiChatSidebar', () => ({ default: () => <button data-testid="ai-stub" /> }));
 vi.mock('@/components/help/HelpPanel', () => ({ default: () => <button data-testid="help-stub" /> }));
 
+vi.mock('@/components/tickets/TicketReplyTool', () => ({ default: () => <textarea data-testid="reply-stub" /> }));
+const carried = { ticketId: 't1', orgId: 'o1', number: '1', subject: 'Help', deviceId: null, deviceHostname: null, osAccount: null };
+
 afterEach(() => {
   cleanup();
+  resetTicketSessionStoreForTests();
   vi.unstubAllGlobals();
   permState.canUseAi = true;
   useAiStore.setState(useAiStore.getInitialState());
@@ -153,5 +158,50 @@ describe('DockShell', () => {
     act(() => useHelpStore.getState().open());
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(useHelpStore.getState().isOpen).toBe(false);
+  });
+});
+
+describe('Ticket reply slot', () => {
+  it('retains the mounted editor and draft when Breeze AI or Help takes the dock', () => {
+    render(<DockShell />);
+    expect(screen.queryByTestId('reply-stub')).toBeNull();
+    act(() => useTicketSessionStore.setState({ carried }));
+    const editor = screen.getByTestId('reply-stub');
+    expect(editor).not.toBeVisible();
+    act(() => claimDock('ticketReply'));
+    fireEvent.change(editor, { target: { value: 'draft' } });
+    for (const tool of [useAiStore, useHelpStore]) {
+      act(() => tool.getState().open());
+      expect(editor).not.toBeVisible();
+      act(() => claimDock('ticketReply'));
+      expect(screen.getByTestId('reply-stub')).toBe(editor);
+      expect(editor).toBeVisible();
+      expect(editor).toHaveValue('draft');
+    }
+  });
+
+  it.each(['t1', 't2'])('collapses when ticket %s is on screen', pageTicketId => {
+    useTicketSessionStore.setState({ carried });
+    claimDock('ticketReply');
+    render(<DockShell />);
+    act(() => useTicketSessionStore.setState({ pageTicketId }));
+    expect(screen.getByTestId('right-dock')).toHaveAttribute('inert');
+    expect(screen.queryByTestId('right-dock-backdrop')).toBeNull();
+    expect(useTicketSessionStore.getState().carried).toBe(carried);
+  });
+
+  it.each(['Escape', 'backdrop'])('returns focus and keeps carrying on %s', method => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    useTicketSessionStore.setState({ carried });
+    render(<><button data-testid="opener" /><DockShell /></>);
+    const opener = screen.getByTestId('opener');
+    opener.focus();
+    act(() => claimDock('ticketReply'));
+    screen.getByTestId('reply-stub').focus();
+    if (method === 'Escape') fireEvent.keyDown(document, { key: 'Escape' });
+    else fireEvent.click(screen.getByTestId('right-dock-backdrop'));
+    expect(useDockStore.getState().active).toBeNull();
+    expect(useTicketSessionStore.getState().carried).toBe(carried);
+    expect(opener).toHaveFocus();
   });
 });

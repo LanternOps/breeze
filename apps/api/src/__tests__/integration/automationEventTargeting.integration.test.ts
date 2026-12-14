@@ -18,7 +18,8 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 
 const { queueAdds } = vi.hoisted(() => ({
   queueAdds: [] as Array<{ name: string; data: Record<string, unknown> }>,
@@ -411,6 +412,11 @@ describe('event-triggered automation — the event device must be in the target'
 });
 
 describe('event-triggered automation — a target that cannot be resolved runs nothing', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('a refused group target creates no run', async () => {
     const automation = await insertAutomation({ orgId: f.orgA, conditions: { type: 'groups', groupIds: [f.gRefused] } });
 
@@ -518,6 +524,11 @@ describe('event-triggered automation — partner-wide owner', () => {
 });
 
 describe('event-triggered automation — partner-wide owner on a partner group', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   const partnerGroupAutomation = (groupId: string) =>
     insertAutomation({ orgId: null, partnerId: f.partnerId, conditions: { type: 'groups', groupIds: [groupId] } });
 
@@ -660,6 +671,11 @@ describe('event-triggered automation — retries and occurrence claims', () => {
 });
 
 describe('event-triggered automation — a refusal is recorded once per group, cause and action in the window', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('many events against a refused group write one audit row; a scheduled or manual resolution inside the window writes no further row', async () => {
     const automation = await insertAutomation({ orgId: f.orgA, conditions: { type: 'groups', groupIds: [f.gRefused] } });
 

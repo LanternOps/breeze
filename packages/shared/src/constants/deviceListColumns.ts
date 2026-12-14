@@ -215,3 +215,54 @@ export function isDeviceListSortKey(key: string): key is DeviceListSortKey {
   if (COLUMN_SORT_KEY_SET.has(key)) return true;
   return key.startsWith('custom.') && CUSTOM_FIELD_KEY_PATTERN.test(key.slice('custom.'.length));
 }
+
+/**
+ * Column keys only asset rows have (network and manual): the Type, Asset tag,
+ * Location and Source columns draw a dash on an agent row, and an agent page
+ * refuses to order by them.
+ */
+const ASSET_ONLY_SORT_KEYS = ['type', 'assetTag', 'location', 'source'] as const;
+
+/** The column sort keys a page of agent devices accepts. `buildAgentSort` in the API is typed by it. */
+export type DeviceListAgentSortKey = Exclude<DeviceListColumnSortKey, (typeof ASSET_ONLY_SORT_KEYS)[number]>;
+
+const isAgentSortKey = (key: DeviceListColumnSortKey): key is DeviceListAgentSortKey =>
+  !(ASSET_ONLY_SORT_KEYS as readonly string[]).includes(key);
+
+/**
+ * The column sort keys each class accepts (`POST /devices/query`): agents
+ * every column key but the asset-only ones; each asset class its own few keys;
+ * class `all` only the projection common to the three (name, class,
+ * organization, site, status, last seen, IP). The API's agent sort map is typed
+ * by `DeviceListAgentSortKey`; the network, manual and all lists mirror
+ * `classes.ts` in the API, and its test keeps them equal.
+ */
+export const DEVICE_LIST_CLASS_SORT_KEYS: Readonly<{
+  agent: readonly DeviceListAgentSortKey[];
+  all: readonly DeviceListColumnSortKey[];
+  network: readonly DeviceListColumnSortKey[];
+  manual: readonly DeviceListColumnSortKey[];
+}> = {
+  agent: DEVICE_LIST_SORT_KEYS.filter(isAgentSortKey),
+  all: ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp'],
+  network: ['hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp', 'type', 'source', 'enrolled', 'tags'],
+  manual: [
+    'hostname', 'class', 'organization', 'site', 'status', 'lastSeen', 'lanIp',
+    'type', 'enrolled', 'tags', 'serial', 'assetTag', 'location',
+  ],
+};
+
+const AGENT_COLUMN_SORT_KEYS: ReadonlySet<string> = new Set(DEVICE_LIST_CLASS_SORT_KEYS.agent);
+
+/**
+ * Whether a page of `cls` rows can be ordered by `key`. Agents also take
+ * `custom.<key>` and projection keys (the API refuses a projection key whose
+ * projection the request does not include).
+ */
+export function deviceListSortKeyAllowed(cls: 'agent' | 'network' | 'manual' | 'all', key: string): boolean {
+  if (cls === 'agent') {
+    if (!isDeviceListSortKey(key)) return false;
+    return !(DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key) || AGENT_COLUMN_SORT_KEYS.has(key);
+  }
+  return (DEVICE_LIST_CLASS_SORT_KEYS[cls] as readonly string[]).includes(key);
+}

@@ -693,8 +693,6 @@
         "portalUrl": "portalUrl",
         "endpointMessaging": "Messaggi agli endpoint",
         "endpointMessagingHelp": "Consente ai tecnici di inviare messaggi alla persona che usa il dispositivo.",
-        "allowUserReply": "Consenti le risposte dell'utente",
-        "allowUserReplyHelp": "Consente alla persona al dispositivo di rispondere in una chat avviata da un tecnico. Se disattivata, le chat sono unidirezionali.",
         "brandingTitle": "Personalizzazione di Assist",
         "brandingHelp": "Testi e colori mostrati in Assist. Lascia un campo vuoto per ereditare. Loghi, link e stili personalizzati non sono supportati.",
         "brandingDisplayName": "Nome visualizzato",

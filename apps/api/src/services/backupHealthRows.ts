@@ -26,6 +26,7 @@ import { getBackupProvider } from './backupProviders/registry';
 import { compareRowKeys } from './backupHealthCursor';
 
 export type BackupJobStatus =
+  | 'checkpointed'
   | 'pending'
   | 'running'
   | 'completed'
@@ -58,6 +59,7 @@ export interface BreezeLegRow {
   deviceRole: string | null;
   deviceStatus: string;
   /** Status of the device's newest RUN (latestBackupRunOrderBy), null when it has none. */
+  seed?: BackupHealthRow['seed'];
   jobStatus: BackupJobStatus | null;
   lastSessionAt: Date | string | null;
   /** coalesce(completed_at, started_at) of the newest RESTORABLE run (D-06). */
@@ -160,7 +162,7 @@ export function invertBackupJobStatus(
     case 'failed':
       return { jobStatuses: ['failed'], matchNoJobs: false };
     case 'in_progress':
-      return { jobStatuses: ['running', 'pending'], matchNoJobs: false };
+      return { jobStatuses: ['running', 'pending', 'checkpointed'], matchNoJobs: false };
     case 'interrupted':
       return { jobStatuses: ['cancelled'], matchNoJobs: false };
     case 'no_backups':
@@ -233,6 +235,7 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     status,
     lastSuccessAt,
     errorsCount,
+    seed: row.seed,
     // #13546: only a STARTED job is supervised. The stale reaper fails a
     // running job that goes quiet or stops transferring; a `pending` one
     // (also mapped to in_progress) may be a catch-up waiting on an offline
@@ -242,6 +245,7 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
   });
   return {
     key: row.key,
+    seed: row.seed ? { ...row.seed, lastCheckpointAt: toIso(row.seed.lastCheckpointAt) } : null,
     source: 'breeze',
     providerKey: null,
     providerLabel: null,
@@ -298,6 +302,7 @@ export function toProviderHealthRow(
   );
   return {
     key: row.key,
+    seed: null,
     source: 'provider',
     providerKey: row.provider,
     providerLabel: providerLabelFor(row.provider, {

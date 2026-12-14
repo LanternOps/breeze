@@ -21,7 +21,7 @@ import { processAtScanTime } from './scheduleClock';
 
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { queueAdds } = vi.hoisted(() => ({
   queueAdds: [] as Array<{ name: string; data: Record<string, unknown> }>,
@@ -57,6 +57,7 @@ import {
 } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
 import type { BreezeEvent } from '../../services/eventBus';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { resetRefusedExecutionGroupAuditThrottle } from '../../services/executionTargetGating';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -244,6 +245,14 @@ beforeEach(async () => {
 });
 
 describe('config-policy automations choose a device group only when it is accepted as an execution target', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path, which a
+  // group refused for another reason (a cycle, an unexplained static member)
+  // takes with the default. reviewedGroupExecution.integration.test.ts covers
+  // a hostname group with reviewed groups running.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   it('an event from a device in a refused group runs the broader assignment instead', async () => {
     const queued = await deliverOnline(f.orgId, f.dHost);
 
@@ -335,9 +344,9 @@ describe('config-policy automations choose a device group only when it is accept
  * Event and schedule choose the same automation for every device (#13824 A2b).
  * Both paths decide a device's winning assignment through the shared member
  * reader (`executionGroupsForDevice`): the event fan-out per device, the
- * schedule slot through its per-device winner check. Reviewed groups do not
- * run in this wave, so a hostname group is refused on both, pinned members
- * included.
+ * schedule slot through its per-device winner check. Reviewed groups run (the
+ * default since #13824 A3a) and no device here is admitted, so a hostname
+ * group's members, pinned ones included, fall to the broader assignment on both.
  */
 describe('config-policy event and schedule parity over every assignment level', () => {
   async function seedParity() {

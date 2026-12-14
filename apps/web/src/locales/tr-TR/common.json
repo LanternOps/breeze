@@ -757,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Yardım ve dokümanlar",
+      "ticketReply": "Bilet yanıtı",
       "helpTitle": "Yardım ve Belgeler (Cmd+Shift+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -836,6 +837,9 @@
       "partnerWide": "Tüm iş ortağı"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Aç"
+      },
       "title": "Bildirimler",
       "ariaUnread": "Bildirimler, {{count}} okunmamış",
       "ariaUnread_one": "Bildirimler, {{count}} okunmamış",
@@ -3073,7 +3077,8 @@
       "label": "Sıralama ölçütü",
       "none": "Varsayılan sıra",
       "optionAsc": "{{column}}, artan",
-      "optionDesc": "{{column}}, azalan"
+      "optionDesc": "{{column}}, azalan",
+      "refused": "Liste burada bu şekilde sıralanamıyor, bu yüzden varsayılan sırasıyla gösteriliyor."
     },
     "preset": {
       "locked": "Bu filtre listenin bir parçasıdır ve kaldırılamaz."

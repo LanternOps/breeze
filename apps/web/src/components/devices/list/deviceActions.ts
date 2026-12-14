@@ -1,7 +1,7 @@
 /**
  * The device list's action registry (feature #13852, plan W2b Task 3): one
  * `ObjectAction` per bulk action id in `DEVICE_BULK_ACTIONS`, plus the row-only
- * Connect, View and Edit. The bulk bar and the row menu read the same entries,
+ * Connect, View, Edit and Start chat. The bulk bar and the row menu read the same entries,
  * so an action is gated the same way on both.
  *
  * - Eligibility (`appliesTo`) reuses `bulkActionGating.ts`: queued commands and
@@ -12,7 +12,14 @@
  *   `DEVICE_BULK_ACTIONS`, the constants the API enforces.
  * - An action the user lacks permission for, or that the page passes no
  *   handler for, is left out of the registry: it is absent from every menu.
- * - `run` calls the page's handler; the dialogs stay with the page.
+ * - `run` calls the page's handler; the dialogs stay with the page. Deploy
+ *   software is the exception: the registry hands the selection to the deploy
+ *   wizard itself (`#deploy=@<nonce>`, `lib/selectionHandoff.ts`), ticked ids or
+ *   the captured "all matching" query, which the wizard resolves on the server.
+ *   The page's handler only switches the action on.
+ * - The device record page (`DeviceActions.tsx`) reads the label, permission
+ *   and `appliesTo` reason of the actions on the `record` surface, so a device
+ *   in a given state is gated the same way there as in the list.
  */
 import {
   DEVICE_BULK_ACTIONS,
@@ -24,6 +31,15 @@ import {
 } from '@breeze/shared';
 import type { useTranslation } from 'react-i18next';
 import type { DeviceRow } from '../../../lib/deviceList/types';
+import { navigateTo } from '../../../lib/navigation';
+import {
+  LEGACY_DEPLOY_HASH_MAX_IDS,
+  SelectionHandoffError,
+  deployHandoffPath,
+  putSelection,
+  type HandoffSelection,
+} from '../../../lib/selectionHandoff';
+import { showToast } from '../../shared/Toast';
 import type { ActionTargets, BlockReason, ObjectAction, RowFacts } from '../../shared/list/types';
 import type { DeviceStatus } from '../DeviceList';
 import {
@@ -37,7 +53,9 @@ import {
   notQueueableTitle,
 } from '../bulkActionGating';
 
-export type RowOnlyDeviceActionId = 'connect' | 'view' | 'edit';
+export const START_CHAT_ACTION_ID = 'start-chat';
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', START_CHAT_ACTION_ID] as const;
+export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
 export type DeviceActionId = DeviceBulkActionId | RowOnlyDeviceActionId;
 export type DeviceAction = ObjectAction<DeviceRow, DeviceListQuery>;
 export type DeviceActionHandler = (targets: ActionTargets<DeviceListQuery>) => Promise<void>;
@@ -62,7 +80,38 @@ export interface DeviceActionOptions {
 
 const BULK_ACTION_IDS = Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[];
 
-export const DEVICE_ACTION_IDS: readonly DeviceActionId[] = [...BULK_ACTION_IDS, 'connect', 'view', 'edit'];
+/** The actions the device record page reads from this registry (the `record` surface). */
+export const DEVICE_RECORD_ACTION_IDS: readonly DeviceBulkActionId[] = [
+  'run-script',
+  'reboot',
+  'reboot-safe-mode',
+  'shutdown',
+  'wake',
+  'deploy-software',
+  'maintenance-on',
+  'maintenance-off',
+  'move-site',
+  'decommission',
+  'restore',
+  'permanent-delete',
+];
+const RECORD_IDS: ReadonlySet<string> = new Set(DEVICE_RECORD_ACTION_IDS);
+
+function withRecord(id: DeviceBulkActionId, surfaces: DeviceAction['surfaces']): DeviceAction['surfaces'] {
+  return RECORD_IDS.has(id) ? [...surfaces, 'record'] : surfaces;
+}
+
+/**
+ * Why a live session (Connect, remote tools, a terminal) cannot start on a
+ * device in this status; `undefined` when it is online. The list's Connect and
+ * the device record page's live-session buttons both read it.
+ */
+export function deviceLiveSessionReason(status: string, t: DeviceTranslation): string | undefined {
+  if (status === 'online') return undefined;
+  return notOnlineTitle(status as Exclude<DeviceStatus, 'online'>, t) || t('devices:deviceActions.unavailable.notOnline');
+}
+
+export const DEVICE_ACTION_IDS: readonly DeviceActionId[] = [...BULK_ACTION_IDS, ...ROW_ONLY_IDS];
 
 /** The permission each action's API route requires (UX gate; the API re-checks). */
 export const DEVICE_ACTION_PERMISSIONS: Record<
@@ -74,6 +123,8 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   'reboot-safe-mode': { resource: 'devices', action: 'execute' },
   shutdown: { resource: 'devices', action: 'execute' },
   lock: { resource: 'devices', action: 'execute' },
+  // The API also requires tickets:write. DeviceListView checks it and the dialog shows a server refusal.
+  [START_CHAT_ACTION_ID]: { resource: 'endpoint_messages', action: 'send' },
   'send-message': { resource: 'endpoint_messages', action: 'send' },
   'run-script': { resource: 'scripts', action: 'execute' }, // POST /scripts/:id/execute
   'deploy-software': { resource: 'devices', action: 'execute' }, // POST /software/deployments
@@ -214,6 +265,12 @@ function confirmFor(id: DeviceBulkActionId): DeviceAction['confirm'] {
 
 function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spec & { appliesTo: (row: DeviceRow) => Verdict }> {
   return {
+    [START_CHAT_ACTION_ID]: {
+      label: t('devices:startChat.menuLabel'),
+      surfaces: ['row'],
+      visibleFor: (row) => isAgent(row) && !isRemoved(row),
+      appliesTo: () => true,
+    },
     // A live session needs a connected agent.
     connect: {
       label: t('devices:deviceListV2.actions.connect'),
@@ -221,8 +278,8 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       primary: true,
       visibleFor: isAgent,
       appliesTo: (row) => {
-        if (row.status === 'online') return true;
-        return { reason: notOnlineTitle(row.status as Exclude<DeviceStatus, 'online'>, t) ?? t('devices:deviceList.agentOnlyBulkAction') };
+        const reason = deviceLiveSessionReason(row.status, t);
+        return reason === undefined ? true : { reason };
       },
     },
     view: {
@@ -239,6 +296,53 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       visibleFor: (row) => row.class === 'manual',
       appliesTo: () => true,
     },
+  };
+}
+
+/** The device id of a list row id (`<class>:<id>`). */
+function deviceIdOf(rowId: string): string {
+  const colon = rowId.indexOf(':');
+  return colon >= 0 ? rowId.slice(colon + 1) : rowId;
+}
+
+/**
+ * Deploy software's `run`: stores the selection for the deploy wizard and
+ * opens it on `#deploy=@<nonce>`. Ticked rows go as the agents' device ids;
+ * "all matching" goes as its captured query and exclusions. When the browser
+ * refuses storage, a selection an old link could carry goes in the hash
+ * instead; anything larger says it could not be carried.
+ */
+function deploySoftwareHandoff(t: DeviceTranslation): DeviceActionHandler {
+  return async (targets) => {
+    const selection: HandoffSelection<DeviceListQuery> =
+      targets.mode === 'ids'
+        ? {
+            mode: 'ids',
+            ids: targets.ids.filter((_, i) => targets.facts[i]?.class === 'agent').map(deviceIdOf),
+          }
+        : { mode: 'matching', query: targets.query, excluded: targets.excluded };
+    if (selection.mode === 'ids' && selection.ids.length === 0) {
+      showToast({
+        type: 'error',
+        message: t('common:list.bulk.noneEligible', { action: t('devices:deviceListV2.actions.deploySoftware') }),
+      });
+      return;
+    }
+    let path: string;
+    try {
+      path = deployHandoffPath(putSelection(selection));
+    } catch (err) {
+      if (!(err instanceof SelectionHandoffError)) throw err;
+      if (selection.mode === 'ids' && selection.ids.length <= LEGACY_DEPLOY_HASH_MAX_IDS) {
+        console.warn('[devices] the deploy selection could not be stored; it goes in the link instead', err);
+        path = `/software#deploy=${selection.ids.join(',')}`;
+      } else {
+        console.error('[devices] the deploy selection could not be stored', err);
+        showToast({ type: 'error', message: t('devices:deviceListV2.deploy.handoffFailed') });
+        return;
+      }
+    }
+    await navigateTo(path);
   };
 }
 
@@ -272,17 +376,17 @@ export function buildDeviceActions(opts: DeviceActionOptions): DeviceAction[] {
       matching: limits.matching,
       ...(spec.visibleFor ? { visibleFor: spec.visibleFor } : {}),
       confirm: confirmFor(id),
-      run: handler,
-      surfaces: spec.surfaces,
+      run: id === 'deploy-software' ? deploySoftwareHandoff(t) : handler,
+      surfaces: withRecord(id, spec.surfaces),
     });
   }
 
   const rowOnly = rowOnlyActions(t);
-  for (const id of ['connect', 'view', 'edit'] as const) {
+  for (const id of ROW_ONLY_IDS) {
     const handler = allowed(id);
     if (!handler) continue;
     const spec = rowOnly[id];
-    actions.push({
+    const action: DeviceAction = {
       id,
       label: spec.label,
       permission: deviceActionPermission(id),
@@ -294,10 +398,31 @@ export function buildDeviceActions(opts: DeviceActionOptions): DeviceAction[] {
       confirm: 'none',
       run: handler,
       surfaces: spec.surfaces,
-      primary: true,
-    });
+      primary: spec.primary,
+    };
+    if (id === START_CHAT_ACTION_ID) {
+      // If Run script is absent, keep chat ahead of destructive actions.
+      actions.splice(actions.findIndex(a => a.id === 'run-script') + 1, 0, action);
+    } else {
+      actions.push(action);
+    }
   }
   return actions;
+}
+
+/**
+ * One action as the registry offers it to this user (label, permission,
+ * limits), or null when the user may not run it. For a page that confirms a
+ * device action outside a list: the deploy wizard confirming a handed-over
+ * "all matching" selection.
+ */
+export function deviceActionFor(
+  id: DeviceActionId,
+  opts: Pick<DeviceActionOptions, 't' | 'can'>,
+): DeviceAction | null {
+  const noop: DeviceActionHandler = async () => {};
+  const actions = buildDeviceActions({ ...opts, handlers: { [id]: noop }, messagingEnabled: true });
+  return actions.find((action) => action.id === id) ?? null;
 }
 
 /** Why an action cannot run on a ticked-row selection; `null` = it can. */

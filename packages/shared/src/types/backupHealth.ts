@@ -76,6 +76,23 @@ export type BackupProviderAlertCondition =
  *   are NOT on this row: a provider success proves none of them.
  */
 export interface BackupHealthRow {
+  /** Absent on older saved reports. A live row without an open series carries null. */
+  seed?: {
+    phase: 'inventorying' | 'seeding' | 'reconciling';
+    hold: 'paused' | 'waiting_for_window' | 'stalled' | 'helper_downgraded' | 'unsupported_destination' | null;
+    holdReason: string | null;
+    filesInventoried: number | null;
+    bytesInventoried: number | null;
+    inventoryComplete: boolean;
+    filesCovered: number | null;
+    bytesCovered: number | null;
+    outstandingFiles: number | null;
+    unknownSubtrees: number | null;
+    liveRoots: number | null;
+    lastCheckpointAt: string | null;
+    stalled: boolean;
+    overdue: boolean;
+  } | null;
   /** `'breeze:<device id>'` | `'provider:<row id>'` — stable across pages. */
   key: string;
   source: 'breeze' | 'provider';

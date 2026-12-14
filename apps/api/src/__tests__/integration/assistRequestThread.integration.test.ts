@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { helperRoutes } from '../../routes/helper';
 import { describe, expect, it, vi } from 'vitest';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
-import { aiSessions, assistRequests, auditLogs, devices, organizations, partners, ticketComments, tickets } from '../../db/schema';
+import { aiSessions, assistRequests, auditLogs, contacts, devices, organizations, partners, ticketComments, tickets } from '../../db/schema';
 import { createAssistRequest } from '../../services/assistRequests/create';
 import { listAssistRequests } from '../../services/assistRequests/list';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -159,7 +159,7 @@ describe('Assist staff activity', () => {
     await asTech(() => addTicketComment(ticketId, { isPublic: true, content: 'Checking now' }, actor));
     const comment = await seq(ticketId);
     expect(comment.staff).toBeGreaterThan(comment.read);
-    await withSystemDbAccessContext(() => insertEmailAuthoredComment({ ticketId, authorName: 'Email sender', content: 'Update' }));
+    await withSystemDbAccessContext(() => insertEmailAuthoredComment({ ticketId, authorRole: 'participant', authorName: 'Email sender', content: 'Update' }));
     const email = await seq(ticketId);
     expect(email.staff).toBeGreaterThan(comment.staff);
     await asTech(() => changeTicketStatus(ticketId, { status: 'open' }, {}, actor));
@@ -299,6 +299,20 @@ async function activeRequest() {
 }
 
 describe('Assist request summary replies', () => {
+  it('counts a legacy email with no matched sender as a provider reply and shows it as staff', async () => {
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const f = await activeRequest();
+    const createdAt = new Date(Date.now() + 60_000);
+    await getTestDb().insert(ticketComments).values({
+      ticketId: f.ticketId, content: 'Unmatched email', authorType: 'email', createdAt,
+    });
+    const [summary] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(summary?.lastReplyAt).toBe(createdAt.toISOString());
+    expect(await getAssistRequestThread(f.device, f.principal, f.id, undefined, f.inHelper)).toMatchObject({
+      messages: [{ from: 'you', body: f.input.text }, { from: 'staff', body: 'Unmatched email' }],
+    });
+  });
+
   it('shows the latest provider reply and counts a later requester reply as activity', async () => {
     const f = await activeRequest();
     const providerAt = new Date(Date.now() + 60_000);
@@ -351,6 +365,72 @@ describe('Assist request summary replies', () => {
 });
 
 describe('Assist request thread and replies', () => {
+  async function technicianRequest() {
+    const f = await activeRequest();
+    const user = await createUser({ partnerId: f.partner.id, name: 'Sam', withMembership: true });
+    await getTestDb().update(assistRequests).set({ entryPoint: 'technician' }).where(eq(assistRequests.id, f.id));
+    await getTestDb().update(tickets).set({ source: 'assist', description: f.input.text }).where(eq(tickets.id, f.ticketId));
+    await getTestDb().insert(ticketComments).values({
+      ticketId: f.ticketId, clientNonce: f.input.clientNonce, userId: user.id, authorName: user.name,
+      content: f.input.text, channel: 'console', authorRole: 'technician', isPublic: true,
+    });
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const view = (id = f.id) => getAssistRequestThread(f.device, f.principal, id, undefined, f.inHelper);
+    return { ...f, user, view };
+  }
+
+  it('shows the technician opening once and keeps the starter outside the newest 500 comments', async () => {
+    const f = await technicianRequest();
+    const startedBy = { name: 'Sam' };
+    expect(await f.view()).toMatchObject({ request: { startedBy }, truncated: false,
+      messages: [{ from: 'staff', authorName: 'Sam', body: f.input.text }] });
+    await getTestDb().execute(sql`INSERT INTO ticket_comments(ticket_id, content, created_at)
+      SELECT ${f.ticketId}, 'Reply ' || i, now() + i * interval '1 second' FROM generate_series(1, 500) i`);
+    const trimmed = await f.view();
+    expect(trimmed).toMatchObject({ request: { startedBy }, truncated: true });
+    expect(trimmed?.messages).toHaveLength(500);
+    expect(trimmed?.messages[0]?.body).toBe('Reply 1');
+    expect(trimmed?.messages.at(-1)?.body).toBe('Reply 500');
+  });
+
+  it('keeps the surviving technician starter across a merge and a closed-ticket continuation', async () => {
+    const f = await technicianRequest();
+    const src = await f.inHelper(() => createAssistRequest(f.device, f.principal, { ...f.input, clientNonce: randomUUID() }));
+    const [row] = await getTestDb().select().from(assistRequests).where(eq(assistRequests.id, src!.request.id));
+    await withDbAccessContext({ ...f.ctx, userId: f.user.id }, () => mergeTickets({
+      sourceTicketId: row!.ticketId, intoTicketId: f.ticketId,
+    }, { kind: 'user', userId: f.user.id, name: f.user.name }));
+    const startedBy = { name: 'Sam' };
+    expect((await f.view(row!.id))?.request).toMatchObject({ id: f.id, startedBy });
+    await getTestDb().update(tickets).set({ status: 'closed' }).where(eq(tickets.id, f.ticketId));
+    const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    expect(await replyToAssistRequest(f.device, f.principal, f.id,
+      { body: 'Follow-up', clientNonce: randomUUID(), attachmentIds: [] }, f.inHelper)).toMatchObject({ status: 201 });
+    const [head] = await f.inHelper(() => listAssistRequests(f.device, f.principal));
+    expect(head).toMatchObject({ startedBy });
+    expect(await f.view(head!.id)).toMatchObject({ request: { startedBy },
+      messages: [{ from: 'staff', body: f.input.text }, { from: 'you', body: 'Follow-up' }] });
+  });
+
+  it('derives requester email and participant replies after a form opening', async () => {
+    const f = await activeRequest();
+    const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
+    const [owner, other] = await getTestDb().insert(contacts).values(['Dana', 'Lee'].map(name => ({
+      orgId: f.device.orgId, name,
+    }))).returning();
+    await getTestDb().update(tickets).set({ requesterContactId: owner!.id }).where(eq(tickets.id, f.ticketId));
+    await getTestDb().insert(ticketComments).values([
+      { ticketId: f.ticketId, authorType: 'email', senderContactId: other!.id, authorName: 'Lee', content: 'Also affected' },
+      { ticketId: f.ticketId, authorType: 'email', senderContactId: owner!.id, content: 'Trying now',
+        createdAt: new Date(Date.now() + 60_000) },
+    ]);
+    expect(await getAssistRequestThread(f.device, f.principal, f.id, undefined, f.inHelper)).toMatchObject({
+      request: { startedBy: null, lastReplyBy: 'Lee' },
+      messages: [{ from: 'you', body: f.input.text }, { from: 'staff', authorName: 'Lee' },
+        { from: 'you', body: 'Trying now' }],
+    });
+  });
+
   it('shows the opening description and public comments with their public attachment metadata', async () => {
     const { getAssistRequestThread } = await import('../../services/assistRequests/thread');
     const f = await activeRequest();

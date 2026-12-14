@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { FilterQueryTimeoutError } from '../filterEngine';
@@ -14,6 +14,11 @@ import {
   MAX_GATED_GROUPS,
   type GatedGroup,
 } from './fleetFilterGroupGate';
+
+// Reviewed groups run by default. These cases judge a reviewed group as a
+// refusal, as before; a case about reviewed groups running turns the switch on.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+afterEach(() => __setReviewedGroupsExecuteForTest(null));
 
 // The shared reader's predicate for a reviewed group, as a marker: what it
 // compiles is the reader's own test. It keeps the reader's contract and

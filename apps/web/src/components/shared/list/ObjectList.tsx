@@ -5,6 +5,7 @@ import type { FilterConditionGroup, ListPageSize } from '@breeze/shared';
 import { useOrgScope } from '../../../hooks/useOrgScope';
 import { formatNumber } from '../../../lib/i18n/format';
 import { useAuthStore } from '../../../stores/auth';
+import { showToast } from '../Toast';
 import { BulkBar, gateBulkAction, type BulkGateInput } from './BulkBar';
 import { ColumnChooser } from './ColumnChooser';
 import { ListCards } from './ListCards';
@@ -31,7 +32,13 @@ export interface ListToolbarApi {
   groupIds: string[];
   setGroupIds(groupIds: string[]): void;
   clearFilters(): void;
+  /** What is selected: ticked row ids, or "all matching" with the rows unticked since. */
+  selection: ListToolbarSelection;
 }
+
+export type ListToolbarSelection =
+  | { mode: 'ids'; rowIds: string[] }
+  | { mode: 'matching'; excluded: string[]; total: number };
 
 export interface ObjectListProps<Row, Q = unknown> {
   /** Preference key. */
@@ -56,8 +63,23 @@ export interface ObjectListProps<Row, Q = unknown> {
   presetChip?: { label: string };
   states?: ListStateOverrides;
   requiresOrg?: boolean;
+  /**
+   * Draws the page's rows instead of the table (a grid of cards): the same
+   * source, page, states and pager; no row checkboxes.
+   */
+  renderBody?(rows: Row[]): ReactNode;
+  /**
+   * Applied to each row of the page before it is drawn: live changes patched
+   * in place (a status event), so a row changes without the page moving.
+   */
+  liveRow?(row: Row): Row;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
+  /**
+   * The list's state became, or stopped being, a permission denial. The list
+   * then draws only the denial; the page may drop its own actions too.
+   */
+  onForbiddenChange?(forbidden: boolean): void;
   testId: string;
 }
 
@@ -66,6 +88,10 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 
 function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: string }> | undefined): ReadonlySet<string> {
   return new Set((permissions ?? []).map((p) => `${p.resource}:${p.action}`));
+}
+
+function sameSort(a: ListSort | null, b: ListSort | null): boolean {
+  return a === b || (a !== null && b !== null && a.key === b.key && a.dir === b.dir);
 }
 
 /** Wildcard-aware, as `lib/permissions.ts`: `*:*`, `devices:*` and `*:execute` each grant `devices:execute`. */
@@ -97,6 +123,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     states,
     requiresOrg = false,
     onMatchingPreflight,
+    renderBody,
+    liveRow,
+    onForbiddenChange,
     testId,
   } = props;
   const { t } = useTranslation('common');
@@ -158,6 +187,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     columns: shown.map((c) => c.id),
   };
   const data = useListData({ source, state: queryState, columns, scopeKey, enabled: hashReady && !orgRequired });
+  const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
 
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
@@ -222,17 +252,57 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     return { mode: 'matching', selected: selection.selectedCount, count };
   };
 
-  const roving = useRovingRows({ rowKeys: data.rows.map(getRowId) });
+  const roving = useRovingRows({ rowKeys: pageRows.map(getRowId) });
   const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
 
+  // A chosen sort is saved to the preferences only once a page has loaded with
+  // it, so a sort the server refuses never becomes this user's default.
+  // `undefined`: nothing waiting; `null`: the natural order is waiting.
+  const sortToSave = useRef<ListSort | null | undefined>(undefined);
   const setSort = (key: string) => {
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
     update({ sort: next });
-    prefs.setSort(next);
+    sortToSave.current = next;
   };
   const setCardSort = (next: ListSort | null) => {
     update({ sort: next });
-    prefs.setSort(next);
+    sortToSave.current = next;
+  };
+  const shownSort = data.shownState?.sort;
+  useEffect(() => {
+    const waiting = sortToSave.current;
+    if (waiting === undefined || data.loading || data.error || data.shownState === null) return;
+    if (!sameSort(shownSort ?? null, waiting)) return;
+    sortToSave.current = undefined;
+    prefs.setSort(waiting);
+    // `prefs.setSort` is stable; the shown state's sort and the load flags decide.
+  }, [shownSort, data.loading, data.error, data.shownState]);
+
+  // A sort the server refuses (from the URL, the saved preferences or a click)
+  // falls back to the default order, once per refused sort: the URL loses it,
+  // a saved copy is cleared, and the list loads again. A refusal of the query
+  // without a sort is shown as the error.
+  const refusedSorts = useRef(new Set<string>());
+  const savedSort = prefs.preferences.sort ?? null;
+  // The refusal must be of the sort shown now: an error still on screen from
+  // an earlier sort says nothing about one the user has just chosen.
+  const refusedSort = data.error?.refused === 'sort' ? (data.errorState?.sort ?? null) : null;
+  useIsomorphicLayoutEffect(() => {
+    if (sort === null || refusedSort === null || !sameSort(refusedSort, sort)) return;
+    const id = `${sort.key}.${sort.dir}`;
+    if (refusedSorts.current.has(id)) return;
+    refusedSorts.current.add(id);
+    console.warn(`[list] the server refused the sort "${id}" for "${listId}"; showing the default order`);
+    showToast({ type: 'warning', message: t('list.sort.refused') });
+    sortToSave.current = undefined;
+    if (savedSort && sameSort(savedSort, sort)) prefs.setSort(null);
+    update({ sort: null });
+  }, [refusedSort, sort, savedSort, listId, update, t]);
+
+  const resetColumns = () => {
+    prefs.resetColumns();
+    sortToSave.current = undefined;
+    if (hash.sort !== null) update({ sort: null });
   };
   const setPageSize = (size: ListPageSize) => {
     update({ pageSize: size, page: 1 });
@@ -250,6 +320,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds,
     setGroupIds: (groupIds) => update({ groupIds }),
     clearFilters,
+    selection:
+      selection.selection.mode === 'matching'
+        ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
+        : { mode: 'ids', rowIds: [...selection.selection.rows.keys()] },
   };
 
   let view: ListViewState | null = null;
@@ -258,16 +332,28 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   else if (data.error?.kind === 'timeout') view = { kind: 'timeout', message: data.error.message };
   else if (data.error) view = { kind: 'error', message: data.error.message };
   else if (!data.loaded) view = { kind: 'loading' };
-  else if (data.rows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
+  else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
     view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
   }
+
+  // A permission denial is drawn alone (as the pages draw AccessDenied): no
+  // filters, Columns or bulk actions for a list the user cannot read.
+  const forbidden = view?.kind === 'forbidden';
+  const onForbiddenChangeRef = useRef(onForbiddenChange);
+  onForbiddenChangeRef.current = onForbiddenChange;
+  const reportedForbidden = useRef(false);
+  useEffect(() => {
+    if (reportedForbidden.current === forbidden) return;
+    reportedForbidden.current = forbidden;
+    onForbiddenChangeRef.current?.(forbidden);
+  }, [forbidden]);
 
   const listSelection = {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
-    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: data.rows }),
-    pageState: selection.pageState(data.rows),
-    onTogglePage: () => selection.togglePage(data.rows),
+    onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: pageRows }),
+    pageState: selection.pageState(pageRows),
+    onTogglePage: () => selection.togglePage(pageRows),
     rowLabel,
   };
 
@@ -287,7 +373,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         )
     : undefined;
 
-  const selectableOnPage = data.rows.filter((row) => selection.selectableReason(row) === null).length;
+  const selectableOnPage = pageRows.filter((row) => selection.selectableReason(row) === null).length;
   const offerMatching =
     source.kind === 'server' &&
     data.query !== null &&
@@ -311,30 +397,32 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         {selection.announcement}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
-        {presetChip && (
-          <span
-            className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
-            title={t('list.preset.locked')}
-            data-testid={`${testId}-preset`}
-          >
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            {presetChip.label}
-            <span className="sr-only">{t('list.preset.locked')}</span>
-          </span>
-        )}
-        <div className="ml-auto">
-          <ColumnChooser
-            items={chooserItems}
-            visibleIds={visibleSet}
-            onToggle={prefs.toggleColumn}
-            onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
-            onReset={prefs.resetColumns}
-            testId={`${testId}-columns`}
-          />
+      {!forbidden && (
+        <div className="flex flex-wrap items-center gap-2">
+          {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
+          {presetChip && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
+              title={t('list.preset.locked')}
+              data-testid={`${testId}-preset`}
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              {presetChip.label}
+              <span className="sr-only">{t('list.preset.locked')}</span>
+            </span>
+          )}
+          <div className="ml-auto">
+            <ColumnChooser
+              items={chooserItems}
+              visibleIds={visibleSet}
+              onToggle={prefs.toggleColumn}
+              onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
+              onReset={resetColumns}
+              testId={`${testId}-columns`}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {offerMatching && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
@@ -350,7 +438,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         </p>
       )}
 
-      {selection.selectedCount > 0 && (
+      {selection.selectedCount > 0 && !forbidden && (
         <BulkBar
           selectedLabel={selectedLabel}
           actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
@@ -371,11 +459,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClearFilters={userFiltered ? clearFilters : undefined}
           testId={`${testId}-state`}
         />
+      ) : renderBody ? (
+        renderBody(pageRows)
       ) : (
         <ListTable
           label={label}
           columns={shown}
-          rows={data.rows}
+          rows={pageRows}
           getRowId={getRowId}
           sort={sort}
           onSort={setSort}
@@ -390,7 +480,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           cards={
             <ListCards
               columns={shown}
-              rows={data.rows}
+              rows={pageRows}
               getRowId={getRowId}
               sort={sort}
               onSortChange={setCardSort}
@@ -408,7 +498,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           page={hash.page}
           pageSize={pageSize}
           total={data.total}
-          pageRowCount={data.rows.length}
+          pageRowCount={pageRows.length}
           onPageChange={(page) => update({ page })}
           onPageSizeChange={setPageSize}
           testId={`${testId}-pager`}

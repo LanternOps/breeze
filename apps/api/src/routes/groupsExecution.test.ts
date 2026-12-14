@@ -37,6 +37,9 @@ const h = vi.hoisted(() => ({
   readablePolicies: new Set<string>(),
   /** The parameters of every statement, per table read. */
   params: new Map<unknown, unknown[][]>(),
+  /** Admission counts per group, answered to the raw count statement (groupAdmissions.ts). */
+  admissionCounts: [] as Array<{ group_id: string; admitted: number; proposed: number; removal_proposed: number }>,
+  executeParams: [] as unknown[][],
 }));
 
 vi.mock('../db', async () => {
@@ -59,8 +62,13 @@ vi.mock('../db', async () => {
     };
     return chain;
   };
+  const execute = vi.fn(async (query: SQL) => {
+    const params = (dialect.sqlToQuery(query).params as unknown[]).flat();
+    h.executeParams.push(params);
+    return h.admissionCounts.filter((row) => params.includes(row.group_id));
+  });
   return {
-    db: { select: vi.fn(select), selectDistinct: vi.fn(select) },
+    db: { select: vi.fn(select), selectDistinct: vi.fn(select), execute },
     withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => unknown) => fn()),
@@ -81,6 +89,7 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 import { deviceGroups, deviceGroupMemberships, configPolicyEffectiveFeatureLinks } from '../db/schema';
+import { __setReviewedGroupsExecuteForTest } from '../services/executionGroupMembers';
 import { groupsExecutionRoutes } from './groupsExecution';
 
 type GroupRow = {
@@ -165,6 +174,9 @@ const execution = (body: any, id: string) => body.data.find((d: any) => d.groupI
 beforeEach(() => {
   permissions = devicesRead;
   auth = orgUser;
+  __setReviewedGroupsExecuteForTest(null);
+  h.admissionCounts = [{ group_id: HOSTNAME_G, admitted: 2, proposed: 5, removal_proposed: 1 }];
+  h.executeParams = [];
   h.params.clear();
   h.rows.clear();
   h.keyColumn.clear();
@@ -190,12 +202,24 @@ describe('POST /groups/execution-verdicts', () => {
     expect(execution(body, OS_G)).toEqual({ source: 'members', memberCount: 12 });
   });
 
-  it('answers refused/refused_fields with fields ["hostname"] for a hostname rule', async () => {
+  it('answers admissions with fields ["hostname"] and the admission counts for a hostname rule (a reviewed group)', async () => {
     const { status, body } = await verdicts({ groupIds: [HOSTNAME_G] });
     expect(status).toBe(200);
     expect(execution(body, HOSTNAME_G)).toEqual({
+      source: 'admissions', fields: ['hostname'], causeGroupId: HOSTNAME_G, memberCount: 133,
+      admitted: 2, proposed: 5, removalProposed: 1,
+    });
+    // Counted in the caller's organization only.
+    expect(h.executeParams.at(-1)).toEqual(expect.arrayContaining([ORG_A]));
+  });
+
+  it('with reviewed groups not running (test switch), answers refused/refused_fields for a hostname rule, as before', async () => {
+    __setReviewedGroupsExecuteForTest(false);
+    const { body } = await verdicts({ groupIds: [HOSTNAME_G] });
+    expect(execution(body, HOSTNAME_G)).toEqual({
       source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: HOSTNAME_G, memberCount: 133,
     });
+    expect(h.executeParams).toEqual([]);
   });
 
   it('answers refused/cycle for a chain of references that returns to a group on the path', async () => {
@@ -248,11 +272,13 @@ describe('POST /groups/execution-verdicts', () => {
   });
 
   it('with policyId, lists execution_gated features as skips and the rest as applies', async () => {
-    const { status, body } = await verdicts({ groupIds: [HOSTNAME_G, OS_G], policyId: POLICY });
+    const { status, body } = await verdicts({ groupIds: [HOSTNAME_G, OS_G, CYCLE_1], policyId: POLICY });
     expect(status).toBe(200);
     const effect = (id: string) => body.data.find((d: any) => d.groupId === id).policyEffect;
-    expect(effect(HOSTNAME_G)).toEqual({ skips: ['remote_access', 'software_policy'], applies: ['patch'] });
+    // A reviewed group applies execution-gated features to its admitted devices.
+    expect(effect(HOSTNAME_G)).toEqual({ skips: [], applies: ['patch', 'remote_access', 'software_policy'] });
     expect(effect(OS_G)).toEqual({ skips: [], applies: ['patch', 'remote_access', 'software_policy'] });
+    expect(effect(CYCLE_1)).toEqual({ skips: ['remote_access', 'software_policy'], applies: ['patch'] });
   });
 
   it('with a policyId the caller cannot read, answers 404 and judges nothing', async () => {
@@ -301,8 +327,8 @@ describe('POST /groups/execution-verdicts', () => {
       permissions = { ...devicesRead, allowedSiteIds: [SITE_1] };
       const { status, body } = await verdicts({ groupIds: [SITE_1_REFS_SITE_2] });
       expect(status).toBe(200);
-      // Still refused: the verdict does not depend on who asks.
-      expect(execution(body, SITE_1_REFS_SITE_2)).toEqual({ source: 'refused', reason: 'unavailable', memberCount: 0 });
+      // Still reviewed: the verdict does not depend on who asks; what decided it is not named.
+      expect(execution(body, SITE_1_REFS_SITE_2)).toEqual({ source: 'admissions', memberCount: 0, admitted: 0, proposed: 0, removalProposed: 0 });
       expect(JSON.stringify(body)).not.toContain(SITE_2_HOST_G);
       expect(JSON.stringify(body)).not.toContain('hostname');
     });
@@ -311,14 +337,14 @@ describe('POST /groups/execution-verdicts', () => {
       permissions = { ...devicesRead, allowedSiteIds: [SITE_1] };
       const { body } = await verdicts({ groupIds: [SITE_1_REFS_SITE_1] });
       expect(execution(body, SITE_1_REFS_SITE_1)).toEqual({
-        source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: SITE_1_HOST_G, memberCount: 0,
+        source: 'admissions', fields: ['hostname'], causeGroupId: SITE_1_HOST_G, memberCount: 0, admitted: 0, proposed: 0, removalProposed: 0,
       });
     });
 
     it('an unrestricted caller gets the reason, fields and id of a referenced group on any site', async () => {
       const { body } = await verdicts({ groupIds: [SITE_1_REFS_SITE_2] });
       expect(execution(body, SITE_1_REFS_SITE_2)).toEqual({
-        source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: SITE_2_HOST_G, memberCount: 0,
+        source: 'admissions', fields: ['hostname'], causeGroupId: SITE_2_HOST_G, memberCount: 0, admitted: 0, proposed: 0, removalProposed: 0,
       });
     });
 

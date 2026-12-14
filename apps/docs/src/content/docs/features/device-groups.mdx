@@ -251,6 +251,10 @@ Each member record includes:
 
 ### Dynamic groups as execution targets
 
+### Dynamic groups as execution targets
+
+**Unreleased.** A group whose rules match on a field the device reports about itself, or that references such a group, is a [reviewed group](#reviewed-groups) and runs on its admitted devices. The rest of this section describes the groups and fields it applies to; the skip and warning behaviour below no longer applies to the self-reported fields in the first row of the table. Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged.
+
 **v0.118.0+.** A dynamic group whose rules match on a field the device reports about itself is not used to decide where something **runs**. Because the device sets these values itself, Breeze skips the group as an execution target. These fields are:
 
 - hostname and display name;
@@ -276,7 +280,7 @@ Each skip, and each remote-access or containment restriction, is recorded in the
 
 | The group is skipped when | `reason` in the audit entry | What to do |
 |---|---|---|
-| It is a dynamic group whose rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | Rebuild the rules on fields Breeze accepts for targeting (below). |
+| It is a dynamic group whose rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | From the next release (unreleased) the group is not skipped: it is a [reviewed group](#reviewed-groups) and runs on the devices a person admits. On earlier releases, rebuild the rules on fields Breeze accepts for targeting (below). |
 | Its rules reference another group (**Device Group** with **is**, **is not**, **is one of** or **is not one of**) that is skipped for any reason in this table, at any depth | the referenced group's reason | Fix the referenced group, or remove the reference. |
 | Its rules cannot be read | `unreadable_rules` | Open the group and save its rules again. |
 | Its rules reference a group that no longer exists or belongs to another organization | `unavailable` | Remove the reference, or point it at a group of the same organization. |
@@ -292,6 +296,67 @@ For a dynamic group with rules, Breeze uses the members from the group's last ev
 Skips are recorded in the audit log with the fields that caused them: at most one entry per group, cause and action every 6 hours per API process, so a group that stays skipped is not recorded again on every run. A skipped inline filter target is recorded the same way: at most one entry per organization, cause and action every 6 hours per API process. The entry's details also carry `reason`, from the table above, and `causeGroupId`: the group that decided the skip, which is either the targeted group or a group its rules reference. Where you target a group interactively, for example from an update ring or a deployment, the response also shows a warning naming the group, the cause and what to do.
 
 To target these devices, build the group on fields Breeze accepts for targeting, such as organization, site, OS, hardware, network facts or metrics. Or use a static group: a group changed from dynamic to static is judged on its members only, not on its former rule.
+
+## Reviewed groups
+
+A device group whose rules use a field the device reports about itself (hostname, tags, device role, custom fields, installed software and the others [listed above](#dynamic-groups-as-execution-targets)), or that references such a group, is a **reviewed group**. Its rule proposes devices; a person admits them. Jobs on a reviewed group (scripts, automations, software policies and their installs and removals, configuration-policy maintenance windows, update rings, the execution-gated policy features and flows) run only on admitted devices. Nothing is admitted automatically, and the AI assistant cannot admit.
+
+The same holds, from the next release (unreleased), for:
+
+- **Messages** sent to the group reach its admitted devices. A message to a group that is skipped as an execution target reaches none of its devices, and the send's response lists the group under `warnings`.
+- **Assist, PAM and OneDrive settings** a policy assigns through the group reach the agent of an admitted device; the group's other members take them from the next assignment that applies.
+- **Monitors** that act on the device (a script monitor, or a monitor with responses or recurrence actions) apply to admitted devices; the group's other members take such a monitor from the next assignment that applies. A monitor that only detects applies to every member, admitted or not.
+- **AI agents** scoped to the group act on a device, or start for its alert, only when the device is admitted.
+- **Peripheral control.** A peripheral rule that reaches the device through the group (a peripheral policy that targets the group, or a configuration policy assigned to it) applies in full to an admitted device. To a member that is not admitted it applies, one device class at a time, only where it is at least as strict as the rule the device gets without the group; see [Peripheral control](/features/peripheral-control/#device-groups-that-need-review).
+- **Automations started by an alert.** An alert rule that targets a group, and a monitor that reaches the device only through a group, raise alerts for every member as before. An automation, a configuration policy's event automation or an event flow that such an alert starts runs only for a device that runs in the group: an admitted device of a reviewed group, any member of an ordinary group, no device of a group skipped as an execution target. For the others, a configuration policy's automation records a skipped run, with the reason `no_admitted_members` for a member waiting for admission and `no_target_devices` otherwise.
+
+Lists, counts and protective features (patch, backup, time sync, warranty, vendor updates and the others marked protective) keep every member.
+
+A device that matches the rule but is not admitted yet is still restricted by the group, as [above](#dynamic-groups-as-execution-targets): a containment, remote-access, Assist or peripheral policy assigned through the group can narrow what it gets, but grants it nothing until it is admitted.
+
+### The review list
+
+Each reviewed group has a review list with four states:
+
+| State | Meaning |
+|---|---|
+| **Proposed** | The rule matches the device and nobody has decided yet. |
+| **Admitted** | A person admitted the device. Jobs on the group run on it. |
+| **Dismissed** | A person dismissed the proposal. |
+| **Removal proposed** | The device is admitted but the rule no longer matches it. |
+
+The list also shows pinned or hand-added members the rule does not match and nobody has decided yet (`pinned_unmatched`).
+
+A person can admit, dismiss or remove devices from the review list, return a dismissed device to the proposals (`undismiss`), or keep an admitted device the rule no longer matches (`keep`), so it is no longer offered for removal. Decisions need a signed-in person's session (not an API key), multi-factor authentication, and the `devices:write` and `devices:execute` permissions. Every request checks the group's and each device's organization and site, and a device the caller may not act on is refused, not skipped. A batch is decided in one transaction, and the answer gives each device an outcome (`ok`, `not_member`, `no_access`, `not_admitted` or `not_dismissed`). Admit, dismiss and remove are audited with the actor and the counts.
+
+An admitted device keeps running when a rule change stops matching it. It is shown as **Removal proposed** until a person removes it.
+
+### Execution summary
+
+The group list, a group read and a group save answer carry `execution`:
+
+| Field | Meaning |
+|---|---|
+| `source` | `members` (runs on its members), `admissions` (reviewed; runs on admitted devices) or `refused`. A group whose summary cannot be given (unreadable, or its deciding group is one the caller cannot read) answers `{ source: 'refused', reason: 'unavailable', memberCount: 0 }`. |
+| `memberCount` | The group's member count. |
+| `admitted`, `proposed`, `removalProposed` | For a reviewed group, the counts for each state. |
+| `reason`, `fields` | For `refused`: `refused_fields`, `unavailable`, `cycle`, `limit`, `unexplained_members` or `unreadable_rules`; `fields` names the device-reported fields that make a group reviewed or refused. |
+
+A redacted partner-wide group shows `null`. The AI assistant's `manage_groups` `get` reports the same source and counts and labels them: its listed member count, every stored member, and what runs.
+
+### Saving a group into or out of review
+
+A save whose rule change moves a group into review, or out of it, needs a confirmation. `PATCH /api/v1/groups/:id` (and the legacy devices groups route) answers `409` with code `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` and, for each affected group, the direction (`enter` or `exit`), the group's `revision`, how many devices it runs on before and after (entering a review leaves 0 until devices are admitted), and what uses it. Send the save again with `confirmReviewChange: [{ groupId, direction, revision }]`.
+
+- The affected groups are the saved group and every group whose rule references it through a Device Group condition (`equals`, `notEquals`, `in` or `notIn`, at any depth and through other groups). A group id in a rule matches in any letter case, as it does when the rule is evaluated.
+- `effect.consumers` names the configuration policies, automations and flows that use the group, as far as the caller could read each one through its own API: policies need `devices:read` and the policy read rules; automations and flows need `automations:read`. A caller limited to some sites is not shown automations here. `effect.consumersTotal` counts every consumer, and `effect.consumersHidden` counts, by kind (`policy_assignment`, `automation`, `flow`), the ones the caller cannot read. It is absent when the caller can read them all.
+
+- Leaving review must be confirmed by a signed-in person. An API key or automation gets `403` `REVIEW_EXIT_REQUIRES_PERSON`. A confirmation with a stale `revision` answers `409` `GROUP_REVISION_CHANGED`.
+- A save may change the review state only of groups the caller can edit. When a group in a site the caller has no access to (or an organization-wide group, for a caller limited to some sites) references the saved group and would move into or out of review, the save answers `403` `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS`, names no group, and changes nothing. Someone with access to every affected group makes the change.
+- Entering or leaving review clears the group's admissions (audited), for an organization group and a partner-wide group alike.
+- **Partner-wide groups.** A partner-wide group's new rule is evaluated after the save, one organization at a time, so the save judges the group by its new rule alone: a rule change that drops the group's last device-reported field is an exit, confirmed in the save like any other. Until that evaluation completes in every organization, the group keeps the old rule's fields as well and still reads as reviewed. With its admissions ended, and no device admitted in that time (it takes admissions by the state the save settled), it runs on no device; once the evaluation completes it runs on its members. If the evaluation never completes (an organization fails to evaluate), the group stays reviewed and runs on no device until a later evaluation of that rule completes. A second rule change before the first one's evaluation is judged against the state the first one settled, so an exit is confirmed once.
+- An evaluation never moves a group into or out of review by itself. When a group's stored field list still names a device-reported field its rule no longer uses, and no confirmed save settled that change, an evaluation keeps the list, so the group stays reviewed: save its rule again (confirming the exit) to take it out.
+- The AI assistant's group update does not confirm a review change in this release: such a save is refused with the confirmation code.
 
 ## Dynamic group rules
 
@@ -502,7 +567,10 @@ A create whose membership evaluation fails writes no group and answers the error
 | `403` | | A partner-wide group create or update by a user without access to every organization of the partner. |
 | `409` | `GROUP_REFERENCE_LIMIT` | More than 50 groups reference the saved group. |
 | `409` | `GROUP_REFERENCE_EVALUATION_FAILED` | A group that references the saved group cannot be evaluated. |
-| `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time. Nothing was saved; send the same save again. |
+| `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time, or another group's rule started or stopped referencing this group during the save. Nothing was saved; send the same save again. |
+| `409` | `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` | The save moves a group into or out of [review](#saving-a-group-into-or-out-of-review). Send it again with `confirmReviewChange`. |
+| `403` | `REVIEW_EXIT_REQUIRES_PERSON` | A review exit confirmed by an API key or automation. |
+| `403` | `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS` | The save would move a group the caller cannot edit (in another site) into or out of review. Nothing was saved. |
 | `409` | `GROUP_CHANGED` | `PATCH /groups/:id` only: the request carried `expectedUpdatedAt` and the group was saved since that time. Nothing was saved; read the group again and make the change again. |
 | `422` | `filter_query_timeout` | A filter in the save ran out of time. |
 
@@ -689,6 +757,8 @@ All group endpoints require authentication and one of the following scopes: `org
 | `POST` | `/:id/devices/:deviceId/pin` | Pin a device in a dynamic group |
 | `DELETE` | `/:id/devices/:deviceId/pin` | Unpin a device from a dynamic group |
 | `GET` | `/:id/membership-log` | Query the membership change audit log |
+| `GET` | `/:id/admissions` | The [review list](#the-review-list) of a reviewed group. Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`; needs `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }`; each row is a device with `admission: { state, decidedBy, decidedAt, ruleMatches }`. |
+| `POST` | `/:id/admissions` | Decide devices of a reviewed group. Body `{ action: 'admit' \| 'dismiss' \| 'remove' \| 'undismiss' \| 'keep', deviceIds (1 to 1000), groupRevision }`. Returns `{ results: [{ deviceId, outcome }] }`, where `outcome` is `ok`, `not_member`, `no_access`, `not_admitted` or `not_dismissed`. A stale `groupRevision` answers `409` `GROUP_REVISION_CHANGED`; a group that is not reviewed answers `409` `GROUP_NOT_REVIEWED`. |
 
 ### Partner ownership and visibility
 

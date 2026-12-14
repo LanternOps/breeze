@@ -1,3 +1,4 @@
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
@@ -280,6 +281,9 @@ vmRestoreRoutes.post(
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
     }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
+    }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');
       return c.json({ error: `Device is ${targetDevice.status}, cannot execute command` }, 409);
@@ -454,6 +458,9 @@ vmRestoreRoutes.post(
 
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
+    }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
     }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');

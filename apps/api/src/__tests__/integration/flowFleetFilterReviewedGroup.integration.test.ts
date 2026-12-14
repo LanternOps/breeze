@@ -86,6 +86,7 @@ describe('a reviewed group named by a fleetFilter (#13824 A2c, real Postgres)', 
   )).filter((i) => i.pointer === '/steps/0/input/fleetFilter/groupId').map((i) => i.code);
 
   runDb('while reviewed groups do not run, the group is refused at resolve and at save, as before', async () => {
+    __setReviewedGroupsExecuteForTest(false);
     expect(await resolve()).toEqual({ count: 0, deviceIds: [], problems: [GROUP_REFUSED_PROBLEM] });
     expect(await saveIssues()).toEqual(['input_invalid']);
   });

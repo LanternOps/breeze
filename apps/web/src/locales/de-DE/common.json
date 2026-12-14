@@ -757,6 +757,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Hilfe und Dokumentation",
+      "ticketReply": "Ticketantwort",
       "helpTitle": "Hilfe und Dokumentation (Cmd+Shift+H)",
       "theme": "Design",
       "themeOptions": {
@@ -836,6 +837,9 @@
       "partnerWide": "Partnerweit"
     },
     "notifications": {
+      "replyToast": {
+        "open": "Öffnen"
+      },
       "title": "Benachrichtigungen",
       "ariaUnread": "Benachrichtigungen, {{count}} ungelesen",
       "ariaUnread_one": "Benachrichtigungen, {{count}} ungelesen",
@@ -3073,7 +3077,8 @@
       "label": "Sortieren nach",
       "none": "Standardreihenfolge",
       "optionAsc": "{{column}}, aufsteigend",
-      "optionDesc": "{{column}}, absteigend"
+      "optionDesc": "{{column}}, absteigend",
+      "refused": "Die Liste kann hier nicht so sortiert werden und wird deshalb in ihrer Standardreihenfolge angezeigt."
     },
     "preset": {
       "locked": "Dieser Filter ist Teil der Liste und kann nicht entfernt werden."

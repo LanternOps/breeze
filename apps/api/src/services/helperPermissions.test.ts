@@ -33,6 +33,7 @@ const { reader, judge, rows, gating } = vi.hoisted(() => ({
   rows: {
     readStoredDeviceGroupRows: vi.fn(),
     readAdmittedDeviceGroupRows: vi.fn(),
+    readStoredAndAdmittedDeviceGroupRows: vi.fn(),
     readGroupMemberRows: vi.fn(),
     readAdmittedMemberRows: vi.fn(),
     countNotAdmitted: vi.fn(),
@@ -129,6 +130,11 @@ beforeEach(() => {
   gating.auditRefusedExecutionGroups.mockReset();
   judge.mockReset();
   for (const fn of Object.values(rows)) fn.mockReset();
+  // The combined read answers from the two single reads' mocks.
+  rows.readStoredAndAdmittedDeviceGroupRows.mockImplementation(async (ids: readonly string[], options: unknown) => ({
+    stored: await rows.readStoredDeviceGroupRows(ids, options),
+    admitted: await rows.readAdmittedDeviceGroupRows(ids, options),
+  }));
 });
 afterEach(() => __setReviewedGroupsExecuteForTest(null));
 

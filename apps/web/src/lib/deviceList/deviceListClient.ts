@@ -87,17 +87,19 @@ export class DeviceListLoadError extends Error implements ListLoadError {
   readonly kind: ListLoadError['kind'];
   readonly status?: number;
   readonly code?: string;
+  readonly refused?: 'sort';
 
   constructor(
     kind: ListLoadError['kind'],
     message: string,
-    extra: { status?: number; code?: string; cause?: unknown } = {},
+    extra: { status?: number; code?: string; refused?: 'sort'; cause?: unknown } = {},
   ) {
     super(message, extra.cause === undefined ? undefined : { cause: extra.cause });
     this.name = 'DeviceListLoadError';
     this.kind = kind;
     this.status = extra.status;
     this.code = extra.code;
+    if (extra.refused) this.refused = extra.refused;
   }
 }
 
@@ -159,11 +161,18 @@ export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal
 
   if (!res.ok) {
     const kind = kindForStatus(res.status);
-    const err = (body ?? {}) as { error?: unknown; code?: unknown };
+    const err = (body ?? {}) as { error?: unknown; code?: unknown; details?: { path?: unknown } };
+    // INVALID_LIST_QUERY at `sort` (a key the class or the request cannot take): the list falls back to its default order.
+    const refusedSort =
+      res.status === 400 && Array.isArray(err.details?.path) && err.details.path[0] === 'sort';
     throw new DeviceListLoadError(
       kind,
       typeof err.error === 'string' && err.error ? err.error : fallbackMessage(kind),
-      { status: res.status, code: typeof err.code === 'string' ? err.code : undefined },
+      {
+        status: res.status,
+        code: typeof err.code === 'string' ? err.code : undefined,
+        ...(refusedSort ? { refused: 'sort' as const } : {}),
+      },
     );
   }
 

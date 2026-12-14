@@ -25,9 +25,12 @@ export interface FilterAddDropdownProps {
   // the one create form for groups (an inline form here once made empty
   // static groups with no org owner, #9865).
   onCreateGroup?: () => void;
+  // Field keys left out of the picker (an organization's Devices tab has no
+  // Organization field: every row is that organization's).
+  hiddenFields?: readonly string[];
 }
 
-export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onCreateGroup }: FilterAddDropdownProps) {
+export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onCreateGroup, hiddenFields }: FilterAddDropdownProps) {
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -45,8 +48,10 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
   // module cache with no signal of its own, so useMemo needs a reactive
   // dependency to know when to recompute.
   const customFieldCount = useCustomFieldDefinitionsStore((s) => s.definitions.length);
+  const hiddenKey = (hiddenFields ?? []).join('\u0000');
   const groups = useMemo(() => {
-    const allFields = getAllFilterFields();
+    const hidden = new Set(hiddenFields ?? []);
+    const allFields = getAllFilterFields().filter((f) => !hidden.has(f.key));
     const lcq = q.toLowerCase().trim();
     const filtered = lcq
       ? allFields.filter(f =>
@@ -60,7 +65,7 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
       byCat.set(f.category, list);
     }
     return Array.from(byCat.entries());
-  }, [q, customFieldCount]);
+  }, [q, customFieldCount, hiddenKey]);
 
   return (
     <div className="relative inline-block" ref={containerRef}>

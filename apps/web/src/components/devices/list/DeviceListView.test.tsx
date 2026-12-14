@@ -35,13 +35,20 @@ vi.mock('../DeviceFilterToolbar', () => ({
     onChange,
     listFilters,
     onListFiltersChange,
+    hiddenFields,
   }: {
     value: FilterConditionGroup | null;
     onChange: (next: FilterConditionGroup | null) => void;
     listFilters: { search: string };
     onListFiltersChange: (next: { search: string }) => void;
+    hiddenFields?: readonly string[];
   }) => (
-    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value)} data-search={listFilters.search}>
+    <div
+      data-testid="toolbar-stub"
+      data-filter={JSON.stringify(value)}
+      data-search={listFilters.search}
+      data-hidden-fields={(hiddenFields ?? []).join(',')}
+    >
       <button type="button" data-testid="toolbar-online" onClick={() => onChange(ONLINE)}>
         online
       </button>
@@ -186,6 +193,31 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
   });
 
+  it('tells the page when the list is a permission denial (#14049)', async () => {
+    serve(() => ({ rows: [], total: 0 }));
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/devices/query'
+        ? new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
+        : new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    const onAccessDenied = vi.fn();
+    renderView({ onAccessDenied });
+    expect(await screen.findByTestId(`${LIST}-state-forbidden`)).toBeInTheDocument();
+    expect(onAccessDenied).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByTestId('toolbar-stub')).toBeNull();
+  });
+
+  it('an organization-pinned list offers no Organization filter field; the fleet list does (#14049)', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { unmount } = renderView({ context: { scope: 'org', orgId: 'org-1' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'orgId');
+    unmount();
+    renderView({ context: { scope: 'all' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
+  });
+
   it('a preset is a locked chip ANDed with the toolbar filter, preset first', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
@@ -220,14 +252,6 @@ describe('DeviceListView: the shared list with the device preset', () => {
     renderView();
     await findRow('host-1');
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
-  });
-
-  it('ignores a device class in the URL: this list reads agents only', async () => {
-    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
-    window.history.replaceState(null, '', '/devices#class=network');
-    renderView();
-    await findRow('host-1');
-    expect(queries.every((q) => q.class === 'agent')).toBe(true);
   });
 
   it('reports each page of rows it loads to the page', async () => {
@@ -377,5 +401,23 @@ describe('DeviceListView: links and settings from the current Devices page', () 
     renderView();
     await findRow('host-1');
     expect(queries[0]!.pageSize).toBe(10);
+  });
+});
+
+describe('DeviceListView: defaultColumns', () => {
+  it('draws the columns a page names when the account has no saved choice', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ defaultColumns: ['hostname', 'os'] });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-table-sort-status`)).toBeNull();
+  });
+
+  it('draws the standard default columns when the page names none', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView();
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-table-sort-os`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-table-sort-status`)).toBeInTheDocument();
   });
 });

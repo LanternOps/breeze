@@ -58,6 +58,7 @@ import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidat
 import { automationQueueJobDataSchema, type AutomationAssignmentLevel, type AutomationQueueJobData } from './queueSchemas';
 import { attachWorkerObservability } from './workerObservability';
 import { policyWorkflowApplies } from '../services/monitors/conversion/workflows';
+import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../services/alertRuleGroupReach';
 import { recordEpisodeResponse } from '../services/monitors/episodeService';
 import { admitSubjectResponse, drainSubjectResponseOutbox } from '../services/subjectResponseOutbox';
 import { loadOpenTriggerAlert } from '../services/automationTriggerAlert';
@@ -1156,6 +1157,34 @@ async function admitTriggerEvent(
     boundTargetDiagnostics = { warnings: target.warnings, problems: [] };
   }
 
+  // #13824 A3d — an alert whose rule reached the device through a group (a
+  // rule that targets the group, or a monitor attached through it) starts an
+  // automation only for the group's execution members: an ordinary group's
+  // stored members, a reviewed group's admitted devices
+  // (alertRuleGroupReach.ts). Detection itself keeps the stored members.
+  if (data.eventType.startsWith('alert.') && boundDeviceIds?.length === 1) {
+    const deviceId = boundDeviceIds[0]!;
+    const reach = await alertRuleGroupReach(payload.alertId, deviceId);
+    if (!reach.acts) {
+      // A replay of an event whose run was already committed gets that run
+      // queued again, as the target check above does.
+      const committed = await committedEventOccurrenceRun(automation.id, data.eventId);
+      if (committed) {
+        const context = triggerContext;
+        return {
+          runId: committed.id,
+          afterCommit: () => (context ? enqueueAutomationRun(committed.id, [deviceId], context) : enqueueAutomationRun(committed.id, [deviceId]))
+            .then(() => undefined),
+        };
+      }
+      console.warn(
+        `[AutomationWorker] Skipping automation ${automation.id}: ${ALERT_RULE_GROUP_SKIP_REASON} `
+        + `(device ${deviceId}, rule ${reach.ruleId}, group ${reach.groupId ?? 'via monitor'}, ${reach.why})`,
+      );
+      return { skipped: ALERT_RULE_GROUP_SKIP_REASON };
+    }
+  }
+
   // W03 Task 10 — a hardware-subject event routes through the durable
   // response-admission outbox instead of the legacy synchronous path: the
   // admission CAS on `monitor_episodes.responses_admitted_at` is the
@@ -1268,6 +1297,14 @@ async function processExecuteRun(data: ExecuteRunJobData): Promise<{ runId: stri
  * branches are by-id lookups of an operator-chosen target and are left alone.
  */
 /** @internal exported for tests */
+/**
+ * What a schedule slot's targets resolved through reviewed groups (#13824):
+ * the reviewed groups, their admitted devices before the device filters, their
+ * stored members no person admitted, and the targets that are not reviewed
+ * groups (any other level, an ordinary or refused group).
+ */
+export interface ReviewedTargetCounts { groups: number; admitted: number; notAdmitted: number; otherTargets: number }
+
 export async function resolveDeviceIdsForAssignment(
   assignmentLevel: string,
   assignmentTargetId: string,
@@ -1284,7 +1321,11 @@ export async function resolveDeviceIdsForAssignment(
   policyPartnerId: string | null,
   // Shared by every assignment of one run, so each group's member check runs once.
   scan: ExecutionTargetScan = createExecutionTargetScan(),
+  // Counts the reviewed groups resolved and their stored members no person
+  // admitted (#13824), for the run record. Optional; the device list is the same.
+  reviewed?: ReviewedTargetCounts,
 ): Promise<string[]> {
+  if (reviewed && assignmentLevel !== 'device_group') reviewed.otherTargets += 1;
   if (assignmentLevel === 'partner') {
     // A partner-wide policy (policyOrgId null, #1724) resolves EVERY device
     // under the assigned partner. A legacy org-owned policy at partner level
@@ -1354,6 +1395,15 @@ export async function resolveDeviceIdsForAssignment(
       const { groups, refusedGroups } = await readExecutionGroupMembers([assignmentTargetId], { scan });
       if (refusedGroups.length > 0) {
         auditRefusedExecutionGroups(policyOrgId, 'automation_schedule.execution_target_refused_agent_reported_fields', refusedGroups, { partnerId: policyPartnerId });
+      }
+      if (reviewed) {
+        if (refusedGroups.length > 0 || groups.some((group) => group.source !== 'admissions')) reviewed.otherTargets += 1;
+        for (const group of groups) {
+          if (group.source !== 'admissions') continue;
+          reviewed.groups += 1;
+          reviewed.admitted += group.deviceIds.length;
+          reviewed.notAdmitted += group.notAdmitted;
+        }
       }
       const memberIds = [...new Set(groups.flatMap((group) => group.deviceIds))];
       if (memberIds.length === 0) {
@@ -1569,6 +1619,7 @@ async function processTriggerConfigPolicySchedule(
     reason: string,
     details: Record<string, unknown>,
     outcome: { status: 'skipped'; skipReason: AutomationRunSkipReason } | { status: 'failed' },
+    devicesNotAdmitted: number | null = null,
   ): Promise<void> => {
     try {
       await recordConfigPolicyAutomationRunNotStarted({
@@ -1576,6 +1627,7 @@ async function processTriggerConfigPolicySchedule(
         configPolicyId: assignedPolicyId,
         triggeredBy: `schedule:${data.slotKey}`,
         ...outcome,
+        devicesNotAdmitted,
         reason,
         occurrenceKey: `${cpAutomation.id}:schedule:${data.slotKey}`,
         details: { slotKey: data.slotKey, ...details },
@@ -1635,6 +1687,7 @@ async function processTriggerConfigPolicySchedule(
   // Resolve target devices across all assignment targets, then deduplicate.
   const allDeviceIdSet = new Set<string>();
   const scan = createExecutionTargetScan();
+  const reviewed: ReviewedTargetCounts = { groups: 0, admitted: 0, notAdmitted: 0, otherTargets: 0 };
   for (const target of assignmentTargets) {
     const ids = await resolveDeviceIdsForAssignment(
       target.level,
@@ -1642,18 +1695,34 @@ async function processTriggerConfigPolicySchedule(
       policyOwner.orgId,
       policyOwner.partnerId,
       scan,
+      reviewed,
     );
     for (const id of ids) {
       allDeviceIdSet.add(id);
     }
   }
   const resolvedDeviceIds = Array.from(allDeviceIdSet);
+  // Set on every record of a slot that resolved a reviewed group; null otherwise.
+  const devicesNotAdmitted = reviewed.groups > 0 ? reviewed.notAdmitted : null;
+
+  // Only when the slot's every target is a reviewed group and none of them has
+  // an admitted device: otherwise the generic reason, with the count recorded.
+  if (resolvedDeviceIds.length === 0 && devicesNotAdmitted !== null && reviewed.admitted === 0 && reviewed.otherTargets === 0) {
+    await recordSlotNotRun(
+      'Skipped: the policy runs on a reviewed device group and no device of it is admitted yet; admit devices from the group\'s review list',
+      { assignmentTargets, devicesNotAdmitted },
+      { status: 'skipped', skipReason: 'no_admitted_members' },
+      devicesNotAdmitted,
+    );
+    return { skipped: 'no_admitted_members' };
+  }
 
   if (resolvedDeviceIds.length === 0) {
     await recordSlotNotRun(
       'Skipped: the policy\'s assignments resolve to no devices',
-      { assignmentTargets },
+      devicesNotAdmitted === null ? { assignmentTargets } : { assignmentTargets, devicesNotAdmitted },
       { status: 'skipped', skipReason: 'no_target_devices' },
+      devicesNotAdmitted,
     );
     return { skipped: 'no_target_devices' };
   }
@@ -1759,6 +1828,7 @@ async function processTriggerConfigPolicySchedule(
       targetDeviceIds: winners.sort(),
       triggeredBy: `schedule:${data.slotKey}`,
       occurrenceKey: `${cpAutomation.id}:schedule:${data.slotKey}`,
+      devicesNotAdmitted,
     });
   } catch (err) {
     if (!(err instanceof AutomationTenantInactiveError)) throw err;
@@ -2294,10 +2364,23 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
     if (deviceId && resolved) {
       const { configPolicyId: cpAssignedPolicyId, automations: cpAutomations } = resolved;
 
+      let alertReach: AlertRuleGroupReach | undefined;
       for (const cpAutomation of cpAutomations) {
         if (!cpAutomation.enabled || cpAutomation.retiredAt) continue;
         if (cpAutomation.triggerType !== 'event') continue;
         if (cpAutomation.eventType !== event.type) continue;
+
+        // #13824 A3d — an alert whose rule reached the device through a group
+        // runs the policy's automation only for the group's execution members
+        // (alertRuleGroupReach.ts); the others get a skipped run in the
+        // policy's run history. Judged once per event.
+        if (event.type.startsWith('alert.')) {
+          alertReach ??= await alertRuleGroupReach(payload.alertId, deviceId);
+          if (!alertReach.acts) {
+            await recordAlertRuleGroupSkip(cpAutomation, cpAssignedPolicyId, event, deviceId, alertReach);
+            continue;
+          }
+        }
 
         // Check maintenance window for this device
         try {
@@ -2350,6 +2433,43 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
       console.error('[AutomationWorker] Failed to queue config policy event triggers:', error);
       throw error; // Propagate so failures are visible to BullMQ
     }
+  }
+}
+
+/**
+ * The skipped run a configuration policy's event automation records when the
+ * alert that started it reached the device through a group the device does
+ * not run in. Best effort, like the scheduled path's records: a failure to
+ * record is logged and reported, and the device is skipped either way.
+ */
+async function recordAlertRuleGroupSkip(
+  cpAutomation: Parameters<typeof recordConfigPolicyAutomationRunNotStarted>[0]['automation'] & { id: string },
+  configPolicyId: string,
+  event: BreezeEvent<Record<string, unknown>>,
+  deviceId: string,
+  reach: Extract<AlertRuleGroupReach, { acts: false }>,
+): Promise<void> {
+  const notAdmitted = reach.why === 'not_admitted';
+  try {
+    await recordConfigPolicyAutomationRunNotStarted({
+      automation: cpAutomation,
+      configPolicyId,
+      triggeredBy: `config-policy-event:${event.type}`,
+      status: 'skipped',
+      skipReason: notAdmitted ? 'no_admitted_members' : 'no_target_devices',
+      devicesNotAdmitted: notAdmitted ? 1 : null,
+      reason: notAdmitted
+        ? 'Skipped: the alert\'s rule reaches this device through a reviewed device group it is not admitted to; admit it from the group\'s review list'
+        : 'Skipped: the alert\'s rule reaches this device through a device group it does not run in',
+      occurrenceKey: `${cpAutomation.id}:event:${deviceId}:${event.id}`,
+      details: { deviceId, ruleId: reach.ruleId, groupId: reach.groupId, eventId: event.id },
+    });
+  } catch (error) {
+    console.error(
+      `[AutomationWorker] Could not record the skipped event ${event.id} of config-policy automation ${cpAutomation.id} (policy ${configPolicyId}):`,
+      error,
+    );
+    captureException(error);
   }
 }
 

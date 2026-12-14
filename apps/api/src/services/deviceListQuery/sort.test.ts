@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { DEVICE_LIST_SORT_KEYS, type DeviceListSortKey } from '@breeze/shared';
+import { DEVICE_LIST_CLASS_SORT_KEYS, DEVICE_LIST_SORT_KEYS, type DeviceListSortKey } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
@@ -12,6 +12,22 @@ const render = (parts: SQL[]) => parts.map((part) => dialect.sqlToQuery(part).sq
 
 /** Keys that only network or manual rows have (W3a1 adds them to their branches). */
 const NON_AGENT_KEYS = new Set(['type', 'assetTag', 'location', 'source']);
+
+/**
+ * The agent keys whose value is text. The old browser list compared every text
+ * column with `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })`
+ * (`DeviceList.tsx` nameCollator), so each orders under the natural collation.
+ */
+const NATURAL_AGENT_KEYS: DeviceListSortKey[] = [
+  'hostname', 'organization', 'site', 'os', 'osVersion', 'osBuild', 'architecture', 'role', 'cpuModel',
+  'serverUrl', 'wanIp', 'lanIp', 'tags', 'lastUser', 'desktopAccess', 'serial', 'productSku', 'hardwareModel',
+];
+
+/** The agent keys whose value is a number, time, rank or version key: never collated. */
+const NON_TEXT_AGENT_KEYS: DeviceListSortKey[] = [
+  'isHeadless', 'status', 'pendingReboot', 'cpu', 'ram', 'power', 'cores', 'ramTotal', 'diskTotal', 'lastSeen',
+  'agentVersion', 'watchdogVersion', 'helperVersion', 'uptime', 'enrolled', 'reliability', 'hardwareHealth', 'warranty',
+];
 
 describe('buildDeviceListOrder', () => {
   it('compiles every agent DEVICE_LIST_SORT key in both directions', () => {
@@ -29,6 +45,10 @@ describe('buildDeviceListOrder', () => {
         expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }),
       );
     }
+  });
+
+  it('accepts exactly the agent keys the shared list gives the web (it disables the other sort headers)', () => {
+    expect([...agentSortKeys()].sort()).toEqual([...DEVICE_LIST_CLASS_SORT_KEYS.agent].sort());
   });
 
   it('puts class then id last, in the sort direction', () => {
@@ -53,17 +73,37 @@ describe('buildDeviceListOrder', () => {
 
   it('uses the natural order (display name, else hostname, ascending) when no sort is given', () => {
     const terms = render(buildDeviceListOrder(undefined).orderBy);
-    expect(terms[0]).toBe('lower(coalesce(nullif(btrim("devices"."display_name"), \'\'), "devices"."hostname")) ASC NULLS LAST');
+    // Display name unless empty, else hostname; then trimmed as JS trim() trims (tabs, no-break spaces).
+    expect(terms[0]!.startsWith('nullif(btrim(coalesce(nullif("devices"."display_name", \'\'), "devices"."hostname"), \'\t')).toBe(true);
+    expect(terms[0]).toContain('\u00a0');
+    expect(terms[0]!.endsWith("'), '') COLLATE public.natural_sort ASC NULLS LAST")).toBe(true);
     expect(terms.at(-1)).toBe('"devices"."id" ASC');
   });
 
-  it('records the accepted change: names order lexically on the server, so host-10 sorts before host-2', () => {
-    // The browser's collator compares digit runs by value (host-2 before
-    // host-10). The server orders lower(name) lexically; the W1a PR records
-    // this as an accepted change for the owner (plan W1a Task 6).
-    const [natural] = render(buildDeviceListOrder(undefined).orderBy);
-    expect(natural).not.toMatch(/COLLATE/);
-    expect(['host-2', 'host-10'].map((n) => n.toLowerCase()).sort()).toEqual(['host-10', 'host-2']);
+  it('orders every text key in natural order (host-2 before host-10, case and accents folded)', () => {
+    for (const key of NATURAL_AGENT_KEYS) {
+      for (const dir of ['asc', 'desc'] as const) {
+        const [first] = render(buildDeviceListOrder({ key, dir }).orderBy);
+        expect(first, `${key} ${dir}`).toMatch(new RegExp(`COLLATE public\\.natural_sort ${dir.toUpperCase()} NULLS LAST$`));
+      }
+    }
+  });
+
+  it('leaves numbers, times, ranks and versions out of the text collation', () => {
+    for (const key of NON_TEXT_AGENT_KEYS) {
+      const [first] = render(buildDeviceListOrder({ key, dir: 'asc' }).orderBy);
+      expect(first, key).not.toContain('COLLATE');
+    }
+  });
+
+  it('classifies every agent sort key as text or not, so a new key must choose', () => {
+    expect(new Set(agentSortKeys())).toEqual(new Set([...NATURAL_AGENT_KEYS, ...NON_TEXT_AGENT_KEYS, 'class']));
+  });
+
+  it('orders a custom field\'s text value in natural order, and only its text value', () => {
+    const terms = render(buildDeviceListOrder({ key: 'custom.rack', dir: 'asc' }).orderBy);
+    expect(terms[3]).toBe(`${CUSTOM_SORT_ALIAS}.value_text COLLATE public.natural_sort ASC NULLS LAST`);
+    expect(terms.slice(0, 3).join(' ')).not.toContain('COLLATE');
   });
 
   it('orders a class-wide constant (class on agent rows) by the tie-breakers only', () => {
@@ -87,7 +127,7 @@ describe('buildDeviceListOrder', () => {
         `${CUSTOM_SORT_ALIAS}.value_number DESC NULLS LAST`,
         `${CUSTOM_SORT_ALIAS}.value_date DESC NULLS LAST`,
         `${CUSTOM_SORT_ALIAS}.value_bool DESC NULLS LAST`,
-        `${CUSTOM_SORT_ALIAS}.value_text DESC NULLS LAST`,
+        `${CUSTOM_SORT_ALIAS}.value_text COLLATE public.natural_sort DESC NULLS LAST`,
       ]);
     });
 

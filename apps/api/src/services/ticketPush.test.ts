@@ -30,11 +30,19 @@ vi.mock('../db', () => ({
 import { db } from '../db';
 import {
   admitPush, assertSamePartner, isAuthorisedForTicket, isEligibleTicketRecipient,
-  resolvePushJobs, __resetApnsWarnForTests,
+  loadTicketPushPrefs, resolvePushJobs, __resetApnsWarnForTests,
 } from './ticketPush';
 import { buildTicketPush } from './expoPush';
 
 const spec = buildTicketPush({ ticketId: 't-1', reason: 'assigned', internalNumber: 'T-1', orgName: 'Acme' });
+
+it('selects replies_enabled and preserves a stored reply opt-out', async () => {
+  m.selectRows.mockResolvedValueOnce([{ assignedEnabled: true, repliesEnabled: false, slaScope: 'any' }]);
+  expect(await loadTicketPushPrefs('u-1')).toMatchObject({ repliesEnabled: false });
+  expect(db.select).toHaveBeenLastCalledWith(expect.objectContaining({
+    repliesEnabled: expect.objectContaining({ name: 'replies_enabled' }),
+  }));
+});
 
 describe('assertSamePartner', () => {
   beforeEach(() => { m.captureException.mockClear(); });
@@ -189,5 +197,37 @@ describe('resolvePushJobs', () => {
   it('is a no-op with no pending pushes', async () => {
     expect(await resolvePushJobs([])).toEqual([]);
     expect(vi.mocked(db.select)).not.toHaveBeenCalled();
+  });
+});
+
+describe('requester reply pushes', () => {
+  const reply = buildTicketPush({
+    ticketId: 't-1', reason: 'requester_reply', authorName: null, internalNumber: null, orgName: 'Org',
+  });
+  const pending = { userId: 'u', spec: reply, minAppVersion: '1.10.0' };
+
+  it('omits absent identifiers and uses the generic author', () => {
+    expect(reply.title).toBe('A person replied');
+    expect(reply.data).toEqual({ type: 'ticket', ticketId: 't-1', reason: 'requester_reply' });
+    expect(reply.ttl).toBe(spec.ttl);
+  });
+
+  it('gates each device by semantic version without filtering another push for the same user', async () => {
+    m.selectRows.mockResolvedValueOnce([null, '', 'invalid', '1.9.9', '1.10.0', '2.0.0'].map((appVersion, i) => ({
+      userId: 'u', appVersion, apns: String(i), platform: 'ios', quietHours: null,
+    })));
+    const jobs = await resolvePushJobs([pending, { userId: 'u', spec }]);
+    expect(jobs.map(job => job.tokens.map(t => t.token))).toEqual([['4', '5'], ['0', '1', '2', '3', '4', '5']]);
+  });
+
+  it('honors the ticket throttle and device quiet hours even on supported versions', async () => {
+    m.checkNotificationThrottle.mockResolvedValueOnce({ allowed: false, currentCount: 21, windowExpiresAt: 0 });
+    expect(await admitPush([pending])).toEqual([]);
+    expect(m.checkNotificationThrottle).toHaveBeenCalledWith('mobile-ticket', 'user:u', 20, 300);
+    m.selectRows.mockResolvedValueOnce([{
+      userId: 'u', appVersion: '2.0.0', apns: 'quiet', platform: 'ios',
+      quietHours: { start: '00:00', end: '00:00', timezone: 'UTC' },
+    }]);
+    expect(await resolvePushJobs([pending])).toEqual([]);
   });
 });

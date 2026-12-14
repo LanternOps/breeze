@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Chat starten",
+    "title": "Chat starten",
+    "who": "Mit wem?",
+    "signedInNow": "Derzeit angemeldet",
+    "sharedAccount": "Diese Anfrage gehört zu diesem Konto.",
+    "openRequests": "Offene Anfragen",
+    "openTicket": "Ticket öffnen",
+    "firstMessage": "Nachricht",
+    "subject": "Betreff",
+    "explain": "{{name}} erhält auf {{device}} eine Benachrichtigung. Der Chat wird als Anfrage in Breeze Assist geöffnet. Ein Ticket wird erstellt und Ihnen zugewiesen.",
+    "explainOffline": "{{device}} ist offline. {{name}} sieht die Nachricht, sobald das Gerät wieder online ist.",
+    "send": "Senden und beitreten",
+    "noAccount": "In den letzten 30 Tagen hat niemand Breeze Assist auf diesem Gerät verwendet.",
+    "createTicket": "Ticket erstellen",
+    "sendMessage": "Nachricht senden",
+    "maybeSent": "Beim vorherigen Senden wurde möglicherweise bereits ein Ticket erstellt. Prüfen Sie die offenen Anfragen oben, bevor Sie die Nachricht erneut senden.",
+    "accountsChanged": "Die Betriebssystemkonten auf diesem Gerät haben sich geändert. Wählen Sie erneut ein Konto aus. Ihre Nachricht bleibt erhalten.",
+    "loadFailed": "Die Konten auf diesem Gerät konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "retryJoin": "Erneut beitreten",
+    "created": "{{number}} erstellt",
+    "reasons": {
+      "requests_off": "Anfragen sind für diese Organisation deaktiviert.",
+      "messaging_off": "Die Konfigurationsrichtlinie dieses Geräts deaktiviert den Nachrichtenversand.",
+      "agent_unsupported": "Der Agent auf diesem Gerät ist zu alt, um Anfragen zu unterstützen.",
+      "no_recipient": "In den letzten 30 Tagen hat niemand Breeze Assist auf diesem Gerät verwendet.",
+      "no_permission": "Sie dürfen keinen Chat starten.",
+      "rate_limited": "Zu viele Chats wurden gestartet. Versuchen Sie es in einer Minute erneut."
+    }
+  },
   "timeSync": {
     "title": "Zeit",
     "loading": "Zeitstatus wird geladen…",
@@ -496,31 +527,19 @@
       "leaveHint": "Auf dem Rechner läuft der Agent weiter, er kann aber nicht verwaltet werden.",
       "confirm": "Entfernen"
     },
-    "runScript": "Skript ausführen",
     "runScriptQueuedLabel": "Skript ausführen, sobald online",
     "runScriptQueuedHint": "{{reason}}. Das Skript wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
     "remoteTools": "Remote-Tools",
     "reRunAgentInventoryCollectorsSo": "Bestandsdaten jetzt neu erfassen",
     "refresh": "Aktualisieren",
-    "reboot": "Neu starten",
     "forceRebootNow": "Jetzt erzwungen neu starten",
     "forceRebootHint": "Sofort neu starten und laufende Apps schließen. Nicht gespeicherte Arbeit geht verloren.",
     "forceRebootAgentUpgradeRequired": "Agent-Update erforderlich: Der erzwungene Neustart benötigt Agent {{version}} oder neuer",
     "forceRebootQueued": "Erzwungener Neustart für {{hostname}} in die Warteschlange gestellt. Er läuft, sobald auf dem Gerät nichts anderes mehr läuft.",
-    "wake": "Aufwecken",
-    "rebootToSafeMode": "Im abgesicherten Modus neu starten",
-    "deploySoftware": "Software bereitstellen",
     "clearSessions": "Sitzungen beenden",
-    "changeSite": "Standort ändern",
     "moveOrg": "In Organisation verschieben",
-    "exitMaintenance": "Wartungsmodus beenden",
-    "enterMaintenance": "Wartungsmodus aktivieren",
-    "decommission": "Entfernen",
-    "restore": "Wiederherstellen",
-    "permanentlyDelete": "Endgültig löschen",
     "sendAWakeOnLanPacket": "Wake-on-LAN-Paket über einen online verfügbaren Peer-Agent im LAN des Geräts senden",
     "power": "Energie",
-    "shutdown": "Herunterfahren",
     "editDetails": "Details bearbeiten",
     "installHomebrew": "Homebrew installieren",
     "restartAgent": "Agent neu starten",
@@ -2994,7 +3013,9 @@
       "bulkWakeAllBlockedByPolicy": "Kein Wake gesendet: {{count}} durch die Wake-on-LAN-Richtlinie blockiert",
       "bulkWakeLookupFailedSkipped": "{{count}} konnten nicht geprüft werden, bitte erneut versuchen",
       "bulkWakeAllLookupFailed": "Kein Wake gesendet: {{count}} konnten nicht geprüft werden, bitte erneut versuchen",
-      "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, sobald das Gerät wieder verbunden ist"
+      "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, sobald das Gerät wieder verbunden ist",
+      "matchingOrgUnknown": "Die Organisation der passenden Geräte konnte nicht bestimmt werden. Markieren Sie stattdessen die Geräte auf der Seite.",
+      "matchingBusy": "Eine andere Aktion läuft noch. Versuchen Sie es erneut, wenn sie abgeschlossen ist."
     },
     "tryAgain": "Versuchen Sie es erneut",
     "unknownDevice": "Unbekannt",
@@ -5005,16 +5026,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Live-Chat",
-    "tabTitle": "Live-Chat mit der Person an diesem Gerät",
-    "unsupported": "Kein Chat auf diesem Gerät. Der Chat benötigt Breeze Assist in einer Windows-Konsolensitzung.",
     "footer": "Der Benutzer sieht dies als Chatfenster. Ein Chat gewährt nie Fernzugriff.",
-    "startHeading": "Chat starten",
-    "firstMessageLabel": "Erste Nachricht",
-    "startChat": "Chat starten",
-    "starting": "Wird gestartet...",
-    "recentHeading": "Letzte Chats",
-    "empty": "Noch keine Chats mit diesem Gerät.",
     "loadFailed": "Chats konnten nicht geladen werden.",
     "loading": "Wird geladen...",
     "back": "Zurück zu den Chats",
@@ -5023,7 +5035,6 @@
     "messageLabel": "Nachricht",
     "send": "Senden",
     "sending": "Wird gesendet...",
-    "openExisting": "Bestehenden Chat öffnen",
     "user": "Benutzer",
     "technician": "Techniker",
     "fromUser": "{{name}} (Benutzer)",
@@ -5032,15 +5043,11 @@
       "opening": "Warten, bis der Benutzer das Chatfenster sieht...",
       "open": "Chat geöffnet",
       "closed": "Dieser Chat wurde beendet.",
-      "expired": "Dieser Chat wurde nach 30 Minuten Inaktivität beendet.",
-      "failed": "Der Chat konnte nicht gestartet werden."
+      "expired": "Dieser Chat wurde nach 30 Minuten Inaktivität beendet."
     },
     "statusShort": {
       "opening": "Wird geöffnet",
-      "open": "Offen",
-      "closed": "Beendet",
-      "expired": "Abgelaufen",
-      "failed": "Fehlgeschlagen"
+      "open": "Offen"
     },
     "errors": {
       "chat_requires_assist": "Der Chat benötigt Breeze Assist in einer Windows-Konsolensitzung.",
@@ -5056,7 +5063,6 @@
       "no_permission": "Sie haben keine Berechtigung, mit diesem Gerät zu chatten.",
       "device_not_found": "Dieses Gerät wurde nicht gefunden.",
       "generic": "Beim Chat ist etwas schiefgelaufen. Versuchen Sie es erneut.",
-      "open_failed": "Der Chat konnte nicht gestartet werden. Versuchen Sie es erneut.",
       "send_failed": "Die Nachricht konnte nicht gesendet werden. Versuchen Sie es erneut.",
       "close_failed": "Der Chat konnte nicht beendet werden. Versuchen Sie es erneut."
     },
@@ -5709,6 +5715,45 @@
     },
     "columns": {
       "organizationHidden": "Ausgeblendet, weil eine Organisation ausgewählt ist"
+    },
+    "classes": {
+      "sortNotForClass": "Nach dieser Spalte kann nicht sortiert werden, solange diese Geräteklasse angezeigt wird."
+    },
+    "matching": {
+      "title": "{{action}}: alle passenden Geräte",
+      "included": "Einbezogen: {{formatted}}",
+      "skippedHeading": "Übersprungen:",
+      "skipped": {
+        "excluded": "Abgewählt: {{formatted}}",
+        "notAgent": "Keine Agent-Geräte: {{formatted}}",
+        "notManual": "Keine manuellen Assets: {{formatted}}",
+        "decommissioned": "Entfernt: {{formatted}}",
+        "status": "In einem Status, den diese Aktion überspringt: {{formatted}}"
+      },
+      "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",
+      "groupHidden": "Ausgewählt durch eine Gerätegruppe, deren Regel Werte verwenden kann, die Geräte selbst melden.",
+      "requestFailed": "Die passenden Geräte konnten nicht geladen werden. Versuchen Sie es erneut."
+    },
+    "export": {
+      "label": "CSV exportieren",
+      "page": "Diese Seite",
+      "selection": "Ausgewählt ({{formatted}})",
+      "selectionEmpty": "Markieren Sie Zeilen, um sie zu exportieren.",
+      "selectionExcluded": "Alle passenden Zeilen mit abgewählten Zeilen können nicht exportiert werden. Exportieren Sie alle passenden Zeilen oder markieren Sie die Zeilen.",
+      "matching": "Alle passenden ({{formatted}})",
+      "tooMany": "Ein Export umfasst höchstens {{max}} Zeilen. Engen Sie den Filter ein.",
+      "totalUnknown": "Die Anzahl passender Zeilen ist noch nicht bekannt.",
+      "failed": "Der Export ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "nothing": "Nichts entspricht dem Filter."
+    },
+    "live": {
+      "changed": "Die Liste hat sich geändert.",
+      "refresh": "Aktualisieren"
+    },
+    "deploy": {
+      "handoffFailed": "Die Auswahl konnte nicht an Software übergeben werden. Wählen Sie weniger Geräte aus oder versuchen Sie es erneut.",
+      "selectionGone": "Die Geräteauswahl ist nicht mehr verfügbar. Wählen Sie die Geräte auf der Seite „Geräte“ erneut aus.",
+      "unavailable": "Ihr Konto kann keine Software bereitstellen."
     }
   }
 }

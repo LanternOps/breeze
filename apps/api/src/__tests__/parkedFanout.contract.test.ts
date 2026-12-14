@@ -130,6 +130,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/configPolicyAppliesTo.ts': 'list and detail read model; no fan-out',
   'services/configPolicyLegibleAssignments.ts': 'read model: which assignment rows of a policy the caller may see (W03a); resolves target orgs, selects no fan-out targets',
   'services/configPolicyReach.ts': 'policy reach counts; no fan-out',
+  'services/groupAdmissions.ts': 'read model + person-chosen write (#13832): the review list and counts of one reviewed group over the devices of its own org and site, and a person\'s admit, dismiss or remove of device ids they name, each checked against the group\'s org and site; selects no fan-out targets and runs nothing',
   'services/configPolicyPrecedence.ts': 'per-feature outranked counts over a policy reach; no fan-out',
   'services/partnerGroupPreview.ts': 'read-only partner-group preview; eligible org discovery excludes Quick Support/holding orgs and evaluation intersects the caller accessible orgs',
   'services/accounting/accountingMappingService.ts': 'billing: accounting device counts',
@@ -239,8 +240,10 @@ function exemptByPattern(file: string): boolean {
 
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
+  'services/deviceAttentionCounts.ts': "display read (#14049): open alert and ticket counts for the device ids the devices list or its CSV export already returned (the list applies the parked-device visibility rule); narrows by the caller's tenant scope, selects no work targets and dispatches nothing",
   'services/alertSweepScope.ts': 'alert sweep chunk read (#13616): narrows the device ids processEvaluateAll already selected with notParkedDeviceCondition; selects no targets of its own',
   'services/assistRequests/access.ts': 'Assist mutations check the current install of the single assigned device admitted by helperAuth.',
+  'services/assistRequests/recipients.ts': 'request path (#13964): joins the ONE device a technician opened (route-checked org and site) to the Breeze Assist credentials bound to its current install, to list who can receive a chat; selects no work targets and dispatches nothing. A parked device lists no one: agentAuth refuses its credential mint (assist-credentials is not a parked-allowed path) and helperAuth refuses its sessions, so no credential exists in the holding org, and credentials are matched by org.',
   'services/contacts/import.ts': 'contact import: leaves Breeze-managed orgs out of its org snapshot (notHiddenOrgType); reads no devices',
   'services/pax8CompanyMapping.ts': 'Pax8 company mapping pre-check: refuses a Breeze-managed target org (isHiddenOrgType); reads no devices',
   'services/portalDomainVerification/service.ts': 'customer domain verification: a domain on a Breeze-managed org resolves to no org (notInHiddenOrgCondition); reads no devices',

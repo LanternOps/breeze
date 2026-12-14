@@ -143,6 +143,7 @@ describe('readExecutionGroupMembers', () => {
   });
 
   it('with the switch off a reviewable group is refused with today\'s reason and warning', async () => {
+    __setReviewedGroupsExecuteForTest(false);
     const ids = [f.groups.ordinary, f.groups.reviewed, f.groups.cycleA];
     const read = await inOrg(() => readExecutionGroupMembers(ids));
     const today = await inOrg(() => resolveExecutionSafeGroupIds(ids, { members: { scope: 'group' } }));
@@ -193,6 +194,7 @@ describe('readExecutionGroupMembers', () => {
 
 describe('executionGroupsForDevice', () => {
   it('with the switch off the execution set is today\'s accepted groups and every stored group is kept', async () => {
+    __setReviewedGroupsExecuteForTest(false);
     const result = await inOrg(() => executionGroupsForDevice(f.devices.dIn, { scope: 'device' }));
     const today = await inOrg(() => resolveExecutionSafeGroupIds(result.storedGroupIds, { members: { scope: 'device', deviceId: f.devices.dIn } }));
 
@@ -201,7 +203,7 @@ describe('executionGroupsForDevice', () => {
     expect(result.refusedGroups).toEqual(today.refusedGroups);
   });
 
-  it('with the switch on an admitted device runs its reviewed group; a proposed one does not', async () => {
+  it('with the switch on an admitted device runs its reviewed group; a proposed one waits in the review list, not refused', async () => {
     __setReviewedGroupsExecuteForTest(true);
     const admitted = await inOrg(() => executionGroupsForDevice(f.devices.dIn, { scope: 'device' }));
     const proposed = await inOrg(() => executionGroupsForDevice(f.devices.dProposed, { scope: 'device' }));
@@ -209,7 +211,8 @@ describe('executionGroupsForDevice', () => {
     expect(admitted.executionGroupIds).toContain(f.groups.reviewed);
     expect(proposed.storedGroupIds).toEqual([f.groups.reviewed]);
     expect(proposed.executionGroupIds).toEqual([]);
-    expect(proposed.refusedGroups.map((g) => g.reason)).toEqual(['refused_fields']);
+    expect(proposed.refusedGroups).toEqual([]);
+    expect(proposed.notAdmittedGroupIds).toEqual([f.groups.reviewed]);
   });
 
   it('executionGroupsForDevice finds an admitted device that has no membership row', async () => {
