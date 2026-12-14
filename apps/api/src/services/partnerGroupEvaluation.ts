@@ -32,6 +32,7 @@ import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog, orga
 import { acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock, acquirePartnerGroupRowLocks } from './deviceGroupOwnership';
 import { GroupEvaluationError, resolveEffectiveGroupMembers, schedulePeripheralMembershipChanges } from './groupMembership';
 import { excludeQuickSupportOrgs } from './quickSupportOrg';
+import { beginStatusGroupEvaluation } from './statusGroupPresence';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
 export const PARTNER_GROUP_ORG_PAGE_SIZE = 50;
@@ -104,6 +105,8 @@ export async function evaluatePartnerGroupForOrg(
       if (opts.expectedRevision !== undefined && freshGroup.filterRevision !== opts.expectedRevision) {
         return { ...empty, ok: true, status: 'superseded' };
       }
+      // Before any device is read (see evaluateGroupMembership, #13956).
+      await beginStatusGroupEvaluation(orgId);
       const started = performance.now();
       let effective;
       try {

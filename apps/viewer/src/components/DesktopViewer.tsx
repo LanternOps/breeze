@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { type ConnectionParams } from '../lib/protocol';
 import { exchangeDesktopConnectCode, exchangeVncConnectCode } from '../lib/api';
@@ -343,6 +344,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   const keyNameMode = keyNameModeFor(remoteOs);
   const [connectedAt, setConnectedAt] = useState<Date | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Setup/troubleshooting link for a never-connected WebRTC stop. Kept with
+  // the message it explains, so it shows only while that message does.
+  const [errorDocs, setErrorDocs] = useState<{ message: string; url: string } | null>(null);
+  const errorDocsUrl = errorDocs && errorDocs.message === errorMessage ? errorDocs.url : null;
   // #10421: an ended session is terminal (no Retry); any other error is not.
   // Only enterSessionEnded sets 'session_ended'; leaving 'error' resets it.
   const [errorKind, setErrorKind] = useState<ErrorCardKind>('error');
@@ -1031,6 +1036,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           setStatus('error');
           setConnectedAt(null);
           setErrorMessage(decision.message);
+          setErrorDocs({ message: decision.message, url: decision.docsUrl });
           onError(decision.message);
         },
       },
@@ -3339,6 +3345,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
                 {errorCard.showRetry && <button
                   onClick={() => {
                     setErrorMessage(null);
+                    setErrorDocs(null);
                     userDisconnectRef.current = false;
                     iceBudgetRef.current.resetFailures();
                     startReconnectRef.current();
@@ -3346,6 +3353,14 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
                   className="px-4 py-2 bg-accent hover:bg-accent-hover rounded text-white"
                 >
                   Retry
+                </button>}
+                {errorDocsUrl && <button
+                  onClick={() => {
+                    openExternal(errorDocsUrl).catch((err) => console.warn('Could not open the docs link:', err));
+                  }}
+                  className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-white"
+                >
+                  Setup guide
                 </button>}
                 <button
                   onClick={onDisconnect}

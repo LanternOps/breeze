@@ -636,6 +636,7 @@ export function DeviceFilterToolbar({
             groups={groups as NamedRef[]}
             softwareOptions={softwareOptions}
             onSoftwareSearch={onSoftwareSearch}
+            hiddenFields={hiddenFields}
           />
         </div>
       )}

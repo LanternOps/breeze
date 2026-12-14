@@ -210,7 +210,9 @@ describe('appliesTo', () => {
   it('limits agent actions to agent rows, with the agent-only reason', () => {
     for (const id of BULK_IDS.filter((x) => x !== 'delete-manual')) {
       const a = action(id);
-      const okRow = row({ status: id === 'restore' || id === 'permanent-delete' ? 'decommissioned' : 'online' });
+      const okRow = row({
+        status: id === 'restore' || id === 'permanent-delete' ? 'decommissioned' : id === 'maintenance-off' ? 'maintenance' : id === 'wake' ? 'offline' : 'online',
+      });
       expect({ id, ok: a.appliesTo(okRow) }).toEqual({ id, ok: true });
       expect({ id, network: a.appliesTo(row({ class: 'network' })) }).toEqual({ id, network: { reason: agentOnly } });
       expect({ id, manual: a.appliesTo(row({ class: 'manual' })) }).toEqual({ id, manual: { reason: agentOnly } });
@@ -247,7 +249,7 @@ describe('appliesTo', () => {
   });
 
   it('leaves ungated actions available for removed agents', () => {
-    for (const id of ['wake', 'maintenance-on', 'maintenance-off', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
+    for (const id of ['wake', 'maintenance-on', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
       expect({ id, r: action(id).appliesTo(row({ status: 'decommissioned' })) }).toEqual({ id, r: true });
     }
   });
@@ -334,7 +336,7 @@ describe('row menus', () => {
   it('does not hide bulk eligibility behind visibleFor', () => {
     // visibleFor is for row menus only; the bulk bar counts through appliesTo.
     expect(action('maintenance-on').appliesTo(row({ status: 'maintenance' }))).toBe(true);
-    expect(action('wake').appliesTo(row({ status: 'online' }))).toBe(true);
+    expect(action('wake').appliesTo(row({ status: 'offline' }))).toBe(true);
   });
 });
 
@@ -579,5 +581,50 @@ describe('deviceSelectionBlock', () => {
     expect(deviceSelectionBlock(action('compare'), facts(Array.from({ length: 5 }, (_, i) => ({ id: `d${i}` }))))).toBe('overCap');
     expect(deviceSelectionBlock(action('link-vm-host'), facts([{}]))).toBe('belowMin');
     expect(deviceSelectionBlock(action('link-multiboot'), facts(Array.from({ length: 11 }, (_, i) => ({ id: `d${i}` }))))).toBe('overCap');
+  });
+});
+
+describe('bulk bar placement', () => {
+  const bulkIds = () => build().filter((a) => a.surfaces.includes('bulk')).map((a) => a.id);
+
+  it('puts Run script, Add to group and Move to site inline (the first three)', () => {
+    expect(bulkIds().slice(0, 3)).toEqual(['run-script', 'add-to-group', 'move-site']);
+  });
+
+  it('keeps power actions out of the inline slots and groups destructive ones last', () => {
+    const actions = build().filter((a) => a.surfaces.includes('bulk'));
+    const ids = actions.map((a) => a.id);
+    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'wake', 'lock', 'maintenance-on', 'maintenance-off', 'decommission'] as const) {
+      expect(ids.indexOf(id)).toBeGreaterThanOrEqual(3);
+    }
+    const firstDestructive = actions.findIndex((a) => a.confirm === 'destructive');
+    expect(actions.slice(firstDestructive).every((a) => a.confirm === 'destructive')).toBe(true);
+    expect(ids.indexOf('decommission')).toBeGreaterThan(ids.indexOf('wake'));
+  });
+
+  it('keeps every confirm dialog', () => {
+    const a = byId(build());
+    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'lock', 'decommission', 'permanent-delete'] as const) {
+      expect(a.get(id)?.confirm).toBe('destructive');
+    }
+  });
+});
+
+describe('status skips for Wake and Disable maintenance', () => {
+  it('counts an online device as skipped for Wake', () => {
+    const wake = action('wake');
+    expect(wake.appliesTo(row({ status: 'online' }))).toEqual({ reason: t('deviceListV2.actions.reasons.alreadyOnline') });
+    expect(wake.appliesToFacts?.(deviceRowFacts(row({ status: 'online' })))).toEqual({
+      reason: t('deviceListV2.actions.reasons.alreadyOnline'),
+    });
+    expect(wake.appliesTo(row({ status: 'offline' }))).toBe(true);
+  });
+
+  it('counts a device outside maintenance as skipped for Disable maintenance', () => {
+    const off = action('maintenance-off');
+    for (const status of ['online', 'offline'] as const) {
+      expect(off.appliesTo(row({ status }))).toEqual({ reason: t('deviceListV2.actions.reasons.notInMaintenance') });
+    }
+    expect(off.appliesTo(row({ status: 'maintenance' }))).toBe(true);
   });
 });

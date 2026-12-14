@@ -15,7 +15,10 @@
  * outcome, and the rows and their audit rows are written. A failure of any
  * write, the audit rows included, undoes all of it.
  *
- * Partner-wide groups are reviewed in a later wave; the route refuses them.
+ * A partner-wide group (#13824 A4a) holds devices of every organization of its
+ * partner: its review list spans the organizations the caller can see, and a
+ * decision covers devices of several organizations, with one audit row per
+ * organization. Who may decide is the route's check (`canManagePartnerWidePolicies`).
  */
 import { eq, sql, type SQL } from 'drizzle-orm';
 import type {
@@ -36,15 +39,18 @@ import { createRuleAloneScan } from './executionTargetGating';
 import { evaluateFilter, type FilterConditionGroup } from './filterEngine';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 
-/** An org-owned device group, as the admission paths read it. */
-export interface AdmissionGroup {
+/**
+ * A device group as the admission paths read it: an organization's group
+ * (`orgId`), or a partner-wide group (`orgId` null, `partnerId`), whose
+ * members are devices of the partner's organizations.
+ */
+export type AdmissionGroup = {
   id: string;
-  orgId: string;
   siteId: string | null;
   name: string;
   type: 'static' | 'dynamic';
   filterConditions: unknown;
-}
+} & ({ orgId: string; partnerId?: null } | { orgId: null; partnerId: string });
 
 /** The group row an admission path starts from (any owner), or null when it is not visible here. */
 export async function readAdmissionGroup(groupId: string): Promise<typeof deviceGroups.$inferSelect | null> {
@@ -124,6 +130,8 @@ export async function isReviewableGroup(groupId: string): Promise<boolean> {
 type LockedDevice = {
   id: string;
   org_id: string;
+  /** The partner of the device's organization. */
+  partner_id: string | null;
   site_id: string | null;
   status: string;
   is_member: boolean;
@@ -135,6 +143,11 @@ function siteAllowed(allowedSiteIds: readonly string[] | null | undefined, siteI
   return siteId !== null && allowedSiteIds.includes(siteId);
 }
 
+/** The device is in the group's organization, or in an organization of the group's partner. */
+function inGroupOwner(group: AdmissionGroup, device: LockedDevice): boolean {
+  return group.orgId !== null ? device.org_id === group.orgId : device.partner_id === group.partnerId;
+}
+
 /** What `action` does to one device, from its locked row (or none: not visible here). */
 function outcomeFor(
   action: GroupAdmissionAction,
@@ -142,13 +155,20 @@ function outcomeFor(
   device: LockedDevice | undefined,
   caller: AdmissionCaller,
 ): GroupAdmissionOutcome {
+  if (group.orgId === null) {
+    // A partner-wide group: the caller sees every organization of the partner
+    // (the route's check), so a device it cannot see, or one of another
+    // partner's organization, is simply not in the group, whatever the action,
+    // as an unknown id is.
+    if (!device || !inGroupOwner(group, device)) return 'not_member';
+  }
   // Not visible in the caller's organizations, or outside the caller's sites.
   if (!device || !siteAllowed(caller.allowedSiteIds, device.site_id)) return 'no_access';
   switch (action) {
     case 'admit':
     case 'dismiss': {
-      // Only a device the group holds now, in its organization and site, that is still managed.
-      const holds = device.is_member && device.org_id === group.orgId && device.status !== 'decommissioned'
+      // Only a device the group holds now, in its owner and site, that is still managed.
+      const holds = device.is_member && inGroupOwner(group, device) && device.status !== 'decommissioned'
         && (group.siteId === null || device.site_id === group.siteId);
       return holds ? 'ok' : 'not_member';
     }
@@ -189,10 +209,11 @@ export async function decideGroupAdmissions(
     // either finishes first (and is seen here) or waits for this decision
     // (and then ends it, as it ends every admission).
     const rows = Array.from(await db.execute<LockedDevice>(sql`
-      SELECT d.id, d.org_id, d.site_id, d.status::text AS status,
+      SELECT d.id, d.org_id, o.partner_id, d.site_id, d.status::text AS status,
              (m.device_id IS NOT NULL) AS is_member,
              a.state::text AS state
         FROM devices d
+        LEFT JOIN organizations o ON o.id = d.org_id
         LEFT JOIN device_group_memberships m ON m.group_id = ${group.id}::uuid AND m.device_id = d.id
         LEFT JOIN device_group_admissions a ON a.group_id = ${group.id}::uuid AND a.device_id = d.id
        WHERE d.id = ANY(${sql.param(requested)}::uuid[])
@@ -327,23 +348,34 @@ const COUNT_KEY: Record<GroupAdmissionState, keyof GroupAdmissionCounts> = {
  * The devices of a pinned or hand-added membership (or an admitted device the
  * group holds that way) that the group's rule matches now, as the group's
  * evaluation would match them. Only these rows are evaluated: a row the rule
- * added matches by construction, and a device the group does not hold does not.
+ * added matches by construction, and a device the group does not hold does
+ * not. A partner-wide group's rule is evaluated in each device's organization,
+ * as its evaluation runs it.
  */
-async function ruleMatchingDevices(group: AdmissionGroup, deviceIds: string[]): Promise<Set<string>> {
-  if (deviceIds.length === 0 || group.type !== 'dynamic' || !group.filterConditions) return new Set();
+async function ruleMatchingDevices(group: AdmissionGroup, devices: Array<{ device_id: string; org_id: string }>): Promise<Set<string>> {
+  if (devices.length === 0 || group.type !== 'dynamic' || !group.filterConditions) return new Set();
   const shape = parseGroupFilterShape(group.filterConditions);
   if (!shape.ok) {
     // The list still answers; its pinned and hand-added rows show as not matching the rule.
     console.warn('[groups] a reviewed group\'s stored rule could not be read for its review list', { groupId: group.id });
     return new Set();
   }
-  const result = await evaluateFilter(shape.filter as FilterConditionGroup, {
-    orgId: group.orgId,
-    allowedDeviceIds: deviceIds,
-    allowedSiteIds: group.siteId ? [group.siteId] : null,
-    excludeDecommissioned: true,
-  });
-  return new Set(result.deviceIds.map((id) => id.toLowerCase()));
+  const byOrg = new Map<string, string[]>();
+  for (const { device_id, org_id } of devices) {
+    if (group.orgId !== null && org_id !== group.orgId) continue;
+    byOrg.set(org_id, [...(byOrg.get(org_id) ?? []), device_id]);
+  }
+  const matched = new Set<string>();
+  for (const [orgId, deviceIds] of byOrg) {
+    const result = await evaluateFilter(shape.filter as FilterConditionGroup, {
+      orgId,
+      allowedDeviceIds: deviceIds,
+      allowedSiteIds: group.siteId ? [group.siteId] : null,
+      excludeDecommissioned: true,
+    });
+    for (const id of result.deviceIds) matched.add(id.toLowerCase());
+  }
+  return matched;
 }
 
 export interface AdmissionListQuery {
@@ -399,7 +431,7 @@ export async function listGroupAdmissions(
         ON d.id = r.device_id
   `)).filter((row) => row.device_found && siteAllowed(caller.allowedSiteIds, row.site_id));
 
-  const matches = await ruleMatchingDevices(group, rows.filter((row) => row.is_member && row.by_hand).map((row) => row.device_id));
+  const matches = await ruleMatchingDevices(group, rows.filter((row) => row.is_member && row.by_hand));
   const counts = EMPTY_COUNTS();
   const classified: Array<{ deviceId: string; state: GroupAdmissionState; ruleMatches: boolean }> = [];
   for (const row of rows) {

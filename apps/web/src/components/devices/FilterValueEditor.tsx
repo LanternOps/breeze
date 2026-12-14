@@ -446,5 +446,9 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
     const named = lookupTable?.find(o => o.id === raw)?.name;
     v = named ?? CHIP_VALUE_DISPLAY_OVERRIDES[raw] ?? raw;
   }
+  // "Software installed: any of 7-Zip" reads as a sentence; "Software installed has any of 7-Zip" did not.
+  if (field.key.startsWith('software.') && (c.operator === 'hasAny' || c.operator === 'hasAll')) {
+    return `${field.label}: ${c.operator === 'hasAny' ? 'any of' : 'all of'} ${v}`;
+  }
   return `${field.label} ${op} ${v}`;
 }

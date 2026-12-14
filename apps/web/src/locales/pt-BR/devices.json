@@ -484,7 +484,7 @@
       },
       "clearSessions": {
         "title": "Encerrar sessões",
-        "message": "Encerrar todas as sessões remotas ativas de {{hostname}}? Isso desconectará todos os usuários conectados por terminal, desktop ou transferência de arquivos.",
+        "message": "Encerrar suas próprias sessões remotas travadas de {{hostname}}? Isso encerra as tentativas de conexão que você iniciou e que nunca foram concluídas. As sessões de outros usuários e as sessões conectadas não são afetadas.",
         "confirm": "Encerrar sessões"
       },
       "installHomebrew": {
@@ -5704,7 +5704,10 @@
       "edit": "Editar",
       "reasons": {
         "manualOnly": "Aplica-se somente a ativos manuais",
-        "removedOnly": "Aplica-se somente a dispositivos removidos"
+        "removedOnly": "Aplica-se somente a dispositivos removidos",
+        "noBulkAccess": "Você não tem permissão para executar ações em massa em dispositivos.",
+        "alreadyOnline": "Já está online",
+        "notInMaintenance": "Não está em manutenção"
       }
     },
     "loadError": {
