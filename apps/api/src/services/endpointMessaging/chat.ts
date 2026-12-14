@@ -236,6 +236,23 @@ export async function sendEndpointChatMessage(
   const conv = found.conversation;
   if (conv.status !== 'open') return fail(409, { error: 'conversation_not_open', conversation: conversationView(conv, found.openedByName) });
 
+  // The device may have upgraded since the conversation opened.
+  const [device] = await db
+    .select({ agentVersion: devices.agentVersion, siteId: devices.siteId })
+    .from(devices)
+    .where(and(eq(devices.id, conv.deviceId), eq(devices.orgId, conv.orgId), auth.orgCondition(devices.orgId)))
+    .limit(1);
+  if (!device || !chatSiteAllowed(caller.permissions, device.siteId)) {
+    return fail(404, { error: 'device_not_found' });
+  }
+  if (!agentSupportsChat(device.agentVersion)) {
+    const closed = await closeLiveConversation({ conversationId, reason: 'agent', closedBy: auth.user.id });
+    return fail(409, {
+      error: 'agent_unsupported',
+      ...(closed && { conversation: conversationView(closed, found.openedByName) }),
+    });
+  }
+
   let settings: { enabled: boolean; allowUserReply: boolean };
   try {
     settings = await deps.chatSettings(conv.deviceId, conv.orgId);
