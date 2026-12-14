@@ -13,6 +13,7 @@ import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared
 import * as dbModule from '../db';
 import {
   backupJobs,
+  backupSeedSeries,
   backupSnapshots,
   backupSnapshotRetirements,
   backupConfigs,
@@ -1061,6 +1062,7 @@ export interface BaseCandidateProbe {
   keyPrefix: string | null;
   backupType: string | null;
   jobStatus: string | null;
+  coverageKind?: string | null;
   retired: boolean;
 }
 
@@ -1094,7 +1096,7 @@ export function classifyMissingBaseReason(
       : probe.backupType === 'file' || probe.backupType === null;
   if (!typeMatches) return 'backup_type_mismatch';
   if (probe.expiresAt !== null && probe.expiresAt <= ctx.now) return 'base_expired';
-  if (!(INCREMENTAL_BASE_JOB_STATUSES as readonly (string | null)[]).includes(probe.jobStatus)) {
+  if (probe.coverageKind === 'seed_checkpoint' || !(INCREMENTAL_BASE_JOB_STATUSES as readonly (string | null)[]).includes(probe.jobStatus)) {
     return 'base_job_not_completed';
   }
   if (probe.retired) return 'base_retired';
@@ -1129,6 +1131,7 @@ async function readBaseCandidateProbe(
       keyPrefix: backupSnapshots.keyPrefix,
       backupType: backupSnapshots.backupType,
       jobStatus: backupJobs.status,
+      coverageKind: backupSnapshots.coverageKind,
       retirementId: backupSnapshotRetirements.id,
     })
     .from(backupSnapshots)
@@ -1152,6 +1155,7 @@ async function readBaseCandidateProbe(
     keyPrefix: row.keyPrefix ?? null,
     backupType: row.backupType ?? null,
     jobStatus: row.jobStatus ?? null,
+    coverageKind: row.coverageKind,
     retired: row.retirementId != null,
   };
 }
@@ -1259,14 +1263,30 @@ async function stampDispatchPinAndIdentity(params: {
       .from(devices)
       .where(eq(devices.id, params.deviceId))
       .limit(1);
+    const [job] = await tx.select({ seedSeriesId: backupJobs.seedSeriesId })
+      .from(backupJobs).where(eq(backupJobs.id, params.jobId)).limit(1);
+    if (job?.seedSeriesId === undefined) throw new Error('base_unavailable');
+    const seriesId = job.seedSeriesId;
+    const [series] = seriesId ? await tx.select({
+      base: backupSeedSeries.baseSnapshotDbId,
+      ordinal: backupSeedSeries.nextOrdinal,
+    }).from(backupSeedSeries).where(and(
+      eq(backupSeedSeries.id, seriesId),
+      eq(backupSeedSeries.deviceId, params.deviceId),
+      eq(backupSeedSeries.configId, params.configId),
+      eq(backupSeedSeries.storageIdentity, storageIdentity),
+      isNull(backupSeedSeries.closedAt),
+    )).for('share') : [];
+    if (seriesId && (!series || (!series.base && series.ordinal !== 1))) throw new Error('base_unavailable');
     // Not reported yet (NULL) is not "older helper": the dispatch waits for
     // the report, and should this read still see NULL (a re-enrollment in
     // between), only an attested base is pinned — safe for either helper.
-    const requireAttestedBase = deviceRow !== undefined
+    const requireAttestedBase = !!seriesId || deviceRow !== undefined
       && (deviceRow.integrityVersion === null || deviceRow.integrityVersion >= 1);
     const baseStatusIsLocal = storageIdentity.startsWith('local::');
 
     if (!mintRoot.ok) {
+      if (seriesId) throw new Error('base_unavailable');
       // No root to match: no base. Mint refuses the write itself.
       await tx
         .update(backupJobs)
@@ -1310,7 +1330,19 @@ async function stampDispatchPinAndIdentity(params: {
       // child's own manifest in the mark-and-sweep root set, so letting
       // the parent ROW expire on schedule is safe.
       or(isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt)),
-      inArray(backupJobs.status, INCREMENTAL_BASE_JOB_STATUSES),
+      seriesId
+        ? and(
+            series?.base ? eq(backupSnapshots.id, series.base) : sql`false`,
+            eq(backupSnapshots.seedSeriesId, seriesId),
+            eq(backupSnapshots.coverageKind, 'seed_checkpoint'),
+            eq(backupJobs.status, 'checkpointed'),
+            isNotNull(backupSnapshots.seedPromotedAt),
+            isNull(backupSnapshots.seedDroppedAt),
+          )
+        : and(
+            inArray(backupJobs.status, INCREMENTAL_BASE_JOB_STATUSES),
+            sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
+          ),
       isNull(backupSnapshotRetirements.id),
       // #8318 §5.4: a snapshot taken before the device's current install
       // incarnation began was produced by an earlier install, so the chain
@@ -1345,7 +1377,7 @@ async function stampDispatchPinAndIdentity(params: {
             // cannot read — the same device's own producer_only statement
             // (the device, config and identity filters below bind it to this
             // device and destination).
-            baseStatusIsLocal
+            baseStatusIsLocal && !seriesId
               ? inArray(backupSnapshotAttestations.status, ['verified', 'producer_only'])
               : eq(backupSnapshotAttestations.status, 'verified'),
             // The attestation describes the run the snapshot row names.
@@ -1378,6 +1410,9 @@ async function stampDispatchPinAndIdentity(params: {
       candidate = row ? { ...row, baseAttestation: null } : undefined;
     }
 
+    // A continuation must never turn into an unbased full upload.
+    if (series?.base && !candidate) throw new Error('base_unavailable');
+
     // Lock order: JOB row first (this UPDATE stamps identity/lease/tentative
     // pin unconditionally — every dispatched backup_run job gets these).
     await tx
@@ -1388,11 +1423,12 @@ async function stampDispatchPinAndIdentity(params: {
         baseSnapshotId: candidate?.snapshotId ?? null,
         // #11027: NULL when a base was found. A diagnosed fallback fills this
         // in after commit, and a redispatch must not keep an earlier reason.
-        fullBackupReason: !candidate && requireAttestedBase ? 'no_verified_base' : null,
+        fullBackupReason: !seriesId && !candidate && requireAttestedBase ? 'no_verified_base' : null,
       })
       .where(eq(backupJobs.id, params.jobId));
 
     if (!candidate) {
+      if (seriesId) return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
       pendingFallback = requireAttestedBase ? 'diagnose_attested' : 'diagnose';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
     }
@@ -1406,6 +1442,7 @@ async function stampDispatchPinAndIdentity(params: {
       .for('share');
 
     if (!locked) {
+      if (seriesId) throw new Error('base_unavailable');
       // Row already gone — a concurrent retention delete won the race.
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_deleted_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_deleted_race';
@@ -1424,6 +1461,7 @@ async function stampDispatchPinAndIdentity(params: {
       .limit(1);
 
     if (retirement) {
+      if (seriesId) throw new Error('base_unavailable');
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_retired_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_retired_race';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };

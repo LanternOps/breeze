@@ -540,23 +540,60 @@ describe('backup result persistence', () => {
       vi.useRealTimers();
     });
 
-    function arrange(jobCreatedAt: Date) {
+    function arrange(jobCreatedAt: Date, coverageKind: string | null = null, seedSliceKind: string | null = null) {
       vi.mocked(db.update)
         .mockReturnValueOnce(chainMock([{
-          id: 'job-1', orgId: 'org-1', configId: 'config-1', backupType: 'file', createdAt: jobCreatedAt,
+          id: 'job-1', orgId: 'org-1', configId: 'config-1', backupType: 'file', createdAt: jobCreatedAt, seedSliceKind,
         }]) as any)
         .mockReturnValue(chainMock([]) as any);
       vi.mocked(db.select)
         .mockReturnValueOnce(chainMock([]) as any)
         .mockReturnValueOnce(chainMock([{ featureLinkId: null, policyId: null, deviceId: 'device-1' }]) as any);
       vi.mocked(db.insert).mockReturnValueOnce(
-        chainMock([{ id: 'snapshot-db-1', jobId: 'job-1', snapshotId: 'provider-snap-1' }]) as any
+        chainMock([{ id: 'snapshot-db-1', jobId: 'job-1', snapshotId: 'provider-snap-1', coverageKind }]) as any
       );
       vi.mocked(applyGfsTagsToSnapshot).mockResolvedValue({ daily: true });
       vi.mocked(resolveGfsConfigForJob).mockResolvedValue(null);
       vi.mocked(computeExpiresAt).mockReturnValue(null);
       resolveBackupProtectionForDeviceMock.mockResolvedValue(null);
     }
+
+    it.each(['completed', 'completed_with_errors', 'partial'])('keeps GFS and expiry for %s', async (agentStatus) => {
+      arrange(new Date());
+      await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus,
+        result: { snapshotId: 'provider-snap-1', filesBackedUp: 1 },
+      });
+      expect(applyGfsTagsToSnapshot).toHaveBeenCalledOnce();
+      expect(computeExpiresAt).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['seed', 'seed_checkpoint', 0],
+      ['reconcile', 'seed_checkpoint', 0],
+      ['reconcile', 'selection_complete', 1],
+      [null, 'seed_checkpoint', 1],
+    ] as const)('applies GFS on first insert according to stamp %s and coverage %s', async (stamp, seedCoverageKind, calls) => {
+      arrange(new Date(), null, stamp);
+      const result = { snapshotId: 'provider-snap-1', filesBackedUp: 1, seedCoverageKind };
+      const outcome = await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', result,
+      });
+      expect(outcome.snapshotDbId).toBe('snapshot-db-1');
+      expect(applyGfsTagsToSnapshot).toHaveBeenCalledTimes(calls);
+      expect(computeExpiresAt).toHaveBeenCalledTimes(calls);
+    });
+
+    it('skips GFS and expiry for the persisted checkpoint', async () => {
+      arrange(new Date(), 'seed_checkpoint');
+      const outcome = await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+        result: { snapshotId: 'provider-snap-1', filesBackedUp: 1 },
+      });
+      expect(outcome.snapshotDbId).toBe('snapshot-db-1');
+      expect(applyGfsTagsToSnapshot).not.toHaveBeenCalled();
+      expect(computeExpiresAt).not.toHaveBeenCalled();
+    });
 
     it('clamps a far-future agent-reported timestamp to server receipt time (retention-evasion guard)', async () => {
       arrange(new Date('2026-05-01T00:00:00.000Z'));
