@@ -1,10 +1,16 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import {
+  DEVICE_LIST_PREVIEW_KEY as FEATURE_KEY,
+  DEVICES_LIST_TESTID as LIST,
+  PARTNER_OF_TEMPLATE,
+  TEMPLATE_AGENT_ID,
+  hashParams,
+  removePreviewIfUnused,
+  sql,
+  waitForPreviewList,
+} from '../helpers/devicesListPreview';
 
 // Devices list v2 (#13852 W2c): with the per-partner preview `device_list_v2` switched on, /devices
 // mounts the shared ObjectList (testId `devices-list-v2`) instead of the old DeviceList. Filter, sort,
@@ -15,34 +21,8 @@ import path from 'node:path';
 // platform-admin session with MFA, which the seeded user does not have). The API caches a partner's
 // grants for 60 s, so the first page load polls until the new list appears.
 
-const dirname = path.dirname(fileURLToPath(import.meta.url));
-const FEATURE_KEY = 'device_list_v2';
 const SEED_PREFIX = 'e2e-listv2-';
 const SEED_COUNT = 25;
-const TEMPLATE_AGENT_ID = 'e2e-macos-agent'; // seed-fixtures.sql device whose org/site the seeded rows copy
-const LIST = 'devices-list-v2';
-
-function pgContainer(): string {
-  if (process.env.E2E_PG_CONTAINER) return process.env.E2E_PG_CONTAINER;
-  const file = process.env.E2E_STACK_FILE ?? path.resolve(dirname, '../..', '.breeze-stack.json');
-  if (existsSync(file)) {
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    if (data.pgContainer) return data.pgContainer;
-  }
-  return 'breeze-postgres';
-}
-
-function sql(statement: string): void {
-  execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze',
-    '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    encoding: 'utf8',
-    input: `BEGIN; SELECT set_config('breeze.scope','system',true);\n${statement}\nCOMMIT;`,
-  });
-}
-
-const PARTNER_OF_TEMPLATE = `
-  SELECT o.partner_id FROM devices d JOIN organizations o ON o.id = d.org_id
-  WHERE d.agent_id = '${TEMPLATE_AGENT_ID}' LIMIT 1`;
 
 function seed(): void {
   sql(`
@@ -59,21 +39,13 @@ function seed(): void {
 }
 
 function cleanup(): void {
-  sql(`
-    DELETE FROM devices WHERE agent_id LIKE '${SEED_PREFIX}%';
-    DELETE FROM partner_feature_previews
-      WHERE feature_key = '${FEATURE_KEY}' AND partner_id = (${PARTNER_OF_TEMPLATE});
-  `);
+  sql(`DELETE FROM devices WHERE agent_id LIKE '${SEED_PREFIX}%';`);
+  removePreviewIfUnused();
 }
 
 /** Rows carry `devices-list-v2-table-row-<deviceId>`; the id is data, so match the stable prefix. */
 function firstRow(page: Page) {
   return page.locator(`[data-testid^="${LIST}-table-row-"]`).first();
-}
-
-function hashParams(page: Page): URLSearchParams {
-  const hash = new URL(page.url()).hash.replace(/^#/, '');
-  return new URLSearchParams(hash);
 }
 
 async function openDevices(page: Page, hash = ''): Promise<void> {
@@ -95,16 +67,7 @@ test.describe('Devices list v2 (preview device_list_v2)', () => {
   test('filter, sort, page and search are in the hash and survive a reload', async ({ authedPage: page }) => {
     // The API caches partner grants for 60 s; reload until the new list mounts.
     test.setTimeout(150_000);
-    await expect
-      .poll(
-        async () => {
-          await page.goto('/devices');
-          await page.getByTestId('devices-heading').waitFor();
-          return page.getByTestId(`${LIST}-table`).isVisible({ timeout: 5_000 }).catch(() => false);
-        },
-        { timeout: 90_000, intervals: [2_000, 5_000, 10_000] },
-      )
-      .toBe(true);
+    await waitForPreviewList(page);
 
     // The old list is not mounted with the preview on.
     await expect(page.getByTestId('device-list-table-card')).toHaveCount(0);
