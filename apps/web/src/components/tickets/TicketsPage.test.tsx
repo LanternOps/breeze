@@ -1571,6 +1571,45 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     expect(screen.getByTestId('ticket-list-imported-only')).not.toBeChecked();
   });
 
+  it.each([
+    ['unreadReplies', 'ticket-filter-unread-replies'],
+    ['waitingForTechnician', 'ticket-filter-waiting-for-technician'],
+  ])('writes %s to the hash and request and resets it with Clear filters', async (flag, id) => {
+    mockListApi((url) => url.includes(`${flag}=true`) ? [] : [healthy]);
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(ticketFetchUrls().at(-1)).not.toContain(flag);
+    fireEvent.click(screen.getByTestId(id));
+    await screen.findByTestId('tickets-queue-empty');
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    expect(screen.getByTestId(id)).toBeChecked();
+    expect(window.location.hash).toBe(`#${flag}=1`);
+    expect(ticketFetchUrls().at(-1)).toContain(`${flag}=true`);
+
+    fireEvent.click(screen.getByTestId('tickets-filters-clear'));
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(screen.getByTestId(id)).not.toBeChecked();
+    expect(window.location.hash).toBe('');
+    expect(ticketFetchUrls().at(-1)).not.toContain(flag);
+  });
+
+  it('offers to clear only unread replies and drops the one-time comment anchor', async () => {
+    window.location.hash = '#sort=due&unreadReplies=1&waitingForTechnician=1&comment=c1';
+    mockListApi((url) => url.includes('unreadReplies=true') ? [] : [healthy]);
+    render(<TicketsPage />);
+    const empty = await screen.findByTestId('tickets-queue-empty');
+    expect(empty).toHaveTextContent('No tickets have unread replies.');
+    const clear = screen.getByTestId('ticket-empty-clear-unread-replies');
+    expect(clear).toHaveAccessibleName('Show all tickets');
+    fireEvent.click(clear);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(window.location.hash).toBe('#sort=due&waitingForTechnician=1');
+    expect(ticketFetchUrls().at(-1)).toContain('waitingForTechnician=true');
+    expect(ticketFetchUrls().at(-1)).not.toContain('unreadReplies');
+    expect(screen.getByTestId('ticket-filter-waiting-for-technician')).toBeChecked();
+    expect(screen.getByTestId('ticket-filter-unread-replies')).not.toBeChecked();
+  });
+
   it('the filter adds wantsPerson=true to the query and wantsPerson=1 to the hash; off removes both (#13240 W07)', async () => {
     mockListApi([healthy, atRisk]);
     render(<TicketsPage />);
