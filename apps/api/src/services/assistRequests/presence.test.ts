@@ -24,3 +24,38 @@ it.each(['client absent', 'client initialization fails', 'command fails'])(
     await expect(clearAssistPresence(ticket, 'tech-a', null)).resolves.toBeUndefined();
   },
 );
+
+it('reports a store failure on the holder read to the caller and nothing else (#13986)', async () => {
+  const offline = new Error('offline');
+  const onStoreError = vi.fn();
+  vi.mocked(getRedis).mockReturnValue({ get: vi.fn().mockRejectedValue(offline) } as unknown as ReturnType<typeof getRedis>);
+  await expect(readAssistPresenceHolder(ticket, onStoreError)).resolves.toBeNull();
+  expect(onStoreError).toHaveBeenCalledTimes(1);
+  expect(onStoreError).toHaveBeenCalledWith(offline);
+
+  onStoreError.mockClear();
+  vi.mocked(getRedis).mockImplementation(() => { throw offline; });
+  await expect(readAssistPresenceHolder(ticket, onStoreError)).resolves.toBeNull();
+  expect(onStoreError).toHaveBeenCalledTimes(1);
+
+  onStoreError.mockClear();
+  vi.mocked(getRedis).mockReset().mockReturnValue(null);
+  await expect(readAssistPresenceHolder(ticket, onStoreError)).resolves.toBeNull();
+  for (const raw of ['not json', JSON.stringify({ name: 'Sam' })]) {
+    vi.mocked(getRedis).mockReturnValue({ get: vi.fn().mockResolvedValue(raw) } as unknown as ReturnType<typeof getRedis>);
+    await expect(readAssistPresenceHolder(ticket, onStoreError)).resolves.toBeNull();
+  }
+  expect(onStoreError).not.toHaveBeenCalled();
+});
+
+it('a failed holder read stays null without a callback or with a throwing one, and an empty stored name is kept (#13986)', async () => {
+  const offline = new Error('offline');
+  vi.mocked(getRedis).mockReset().mockReturnValue({ get: vi.fn().mockRejectedValue(offline) } as unknown as ReturnType<typeof getRedis>);
+  await expect(readAssistPresenceHolder(ticket)).resolves.toBeNull();
+  await expect(readAssistPresenceHolder(ticket, () => { throw new Error('reporter'); })).resolves.toBeNull();
+
+  vi.mocked(getRedis).mockReturnValue({
+    get: vi.fn().mockResolvedValue(JSON.stringify({ userId: 'tech-a', name: '' })),
+  } as unknown as ReturnType<typeof getRedis>);
+  await expect(readAssistPresenceHolder(ticket)).resolves.toEqual({ userId: 'tech-a', name: '' });
+});
