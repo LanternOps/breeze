@@ -234,13 +234,13 @@ func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJ
 
 type journalMode int
 
-// H2: Production callers must not pass appendOnly until journal_verification.go
-// is reworked. The key is never in j.verifications, so clearVerification
-// returns early, no retraction line is written and retractsTrust is false.
-// recordVerification and recordDigestUpload still grow the maps, and
-// resumedBytesTotal reads 0.
-// TestAppendOnlyOverwriteCrash covers these hazards. Keep the production
-// guard until every verifier consumes joined records.
+// Production callers must not pass appendOnly yet. In this mode verifications
+// and digest uploads are not held in memory: a retraction is written to the
+// journal, and resumed bytes come from the replay. Two things are still open:
+// clearVerification trusts the joined line its caller passes, and a caller
+// that passes only a key rescans the whole journal. Keep the production guard
+// (TestNoProductionAppendOnly) until every verifier passes the current joined
+// record. TestAppendOnlyOverwriteCrash covers the overwrite-then-crash case.
 const appendOnly journalMode = 1
 
 // openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
