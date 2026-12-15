@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && !cgo
 
 package desktop
 
@@ -7,6 +7,7 @@ import (
 	"image"
 	"log/slog"
 	"time"
+	"unsafe"
 )
 
 const (
@@ -16,16 +17,19 @@ const (
 
 // captureCurrentFrame implements oneShotFallbackCapturer for DXGI.
 //
-// DXGI had no new frame, so read the screen with a short-lived GDI capturer.
-// gdiCapturer runs on its own locked OS thread that attaches to the input
-// desktop and releases its DC, bitmap and desktop handle on Close, so nothing
-// here pins this goroutine's thread or opens a desktop handle of its own.
+// DXGI had no new frame, so read the same output's pixels with a short-lived
+// GDI capturer. gdiCapturer runs on its own locked OS thread that attaches to
+// the input desktop and releases its DC, bitmap and desktop handle on Close,
+// so nothing here pins this goroutine's thread or opens a desktop handle of
+// its own.
 //
-// GDI captures the primary screen only. It is used only when the duplicated
-// DXGI output is that screen (its HMONITOR from IDXGIOutput::GetDesc equals
-// the primary HMONITOR before and after the blit) and the frame is exactly
-// the DXGI capturer's size; otherwise the frame is refused. DisplayIndex
-// alone is not trusted: EnumOutputs order does not promise the primary first.
+// The GDI capturer blits exactly the duplicated output's desktop rectangle
+// (IDXGIOutput::GetDesc, recorded at init) out of the all-monitor display DC,
+// so the fallback answers for whichever output DisplayIndex selected, primary
+// or not. The frame is used only when that output's HMONITOR still reports
+// the same rectangle before and after the blit (a display change in between
+// is refused, not answered with whatever now occupies those coordinates) and
+// the frame is exactly the DXGI capturer's size; otherwise it is refused.
 //
 // While DXGI is already delegating to its own GDI fallback (secure desktop),
 // Capture has just tried GDI, so there is nothing more to try here.
@@ -34,24 +38,26 @@ func (c *dxgiCapturer) captureCurrentFrame() (*image.RGBA, error) {
 	onGDI := c.gdiFallback != nil
 	display := c.config.DisplayIndex
 	outputMonitor := c.outputMonitor
+	outputRect := c.outputRect
 	w, h := c.width, c.height
 	cfg := c.config
 	c.mu.Unlock()
-	if onGDI || outputMonitor == 0 || w <= 0 || h <= 0 {
+	if onGDI || outputMonitor == 0 || outputRect.Empty() || w <= 0 || h <= 0 {
+		return nil, nil
+	}
+	// The DXGI bounds are the output's desktop size rounded down to even
+	// (AlignEven); anything else means the recorded rectangle is not the
+	// output this capturer duplicates.
+	if aw, ah := AlignEven(outputRect.Dx(), outputRect.Dy()); aw != w || ah != h {
+		return nil, nil
+	}
+	if r, ok := monitorRect(outputMonitor); !ok || r != outputRect {
 		return nil, nil
 	}
 
-	// The tools report this DXGI capturer's bounds (w, h) with the frame, so
-	// a fallback frame is only usable if it is exactly that size and the
-	// duplicated output is the primary screen. The primary-monitor handle is
-	// read before and after the blit so a primary switch in between is
-	// refused rather than answered with another monitor's pixels.
-	primaryBefore := primaryMonitorHandle()
-	if primaryBefore == 0 || primaryBefore != outputMonitor {
-		return nil, nil
-	}
-
-	gdi := &gdiCapturer{config: cfg}
+	// Capture only the even-aligned part, so the frame matches w x h.
+	region := image.Rect(outputRect.Min.X, outputRect.Min.Y, outputRect.Min.X+w, outputRect.Min.Y+h)
+	gdi := &gdiCapturer{config: cfg, region: region}
 	defer gdi.Close()
 
 	for i := 0; i < oneShotGDIAttempts; i++ {
@@ -73,10 +79,12 @@ func (c *dxgiCapturer) captureCurrentFrame() (*image.RGBA, error) {
 			return nil, fmt.Errorf("%w (GDI fallback frame not confirmed on the input desktop: %w)", ErrOneShotNoFrame, warn)
 		}
 		ib := img.Bounds()
-		if ib.Dx() != w || ib.Dy() != h || primaryMonitorHandle() != primaryBefore {
+		after, ok := monitorRect(outputMonitor)
+		if ib.Dx() != w || ib.Dy() != h || !ok || after != outputRect {
 			captureImagePool.Put(img)
 			slog.Debug("one-shot GDI fallback frame refused: not the requested display",
-				"dxgiW", w, "dxgiH", h, "gdiW", ib.Dx(), "gdiH", ib.Dy())
+				"dxgiW", w, "dxgiH", h, "gdiW", ib.Dx(), "gdiH", ib.Dy(),
+				"outputRect", outputRect.String(), "monitorRectAfter", after.String(), "monitorValid", ok)
 			return nil, fmt.Errorf("%w (GDI fallback frame does not match display %d)", ErrOneShotNoFrame, display)
 		}
 		return img, nil
@@ -87,9 +95,14 @@ func (c *dxgiCapturer) captureCurrentFrame() (*image.RGBA, error) {
 	return nil, nil
 }
 
-// primaryMonitorHandle returns the HMONITOR of the primary display (the one
-// containing the origin), or 0 if it cannot be read.
-func primaryMonitorHandle() uintptr {
-	h, _, _ := procMonitorFromPoint.Call(0, monitorDefaultToPrimary) // POINT{0,0} packed into one register on amd64, as in wgc_probe_windows.go
-	return h
+// monitorRect returns a monitor's rectangle in virtual-screen coordinates, or
+// ok=false when the HMONITOR is no longer valid (the display was removed).
+func monitorRect(hmon uintptr) (image.Rectangle, bool) {
+	var info monitorInfoExW
+	info.CbSize = uint32(unsafe.Sizeof(info))
+	ret, _, _ := procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&info)))
+	if ret == 0 {
+		return image.Rectangle{}, false
+	}
+	return image.Rect(int(info.RcMonitor[0]), int(info.RcMonitor[1]), int(info.RcMonitor[2]), int(info.RcMonitor[3])), true
 }

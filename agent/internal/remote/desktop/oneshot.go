@@ -22,7 +22,7 @@ var ErrOneShotNoFrame = errors.New("screen capture returned no frame")
 // pixels some other way when nothing has changed.
 type oneShotFallbackCapturer interface {
 	// captureCurrentFrame returns the pixels on screen now, or (nil, nil) when
-	// no reliable fallback applies (for example a non-primary display).
+	// no reliable fallback applies (for example the display changed).
 	captureCurrentFrame() (*image.RGBA, error)
 }
 

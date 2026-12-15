@@ -37,7 +37,7 @@ type fakeGDI struct {
 	flushErrno           syscall.Errno
 }
 
-func (f *fakeGDI) BitBlt(dstDC uintptr, width, height int, srcDC uintptr, rop uint32) (bool, error) {
+func (f *fakeGDI) BitBlt(dstDC uintptr, width, height int, srcDC uintptr, srcX, srcY int, rop uint32) (bool, error) {
 	f.calls = append(f.calls, "BitBlt")
 	if f.bitBltFailAlways {
 		code := f.bitBltErrno
