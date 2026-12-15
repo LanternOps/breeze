@@ -42,7 +42,8 @@ describe('hardware group filter fields (#13916)', () => {
   });
 
   it('treats a device with no stored hardware row as every reported filterable field changing', () => {
-    expect(changedHardwareFilterFields(null, { manufacturer: 'Dell Inc.', ramTotalMb: 8192, biosVersion: '1' }))
+    const firstReport = { manufacturer: 'Dell Inc.', ramTotalMb: 8192, biosVersion: '1' };
+    expect(changedHardwareFilterFields(null, firstReport))
       .toEqual(['hardware.manufacturer', 'hardware.ramTotalMb']);
     expect(changedHardwareFilterFields(undefined, { cpuCores: 4 })).toEqual(['hardware.cpuCores']);
   });

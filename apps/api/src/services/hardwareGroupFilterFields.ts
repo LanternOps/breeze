@@ -4,7 +4,7 @@
  * hardware report writes all of them. `hardware.health` is not here: it is read
  * from `device_hardware_health`, whose ingest requests its own re-evaluation.
  *
- * Kept dependency-free so the agent inventory route can import it cheaply.
+ * Kept dependency-free so it can be tested without the route or the queue.
  */
 export const HARDWARE_GROUP_FILTER_COLUMNS = [
   'manufacturer',
