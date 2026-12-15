@@ -233,6 +233,50 @@ func TestWindowsSessionFolderUnresolvedUserGrantsNothing(t *testing.T) {
 	assertSecurity(t, state.configPath, configEntries(""))
 }
 
+// leaveFolderStream makes the session's user write a named stream on the folder
+// itself, which the right to add files allows. No directory listing shows it.
+func leaveFolderStream(t *testing.T, dir string) (stream string) {
+	t.Helper()
+	stream = dir + ":note"
+	asSessionUser(t, func() {
+		if err := os.WriteFile(stream, []byte("left behind"), 0o600); err != nil {
+			t.Fatalf("setup: the user cannot write a stream on the folder: %v", err)
+		}
+	})
+	assertFileBytes(t, stream, "left behind")
+	return stream
+}
+
+// Nothing of the previous user may reach the next one, including what is
+// attached to the folder rather than listed in it.
+func TestWindowsSessionFolderHandoverDropsFolderStreams(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, processUserSID(t))
+	stream := leaveFolderStream(t, dir)
+
+	writeFor(t, mgr, state, testOtherUserSID)
+
+	if got, err := os.ReadFile(stream); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stream of the previous user = %q, %v; want it gone", got, err)
+	}
+	assertFolder(t, dir, openFolderEntries(testOtherUserSID))
+	assertSecurity(t, state.configPath, configEntries(testOtherUserSID))
+}
+
+func TestWindowsSessionFolderClosingDropsFolderStreams(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, processUserSID(t))
+	stream := leaveFolderStream(t, dir)
+
+	writeFor(t, mgr, state, "")
+
+	if got, err := os.ReadFile(stream); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stream of the previous user = %q, %v; want it gone", got, err)
+	}
+	assertFolder(t, dir, closedFolderEntries())
+	assertSecurity(t, state.configPath, configEntries(""))
+}
+
 // The status file Assist wrote must survive a settings change for the same
 // user: it says whether a chat is active.
 func TestWindowsSessionFolderKeepsStatusForTheSameUser(t *testing.T) {

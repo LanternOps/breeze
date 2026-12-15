@@ -3047,7 +3047,7 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the Assist session folder tests SKIPPED" }
-          if ($passes -ne 33) { throw "expected exactly 33 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 35) { throw "expected exactly 35 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #7629: a support session's executable and private folder are removed
       # after it exits, even when it still held files in the folder when it
