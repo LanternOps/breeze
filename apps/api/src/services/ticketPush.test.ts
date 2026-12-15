@@ -30,7 +30,7 @@ vi.mock('../db', () => ({
 import { db } from '../db';
 import {
   admitPush, assertSamePartner, isAuthorisedForTicket, isEligibleTicketRecipient,
-  loadTicketPushPrefs, resolvePushJobs, __resetApnsWarnForTests,
+  loadTicketPushPrefs, resolvePushJobs, __resetApnsWarnForTests, TICKET_PUSH_BUDGETS,
 } from './ticketPush';
 import { buildTicketPush } from './expoPush';
 
@@ -205,6 +205,7 @@ describe('requester reply pushes', () => {
     ticketId: 't-1', reason: 'requester_reply', authorName: null, internalNumber: null, orgName: 'Org',
   });
   const pending = { userId: 'u', spec: reply, minAppVersion: '1.10.0' };
+  const pendingReply = { ...pending, budget: 'reply' as const };
 
   it('omits absent identifiers and uses the generic author', () => {
     expect(reply.title).toBe('A person replied');
@@ -220,14 +221,67 @@ describe('requester reply pushes', () => {
     expect(jobs.map(job => job.tokens.map(t => t.token))).toEqual([['4', '5'], ['0', '1', '2', '3', '4', '5']]);
   });
 
-  it('honors the ticket throttle and device quiet hours even on supported versions', async () => {
+  it('honors the reply throttle and device quiet hours even on supported versions', async () => {
     m.checkNotificationThrottle.mockResolvedValueOnce({ allowed: false, currentCount: 21, windowExpiresAt: 0 });
-    expect(await admitPush([pending])).toEqual([]);
-    expect(m.checkNotificationThrottle).toHaveBeenCalledWith('mobile-ticket', 'user:u', 20, 300);
+    expect(await admitPush([pendingReply])).toEqual([]);
+    expect(m.checkNotificationThrottle).toHaveBeenCalledWith('mobile-ticket-reply', 'user:u', 20, 300);
     m.selectRows.mockResolvedValueOnce([{
       userId: 'u', appVersion: '2.0.0', apns: 'quiet', platform: 'ios',
       quietHours: { start: '00:00', end: '00:00', timezone: 'UTC' },
     }]);
-    expect(await resolvePushJobs([pending])).toEqual([]);
+    expect(await resolvePushJobs([pendingReply])).toEqual([]);
+  });
+});
+
+/**
+ * #14033: a reply push and the other ticket pushes are counted in separate
+ * windows, so a burst of one cannot use up the other. The fake below counts per
+ * (channel, scope) exactly as the Redis throttle keys them.
+ */
+describe('ticket push throttle budgets', () => {
+  const reply = buildTicketPush({ ticketId: 't-1', reason: 'requester_reply', authorName: 'Sam', internalNumber: 'T-1', orgName: 'Org' });
+  const replyPush = { userId: 'u', spec: reply, budget: 'reply' as const };
+  const ticketPush = { userId: 'u', spec };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    m.isApnsConfigured.mockReturnValue(true);
+    const counts = new Map<string, number>();
+    m.checkNotificationThrottle.mockImplementation((async (channel: string, scope: string, max: number) => {
+      const key = `${channel}:${scope}`;
+      const count = (counts.get(key) ?? 0) + 1;
+      if (count > max) return { allowed: false, currentCount: count - 1, windowExpiresAt: 0 };
+      counts.set(key, count);
+      return { allowed: true, currentCount: count, windowExpiresAt: 0 };
+    }) as never);
+  });
+
+  const burst = (p: { userId: string; spec: typeof spec }, n: number) => Array.from({ length: n }, () => p);
+
+  it('names each budget in one place with distinct keys', () => {
+    expect(TICKET_PUSH_BUDGETS.ticket).toEqual({ channel: 'mobile-ticket', max: 20, windowSeconds: 300 });
+    expect(TICKET_PUSH_BUDGETS.reply).toEqual({ channel: 'mobile-ticket-reply', max: 20, windowSeconds: 300 });
+  });
+
+  it('still admits a reply push after an assignment burst used up the ticket budget', async () => {
+    const max = TICKET_PUSH_BUDGETS.ticket.max;
+    expect(await admitPush(burst(ticketPush, max + 5))).toHaveLength(max);
+    expect(await admitPush([ticketPush])).toEqual([]);
+    expect(await admitPush([replyPush])).toEqual([replyPush]);
+  });
+
+  it('still admits an assignment push after a reply burst used up the reply budget', async () => {
+    const max = TICKET_PUSH_BUDGETS.reply.max;
+    expect(await admitPush(burst(replyPush, max + 5))).toHaveLength(max);
+    expect(await admitPush([replyPush])).toEqual([]);
+    expect(await admitPush([ticketPush])).toEqual([ticketPush]);
+  });
+
+  it('throttles reply pushes per user within the reply budget', async () => {
+    const max = TICKET_PUSH_BUDGETS.reply.max;
+    const other = { ...replyPush, userId: 'u-2' };
+    expect(await admitPush(burst(replyPush, max))).toHaveLength(max);
+    expect(await admitPush([replyPush, other])).toEqual([other]);
+    expect(m.checkNotificationThrottle).toHaveBeenLastCalledWith('mobile-ticket-reply', 'user:u-2', max, 300);
   });
 });
