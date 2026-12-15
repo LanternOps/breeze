@@ -612,6 +612,11 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
       }
       return parkForApproval(i, input, { builtin: true });
     }
+    // #13824: the one other built-in that acts on a device (the fleet step gates its own selection above).
+    if (name === 'create_alert' && deviceGateRule(i.run, i.version.definition)) {
+      const gated = await gateStepDevices(i, input, [DEVICE_ID_ARG]);
+      if (gated.kind === 'outcome') return gated.outcome;
+    }
     return runBuiltin(i, name, input, check.tier, owner);
   }
 
@@ -629,7 +634,7 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
   let groupNote: string | undefined;
   let releaseDevices = async (): Promise<void> => {};
   if (i.pin.source === 'core' && check.tier >= 2 && deviceGateRule(i.run, i.version.definition)) {
-    const gated = await gateStepDevices(i, rendered);
+    const gated = await gateStepDevices(i, rendered, aiTools.get(i.pin.tool)?.deviceArgs ?? []);
     if (gated.kind === 'outcome') return gated.outcome;
     rendered = gated.rendered;
     groupNote = gated.note;
@@ -711,14 +716,16 @@ const DEVICE_ID_ARG = 'deviceId';
 const DEVICE_IDS_ARG = 'deviceIds';
 
 /**
- * #13824 — the rendered input of a core step without the devices this run must
+ * #13824 — the rendered input of a step without the devices this run must
  * leave alone (deviceGate.ts). A list loses them; a step whose only device, or
  * whose whole list, is left out is skipped. A run_script device group is
  * resolved to its devices first, by the function the approval request uses.
+ * `declared` are the tool's arguments that name devices.
  */
 async function gateStepDevices(
   i: StepExecutionInput,
   input: Record<string, FlowValue>,
+  declared: readonly string[],
 ): Promise<{ kind: 'input'; rendered: Record<string, FlowValue>; note?: string; release: () => Promise<void> } | { kind: 'outcome'; outcome: StepOutcome }> {
   let rendered = input;
   let note: string | undefined;
@@ -733,7 +740,6 @@ async function gateStepDevices(
       return { kind: 'outcome', outcome: failedPolicy('step_failed', `The approval request could not be created: ${messageOf(err)}`, { renderedInput: input }) };
     }
   }
-  const declared = aiTools.get(i.pin.tool)?.deviceArgs ?? [];
   const single = declared.includes(DEVICE_ID_ARG) && typeof rendered[DEVICE_ID_ARG] === 'string' ? [rendered[DEVICE_ID_ARG]] : [];
   const list = rendered[DEVICE_IDS_ARG];
   const many = declared.includes(DEVICE_IDS_ARG) && Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string') : [];

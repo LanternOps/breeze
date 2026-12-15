@@ -989,6 +989,20 @@ describe('executeFlowStep — document v2: devices another run has (#13824)', ()
     expect(parkedInput()).toMatchObject({ deviceId: DEVICE, commandType: 'restart_service', payload: { name: 'spooler' } });
   });
 
+  it('an alert step is skipped on a covered device, and raised otherwise', async () => {
+    const alert = {
+      step: step('warn', 'create_alert', { deviceId: DEVICE, severity: 'high', message: 'x' }),
+      pin: { stepId: 'warn', tool: 'create_alert', source: 'builtin', tier: 2, approvalScope: null } as FlowStepPin,
+    };
+    vi.mocked(executeFlowBuiltin).mockResolvedValue({ kind: 'completed', output: {}, truncated: false });
+    claims(DEVICE);
+    expect(await executeFlowStep(v2(alert))).toEqual({ kind: 'skipped' });
+    expect(executeFlowBuiltin).not.toHaveBeenCalled();
+    claims();
+    expect(await executeFlowStep(v2(alert))).toMatchObject({ kind: 'completed' });
+    expect(executeFlowBuiltin).toHaveBeenCalledTimes(1);
+  });
+
   it('a step that only reads is never held back', async () => {
     vi.mocked(executeTool).mockResolvedValue('{}');
     await executeFlowStep(v2({ step: step('look', 'get_device_details', { deviceId: DEVICE }), pin: LOOKUP_PIN }));
