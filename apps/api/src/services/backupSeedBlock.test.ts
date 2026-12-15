@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import * as creation from './backupJobCreation';
-import { seedSelectionLock, buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
+import { supersedeSeed, seedSelectionLock, buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
 
 const layout = {
   storageIdentity: 's3::bucket', root: {layout: 'legacy_flat', prefix: null} as const,
@@ -143,6 +143,7 @@ it.each([null, 'unsupported_destination'])('supersedes layout changes, including
   const plan = await prepareSeedDispatch(tx, input);
   expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'layout_changed'}));
   expect(values).toHaveBeenCalledWith(expect.objectContaining({...seedFingerprints(layout), restartedFromBytes: 512}));
+  expect(set).not.toHaveBeenCalledWith(expect.objectContaining({notificationHeld: false}));
   expect(plan).toMatchObject({seriesId: 'opened', ordinal: 1, baseEpoch: 0, sliceKind: 'seed'});
 });
 
@@ -158,6 +159,7 @@ it('supersedes an epoch-zero first attempt after an ordinary completion and clea
     [{id: 'complete'}], {seedSeriesId: 'series'});
   const plan = await prepareSeedDispatch(tx, input);
   expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'ordinary_backup_completed'}));
+  expect(set).not.toHaveBeenCalledWith(expect.objectContaining({notificationHeld: false}));
   expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: null, seedOrdinal: null}));
   expect(plan).toMatchObject({seriesId: null, baseEpoch: 0, ordinal: 1});
   expect(values).not.toHaveBeenCalled();
@@ -217,9 +219,8 @@ it('carries the original grace start through a layout restart', async () => {
   expect(values).toHaveBeenCalledWith(expect.objectContaining({openedAt}));
 });
 
-it('releases held breaches when superseded without a successor', async () => {
-  const {tx, set} = fakeTx([{...openSeries, epoch: 0, baseSnapshotDbId: null}],
-    [{id: 'complete'}], {seedSeriesId: 'series'});
-  await prepareSeedDispatch(tx, input);
-  expect(set).toHaveBeenCalledWith(expect.objectContaining({notificationHeld: false}));
+it.each(['base_lost', 'layout_changed'] as const)('queues held breaches on %s without a successor', async reason => {
+  const {tx, set} = fakeTx();
+  await supersedeSeed(tx, 'series', input.orgId, input.deviceId, new Date(), reason);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({notificationHeld: false, details: expect.anything()}));
 });

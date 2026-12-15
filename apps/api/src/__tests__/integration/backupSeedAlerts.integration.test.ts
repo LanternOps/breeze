@@ -74,7 +74,8 @@ it.each(['layout_changed', 'base_lost'] as const)('releases breaches atomically 
       expect(await tx.select().from(backupSlaEvents)).toMatchObject([{notificationHeld: false}]);
       expect(publish).not.toHaveBeenCalled();
     }));
-    await expect(deliverClosedSeedBreaches()).rejects.toThrow('offline');
+    await deliverClosedSeedBreaches();
+    expect(await admin.select().from(backupSlaEvents)).toMatchObject([{details: {seedReleasePending: true}}]);
     await deliverClosedSeedBreaches();
     await deliverClosedSeedBreaches();
     expect(publish).toHaveBeenCalledTimes(2);

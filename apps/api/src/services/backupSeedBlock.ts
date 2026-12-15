@@ -140,9 +140,8 @@ async function priorComplete(tx: Tx, selection: Selection, since?: Date) {
   return prior;
 }
 
-// Close and release atomically. A restart always inserts its successor in
-// this same transaction, so only that case keeps the original grace period.
-// The event itself records delivery work, even if no open selection remains.
+// A restart keeps the original grace period. After an ordinary backup,
+// the SLA worker resolves held breaches without sending a stale alert.
 export async function supersedeSeed(
   tx: Tx, id: string, orgId: string, deviceId: string, now: Date,
   closeReason: 'base_lost' | 'ordinary_backup_completed' | 'layout_changed',
@@ -152,7 +151,7 @@ export async function supersedeSeed(
     phase: 'superseded', closedAt: now, updatedAt: now, closeReason,
   }).where(and(eq(backupSeedSeries.id, id), eq(backupSeedSeries.orgId, orgId),
     eq(backupSeedSeries.deviceId, deviceId), isNull(backupSeedSeries.closedAt)));
-  if (restarting) return;
+  if (restarting || closeReason === 'ordinary_backup_completed') return;
   await tx.update(backupSlaEvents).set({
     notificationHeld: false,
     details: sql`coalesce(${backupSlaEvents.details}, '{}'::jsonb) || jsonb_build_object('seedReleasePending', true)`,
