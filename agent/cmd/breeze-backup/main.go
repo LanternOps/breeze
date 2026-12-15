@@ -1181,27 +1181,6 @@ func fail(msg string) backupipc.BackupCommandResult {
 	return backupipc.BackupCommandResult{Success: false, Stderr: msg}
 }
 
-// marshalBackupRunResult is marshalResult for backup_run specifically, differing
-// on ONE point: a failed run still carries its job body.
-//
-// The generic marshalResult throws `v` away when err != nil, so on every hard
-// failure the server received Stderr and nothing else. That silently defeated
-// #3027 on the branch where the diagnostics matter most: job.VSSMetadata and
-// job.Warning were both built by then — recording, say, that no shadow copy
-// could be created and which writers were wedged — and both were discarded one
-// frame before the wire. The counters (filesBackedUp, errorCount) went with
-// them.
-//
-// Success stays false and Stderr still carries the failure reason, so the server
-// still records the job `failed` (routes/agentWs.ts gates on
-// `result.status === 'completed'`). The body only adds detail to a failure that
-// was going to be a failure regardless. A body that cannot be marshalled is
-// simply omitted — a marshalling problem must never escalate into losing the
-// failure reason itself.
-func marshalBackupRunResult(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
-	return runBuilder{}.finishBackupRun(job, err, nil).result
-}
-
 // marshalRunSummary only sees jobs without an inline file list.
 func marshalRunSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
 	job = withoutSecurityDescriptorTable(job)

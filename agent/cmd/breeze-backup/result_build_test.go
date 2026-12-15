@@ -16,10 +16,16 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/vss"
 	"github.com/breeze-rmm/agent/internal/backupipc"
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/logging"
 )
+
+// marshalBackupRunResult returns the already-bounded result for diagnostic tests.
+func marshalBackupRunResult(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
+	return runBuilder{}.finishBackupRun(job, err, nil).result
+}
 
 // Keep the pre-H0 whole-job marshal as a test-only allocation and byte oracle.
 func legacyRunResult(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
@@ -50,31 +56,56 @@ func TestRunResultGolden(t *testing.T) {
 	warning.Warning = strings.Repeat("w", maxResultTextBytes-1)
 	descriptors := one("file")
 	descriptors.Snapshot.SecurityDescriptors = []string{"secret"}
+	// Only top-level containers trigger tier 2b. Nested junctions reach tier 3.
+	bulk := sizedRunJob(serverResultBudget + 1)
+	bulk.VSSMetadata = &vss.VSSMetadata{UnprotectedVolumes: []string{strings.Repeat("v", serverResultBudget)}}
+	scalars := one("file")
+	scalars.Snapshot.Junctions = []backup.SnapshotJunction{{SourcePath: strings.Repeat("j", serverResultBudget)}}
+	minimal := one("file")
+	minimal.Snapshot.BaseSnapshotID = strings.Repeat("b", serverResultBudget)
+	const id = "cmd-1"
 	for _, tc := range []struct {
-		name   string
-		job    *backup.BackupJob
-		err    error
-		digest string
+		name, commandID string
+		job             *backup.BackupJob
+		err             error
+		digest          string
 	}{
-		{"nil-job", nil, errors.New("failed"), "74923fd585a365aaf9bd80987fa4fbaa4d4eac9bbcb989647f62a93f9fc38253"},
-		{"nil-snapshot", &backup.BackupJob{}, nil, "abb33d25bb65bb43f80756399b36cd403e553651f6eeb6a52170cce6fa282772"},
-		{"nil-files", &backup.BackupJob{Snapshot: &backup.Snapshot{}}, nil, "acdec1a86663e3273d0607ded109840086f7db4a688f39589cd286d3a088bd28"},
-		{"empty", &backup.BackupJob{Snapshot: &backup.Snapshot{Files: []backup.SnapshotFile{}}}, nil, "c60dd7014b65d2cddee5419b2bffd3d8cb93b7a17f487b781a319a3b66165f69"},
-		{"one", one("file"), nil, "a3222eeb782a8c130e50a599f0d8469001f66f529064bd5a63ea02f656059dd8"},
-		{"under", sizedRunJob(serverResultBudget - 1), nil, "01dfd1402d8fbead1721111a2a949e9eaabab6061d0f429dd080cab6cb44570d"},
-		{"exact", sizedRunJob(serverResultBudget), nil, "ce4b1bb6adb04d979278ec2793fa2f3055dcea2950ad62a84730e050168a3ab1"},
-		{"over", sizedRunJob(serverResultBudget + 1), nil, "7bd665670891d3f491b177c14209f4e348ce161fd37c996ac7a777d5da867755"},
-		{"far", sizedRunJob(serverResultBudget * 2), nil, "7bd665670891d3f491b177c14209f4e348ce161fd37c996ac7a777d5da867755"},
-		{"stderr", one("file"), errors.New(strings.Repeat("e", maxResultTextBytes+100)), "692146abb9612868a31ddd5c2e97d42c17ee5865d2e48c061c029113ed7d59f5"},
-		{"partial", warning, errors.New(strings.Repeat("e", maxResultTextBytes+100)), "e8b12d342c5ba9385f6b4449fe39e8c8a136b672f9e7ab7c5a34bdc2a4c88f8a"},
-		{"warning", warning, nil, "a107d5abb9e69233080abca58c902f61a06f76f7d963e39d05086d81394fc8c3"},
-		{"descriptors", descriptors, nil, "a3222eeb782a8c130e50a599f0d8469001f66f529064bd5a63ea02f656059dd8"},
-		{"escaped", one("<>&\u2028"), nil, "50f6da4795fc55debdcee81f55176adff0ca67a1e91ead0e653d100f408b1ef5"},
+		{"nil-job", id, nil, errors.New("failed"), "74923fd585a365aaf9bd80987fa4fbaa4d4eac9bbcb989647f62a93f9fc38253"},
+		{"nil-snapshot", id, &backup.BackupJob{}, nil, "abb33d25bb65bb43f80756399b36cd403e553651f6eeb6a52170cce6fa282772"},
+		{"nil-files", id, &backup.BackupJob{Snapshot: &backup.Snapshot{}}, nil, "acdec1a86663e3273d0607ded109840086f7db4a688f39589cd286d3a088bd28"},
+		{"empty", id, &backup.BackupJob{Snapshot: &backup.Snapshot{Files: []backup.SnapshotFile{}}}, nil, "c60dd7014b65d2cddee5419b2bffd3d8cb93b7a17f487b781a319a3b66165f69"},
+		{"one", id, one("file"), nil, "a3222eeb782a8c130e50a599f0d8469001f66f529064bd5a63ea02f656059dd8"},
+		{"under", id, sizedRunJob(serverResultBudget - 1), nil, "01dfd1402d8fbead1721111a2a949e9eaabab6061d0f429dd080cab6cb44570d"},
+		{"exact", id, sizedRunJob(serverResultBudget), nil, "ce4b1bb6adb04d979278ec2793fa2f3055dcea2950ad62a84730e050168a3ab1"},
+		{"over", id, sizedRunJob(serverResultBudget + 1), nil, "7bd665670891d3f491b177c14209f4e348ce161fd37c996ac7a777d5da867755"},
+		{"far", id, sizedRunJob(serverResultBudget * 2), nil, "7bd665670891d3f491b177c14209f4e348ce161fd37c996ac7a777d5da867755"},
+		{"stderr", id, one("file"), errors.New(strings.Repeat("e", maxResultTextBytes+100)), "692146abb9612868a31ddd5c2e97d42c17ee5865d2e48c061c029113ed7d59f5"},
+		{"partial", id, warning, errors.New(strings.Repeat("e", maxResultTextBytes+100)), "e8b12d342c5ba9385f6b4449fe39e8c8a136b672f9e7ab7c5a34bdc2a4c88f8a"},
+		{"warning", id, warning, nil, "a107d5abb9e69233080abca58c902f61a06f76f7d963e39d05086d81394fc8c3"},
+		{"descriptors", id, descriptors, nil, "a3222eeb782a8c130e50a599f0d8469001f66f529064bd5a63ea02f656059dd8"},
+		{"escaped", id, one("<>&\u2028"), nil, "50f6da4795fc55debdcee81f55176adff0ca67a1e91ead0e653d100f408b1ef5"},
+		{"tier-2b", id, bulk, nil, "ac074e7cefd69582831d860e7dd175ed34ab87380b798e8e17817819b1164a2f"},
+		{"tier-3", id, scalars, nil, "5369ecabde80e82157d23c895f8965225b992419b00bb11fa9011a065de979a1"},
+		{"tier-4", id, minimal, nil, "0173e8bdc45399c22a52f1abb617ea446111907782ef3376d6e07637df30183f"},
+		{"failed-nil-snapshot", id, &backup.BackupJob{Status: "failed"}, errors.New("failed"), "da1cf64afc2bfa3db913fd35db4212e42f9d7d3c8194eb30dedc7e6ff8017d83"},
+		{"ipc-command-id", strings.Repeat("i", resultPayloadBudget), one("file"), nil, "943c74bbfb6b36229fb2a072ef7f8c7046434f1cd57cf0c5948f99248dee6045"},
+		{"ipc-stderr", id, one("file"), errors.New(strings.Repeat("e", (16<<20)+1)), "7427a336aa3a80dda42db8ce4869bd625676dc31f81dca00f3b00758d53ea2c2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			built := (runBuilder{}).finishBackupRun(tc.job, tc.err, nil)
+			raw := legacyRunResult(tc.job, tc.err)
+			raw.CommandID = tc.commandID
+			want, wantNotes, wantLimit := fitBackupResultForCommand("backup_run", raw)
+			built := (runBuilder{commandID: tc.commandID}).finishBackupRun(tc.job, tc.err, nil)
 			result, notes, limit := built.result, built.notes, built.limit
-			// Pin every byte without checking multi-megabyte fixtures into source.
+			if result != want {
+				t.Errorf("legacy result mismatch (equal fields: commandID=%t success=%t stdout=%t stderr=%t duration=%t)",
+					result.CommandID == want.CommandID, result.Success == want.Success,
+					result.Stdout == want.Stdout, result.Stderr == want.Stderr, result.DurationMs == want.DurationMs)
+			}
+			if notes != wantNotes || limit != wantLimit {
+				t.Errorf("got notes %q limit %+v, legacy notes %q limit %+v", notes, limit, wantNotes, wantLimit)
+			}
+			// Keep the original digest format. The oracle also covers command ID and duration.
 			hash := sha256.New()
 			if _, err := fmt.Fprintf(hash, "%t\x00%s\x00%s\x00%s\x00%#v", result.Success, result.Stdout, result.Stderr, notes, limit); err != nil {
 				t.Fatal(err)
@@ -163,12 +194,19 @@ func TestRunResultSpilled(t *testing.T) {
 			job := &backup.BackupJob{Snapshot: snap, Warning: strings.Repeat("w", maxResultTextBytes)}
 			b := (runBuilder{}).buildBackupRunResult(job, nil, summaryIndex{true})
 			var body struct {
+				Metadata   json.RawMessage
 				Snapshot   map[string]json.RawMessage
 				Warning    string
 				SnapshotID string
 			}
 			if err := json.Unmarshal([]byte(b.result.Stdout), &body); err != nil {
 				t.Fatal(err)
+			}
+			// Spilled results have no metadata today. W08b2 owes contracts rule
+			// 4.1a: metadata.manifestFormatVersion must survive tiers 1–3,
+			// so reduceToScalars will have to retain the marker.
+			if body.Metadata != nil {
+				t.Error("unexpected metadata in spilled result")
 			}
 			if _, exists := body.Snapshot["files"]; exists || pattern.FindString(body.Warning) != note || !strings.Contains(body.Warning, " || bounded: "+note) {
 				t.Error("unexpected files key or missing spill note")
