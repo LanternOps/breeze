@@ -23,7 +23,8 @@ export function FilterToggle({ label, checked, onChange, disabled, className, 'd
       data-applied={checked ? 'true' : 'false'}
       className={cn(
         'inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-sm leading-tight transition-colors',
-        'focus-within:ring-2 focus-within:ring-ring',
+        // Ring for keyboard focus only; a click leaves no ring behind.
+        'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
         checked ? 'border-primary/40 bg-primary/10 text-foreground' : 'bg-background text-muted-foreground hover:text-foreground',
         disabled && 'cursor-not-allowed opacity-50',
         className
