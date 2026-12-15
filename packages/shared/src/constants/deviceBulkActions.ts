@@ -73,9 +73,9 @@ export interface DeviceBulkActionLimits {
 // on removed devices.
 const NOT_REMOVED = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'];
 
-const command = (): DeviceBulkActionLimits => ({
+const command = (maxTargets = 500): DeviceBulkActionLimits => ({
   minTargets: 1,
-  maxTargets: 500,
+  maxTargets,
   classes: ['agent'],
   excludeStatuses: ['decommissioned'],
   matching: true,
@@ -108,9 +108,11 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   'delete-manual': { minTargets: 1, maxTargets: 500, classes: ['manual'], excludeStatuses: [], matching: true },
   restore: { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: NOT_REMOVED, matching: true },
   'permanent-delete': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: NOT_REMOVED, matching: true },
-  // POST /patches/scan and POST /patches/install.
+  // POST /patches/scan and POST /patches/install. An install takes fewer
+  // devices than a scan: a patch job installs a few devices at a time, so a
+  // smaller set finishes inside the job's waiting period.
   'patch-scan': command(),
-  'patch-install': command(),
+  'patch-install': command(100),
   // POST /groups/:id/admissions, for the group the list reviews.
   'group-admit': admission('admit'),
   'group-dismiss': admission('dismiss'),

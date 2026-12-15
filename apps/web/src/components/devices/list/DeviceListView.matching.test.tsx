@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type FilterConditionGroup } from '@breeze/shared';
 
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
@@ -401,7 +401,7 @@ describe('DeviceListView: a page action named by a page-only bulk action id', ()
     await selectAllMatching();
     const install = await screen.findByTestId(`${LIST}-bulk-action-patch-install`);
     await waitFor(() => expect(install).toHaveAttribute('aria-disabled', 'true'));
-    expect(install.getAttribute('title')).toMatch(/500/);
+    expect(install.getAttribute('title')).toContain(`up to ${DEVICE_BULK_ACTIONS['patch-install'].maxTargets}`);
   });
 
   it('on ticked rows, runs the page action with the ids', async () => {

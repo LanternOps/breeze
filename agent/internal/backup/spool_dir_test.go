@@ -594,6 +594,9 @@ func TestSpoolWipeLimit(t *testing.T) {
 		}
 		t.Fatal("continued creating lock files after eight failed wipes")
 	}
+	if !strings.Contains(err.Error(), leaf) || !strings.Contains(err.Error(), "permissions") {
+		t.Errorf("not actionable: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(leaf, "run-8.lock")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unexpected ninth slot", err)
 	}

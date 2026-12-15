@@ -22,6 +22,7 @@ const LISTED_ROOTS = [
   'public.software_inventory',
   'public.device_custom_field_values',
   'public.organizations',
+  'public.device_patches',
 ];
 const METRIC_ROOT = 'public.metric_rollups';
 const SAMPLE_ROOT = 'public.topology_interface_samples';

@@ -43,6 +43,11 @@ describe('DEVICE_BULK_ACTIONS', () => {
     const withStates = Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.admissionStates).map(([id]) => id);
     expect(withStates.sort()).toEqual(['group-admit', 'group-dismiss']);
   });
+  it('patch install takes at most 100 devices; patch scan keeps 500', () => {
+    expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(100);
+    expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(500);
+  });
+
   it('page-only ids are exactly the patch and group review actions and stay out of the standard set', () => {
     expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['group-admit', 'group-dismiss', 'patch-install', 'patch-scan']);
     for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {
