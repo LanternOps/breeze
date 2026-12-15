@@ -13,19 +13,25 @@ const helperConfigTempPattern = "helper_config.*.yaml.tmp"
 // chownConfigFile is a test seam over (*os.File).Chown.
 var chownConfigFile = func(f *os.File, uid int) error { return f.Chown(uid, -1) }
 
-// writeHelperConfigFile replaces path with data for a per-session config, whose
-// directory belongs to the session's user. It uses an exclusive temp so a
+// writeHelperConfigFile replaces path with data for a per-session config, in a
+// directory the session's user can add files to. It uses an exclusive temp so a
 // pre-existing path is never opened for writing, and mode is set on the open
 // descriptor. The rename swaps the directory entry at path itself, never what
-// that entry points to. The file goes to the directory's owner, the session user,
-// because Assist runs as that user and must read it (#13233). If that chown
+// that entry points to. Off Windows the file goes to the directory's owner, the
+// session user, because Assist runs as that user and must read it (#13233). If that chown
 // fails, the file stays the Agent's and is still written: Assist then starts
 // with its defaults rather than not at all.
 //
 // On Windows the file instead carries its own access list: SYSTEM and
 // Administrators, plus read for the user the folder is already open to (#14048).
+// When that user cannot be read, the file is still written, without them: the
+// service opens it again on its first heartbeat after a restart.
 func writeHelperConfigFile(path string, data []byte, mode os.FileMode) error {
-	return writeHelperConfigFileFor(path, data, mode, configReaderSID(filepath.Dir(path)))
+	reader, err := configReaderSID(filepath.Dir(path))
+	if err != nil {
+		log.Warn("could not tell which user reads the Assist config; writing it without them", "path", path, "error", err.Error())
+	}
+	return writeHelperConfigFileFor(path, data, mode, reader)
 }
 
 // writeHelperConfigFileFor is writeHelperConfigFile with the Windows reader
@@ -63,7 +69,8 @@ func writeHelperConfigFileFor(path string, data []byte, mode os.FileMode, reader
 	if err = configReplaceable(path); err != nil {
 		return fmt.Errorf("replace config: %w", err)
 	}
-	// Assist reads this file while it runs; Replace does not fail on a reader.
+	// Assist reads this file while it runs. Replace does not fail on such a
+	// reader where Windows supports POSIX renames (build 14393 and later).
 	if err = atomicrename.Replace(tmp, path); err != nil {
 		return fmt.Errorf("rename config: %w", err)
 	}

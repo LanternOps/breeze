@@ -3028,7 +3028,7 @@ jobs:
       # its settings file and write its status file in its own session folder,
       # and nobody else may. The TestWindowsSession* tests read the real access
       # lists back, repeat Assist's file operations with a filtered token, and
-      # hold a real oplock; they set owners, so they need this elevated runner.
+      # hold a real oplock; the code sets owners, so they need this elevated runner.
       # The other names are the platform-neutral tests of the same write and
       # read paths. internal/helper is not in the package list above because the
       # rest of its tests have never been run on Windows.
@@ -3045,7 +3045,7 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the Assist session folder tests SKIPPED" }
-          if ($passes -ne 23) { throw "expected exactly 23 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 24) { throw "expected exactly 24 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #7629: a support session's executable and private folder are removed
       # after it exits, even when it still held files in the folder when it

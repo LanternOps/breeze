@@ -78,15 +78,19 @@ func (m *Manager) grantSessionFolder(state *sessionState, dir, sid string) {
 		return
 	}
 	state.grantedSID = sid
-	state.aclWarned = false
+	state.aclWarned = nil
 }
 
-// warnNoGrant logs one WARN until the next successful grant.
+// warnNoGrant logs one WARN per reason until the next successful grant, so a
+// later, different failure is not hidden behind the first.
 func (s *sessionState) warnNoGrant(reason string, err error) {
-	if s.aclWarned {
+	if s.aclWarned[reason] {
 		return
 	}
-	s.aclWarned = true
+	if s.aclWarned == nil {
+		s.aclWarned = make(map[string]bool)
+	}
+	s.aclWarned[reason] = true
 	detail := ""
 	if err != nil {
 		detail = err.Error()

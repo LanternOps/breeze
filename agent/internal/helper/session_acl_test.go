@@ -115,7 +115,7 @@ func TestApplyGrantsNothingForUnresolvedUserThenRecovers(t *testing.T) {
 	if *spawns != 1 {
 		t.Fatalf("spawns = %d, want Assist started with its defaults", *spawns)
 	}
-	if !mgr.sessions["1"].aclWarned {
+	if len(mgr.sessions["1"].aclWarned) != 1 {
 		t.Fatal("the missing grant was not logged")
 	}
 	apply(mgr, nil)
@@ -124,8 +124,49 @@ func TestApplyGrantsNothingForUnresolvedUserThenRecovers(t *testing.T) {
 	acl.sid, acl.sidErr = testUserSID, nil
 	apply(mgr, nil)
 	wantCalls(t, acl, "prepare:"+testUserSID, "grant:"+testUserSID)
-	if mgr.sessions["1"].aclWarned {
+	if len(mgr.sessions["1"].aclWarned) != 0 {
 		t.Fatal("the warning must be armed again after a grant")
+	}
+}
+
+// An Assist that started on its defaults is restarted once its user can read
+// the config.
+func TestApplyRestartsAssistAfterALateGrant(t *testing.T) {
+	acl := &fakeSessionACL{sidErr: errors.New("no token")}
+	mgr, _ := aclHarness(t, acl)
+	apply(mgr, nil)
+
+	stops := 0
+	mgr.stopIfOursFunc = func(int, string) (bool, error) { stops++; return true, nil }
+	mgr.isOurProcessFunc = func(int, string) bool { return true }
+	apply(mgr, nil)
+	if stops != 0 {
+		t.Fatalf("Assist stopped %d times while nothing changed", stops)
+	}
+	acl.sid, acl.sidErr = testUserSID, nil
+	apply(mgr, nil)
+	if stops == 0 {
+		t.Fatal("Assist kept running on its defaults after the grant")
+	}
+	stops = 0
+	apply(mgr, nil)
+	if stops != 0 {
+		t.Fatalf("Assist stopped %d times after the grant settled", stops)
+	}
+}
+
+// A folder that could not be secured is reported even when the user could not
+// be identified either, and each reason is logged once.
+func TestNoGrantWarnsOncePerReason(t *testing.T) {
+	acl := &fakeSessionACL{sidErr: errors.New("no token"), prepareErr: errors.New("denied")}
+	mgr, _ := aclHarness(t, acl)
+	apply(mgr, nil)
+	if got := len(mgr.sessions["1"].aclWarned); got != 2 {
+		t.Fatalf("%d reasons logged, want both", got)
+	}
+	apply(mgr, setDecision("s1", "Acme IT"))
+	if got := len(mgr.sessions["1"].aclWarned); got != 2 {
+		t.Fatalf("%d reasons logged after a second write, want the same two", got)
 	}
 }
 

@@ -50,9 +50,10 @@ type windowsSessionACL struct{}
 
 func newSessionFolderACL() sessionFolderACL { return windowsSessionACL{} }
 
-// userSID asks the same sources, in the same order, as the Assist launch
-// (sessionbroker.AcquireInteractiveUserToken). The first is asked directly
-// because it needs no environment block.
+// userSID identifies the user whose token Assist is launched with
+// (sessionbroker.AcquireInteractiveUserToken). It first asks that function's
+// first source directly, which on most machines saves building an environment
+// block on every heartbeat.
 func (windowsSessionACL) userSID(sessionKey string) (string, error) {
 	if sid := sessionUserSID(sessionKey); sid != "" {
 		return sid, nil
@@ -92,12 +93,11 @@ func (windowsSessionACL) prepare(dir, sid string) error {
 		if err != nil {
 			return err
 		}
-		open, err := hasFolderSecurity(h, want)
-		if err != nil {
-			return err
-		}
-		if fi, err := os.Lstat(filepath.Join(dir, sessionConfigName)); open && err == nil && fi.Mode().IsRegular() {
-			return nil
+		// An unreadable access list counts as a wrong one: it is replaced.
+		if open, err := hasFolderSecurity(h, want); err == nil && open {
+			if fi, err := os.Lstat(filepath.Join(dir, sessionConfigName)); err == nil && fi.Mode().IsRegular() {
+				return nil
+			}
 		}
 	}
 	if err := setFolderSecurity(h, closedFolderSDDL); err != nil {
@@ -181,18 +181,18 @@ func createConfigTemp(dir, readerSID string) (*os.File, error) {
 	return nil, &os.PathError{Op: "create", Path: filepath.Join(dir, helperConfigTempPattern), Err: fs.ErrExist}
 }
 
-// configReaderSID returns the user dir is open to, or "" unless dir carries
+// configReaderSID returns the user dir is open to, or "" when dir does not carry
 // exactly the access list grant applies. It lets a rewrite outside the
 // heartbeat (ClearBranding) keep the config readable.
-func configReaderSID(dir string) string {
+func configReaderSID(dir string) (string, error) {
 	h, err := openSessionFolder(dir)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 	sec, err := securityOf(h)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	for _, e := range sec.entries {
 		if !isUserAccountSID(e.sid) {
@@ -200,14 +200,14 @@ func configReaderSID(dir string) string {
 		}
 		want, err := openFolderSDDL(e.sid)
 		if err != nil {
-			return ""
+			return "", err
 		}
 		if same, err := hasFolderSecurity(h, want); err != nil || !same {
-			return ""
+			return "", err
 		}
-		return e.sid
+		return e.sid, nil
 	}
-	return ""
+	return "", nil
 }
 
 func openFolderSDDL(sid string) (string, error) {
@@ -316,25 +316,29 @@ func hasFolderSecurity(h windows.Handle, sddl string) (bool, error) {
 	return got.owner == want.owner && got.protected == want.protected && slices.Equal(got.entries, want.entries), nil
 }
 
-// setFolderSecurity replaces the folder's owner and access list. The owner is
-// set too because an owner can always change the list back.
+// setFolderSecurity replaces the folder's owner and access list, and reads them
+// back. The owner is set too because an owner can always change the list back.
+//
+// SetKernelObjectSecurity changes this one object. SetSecurityInfo would also
+// rewrite the entries inside, which may still be an earlier user's. Nothing
+// here needs that: the config carries its own list, and every other file is
+// either created later or removed.
 func setFolderSecurity(h windows.Handle, sddl string) error {
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return fmt.Errorf("parse folder access list: %w", err)
 	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return fmt.Errorf("read folder owner: %w", err)
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return fmt.Errorf("read folder access list: %w", err)
-	}
-	if err := windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
+	if err := windows.SetKernelObjectSecurity(h,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		owner, nil, dacl, nil); err != nil {
+		sd); err != nil {
 		return fmt.Errorf("set folder owner and access list: %w", err)
+	}
+	same, err := hasFolderSecurity(h, sddl)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return errors.New("folder access list is not the one just set")
 	}
 	return nil
 }

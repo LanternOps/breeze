@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -14,6 +15,13 @@ import (
 // errFileBusy is returned for a file whose holder must first release an oplock.
 // An ordinary open would wait for that, for as long as the holder likes.
 var errFileBusy = errors.New("held by another process")
+
+// A scanner or indexer holding an oplock releases it within milliseconds of
+// being asked, so a busy file is tried again for a moment.
+const (
+	busyRetries = 5
+	busyWait    = 50 * time.Millisecond
+)
 
 // openUntrustedFile opens path read-only. The session's user can add files to
 // the folder (#14048), so a link is opened as itself, never followed, and
@@ -28,8 +36,9 @@ func openUntrustedFile(path string) (*os.File, error) {
 }
 
 // configReplaceable reports errFileBusy when renaming over path would wait for
-// a process holding an oplock on it. Every other condition is the rename's to
-// judge.
+// a process holding an oplock on it. It is a check beforehand, so a process that
+// takes one right after it can still delay the rename. Every other condition is
+// the rename's to judge.
 func configReplaceable(path string) error {
 	h, err := openWithoutWaiting(path, windows.DELETE|windows.FILE_READ_ATTRIBUTES)
 	if errors.Is(err, errFileBusy) {
@@ -41,9 +50,21 @@ func configReplaceable(path string) error {
 	return nil
 }
 
-// openWithoutWaiting opens an existing file relative to a handle on its folder.
-// FILE_COMPLETE_IF_OPLOCKED exists only in the native call, not in CreateFile.
+// openWithoutWaiting opens an existing file, retrying a busy one for at most
+// busyRetries*busyWait.
 func openWithoutWaiting(path string, access uint32) (windows.Handle, error) {
+	for try := 0; ; try++ {
+		h, err := tryOpen(path, access)
+		if !errors.Is(err, errFileBusy) || try == busyRetries {
+			return h, err
+		}
+		time.Sleep(busyWait)
+	}
+}
+
+// tryOpen opens an existing file relative to a handle on its folder.
+// FILE_COMPLETE_IF_OPLOCKED exists only in the native call, not in CreateFile.
+func tryOpen(path string, access uint32) (windows.Handle, error) {
 	fail := func(err error) (windows.Handle, error) {
 		return windows.InvalidHandle, &os.PathError{Op: "open", Path: path, Err: err}
 	}

@@ -14,6 +14,6 @@ func createConfigTemp(dir, _ string) (*os.File, error) {
 	return os.CreateTemp(dir, helperConfigTempPattern)
 }
 
-func configReaderSID(string) string { return "" }
+func configReaderSID(string) (string, error) { return "", nil }
 
 func configReplaceable(string) error { return nil }
