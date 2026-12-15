@@ -117,3 +117,79 @@ func TestCaptureOneShotNoFrameCarriesSwallowedCause(t *testing.T) {
 		t.Fatalf("err text %q lacks cause", err)
 	}
 }
+
+// bgraCapturer hands back one BGRA frame from Capture, like DXGI and X11.
+type bgraCapturer struct {
+	fallbackCapturer
+	bgra bool
+}
+
+func (c *bgraCapturer) Capture() (*image.RGBA, error) {
+	c.calls++
+	if c.calls <= c.emptyFrames {
+		return nil, nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	copy(img.Pix, []byte{0x10, 0x20, 0x30, 0xff}) // B, G, R, A
+	return img, nil
+}
+func (c *bgraCapturer) IsBGRA() bool { return c.bgra }
+
+// The screenshot callers JPEG-encode Pix as RGBA, so a BGRA Capture() frame
+// must come back with red and blue swapped, and an RGBA one untouched.
+func TestCaptureOneShotReturnsRGBAFromBGRACapturer(t *testing.T) {
+	for _, tc := range []struct {
+		bgra bool
+		want []byte
+	}{
+		{true, []byte{0x30, 0x20, 0x10, 0xff}},
+		{false, []byte{0x10, 0x20, 0x30, 0xff}},
+	} {
+		img, err := CaptureOneShot(&bgraCapturer{bgra: tc.bgra})
+		if err != nil || img == nil {
+			t.Fatalf("bgra=%v: CaptureOneShot = (%v, %v)", tc.bgra, img != nil, err)
+		}
+		if string(img.Pix) != string(tc.want) {
+			t.Errorf("bgra=%v: Pix = % x, want % x", tc.bgra, img.Pix, tc.want)
+		}
+	}
+}
+
+// The fallback frame is already RGBA and must not be swapped, even though the
+// capturer reports BGRA for its Capture() frames.
+func TestCaptureOneShotLeavesFallbackFrameRGBA(t *testing.T) {
+	fb := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	copy(fb.Pix, []byte{0x30, 0x20, 0x10, 0xff})
+	c := &bgraCapturer{bgra: true}
+	c.emptyFrames = 1 << 30
+	c.fallbackImg = fb
+	img, err := CaptureOneShot(c)
+	if err != nil || img != fb {
+		t.Fatalf("CaptureOneShot = (%v, %v), want the fallback frame", img != nil, err)
+	}
+	if string(img.Pix) != string([]byte{0x30, 0x20, 0x10, 0xff}) {
+		t.Errorf("fallback Pix = % x, was swapped", img.Pix)
+	}
+}
+
+// The CLI capture probe takes one Capture() from a fresh capturer, so on an
+// idle Windows desktop it must use the same fallback as CaptureOneShot.
+func TestVerifyProbeFrameUsesFallbackOnIdleDesktop(t *testing.T) {
+	c := &fallbackCapturer{idleCapturer: idleCapturer{emptyFrames: 1 << 30},
+		fallbackImg: image.NewRGBA(image.Rect(0, 0, 4, 4))}
+	if err := verifyProbeFrame(c); err != nil {
+		t.Fatalf("verifyProbeFrame: %v", err)
+	}
+	if c.fallbackCalls != 1 {
+		t.Fatalf("fallback calls = %d, want 1", c.fallbackCalls)
+	}
+
+	none := &fallbackCapturer{idleCapturer: idleCapturer{emptyFrames: 1 << 30}}
+	if err := verifyProbeFrame(none); err == nil {
+		t.Fatal("verifyProbeFrame succeeded with no frame from capture or fallback")
+	}
+	failing := &fallbackCapturer{idleCapturer: idleCapturer{emptyFrames: 1 << 30}, fallbackErr: errors.New("gdi down")}
+	if err := verifyProbeFrame(failing); err == nil || !strings.Contains(err.Error(), "gdi down") {
+		t.Fatalf("verifyProbeFrame = %v, want the fallback error", err)
+	}
+}

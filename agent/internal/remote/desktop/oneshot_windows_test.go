@@ -264,6 +264,8 @@ func TestDXGIOneShotFallbackMatchesDXGIPixels(t *testing.T) {
 			t.Logf("display %d: DXGI produced no frame in 20 reads, skipped", m.Index)
 			continue
 		}
+		// DXGI Capture hands back BGRA; compare in RGBA like the fallback.
+		dxgiImg = normalizeOneShotFrame(capturer, dxgiImg)
 		gdiImg, err := dc.captureCurrentFrame()
 		rect := dc.outputRect
 		capturer.Close()

@@ -38,6 +38,11 @@ type oneShotFallbackCapturer interface {
 // returned no frame" although capture works. When that read yields nothing, a capturer that supports it reads the current screen contents
 // directly (GDI BitBlt on Windows), which does not depend on a change.
 //
+// Every frame it returns holds RGBA in Pix. Capture() on a BGRAProvider whose
+// IsBGRA() is true (DXGI, X11) hands back BGRA bytes for the streaming
+// encoder, while the screenshot callers JPEG-encode Pix as RGBA, so such a
+// frame is swapped here; the fallback frame is already RGBA.
+//
 // A hard capture error returns immediately.
 func CaptureOneShot(capturer ScreenCapturer) (*image.RGBA, error) {
 	for i := 0; i < oneShotCaptureAttempts; i++ {
@@ -46,7 +51,7 @@ func CaptureOneShot(capturer ScreenCapturer) (*image.RGBA, error) {
 			return nil, err
 		}
 		if img != nil {
-			return img, nil
+			return normalizeOneShotFrame(capturer, img), nil
 		}
 	}
 	if fb, ok := capturer.(oneShotFallbackCapturer); ok {
@@ -59,4 +64,15 @@ func CaptureOneShot(capturer ScreenCapturer) (*image.RGBA, error) {
 		}
 	}
 	return nil, describeCaptureFailure(capturer, ErrOneShotNoFrame)
+}
+
+// normalizeOneShotFrame converts a Capture() frame to RGBA when the capturer
+// reports BGRA. IsBGRA is read after Capture because a capturer can switch to
+// an RGBA backend (DXGI's GDI fallback) while producing that frame. The frame
+// belongs to the caller, so the swap is done in place.
+func normalizeOneShotFrame(capturer ScreenCapturer, img *image.RGBA) *image.RGBA {
+	if bp, ok := capturer.(BGRAProvider); ok && bp.IsBGRA() {
+		bgraToRGBAInPlace(img.Pix)
+	}
+	return img
 }
