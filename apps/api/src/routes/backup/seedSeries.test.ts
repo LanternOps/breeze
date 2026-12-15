@@ -1,0 +1,181 @@
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { Hono, type Context, type Next } from 'hono';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { finishOutstandingRead, seedSeriesRoutes } from './seedSeries';
+
+const orgId = 'aaaa1111-1111-4111-8111-111111111111';
+const deviceId = 'bbbb1111-1111-4111-8111-111111111111';
+const id = 'cccc1111-1111-4111-8111-111111111111';
+const siteId = 'dddd1111-1111-4111-8111-111111111111';
+const series = { id, orgId, deviceId, phase: 'seeding', hold: null, epoch: 1, baseSnapshotDbId: 'base',
+  storageIdentity: 's3::::bucket', layoutFingerprint: 'internal', outstandingFiles: 1 };
+const url = '/seed-series/' + id;
+const { select, update, stop, audit, open, resolve } = vi.hoisted(() => ({
+  select: vi.fn(), update: vi.fn(), stop: vi.fn(), audit: vi.fn(), open: vi.fn(), resolve: vi.fn(),
+}));
+vi.mock('../../db', () => ({
+  db: { select, update },
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
+}));
+vi.mock('../../services/commandQueue', () => ({ queueBackupStopCommand: stop }));
+vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: audit }));
+vi.mock('../../services/recoveryBootstrap', () => ({ resolveSnapshotProviderConfig: resolve }));
+vi.mock('../../services/backupSnapshotStorage', () => ({
+  openBackupObjectStream: open, MANIFEST_STREAM_MAX_BYTES: 1024 ** 3,
+  backupSnapshotManifestKey: (s: string) => 'snapshots/' + s + '/manifest.json',
+}));
+vi.mock('../../middleware/auth', () => ({
+  requireScope: () => (_c: Context, next: Next) => next(),
+  requirePermission: (resource: string, action: string) => (c: Context, next: Next) =>
+    c.req.header('grant') === resource + ':' + action ? next() : c.json({}, 403),
+  requireMfa: () => (c: Context, next: Next) => c.req.header('mfa') === 'yes' ? next() : c.json({}, 428),
+}));
+
+let inRequest = false;
+const app = new Hono();
+app.use('/seed-series/:id/outstanding', finishOutstandingRead);
+app.use('*', async (c, next) => {
+  c.set('auth', { scope: 'organization', orgId, accessibleOrgIds: [orgId], user: { id: 'operator' } } as never);
+  c.set('permissions', { allowedSiteIds: [siteId] } as never);
+  inRequest = true;
+  try { await next(); } finally { inRequest = false; }
+});
+app.route('/', seedSeriesRoutes);
+const get = (path: string) => app.request(path, { headers: { grant: 'backup:read' } });
+const post = (action: string, grant = 'devices:execute', mfa = 'yes') =>
+  app.request(url + '/' + action, { method: 'POST', headers: { grant, mfa } });
+
+function chain(rows: unknown[]) {
+  const q = Object.assign(Promise.resolve(rows), {
+    from: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(), returning: vi.fn().mockReturnThis(), set: vi.fn().mockReturnThis(),
+  });
+  return q;
+}
+
+beforeEach(() => vi.resetAllMocks());
+
+describe('seed series', () => {
+  it('lists only the requested device and omits storage internals', async () => {
+    select.mockReturnValueOnce(chain([{ siteId }])).mockReturnValueOnce(chain([series]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: object[] };
+    expect(body.data).toMatchObject([{ id, deviceId, phase: 'seeding', outstandingFiles: 1 }]);
+    expect(body.data[0]).not.toHaveProperty('storageIdentity');
+    expect(body.data[0]).not.toHaveProperty('layoutFingerprint');
+  });
+
+  it('rejects unauthorized, invalid and foreign org requests before reading', async () => {
+    expect((await app.request(url + '/outstanding')).status).toBe(403);
+    expect((await get('/seed-series')).status).toBe(400);
+    expect((await get('/seed-series/x/outstanding')).status).toBe(400);
+    expect((await get(url + '/outstanding?orgId=' + deviceId)).status).toBe(400);
+    for (const action of ['pause', 'resume']) {
+      expect((await post(action, 'backup:read')).status).toBe(403);
+      expect((await post(action, 'devices:execute', 'no')).status).toBe(428);
+    }
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it('enforces site restrictions for both reads and both mutations', async () => {
+    select.mockReturnValue(chain([{ series, siteId: 'denied' }]));
+    expect((await get('/seed-series?deviceId=' + deviceId)).status).toBe(403);
+    expect((await get(url + '/outstanding')).status).toBe(403);
+    expect((await post('pause')).status).toBe(403);
+    expect((await post('resume')).status).toBe(403);
+    expect(update).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 on a missing series', async () => {
+    select.mockReturnValue(chain([]));
+    expect((await post('resume')).status).toBe(404);
+    expect((await get(url + '/outstanding')).status).toBe(404);
+  });
+
+  it.each([true, false])('pauses and targets only the running job, stop delivered %s', async ok => {
+    select.mockReturnValueOnce(chain([{ series, siteId }])).mockReturnValueOnce(chain([{ id: 'job' }]));
+    const q = chain([{ ...series, hold: 'paused' }]);
+    update.mockReturnValue(q);
+    stop.mockImplementation(async () => { if (!ok) throw Error('offline'); return {}; });
+    const res = await post('pause');
+    expect(res.status).toBe(200);
+    expect(q.set).toHaveBeenCalledWith(expect.objectContaining({ hold: 'paused' }));
+    expect(stop).toHaveBeenCalledWith(deviceId, { jobId: 'job', userId: 'operator' });
+    expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId, action: 'backup.seed.pause', resourceId: id, details: expect.objectContaining({ stopQueued: ok }),
+    }));
+    if (!ok) expect(await res.json()).toHaveProperty('warning');
+  });
+
+  it.each(['stalled', 'paused', 'unsupported_destination'])('resumes %s', async hold => {
+    select.mockReturnValueOnce(chain([{ series: { ...series, hold }, siteId }]));
+    const q = chain([series]);
+    update.mockReturnValue(q);
+    expect((await post('resume')).status).toBe(200);
+    expect(q.set).toHaveBeenCalledWith(expect.objectContaining({ hold: null, holdReason: null }));
+    expect(q.set.mock.calls[0]![0]).not.toHaveProperty('nextEligibleAt');
+    if (hold === 'stalled') expect(q.set).toHaveBeenCalledWith(expect.objectContaining({
+      stalledSince: null, windowSecondsSinceAdvance: 0, reconcileAttempts: 0,
+    }));
+    expect(stop).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'backup.seed.resume' }));
+  });
+
+  it('rejects a concurrent close without sending a stop', async () => {
+    select.mockReturnValueOnce(chain([{ series, siteId }]));
+    update.mockReturnValueOnce(chain([]));
+    expect((await post('pause')).status).toBe(409);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  function manifest(bytes: Buffer, sha256 = createHash('sha256').update(bytes).digest('hex')) {
+    select.mockReturnValueOnce(chain([{ series, siteId }])).mockReturnValueOnce(chain([{
+      keyLayout: 'prefixed_flat', keyPrefix: 'original', snapshotId: 'snap', manifestSha256: sha256,
+    }]));
+    resolve.mockResolvedValue({ providerType: 's3', providerConfig: { bucket: 'bucket', prefix: 'changed' } });
+    open.mockImplementation(async () => {
+      if (inRequest) throw Error('still in request transaction');
+      return Readable.from((function* () {
+        for (let i = 0; i < bytes.length; i += 97) yield bytes.subarray(i, i + 97);
+      })());
+    });
+  }
+
+  it('verifies the original key and full digest, returning bounded file paths and reasons only', async () => {
+    const entry = { path: 'home/✔', reason: 'unreadable' };
+    manifest(Buffer.from(JSON.stringify({
+      id: 'snap', files: [{ coverage: { outstanding: [{ path: 'decoy' }] } }],
+      extra: 'x'.repeat(100000), coverage: { outstanding: Array(101).fill({ ...entry, extra: 'ignore' }) },
+    })));
+    const res = await get(url + '/outstanding');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: Array(100).fill(entry), truncated: true });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ key: 'original/snapshots/snap/manifest.json' }));
+  });
+
+  it('returns no paths for changed bytes', async () => {
+    manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"outstanding":[]}}'), 'bad');
+    expect((await get(url + '/outstanding')).status).toBe(502);
+  });
+
+  it.each([
+    '{"coverage":{},"coverage":{}}',
+    '{"coverage":{"outstanding":[],"outstanding":[]}}',
+    '{"coverage":{"outstanding":[{"path":"a","path":"b","reason":"unreadable"}]}}',
+    '{"coverage":{"outstanding":[{"path":"x","reason":"unknown"}]}}',
+    '{"coverage":{"outstanding":[{"path":"' + 'x'.repeat(32769) + '","reason":"unreadable"}]}}',
+  ])('rejects ambiguous or invalid coverage fields, case %#', async raw => {
+    manifest(Buffer.from('{"id":"snap","files":[],' + raw.slice(1)));
+    expect((await get(url + '/outstanding')).status).toBe(502);
+  });
+
+  it('never reads an ordinary first-slice base as a checkpoint', async () => {
+    select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 0 }, siteId }]));
+    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: [], truncated: false });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+});

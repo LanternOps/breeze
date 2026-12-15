@@ -80,7 +80,7 @@ vi.mock('../services/featureConfigResolver', () => ({
 
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
 import { deviceGroups, devices } from '../db/schema';
-import { checkCompliance } from './backupSlaWorker';
+import { checkCompliance, releaseHeldSeedBreaches, seedGraceDays } from './backupSlaWorker';
 
 // Drizzle's `eq`/`and` build a real SQL AST (queryChunks tree), even though our
 // mocked schema columns are plain strings rather than real Column objects —
@@ -134,6 +134,24 @@ function createInsertChain() {
 describe('backupSlaWorker.checkCompliance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('immediately publishes the ordinary first RPO breach with no seed series', async () => {
+    const config = { id: CONFIG_ID, orgId: ORG_ID, name: 'Daily', targetDevices: [DEVICE_ID], alertOnBreach: true, rpoTargetMinutes: 15 };
+    for (const rows of [[config], [{ id: DEVICE_ID }], [], [], []]) selectMock.mockReturnValueOnce(createQueryChain(rows));
+    executeMock.mockResolvedValueOnce([{ seed: null }]);
+    const values = vi.fn();
+    insertMock.mockReturnValueOnce({ values });
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([]);
+    expect(await checkCompliance()).toEqual({ checked: 1, breaches: 1 });
+    const details = { rpoTargetMinutes: 15, actualMinutes: null, lastBackupAt: null };
+    expect(values).toHaveBeenCalledWith({
+      orgId: ORG_ID, slaConfigId: CONFIG_ID, deviceId: DEVICE_ID, eventType: 'rpo_breach',
+      details, notificationHeld: false, detectedAt: expect.any(Date),
+    });
+    expect(publishMock).toHaveBeenCalledWith('backup.sla_breach', ORG_ID, {
+      slaConfigId: CONFIG_ID, slaConfigName: 'Daily', deviceId: DEVICE_ID, eventType: 'rpo_breach', details,
+    }, 'backup-sla-worker', { priority: 'high' });
   });
 
   it.each([
@@ -337,5 +355,37 @@ describe('backupSlaWorker.checkCompliance', () => {
     expect(whereArgs).toContain('device_groups.org_id');
     expect(whereArgs).toContain('devices.org_id');
     expect(whereArgs).toContain(ORG_ID);
+  });
+});
+
+describe('seed SLA notifications', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the minimum targeting grace or the 30 day default', async () => {
+    executeMock.mockResolvedValueOnce([{ days: 7 }]).mockResolvedValueOnce([{ days: null }]);
+    expect(await seedGraceDays(ORG_ID, DEVICE_ID)).toBe(7);
+    expect(await seedGraceDays(ORG_ID, DEVICE_ID)).toBe(30);
+  });
+
+  it('claims held events once and honors muted configurations', async () => {
+    const breach = {
+      id: CONFIG_ID, slaConfigId: CONFIG_ID, slaConfigName: 'Tier 1', deviceId: DEVICE_ID,
+      eventType: 'rpo_breach', details: { actualMinutes: null }, alertOnBreach: true,
+    };
+    executeMock.mockResolvedValueOnce([breach, { ...breach, alertOnBreach: false }]).mockResolvedValueOnce([]);
+    await releaseHeldSeedBreaches(ORG_ID, DEVICE_ID);
+    await releaseHeldSeedBreaches(ORG_ID, DEVICE_ID);
+    expect(publishMock).toHaveBeenCalledTimes(1);
+    expect(publishMock).toHaveBeenCalledWith('backup.sla_breach', ORG_ID, {
+      slaConfigId: CONFIG_ID, slaConfigName: 'Tier 1', deviceId: DEVICE_ID, eventType: 'rpo_breach', details: breach.details,
+    }, 'backup-sla-worker', { priority: 'high', eventId: CONFIG_ID });
+  });
+
+  it('propagates a publish error so the monitor rolls back the claim', async () => {
+    executeMock.mockResolvedValueOnce([{ alertOnBreach: true, id: CONFIG_ID }]);
+    publishMock.mockRejectedValueOnce(new Error('Redis unavailable'));
+    await expect(releaseHeldSeedBreaches(ORG_ID, DEVICE_ID)).rejects.toThrow('Redis unavailable');
   });
 });

@@ -2,6 +2,7 @@ import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
 import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations } from '../db/schema';
+import { deferredSlice, retryFields } from './backupSeedContinuation';
 import { seedSelectionLock } from './backupSeedBlock';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 
@@ -161,7 +162,7 @@ export function pendingDecision(
 }
 
 export function promotionFields(
-  series: Pick<typeof backupSeedSeries.$inferSelect, 'reconcileAttempts' | 'reconcileRemainingBytes'>,
+  series: Pick<typeof backupSeedSeries.$inferSelect, 'reconcileAttempts' | 'reconcileRemainingBytes'> & {consecutiveFailures?: number},
   sliceKind: string, ordinal: number, result: SeedPublish, now: Date,
 ) {
   const closed = result.seedCoverageKind === 'selection_complete';
@@ -176,8 +177,9 @@ export function promotionFields(
       reconcileAttempts: shrank ? 0 : series.reconcileAttempts + 1,
       reconcileRemainingBytes: result.seedBytesRemaining,
     } : {}),
-    nextOrdinal: ordinal + 1, consecutiveFailures: 0, windowSecondsSinceAdvance: 0,
-    lastAdvanceAt: now, nextEligibleAt: now,
+    nextOrdinal: ordinal + 1, windowSecondsSinceAdvance: 0,
+    consecutiveFailures: deferredSlice(result) ? series.consecutiveFailures ?? 0 : 0,
+    lastAdvanceAt: now, nextEligibleAt: deferredSlice(result) ? retryFields(0, now, result).nextEligibleAt : now,
     filesInventoried: result.seedFilesInventoried, bytesInventoried: result.seedBytesInventoried,
     filesCovered: result.seedFilesCovered, bytesCovered: result.seedBytesCovered,
     inventoryComplete: result.seedInventoryComplete, outstandingFiles: result.seedOutstandingFiles,
@@ -238,11 +240,18 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       ...(promote ? {
         ...promotionFields(series, job.seedSliceKind!, job.seedOrdinal!, parsed.data, now),
         epoch: series.epoch + 1, baseSnapshotDbId: id,
-      } : {}),
+      } : retryFields(series.consecutiveFailures, now, job.seedResult)),
     }).where(and(eq(backupSeedSeries.id, seriesId), eq(backupSeedSeries.epoch, series.epoch),
       eq(backupSeedSeries.pendingSnapshotDbId, id), isNull(backupSeedSeries.closedAt)))
       .returning({id: backupSeedSeries.id});
     if (moved) await db.update(backupSnapshots).set(promote ? {seedPromotedAt: now} : {seedDroppedAt: now})
       .where(eq(backupSnapshots.id, id));
+    if (moved && !promote && snapshot.coverageKind === 'selection_complete') {
+      // The helper finished, but there is no usable restore point. Do not let
+      // a retired snapshot contribute a successful job to health or SLA.
+      await db.update(backupJobs).set({
+        status: 'failed', errorLog: 'seed_snapshot_dropped', errorCount: Math.max(1, job.errorCount ?? 0), updatedAt: now,
+      }).where(and(eq(backupJobs.id, job.id), eq(backupJobs.orgId, series.orgId), eq(backupJobs.seedSeriesId, seriesId)));
+    }
   });
 }

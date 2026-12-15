@@ -53,3 +53,15 @@ it('rejects a full fallback attestation after a checkpoint but allows it for a l
   expect(matchesSeedParent(2, 'checkpoint', 'checkpoint')).toBe(true);
   expect(matchesSeedParent(1, 'completed', null)).toBe(true);
 });
+
+it('defers the next slice even if the helper published before rebooting', () => {
+  const now = new Date(0);
+  expect(promotionFields({reconcileAttempts: 0, reconcileRemainingBytes: null}, 'seed', 2,
+    {...published, seedStopReason: 'deferred_for_reboot'}, now).nextEligibleAt).toEqual(new Date(900000));
+});
+
+it('preserves the previous failure count across a deferred checkpoint', () => {
+  const before = {reconcileAttempts: 0, reconcileRemainingBytes: null, consecutiveFailures: 2};
+  expect(promotionFields(before, 'seed', 2, {...published, seedStopReason: 'deferred_for_update'}, new Date()))
+    .toMatchObject({consecutiveFailures: 2});
+});

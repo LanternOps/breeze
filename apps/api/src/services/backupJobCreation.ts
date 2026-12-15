@@ -1,7 +1,9 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, ne, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BackupMode } from '@breeze/shared';
 import { db } from '../db';
 import { backupJobs, devices } from '../db/schema';
+import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
+import type { CheckAlerts } from './backupSeedContinuation';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
 
 export const ACTIVE_BACKUP_JOB_STATUSES = ['pending', 'running'] as const;
@@ -137,6 +139,7 @@ export async function createManualBackupJobIfIdle(
   return withBackupJobLock(
     selectionLockKey(input, helperQueues),
     async (tx) => {
+    const gate = await selectionGate(tx, input, createdAt);
     const [existing] = await tx
       .select()
       .from(backupJobs)
@@ -149,7 +152,7 @@ export async function createManualBackupJobIfIdle(
           // helper queues: an older helper would run the manual job and the
           // catch-up side by side, the very overlap this guard exists to stop,
           // so for it the waiting job still counts and runs on the next connect.
-          ...(helperQueues ? [isNull(backupJobs.catchUpUntil)] : [])
+          ...(helperQueues && !gate ? [isNull(backupJobs.catchUpUntil)] : [])
         )
       )
       .limit(1);
@@ -158,6 +161,15 @@ export async function createManualBackupJobIfIdle(
       return { job: existing, created: false };
     }
 
+    if (gate && !await gate.due()) {
+      // Use the existing no-new-job response so manual fan-out does not
+      // fail or cancel unrelated selections while this one is waiting.
+      const [previous] = await tx.select().from(backupJobs).where(and(
+        eq(backupJobs.orgId, input.orgId), eq(backupJobs.deviceId, input.deviceId),
+        eq(backupJobs.seedSeriesId, gate.id),
+      )).orderBy(desc(backupJobs.createdAt)).limit(1);
+      return previous ? {job: previous, created: false} : null;
+    }
     const [row] = await tx
       .insert(backupJobs)
       .values({
@@ -167,6 +179,7 @@ export async function createManualBackupJobIfIdle(
         deviceId: input.deviceId,
         status: 'pending',
         type: 'manual',
+        ...(gate ? {seedSeriesId: gate.id} : {}),
         backupMode: input.backupMode ?? null,
         modeTargets: input.modeTargets ?? null,
         createdAt,
@@ -263,12 +276,14 @@ export async function createScheduledBackupJobIfAbsent(
         return null;
       }
 
+      const gate = await selectionGate(tx, input, createdAt);
       const [active] = await tx
         .select()
         .from(backupJobs)
-        .where(and(...activeSelectionScope(input, helperQueues), isNull(backupJobs.catchUpUntil)))
+        .where(and(...activeSelectionScope(input, helperQueues), gate ? undefined : isNull(backupJobs.catchUpUntil)))
         .limit(1);
 
+      if (gate && active?.catchUpUntil) return {job: active, created: false};
       if (active) {
         const [skipped] = await tx
           .insert(backupJobs)
@@ -291,6 +306,7 @@ export async function createScheduledBackupJobIfAbsent(
         return { job: skipped, created: false, skippedFor: active };
       }
 
+      if (gate && !await gate.due()) return null;
       const [row] = await tx
         .insert(backupJobs)
         .values({
@@ -300,6 +316,7 @@ export async function createScheduledBackupJobIfAbsent(
           deviceId: input.deviceId,
           status: 'pending',
           type: 'scheduled',
+          ...(gate ? {seedSeriesId: gate.id} : {}),
           backupMode: input.backupMode ?? null,
           modeTargets: input.modeTargets ?? null,
           createdAt,
@@ -312,4 +329,57 @@ export async function createScheduledBackupJobIfAbsent(
       return { job: row, created: true };
     }
   );
+}
+
+async function selectionGate(tx: Tx, key: SelectionIdentity, now: Date) {
+  if (!progressiveSeedingEnabledForOrg(key.orgId)) return null;
+  const { readSeedGate, seedDue } = await import('./backupSeedContinuation');
+  const gate = await readSeedGate(tx, key, now);
+  return gate && {id: gate.series.id, due: () => seedDue(tx, gate, now)};
+}
+
+export async function createSeedContinuation(
+  input: SelectionIdentity & {id: string; backupVersion: string | null},
+  now: Date, alerts: CheckAlerts,
+) {
+  const queues = backupHelperSupportsQueue(input.backupVersion);
+  return withBackupJobLock(selectionLockKey(input, queues), async tx => {
+    const { readSeedGate, seedDue } = await import('./backupSeedContinuation');
+    const gate = await readSeedGate(tx, input, now, {id: input.id, alerts});
+    if (!gate) return null;
+    const [active] = await tx.select().from(backupJobs)
+      .where(and(...activeSelectionScope(input, queues))).limit(1);
+    if (active) {
+      // A pending monitor job with no stamp has not reached dispatch. Retry
+      // its deterministic queue id, never a manual, catch-up or admitted job.
+      return gate.allowed && active.type === 'incremental' && active.status === 'pending' &&
+        active.seedSeriesId === input.id && active.seedOrdinal == null && !active.startedAt &&
+        !active.catchUpUntil ? active : null;
+    }
+    if (!await seedDue(tx, gate, now)) return null;
+    const [job] = await tx.insert(backupJobs).values({
+      orgId: input.orgId, deviceId: input.deviceId, configId: input.configId,
+      featureLinkId: input.featureLinkId, backupMode: input.backupMode, modeTargets: gate.targets,
+      type: 'incremental', status: 'pending', seedSeriesId: input.id, createdAt: now, updatedAt: now,
+    }).returning();
+    return job ?? null;
+  });
+}
+
+// Called in the dispatch transaction before claiming the waiting row. Exclude
+// only that row from the in-flight test, keeping the lock through the claim.
+export async function seedCatchUpDue(data: {jobId: string; orgId: string; configId: string; deviceId: string}) {
+  const [job] = await db.select().from(backupJobs).where(and(
+    eq(backupJobs.id, data.jobId), eq(backupJobs.orgId, data.orgId), eq(backupJobs.configId, data.configId),
+    eq(backupJobs.deviceId, data.deviceId),
+  )).limit(1);
+  if (!job) return false;
+  const queues = await deviceHelperQueues(job.deviceId);
+  return withBackupJobLock(selectionLockKey(job, queues), async tx => {
+    const gate = await selectionGate(tx, job, new Date());
+    if (!gate) return true;
+    const [other] = await tx.select().from(backupJobs)
+      .where(and(...activeSelectionScope(job, queues), ne(backupJobs.id, data.jobId))).limit(1);
+    return !other && (!job.seedSeriesId || job.seedSeriesId === gate.id) && await gate.due();
+  });
 }

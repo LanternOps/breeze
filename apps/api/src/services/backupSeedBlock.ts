@@ -5,6 +5,75 @@ import { backupJobs, backupSeedSeries, backupSnapshots, devices, IN_FLIGHT_BACKU
 import type { SnapshotKeyRoot } from './backupKeyLayout';
 import { selectionLockKey } from './backupJobCreation';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
+import { getLocalTimeParts } from './zonedTime';
+
+export type BackupWindow = { windowStart?: string; windowEnd?: string; timezone?: string };
+
+export function parseTime(time: string | undefined, fallback = '02:00'): [number, number] {
+  const [hourRaw, minuteRaw] = (time || fallback).split(':');
+  return [
+    Number.parseInt(hourRaw ?? '2', 10) || 0,
+    Number.parseInt(minuteRaw ?? '0', 10) || 0,
+  ];
+}
+
+export function parseWindowTime(value?: string): number | null {
+  if (!value) return null;
+  const [hour, minute] = parseTime(value, '00:00');
+  return (hour * 60) + minute;
+}
+
+export function resolveScheduleTimeZone(value?: string, fallbackTimezone?: string): string {
+  const candidate = value?.trim() || fallbackTimezone?.trim() || 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
+    return candidate;
+  } catch {
+    return 'UTC';
+  }
+}
+
+export function isWithinBackupWindow(
+  schedule: BackupWindow,
+  now: Date,
+  fallbackTimezone?: string,
+): boolean {
+  const windowStart = parseWindowTime(schedule.windowStart);
+  const windowEnd = parseWindowTime(schedule.windowEnd);
+  if (windowStart === null || windowEnd === null) return true;
+  if (windowStart === windowEnd) return true;
+
+  const timezone = resolveScheduleTimeZone(schedule.timezone, fallbackTimezone);
+  const local = getLocalTimeParts(now, timezone);
+  const currentMinutes = (local.hour * 60) + local.minute;
+
+  return withinMinutes(currentMinutes, windowStart, windowEnd);
+}
+
+function withinMinutes(currentMinutes: number, windowStart: number, windowEnd: number) {
+  if (windowStart < windowEnd) {
+    return currentMinutes >= windowStart && currentMinutes < windowEnd;
+  }
+  return currentMinutes >= windowStart || currentMinutes < windowEnd;
+}
+
+// Follow actual elapsed minutes through skipped or repeated local times.
+// A wall-clock conversion alone can miss the *first* close in a DST fold.
+// The formatter is cached by zone. Only dispatch needs this scan.
+export function backupWindowCloseAt(schedule: BackupWindow, now: Date, fallbackTimezone?: string): Date | null {
+  const start = parseWindowTime(schedule.windowStart);
+  const end = parseWindowTime(schedule.windowEnd);
+  if (start === null || end === null || start === end) return null;
+  const zone = resolveScheduleTimeZone(schedule.timezone, fallbackTimezone);
+  const minute = Math.floor(now.getTime() / 60_000);
+  for (let elapsed = 0; elapsed <= 48 * 60; elapsed++) {
+    const instant = new Date((minute + elapsed) * 60_000);
+    const local = getLocalTimeParts(instant, zone);
+    const current = local.hour * 60 + local.minute;
+    if (!withinMinutes(current, start, end)) return instant;
+  }
+  return null;
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Selection = Pick<typeof backupSeedSeries.$inferSelect, 'orgId' | 'deviceId' | 'configId' | 'featureLinkId' | 'backupMode'>;
@@ -35,7 +104,10 @@ export function seedFingerprints({payload, storageIdentity, root, incarnationSta
   };
 }
 
-export function buildSeedBlock(stamp: Stamp, candidate: Candidate | null) {
+export function buildSeedBlock(stamp: Stamp, candidate: Candidate | null, close: Date | null = null, now = new Date()) {
+  const max = stamp.ordinal === 1 ? 3600 : 28800;
+  const sliceMaxSeconds = close ? Math.min(max, Math.floor((close.getTime() - now.getTime()) / 1000)) : max;
+  if (sliceMaxSeconds <= 0) throw new Error('seed_window_closed');
   if (candidate ? !candidate.baseAttestation?.manifestSha256 : stamp.ordinal !== 1 || !stamp.seriesId) {
     throw new Error('base_unavailable');
   }
@@ -43,8 +115,8 @@ export function buildSeedBlock(stamp: Stamp, candidate: Candidate | null) {
     protocolVersion: 1, ...stamp,
     baseSnapshotId: candidate?.snapshotId ?? null,
     baseManifestSha256: candidate?.baseAttestation?.manifestSha256 ?? null,
-    sliceMaxSeconds: stamp.ordinal === 1 ? 3600 : 28800,
-    windowClosesAt: null, stopPublishSeconds: 900, reserveSeconds: 7200, lowWaterFraction: 0.1,
+    sliceMaxSeconds, windowClosesAt: close?.toISOString() ?? null,
+    stopPublishSeconds: 900, reserveSeconds: 7200, lowWaterFraction: 0.1,
   };
 }
 export type SeedBlock = ReturnType<typeof buildSeedBlock>;
@@ -52,6 +124,20 @@ export type SeedBlock = ReturnType<typeof buildSeedBlock>;
 export function seedSelectionLock(s: Selection, version: string | null) {
   const key = selectionLockKey(s, backupHelperSupportsQueue(version));
   return sql`select pg_advisory_xact_lock(hashtext('backup-job'), hashtext(${key}))`;
+}
+
+async function priorComplete(tx: Tx, selection: Selection, since?: Date) {
+  const [prior] = await tx.select({id: backupSnapshots.id}).from(backupSnapshots)
+    .innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId)).where(and(
+      eq(backupSnapshots.orgId, selection.orgId), eq(backupSnapshots.deviceId, selection.deviceId),
+      eq(backupSnapshots.configId, selection.configId), isNull(backupSnapshots.seedDroppedAt),
+      sql`${backupJobs.featureLinkId} IS NOT DISTINCT FROM ${selection.featureLinkId}`,
+      sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${selection.backupMode}`,
+      inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
+      since ? sql`coalesce(${backupJobs.completedAt}, ${backupJobs.createdAt}) >= ${since.toISOString()}::timestamptz` : undefined,
+      sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
+    )).limit(1);
+  return prior;
 }
 
 export async function prepareSeedDispatch(tx: Tx, input: Layout & {
@@ -77,21 +163,66 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   )).for('update');
   const fingerprints = seedFingerprints(input);
   if (job.seedSeriesId && job.seedSeriesId !== series?.id) throw new Error('base_unavailable');
-  if (series) {
-    const recovered = series.hold === 'helper_downgraded' ||
-      (series.hold === 'paused' && series.holdReason === 'seeding_disabled');
-    if (series.pendingSnapshotDbId || (series.hold && !recovered) ||
-        series.layoutFingerprint !== fingerprints.layoutFingerprint || series.storageIdentity !== storageIdentity) {
-      if (job.seedSeriesId) throw new Error('base_unavailable');
-      return undefined;
-    }
-    if (recovered) await tx.update(backupSeedSeries).set({hold: null, holdReason: null, updatedAt: new Date()})
-      .where(eq(backupSeedSeries.id, series.id));
+  const policy = job.featureLinkId
+    ? await (await import('./featureConfigResolver')).resolveBackupConfigForDevice(deviceId)
+    : null;
+  if (job.featureLinkId && (policy?.featureLinkId !== job.featureLinkId || policy.configId !== configId)) {
+    if (job.seedSeriesId) throw new Error('seed_not_due');
+    return undefined;
   }
-  return { ...selection, storageIdentity, jobId, fingerprints, seriesId: series?.id ?? null,
-    priorCompleteBase: series?.epoch === 0 ? series.baseSnapshotDbId : null,
-    ordinal: series?.nextOrdinal ?? 1, baseEpoch: series?.epoch ?? 0,
-    sliceKind: series?.phase === 'reconciling' ? 'reconcile' as const : 'seed' as const };
+  const now = new Date();
+  const schedule = (policy?.settings?.schedule ?? {}) as BackupWindow;
+  const close = backupWindowCloseAt(schedule, now, policy?.resolvedTimezone);
+  const first = { ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
+    priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
+  if (close && close <= now) {
+    if (series || job.seedSeriesId) throw new Error('seed_window_closed');
+    return undefined;
+  }
+  if (!series) return first;
+
+  const layoutChanged = series.layoutFingerprint !== fingerprints.layoutFingerprint ||
+    series.storageIdentity !== storageIdentity;
+  const recovered = series.hold === 'helper_downgraded' || series.hold === 'waiting_for_window' ||
+    (series.hold === 'paused' && series.holdReason === 'seeding_disabled') ||
+    (series.hold === 'unsupported_destination' && layoutChanged);
+  if (series.pendingSnapshotDbId || (series.hold && !recovered)) {
+    if (job.seedSeriesId) throw new Error('seed_not_due');
+    return undefined;
+  }
+  if (series.nextEligibleAt && series.nextEligibleAt > now) throw new Error('seed_not_due');
+
+  // An ordinary backup can finish while seeding is disabled. Limit this to
+  // completions since opening so a layout restart may still retry from zero.
+  const stale = !layoutChanged && series.epoch === 0 && !series.baseSnapshotDbId &&
+    await priorComplete(tx, selection, series.openedAt);
+  if (layoutChanged || stale) {
+    await tx.update(backupSeedSeries).set({
+      phase: 'superseded', closedAt: now, updatedAt: now,
+      closeReason: layoutChanged ? 'layout_changed' : 'ordinary_backup_completed',
+    }).where(eq(backupSeedSeries.id, series.id));
+    if (stale) {
+      await tx.update(backupJobs).set({
+        seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
+      }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId)));
+      return first;
+    }
+    const [opened] = await tx.insert(backupSeedSeries).values({
+      ...selection, storageIdentity, ...fingerprints, phase: 'inventorying', restartedFromBytes: series.bytesCovered,
+    }).returning({id: backupSeedSeries.id});
+    if (!opened) throw new Error('base_unavailable');
+    return {...first, seriesId: opened.id};
+  }
+  if (recovered || series.filterFingerprint !== fingerprints.filterFingerprint) {
+    await tx.update(backupSeedSeries).set({
+      ...(recovered ? {hold: null, holdReason: null} : {}),
+      filterFingerprint: fingerprints.filterFingerprint, updatedAt: now,
+    }).where(eq(backupSeedSeries.id, series.id));
+  }
+  return { ...first, seriesId: series.id,
+    priorCompleteBase: series.epoch === 0 ? series.baseSnapshotDbId : null,
+    ordinal: series.nextOrdinal, baseEpoch: series.epoch,
+    sliceKind: series.phase === 'reconciling' ? 'reconcile' as const : 'seed' as const };
 }
 
 export async function stampSeedDispatch(
@@ -102,15 +233,7 @@ export async function stampSeedDispatch(
   if (plan.priorCompleteBase && !candidate) throw new Error('base_unavailable');
   if (!seriesId && !candidate) {
     // An ordinary full fallback (e.g. no *verified* base) is not a first backup.
-    const [prior] = await tx.select({id: backupSnapshots.id}).from(backupSnapshots)
-      .innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId)).where(and(
-        eq(backupSnapshots.orgId, plan.orgId), eq(backupSnapshots.deviceId, plan.deviceId),
-        eq(backupSnapshots.configId, plan.configId), isNull(backupSnapshots.seedDroppedAt),
-        sql`${backupJobs.featureLinkId} IS NOT DISTINCT FROM ${plan.featureLinkId}`,
-        sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${plan.backupMode}`,
-        inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
-        sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
-      )).limit(1);
+    const prior = await priorComplete(tx, plan);
     if (prior) return undefined;
     const [opened] = await tx.insert(backupSeedSeries).values({
       orgId: plan.orgId, configId: plan.configId, deviceId: plan.deviceId,
@@ -120,7 +243,7 @@ export async function stampSeedDispatch(
     if (!opened) throw new Error('base_unavailable');
     seriesId = opened.id;
   }
-  const block = buildSeedBlock({seriesId, ordinal, baseEpoch, sliceKind, ...fingerprints}, candidate);
+  const block = buildSeedBlock({seriesId, ordinal, baseEpoch, sliceKind, ...fingerprints}, candidate, plan.close);
   const [stamped] = await tx.update(backupJobs).set({
     seedSeriesId: seriesId, seedOrdinal: ordinal, seedBaseEpoch: baseEpoch, seedSliceKind: sliceKind,
     // A later run may need to open a series at publish. Keep its dispatch-time

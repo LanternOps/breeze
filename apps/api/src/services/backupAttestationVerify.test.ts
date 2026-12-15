@@ -541,7 +541,7 @@ it('commits verification with the seed still pending when settlement throws', as
       .toBe('verified');
     expect(settlePendingSeedSnapshot).toHaveBeenCalledWith('series', 'snap');
     expect(state).toMatchObject({status: 'verified', integrityStatus: 'attested', pendingSnapshotDbId: 'snap'});
-    expect(warn).toHaveBeenCalledWith('[BackupAttestation] Seed settlement deferred', {seriesId: 'series', snapshotDbId: 'snap'});
+    expect(warn).toHaveBeenCalledWith('[BackupAttestation] Seed settlement deferred', {seriesId: 'series', snapshotDbId: 'snap', error: new Error('sensitive query')});
   } finally {
     warn.mockRestore();
   }

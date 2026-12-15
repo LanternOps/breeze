@@ -37,9 +37,9 @@ it('requires an exact attested base after ordinal one', () => {
 });
 
 const input = {...layout, jobId: 'j', orgId: 'o', configId: 'c', deviceId: 'd'};
-function fakeTx(series: unknown[] = [], complete: unknown[] = []) {
+function fakeTx(series: unknown[] = [], complete: unknown[] = [], job: Record<string, unknown> = {}) {
   const rows = [
-    [{featureLinkId: null, backupMode: 'file', seedSeriesId: null, backupVersion: '1.0.0'}],
+    [{featureLinkId: null, backupMode: 'file', seedSeriesId: null, backupVersion: '1.0.0', ...job}],
     series, complete,
   ];
   const set = vi.fn();
@@ -123,4 +123,47 @@ it.each([null, '0.109.0', '0.110.0'])('shares the creation selection key for hel
       shared.mockRestore();
     }
   }
+});
+
+const openSeries = {
+  ...seedFingerprints(layout), id: 'series', storageIdentity: layout.storageIdentity,
+  epoch: 1, nextOrdinal: 2, baseSnapshotDbId: 'checkpoint', bytesCovered: 512,
+};
+
+it('bounds the seed command by the policy close including seconds already elapsed', () => {
+  const stamp = {...seedFingerprints(layout), ordinal: 1, seriesId: 'series', sliceKind: 'seed' as const, baseEpoch: 0};
+  const now = new Date('2026-01-01T09:54:10.001Z');
+  const end = new Date('2026-01-01T10:00:00Z');
+  expect(buildSeedBlock(stamp, null, end, now)).toMatchObject({sliceMaxSeconds: 349, windowClosesAt: end.toISOString()});
+  expect(() => buildSeedBlock(stamp, null, end, end)).toThrow('seed_window_closed');
+});
+
+it.each([null, 'unsupported_destination'])('supersedes layout changes, including hold %s', async hold => {
+  const {tx, set, values} = fakeTx([{...openSeries, layoutFingerprint: 'old', hold}]);
+  const plan = await prepareSeedDispatch(tx, input);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'layout_changed'}));
+  expect(values).toHaveBeenCalledWith(expect.objectContaining({...seedFingerprints(layout), restartedFromBytes: 512}));
+  expect(plan).toMatchObject({seriesId: 'opened', ordinal: 1, baseEpoch: 0, sliceKind: 'seed'});
+});
+
+it('updates only filters and keeps the existing checkpoint', async () => {
+  const {tx, set, values} = fakeTx([{...openSeries, filterFingerprint: 'old'}]);
+  expect(await prepareSeedDispatch(tx, input)).toMatchObject({seriesId: 'series', ordinal: 2, baseEpoch: 1});
+  expect(values).not.toHaveBeenCalled();
+  expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, updatedAt: expect.any(Date)});
+});
+
+it('supersedes an epoch-zero first attempt after an ordinary completion and clears the creation stamp', async () => {
+  const {tx, set, values} = fakeTx([{...openSeries, epoch: 0, nextOrdinal: 1, baseSnapshotDbId: null}],
+    [{id: 'complete'}], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, input);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'ordinary_backup_completed'}));
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: null, seedOrdinal: null}));
+  expect(plan).toMatchObject({seriesId: null, baseEpoch: 0, ordinal: 1});
+  expect(values).not.toHaveBeenCalled();
+});
+
+it('rechecks backoff at dispatch', async () => {
+  const {tx} = fakeTx([{...openSeries, nextEligibleAt: new Date(Date.now() + 60_000)}], [], {seedSeriesId: 'series'});
+  await expect(prepareSeedDispatch(tx, input)).rejects.toThrow('seed_not_due');
 });

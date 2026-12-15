@@ -405,6 +405,49 @@ async function createBreachEvent(
   }
 }
 
+// Same targeting as openSeedSql, evaluated for the monitor's particular
+// series. Device-wide health may instead have picked an older or stalled one.
+export async function seedGraceDays(orgId: string, deviceId: string): Promise<number> {
+  const [row] = await db.execute<{ days: number | null }>(sql`
+    select min(c.seed_overdue_grace_days) as days
+    from backup_sla_configs c
+    where c.org_id = ${orgId}::uuid and c.is_active and (
+      c.target_devices @> jsonb_build_array(${deviceId}::uuid) or exists (
+        select 1 from device_group_memberships m
+        join device_groups g on g.id = m.group_id and g.org_id = c.org_id
+        where m.org_id = c.org_id and m.device_id = ${deviceId}::uuid
+          and c.target_groups @> jsonb_build_array(g.id)
+      )
+    )
+  `);
+  return row?.days ?? 30;
+}
+
+// The first stalled or overdue selection releases the device's held RPO
+// events. UPDATE RETURNING serializes concurrent selections. Let a failed
+// publish abort the monitor transaction so the next pass can retry by id.
+export async function releaseHeldSeedBreaches(orgId: string, deviceId: string): Promise<void> {
+  const claimed = await db.execute<{
+    id: string; slaConfigId: string; slaConfigName: string; eventType: string;
+    details: unknown; alertOnBreach: boolean;
+  }>(sql`
+    update backup_sla_events e set notification_held = false
+    from backup_sla_configs c
+    where c.id = e.sla_config_id and c.org_id = e.org_id
+      and e.org_id = ${orgId}::uuid and e.device_id = ${deviceId}::uuid
+      and e.notification_held and e.resolved_at is null and e.event_type = 'rpo_breach'
+    returning e.id, e.sla_config_id as "slaConfigId", c.name as "slaConfigName",
+      e.event_type as "eventType", e.details, c.alert_on_breach as "alertOnBreach"
+  `);
+  for (const row of claimed) {
+    if (!row.alertOnBreach) continue;
+    await getEventBus().publish('backup.sla_breach', orgId, {
+      slaConfigId: row.slaConfigId, slaConfigName: row.slaConfigName, deviceId,
+      eventType: row.eventType, details: row.details,
+    }, 'backup-sla-worker', { priority: 'high', eventId: row.id });
+  }
+}
+
 // ── resolve-events ───────────────────────────────────────────────────────────
 
 async function resolveEvents(): Promise<{ resolved: number }> {
