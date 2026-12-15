@@ -199,7 +199,7 @@ it.each([true, false])('offers ticket creation and checks messaging permission (
   const { rerender } = render(<StartChatDialog {...props} />);
   await screen.findByText(copy.noAccount);
   expect(get('state')).toHaveAttribute('data-state', 'empty');
-  expect(get('create-ticket')).toHaveAttribute('href', '/tickets/new#orgId=o');
+  expect(get('create-ticket')).toHaveAttribute('href', '/tickets/new#orgId=o&deviceId=d');
   expect(can).toHaveBeenCalledWith('endpoint_messages', 'send');
   if (!allowed) return expect(screen.queryByTestId('start-chat-send-message')).toBeNull();
   fireEvent.click(get('send-message'));
