@@ -1394,6 +1394,19 @@ export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Runs ambient-`db` services on a transaction the caller already opened from
+ * the held context (`db.transaction(tx => …)`, `withFilterStatementTimeout`),
+ * so their statements run inside it and not on its parent. Like
+ * `withDbTransaction` it rebinds only the executor: the RLS GUCs and the access
+ * metadata are the held context's. `tx` must be open and must come from that
+ * context.
+ */
+export function runOnDbTransaction<T>(tx: Parameters<Parameters<typeof baseDb.transaction>[0]>[0], fn: () => Promise<T>): Promise<T> {
+  assertInTransaction('runOnDbTransaction');
+  return dbContextStorage.run(tx as unknown as typeof baseDb, fn);
+}
+
+/**
  * `withDbTransaction` for code that may run with no context held, such as a
  * helper shared by routes and workers. With none held, statements autocommit on
  * the bare pool, so a caught failure poisons nothing and `fn` just runs. It never

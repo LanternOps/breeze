@@ -1,4 +1,5 @@
 import type { FilterConditionGroup } from './filters';
+import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -66,6 +67,65 @@ export interface DeviceListPatchProjection {
   lastScannedAt: string | null;
   /** The later of lastInstalledAt and lastScannedAt (ISO 8601, UTC). */
   lastActivity: string | null;
+}
+
+/**
+ * `projections.onedrive` of a row: the device's reported OneDrive state
+ * (`onedrive_device_state`, one row per device), as the OneDrive page shows it.
+ * The `onedrive` projection takes no args. A device with no reported state has
+ * `reported: false` and every other field null.
+ */
+export interface DeviceListOneDriveProjection {
+  /** The device has reported a OneDrive state. */
+  reported: boolean;
+  signedIn: boolean | null;
+  filesOnDemandOn: boolean | null;
+  oneDriveVersion: string | null;
+  /** Known Folder Move folders the device reports. */
+  kfmFolders: number | null;
+  /** Of those, the folders reported as redirected. */
+  kfmRedirected: number | null;
+  /** At least one folder reported and every one redirected. */
+  kfmProtected: boolean | null;
+  /** Libraries mounted on the device. */
+  mountedCount: number | null;
+  /** Libraries the device's user is entitled to. */
+  entitledCount: number | null;
+  /** Mount drift entries. */
+  driftCount: number | null;
+  /** When the state was last reported (ISO 8601, UTC). */
+  lastReportedAt: string | null;
+}
+
+/** Args of the `admission` projection: the reviewed device group whose review list the rows' states come from. */
+export interface DeviceListAdmissionProjectionArgs {
+  groupId: string;
+}
+
+/**
+ * `projections.admission` of a row: the device in the group's review list
+ * (`GET /groups/:id/admissions`). `state` is null, and nothing else is set, for
+ * a device that is not in it, and for every device when the caller has no
+ * review list for the group.
+ */
+export interface DeviceListAdmissionProjection {
+  state: GroupAdmissionState | null;
+  decidedBy: { id: string; name: string } | null;
+  decidedAt: string | null;
+  /** The group's rule matches the device now. */
+  ruleMatches: boolean;
+  /** The group's `filter_revision` the state was read at: send it back with a decision. */
+  groupRevision: number | null;
+}
+
+/** One device an admission decision was resolved to, with what a person checks before deciding (`POST /devices/query/targets`). */
+export interface DeviceListReviewTarget {
+  id: string;
+  name: string;
+  orgName: string;
+  siteName: string | null;
+  enrolledAt: string | null;
+  state: GroupAdmissionState;
 }
 
 /** Args of the `fleetFinding` projection: the fleet finding whose current member devices the row is tested against. */

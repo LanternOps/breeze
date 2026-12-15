@@ -95,6 +95,15 @@ export type GroupAdmissionAction = 'admit' | 'dismiss' | 'remove' | 'undismiss' 
 
 export const GROUP_ADMISSION_ACTIONS: readonly GroupAdmissionAction[] = ['admit', 'dismiss', 'remove', 'undismiss', 'keep'];
 
+/** The review-list states each action is offered for. The route answers every device on its own. */
+export const GROUP_ADMISSION_ACTION_STATES: Readonly<Record<GroupAdmissionAction, readonly GroupAdmissionState[]>> = {
+  admit: ['proposed', 'pinned_unmatched', 'dismissed'],
+  dismiss: ['proposed', 'pinned_unmatched'],
+  remove: ['admitted', 'removal_proposed'],
+  keep: ['removal_proposed'],
+  undismiss: ['dismissed'],
+};
+
 /** The answer for one device of an admission request. */
 export type GroupAdmissionOutcome = 'ok' | 'not_member' | 'no_access' | 'not_admitted' | 'not_dismissed';
 
@@ -104,6 +113,13 @@ export interface GroupAdmissionCounts {
   removalProposed: number;
   dismissed: number;
   pinnedUnmatched: number;
+}
+
+/** A partner-wide group's counts in one organization. */
+export interface GroupAdmissionOrgCounts {
+  orgId: string;
+  orgName: string;
+  counts: GroupAdmissionCounts;
 }
 
 /** A device row of the review list: the Devices list row's identifying columns. */
@@ -133,6 +149,8 @@ export interface GroupAdmissionPage {
   data: GroupAdmissionDevice[];
   nextCursor: string | null;
   counts: GroupAdmissionCounts;
+  /** A partner-wide group only: the counts of each organization with a device in the list, by name. */
+  orgCounts?: GroupAdmissionOrgCounts[];
   /** The group's `filter_revision`: send it back with an admission request. */
   groupRevision: number;
 }
