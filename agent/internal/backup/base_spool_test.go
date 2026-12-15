@@ -294,12 +294,17 @@ func TestBaseSpoolLegacyWriteFailure(t *testing.T) {
 		}
 		p := newMockProvider()
 		storeManifest(t, p, &Snapshot{ID: "base", BackupIdentity: "mine", Files: []SnapshotFile{{SourcePath: "a"}}})
-		s, why, err := (baseSpoolOptions{dir: dir, budget: 1}).legacy(t.Context(), p, "mine")
+		cfg := baseSpoolOptions{dir: dir, budget: 1}
+		check := func(s *baseSpool, why string, err error) {
+			t.Helper()
+			if s != nil || full && (!errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ")) || !full && (why == "" || err != nil) {
+				t.Errorf("full=%t got %v %q %v", full, s, why, err)
+			}
+		}
+		check(cfg.legacy(t.Context(), p, "mine"))
+		check(cfg.server(t.Context(), p, "base", "mine", attestationOfStored(t, p, "base")))
 		if closeErr := dir.Close(); closeErr != nil {
 			t.Fatal(closeErr)
-		}
-		if s != nil || full && (!errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ")) || !full && (why == "" || err != nil) {
-			t.Errorf("full=%t got %v %q %v", full, s, why, err)
 		}
 	}
 }

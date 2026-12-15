@@ -85,7 +85,7 @@ func TestReplayJournal(t *testing.T) {
 
 func TestAppendOnly(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "journal")
-	j, _, err := openSnapshotJournalAt(p, "corpus", time.Hour, appendOnly)
+	j, _, err := openAppendOnlyForTest(t, p, "corpus", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestNoProductionAppendOnly(t *testing.T) {
 func TestReplayLastWinsAfterCompaction(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "journal")
 	func() {
-		j, _, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+		j, _, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,7 +239,7 @@ func TestAppendOnlyOverwriteCrash(t *testing.T) {
 		t.Run(map[bool]string{false: "retracted", true: "poisoned"}[failWrite], func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "journal")
-			j, _, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+			j, _, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,7 +257,7 @@ func TestAppendOnlyOverwriteCrash(t *testing.T) {
 			if len(j.entries)+len(j.verifications) != 0 {
 				t.Error("append-only retained per-file maps")
 			}
-			j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+			j, resumed, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
 			if err != nil || !resumed {
 				t.Fatal("resume", err)
 			}

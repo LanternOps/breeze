@@ -3,6 +3,8 @@ package backup
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
@@ -11,12 +13,16 @@ import (
 // dedicated private workspace under the journal's parent. The returned spool
 // owns its directory lock until Close, including when Drain is stopped early.
 type journalSpool struct {
+	evidenceSeq  *uint64 // set when attached to a writable journal
 	ownedDir     *extsort.Dir
+	dir          *extsort.Dir
+	budget       int
 	sorted       *extsort.Sorter
 	header       journalHeader
 	tornAt       int64
 	epoch        uint64
 	resumedBytes int64
+	tainted      taintedOrdinals
 }
 
 func replayJournal(path, spoolDir string) (*journalSpool, error) {
@@ -78,12 +84,18 @@ func (b *journalReplay) add(entry journalEntryLine, raw []byte, epoch uint64) er
 
 func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 	lines := b.lines
-	spool := &journalSpool{sorted: b.dir.New(b.budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
+	spool := &journalSpool{dir: b.dir, budget: b.budget, sorted: b.dir.New(b.budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
 	// A failed collapse can leave complete runs before the first failed
 	// write. Reclaim those immediately even when the workspace survives.
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, spool.Close())
+		}
+	}()
+	paths := newPathTaint(b.dir, b.budget, nil)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, paths.sorted.Close())
 		}
 	}()
 	var last []byte
@@ -96,9 +108,13 @@ func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 			return errInvalidWalkRecord
 		}
 		var entry struct {
-			Size int64 `json:"size"`
+			Size       int64  `json:"size"`
+			BackupPath string `json:"backupPath"`
 		}
 		if err := json.Unmarshal(last[offset:], &entry); err != nil {
+			return err
+		}
+		if err := paths.add(entry.BackupPath); err != nil {
 			return err
 		}
 		spool.resumedBytes += entry.Size
@@ -122,6 +138,10 @@ func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 	if err := lines.Close(); err != nil {
 		return nil, err
 	}
+	spool.tainted, err = paths.finish()
+	if err != nil {
+		return nil, err
+	}
 	return spool, nil
 }
 
@@ -136,6 +156,7 @@ func (s *journalSpool) Close() error {
 }
 
 func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
+	var ordinal uint64
 	return s.sorted.Drain(func(b []byte) error {
 		start := 4 + len(walkKey(b)) + 8
 		if start > len(b) {
@@ -148,6 +169,124 @@ func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 		if s.tornAt != noTornTail || walkOrder.Uint64(b[start-8:]) != s.epoch {
 			e.Verification = nil
 		}
+		e.tainted = s.tainted.has(ordinal)
+		if s.evidenceSeq != nil {
+			e.joinedSeq = *s.evidenceSeq
+		}
+		ordinal++
 		return visit(e)
+	})
+}
+
+// Stable sorting puts the listing before every manifest occurrence of
+// the same exact key. Keep only one bit per ordinal so diagnostics and
+// retractions can follow manifest order, including duplicate paths.
+func (v *resumeVerifier) confirmReplayObjects(items []string, snapshot *Snapshot) (err error) {
+	s := v.journal.replay
+	if s == nil {
+		return errors.New("missing journal replay for stored object confirmation")
+	}
+	paths := s.dir.New(s.budget, walkLess)
+	defer func() { err = errors.Join(err, paths.Close()) }()
+	for _, item := range items {
+		if err := paths.Add(spoolKey(item)); err != nil {
+			return err
+		}
+	}
+	for i, f := range snapshot.Files {
+		if !f.HasContent() || isReferenceEntry(f, snapshot.ID) {
+			continue
+		}
+		if err := paths.Add(walkOrder.AppendUint64(spoolKey(f.BackupPath), uint64(i))); err != nil {
+			return err
+		}
+	}
+	missing := make(taintedOrdinals, (len(snapshot.Files)+63)/64)
+	count, first := 0, len(snapshot.Files)
+	var listed string
+	haveListed := false
+	if err := paths.Drain(func(b []byte) error {
+		key := walkKey(b)
+		tail := b[4+len(key):]
+		if len(tail) == 0 {
+			listed = string(key)
+			haveListed = true
+			return nil
+		}
+		if !haveListed || string(key) != listed {
+			i := walkOrder.Uint64(tail)
+			missing.mark(i)
+			first = min(first, int(i))
+			count++
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if count == 0 {
+		return nil
+	}
+	if err := v.recordMissingReplay(snapshot.Files, missing); err != nil {
+		return err
+	}
+	return fmt.Errorf("%d objects of snapshot %s are missing from storage (first: %s), nothing was published; the next run uploads them again", count, snapshot.ID, snapshot.Files[first].BackupPath)
+}
+
+func spoolKey(key string) []byte {
+	return append(walkOrder.AppendUint32(nil, uint32(len(key))), key...)
+}
+
+// The open-time replay predates this run's uploads. Only on a failed
+// listing comparison, read the completed lines once for ALL missing keys.
+// Stable sorting groups each key's history before its ordinal requests.
+// A second sort restores manifest order before appending missing verdicts.
+func (v *resumeVerifier) recordMissingReplay(files []SnapshotFile, missing taintedOrdinals) (err error) {
+	s := v.journal.replay
+	history := s.dir.New(s.budget, walkLess)
+	ordered := s.dir.New(s.budget, func(a, b []byte) bool { return walkOrder.Uint64(a) < walkOrder.Uint64(b) })
+	defer func() {
+		v.journal.current = nil
+		err = errors.Join(err, history.Close(), ordered.Close())
+	}()
+	_, err = scanJournal(v.journal.path, func(line journalEntryLine, raw []byte, _ uint64) error {
+		b := append(spoolKey(journalEntryKey(line.SnapshotFile)), 0)
+		return history.Add(append(b, raw...))
+	})
+	if err != nil {
+		return err
+	}
+	for i, f := range files {
+		if missing.has(uint64(i)) {
+			b := append(spoolKey(journalEntryKey(f)), 1)
+			if err := history.Add(walkOrder.AppendUint64(b, uint64(i))); err != nil {
+				return err
+			}
+		}
+	}
+	var lastKey string
+	var last []byte
+	if err := history.Drain(func(b []byte) error {
+		key := walkKey(b)
+		tail := b[4+len(key):]
+		if tail[0] == 0 {
+			lastKey, last = string(key), tail[1:]
+			return nil
+		}
+		if last != nil && lastKey == string(key) {
+			return ordered.Add(append(tail[1:], last...))
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	return ordered.Drain(func(b []byte) error {
+		var line journalEntryLine
+		if err := json.Unmarshal(b[8:], &line); err != nil {
+			return err
+		}
+		v.journal.current = &line
+		_ = v.journal.recordVerification(line.SnapshotFile, journalVerification{StoredObjectCheck: storedCheckMissing, VerifiedAt: now, BaseGeneration: v.generation})
+		return nil
 	})
 }
