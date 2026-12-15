@@ -384,9 +384,10 @@ describe('flow AI tools — document v2 (#13824)', () => {
 
   it('the document schema tells the model about triggers and the quiet period', () => {
     for (const name of ['draft_flow', 'validate_flow']) {
-      const props = tools().get(name)!.definition.input_schema.properties as Record<string, { description: string }>;
-      expect(props.document!.description).toContain('triggers');
-      expect(props.document!.description).toContain('quietPeriodMinutes');
+      const props = tools().get(name)!.definition.input_schema.properties as Record<string, { description: string; properties: Record<string, { description: string }> }>;
+      expect(props.document!.description).toContain('version 2');
+      expect(props.document!.properties.triggers!.description).toContain("kind:'webhook'");
+      expect(props.document!.properties.quietPeriodMinutes!.description).toContain('default 60');
     }
   });
 });
