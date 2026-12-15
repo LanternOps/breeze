@@ -204,14 +204,16 @@ func (v *resumeVerifier) confirmReplayObjects(items []string, snapshot *Snapshot
 	missing := make(taintedOrdinals, (len(snapshot.Files)+63)/64)
 	count, first := 0, len(snapshot.Files)
 	var listed string
+	haveListed := false
 	if err := paths.Drain(func(b []byte) error {
 		key := walkKey(b)
 		tail := b[4+len(key):]
 		if len(tail) == 0 {
 			listed = string(key)
+			haveListed = true
 			return nil
 		}
-		if string(key) != listed {
+		if !haveListed || string(key) != listed {
 			i := walkOrder.Uint64(tail)
 			missing.mark(i)
 			first = min(first, int(i))

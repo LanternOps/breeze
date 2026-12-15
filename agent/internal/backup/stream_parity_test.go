@@ -818,6 +818,8 @@ func TestReplayStoredConfirmation(t *testing.T) {
 		{SourcePath: "a", BackupPath: "snapshots/42/files/a"},
 		{SourcePath: "absent", BackupPath: "snapshots/42/files/present"},
 		{SourcePath: "ref", BackupPath: "snapshots/1/files/ref"},
+		// A malformed regular file still needs a listed object, even for an empty key.
+		{SourcePath: "empty-key", BackupPath: ""},
 	}
 	var expected string
 	var expectedBytes []byte
@@ -850,7 +852,7 @@ func TestReplayStoredConfirmation(t *testing.T) {
 			v := newResumeVerifier(j, p, "42")
 			v.reliedOnCachedStored = true
 			err = v.confirmStoredBeforePublish(p, &Snapshot{ID: "42", Files: files})
-			if err == nil || !strings.Contains(err.Error(), "2 objects") || !strings.Contains(err.Error(), "first: "+files[0].BackupPath) {
+			if err == nil || !strings.Contains(err.Error(), "3 objects") || !strings.Contains(err.Error(), "first: "+files[0].BackupPath) {
 				t.Fatal(err)
 			}
 			data, readErr := os.ReadFile(path)
