@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
@@ -136,9 +136,13 @@ describe('TicketWorkbench reply notifications', () => {
     setViewport(true);
     mockApi(withReply());
     const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
-    await screen.findByTestId('ticket-comment-reply');
-    expect(readPosts()).toHaveLength(1);
-    rerender(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-comment-reply')).toBeVisible();
+    await waitFor(() => expect(readPosts()).toHaveLength(1));
+
+    // Reload the same reply so the visibility effect runs again before we check for duplicates.
+    mockApi({ ...withReply(), subject: 'Printer still down' });
+    await act(async () => rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />));
+    expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Printer still down');
     expect(readPosts()).toHaveLength(1);
   });
 
@@ -148,13 +152,13 @@ describe('TicketWorkbench reply notifications', () => {
     const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-workbench-tab-details'));
     mockApi(withReply());
-    rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />);
-    const reply = await screen.findByTestId('ticket-comment-reply');
+    await act(async () => rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />));
+    const reply = screen.getByTestId('ticket-comment-reply');
     expect(reply).not.toBeVisible();
     expect(readPosts()).toHaveLength(0);
     fireEvent.click(screen.getByTestId('ticket-workbench-tab-conversation'));
     expect(reply).toBeVisible();
-    expect(readPosts()).toHaveLength(1);
+    await waitFor(() => expect(readPosts()).toHaveLength(1));
   });
 });
 
