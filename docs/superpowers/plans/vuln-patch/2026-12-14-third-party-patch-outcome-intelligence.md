@@ -1,3 +1,7 @@
+---
+tracking_issue: LanternOps/breeze#14129
+---
+
 # Third-Party Patch Outcome Intelligence — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended)
