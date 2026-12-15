@@ -98,6 +98,13 @@ async function emailRoles(ticketId: string) {
     .orderBy(asc(ticketComments.createdAt), asc(ticketComments.id)) as Promise<Array<{ stored: string; shown: string }>>;
 }
 
+/** How the pipeline disposed of one message. */
+async function disposition(n: NormalizedInboundEmail) {
+  const [row] = await admin().select({ status: ticketEmailInbound.parseStatus }).from(ticketEmailInbound)
+    .where(eq(ticketEmailInbound.providerMessageId, n.providerMessageId));
+  return row?.status;
+}
+
 const REQUESTER = { stored: 'requester', shown: 'requester' };
 const PARTICIPANT = { stored: 'participant', shown: 'participant' };
 
@@ -230,8 +237,13 @@ describe('who is not the requester', () => {
 
   runDb('an unverified reply is held, not attributed', async () => {
     const { t, first } = await convertedTicket();
-    await ingest(replyTo(t, first, `pat@${fx.domain}`, { senderAuth: { verified: false } as NormalizedInboundEmail['senderAuth'] }));
+    const held = replyTo(t, first, `pat@${fx.domain}`, { senderAuth: { verified: false } as NormalizedInboundEmail['senderAuth'] });
+    await ingest(held);
+    expect(await disposition(held)).toBe('quarantined');
     expect(await emailRoles(t.id)).toEqual([]);
+    // The control: the same reply, verified, is attributed.
+    await ingest(replyTo(t, first, `pat@${fx.domain}`));
+    expect(await emailRoles(t.id)).toEqual([REQUESTER]);
   });
 
   runDb('partner staff whose address opened the ticket stays a technician', async () => {
@@ -254,7 +266,7 @@ describe('organization scope', () => {
   const moveTo = (ticketId: string, orgId: string) => withSystemDbAccessContext(() =>
     moveTicketOrg(ticketId, orgId, { kind: 'user', userId: fx.staffId, name: 'Sam Rivera' }));
 
-  runDb.each(['domain', 'contact', 'login'] as const)(
+  runDb.each(['domain', 'paused domain', 'contact', 'login'] as const)(
     'after a move, an address known only in the old organization by its %s is a participant', async (known) => {
       const target = (await createOrganization({ partnerId: fx.partnerId }))!;
       const address = `pat@${fx.domain}`;
@@ -266,6 +278,7 @@ describe('organization scope', () => {
       if (known === 'login') await admin().insert(portalUsers).values({ orgId: fx.orgId, email: address, name: 'Pat', status: 'active' });
       await admin().update(tickets).set({ emailThreadKey: first.messageId }).where(eq(tickets.id, t.id));
       await ingest(replyTo(t, first, address));
+      if (known === 'paused domain') await admin().insert(customerEmailDomains).values({ partnerId: fx.partnerId, orgId: fx.orgId, domain: fx.domain, isActive: false });
       await moveTo(t.id, target.id);
       await ingest(replyTo(t, first, address, { text: 'After the move.' }));
       expect(await emailRoles(t.id)).toEqual([REQUESTER, PARTICIPANT]);
@@ -287,7 +300,9 @@ describe('organization scope', () => {
     await ingest(first);
     const t = await convertQueued();
     // The subject token alone still admits nobody unknown: the message waits for review.
-    await ingest(replyTo(t, { ...first, messageId: undefined }, `pat@${fx.domain}`, { inReplyTo: undefined, references: [] }));
+    const tokenOnly = replyTo(t, first, `pat@${fx.domain}`, { inReplyTo: undefined, references: [] });
+    await ingest(tokenOnly);
+    expect(await disposition(tokenOnly)).toBe('quarantined');
     expect(await emailRoles(t.id)).toEqual([]);
     // Our first reply by email stamps the anchor the customer's client answers to.
     await admin().update(tickets).set({ emailThreadKey: `<ticket-${t.id}@tickets.test>` }).where(eq(tickets.id, t.id));
@@ -295,10 +310,19 @@ describe('organization scope', () => {
     expect(await emailRoles(t.id)).toEqual([REQUESTER]);
   });
 
-  runDb('another partner\'s records for the address say nothing about this ticket', async () => {
+  runDb('an address known in the ticket\'s organization and in another one is its requester', async () => {
+    const other = (await createOrganization({ partnerId: fx.partnerId }))!;
+    const { t, first } = await convertedTicket();
+    await addContact(`Pat@${fx.domain}`, other.id);
+    await ingest(replyTo(t, first, `pat@${fx.domain}`));
+    expect(await emailRoles(t.id)).toEqual([REQUESTER]);
+  });
+
+  runDb.each(['contact', 'login'] as const)('another partner\'s %s for the address says nothing about this ticket', async (known) => {
     const otherPartner = (await createPartner())!;
     const otherOrg = (await createOrganization({ partnerId: otherPartner.id }))!;
-    await addContact(`pat@${fx.domain}`, otherOrg.id);
+    if (known === 'contact') await addContact(`pat@${fx.domain}`, otherOrg.id);
+    else await admin().insert(portalUsers).values({ orgId: otherOrg.id, email: `pat@${fx.domain}`, name: 'Pat', status: 'active' });
     const first = mail(`pat@${fx.domain}`);
     await ingest(first);
     const t = await convertQueued();

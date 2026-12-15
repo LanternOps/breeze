@@ -1124,9 +1124,9 @@ function warnLostClaim(
  * #4176 W05 (#12388): does this message's verdict NAME its sender, so the From
  * address may be attributed to a person? The one predicate every reply
  * attribution rests on (the contact stamp, the portal-login attribution and the
- * submitter-address match), so they cannot drift. Needs a `verified` verdict (the caller is already past
- * the R4 gate; this re-checks it so attribution never rides on an
- * unauthenticated From; intake also records it as `sender_verified` on every
+ * submitter-address match), so they cannot drift. Needs a `verified` verdict
+ * (the caller is already past the R4 gate; this re-checks it so attribution
+ * never rides on an unauthenticated From; intake also records it as `sender_verified` on every
  * row, the AI reply release gate's requester evidence) whose provenance shows the receiving system
  * authenticated the From domain (`senderAuthNamesSender`, the same rule the
  * ticket's requester verification applies). An `exchange-internal` or
@@ -1174,7 +1174,7 @@ async function appendInboundComment(
   // #14084: the ticket may name nobody and still record who asked. After the
   // staff check, because a staff-forwarded ticket records the staff address.
   if (role === 'participant' && verdictNamesSender(n)
-    && await isSubmitterReply(n.from, ticket, partnerId, senderResolver)) role = 'requester';
+    && await isSubmitterReply(n.from, ticket, partnerId)) role = 'requester';
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
     authorRole: role,
