@@ -24,6 +24,44 @@ export class ManifestBindingError extends Error {
 }
 
 export type ManifestLimits = Partial<Record<'rootBytes' | 'singleBytes' | 'partCount' | 'partDecodedBytes' | 'totalDecodedBytes', number>>;
+// Format ceilings are independent of the operator's work budget.
+const formatLimits = {
+  rootBytes: 1 << 20, partCount: 512,
+  partDecodedBytes: 32 << 20, totalDecodedBytes: 16 * 2 ** 30,
+} as const satisfies ManifestLimits;
+
+const budgetSettings = {
+  manifest_bytes: 'BACKUP_MANIFEST_MAX_DECODED_BYTES',
+  manifest_time: 'BACKUP_MANIFEST_TIME_BUDGET_MS',
+  run_deadline: 'BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS',
+};
+
+export class ManifestBudgetError extends ManifestSourceError {
+  constructor(readonly reason: keyof typeof budgetSettings) {
+    super('over_limit');
+  }
+
+  get setting() { return budgetSettings[this.reason]; }
+}
+
+function positiveInteger(value: string | undefined, fallback: number) {
+  if (!value || !/^\d+$/.test(value.trim())) return fallback;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+}
+
+// 5M × 616 B = 3.08 GB, about 26 min at 2 MB/s including scanning.
+export function manifestReadOptions(deadlineMs?: number) {
+  return {
+    limits: formatLimits,
+    budget: {
+      deadlineMs,
+      maxBytes: positiveInteger(process.env.BACKUP_MANIFEST_MAX_DECODED_BYTES, 4 * 2 ** 30),
+      maxMs: positiveInteger(process.env.BACKUP_MANIFEST_TIME_BUDGET_MS, 3_600_000),
+    },
+  };
+}
+
 type Reader = { open(key: string, maxBytes: number): Promise<NodeJS.ReadableStream> };
 type Digest = { size: number; sha256: string };
 type Part = { ordinal: number; bytes: number; decodedBytes: number; sha256: string };
@@ -58,8 +96,8 @@ function classify(data: Buffer, id: string, limits: ManifestLimits): Files | nul
   if (!exact(f, 'encoding entries decodedBytes decodedSha256 parts') ||
       f.encoding !== 'gzip-snapshot-json-v1' || !digest(f.decodedSha256) ||
       typeof f.entries !== 'number' || !Number.isSafeInteger(f.entries) || f.entries < 0 ||
-      typeof f.decodedBytes !== 'number' || f.decodedBytes < 1 || f.decodedBytes > 16 * 2 ** 30 ||
-      !Array.isArray(f.parts) || !f.parts.length || f.parts.length > 512) throw invalid;
+      typeof f.decodedBytes !== 'number' || f.decodedBytes < 1 || f.decodedBytes > formatLimits.totalDecodedBytes ||
+      !Array.isArray(f.parts) || !f.parts.length || f.parts.length > formatLimits.partCount) throw invalid;
 
   // JSON.parse already checked the grammar. Count all member separators outside
   // strings: any duplicate (even escaped) adds one beyond the exact schema.
@@ -73,7 +111,7 @@ function classify(data: Buffer, id: string, limits: ManifestLimits): Files | nul
     else if (c === '.' || c === 'e' || c === 'E') throw invalid;
   }
   if (members !== 8 + 4 * f.parts.length) throw invalid;
-  const cut = bound(limits.partDecodedBytes, 32 << 20);
+  const cut = bound(limits.partDecodedBytes, formatLimits.partDecodedBytes);
   let total = 0;
   for (const [i, p] of f.parts.entries()) {
     if (!exact(p, 'ordinal bytes decodedBytes sha256') || p.ordinal !== i || !digest(p.sha256) ||
@@ -83,7 +121,8 @@ function classify(data: Buffer, id: string, limits: ManifestLimits): Files | nul
     total += p.decodedBytes;
   }
   if (total !== f.decodedBytes) throw invalid;
-  if (total > bound(limits.totalDecodedBytes, 16 * 2 ** 30) || f.parts.length > bound(limits.partCount, 512)) {
+  if (total > bound(limits.totalDecodedBytes, formatLimits.totalDecodedBytes) ||
+      f.parts.length > bound(limits.partCount, formatLimits.partCount)) {
     throw new ManifestSourceError('over_limit');
   }
   return f as Files;
@@ -268,10 +307,15 @@ async function* inflate(stored: Buffer, expected: number): AsyncGenerator<Buffer
 }
 
 export async function openManifestSource(
-  read: Reader, snapshotId: string, opts: { limits?: ManifestLimits; expected?: Digest } = {},
+  read: Reader, snapshotId: string, opts: {
+    limits?: ManifestLimits;
+    expected?: Digest;
+    budget?: ReturnType<typeof manifestReadOptions>['budget'];
+  } = {},
 ): Promise<ManifestSource> {
+  const started = Date.now();
   const limits = opts.limits ?? {};
-  const threshold = bound(limits.rootBytes, 1 << 20);
+  const threshold = bound(limits.rootBytes, formatLimits.rootBytes);
   const cap = Math.min(opts.expected?.size ?? MANIFEST_STREAM_MAX_BYTES, MANIFEST_STREAM_MAX_BYTES);
   const rootKey = backupSnapshotManifestKey(snapshotId);
   const root = { size: 0, sha256: '' };
@@ -337,16 +381,30 @@ export async function openManifestSource(
     const counter = entryCounter(doc.entries);
     const decoded = createHash('sha256');
     let length = 0;
+    // Only v4 is interruptible. Charge actual output across all parts, never
+    // trusting a declaration or using stored size as a proxy for work.
+    function checkBudget() {
+      const budget = opts.budget;
+      if (!budget) return;
+      const now = Date.now();
+      if (budget.deadlineMs !== undefined && now >= budget.deadlineMs) throw new ManifestBudgetError('run_deadline');
+      if (now - started >= budget.maxMs) throw new ManifestBudgetError('manifest_time');
+      if (length > budget.maxBytes) throw new ManifestBudgetError('manifest_bytes');
+    }
     for (const part of doc.parts) {
+      checkBudget();
       const stored = await fetchPart(read, segmentKeys[part.ordinal]!, part);
+      checkBudget();
       for await (const chunk of inflate(stored, part.decodedBytes)) {
         length += chunk.length;
+        checkBudget();
         decoded.update(chunk);
         try { counter.write(chunk); }
         catch (cause) { throw new ManifestSourceError('logical_mismatch', cause); }
         yield chunk;
       }
     }
+    checkBudget();
     if (length !== doc.decodedBytes || decoded.digest('hex') !== doc.decodedSha256) throw new ManifestSourceError('logical_mismatch');
     try { counter.finish(); }
     catch (cause) { throw new ManifestSourceError('logical_mismatch', cause); }

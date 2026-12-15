@@ -127,6 +127,17 @@ function manifestOnly(object: { sha256: string; size: number }, parentProviderSn
 describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
   beforeEach(() => recordBackupAttestationMock.mockReset());
 
+  it.each([null, 'parent'])('retries over-budget v4 (parent=%s)', async parent => {
+    vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1');
+    const { root, segments } = v4Fixture(SID, manifest, 1);
+    const { d } = deps({
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, parent),
+      objects: { [`snapshots/${SID}/manifest.json`]: root, ...Object.fromEntries(segments) },
+    });
+    const result = await verifySnapshotAttestation('snap-db-1', d).finally(() => vi.unstubAllEnvs());
+    expect(result).toEqual({ outcome: 'retry', reason: 'manifest_over_server_limit' });
+  });
+
   it.each([null, 'parent'])('manifest characterization parent=%s', async parent => {
     const fixture = v4Fixture(SID, manifest, 1);
     for (const bytes of [manifest, fixture.root]) {

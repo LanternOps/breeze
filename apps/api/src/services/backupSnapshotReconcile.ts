@@ -16,7 +16,7 @@ import {
   backupSnapshotRootPrefix,
 } from './backupSnapshotStorage';
 import { scanManifest } from './backupManifestScanner';
-import { openManifestSource, type ManifestSource } from './backupManifestSource';
+import { manifestReadOptions, openManifestSource, type ManifestSource } from './backupManifestSource';
 import {
   keyRootForNewSnapshot,
   keyRootId,
@@ -1227,7 +1227,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
       const storage = { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root };
       const manifest = await openManifestSource({
         open: (key, maxBytes) => openRootedObjectStream(storage, key, maxBytes),
-      }, entry.snapshotId);
+      }, entry.snapshotId, manifestReadOptions());
       result = await manifestToCommandResult({
         snapshotId: entry.snapshotId,
         manifest,

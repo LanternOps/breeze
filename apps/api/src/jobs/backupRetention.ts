@@ -53,7 +53,7 @@ import {
   openRootedObjectStream,
   type RootedStorage,
 } from '../services/backupRootedStorage';
-import { openManifestSource } from '../services/backupManifestSource';
+import { ManifestBudgetError, manifestReadOptions, openManifestSource } from '../services/backupManifestSource';
 import { scanManifest } from '../services/backupManifestScanner';
 import {
   BACKUP_SNAPSHOT_ROOT_DIR,
@@ -1291,8 +1291,8 @@ const BACKUP_GC_SUPPORTED_PROVIDERS = new Set(['s3', 'local']);
 //   retiredSwept — retirement rows CONFIRMED fully gone from a fresh listing
 //     this run (durable, via swept_at — see the two-pass rule below).
 //   orphansSwept — best-effort per-run metric (no DB row to confirm against).
-//   deferredIdentities — identities that ran today's (pre-D18) algorithm only
-//     this run (legacy helper and/or unresolved NULL-identity rows).
+//   deferredIdentities — units with restricted reclamation (legacy helper,
+//     alias, fence, unresolved NULL identity) or skipped for a v4 read budget.
 //   unreachableIdentities — storage_identity values with rows but no current
 //     config producing that identity (visibility only; see logUnreachableStorageIdentities).
 export type BackupGcResult = {
@@ -1311,8 +1311,8 @@ export type BackupGcResult = {
 
 export type BackupGcRunOptions = {
   // #12061: wall-clock deadline (epoch ms). Checked between storage
-  // identities, never inside one, so a run can overrun it by at most one
-  // identity's sweep. The first identity always runs.
+  // identities and during v4 reads. Always start the first identity and
+  // allow single-object reads to finish even if they overrun the deadline.
   deadlineMs?: number;
   // A `resumeCursor` from an earlier run. The sweep starts at that identity
   // and wraps around to the ones before it, so a run that keeps stopping early
@@ -1868,7 +1868,7 @@ export function resolveBackupGcLiveSetMaxBytes(): number {
 }
 
 class MarkFailure extends Error {
-  constructor(readonly reason: BackupGcBlockReason) {
+  constructor(readonly reason: BackupGcBlockReason | ManifestBudgetError) {
     super('mark phase failed — see prior log line for the specific snapshot/manifest');
   }
 }
@@ -1897,6 +1897,7 @@ async function markLiveBackupObjects<T extends LiveKeyBuilder>(
   live: T,
   groups?: ReadonlyMap<string, BackupGcSnapshotSummary>,
   originGuard?: BackupGcOriginGuard,
+  deadlineMs?: number,
 ): Promise<T | MarkFailure> {
   // Throws BackupGcLiveSetBudgetError rather than let the set grow past maxBytes.
   const addLive = (key: string): void => live.add(key, fingerprintGroup(key, groups));
@@ -1918,7 +1919,7 @@ async function markLiveBackupObjects<T extends LiveKeyBuilder>(
       addLive(backupLayoutManifestKey(snapshotId));
       const source = await openManifestSource({
         open: (key, maxBytes) => openRootedObjectStream(storage, key, maxBytes),
-      }, snapshotId);
+      }, snapshotId, manifestReadOptions(deadlineMs));
       const scanned = await scanManifest(source.stream, {
         onEntry(entry, index) {
           const backupPath = entryBackupPath(entry, index);
@@ -1944,6 +1945,10 @@ async function markLiveBackupObjects<T extends LiveKeyBuilder>(
         throw new Error(`manifest declares snapshot ${scanned.id}`);
       }
     } catch (error) {
+      if (error instanceof ManifestBudgetError) {
+        console.warn(`[BackupGC] Snapshot ${snapshotId} deferred (${error.reason}). Read restarts next cycle. For legitimate work raise ${error.setting}.`);
+        return new MarkFailure(error);
+      }
       const kind = error instanceof Error ? error.name : 'non-Error';
       console.error(
         `[BackupGC] Manifest of snapshot ${snapshotId} (key ${manifestKey}) could not be read or marked (${kind}) — ` +
@@ -2276,6 +2281,7 @@ async function sweepStorageIdentity(
   // #7081: throws on a manifest reference that crosses key roots (the
   // caller skips the whole identity).
   originGuard?: BackupGcOriginGuard,
+  deadlineMs?: number,
 ): Promise<{
   deleted: number;
   retiredSweptIds: string[]; // retirement row ids CONFIRMED fully gone from THIS run's fresh listing
@@ -2564,7 +2570,7 @@ async function sweepStorageIdentity(
   async function markUnit(roots: Set<string>) {
     const budget = resolveBackupGcLiveSetMaxBytes();
     const builder = runHash ? new HashedLiveKeySet(budget, runHash) : new ExactLiveKeySet(budget);
-    const liveSet = await markLiveBackupObjects(identity, roots, builder, ownGroups, rowRootedGuard);
+    const liveSet = await markLiveBackupObjects(identity, roots, builder, ownGroups, rowRootedGuard, deadlineMs);
     if (liveSet instanceof MarkFailure) throw liveSet;
     for (const key of fenceProtection?.extraLiveKeys ?? []) liveSet.addExtra(key, fingerprintGroup(key, ownGroups));
     liveSet.seal();
@@ -2881,6 +2887,8 @@ export const __backupGcTestHooks: {
   afterFenceRead?: (identity: BackupGcStorageIdentity) => Promise<void>;
 } = {};
 
+type FenceRefCache = Map<string, Set<string> | 'unresolved' | MarkFailure>;
+
 /**
  * Keys referenced by erasure-fenced snapshots on one physical identity,
  * OUTSIDE each snapshot's own prefix. A fenced snapshot is never a sweep group
@@ -2905,14 +2913,19 @@ async function resolveErasureFencedReferences(
   physicalKey: string,
   fencedSnapshotIds: Iterable<string>,
   groups: Map<string, BackupGcSnapshotSummary>,
-  cache: Map<string, Set<string> | 'unresolved'>,
+  cache: FenceRefCache,
   nowMs: number,
   // #7081: the root each fenced id's targets record (NULL = legacy, see
   // erasureTargetKeyRoot). A fenced manifest is read only under its own
   // root; one with an unreadable or ambiguous root stays unresolved.
   fenceRoots: ReadonlyMap<string, ReadonlyArray<{ keyLayout: unknown; keyPrefix: unknown }>>,
+  deadlineMs?: number,
 ): Promise<{ liveKeys: Set<string>; unresolved: string[] }> {
   const fencedIds = [...new Set(fencedSnapshotIds)];
+  for (const id of fencedIds) {
+    const prior = cache.get(id);
+    if (prior instanceof MarkFailure) throw prior;
+  }
   const listed = fencedIds.filter((id) => groups.get(id)?.manifestItem && !cache.has(id));
   const pending: string[] = [];
   for (const snapshotId of listed) {
@@ -2950,8 +2963,14 @@ async function resolveErasureFencedReferences(
       // No origin guard: an erased org's snapshot is never restored again,
       // so its references only need protecting under its own root.
       const collector = new ExternalRefCollector(resolveBackupGcLiveSetMaxBytes(), bareSnapshotKey(snapshotId));
-      const marked = await markLiveBackupObjects(storage, [snapshotId], collector);
+      const marked = await markLiveBackupObjects(storage, [snapshotId], collector, undefined, undefined, deadlineMs);
       if (marked instanceof MarkFailure) {
+        // Only units depending on this fence must defer. Retry next run
+        // without persisting an unreadable-object backoff or partial refs.
+        if (marked.reason instanceof ManifestBudgetError) {
+          cache.set(snapshotId, marked);
+          throw marked;
+        }
         const attempts = await withSystemDbAccessContext(() =>
           recordFenceRefsUnreadable(physicalKey, snapshotId, 'manifest fetch/parse failed', nowMs));
         const message = '[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred';
@@ -2971,7 +2990,7 @@ async function resolveErasureFencedReferences(
   for (const snapshotId of fencedIds) {
     const entry = cache.get(snapshotId);
     if (entry === 'unresolved') unresolved.push(snapshotId);
-    else if (entry) for (const key of entry) liveKeys.add(key);
+    else if (entry instanceof Set) for (const key of entry) liveKeys.add(key);
   }
   return { liveKeys, unresolved };
 }
@@ -3439,7 +3458,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
           : listedIdsKey(physicalKey, root),
         new Set(groups.keys()),
       );
-      const fencedRefsCache = new Map<string, Set<string> | 'unresolved'>();
+      const fencedRefsCache: FenceRefCache = new Map();
       const originGuard = originGuardFor(root, keyRoots);
 
       // Rule 3: listed here, recorded under another root.
@@ -3462,6 +3481,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
         }
         unitsAccounted++;
         const unit = gcUnitStorage(identity, root);
+        let identityDeferred = false;
 
         try {
           await __backupGcTestHooks.beforeIdentityState?.(identity);
@@ -3487,7 +3507,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
           const fencedForeignIds = fencedIdsForeignTo(fences.snapshotSubjects, identity.orgId, unitOwnedSnapshotIds);
           const fencedRefs = await resolveErasureFencedReferences(
             rootStorage, physicalKey, fences.snapshotSubjects.keys(), groups, fencedRefsCache, nowMs,
-            fences.snapshotRoots,
+            fences.snapshotRoots, options.deadlineMs,
           );
           const fenceProtection = {
             unresolved: fencedRefs.unresolved.length > 0,
@@ -3522,7 +3542,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
               snapshotIds: fencedRefs.unresolved.slice(0, 10),
             });
           }
-          const identityDeferred = state.legacyHelper.deferred || aliasDeferred || fenceRefsDeferred;
+          identityDeferred = state.legacyHelper.deferred || aliasDeferred || fenceRefsDeferred;
           if (identityDeferred) deferredIdentities++; // counted once per unit regardless of how many reasons apply
           if (state.legacyHelper.deferred) {
             console.warn(`[BackupGC] identity ${unit.label}: reclamation deferred (legacy helper ${state.legacyHelper.deviceId} ${state.legacyHelper.version})`);
@@ -3615,7 +3635,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
             nowMs, deletesRemaining, graceMs, orphanWindowMs, manifestlessWindowMs,
             identityDeferred,
             fenceProtection,
-            originGuard,
+            originGuard, options.deadlineMs,
           );
 
           if (identityResult.unresolvedNullIdentityCount > 0) {
@@ -3661,6 +3681,14 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
             recordBackupGcUnit('swept', 'none');
           }
         } catch (error) {
+          const failure = error instanceof MarkFailure ? error.reason
+            : error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'sweep_error';
+          if (failure instanceof ManifestBudgetError) {
+            skippedIdentities++;
+            if (!identityDeferred) deferredIdentities++;
+            recordBackupGcUnit('deferred', failure.reason);
+            continue;
+          }
           // A sweep abort here is a fail-closed failure path — an unfetchable
           // or unparseable manifest, or a delete/other sweep error (a failed
           // per-snapshot re-list is reported above, not thrown; a failed ROOT
@@ -3683,8 +3711,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
             break;
           }
           console.error(`[BackupGC] Identity ${unit.label}: sweep failed — isolated, other identities proceed:`, error);
-          reportBlockedUnits(error instanceof MarkFailure ? error.reason
-            : error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'sweep_error');
+          reportBlockedUnits(failure);
         }
       }
     }

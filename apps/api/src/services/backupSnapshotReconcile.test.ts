@@ -434,6 +434,19 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       expect(openBackupObjectStreamMock).toHaveBeenCalledWith(expect.objectContaining({ key: MANIFEST_KEY, maxBytes: 2 ** 31 }));
     });
 
+    it('never adopts an over-budget v4 manifest', async ({ onTestFinished }) => {
+      onTestFinished(() => { vi.unstubAllEnvs(); });
+      vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1');
+      oneManifest('snap-1');
+      adoptionSelects();
+      const { root, segments } = v4Fixture('snap-1', Buffer.from(manifest('snap-1')), 2);
+      openBackupObjectStreamMock.mockImplementation(async ({ key }) =>
+        Readable.from([key === MANIFEST_KEY ? root : segments.get(key)!]));
+      const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
+      expect(result.candidates[0]).toMatchObject({ adopted: false, skipReason: 'manifest-unreadable' });
+      expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    });
+
     it('reports a missing v4 segment as manifest-unreadable and adopts nothing', async () => {
       oneManifest('snap-1');
       adoptionSelects();

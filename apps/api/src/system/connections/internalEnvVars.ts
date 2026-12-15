@@ -120,6 +120,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_GC_GRACE_MS: 'timing knob',
   BACKUP_GC_LIVE_SET_MAX_BYTES: 'worker memory knob',
   BACKUP_GC_LIVE_SET_MODE: 'worker GC live set implementation',
+  BACKUP_MANIFEST_MAX_DECODED_BYTES: 'v4 backup manifest decoded byte budget',
+  BACKUP_MANIFEST_TIME_BUDGET_MS: 'v4 backup manifest read time budget',
   BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS: 'timing knob',
   BACKUP_GC_MAX_DELETES_PER_RUN: 'worker throughput knob',
   BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: 'timing knob',

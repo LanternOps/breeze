@@ -2,6 +2,16 @@ import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Measure actual decoded work and advance the clock only after inflate starts.
+let consumed = 0;
+vi.mock('node:zlib', async original => {
+  const zlib = await original<typeof import('node:zlib')>();
+  return { ...zlib, crc32(chunk: Buffer, seed: number) {
+    consumed += chunk.length;
+    return zlib.crc32(chunk, seed);
+  } };
+});
+
 const rows: unknown[][] = [];
 function select() {
   const result = Promise.resolve(rows.shift() ?? []);
@@ -131,6 +141,63 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     await check([dead]);
     expect(seen).toEqual(segmented ? [bytes, ...fixture.segments.values()] : [bytes]);
     expect(openStream).toHaveBeenCalledWith(expect.objectContaining({ key: root, maxBytes: 2 ** 31 }));
+  });
+
+  const large = Buffer.from(' '.repeat(2 << 20) + body(loose));
+  const segmented = v4Fixture('R', large, 1);
+  function serveLarge() {
+    consumed = 0;
+    objects = [item(root), item(dead), ...Array.from(segmented.segments.keys(), key => item(key))];
+    openStream.mockImplementation(async ({ key }) => Readable.from([
+      key === root ? segmented.root : key === manifest('B') ? Buffer.from(body()) : segmented.segments.get(key)!,
+    ]));
+  }
+
+  it.each([
+    ['manifest_bytes', 'BACKUP_MANIFEST_MAX_DECODED_BYTES'],
+    ['manifest_time', 'BACKUP_MANIFEST_TIME_BUDGET_MS'],
+    ['run_deadline', 'BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS'],
+  ])('stops v4 mid-part on %s and sweeps the next org sharing storage', async (reason, knob) => {
+    serveLarge();
+    const budget = 64 << 10;
+    const start = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => start + (consumed >= budget ? 100 : 0));
+    if (reason !== 'run_deadline') vi.stubEnv(knob, String(reason === 'manifest_bytes' ? budget : 100));
+    const other = 'snapshots/B/files/unused';
+    objects.push(item(manifest('B')), item(other));
+    const owners = ['R', 'B'].map(snapshotId => ({ snapshotId, orgId: snapshotId, storageIdentity }));
+    rows.push([], owners.map(({ orgId }) => ({ ...destination, orgId, id: orgId })),
+      [{ storageIdentity, count: 2 }], owners, [], []);
+    for (const owner of owners) rows.push([owner], [], [], []);
+    const result = await sweepUnreferencedBackupObjects({ deadlineMs: start + (reason === 'run_deadline' ? 100 : 1000) });
+    expect(consumed).toBeGreaterThanOrEqual(budget);
+    expect(consumed).toBeLessThanOrEqual(budget + (64 << 10));
+    expect(remove.mock.calls.flatMap(([input]) => input.keys)).toEqual([other]);
+    expect(result).toMatchObject({ deferredIdentities: 1, blockedIdentities: 0 });
+    expect(units.mock.calls).toEqual([['deferred', reason], ['swept', 'none']]);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(knob));
+  });
+
+  it('marks a large v4 through the inclusive byte budget and defers one byte below it', async () => {
+    serveLarge();
+    objects.push(item(loose));
+    vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', String(large.length));
+    await check([dead]);
+    expect(consumed).toBe(large.length);
+    remove.mockClear();
+    vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', String(large.length - 1));
+    await check([], { skip: 1 });
+    expect(units).toHaveBeenLastCalledWith('deferred', 'manifest_bytes');
+  });
+
+  it('defers budget-cut fence reads without persisting partial keys', async () => {
+    serveLarge();
+    fenced.push('R');
+    objects.push(item(loose));
+    vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1024');
+    await check([], { roots: [], skip: 1 });
+    expect(resolved).not.toHaveBeenCalled();
+    expect(units).toHaveBeenCalledWith('deferred', 'manifest_bytes');
   });
 
   function serveV4(fault = '') {

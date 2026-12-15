@@ -29,7 +29,7 @@ import {
   MANIFEST_STREAM_MAX_BYTES,
   openBackupObjectStream,
 } from './backupSnapshotStorage';
-import { ManifestBindingError, ManifestSourceError, openManifestSource } from './backupManifestSource';
+import { ManifestBindingError, manifestReadOptions, ManifestSourceError, openManifestSource } from './backupManifestSource';
 import { createManifestScanner, ManifestScanError } from './backupManifestScanner';
 import { expectedControlKey, type AttestationObjectRole } from './backupAttestation';
 import { attestedKeyLayoutFor, physicalKeyFor, snapshotKeyRootOf, type SnapshotKeyRoot } from './backupKeyLayout';
@@ -187,7 +187,7 @@ async function checkManifestObject(
         orgId, configId: provider.configId, provider: provider.type, providerConfig: provider.config,
         key: physicalKeyFor(keyRoot, key), maxBytes,
       }),
-    }, snapshotId, { expected: object });
+    }, snapshotId, { ...manifestReadOptions(), expected: object });
     // Incrementals must also drain the source: v4 checks its logical document
     // and count at EOF, independently of a full run's reference check.
     for await (const chunk of source.stream) {
