@@ -508,7 +508,7 @@ export default function PatchesPage() {
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
-    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: the API would 403
+    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: defence in depth, the controls are disabled
     // Submit in batches. The API applies approvals one awaited upsert at a time
     // (routes/patches/approvals.ts), so a single request for the whole
     // selection scales linearly with it — and "Select all N matching" can now
@@ -603,7 +603,7 @@ export default function PatchesPage() {
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
-    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: the API would 403
+    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: defence in depth, the controls are disabled
     // #5585: bulk decline now includes already-approved rows (PatchList's
     // selectedDeclinableIds), which is exactly the case a scoped decline
     // silently under-delivers on — an approved patch can carry BOTH a
@@ -875,7 +875,7 @@ export default function PatchesPage() {
   // destructive call, then always confirm by name: even an unlinked ring carries
   // its whole approval rule set and a delete has no undo.
   const handleRingDelete = async (ring: UpdateRingItem) => {
-    if (partnerWideDenied) return; // #14047: the controls are disabled; the API would 403
+    if (partnerWideDenied) return; // #14047: defence in depth, the controls are disabled
     let linked: LinkedPolicy[];
     try {
       const response = await fetchWithAuth(`/update-rings/${ring.id}/linked-policies`);

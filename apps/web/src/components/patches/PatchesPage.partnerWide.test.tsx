@@ -12,7 +12,10 @@ const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
-const h = vi.hoisted(() => ({ canManagePartnerWide: undefined as boolean | undefined }));
+const h = vi.hoisted(() => ({
+  canManagePartnerWide: undefined as boolean | undefined,
+  scope: 'partner' as 'partner' | 'organization',
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: h.canManagePartnerWide } }),
@@ -22,7 +25,11 @@ vi.mock('../../stores/orgStore', () => {
   return { useOrgStore: Object.assign(read, { getState: read }) };
 });
 vi.mock('../../lib/authScope', () => {
-  const claims = () => ({ scope: 'partner', partnerId: 'p1', orgId: null });
+  const claims = () => ({
+    scope: h.scope,
+    partnerId: h.scope === 'partner' ? 'p1' : null,
+    orgId: h.scope === 'organization' ? 'org-1' : null,
+  });
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved' as const, claims: claims() }) };
 });
 vi.mock('../../lib/permissions', () => ({
@@ -52,6 +59,7 @@ const patchRow = (id: string, title: string, approvalStatus: string) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.scope = 'partner';
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const method = (init as RequestInit | undefined)?.method ?? 'GET';
@@ -176,5 +184,26 @@ describe.each([
     expect(del).toBeEnabled();
     fireEvent.click(del);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/linked-policies'));
+  });
+});
+
+describe('PatchesPage for an org-scope user with canManagePartnerWide: false', () => {
+  beforeEach(() => {
+    h.canManagePartnerWide = false;
+    h.scope = 'organization';
+  });
+
+  it('keeps the existing partner-level gating instead of the partner-wide notice', async () => {
+    await openPatchesTabAndSelectAll();
+
+    // Org users already never see the rings tab; the new note is only for partner users.
+    expect(screen.queryByTestId('patch-tab-rings')).toBeNull();
+    expect(screen.queryByTestId('patches-partner-wide-notice')).toBeNull();
+    expect(screen.getByTestId('patch-bulk-approve')).not.toHaveAttribute('title');
+
+    fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
+    expect(await screen.findByTestId('patch-approval-scope-notice')).toHaveTextContent(
+      'Patch approvals are managed at the partner level',
+    );
   });
 });
