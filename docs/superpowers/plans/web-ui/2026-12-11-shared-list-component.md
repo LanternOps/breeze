@@ -1592,6 +1592,26 @@ table. Order and treatment (amended 2026-12-12, #13867):
    in memory; on the list they filter and sort in SQL.
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
+   **As built (API, #13868).** `projections/managementPosture.ts`, args `{ category, product, status? }`
+   (strict; the drill-down's own bounds). `projections.managementPosture = { detected, status, version,
+   scannedAt }`: the detection shown is the drill-down's (active, then installed, then any other; among
+   equals the first the scan lists, where the drill-down's `LIMIT 1` had no tie-breaker). Sort keys
+   `managementPosture.status`, `.version` (natural order), `.scannedAt`; filter fields
+   `managementPosture.detected` and `managementPosture.scannedAt`, both `deviceReported` (the agent sends
+   the scan and its `collectedAt`). Shared types in `types/deviceListManagementPosture.ts`. Deviation from
+   the W6a table: the projection reads no other table, only the listed row's own `devices.management_posture`
+   (each value is an expression on that row, flattened into the scan of `devices`), so it needs no
+   tenancy table of its own and no `verifyArgs`; the read permission is the drill-down's, `devices:read`,
+   which `POST /devices/query` already requires. The page's preset is `managementPosture.detected equals
+   true` with `scope.orgIds` the drill-down's organization; parity with
+   `GET /devices/management-posture/devices` is pinned for partner, organization, site-restricted and
+   out-of-scope callers in `deviceListManagementPosture.integration.test.ts`, and the plan work of every
+   sort and filter in `deviceListManagementPostureQueryWork.integration.test.ts`. `scannedAt` is ISO
+   8601 UTC (the drill-down returns `collectedAt` as stored) and null unless it is an ISO date-time with a
+   zone. Entries match in strict, silent jsonpath mode: a stored shape the ingest schema refuses (nested
+   arrays, a non-array category, a non-string name) matches nothing and never fails the request. No C6 benchmark
+   case was added in this PR (the benchmark script is shared with the parallel projection PRs); whether
+   one is wanted for a value read from the row itself is open for the owner.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
    organization and the caller's site and device limits).
 7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to
