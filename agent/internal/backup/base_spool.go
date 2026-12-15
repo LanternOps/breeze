@@ -214,11 +214,23 @@ func (b *baseBuilder) finish(candidate *Snapshot, why string, err error) (*baseS
 	return &b.baseSpool, "", nil
 }
 
+// A local indexing failure is distinct from an attestation mismatch.
+const baseFallbackIndexFailed = "base_index_failed"
+
 func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider, id, identity string, att *BaseAttestation) (*baseSpool, string, error) {
 	b := o.builder()
 	candidate, why, err := readServerOwnedBase(ctx, p, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		return o.decodeBase(src, b, true)
 	})
+	// keep cannot return an error through the manifest visitor. An unusable
+	// index still permits a full backup, just as in legacy mode.
+	if b.err != nil {
+		candidate = nil
+		if why == "" {
+			why = fmt.Sprintf("%s: failed to index server-selected base manifest %s", baseFallbackIndexFailed, id)
+		}
+		b.err = baseDiskError(b.err)
+	}
 	return b.finish(candidate, why, baseDiskError(err))
 }
 

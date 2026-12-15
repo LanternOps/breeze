@@ -27,10 +27,11 @@ vi.mock('../services/groupExecutionSummary', () => ({
 }));
 
 // These org-only route regressions do not enter the separate OD5 read view.
-// Preserve ownership/locking helpers used by the real membership code, while
-// keeping the new cross-owner lookups out of their queued Drizzle responses.
+// Keep cross-owner lookups and the save's membership lock out of the queued
+// Drizzle responses. deviceGroupSave.membershipKeys.test.ts checks lock order.
 vi.mock('../services/deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/deviceGroupOwnership')>(),
+  acquireGroupOrgMembershipLocks: vi.fn(async () => {}),
   resolveOrgSessionPartnerId: vi.fn().mockResolvedValue(null),
   readPartnerGroupsForOrgSession: vi.fn().mockResolvedValue([]),
   findPartnerOwnedGroupIds: vi.fn().mockResolvedValue([]),

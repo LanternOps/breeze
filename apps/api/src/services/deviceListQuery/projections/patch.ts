@@ -27,28 +27,37 @@
  * lateral is one aggregate with no GROUP BY, so it yields exactly one row per
  * listed device, also for a device with no patch rows.
  *
- * Filter fields are built from the same row predicates as the lateral, so a
- * filter and a column cannot disagree, and each is self-contained (it also
- * runs in the count statement, which has no lateral).
+ * Filter fields are built from the same row predicates as the lateral
+ * (`patchRows.ts`), so a filter and a column cannot disagree, and each is
+ * self-contained (it also runs in the count statement, which has no lateral).
+ * Each reads no more of a device's rows than decide it.
+ *
+ * A patch sort does not read the lateral: its value comes from a statement over
+ * the matching devices that reads only that key's rows (`patchSort.ts`), so the
+ * lateral runs for the page's rows only.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeviceListPatchProjection, DeviceListPatchProjectionArgs } from '@breeze/shared';
-import {
-  devicePatches,
-  devices,
-  deviceWorkloads,
-  organizations,
-  OUTSTANDING_DEVICE_PATCH_STATUSES,
-  patchApprovals,
-  patches,
-  patchPolicies,
-} from '../../../db/schema';
+import { patchPolicies } from '../../../db/schema';
 import { FilterValueError } from '../../filterEngine';
-import { latestInstallAttemptFailedSql } from '../../patchInstallAttemptSql';
-import { effectivePatchSeverityFor } from '../../patchSeverityOverlay';
 import { patchRingNotFound } from '../errors';
 import type { DeviceListArgsCheck, DeviceListProjection, DeviceListProjectionFilterField } from './index';
+import {
+  approved,
+  attemptFailed,
+  failedPatches,
+  listedDevice,
+  osSource,
+  outstanding,
+  patchRows,
+  rowBucket,
+  severity,
+  staleImageRows,
+  thirdPartySource,
+  type RowBucket,
+} from './patchRows';
+import { PATCH_SORT_VALUES } from './patchSort';
 
 /** The alias of the projection's lateral join in the page statement. */
 export const PATCH_PROJECTION_ALIAS = 'list_proj_patch';
@@ -58,98 +67,16 @@ const argsSchema = z.object({ ringId: z.string().uuid().optional() }).strict().d
 const parsed = (args: unknown): DeviceListPatchProjectionArgs => args as DeviceListPatchProjectionArgs;
 
 // ---------------------------------------------------------------------------
-// Row predicates over `device_patches dp JOIN patches p`, shared by the
-// lateral and the filter fields.
-// ---------------------------------------------------------------------------
-
-/** The partner of the listed device's organization. */
-const devicePartner = (): SQL => sql`(SELECT o.partner_id FROM ${organizations} o WHERE o.id = ${devices.orgId})`;
-
-/**
- * A row's organization is the listed device's. Written as `IS NOT DISTINCT
- * FROM` (the same test: both columns are NOT NULL) so it stays a filter on the
- * rows the `device_id` index finds: as `=`, the planner ANDs in the
- * `(org_id, status)` index, which reads the index entries of the device's whole
- * organization once per listed device.
- */
-const orgPin = (column: SQL): SQL => sql`${column} IS NOT DISTINCT FROM ${devices.orgId}`;
-
-/** The device's own rows (and, with a ring, only patches that ring approves exactly). */
-function rowScope(args: DeviceListPatchProjectionArgs): SQL {
-  const ring = args.ringId
-    ? sql` AND EXISTS (SELECT 1 FROM ${patchApprovals} pa
-         WHERE pa.partner_id = ${devicePartner()} AND pa.patch_id = dp.patch_id
-           AND pa.status = 'approved' AND pa.ring_id = ${args.ringId}::uuid)`
-    : sql``;
-  return sql`dp.device_id = ${devices.id} AND ${orgPin(sql`dp.org_id`)}${ring}`;
-}
-
-// Built per call, not at import: route tests mock the schema module partially (as `sort.ts`).
-const outstanding = (): SQL =>
-  sql`dp.status IN (${sql.raw(OUTSTANDING_DEVICE_PATCH_STATUSES.map((status) => `'${status}'`).join(', '))})`;
-
-/** The latest install attempt at this row's (device, patch) failed. */
-const attemptFailed = (): SQL => latestInstallAttemptFailedSql(sql`dp.device_id`, sql`dp.patch_id`, sql`${devices.orgId}`);
-
-/**
- * Approved for install by the device's partner: any approved approval of the
- * patch, or with a ring, one for that ring or a partner-wide one (the
- * compliance page's rule).
- */
-function approved(args: DeviceListPatchProjectionArgs, patchId: SQL = sql`dp.patch_id`): SQL {
-  const ring = args.ringId ? sql` AND (pa.ring_id = ${args.ringId}::uuid OR pa.ring_id IS NULL)` : sql``;
-  return sql`EXISTS (SELECT 1 FROM ${patchApprovals} pa
-    WHERE pa.partner_id = ${devicePartner()} AND pa.patch_id = ${patchId} AND pa.status = 'approved'${ring})`;
-}
-
-const severity = (): SQL => effectivePatchSeverityFor(sql`p.source`, sql`p.severity`, sql`dp.reported_severity`);
-const osSource = (): SQL => sql`p.source IN ('microsoft', 'apple', 'linux')`;
-const thirdPartySource = (): SQL => sql`p.source IN ('third_party', 'custom')`;
-
-type Bucket = 'pending' | 'approved' | 'awaitingApproval' | 'failed' | 'critical' | 'important' | 'os' | 'thirdParty';
-
-/** One count's row predicate; `outstanding` is part of each. */
-function bucket(name: Bucket, args: DeviceListPatchProjectionArgs): SQL {
-  switch (name) {
-    case 'pending': return outstanding();
-    case 'failed': return sql`${outstanding()} AND ${attemptFailed()}`;
-    case 'approved': return sql`${outstanding()} AND NOT ${attemptFailed()} AND ${approved(args)}`;
-    case 'awaitingApproval': return sql`${outstanding()} AND NOT ${attemptFailed()} AND NOT ${approved(args)}`;
-    case 'critical': return sql`${outstanding()} AND ${severity()} = 'critical'`;
-    case 'important': return sql`${outstanding()} AND ${severity()} = 'important'`;
-    case 'os': return sql`${outstanding()} AND ${osSource()}`;
-    case 'thirdParty': return sql`${outstanding()} AND ${thirdPartySource()}`;
-  }
-}
-
-const patchRows = (args: DeviceListPatchProjectionArgs): SQL =>
-  sql`FROM ${devicePatches} dp JOIN ${patches} p ON p.id = dp.patch_id WHERE ${rowScope(args)}`;
-
-/** The device's container images with a replica behind upstream (`containerImageComplianceTerms`' stale rule). */
-const staleImageRows = (): SQL => sql`FROM ${deviceWorkloads} dw
-  WHERE dw.device_id = ${devices.id} AND ${orgPin(sql`dw.org_id`)}
-    AND dw.kind = 'container' AND dw.image_repository IS NOT NULL AND dw.image_tag IS NOT NULL
-    AND dw.upstream_status = 'behind'`;
-const staleImageCount = (): SQL =>
-  sql`(SELECT count(*)::int FROM (SELECT DISTINCT dw.image_repository, dw.image_tag ${staleImageRows()}) stale)`;
-
-/** Latest install of an installed row, and latest scan of any row, in the device's scope. */
-const lastInstalledExpr = (args: DeviceListPatchProjectionArgs): SQL =>
-  sql`(SELECT max(dp.installed_at) ${patchRows(args)} AND dp.status = 'installed')`;
-const lastScannedExpr = (args: DeviceListPatchProjectionArgs): SQL =>
-  sql`(SELECT max(dp.last_checked_at) ${patchRows(args)})`;
-
-// ---------------------------------------------------------------------------
 // The lateral
 // ---------------------------------------------------------------------------
 
 const alias = sql.raw(PATCH_PROJECTION_ALIAS);
 
-/** `patch.attention` packing: critical, then pending, then non-compliant first, all descending. */
-const ATTENTION_CRITICAL_MAX = 999_999;
-const ATTENTION_PENDING_MAX = 999_999_999;
+const staleImageCount = (): SQL =>
+  sql`(SELECT count(*)::int FROM (SELECT DISTINCT dw.image_repository, dw.image_tag ${staleImageRows(listedDevice())}) stale)`;
 
 function lateral(args: DeviceListPatchProjectionArgs): SQL {
+  const device = listedDevice();
   const count = (predicate: SQL) => sql`count(*) FILTER (WHERE ${predicate})::int`;
   // Per row, each flag once: the attempt is read for outstanding rows only,
   // and the approval only for outstanding rows whose attempt did not fail.
@@ -158,19 +85,16 @@ function lateral(args: DeviceListPatchProjectionArgs): SQL {
          (CASE WHEN ${outstanding()} THEN ${severity()}::text END) AS severity,
          (CASE WHEN ${outstanding()} THEN ${osSource()} ELSE false END) AS os,
          (CASE WHEN ${outstanding()} THEN ${thirdPartySource()} ELSE false END) AS third_party,
-         (CASE WHEN ${outstanding()} THEN ${attemptFailed()} ELSE false END) AS failed
-    ${patchRows(args)}`;
+         (CASE WHEN ${outstanding()} THEN ${attemptFailed(device)} ELSE false END) AS failed
+    ${patchRows(args, device, true)}`;
   const rows = sql`SELECT f.*,
-         (CASE WHEN f.outstanding AND NOT f.failed THEN ${approved(args, sql`f.patch_id`)} ELSE false END) AS approved
+         (CASE WHEN f.outstanding AND NOT f.failed THEN ${approved(args, device, sql`f.patch_id`)} ELSE false END) AS approved
     FROM (${flagged}) f`;
   const staleImages = args.ringId ? sql`0` : staleImageCount();
   return sql`LEFT JOIN LATERAL (
     SELECT c.*,
            (c.pending = 0 AND c.stale_images = 0) AS compliant,
-           greatest(c.last_installed_at, c.last_scanned_at) AS last_activity,
-           (least(c.critical, ${sql.raw(String(ATTENTION_CRITICAL_MAX))})::bigint * ${sql.raw(String(2 * (ATTENTION_PENDING_MAX + 1)))}
-             + least(c.pending, ${sql.raw(String(ATTENTION_PENDING_MAX))})::bigint * 2
-             + (CASE WHEN c.pending = 0 AND c.stale_images = 0 THEN 0 ELSE 1 END)) AS attention
+           greatest(c.last_installed_at, c.last_scanned_at) AS last_activity
       FROM (
         SELECT ${count(sql`r.outstanding`)} AS pending,
                ${count(sql`r.approved`)} AS approved,
@@ -213,15 +137,22 @@ function countValue(field: string, operator: string, value: unknown): { symbol: 
   return { symbol, n: value };
 }
 
+/** The rows a count is over: `counted` for a counted comparison, `any` (the same rows) when the first one decides. */
+interface CountedRows {
+  counted: SQL;
+  any?: SQL;
+  countExpr?: SQL;
+}
+
 /** `count <op> n` as "any row" / "no row" when it reduces to one, else a counted comparison. */
-function compareCount(rows: SQL, symbol: string, n: number, countExpr: SQL = sql`count(*)`): SQL {
-  const any = sql`EXISTS (SELECT 1 ${rows})`;
-  const none = sql`NOT EXISTS (SELECT 1 ${rows})`;
+function compareCount({ counted, any: anyRows = counted, countExpr = sql`count(*)` }: CountedRows, symbol: string, n: number): SQL {
+  const any = sql`EXISTS (SELECT 1 ${anyRows})`;
+  const none = sql`NOT EXISTS (SELECT 1 ${anyRows})`;
   if ((symbol === '>' && n === 0) || (symbol === '>=' && n === 1) || (symbol === '<>' && n === 0)) return any;
   if ((symbol === '=' && n === 0) || (symbol === '<' && n === 1) || (symbol === '<=' && n === 0)) return none;
   if (symbol === '>=' && n === 0) return sql`TRUE`;
   if (symbol === '<' && n === 0) return sql`FALSE`;
-  return sql`(SELECT ${countExpr} ${rows}) ${sql.raw(symbol)} ${n}`;
+  return sql`(SELECT ${countExpr} ${counted}) ${sql.raw(symbol)} ${n}`;
 }
 
 function constantComparison(value: number, symbol: string, n: number): SQL {
@@ -234,16 +165,45 @@ function constantComparison(value: number, symbol: string, n: number): SQL {
   return result ? sql`TRUE` : sql`FALSE`;
 }
 
-function bucketField(name: Bucket): DeviceListProjectionFilterField {
+function countField(name: string, rows: (args: DeviceListPatchProjectionArgs) => CountedRows): DeviceListProjectionFilterField {
   const field = `patch.${name}`;
   return {
     deviceReported: true,
     compile: (operator, value, args) => {
       const { symbol, n } = countValue(field, operator, value);
-      const a = parsed(args);
-      return compareCount(sql`${patchRows(a)} AND ${bucket(name, a)}`, symbol, n);
+      return compareCount(rows(parsed(args)), symbol, n);
     },
   };
+}
+
+function bucketField(name: RowBucket): DeviceListProjectionFilterField {
+  return countField(name, (args) => {
+    const { rows, catalog } = rowBucket(name);
+    return { counted: sql`${patchRows(args, listedDevice(), catalog)} AND ${rows}` };
+  });
+}
+
+/**
+ * `approved` or `awaitingApproval`: outstanding rows by their approval, less
+ * the failed ones (a failed patch counts only as failed).
+ *
+ * The first row whose approval matches and whose attempt did not fail decides
+ * "any" and "none", so there the attempt is read per row, at most once more
+ * than the failed rows passed on the way. A count reads the device's failed
+ * patches once. The CASEs keep the order, approval first: as ANDed conditions
+ * the planner may join the approvals last.
+ */
+function approvalField(name: 'approved' | 'awaitingApproval'): DeviceListProjectionFilterField {
+  return countField(name, (args) => {
+    const device = listedDevice();
+    const matches = name === 'approved' ? approved(args, device) : sql`NOT ${approved(args, device)}`;
+    const rows = (notFailed: SQL): SQL =>
+      sql`${patchRows(args, device, false)} AND ${outstanding()} AND (CASE WHEN ${matches} THEN ${notFailed} ELSE false END)`;
+    return {
+      any: rows(sql`NOT ${attemptFailed(device)}`),
+      counted: rows(sql`dp.patch_id NOT IN (SELECT failed.patch_id FROM ${failedPatches(args, device, matches)} failed)`),
+    };
+  });
 }
 
 const staleImagesField: DeviceListProjectionFilterField = {
@@ -252,13 +212,16 @@ const staleImagesField: DeviceListProjectionFilterField = {
     const { symbol, n } = countValue('patch.staleImages', operator, value);
     // Under a ring the value is 0 on every row.
     if (parsed(args).ringId) return constantComparison(0, symbol, n);
-    return compareCount(staleImageRows(), symbol, n, sql`count(DISTINCT (dw.image_repository, dw.image_tag))`);
+    return compareCount({
+      counted: staleImageRows(listedDevice()), countExpr: sql`count(DISTINCT (dw.image_repository, dw.image_tag))`,
+    }, symbol, n);
   },
 };
 
 function compliantSql(args: DeviceListPatchProjectionArgs): SQL {
-  const noOutstanding = sql`NOT EXISTS (SELECT 1 ${patchRows(args)} AND ${outstanding()})`;
-  return args.ringId ? noOutstanding : sql`(${noOutstanding} AND NOT EXISTS (SELECT 1 ${staleImageRows()}))`;
+  const device = listedDevice();
+  const noOutstanding = sql`NOT EXISTS (SELECT 1 ${patchRows(args, device, false)} AND ${outstanding()})`;
+  return args.ringId ? noOutstanding : sql`(${noOutstanding} AND NOT EXISTS (SELECT 1 ${staleImageRows(device)}))`;
 }
 
 const compliantField: DeviceListProjectionFilterField = {
@@ -304,22 +267,40 @@ function cutoff(field: string, operator: string, value: unknown): SQL {
   return sql`((now() AT TIME ZONE 'UTC') - ${amount}::double precision * INTERVAL ${sql.raw(`'${spec.interval}'`)})`;
 }
 
-function timeField(name: 'lastInstalledAt' | 'lastScannedAt' | 'lastActivity', deviceReported: boolean): DeviceListProjectionFilterField {
+type TimeFieldName = 'lastInstalledAt' | 'lastScannedAt' | 'lastActivity';
+
+/** The row's instants a time field takes the latest of, tested by `test`. */
+function instantTest(name: TimeFieldName, test: (column: SQL) => SQL): SQL {
+  const installed = sql`(dp.status = 'installed' AND ${test(sql`dp.installed_at`)})`;
+  const scanned = test(sql`dp.last_checked_at`);
+  return name === 'lastInstalledAt' ? installed : name === 'lastScannedAt' ? scanned : sql`(${installed} OR ${scanned})`;
+}
+
+/**
+ * A condition on the latest of the device's instants, as a test that stops at
+ * the first row that decides it: the latest is at or after a bound when any
+ * instant is, and before it when there is an instant and none is at or after.
+ * A device with no instant matches only `isNull`.
+ */
+function timeField(name: TimeFieldName, deviceReported: boolean): DeviceListProjectionFilterField {
   const field = `patch.${name}`;
   return {
     deviceReported,
     compile: (operator, value, args) => {
-      const a = parsed(args);
-      const expr = name === 'lastInstalledAt' ? lastInstalledExpr(a)
-        : name === 'lastScannedAt' ? lastScannedExpr(a)
-          : sql`greatest(${lastInstalledExpr(a)}, ${lastScannedExpr(a)})`;
+      const any = (test: (column: SQL) => SQL): SQL =>
+        sql`EXISTS (SELECT 1 ${patchRows(parsed(args), listedDevice(), false)} AND ${instantTest(name, test)})`;
+      const present = (): SQL => any((column) => sql`${column} IS NOT NULL`);
+      const atOrAfter = (bound: SQL): SQL => any((column) => sql`${column} >= ${bound}`);
       switch (operator) {
-        case 'before': return sql`${expr} < ${instant(field, operator, value)}`;
-        case 'after': return sql`${expr} > ${instant(field, operator, value)}`;
-        case 'withinLast': return sql`${expr} >= ${cutoff(field, operator, value)}`;
-        case 'notWithinLast': return sql`${expr} < ${cutoff(field, operator, value)}`;
-        case 'isNull': return sql`${expr} IS NULL`;
-        case 'isNotNull': return sql`${expr} IS NOT NULL`;
+        case 'before': return sql`(${present()} AND NOT ${atOrAfter(instant(field, operator, value))})`;
+        case 'after': {
+          const bound = instant(field, operator, value);
+          return any((column) => sql`${column} > ${bound}`);
+        }
+        case 'withinLast': return atOrAfter(cutoff(field, operator, value));
+        case 'notWithinLast': return sql`(${present()} AND NOT ${atOrAfter(cutoff(field, operator, value))})`;
+        case 'isNull': return sql`NOT ${present()}`;
+        case 'isNotNull': return present();
         default: throw new FilterValueError(`${field} does not take the ${operator} operator`);
       }
     },
@@ -368,31 +349,17 @@ export const PATCH_PROJECTION_EMPTY: Readonly<DeviceListPatchProjection> = Objec
   lastActivity: null,
 });
 
-const COUNT_SORT_COLUMNS = {
-  'patch.pending': 'pending',
-  'patch.critical': 'critical',
-  'patch.failed': 'failed',
-  'patch.approved': 'approved',
-  'patch.awaitingApproval': 'awaiting_approval',
-  'patch.os': 'os',
-  'patch.thirdParty': 'third_party',
-  'patch.staleImages': 'stale_images',
-} as const;
-const TIME_SORT_COLUMNS = {
-  'patch.lastActivity': 'last_activity',
-  'patch.lastInstalledAt': 'last_installed_at',
-  'patch.lastScannedAt': 'last_scanned_at',
-} as const;
+const TIME_SORT_KEYS = ['patch.lastActivity', 'patch.lastInstalledAt', 'patch.lastScannedAt'];
 
 /**
  * The SQL type of each sort key's value (a typed NULL for rows of other
  * classes when a statement unions them, feature #13852 W3a1).
  */
-export const PATCH_SORT_KEY_TYPES: Readonly<Record<string, string>> = Object.freeze({
-  'patch.attention': 'bigint',
-  ...Object.fromEntries(Object.keys(COUNT_SORT_COLUMNS).map((key) => [key, 'integer'])),
-  ...Object.fromEntries(Object.keys(TIME_SORT_COLUMNS).map((key) => [key, 'timestamp'])),
-});
+export const PATCH_SORT_KEY_TYPES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
+  Object.keys(PATCH_SORT_VALUES).map((key) => [
+    key, key === 'patch.attention' ? 'bigint' : TIME_SORT_KEYS.includes(key) ? 'timestamp' : 'integer',
+  ]),
+));
 
 const column = (name: string): SQL => sql`${alias}.${sql.raw(name)}`;
 
@@ -419,20 +386,15 @@ export const patchProjection: DeviceListProjection & {
     lastActivity: isoText('last_activity'),
   },
   empty: PATCH_PROJECTION_EMPTY,
-  sortKeys: {
-    // critical desc, pending desc, non-compliant first: one bigint. Each count
-    // is clamped to its bound (999,999 critical, 999,999,999 pending), so counts
-    // above a bound compare equal on that part and the next part decides.
-    'patch.attention': column('attention'),
-    ...Object.fromEntries(Object.entries(COUNT_SORT_COLUMNS).map(([key, name]) => [key, column(name)])),
-    ...Object.fromEntries(Object.entries(TIME_SORT_COLUMNS).map(([key, name]) => [key, column(name)])),
-  },
+  candidateSortKeys: Object.fromEntries(
+    Object.entries(PATCH_SORT_VALUES).map(([key, values]) => [key, (args: unknown) => values(parsed(args))]),
+  ),
   sortKeyTypes: PATCH_SORT_KEY_TYPES,
   filterFields: {
     'patch.pending': bucketField('pending'),
-    'patch.approved': bucketField('approved'),
-    'patch.awaitingApproval': bucketField('awaitingApproval'),
-    'patch.failed': bucketField('failed'),
+    'patch.approved': approvalField('approved'),
+    'patch.awaitingApproval': approvalField('awaitingApproval'),
+    'patch.failed': countField('failed', (args) => ({ counted: sql`FROM ${failedPatches(args, listedDevice())} failed` })),
     'patch.critical': bucketField('critical'),
     'patch.important': bucketField('important'),
     'patch.os': bucketField('os'),

@@ -386,6 +386,22 @@ describe('runDeviceListQuery', () => {
       expect(ordering).toContain('DESC NULLS LAST');
     });
 
+    it('a patch sort orders by list_keys over the matching devices, and the lateral is read for the page only', async () => {
+      for (const cls of ['agent', 'all'] as const) {
+        helper.pageSql.length = 0;
+        await runDeviceListQuery(partnerAuth(1), undefined, {
+          ...baseQuery, class: cls, include: [{ name: 'patch', args: {} }], sort: { key: 'patch.attention', dir: 'desc' },
+        });
+        const page = helper.pageSql[0]!;
+        const ordering = page.slice(0, page.lastIndexOf('LIMIT', page.indexOf('list_proj_patch')));
+        expect(page, cls).toMatch(/^\s*WITH list_candidates AS MATERIALIZED \(\s*SELECT "devices"\."id" AS id/);
+        expect(ordering, cls).toContain('FROM list_keys');
+        expect(ordering, cls).not.toContain('list_proj_patch');
+        expect(page.match(/LEFT JOIN LATERAL \(\s*SELECT c\.\*/g), cls).toHaveLength(1);
+        if (cls === 'all') expect(ordering.match(/NULL::bigint/g)).toHaveLength(2);
+      }
+    });
+
     it('a projection filter field fails its leaf for network and manual rows, as any field a class lacks', async () => {
       await runDeviceListQuery(partnerAuth(1), undefined, {
         ...baseQuery, class: 'network', include,

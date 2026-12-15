@@ -2,6 +2,7 @@ package backup
 
 import (
 	"errors"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -31,6 +32,9 @@ func projectFileSpool(previous, base, journalBytes uint64) uint64 {
 	return needed + files*perFile
 }
 
+// fileSpool owns one run's lock, directory and sort files. The walk, journal,
+// base and decision sorts borrow Dir. The run closes their shared workspace
+// after all of them have finished, including on failure or cancellation.
 type fileSpool struct {
 	*extsort.Dir
 	// leaf is the verified .breeze-file-spool directory and run is a locked slot below it,
@@ -100,7 +104,8 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ 
 // claimRun keeps the first available slot and sweeps any other abandoned
 // slots. Permanent lock files form a contiguous sequence up to the peak
 // concurrent run count. Slot zero also reclaims the original "run" layout.
-// Each check and removal happens while holding that slot's lock.
+// Each check and removal happens while holding that slot's lock. Once our
+// own slot is ready, reclaiming other slots is best effort.
 func (s *fileSpool) claimRun(leafPath string) error {
 	for i := 0; ; i++ {
 		name := "run"
@@ -112,19 +117,28 @@ func (s *fileSpool) claimRun(leafPath string) error {
 			if _, err := s.leaf.Lstat(lock); errors.Is(err, os.ErrNotExist) {
 				return nil
 			} else if err != nil {
-				return err
+				slog.Warn("failed to inspect backup spool lock", "slot", name, "error", err)
+				return nil
 			}
 		}
 		release, err := acquireFileLockInRoot(s.leaf, lock, filepath.Join(leafPath, lock))
 		if errors.Is(err, ErrLockBusy) {
 			continue
 		}
-		if err != nil {
+		// Failure to create a lock can affect every subsequent slot. In
+		// contrast a failed wipe leaves just this locked slot unusable.
+		if err != nil && s.release == nil {
 			return err
 		}
-		if err := wipeSpoolRun(s.leaf, name); err != nil {
-			release()
-			return err
+		if err == nil {
+			err = wipeSpoolRun(s.leaf, name)
+			if err != nil {
+				release()
+			}
+		}
+		if err != nil {
+			slog.Warn("failed to reclaim backup spool slot", "slot", name, "error", err)
+			continue
 		}
 		if s.release == nil {
 			s.name, s.release = name, release

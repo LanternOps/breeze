@@ -56,9 +56,17 @@ export interface DeviceListProjection {
   empty: Readonly<Record<string, unknown>>;
   /**
    * Join the sort whitelist for this request. Each reads the lateral's alias,
-   * so the statement that orders the rows adds the lateral too.
+   * so the statement that orders the rows adds the lateral too. A value that
+   * aggregates many rows of a device belongs in `candidateSortKeys`.
    */
   sortKeys?: Record<string, SQL>;
+  /**
+   * Sort keys that also join the whitelist, each read without the lateral: a
+   * statement selecting `id, sort_value` from `list_candidates`, one row per
+   * candidate (`../candidates.ts`), equal to the lateral's value of that name
+   * on every device.
+   */
+  candidateSortKeys?: Record<string, (args: unknown) => SQL>;
   /**
    * The SQL type of each sort key's value. Class `all` orders a `UNION ALL`
    * whose network and manual branches have no value for the key, so they carry

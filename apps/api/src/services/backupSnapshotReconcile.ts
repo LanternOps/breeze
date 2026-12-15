@@ -16,7 +16,7 @@ import {
   BACKUP_SNAPSHOT_ROOT_DIR,
   backupSnapshotRootPrefix,
 } from './backupSnapshotStorage';
-import { scanManifest } from './backupManifestScanner';
+import { ManifestScanError, scanManifest } from './backupManifestScanner';
 import { ManifestBudgetError, manifestReadOptions, openManifestSource, type ManifestSource } from './backupManifestSource';
 import {
   keyRootForNewSnapshot,
@@ -172,6 +172,9 @@ export type ReconcileSkipReason =
   | 'ambiguous-job-match'
   /** The owning job is cancelled/partial, or went terminal underneath us. */
   | 'job-not-adoptable'
+  | 'invalid-coverage-kind'
+  | 'seed-checkpoint'
+  | 'seed-series-job'
   /** The owning job belongs to a different destination than the one scanned. */
   | 'job-on-another-config'
   /** The manifest could not be fetched, parsed, or did not match. */
@@ -243,6 +246,7 @@ export type ReconcileResult = {
 };
 
 type ClaimingJob = {
+  seedSeriesId: string | null;
   jobId: string;
   orgId: string;
   deviceId: string;
@@ -282,6 +286,7 @@ type SnapshotClaims = {
 };
 
 type AdoptableJob = {
+  seedSeriesId: string | null;
   id: string;
   deviceId: string;
   startedAt: Date | null;
@@ -304,6 +309,7 @@ const RECONCILE_MANIFEST_FIELDS = [
   'size',
   'formatVersion',
   'baseSnapshotId',
+  'coverageKind',
   // Hyper-V kind and VM identity (#13125 W05a). Listed here AND in the schema
   // below: the scanner only reads listed keys, and the schema strips any key
   // it does not name.
@@ -320,6 +326,7 @@ export const reconcileManifestFieldsSchema = z.object({
   size: z.number().nonnegative().optional(),
   formatVersion: z.number().optional(),
   baseSnapshotId: z.string().optional(),
+  coverageKind: z.enum(['seed_checkpoint', 'selection_complete']).optional(),
   // Unlike the fields above (a bare `.optional()` still rejects a wrong
   // type), a malformed value here is dropped rather than failing the parse
   // and stranding the snapshot.
@@ -574,6 +581,7 @@ async function loadClaimsAndSharing(params: {
             deviceId: backupJobs.deviceId,
             configId: backupJobs.configId,
             status: backupJobs.status,
+            seedSeriesId: backupJobs.seedSeriesId,
             createdAt: backupJobs.createdAt,
             snapshotId: backupJobs.snapshotId,
             errorLog: backupJobs.errorLog,
@@ -584,6 +592,7 @@ async function loadClaimsAndSharing(params: {
           if (!row.snapshotId) continue;
           const claim: ClaimingJob = {
             jobId: row.id,
+            seedSeriesId: row.seedSeriesId,
             orgId: row.orgId,
             deviceId: row.deviceId,
             configId: row.configId ?? null,
@@ -657,6 +666,7 @@ async function loadUnattributedJobs(params: {
       id: backupJobs.id,
       deviceId: backupJobs.deviceId,
       startedAt: backupJobs.startedAt,
+      seedSeriesId: backupJobs.seedSeriesId,
       completedAt: backupJobs.completedAt,
       createdAt: backupJobs.createdAt,
     })
@@ -726,6 +736,12 @@ export async function manifestToCommandResult(params: {
   /** The key root the manifest was found under (#7081); legacy when omitted. */
   root?: SnapshotKeyRoot;
 }): Promise<ParsedBackupCommandResult> {
+  return (await readReconcileManifest(params)).result;
+}
+
+// Keep coverage out of the synthetic command result. Only the agent can
+// supply the accounting and attestation needed to settle a seed slice.
+export async function readReconcileManifest(params: Parameters<typeof manifestToCommandResult>[0]) {
   // #5410: the manifest is enough to recover the dedup split the agent would
   // have reported. Same rule as the agent's isReferenceEntry
   // (agent/internal/backup/incremental.go): an entry whose object lives
@@ -795,6 +811,9 @@ export async function manifestToCommandResult(params: {
   }
   const checkedFields = reconcileManifestFieldsSchema.safeParse(scanned.fields ?? {});
   if (!checkedFields.success) {
+    if (checkedFields.error.issues.some(issue => issue.path[0] === 'coverageKind')) {
+      throw new ManifestScanError('malformed', 'manifest coverageKind is invalid', 'coverageKind');
+    }
     const issues = checkedFields.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
     throw new Error(`manifest fields are invalid: ${issues}`);
   }
@@ -816,7 +835,7 @@ export async function manifestToCommandResult(params: {
   // application backup.
   const hyperv = reconciledHypervIdentity(fields, Object.hasOwn(scanned.fields ?? {}, 'backupKind'));
 
-  return {
+  const result: ParsedBackupCommandResult = {
     snapshotId: params.snapshotId,
     filesBackedUp: scanned.entries,
     bytesBackedUp: size,
@@ -851,6 +870,7 @@ export async function manifestToCommandResult(params: {
       reconcileMatchedBy: params.matchedBy,
     },
   };
+  return { result, coverageKind: fields.coverageKind };
 }
 
 /**
@@ -1023,6 +1043,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
   const now = new Date();
   const candidates: ReconcileCandidate[] = [];
   const adoptable: {
+    seedSeriesId: string | null;
     snapshotId: string;
     jobId: string;
     deviceId: string;
@@ -1132,6 +1153,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
       adoptable.push({
         snapshotId,
         jobId: claimingJob.jobId,
+        seedSeriesId: claimingJob.seedSeriesId,
         deviceId: claimingJob.deviceId,
         matchedBy: 'job-snapshot-id',
         writtenAt,
@@ -1183,6 +1205,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     adoptable.push({
       snapshotId,
       jobId: job.id,
+      seedSeriesId: job.seedSeriesId,
       deviceId: job.deviceId,
       matchedBy: 'time-window',
       writtenAt,
@@ -1233,6 +1256,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     // point: a DB failure mislabelled as a storage problem sends the operator
     // to look at a bucket that is perfectly fine.
     let result: ParsedBackupCommandResult;
+    let coverageKind: ReconcileManifestFields['coverageKind'];
     try {
       const storage = { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root };
       const manifest = await openManifestSource({
@@ -1241,15 +1265,20 @@ export async function reconcileOrphanedBackupSnapshots(params: {
       // Charge before decoding, including failed scans, missing bases and previews.
       // Single objects retain their success-only adoption limit.
       if (manifest.format === 'v4') v4Reads += 1;
-      result = await manifestToCommandResult({
+      ({ result, coverageKind } = await readReconcileManifest({
         snapshotId: entry.snapshotId,
         manifest,
         matchedBy: entry.matchedBy,
         root: entry.root,
-      });
+      }));
     } catch (error) {
       // The cut may be the last candidate, with no next iteration to report it.
       if (error instanceof ManifestBudgetError && error.reason === 'run_deadline') budgetExhausted = true;
+      if (error instanceof ManifestScanError && error.field === 'coverageKind') {
+        candidate.skipReason = 'invalid-coverage-kind';
+        candidates.push(candidate);
+        continue;
+      }
       candidate.skipReason = 'manifest-unreadable';
       candidate.error = error instanceof Error ? error.message : String(error);
       console.warn(
@@ -1308,6 +1337,14 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         candidates.push(candidate);
         continue;
       }
+    }
+
+    // Storage alone cannot attest a checkpoint or prove that a series
+    // completed without skips or errors. Report the same refusal in previews.
+    if (coverageKind === 'seed_checkpoint' || (coverageKind === 'selection_complete' && entry.seedSeriesId)) {
+      candidate.skipReason = coverageKind === 'seed_checkpoint' ? 'seed-checkpoint' : 'seed-series-job';
+      candidates.push(candidate);
+      continue;
     }
 
     candidate.fileCount = result.filesBackedUp ?? null;

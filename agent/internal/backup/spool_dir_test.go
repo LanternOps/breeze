@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -353,6 +354,21 @@ func TestSpoolReplayBorrowsWorkspace(t *testing.T) {
 	}
 }
 
+// Tests without a walk still need a run owner outside the journal.
+func openAppendOnlyForTest(t *testing.T, path, identity string, maxAge time.Duration) (*snapshotJournal, bool, error) {
+	t.Helper()
+	s, err := openWalkSpool(filepath.Dir(path), 0)
+	if err != nil {
+		return nil, false, err
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return openSnapshotJournalAt(path, identity, maxAge, s)
+}
+
 func TestSpoolJournalLowSpace(t *testing.T) {
 	old := fileSpoolFreeSpace
 	t.Cleanup(func() { fileSpoolFreeSpace = old })
@@ -362,7 +378,7 @@ func TestSpoolJournalLowSpace(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	j, _, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+	j, _, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
 	if j != nil {
 		j.Abandon()
 	}
@@ -411,5 +427,151 @@ func TestSpoolFailedReplayDropsPartialRuns(t *testing.T) {
 	files, err := fs.Glob(s.run.FS(), ".breeze-run-*")
 	if err != nil || len(files) > 0 {
 		t.Fatalf("unfinished replay left runs %v %v", files, err)
+	}
+}
+
+func TestSpoolJournalLifetime(t *testing.T) {
+	for _, exit := range []string{"complete", "abandon"} {
+		t.Run(exit, func(t *testing.T) {
+			staging := t.TempDir()
+			path := filepath.Join(staging, "journal")
+			if err := os.WriteFile(path, corpusJournals(t, 3)["verified"], 0600); err != nil {
+				t.Fatal(err)
+			}
+			s, err := openWalkSpool(staging, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+				if _, err := os.Stat(s.path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("run survived owner close: %v", err)
+				}
+			}()
+			j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour, s)
+			if err != nil || !resumed {
+				t.Fatal("resume", err)
+			}
+			sink := newWalkSink(s.Dir, 1)
+			if err := sink.add(backupFile{sourcePath: "keep"}); err != nil {
+				t.Fatal(err)
+			}
+			if exit == "complete" {
+				if err := j.Complete(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				j.Abandon()
+			}
+			if s.run == nil || j.replay != nil {
+				t.Fatal("journal must release only its replay")
+			}
+			seen := false
+			if err := sink.drain(func(f backupFile) error { seen = f.sourcePath == "keep"; return nil }); err != nil || !seen {
+				t.Fatal("lost walk run", err)
+			}
+		})
+	}
+}
+
+func TestSpoolSweepFailure(t *testing.T) {
+	staging := t.TempDir()
+	leaf := filepath.Join(staging, ".breeze-file-spool")
+	if _, err := TrustedStateDir(leaf); err != nil {
+		t.Fatal(err)
+	}
+	// Slot 1 cannot be swept safely. Slot 2 still needs reclaiming.
+	for _, name := range []string{"run-1.lock", "run-1", "run-2.lock"} {
+		if err := os.WriteFile(filepath.Join(leaf, name), []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := TrustedStateDir(filepath.Join(leaf, "run-2")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := openWalkSpool(staging, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(leaf, "run-1")); err != nil || string(data) != "keep" {
+		t.Fatal("changed untrusted entry", err)
+	}
+	if _, err := os.Stat(filepath.Join(leaf, "run-2")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("sweep stopped early", err)
+	}
+}
+
+func TestSpoolHelperProcesses(t *testing.T) {
+	const child = "BREEZE_TEST_SPOOL_CHILD"
+	staging := os.Getenv(child)
+	parent := staging == ""
+	if parent {
+		staging = t.TempDir()
+	}
+	s, err := openWalkSpool(staging, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if !parent {
+		if s.name != "run-1" {
+			t.Fatal("child slot", s.name)
+		}
+		return
+	}
+	sink := newWalkSink(s.Dir, 1)
+	if err := sink.add(backupFile{sourcePath: "keep"}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSpoolHelperProcesses$")
+	cmd.Env = append(os.Environ(), child+"="+staging)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("other helper: %v %s", err, out)
+	}
+	seen := false
+	if err := sink.drain(func(f backupFile) error { seen = f.sourcePath == "keep"; return nil }); err != nil || !seen {
+		t.Fatal("other helper removed live run", err)
+	}
+}
+
+func TestSpoolFirstSlotWipeFailure(t *testing.T) {
+	staging := t.TempDir()
+	leaf := filepath.Join(staging, ".breeze-file-spool")
+	if _, err := TrustedStateDir(leaf); err != nil {
+		t.Fatal(err)
+	}
+	// A leftover that is unsafe to wipe must not prevent opening slot 1.
+	run := filepath.Join(leaf, "run")
+	if err := os.WriteFile(run, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := openWalkSpool(staging, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.name != "run-1" {
+		t.Errorf("claimed %q, want run-1", s.name)
+	}
+	// Even while slot 1 is active the abandoned slot must be unlocked.
+	release, err := acquireFileLockInRoot(s.leaf, "run.lock", run+".lock")
+	if err != nil {
+		t.Error(err)
+	} else {
+		release()
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if contents, err := os.ReadFile(run); err != nil || string(contents) != "keep" {
+		t.Fatalf("untrusted slot changed: %q %v", contents, err)
 	}
 }
