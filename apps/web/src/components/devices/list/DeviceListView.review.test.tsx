@@ -222,6 +222,16 @@ describe('DeviceListView: review list of a reviewed group', () => {
     expect(window.location.hash).not.toContain('admission=');
   });
 
+  it('a state filter keeps a preset\'s conditions', async () => {
+    const server = serve();
+    openGroup('&admission=proposed');
+    renderView([ORG_GROUP], { preset: { label: 'Windows', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } } });
+    await waitFor(() => expect(cell(2)).not.toBeNull());
+    expect(lastQuery(server).filter?.conditions).toEqual([
+      { field: 'osType', operator: 'equals', value: 'windows' }, { field: 'admission.state', operator: 'equals', value: 'proposed' },
+    ]);
+  });
+
   it('opens the link of a count (the old hash keys) on that state', async () => {
     serve();
     window.history.replaceState(null, '', reviewListHref(GROUP, 'proposed'));

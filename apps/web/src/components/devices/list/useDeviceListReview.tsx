@@ -217,7 +217,15 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
     if (!state) return next;
     const { groupIds: _members, ...scope } = next.scope;
     next.scope = shownOrg ? { ...scope, orgIds: [shownOrg] } : scope;
-    next.filter = { operator: 'AND', conditions: [{ field: 'admission.state', operator: 'equals', value: state }] };
+    // A preset's conditions stay; only the group condition gives way.
+    const kept = !next.filter ? [] : next.filter.operator === 'AND' ? next.filter.conditions : [next.filter];
+    next.filter = {
+      operator: 'AND',
+      conditions: [
+        ...kept.filter((condition) => referencedGroupId({ operator: 'AND', conditions: [condition] }) !== groupId),
+        { field: 'admission.state', operator: 'equals', value: state },
+      ],
+    };
     return next;
   };
 
