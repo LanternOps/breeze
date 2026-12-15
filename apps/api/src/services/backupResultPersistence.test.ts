@@ -3090,6 +3090,15 @@ describe('snapshot key root at publish (#7081)', () => {
 
   const written = () => (vi.mocked(db.insert).mock.results[0]?.value?.values as any).mock.calls[0][0];
 
+  it.each([4, '4', 5, null])('keeps only numeric v4 in snapshot metadata (%j)', async manifestFormatVersion => {
+    arrange();
+    await publish({ metadata: { manifestFormatVersion, other: 123 } });
+    const { metadata } = written();
+    expect(metadata.other).toBe(123);
+    if (manifestFormatVersion === 4) expect(metadata.manifestFormatVersion).toBe(4);
+    else expect(metadata).not.toHaveProperty('manifestFormatVersion');
+  });
+
   it('copies a prefixed reservation root onto the new row, with the physical location', async () => {
     arrange();
     loadReservationKeyRootMock.mockResolvedValue({ keyLayout: 'prefixed_flat', keyPrefix: PREFIX });
@@ -3115,6 +3124,20 @@ describe('snapshot key root at publish (#7081)', () => {
       snapshot: { id: 'provider-snap-1', metadata: { storagePrefix: 'evil/snapshots/provider-snap-1' } },
     });
     expect(written()).toMatchObject({ keyLayout: 'prefixed_flat', keyPrefix: PREFIX, location: `${PREFIX}/snapshots/provider-snap-1` });
+  });
+
+  it('keeps a verified v4 marker when the same attested job republishes without it', async () => {
+    arrange({
+      id: 'snapshot-db-1', jobId: 'job-1', deviceId: 'device-1', resultProvenance: 'agent_result',
+      metadata: { manifestFormatVersion: 4 },
+    });
+    attestedJobIdForSnapshotMock.mockResolvedValueOnce('job-1');
+    await publish();
+    const sets = vi.mocked(db.update).mock.results
+      .flatMap(r => r.value?.set?.mock?.calls.map(([values]: [Record<string, unknown>]) => values) ?? []);
+    const update = sets.find(v => 'snapshotId' in v && 'metadata' in v);
+    expect(sets.find(v => 'legalHold' in v).metadata.manifestFormatVersion).toBe(4);
+    expect(new PgDialect().sqlToQuery(update.metadata).sql).toContain("->'manifestFormatVersion' = '4'::jsonb");
   });
 
   it('never writes the root when it updates an existing row', async () => {

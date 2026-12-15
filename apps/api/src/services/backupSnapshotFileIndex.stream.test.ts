@@ -1,6 +1,7 @@
 // #11026 W02 T2: hydration over a stream. The manifest is spooled while hashing,
 // validated in one pass, then written in a second, inside the fenced transaction.
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -559,4 +560,152 @@ describe('cleanStaleManifestSpools', () => {
       warn.mockRestore();
     }
   });
+});
+
+describe('index publication from attested manifest bytes', () => {
+  const logical = manifest(entries(1));
+  const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  const rows = [{
+    source_path: '/data/file-0.txt', backup_path: ownKey(0), size: 0,
+    modified_at: '2026-11-01T10:11:12.123Z', kind: null,
+  }];
+
+  it('single object publishes the exact rows and binding even for a pending attestation', async () => {
+    loadSnapshot({ attestation: { status: 'pending', manifestSha256: sha(logical) } });
+    const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: deps(async () => stream(logical, 3)) });
+    expect(outcome).toMatchObject({ status: 'complete', entryCount: 1, manifestSha256: sha(logical) });
+    expect(committed.rows).toEqual(rows);
+    expect(await spoolDirs()).toEqual([]);
+  });
+
+  it('single object with a broken tail leaves the previous index untouched', async () => {
+    loadSnapshot();
+    const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, {
+      deps: deps(async () => stream(logical.subarray(0, -1), 3)),
+    });
+    expect(outcome).toMatchObject({ status: 'failed', failure: 'manifest_invalid', retryable: false });
+    expect(committed.deletes).toBe(0);
+    expect(committed.rows).toEqual([]);
+    expect(await spoolDirs()).toEqual([]);
+  });
+
+  const part = gzipSync(logical);
+  const key = `snapshots/snap-current/manifest-parts/000000-${sha(part)}.bin`;
+  const root = Buffer.from(JSON.stringify({
+    id: 'snap-current', formatVersion: 4, files: {
+      entries: 1, encoding: 'gzip-snapshot-json-v1', decodedBytes: logical.length, decodedSha256: sha(logical),
+      parts: [{ ordinal: 0, bytes: part.length, decodedBytes: logical.length, sha256: sha(part) }],
+    },
+  }));
+
+  it('v4 publishes the same rows, spooling only compressed bytes and binding to the root', async () => {
+    loadSnapshot({ attestation: { status: 'pending', manifestSha256: sha(root) } });
+    const opened: string[] = [];
+    const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, {
+      deps: deps(async (args) => {
+        opened.push(args.key);
+        return stream(args.key === key ? part : root, 7);
+      }, { spoolMaxBytes: part.length }),
+    });
+    expect(outcome).toMatchObject({ status: 'complete', entryCount: 1, manifestSha256: sha(root) });
+    expect(committed.rows).toEqual(rows);
+    expect(opened).toEqual(['snapshots/snap-current/manifest.json', key]);
+    expect(await spoolDirs()).toEqual([]);
+  });
+
+  it.each([
+    ['altered', 'manifest_invalid'], ['missing', 'manifest_invalid'], ['broken', 'provider_error'],
+    ['budget', 'manifest_too_large'], ['oversize', 'manifest_invalid'], ['short', 'manifest_invalid'],
+  ])('v4 leaves previous rows intact on a %s part', async (mode, failure) => {
+    loadSnapshot();
+    let fetched = 0;
+    if (mode === 'budget') vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1');
+    try {
+      const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, {
+        deps: deps(async (args) => {
+          if (args.key !== key) return stream(root);
+          fetched++;
+          if (mode === 'missing') throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+          if (mode === 'broken') throw new Error('read failed');
+          if (mode === 'short') return stream(part.subarray(1));
+          if (mode === 'oversize') return stream(Buffer.concat([part, Buffer.alloc(1)]));
+          return stream(mode === 'altered' ? Buffer.alloc(part.length) : part);
+        }),
+      });
+      expect(outcome).toMatchObject({ status: 'failed', failure });
+      expect(fetched).toBe(mode === 'budget' ? 0 : 1);
+      expect(committed.deletes).toBe(0);
+      expect(committed.rows).toEqual([]);
+      expect(await spoolDirs()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('v4 rechecks stored bytes during publish and rolls back on private spool corruption', async () => {
+    loadSnapshot();
+    const transaction = transactionMock.getMockImplementation()!;
+    transactionMock.mockImplementationOnce(async (cb) => {
+      const [dir] = await spoolDirs();
+      await writeFile(join(spoolRoot, dir!, 'manifest.json'), Buffer.alloc(part.length));
+      return transaction(cb);
+    });
+    const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, {
+      deps: deps(async (args) => stream(args.key === key ? part : root)),
+    });
+    expect(outcome).toMatchObject({ status: 'failed', failure: 'manifest_invalid' });
+    expect(transactionMock).toHaveBeenCalledTimes(1);
+    expect(committed.deletes).toBe(0);
+    expect(committed.rows).toEqual([]);
+    expect(await spoolDirs()).toEqual([]);
+  });
+
+  it('v4 reads consecutive parts once under the snapshot key root and replays across a cut', async () => {
+    loadSnapshot({ keyLayout: 'prefixed_flat', keyPrefix: 'msp/acme' });
+    // The first part ends in the middle of "files". Keep each token bounded.
+    const cut = 32 << 20;
+    const first = Buffer.alloc(cut, ' ');
+    first.write('{"id":"snap-current",');
+    for (let n = 1; n < 32; n++) first.write(`"other${n}":0,`, n << 20);
+    first.write('"fil', cut - 4);
+    const last = Buffer.from('es":' + JSON.stringify(entries(1)) + '}');
+    const parts = [first, last].map((bytes, ordinal) => {
+      const stored = gzipSync(bytes);
+      return { ordinal, bytes: stored.length, decodedBytes: bytes.length, sha256: sha(stored), stored };
+    });
+    const prefix = 'msp/acme/snapshots/snap-current/';
+    const objects = new Map(parts.map((p) => [
+      prefix + `manifest-parts/00000${p.ordinal}-${p.sha256}.bin`, p.stored,
+    ]));
+    objects.set(prefix + 'manifest.json', Buffer.from(JSON.stringify({
+      id: 'snap-current', formatVersion: 4, files: {
+        encoding: 'gzip-snapshot-json-v1', entries: 1, decodedBytes: cut + last.length,
+        decodedSha256: createHash('sha256').update(first).update(last).digest('hex'),
+        parts: parts.map(({ ordinal, bytes, decodedBytes, sha256 }) => ({ ordinal, bytes, decodedBytes, sha256 })),
+      },
+    })));
+    const open = vi.fn(async ({ key }: { key: string }) => stream(objects.get(key)!));
+    const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: deps(open) });
+    expect(outcome).toMatchObject({ status: 'complete', entryCount: 1 });
+    expect(committed.rows).toEqual(rows);
+    expect(open).toHaveBeenCalledTimes(3);
+  }, 30_000);
+
+  it('v4 refuses a different attested root before fetching any parts', async () => {
+    loadSnapshot({ attestation: { status: 'pending', manifestSha256: sha(logical) } });
+    const open = vi.fn(async () => stream(root));
+    expect(await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: deps(open) }))
+      .toMatchObject({ failure: 'manifest_differs_from_attestation' });
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('releases a partially consumed single-object download if spool creation fails', async () => {
+  loadSnapshot();
+  const download = stream(Buffer.alloc(2 << 20));
+  await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, {
+    deps: deps(async () => download, { spoolBaseDir: join(spoolRoot, 'missing') }),
+  });
+  expect(download.destroyed).toBe(true);
+  expect(transactionMock).not.toHaveBeenCalled();
 });

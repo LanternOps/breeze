@@ -258,3 +258,18 @@ runDb('ordinary dispatch ignores checkpoint coverage and a series pins only its 
     .where(eq(backupSeedSeries.id, seriesId)));
   await expect(stamp(f)).rejects.toThrow('base_unavailable');
 });
+
+runDb('only a v4 reader pins the newest segmented base, older helpers pin the eligible single object', async () => {
+  for (const version of [null, 0, 1, 2]) {
+    const f = await seed(1);
+    const { older, newest } = await withSystemDbAccessContext(async () => {
+      await db.update(devices).set({ backupManifestProtocolVersion: version }).where(eq(devices.id, f.deviceId));
+      const older = await f.snapshot('single', 20, 'verified');
+      const newest = await f.snapshot('segmented', 10, 'verified');
+      await db.update(backupSnapshots).set({ metadata: { manifestFormatVersion: 4 } })
+        .where(eq(backupSnapshots.snapshotId, newest));
+      return { older, newest };
+    });
+    expect((await stamp(f)).baseSnapshotId).toBe(version === 1 ? newest : older);
+  }
+});

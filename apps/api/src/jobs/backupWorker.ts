@@ -1279,6 +1279,7 @@ async function stampDispatchPinAndIdentity(params: {
     const [deviceRow] = await tx
       .select({
         integrityVersion: devices.backupIntegrityProtocolVersion,
+        manifestVersion: devices.backupManifestProtocolVersion,
         ...(rollout ? { seedVersion: devices.backupSeedProtocolVersion } : {}),
         incarnationStartedAt: devices.incarnationStartedAt,
       })
@@ -1352,6 +1353,10 @@ async function stampDispatchPinAndIdentity(params: {
     const runRoot = mintRoot.root;
 
     const eligible = and(
+      // Exclude unreadable bases before ordering so an older eligible snapshot can still win.
+      deviceRow?.manifestVersion === 1
+        ? undefined
+        : sql`(${backupSnapshots.metadata}->>'manifestFormatVersion') IS DISTINCT FROM '4'`,
       eq(backupSnapshots.deviceId, params.deviceId),
       eq(backupSnapshots.configId, params.configId),
       // Review fix: scope by THIS dispatch's storage identity too. Without

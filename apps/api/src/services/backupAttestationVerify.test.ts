@@ -238,6 +238,18 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
     return { ...mocks, row, objects, key, segments, cut, last: [...segments.keys()][1]!, run: () => verifySnapshotAttestation('snap-db-1', mocks.d) };
   }
 
+  it.each(['verified', 'pending', 'mismatch'])('passes a bound v4 root to finish on %s', async status => {
+    const { run, row, objects, last, finish } = repeatedV4();
+    if (status === 'pending') {
+      row.attemptCount = MAX_VERIFY_ATTEMPTS - 1;
+      delete objects[last];
+    } else if (status === 'mismatch') {
+      objects[last] = Buffer.alloc(objects[last]!.length);
+    }
+    await run();
+    expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status, manifestFormatVersion: 4 }));
+  });
+
   it('charges a drained v4 scanner limit', async () => {
     const logical = Buffer.from(JSON.stringify({ id: 'x'.repeat(4097), files: [{}] }));
     const { run, row, openObject, finish } = repeatedV4(logical);
@@ -910,4 +922,49 @@ it('commits verification with the seed still pending when settlement throws', as
   } finally {
     warn.mockRestore();
   }
+});
+
+describe('manifest format at attestation settlement', () => {
+  async function settle(status: 'verified' | 'pending', manifestFormatVersion?: 4, changed = false) {
+    const { db, runOutsideDbContext, withSystemDbAccessContext } = await import('../db');
+    const binding = { jobId: 'job', deviceId: 'device', storageIdentity: IDENTITY, keyLayout: 'legacy_flat' };
+    const rows = [
+      { ...binding, keyPrefix: null, snapshotId: changed ? 'changed' : SID },
+      { ...binding, providerSnapshotId: SID, attemptCount: MAX_VERIFY_ATTEMPTS - 1 },
+    ];
+    const updates: Record<string, unknown>[] = [];
+    vi.mocked(runOutsideDbContext).mockImplementation(fn => fn());
+    vi.mocked(withSystemDbAccessContext).mockImplementation(fn => fn());
+    vi.mocked(db.select).mockImplementation(() => ({
+      from: () => ({ where: () => ({ for: () => [rows.shift()] }) }),
+    }) as never);
+    vi.mocked(db.update).mockImplementation(() => ({
+      set: (values: Record<string, unknown>) => ({ where: () => {
+        updates.push(values);
+        return { returning: () => [{ id: 'att' }] };
+      } }),
+    }) as never);
+    const ids = { attestationId: 'att', snapshotDbId: 'snap', manifestFormatVersion };
+    expect(await defaultVerifyDeps.finish(status === 'pending'
+      ? { ...ids, status, verifyError: 'error', charge: 1 }
+      : { ...ids, status, verifyError: null })).toBe(changed && status === 'verified' ? 'mismatch' : status);
+    return updates;
+  }
+
+  it('preserves single-object settlement and index invalidation', async () => {
+    expect(await settle('verified')).toEqual([
+      { status: 'verified', verifyError: null, verifiedAt: expect.any(Date) },
+      { integrityStatus: 'attested' },
+      { fileIndexStatus: 'none', fileIndexError: null },
+    ]);
+    expect(await settle('pending')).toEqual([
+      { attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError: 'error' },
+    ]);
+  });
+
+  it.each(['verified', 'pending'] as const)('merges the marker only into the bound snapshot on %s', async status => {
+    const updates = await settle(status, 4);
+    expect(updates.filter(update => update.metadata)).toHaveLength(1);
+    expect((await settle(status, 4, true)).some(update => update.metadata)).toBe(false);
+  });
 });
