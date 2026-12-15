@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { HypervBackupKind } from '@breeze/shared';
+import { positiveIntEnv } from '../config/env';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { backupConfigs, backupJobs, backupSnapshots, backupSnapshotRetirements } from '../db/schema';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
@@ -13,11 +14,10 @@ import { recordSnapshotFileIndex } from './backupMetrics';
 import {
   BACKUP_SNAPSHOT_MANIFEST_KEY,
   BACKUP_SNAPSHOT_ROOT_DIR,
-  backupSnapshotManifestKey,
   backupSnapshotRootPrefix,
-  MANIFEST_STREAM_MAX_BYTES,
 } from './backupSnapshotStorage';
 import { scanManifest } from './backupManifestScanner';
+import { ManifestBudgetError, manifestReadOptions, openManifestSource, type ManifestSource } from './backupManifestSource';
 import {
   keyRootForNewSnapshot,
   keyRootId,
@@ -227,7 +227,9 @@ export type ReconcileResult = {
   /** Manifest-bearing snapshot prefixes found in the destination. */
   snapshotsInStorage: number;
   adopted: number;
-  /** Adoptable snapshots left over because the per-call limit was hit. */
+  /** A v4 read was cut by the request deadline or the work budget prevented further reads. */
+  budgetExhausted?: boolean;
+  /** Adoptable snapshots left unexamined because a per-call limit was hit. */
   remaining: number;
   /**
    * Snapshots this call did NOT adopt for a reason other than the limit.
@@ -719,7 +721,7 @@ function jobCoversWriteTime(job: AdoptableJob, writtenAt: Date, now: Date): bool
 export async function manifestToCommandResult(params: {
   snapshotId: string;
   /** The manifest as a stream of its bytes, or as its whole text. */
-  manifest: NodeJS.ReadableStream | string;
+  manifest: ManifestSource | NodeJS.ReadableStream | string;
   matchedBy: 'job-snapshot-id' | 'time-window';
   /** The key root the manifest was found under (#7081); legacy when omitted. */
   root?: SnapshotKeyRoot;
@@ -749,9 +751,10 @@ export async function manifestToCommandResult(params: {
   let referencedFiles = 0;
   let referencedBytes = 0;
 
-  const source = typeof params.manifest === 'string' ? Readable.from([params.manifest]) : params.manifest;
+  const input = typeof params.manifest === 'string' ? Readable.from([params.manifest]) : params.manifest;
+  const source = 'verifyEntries' in input ? input : { stream: input, format: 'single', verifyEntries: undefined };
   const scanned = await scanManifest(
-    source,
+    source.stream,
     {
       onEntry(raw, index) {
         const checked = reconcileManifestFileSchema.safeParse(raw);
@@ -780,6 +783,7 @@ export async function manifestToCommandResult(params: {
     },
     { fields: RECONCILE_MANIFEST_FIELDS },
   );
+  source.verifyEntries?.(scanned.entries);
 
   if (!scanned.id) {
     throw new Error('manifest has no snapshot id');
@@ -829,6 +833,7 @@ export async function manifestToCommandResult(params: {
       formatVersion: fields.formatVersion,
     },
     metadata: {
+      ...(source.format === 'v4' ? { manifestFormatVersion: 4 } : {}),
       // Consumed by backupResultPersistence to set backup_snapshots.location.
       // A prefixed snapshot's location and keys come from its recorded root
       // (the row's key_layout / key_prefix, copied from its reservation),
@@ -913,6 +918,9 @@ export async function reconcileOrphanedBackupSnapshots(params: {
    */
   runInDbContext?: <T>(fn: () => Promise<T>) => Promise<T>;
 }): Promise<ReconcileResult> {
+  // 5M entries × 616 B at 2 MB/s takes 1,540 s. Allow 260 s for listing and overhead.
+  const deadlineMs = Date.now() + positiveIntEnv('BACKUP_RECONCILE_TIME_BUDGET_MS', 1_800_000, 1, Number.MAX_SAFE_INTEGER);
+  const readOptions = manifestReadOptions(deadlineMs);
   const dryRun = params.dryRun ?? false;
   const limit = Math.min(params.limit ?? RECONCILE_DEFAULT_LIMIT, RECONCILE_MAX_LIMIT);
   const allowedDeviceIds = params.allowedDeviceIds ?? null;
@@ -1185,8 +1193,12 @@ export async function reconcileOrphanedBackupSnapshots(params: {
   let adopted = 0;
   let remaining = 0;
 
+  let v4Reads = 0;
+  let budgetExhausted = false;
   for (const entry of adoptable) {
-    if (adopted >= limit) {
+    // Keep reporting deferred candidates without opening any more storage objects.
+    if (v4Reads >= limit || Date.now() >= deadlineMs) budgetExhausted = true;
+    if (budgetExhausted || adopted >= limit) {
       remaining += 1;
       candidates.push({
         snapshotId: entry.snapshotId,
@@ -1222,11 +1234,13 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     // to look at a bucket that is perfectly fine.
     let result: ParsedBackupCommandResult;
     try {
-      const manifest = await openRootedObjectStream(
-        { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root },
-        backupSnapshotManifestKey(entry.snapshotId),
-        MANIFEST_STREAM_MAX_BYTES,
-      );
+      const storage = { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root };
+      const manifest = await openManifestSource({
+        open: (key, maxBytes) => openRootedObjectStream(storage, key, maxBytes),
+      }, entry.snapshotId, readOptions);
+      // Charge before decoding, including failed scans, missing bases and previews.
+      // Single objects retain their success-only adoption limit.
+      if (manifest.format === 'v4') v4Reads += 1;
       result = await manifestToCommandResult({
         snapshotId: entry.snapshotId,
         manifest,
@@ -1234,6 +1248,8 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         root: entry.root,
       });
     } catch (error) {
+      // The cut may be the last candidate, with no next iteration to report it.
+      if (error instanceof ManifestBudgetError && error.reason === 'run_deadline') budgetExhausted = true;
       candidate.skipReason = 'manifest-unreadable';
       candidate.error = error instanceof Error ? error.message : String(error);
       console.warn(
@@ -1383,6 +1399,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     sharedDestination,
     snapshotsInStorage: snapshotIds.length,
     adopted,
+    ...(budgetExhausted && { budgetExhausted }),
     remaining,
     skipped,
     skippedByReason,

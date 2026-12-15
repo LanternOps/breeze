@@ -60,6 +60,7 @@ tests:
           - exp_labels:
               job: breeze-worker-us
               severity: warning
+              reason: fence_unresolved
             exp_annotations:
               summary: "Backup garbage collection deferred on breeze-worker-us"
               description: &deferred_description >-
@@ -106,6 +107,55 @@ tests:
           - exp_labels:
               job: breeze-api
               severity: warning
+              reason: fence_unresolved
             exp_annotations:
               summary: "Backup garbage collection deferred on breeze-api"
               description: *deferred_description
+
+  - interval: 5m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker",outcome="deferred",reason="manifest_bytes"}'
+        values: '0 1x287 2x287 3x287'
+    alert_rule_test:
+      - alertname: BackupGcUnitDeferred
+        eval_time: 48h5m
+        exp_alerts:
+          - exp_labels:
+              job: breeze-worker
+              reason: manifest_bytes
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection deferred on breeze-worker"
+              description: "Check BackupGC logs for repeated v4 deferrals (manifest_bytes). Reads restart each cycle. For legitimate work raise BACKUP_MANIFEST_MAX_DECODED_BYTES."
+
+  - interval: 5m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker",outcome="deferred",reason="manifest_time"}'
+        values: '0 1x287 2x287 3x287'
+    alert_rule_test:
+      - alertname: BackupGcUnitDeferred
+        eval_time: 48h5m
+        exp_alerts:
+          - exp_labels:
+              job: breeze-worker
+              reason: manifest_time
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection deferred on breeze-worker"
+              description: "Check BackupGC logs for repeated v4 deferrals (manifest_time). Reads restart each cycle. For legitimate work raise BACKUP_MANIFEST_TIME_BUDGET_MS."
+
+  - interval: 5m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker",outcome="deferred",reason="run_deadline"}'
+        values: '0 1x287 2x287 3x287'
+    alert_rule_test:
+      - alertname: BackupGcUnitDeferred
+        eval_time: 48h5m
+        exp_alerts:
+          - exp_labels:
+              job: breeze-worker
+              reason: run_deadline
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection deferred on breeze-worker"
+              description: "Check BackupGC logs for repeated v4 deferrals (run_deadline). Reads restart each cycle. For legitimate work raise BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS."

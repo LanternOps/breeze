@@ -530,8 +530,8 @@ groups:
       # for daily cleanup and keep storage identities out of metric labels.
       - alert: BackupGcUnitDeferred
         expr: |
-          sum by (job) (
-            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="deferred",reason="fence_unresolved"}[26h])
+          sum by (job, reason) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="deferred"}[26h])
           ) > 0
         # One increment stays visible for nearly the entire lookback.
         for: 26h
@@ -540,11 +540,17 @@ groups:
         annotations:
           summary: "Backup garbage collection deferred on {{ $labels.job }}"
           description: >-
+            {{ if eq $labels.reason "fence_unresolved" -}}
             Reclamation is halted on at least one storage identity behind an unresolved erasure fence.
             Find the identity in the API/worker log and Sentry event by searching for
             "[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred" or
             "[BackupGC] Erasure-fenced snapshot has no single readable key root, all deletes on this identity deferred".
             The deferral clears when the fenced snapshot's manifest becomes readable or the fence rows are fixed.
+            {{- else -}}
+            Check BackupGC logs for repeated v4 deferrals ({{ $labels.reason }}). Reads restart each cycle.
+            For legitimate work raise
+            {{ if eq $labels.reason "manifest_bytes" }}BACKUP_MANIFEST_MAX_DECODED_BYTES{{ else if eq $labels.reason "manifest_time" }}BACKUP_MANIFEST_TIME_BUDGET_MS{{ else }}BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS{{ end }}.
+            {{- end }}
 
       - alert: BackupDispatchFailuresDetected
         expr: |
