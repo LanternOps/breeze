@@ -19,7 +19,7 @@ const render = (part: Parameters<PgDialect['sqlToQuery']>[0]) => dialect.sqlToQu
 
 const detected = managementPostureProjection.filterFields!['managementPosture.detected']!;
 const scannedAt = managementPostureProjection.filterFields!['managementPosture.scannedAt']!;
-const args = { category: 'rmm', product: 'Example RMM' };
+const args = { category: 'rmm', product: 'Example RMM' } as const;
 
 describe('managementPosture projection registration', () => {
   it('is registered under its own name with its three sort keys shared', () => {
