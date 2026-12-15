@@ -2,6 +2,7 @@ package backup
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -21,8 +22,11 @@ import (
 // (conservative when staging is on another volume). Saturate on overflow
 // so a corrupt estimate cannot disable preflight.
 func projectFileSpool(previous, base, journalBytes uint64) uint64 {
+	return projectSpoolRows(previous, base, journalBytes, 300+2*600)
+}
+
+func projectSpoolRows(previous, base, journalBytes, perBase uint64) uint64 {
 	const perFile = 260 + 260 + 600
-	const perBase = 300 + 2*600
 	if base > (math.MaxUint64-journalBytes)/perBase {
 		return math.MaxUint64
 	}
@@ -54,6 +58,12 @@ type fileSpool struct {
 	free    extsort.FreeSpace
 }
 
+// Only an open failure can fall back. Once the journal has been
+// opened, replaying the run with a different pass is unsafe.
+func fallbackOnWorkspaceError(err error) bool {
+	return err != nil && !errors.Is(err, extsort.ErrDiskFull) && !extsort.IsFull(err)
+}
+
 // openWalkSpool is only for spill-enabled walks. The caller projects the
 // working set before scanning and must close the workspace on every exit.
 func openWalkSpool(staging string, projected uint64) (*fileSpool, error) {
@@ -65,7 +75,7 @@ func openWalkSpool(staging string, projected uint64) (*fileSpool, error) {
 // on the helper-owned leaf and its run directory (never on the parent: data
 // directories are 0755). The lock outlives the run directory to prevent
 // contenders locking different inodes.
-func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ *fileSpool, err error) {
+func openFileSpool(staging string, projected uint64, free extsort.FreeSpace, onSpill ...func()) (_ *fileSpool, err error) {
 	journal, ok := resolveJournalDir(staging)
 	if !ok || !filepath.IsAbs(journal) {
 		return nil, errors.New("no trusted backup journal location")
@@ -76,8 +86,9 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ 
 		return nil, extsort.WriteError(leafPath, projected, err)
 	}
 	s := &fileSpool{leaf: leaf, free: free}
+	opened := false
 	defer func() {
-		if err != nil {
+		if !opened {
 			err = errors.Join(err, s.Close())
 		}
 	}()
@@ -94,12 +105,22 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ 
 	// Close only removes a run directory after we have verified ownership.
 	s.path = path
 	if err := s.checkSpace(projected); err != nil {
-		return nil, err
+		return nil, extsort.WriteError(path, projected, err)
 	}
-	s.Dir, err = extsort.OpenInRoot(s.run, path, free)
+	// Only external sort writes use this probe. Workspace preflights
+	// and the ordinary manifest writer must not mark a small run spilled.
+	probe := free
+	if len(onSpill) > 0 {
+		if free == nil {
+			free = extsort.Available
+		}
+		probe = func(dir string) (uint64, uint64, error) { onSpill[0](); return free(dir) }
+	}
+	s.Dir, err = extsort.OpenInRoot(s.run, path, probe)
 	if err != nil {
 		return nil, err
 	}
+	opened = true
 	return s, nil
 }
 
@@ -142,7 +163,7 @@ func (s *fileSpool) claimRun(leafPath string) error {
 				release()
 				failures++
 				if s.release == nil && failures >= maxWipeFailures {
-					return err
+					return fmt.Errorf("could not reclaim %d backup workspaces in %s; check permissions and free space before retrying: %w", failures, leafPath, err)
 				}
 			}
 		}
@@ -294,13 +315,32 @@ func (s *fileSpool) baseOptions(budget int) baseSpoolOptions {
 // fileSpoolFreeSpace is the workspace free-space test seam.
 var fileSpoolFreeSpace extsort.FreeSpace
 
-// projectStreamSpool adds the joined pass to the original walk, decision,
+// streamSpoolVolumes separates scratch space from the private publication copy.
+func streamSpoolVolumes(previous, base, journalBytes uint64) (workspace, temp uint64) {
+	workspace = projectWorkspaceSpool(previous, base, journalBytes)
+	files := max(previous, base)
+	if files > math.MaxUint64/600 {
+		return workspace, math.MaxUint64
+	}
+	return workspace, files * 600
+}
+
+// projectStreamSpool estimates aggregate disk use across both volumes.
+func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
+	workspace, temp := streamSpoolVolumes(previous, base, journalBytes)
+	if workspace > math.MaxUint64-temp {
+		return math.MaxUint64
+	}
+	return workspace + temp
+}
+
+// projectWorkspaceSpool adds the joined pass to the original walk, decision,
 // manifest, base and journal estimates. Budget six concurrent sorts (walk,
 // keyed walk, base, replay, decisions and claims), a decision-size merge
 // output or temporary resume sort, and the overlap proof file. The nested
 // JSON is per walk row: even one matched entry can repeat across roots.
 // These are estimates; exact run lengths still gate every sort write.
-func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
+func projectWorkspaceSpool(previous, base, journalBytes uint64) uint64 {
 	const walk, key, metadata, jsonEntry, verifiedLine = 260, 128, 128, 600, 960
 	const framing, claim, repeat = 16, 17, len(repeatProof{})
 	decision := uint64(walk + metadata + framing)
@@ -310,7 +350,9 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 	if journalBytes != 0 {
 		decision += verifiedLine
 	}
-	needed := projectFileSpool(previous, base, journalBytes)
+	// ManifestSource stages its downloads outside this workspace and
+	// releases them before prepare checks space. Only the keyed base remains.
+	needed := projectSpoolRows(previous, base, journalBytes, jsonEntry+key+framing)
 	add := func(count, size uint64) {
 		if count > (math.MaxUint64-needed)/size {
 			needed = math.MaxUint64
@@ -318,12 +360,26 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 		}
 		needed += count * size
 	}
-	// The original estimate covers 300 bytes per base row and one
-	// journal. Include the larger keyed JSON and replay collapse.
-	add(base, jsonEntry-300+key+framing)
+	// Include the replay collapse in addition to the journal itself.
 	add(journalBytes, 2)
+	// Leading upload diagnostics and their merge output until one succeeds.
+	add(max(previous, base), 2*(walk+metadata+framing))
+	// Raw manifest keys, listing, retraction requests and merge outputs.
+	if journalBytes != 0 {
+		add(max(previous, base), 2*(walk+key+framing)+4*(key+framing))
+	}
 	add(max(previous, base), framing+(walk+key+framing)+(decision-walk)+decision+claim+framing+uint64(repeat))
 	return needed
+}
+
+// The pinned manifest stays in the workspace. Path-based publication
+// makes a second private copy under os.TempDir, possibly on another disk.
+func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
+	workspace, temp := streamSpoolVolumes(previous, base, journalBytes)
+	if err := s.checkSpace(workspace); err != nil {
+		return err
+	}
+	return extsort.CheckSpace(os.TempDir(), temp, s.free)
 }
 
 // Preserve the contract's leading token across stage and cleanup wrappers.
@@ -357,6 +413,7 @@ func (e *spoolDiskError) Unwrap() error { return e.cause }
 // the run. The workspace owns removal, including after a failed write.
 type manifestSpool struct {
 	file      io.WriteCloser
+	identity  os.FileInfo
 	workspace *fileSpool
 	written   uint64
 }
@@ -366,7 +423,11 @@ func (s *fileSpool) createManifestSpool() (*manifestSpool, error) {
 	if err != nil {
 		return nil, extsort.WriteError(s.path, 1, err)
 	}
-	return &manifestSpool{file: f, workspace: s}, nil
+	identity, err := f.Stat()
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return &manifestSpool{file: f, workspace: s, identity: identity}, nil
 }
 
 func (m *manifestSpool) Write(p []byte) (int, error) {

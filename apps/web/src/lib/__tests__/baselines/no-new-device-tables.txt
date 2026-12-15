@@ -3,5 +3,5 @@ components/devices/DeviceCompare.tsx | D: single-purpose tool that puts devices 
 components/devices/FleetPostureReport.tsx | B: one row per device about management posture; moves with a managementPosture projection (W6b)
 components/devices/PartnerGroupDetails.tsx | A: partner group members; the old table stays only while the device_list_v2 preview is off, and goes when the new list is the default (W3a4/W3b)
 components/integrations/EdrUnlinkedEndpoints.tsx | D: endpoints reported by an external product that are not yet linked to a device
-components/patches/PatchComplianceView.tsx | B: one row per device about patch status; moves with the patch projection (W6a/W6b)
+components/patches/PatchComplianceView.tsx | B: one row per device about patch status; the old table stays only while the device_list_v2 preview is off, and goes when the new list is the default (W3a4/W3b)
 components/software/DeviceDrawer.tsx | A: devices with an application installed; the old table stays only while the device_list_v2 preview is off, and goes when the new list is the default (W3a4/W3b)

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
@@ -473,6 +474,10 @@ func (m *BackupManager) runExcludes(excludes []string) []string {
 // never go through Stop() (#2452 follow-up: backup_stop must actually cancel
 // payload-manager runs, not just agent.yaml-manager runs).
 func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string) (*BackupJob, error) {
+	return m.runWithPass(ctx, excludes, nil)
+}
+
+func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stream *streamRun) (out *BackupJob, runErr error) {
 	ctx, release, err := AcquireExecution(ctx)
 	if err != nil {
 		return nil, err
@@ -581,14 +586,55 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// Staged upload copies an interrupted run left behind.
 	sweepStaleStagedCopies(m.config.StagingDir, staleStagingAge)
 
+	failRun := func(err error) (*BackupJob, error) {
+		job.Status = jobStatusFailed
+		job.CompletedAt = time.Now().UTC()
+		job.Error = err
+		return job, err
+	}
+	var fallback bool
+	if stream != nil {
+		owner := stream
+		defer func() {
+			// Delivery is final. Cleanup cannot revoke an already built result.
+			if err := owner.close(); err != nil {
+				log.Warn("failed to close backup workspace", "error", err)
+			}
+		}()
+		defer func() {
+			if out == nil {
+				return
+			}
+			if fallback {
+				owner.consume(out, runErr, nil)
+				return
+			}
+			if errors.Is(runErr, extsort.ErrDiskFull) {
+				out, runErr = failRun(owner.workspace.spoolError(runErr))
+			}
+			owner.deliver(out, runErr)
+		}()
+		stream.workspace, err = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
+		if fallback = fallbackOnWorkspaceError(err); fallback {
+			log.Warn("backup workspace unavailable, using in-memory backup pass", "reason", err)
+			stream = nil
+		} else if err != nil {
+			return failRun(err)
+		}
+	}
 	var journalDirsForExclude []string
 	if journalDir, ok := resolveJournalDir(m.GetStagingDir()); !ok {
-		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
+		if !fallback {
+			log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
+		}
 	} else {
 		journalDirsForExclude = append(journalDirsForExclude, journalDir)
 		var journalErr error
-		journal, resumedJournal, journalErr = openSnapshotJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge)
+		journal, resumedJournal, journalErr = openRunJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
 		if journalErr != nil {
+			if stream != nil && errors.Is(journalErr, extsort.ErrDiskFull) {
+				return failRun(journalErr)
+			}
 			// A journal is a best-effort checkpoint, never a correctness
 			// requirement: degrade to a journal-less run rather than failing
 			// the backup over it.
@@ -691,7 +737,11 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// error fails the job closed right here.
 	if journal != nil && resumedJournal && !journal.ContinuedFromOtherJob() {
 		resumePrefix := path.Join(snapshotRootDir, journal.snapshotID)
-		existing, existingDigest, fetchErr := fetchPublishedManifestWithDigest(runCtx, m.config.Provider, resumePrefix)
+		fetch := fetchPublishedManifestWithDigest
+		if stream != nil {
+			fetch = stream.adopt
+		}
+		existing, existingDigest, fetchErr := fetch(runCtx, m.config.Provider, resumePrefix)
 		if fetchErr != nil {
 			job.Status = jobStatusFailed
 			job.CompletedAt = time.Now().UTC()
@@ -699,9 +749,15 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			return job, job.Error
 		}
 		if existing != nil {
+			var count int
+			if stream == nil {
+				count = len(existing.Files)
+			} else {
+				count = stream.result.index.Len()
+			}
 			log.Info("resume: manifest already published, skipping the entire run",
 				"snapshotId", existing.ID,
-				"files", len(existing.Files),
+				"files", count,
 			)
 			if err := journal.Complete(); err != nil {
 				log.Warn("failed to remove completed checkpoint journal", "error", err.Error())
@@ -710,16 +766,20 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			job.Status = jobStatusCompleted
 			job.CompletedAt = time.Now().UTC()
 			job.Snapshot = existing
-			job.FilesBackedUp = len(existing.Files)
+			job.FilesBackedUp = count
 			job.BytesBackedUp = existing.Size
-			for _, f := range existing.Files {
-				// A content-less entry (symlink/dir) is never a reference —
-				// isReferenceEntry already guards on BackupPath=="", this is
-				// belt-and-suspenders against the same miscount (review
-				// finding, PR #5520).
-				if f.HasContent() && isReferenceEntry(f, existing.ID) {
-					job.ReferencedFiles++
-					job.ReferencedBytes += f.Size
+			if stream != nil {
+				job.ReferencedFiles, job.ReferencedBytes = stream.result.references, stream.result.referencedBytes
+			} else {
+				for _, f := range existing.Files {
+					// A content-less entry (symlink/dir) is never a reference —
+					// isReferenceEntry already guards on BackupPath=="", this is
+					// belt-and-suspenders against the same miscount (review
+					// finding, PR #5520).
+					if f.HasContent() && isReferenceEntry(f, existing.ID) {
+						job.ReferencedFiles++
+						job.ReferencedBytes += f.Size
+					}
 				}
 			}
 			// The checkpoint's header stays readable in memory after
@@ -1044,12 +1104,62 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// timing in snapshot.go (#2790).
 	log.Info("scanning backup paths", "jobId", job.ID, "pathCount", len(backupPaths))
 	scanStart := time.Now()
-	files, reparseSkipped, scanErr := m.collectBackupFilesWithSkips(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude)
+	var files []backupFile
+	var reparseSkipped *reparseSkips
+	var scanErr error
+	var fileCount int
+	if stream == nil {
+		files, reparseSkipped, scanErr = m.collectBackupFilesWithSkips(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude)
+		fileCount = len(files)
+	} else {
+		if err := stream.prepare(runCtx, m, journal); err != nil {
+			return failRun(err)
+		}
+		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
+		if vssSession != nil {
+			stream.shadows = vssSession.ShadowPaths
+		}
+		if stream.source != nil {
+			reparseSkipped, scanErr = newReparseSkips(), stream.source(stream.walk)
+		} else {
+			reparseSkipped, scanErr = m.walkBackupFiles(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
+		}
+		if scanErr != nil && !errors.Is(scanErr, errBackupStopped) {
+			return failRun(scanErr)
+		}
+		if scanErr == nil {
+			scanErr = errors.Join(stream.scanDetails...)
+			if err := stream.walk.finish(); err != nil {
+				return failRun(err)
+			}
+			if err := stream.walk.drain(func(f backupFile) error {
+				if runCtx.Err() != nil {
+					return errBackupStopped
+				}
+				stream.result.total++
+				stream.result.scanned += f.size
+				return nil
+			}); err != nil {
+				if errors.Is(err, errBackupStopped) {
+					return stopBackupRun()
+				}
+				return failRun(err)
+			}
+			fileCount = stream.result.total
+		}
+	}
 	if scanErr != nil {
 		if errors.Is(scanErr, errBackupStopped) {
 			return stopBackupRun()
 		}
-		log.Warn("backup file scan completed with errors", "error", scanErr.Error())
+		if stream == nil {
+			log.Warn("backup file scan completed with errors", "error", scanErr.Error())
+		} else {
+			log.Warn("backup file scan completed with errors", "count", stream.scanCount, "error", scanErr.Error())
+			if stream.scanCount > len(stream.scanDetails) {
+				scanErr = streamScanError{stream.scanDetails, stream.scanCount}
+			}
+		}
 	}
 	// Junctions and mount points the walk skipped (#7051). Reported right
 	// after a completed scan, so the Warning is on the job however the rest
@@ -1076,10 +1186,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	}
 	log.Info("scan complete",
 		"jobId", job.ID,
-		"files", len(files),
+		"files", fileCount,
 		"elapsedMs", time.Since(scanStart).Milliseconds(),
 	)
-	if vssSession != nil {
+	if stream == nil && vssSession != nil {
 		// Recover the pre-VSS-rewrite path for each file so the checkpoint
 		// journal has a stable resume key — see originalPathsForVSS and the
 		// backupFile.originalPath doc comment.
@@ -1125,7 +1235,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		}
 	}
 
-	if len(files) == 0 {
+	if fileCount == 0 {
 		if err := runCtx.Err(); err != nil {
 			return stopBackupRun()
 		}
@@ -1266,7 +1376,13 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			// of baseSnapshotId in the backup_run payload (see
 			// exec_backup.go). The agent never lists the bucket to choose a
 			// base in this mode.
-			prev, reason := fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
+			var prev *Snapshot
+			var reason string
+			if stream != nil {
+				prev, reason = stream.previous()
+			} else {
+				prev, reason = fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
+			}
 			if prev == nil && isBaseAttestationFallback(reason) {
 				// The run still completes, as a full one; say why.
 				appendWarning(job, reason)
@@ -1287,7 +1403,13 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		} else {
 			// Legacy mode: server predates the field, fall back to the
 			// original bucket-listing lookup.
-			prev, reason := previousManifest(runCtx, m.config.Provider, runIdentity)
+			var prev *Snapshot
+			var reason string
+			if stream != nil {
+				prev, reason = stream.previous()
+			} else {
+				prev, reason = previousManifest(runCtx, m.config.Provider, runIdentity)
+			}
 			if prev == nil {
 				log.Info("running full backup, no reference dedupe", "mode", "legacy", "reason", reason)
 			} else {
@@ -1328,7 +1450,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		// before the (throttled) per-file progress calls start arriving.
 		// No snapshot exists yet — createSnapshotWithProgress mints the ID
 		// below and emits it on its own first (forced) progress call.
-		progressFn(RunProgress{FilesTotal: len(files), BytesTotal: bytesTotal})
+		if stream != nil {
+			bytesTotal = stream.result.scanned
+		}
+		progressFn(RunProgress{FilesTotal: fileCount, BytesTotal: bytesTotal})
 	}
 
 	// D18 W03 hoisted the journal-open (and its stale-journal handling) to
@@ -1358,30 +1483,41 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// completed/Abandon defer) — this function's defer above must not also
 	// Abandon() it out from under that call.
 	journalOwned = true
-	snapshot, snapErr := createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
+	var snapshot *Snapshot
+	var snapErr error
+	if stream == nil {
+		snapshot, snapErr = createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
+	} else {
+		pass := streamPass{provider: uploadProvider, journal: journal, budget: stream.budget}
+		snapshot, snapErr = stream.emit(runCtx, stream.workspace, pass, stream.walk, stream.base, progressFn, sourceLiveness, &stream.result, snapshotOpts...)
+	}
 	if errors.Is(snapErr, errBackupStopped) {
 		return stopBackupRun()
 	}
 	job.CompletedAt = time.Now().UTC()
 	job.Snapshot = snapshot
 	if snapshot != nil {
-		job.FilesBackedUp = len(snapshot.Files)
 		job.BytesBackedUp = snapshot.Size
-		// Derived purely from the finished manifest (no isRef flag — see
-		// isReferenceEntry) rather than a counter threaded out of
-		// createSnapshotWithProgress: Snapshot itself must stay clean of any
-		// reference-count fields (they're result/wire-only, not manifest
-		// content — see BackupJob.ReferencedFiles's doc comment).
-		for _, f := range snapshot.Files {
-			// See the identical guard/comment above: a content-less entry
-			// is never a reference (review finding, PR #5520).
-			if f.HasContent() && isReferenceEntry(f, snapshot.ID) {
-				job.ReferencedFiles++
-				job.ReferencedBytes += f.Size
+		if stream != nil {
+			job.FilesBackedUp = stream.result.index.Len()
+			job.ReferencedFiles, job.ReferencedBytes = stream.result.references, stream.result.referencedBytes
+		} else {
+			job.FilesBackedUp = len(snapshot.Files)
+			// Derived purely from the finished manifest (no isRef flag — see
+			// isReferenceEntry) rather than a counter threaded out of
+			// createSnapshotWithProgress: Snapshot itself must stay clean of any
+			// reference-count fields (they're result/wire-only, not manifest
+			// content — see BackupJob.ReferencedFiles's doc comment).
+			for _, f := range snapshot.Files {
+				// See the identical guard/comment above: a content-less entry
+				// is never a reference (review finding, PR #5520).
+				if f.HasContent() && isReferenceEntry(f, snapshot.ID) {
+					job.ReferencedFiles++
+					job.ReferencedBytes += f.Size
+				}
 			}
 		}
 	}
-
 	if err := runCtx.Err(); err != nil {
 		return stopBackupRun()
 	}
@@ -1418,7 +1554,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// ErrorCount, appending after any earlier system-state warning.
 	if snapshot != nil && len(snapshot.UploadFailures) > 0 {
 		job.ErrorCount = len(snapshot.UploadFailures)
-		failureWarning := summarizeUploadFailures(snapshot.UploadFailures, len(files))
+		if stream != nil {
+			job.ErrorCount = stream.result.failures
+		}
+		failureWarning := uploadFailureSummary(snapshot.UploadFailures, fileCount, job.ErrorCount)
 		appendWarning(job, failureWarning)
 		log.Warn("snapshot completed with upload failures", "warning", failureWarning, "errorCount", job.ErrorCount)
 	}
@@ -1443,9 +1582,15 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// Error field's doc comment). Success path only: on a hard failure scanErr
 	// already rides job.Error alongside the fatal error above.
 	scanFailures := flattenJoinedErrors(scanErr)
-	if len(scanFailures) > 0 {
-		job.ErrorCount += len(scanFailures)
-		scanWarning := summarizeScanErrors(scanFailures)
+	scanCount := len(scanFailures)
+	scanned := totalScannedBytes(files)
+	if stream != nil {
+		scanCount = stream.scanCount
+		scanned = stream.result.scanned
+	}
+	if scanCount > 0 {
+		job.ErrorCount += scanCount
+		scanWarning := scanErrorSummary(scanFailures, scanCount)
 		appendWarning(job, scanWarning)
 		log.Warn("snapshot completed with scan failures", "warning", scanWarning)
 	}
@@ -1456,7 +1601,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// downgrades only a DISPROPORTIONATE loss to `partial`; a handful of
 	// failures in a large run still completes, preserving the deliberate
 	// partial-success design above.
-	job.Status = classifyCompletionStatus(job.BytesBackedUp, totalScannedBytes(files), job.ErrorCount, len(files)+len(scanFailures))
+	job.Status = classifyCompletionStatus(job.BytesBackedUp, scanned, job.ErrorCount, fileCount+scanCount)
 	job.Error = scanErr
 	log.Info("backup run finished",
 		"status", job.Status,
@@ -1490,7 +1635,10 @@ const maxUploadFailureDetails = 5
 // failures as a human-readable Warning fragment:
 // "N of M files failed to upload: <first errors> (+K more)".
 func summarizeUploadFailures(failures []error, filesTotal int) string {
-	if len(failures) == 0 {
+	return uploadFailureSummary(failures, filesTotal, len(failures))
+}
+func uploadFailureSummary(failures []error, filesTotal, count int) string {
+	if count == 0 {
 		return ""
 	}
 	details := make([]string, 0, maxUploadFailureDetails)
@@ -1501,9 +1649,9 @@ func summarizeUploadFailures(failures []error, filesTotal int) string {
 		details = append(details, err.Error())
 	}
 	summary := fmt.Sprintf("%d of %d files failed to upload: %s",
-		len(failures), filesTotal, strings.Join(details, "; "))
-	if len(failures) > maxUploadFailureDetails {
-		summary += fmt.Sprintf(" (+%d more)", len(failures)-maxUploadFailureDetails)
+		count, filesTotal, strings.Join(details, "; "))
+	if count > maxUploadFailureDetails {
+		summary += fmt.Sprintf(" (+%d more)", count-maxUploadFailureDetails)
 	}
 	return summary
 }
@@ -1514,7 +1662,10 @@ func summarizeUploadFailures(failures []error, filesTotal int) string {
 // as summarizeUploadFailures (the full list can be thousands of entries and
 // the Warning lands in a DB text column and the UI).
 func summarizeScanErrors(failures []error) string {
-	if len(failures) == 0 {
+	return scanErrorSummary(failures, len(failures))
+}
+func scanErrorSummary(failures []error, count int) string {
+	if count == 0 {
 		return ""
 	}
 	details := make([]string, 0, maxUploadFailureDetails)
@@ -1525,9 +1676,9 @@ func summarizeScanErrors(failures []error) string {
 		details = append(details, err.Error())
 	}
 	summary := fmt.Sprintf("%d file(s) could not be read during collection: %s",
-		len(failures), strings.Join(details, "; "))
-	if len(failures) > maxUploadFailureDetails {
-		summary += fmt.Sprintf(" (+%d more)", len(failures)-maxUploadFailureDetails)
+		count, strings.Join(details, "; "))
+	if count > maxUploadFailureDetails {
+		summary += fmt.Sprintf(" (+%d more)", count-maxUploadFailureDetails)
 	}
 	return summary
 }
@@ -2056,25 +2207,44 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 	return sink.sortedFiles(), skips, err
 }
 
-func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink) (*reparseSkips, error) {
+func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, streaming ...*streamRun) (*reparseSkips, error) {
 	skips := newReparseSkips()
 	release := m.enterBackupWalk()
 	defer release()
 
 	var errs []error
+	add := sink.add
+	report := func(err error) { errs = append(errs, err) }
+	if len(streaming) > 0 {
+		r := streaming[0]
+		report = r.recordScan
+		if r.shadows != nil {
+			add = func(f backupFile) error {
+				// The mapping can be an identity. Only an unmatched path
+				// leaves originalPath empty, as in originalPathsForVSS.
+				for vol, shadow := range r.shadows {
+					if shadow != "" && (f.sourcePath == shadow || strings.HasPrefix(f.sourcePath, shadow+string(filepath.Separator))) {
+						f.originalPath = vol + f.sourcePath[len(shadow):]
+						break
+					}
+				}
+				return sink.add(f)
+			}
+		}
+	}
 
 	for idx, root := range paths {
 		if err := ctx.Err(); err != nil {
 			return skips, errBackupStopped
 		}
 		if root == "" {
-			errs = append(errs, fmt.Errorf("backup path at index %d is empty", idx))
+			report(fmt.Errorf("backup path at index %d is empty", idx))
 			continue
 		}
 		cleanRoot := cleanBackupRoot(root)
 		info, err := os.Stat(cleanRoot)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("failed to stat backup path %s: %w", cleanRoot, err))
+			report(fmt.Errorf("failed to stat backup path %s: %w", cleanRoot, err))
 			continue
 		}
 
@@ -2093,7 +2263,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				continue
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
-			if err := sink.add(backupFile{
+			if err := add(backupFile{
 				sourcePath:   cleanRoot,
 				snapshotPath: snapshotPath,
 				size:         info.Size(),
@@ -2155,12 +2325,12 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				return errBackupStopped
 			}
 			if walkErr != nil {
-				errs = append(errs, fmt.Errorf("walk error for %s: %w", path, walkErr))
+				report(fmt.Errorf("walk error for %s: %w", path, walkErr))
 				return nil
 			}
 			relPath, relErr := filepath.Rel(cleanRoot, path)
 			if relErr != nil {
-				errs = append(errs, fmt.Errorf("failed to resolve relative path for %s: %w", path, relErr))
+				report(fmt.Errorf("failed to resolve relative path for %s: %w", path, relErr))
 				return nil
 			}
 			slashRel := filepath.ToSlash(relPath)
@@ -2219,16 +2389,16 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
 			info, err := entry.Info() // Lstat semantics: never follows the link
 			if err != nil {
-				errs = append(errs, fmt.Errorf("failed to read info for %s: %w", path, err))
+				report(fmt.Errorf("failed to read info for %s: %w", path, err))
 				return nil
 			}
 			if entry.Type()&os.ModeSymlink != 0 {
 				target, linkErr := os.Readlink(path)
 				if linkErr != nil {
-					errs = append(errs, fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
+					report(fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
 					return nil
 				}
-				return sink.add(backupFile{
+				return add(backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), winAttrs: winFileAttrs(info),
 				})
@@ -2249,7 +2419,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				}
 				return nil
 			}
-			return sink.add(backupFile{
+			return add(backupFile{
 				sourcePath:   path,
 				snapshotPath: snapshotPath,
 				size:         info.Size(),
@@ -2286,7 +2456,7 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 				return nil
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, d.rel))
-			return sink.add(backupFile{
+			return add(backupFile{
 				sourcePath: d.path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 				kind: KindDir, modeBits: fullModeBits(info.Mode()), owner: owner, placeholder: d.forced,
 				winAttrs: winFileAttrs(info), sd: m.captureSD(d.path),

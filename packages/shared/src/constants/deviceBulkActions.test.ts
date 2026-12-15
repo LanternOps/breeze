@@ -33,6 +33,11 @@ describe('DEVICE_BULK_ACTIONS', () => {
       expect(limits.minTargets, id).toBe(1);
     }
   });
+  it('patch install takes at most 100 devices; patch scan keeps 500', () => {
+    expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(100);
+    expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(500);
+  });
+
   it('page-only ids are exactly the patch actions and stay out of the standard set', () => {
     expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['patch-install', 'patch-scan']);
     for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {

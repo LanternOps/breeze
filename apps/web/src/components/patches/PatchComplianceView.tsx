@@ -1,11 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  AlertTriangle,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  FileText,
   Loader2,
   Minus,
   Monitor,
@@ -13,10 +11,8 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-  Shield,
   Square
 } from 'lucide-react';
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
@@ -26,53 +22,15 @@ import { usePatchSelection } from './usePatchSelection';
 import { useBulkActions, type ResolvedInstallPatchIds } from './useBulkActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useOrgStore } from '../../stores/orgStore';
-import { runAction, ActionError } from '@/lib/runAction';
-import { showToast } from '../shared/Toast';
-import { downloadBlob } from '@/lib/downloadBlob';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useHashState } from '@/lib/useHashState';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
+import { PatchComplianceDeviceList } from './PatchComplianceDeviceList';
+import { PatchComplianceSummaryBar, EMPTY_SUMMARY, parseComplianceSummary, type ComplianceSummary } from './PatchComplianceSummaryBar';
+import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
 import { mergePatchesHash, parsePatchesHash, type ComplianceStatusSelection } from './patchesHash';
-
-/**
- * Every number here comes from GET /patches/compliance (#9791 C), computed over
- * the whole counted device set, never from the loaded page of rows.
- */
-type ComplianceSummary = {
-  totalDevices: number;
-  compliantDevices: number;
-  /** compliant / total, the same figure the dashboard KPI shows. */
-  devicePercent: number;
-  /** Outstanding patch totals across all devices. */
-  criticalPatches: number;
-  approvedPatches: number;
-  unapprovedPatches: number;
-  failedPatches: number;
-  /** W06: distinct container images the registry check could not verify. */
-  imagesNotChecked: number;
-  /** Devices per status filter (for the filter option labels). */
-  counts: {
-    all: number;
-    compliant: number;
-    needsPatches: number;
-    failed: number;
-    critical: number;
-    reboot: number;
-    thirdParty: number;
-  };
-};
-
-const EMPTY_SUMMARY: ComplianceSummary = {
-  totalDevices: 0,
-  compliantDevices: 0,
-  devicePercent: 0,
-  criticalPatches: 0,
-  approvedPatches: 0,
-  unapprovedPatches: 0,
-  failedPatches: 0,
-  imagesNotChecked: 0,
-  counts: { all: 0, compliant: 0, needsPatches: 0, failed: 0, critical: 0, reboot: 0, thirdParty: 0 },
-};
+import { usePatchComplianceExport } from './usePatchComplianceExport';
 
 type DevicePage = { total: number; limit: number; offset: number };
 
@@ -88,50 +46,29 @@ function str(value: unknown): string | undefined {
 
 type PatchComplianceViewProps = {
   ringId?: string | null;
+  /** Opens a patch job's per-device results (a bulk install links to them). */
+  onOpenJob?: (jobId: string) => void;
 };
 
-function formatPatchRelativeTime(isoString: string, t: TFunction<'patches'>): string {
-  const date = new Date(isoString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 1) return t('patchComplianceView.relative.justNow');
-  if (diffMins < 60) return t('patchComplianceView.relative.minutesAgo', { count: diffMins });
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return t('patchComplianceView.relative.hoursAgo', { count: diffHours });
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 30) return t('patchComplianceView.relative.daysAgo', { count: diffDays });
-  return date.toLocaleDateString();
+/**
+ * The Patches page's Compliance tab: the shared device list when the
+ * `device_list_v2` preview is on, otherwise the table below. Nothing is read
+ * until the preview answer is known.
+ */
+export default function PatchComplianceView(props: PatchComplianceViewProps) {
+  const preview = useDeviceListPreview();
+  if (!preview.settled) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (preview.available) return <PatchComplianceDeviceList {...props} />;
+  return <LegacyPatchComplianceView ringId={props.ringId} />;
 }
 
-function formatLastActivity(installed: string | undefined, scanned: string | undefined, t: TFunction<'patches'>): { label: string; tooltip: string } {
-  const inst = installed ? new Date(installed).getTime() : 0;
-  const scan = scanned ? new Date(scanned).getTime() : 0;
-  if (!inst && !scan) {
-    return {
-      label: t('patchComplianceView.emptyValue'),
-      tooltip: t('patchComplianceView.activity.noActivity'),
-    };
-  }
-  if (inst >= scan) {
-    const label = formatPatchRelativeTime(installed!, t);
-    return {
-      label: t('patchComplianceView.activity.installed', { time: label }),
-      tooltip: scanned
-        ? t('patchComplianceView.activity.lastScanned', { time: formatPatchRelativeTime(scanned, t) })
-        : t('patchComplianceView.activity.noScan'),
-    };
-  }
-  const label = formatPatchRelativeTime(scanned!, t);
-  return {
-    label: t('patchComplianceView.activity.scanned', { time: label }),
-    tooltip: installed
-      ? t('patchComplianceView.activity.lastInstalled', { time: formatPatchRelativeTime(installed, t) })
-      : t('patchComplianceView.activity.noInstall'),
-  };
-}
-
-export default function PatchComplianceView({ ringId }: PatchComplianceViewProps) {
+function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'ringId'>) {
   const { t } = useTranslation('patches');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { organizations, currentOrgId } = useOrgStore();
@@ -166,13 +103,6 @@ export default function PatchComplianceView({ ringId }: PatchComplianceViewProps
   // Only the newest request may write state: the hash-adopted status, a
   // debounced search or a page click can overlap an in-flight fetch.
   const requestSeqRef = useRef(0);
-  const [exporting, setExporting] = useState(false);
-  const reportPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Bumped each time an export starts polling. A poll whose generation is no
-  // longer current was superseded by a newer export and must not touch the
-  // newer poll's timer or banner (its download can still be in flight).
-  const reportPollGenerationRef = useRef(0);
-
   const fetchData = useCallback(async () => {
     const seq = ++requestSeqRef.current;
     const isCurrent = () => requestSeqRef.current === seq;
@@ -241,33 +171,7 @@ export default function PatchComplianceView({ ringId }: PatchComplianceViewProps
       });
       setDevices(rows);
 
-      const counts = data.deviceCounts ?? {};
-      const totals = data.outstandingTotals ?? {};
-      const totalDevices = toNumber(data.totalDevices ?? 0);
-      const compliantDevices = toNumber(data.compliantDevices ?? 0);
-      setSummary({
-        totalDevices,
-        compliantDevices,
-        // Same derivation as the dashboard card's fallback, so the two never
-        // disagree if the field is ever absent.
-        devicePercent: typeof data.devicePercent === 'number'
-          ? data.devicePercent
-          : totalDevices > 0 ? Math.round((compliantDevices / totalDevices) * 100) : 0,
-        criticalPatches: toNumber(totals.critical ?? 0),
-        approvedPatches: toNumber(totals.approved ?? 0),
-        unapprovedPatches: toNumber(totals.unapproved ?? 0),
-        failedPatches: toNumber(totals.failed ?? 0),
-        imagesNotChecked: toNumber(data.containerImages?.unknown ?? 0),
-        counts: {
-          all: toNumber(counts.all ?? data.totalDevices ?? 0),
-          compliant: toNumber(counts.compliant ?? data.compliantDevices ?? 0),
-          needsPatches: toNumber(counts.needsPatches ?? 0),
-          failed: toNumber(counts.failed ?? data.failedDevices ?? 0),
-          critical: toNumber(counts.critical ?? 0),
-          reboot: toNumber(counts.reboot ?? 0),
-          thirdParty: toNumber(counts.thirdParty ?? 0),
-        },
-      });
+      setSummary(parseComplianceSummary(data));
       const devicesPage = data.devicesPage ?? {};
       setPage({
         total: toNumber(devicesPage.total ?? rows.length),
@@ -297,15 +201,6 @@ export default function PatchComplianceView({ ringId }: PatchComplianceViewProps
     return () => clearTimeout(timer);
   }, [searchQuery, search]);
 
-
-  useEffect(() => {
-    return () => {
-      if (reportPollTimerRef.current) {
-        clearInterval(reportPollTimerRef.current);
-        reportPollTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const hasActiveFilters = searchQuery !== '' || statusFilter !== 'all';
 
@@ -392,93 +287,7 @@ export default function PatchComplianceView({ ringId }: PatchComplianceViewProps
     { resolveInstallPatchIds }
   );
 
-  const handleExport = useCallback(async () => {
-    if (!canExport) {
-      showToast({ message: t('patchComplianceView.export.selectOrganization'), type: 'error' });
-      return;
-    }
-    try {
-      setExporting(true);
-      setBulkError(undefined);
-      setBulkSuccess(undefined);
-      const params = new URLSearchParams();
-      if (ringId) params.set('ringId', ringId);
-      params.set('format', 'csv');
-      // Surface the initial queue request via runAction (toast + HTTP-200
-      // {success:false} handling) so a failed export is never a silent no-op.
-      // The async report itself is then polled below.
-      const result = await runAction<{ reportId?: string; id?: string; data?: { id?: string } }>({
-        request: () => fetchWithAuth(`/patches/compliance/report?${params}`),
-        errorFallback: t('patchComplianceView.export.generateFailed'),
-        onUnauthorized: () => void navigateTo('/login', { replace: true }),
-      });
-      const reportId = result.reportId ?? result.data?.id ?? result.id;
-      if (reportId) {
-        setBulkSuccess(t('patchComplianceView.export.queued', { reportId }));
-
-        if (reportPollTimerRef.current) {
-          clearInterval(reportPollTimerRef.current);
-        }
-
-        const generation = ++reportPollGenerationRef.current;
-        const isCurrentPoll = () => reportPollGenerationRef.current === generation;
-        const stopPolling = () => {
-          clearInterval(timer);
-          if (reportPollTimerRef.current === timer) reportPollTimerRef.current = null;
-        };
-        const timer = setInterval(async () => {
-          try {
-            const statusResponse = await fetchWithAuth(`/patches/compliance/report/${reportId}`);
-            if (!statusResponse.ok) {
-              throw new Error(t('patchComplianceView.export.checkFailed'));
-            }
-            const payload = await statusResponse.json();
-            const report = payload?.data ?? payload;
-            if (report?.status === 'completed') {
-              stopPolling();
-              setBulkSuccess(t('patchComplianceView.export.ready', { reportId }));
-              // Fetch through fetchWithAuth: the access token lives in memory
-              // and is attached only by fetchWithAuth, so a plain navigation to
-              // the download URL reaches authMiddleware without a bearer (#8306).
-              const downloadResponse = await fetchWithAuth(`/patches/compliance/report/${reportId}/download`);
-              if (!downloadResponse.ok) {
-                throw new Error(t('patchComplianceView.export.downloadFailed', { reportId }));
-              }
-              downloadBlob(await downloadResponse.blob(), `patch-compliance-${reportId}.csv`);
-            } else if (report?.status === 'failed') {
-              stopPolling();
-              setBulkError(report?.errorMessage || t('patchComplianceView.export.failed', { reportId }));
-              setBulkSuccess(undefined);
-            } else if (report?.status === 'expired') {
-              // The report file is past its retention window and was removed.
-              if (reportPollTimerRef.current) {
-                clearInterval(reportPollTimerRef.current);
-                reportPollTimerRef.current = null;
-              }
-              setBulkError(t('patchComplianceView.export.expired', { reportId }));
-              setBulkSuccess(undefined);
-            }
-          } catch (err) {
-            stopPolling();
-            // Superseded by a newer export: don't overwrite its banner.
-            if (!isCurrentPoll()) return;
-            setBulkError(err instanceof Error ? err.message : t('patchComplianceView.export.checkFailed'));
-            setBulkSuccess(undefined);
-          }
-        }, 3000);
-        reportPollTimerRef.current = timer;
-      } else {
-        setBulkError(t('patchComplianceView.export.noReportId'));
-      }
-    } catch (err) {
-      // 401 already redirected; ActionError was already toasted by runAction —
-      // mirror it in the inline banner. Plain errors fall through to the banner.
-      if (err instanceof ActionError && err.status === 401) return;
-      setBulkError(err instanceof ActionError ? err.message : err instanceof Error ? err.message : t('patchComplianceView.export.generateFailed'));
-    } finally {
-      setExporting(false);
-    }
-  }, [ringId, canExport, setBulkError, setBulkSuccess, t]);
+  const { exporting, handleExport } = usePatchComplianceExport({ ringId, canExport, setError: setBulkError, setSuccess: setBulkSuccess, t });
 
   const selectedPatchDeviceIds = useMemo(() => {
     return Array.from(selectedIds).filter(id => {
@@ -518,7 +327,6 @@ export default function PatchComplianceView({ ringId }: PatchComplianceViewProps
     );
   }
 
-  const nonCompliantCount = summary.totalDevices - summary.compliantDevices;
   const pageFrom = page.total === 0 ? 0 : page.offset + 1;
   const pageTo = page.offset + devices.length;
   const hasPrevPage = page.offset > 0;
@@ -526,73 +334,14 @@ export default function PatchComplianceView({ ringId }: PatchComplianceViewProps
 
   return (
     <div className="space-y-4">
-      {/* Compact compliance summary */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
-          {/* The device % from the API, the same figure the dashboard KPI
-              shows. An empty fleet has no percentage: the table's empty state
-              speaks instead of claiming 0% or 100% of nothing. */}
-          {summary.totalDevices > 0 && (
-            <>
-              <span className="flex items-center gap-1.5 font-semibold" data-testid="patch-compliance-device-percent">
-                <Shield className="h-4 w-4 text-muted-foreground" />
-                {t('patchComplianceView.summary.compliantPercent', { percent: summary.devicePercent })}
-              </span>
-              <span className="text-muted-foreground">
-                {t('patchComplianceView.summary.devices', { compliant: summary.compliantDevices, total: summary.totalDevices })}
-              </span>
-            </>
-          )}
-          {nonCompliantCount > 0 && (
-            <span className="flex items-center gap-1 text-orange-600">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              {t('patchComplianceView.summary.pendingDevices', { count: nonCompliantCount })}
-            </span>
-          )}
-          {summary.approvedPatches > 0 && (
-            <span className="text-green-700 font-medium">{t('patchComplianceView.summary.approved', { count: summary.approvedPatches })}</span>
-          )}
-          {summary.unapprovedPatches > 0 && (
-            <span className="text-orange-600 font-medium">{t('patchComplianceView.summary.pendingApproval', { count: summary.unapprovedPatches })}</span>
-          )}
-          {summary.failedPatches > 0 && (
-            <span className="text-red-600 font-medium">{t('patchComplianceView.summary.failedInstalls', { count: summary.failedPatches })}</span>
-          )}
-          {summary.criticalPatches > 0 && (
-            <span className="text-red-600 font-medium">{t('patchComplianceView.summary.critical', { count: summary.criticalPatches })}</span>
-          )}
-          {summary.imagesNotChecked > 0 && (
-            <span className="text-muted-foreground">{t('patchComplianceView.summary.imagesNotChecked', { count: summary.imagesNotChecked })}</span>
-          )}
-          {summary.counts.reboot > 0 && (
-            <span className="flex items-center gap-1 text-orange-600">
-              <RotateCcw className="h-3.5 w-3.5" />
-              {t('patchComplianceView.summary.reboot', { count: summary.counts.reboot })}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExport}
-            disabled={exporting || !canExport}
-            title={!canExport ? t('patchComplianceView.export.selectOrganization') : undefined}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-            {t('patchComplianceView.actions.export')}
-          </button>
-          <button
-            type="button"
-            onClick={fetchData}
-            disabled={loading}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
-            aria-label={t('patchComplianceView.actions.refreshCompliance')}
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
+      <PatchComplianceSummaryBar
+        summary={summary}
+        loading={loading}
+        exporting={exporting}
+        canExport={canExport}
+        onExport={() => void handleExport()}
+        onRefresh={() => void fetchData()}
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
