@@ -17,6 +17,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import type { Baseline } from './BaselineFormModal';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { DeviceCell } from '../shared/list';
 
 type ApplyApproval = {
   id: string;
@@ -333,7 +334,11 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                   {dryRunResult.skipped.map((s) => (
                     <div key={s.deviceId} className="flex items-center gap-2 rounded-md border bg-yellow-500/5 px-3 py-2 text-xs">
                       <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
-                      <span className="font-medium">{s.hostname}</span>
+                      <DeviceCell
+                        device={{ id: s.deviceId, name: s.hostname }}
+                        showOrg={false}
+                        className="[&_span]:text-xs"
+                      />
                       <span className="text-muted-foreground">{s.reason}</span>
                     </div>
                   ))}

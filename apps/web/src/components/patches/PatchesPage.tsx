@@ -533,6 +533,14 @@ export default function PatchesPage() {
       });
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
+        // A 403 carries the API's reason (e.g. partner org access is not "all");
+        // show it instead of the generic failure so the user knows it is a permission gap.
+        if (response.status === 403) {
+          const denied = await response.json().catch(() => null) as { error?: unknown } | null;
+          if (typeof denied?.error === 'string' && denied.error.length > 0) {
+            throw abortError(denied.error);
+          }
+        }
         throw abortError(t('patchesPage.errors.approvePatches'));
       }
       const body = await response.json().catch(() => null) as {
@@ -593,6 +601,9 @@ export default function PatchesPage() {
     // leave a stale ring approval live behind a false success.
     const approvalStatusById = new Map(patches.map(p => [p.id, p.approvalStatus]));
     const failed: string[] = [];
+    // A 403 carries the API's reason (partner org access is not "all"); keep it
+    // so the user sees a permission gap rather than a generic failure count.
+    let deniedReason: string | undefined;
     for (const id of patchIds) {
       const body = approvalStatusById.get(id) === 'approved'
         ? { allRings: true }
@@ -604,6 +615,10 @@ export default function PatchesPage() {
       });
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
+        if (response.status === 403 && deniedReason === undefined) {
+          const denied = await response.json().catch(() => null) as { error?: unknown } | null;
+          if (typeof denied?.error === 'string' && denied.error.length > 0) deniedReason = denied.error;
+        }
         failed.push(id);
       }
     }
@@ -613,6 +628,7 @@ export default function PatchesPage() {
         declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
       )
     );
+    if (deniedReason !== undefined) throw new Error(deniedReason);
     if (failed.length > 0) {
       throw new Error(t('patchesPage.errors.declineCount', { count: failed.length }));
     }

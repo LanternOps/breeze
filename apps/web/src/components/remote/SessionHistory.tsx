@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { DeviceCell } from '../shared/list';
 import { fetchWithAuth } from '@/stores/auth';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
@@ -508,7 +509,7 @@ export default function SessionHistory({
                     </td>
                     <td className="px-4 py-3">
                       <div>
-                        <p className="text-sm font-medium">{session.deviceHostname}</p>
+                        <DeviceCell device={{ id: session.deviceId, name: session.deviceHostname }} showOrg={false} />
                         <p className="text-xs text-muted-foreground capitalize">{session.deviceOsType}</p>
                       </div>
                     </td>
