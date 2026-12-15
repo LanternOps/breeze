@@ -1202,6 +1202,30 @@ describe('a write session queued behind another backup (#11012)', () => {
   const auth = (desc: SessionDescriptor, deps: BrokeredReadDeps) =>
     authenticateStorageSession({ sessionId: desc.sessionId, token: desc.token, agent }, deps);
 
+  it.each(['off', 'on'])('ordinary backup renewal stays byte-identical (flag %s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      const state = makeState();
+      const { stored } = await mintWriteSession(state);
+      const renewed = await renewStorageSession(stored, makeDeps(state));
+      expect(JSON.stringify(renewed)).toBe('{"status":200,"body":{"expiresAt":"2026-09-26T12:15:00Z","expiresIn":900}}');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('charges the renewal itself and reports the locked totals for a seed slice', async () => {
+    const state = makeState();
+    const { stored } = await mintWriteSession(state);
+    const deps = makeDeps(state);
+    const stale = { ...stored, seedSlice: true };
+    await deps.store.consumeBudget(stored.id, { calls: 1, objects: 8 }, NOW);
+    expect(await renewStorageSession(stale, deps)).toEqual({
+      status: 200,
+      body: { expiresAt: '2026-09-26T12:15:00Z', expiresIn: 900, usage: { calls: 2, resolvedObjects: 8 } },
+    });
+  });
+
   it('accepts an unused write session whose lease lapsed before its deadline, and renew issues a fresh lease from now', async () => {
     const state = makeState();
     const { desc, stored } = await mintWriteSession(state);

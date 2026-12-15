@@ -200,7 +200,10 @@ describe('decideWriteBrokering', () => {
 });
 
 describe('buildWriteEnvelope', () => {
-  it('matches the wire contract', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['off', 'on'])('matches the wire contract for an ordinary backup (flag %s)', (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
     const envelope = buildWriteEnvelope({
       sessionId: '11111111-1111-4111-8111-111111111111',
       token: 'T'.repeat(43),
@@ -212,7 +215,7 @@ describe('buildWriteEnvelope', () => {
       storageIdentity: 's3|https://storage.example|us-east-1|bucket-a',
       now: new Date('2026-11-08T12:00:00Z'),
     });
-    expect(envelope).toEqual({
+    expect(envelope).toStrictEqual({
       version: 1,
       scope: 'snapshot_write',
       sessionId: '11111111-1111-4111-8111-111111111111',
@@ -236,6 +239,22 @@ describe('buildWriteEnvelope', () => {
     });
     expect(STORAGE_WRITE_CAPABILITIES).toContain('resume');
     expect(STORAGE_WRITE_PART_SIZE_BYTES).toBe(64 * 1024 * 1024);
+  });
+
+  it('offers both lifetime ceilings to a seed slice', () => {
+    const envelope = buildWriteEnvelope({
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      token: 'T'.repeat(43),
+      baseUrl: 'https://api.breeze.example',
+      expiresAt: new Date('2026-11-08T12:15:00Z'),
+      deadline: new Date('2026-11-09T12:00:00Z'),
+      snapshotId: ID,
+      conditionalWrites: true,
+      storageIdentity: 's3|https://storage.example|us-east-1|bucket-a',
+      now: new Date('2026-11-08T12:00:00Z'),
+      seedSlice: true,
+    });
+    expect(envelope.limits).toEqual({ maxCalls: 200_000, maxResolvedObjects: 2_000_000 });
   });
 
   it('never reports negative seconds remaining once now has passed the target', () => {

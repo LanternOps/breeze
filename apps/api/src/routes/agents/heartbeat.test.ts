@@ -7595,6 +7595,17 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       });
     });
 
+    it.each([
+      [1, 1], [0, 0], [2, 0], [null, null], [undefined, 0], ['1', 0],
+    ])('replaces stored seed capability on a %p beat with %p', async (reported, expected) => {
+      arrange({ backupSeedProtocolVersion: 1 });
+      const set = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
+      updateMock.mockReturnValue({ set });
+      const resp = await beat({ ...minimalHeartbeatBody, backupSeedProtocolVersion: reported });
+      expect(resp.status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ backupSeedProtocolVersion: expected }));
+    });
+
     // #13125 W05a — the Hyper-V checkpoint capability is its own field and
     // column. Unlike the protocols above, a null beat never keeps a stored
     // positive value: a downgraded helper whose probe fails must not keep it.
