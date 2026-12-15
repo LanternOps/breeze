@@ -104,14 +104,15 @@ const journalFormatVersion = 2
 // for concurrent use — createSnapshotWithProgress calls it serially from the
 // single-goroutine upload loop.
 type snapshotJournal struct {
-	appendOnly bool
-	current    *journalEntryLine // one joined key, including new evidence written during its visit
-	replay     *journalSpool
-	file       *os.File
-	writer     *bufio.Writer
-	path       string
-	snapshotID string
-	identity   string
+	appendOnly  bool
+	evidenceSeq uint64            // successful evidence appends in this run
+	current     *journalEntryLine // one joined key, including new evidence written during its visit
+	replay      *journalSpool
+	file        *os.File
+	writer      *bufio.Writer
+	path        string
+	snapshotID  string
+	identity    string
 
 	// entries holds the resumed state loaded at open time: sourcePath -> the
 	// last recorded SnapshotFile for it (last-entry-wins, matching how a
@@ -262,6 +263,9 @@ func openSpoolingJournal(path, identity string, maxAge time.Duration, workspace 
 		return nil, false, err
 	}
 	j.appendOnly = true
+	if j.replay != nil {
+		j.replay.evidenceSeq = &j.evidenceSeq
+	}
 	j.entries = nil
 	j.verifications = nil
 	return j, resumed, nil

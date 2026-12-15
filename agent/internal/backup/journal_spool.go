@@ -13,6 +13,7 @@ import (
 // dedicated private workspace under the journal's parent. The returned spool
 // owns its directory lock until Close, including when Drain is stopped early.
 type journalSpool struct {
+	evidenceSeq  *uint64 // set when attached to a writable journal
 	ownedDir     *extsort.Dir
 	dir          *extsort.Dir
 	budget       int
@@ -169,6 +170,9 @@ func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 			e.Verification = nil
 		}
 		e.tainted = s.tainted.has(ordinal)
+		if s.evidenceSeq != nil {
+			e.joinedSeq = *s.evidenceSeq
+		}
 		ordinal++
 		return visit(e)
 	})

@@ -346,42 +346,137 @@ func TestStreamWalkParity(t *testing.T) {
 // A crash after clearing a record must never resurrect proof written since
 // the join, even when another key was processed between those operations.
 func TestStreamRetractionAfterReplay(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "journal")
-	j, _, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
+	for _, state := range []string{"ordinary", "Record", "verification", "clear", "seed upload", "unset"} {
+		t.Run(state, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "journal")
+			j, _, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry := SnapshotFile{SourcePath: "shadow", OriginalPath: "live", BackupPath: "object", Size: 4}
+			if err := j.Record(entry); err != nil {
+				t.Fatal(err)
+			}
+			other := digestEntry(j, "other")
+			if err := j.recordDigestUpload(other, "B", abcMD5); err != nil {
+				t.Fatal(err)
+			}
+			j.Abandon()
+			j, resumed, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
+			if err != nil || !resumed {
+				t.Fatal(err)
+			}
+			// A write before the visit must not force a redundant retraction.
+			if err := j.recordVerification(other, journalVerification{}); err != nil {
+				t.Fatal(err)
+			}
+			var stale, second journalEntryLine
+			if err := j.replay.Drain(func(line journalEntryLine) error {
+				if line.SourcePath == "other" {
+					second = line
+				} else {
+					stale = line
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if second.Verification == nil || stale.Verification != nil || stale.OriginalPath != "live" {
+				t.Fatal(stale)
+			}
+			proof := journalVerification{StoredObjectCheck: storedCheckOK, VerifiedAt: time.Now(), BaseGeneration: j.baseGeneration()}
+			old := openJournalReader
+			reads := 0
+			openJournalReader = func(name string) (*os.File, error) { reads++; return old(name) }
+			defer func() { openJournalReader = old }()
+			if state != "ordinary" {
+				if err := j.recordVerification(entry, proof); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch state {
+			case "unset":
+				j.current = nil // visitReplay releases its cursor
+			case "Record":
+				err = j.Record(other)
+			case "verification":
+				err = j.recordVerification(other, proof)
+			case "clear":
+				j.clearVerification("other", second)
+			case "seed upload":
+				err = j.recordDigestUpload(other, "B", abcMD5)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			j.clearVerification("live", stale)
+			j.Abandon() // crash before Record(entry)
+			if reads != 0 {
+				t.Fatalf("%d journal rescans during visit", reads)
+			}
+			if state == "ordinary" {
+				if after, err := os.Stat(path); err != nil || after.Size() != before.Size() {
+					t.Fatalf("clear appended without intervening evidence: %v %v", after, err)
+				}
+			}
+			got, err := readJournal(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := got.verifications["live"]; ok || !reflect.DeepEqual(got.entries["live"], entry) {
+				t.Fatalf("stale replay left trusted evidence: %+v", got.verifications)
+			}
+		})
+	}
+}
+
+func TestStreamDisplacedReaders(t *testing.T) {
+	j, _, err := openAppendOnlyForTest(t, filepath.Join(t.TempDir(), "journal"), "corpus", time.Hour)
 	if err != nil {
-		t.Fatal(err)
-	}
-	entry := SnapshotFile{SourcePath: "shadow", OriginalPath: "live", BackupPath: "object", Size: 4}
-	if err := j.Record(entry); err != nil {
-		t.Fatal(err)
-	}
-	j.Abandon()
-	j, resumed, err := openAppendOnlyForTest(t, path, "corpus", time.Hour)
-	if err != nil || !resumed {
 		t.Fatal(err)
 	}
 	defer j.Abandon()
-	var stale journalEntryLine
-	if err := j.replay.Drain(func(line journalEntryLine) error { stale = line; return nil }); err != nil {
+	e, other := digestEntry(j, "live"), digestEntry(j, "other")
+	p := &parityChecker{&digestIssuer{fakeIssuer: newFakeIssuer(j.snapshotID), seed: true, t: t}, &journalReaderTrace{}}
+	v := newResumeVerifier(j, p, j.snapshotID)
+	if err := j.recordDigestUpload(e, "B", e.BackupPath); err != nil {
 		t.Fatal(err)
 	}
-	if stale.Verification != nil || stale.OriginalPath != "live" {
-		t.Fatal(stale)
+	if match, err := v.metadataMatch(t.Context(), e.SourcePath, e); err != nil || !match {
+		t.Fatal("expected initial digest match", err)
 	}
-	proof := journalVerification{StoredObjectCheck: storedCheckOK, VerifiedAt: time.Now(), BaseGeneration: j.baseGeneration()}
-	if err := j.recordVerification(entry, proof); err != nil {
+	j.clearVerification(e.SourcePath)
+	if err := j.recordVerification(other, journalVerification{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := j.Record(SnapshotFile{SourcePath: "other", Size: 1}); err != nil {
+	if match, err := v.metadataMatch(t.Context(), e.SourcePath, e); err != nil || match {
+		t.Error("cached match survived retraction and displacement", err)
+	}
+	moved := e
+	moved.BackupPath += "-new"
+	if err := j.recordDigestUpload(moved, "B", e.BackupPath); err != nil {
 		t.Fatal(err)
 	}
-	j.clearVerification("live", stale)
-	got, err := readJournal(path)
-	if err != nil {
+	if match, err := v.metadataMatch(t.Context(), moved.SourcePath, moved); err != nil || match {
+		t.Error("cached match transferred to another object", err)
+	}
+	if err := j.recordDigestUpload(e, "B", "changed"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := got.verifications["live"]; ok || !reflect.DeepEqual(got.entries["live"], entry) {
-		t.Fatalf("stale replay left trusted evidence: %+v", got.verifications)
+	if match, err := v.metadataMatch(t.Context(), e.SourcePath, e); err != nil || match {
+		t.Error("cached match transferred to different upload evidence", err)
+	}
+
+	j.current = &journalEntryLine{SnapshotFile: e, tainted: true}
+	if err := j.recordVerification(other, journalVerification{}); err != nil {
+		t.Fatal(err)
+	}
+	if !v.collides(e.SourcePath, e.BackupPath) {
+		t.Error("displacing a tainted join made it safe to reuse")
 	}
 }
 

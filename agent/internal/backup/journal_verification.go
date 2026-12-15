@@ -98,6 +98,7 @@ type journalVerification struct {
 // one. Journal-only: SnapshotFile itself goes into manifests.
 type journalEntryLine struct {
 	SnapshotFile
+	joinedSeq    uint64               // evidence sequence at visit start, never serialized
 	tainted      bool                 // replay only, never serialized
 	Verification *journalVerification `json:"verification,omitempty"`
 }
@@ -176,8 +177,12 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 	// random access. A streaming journal never populates it.
 	if j.appendOnly && j.entries == nil {
 		prior := j.currentFor(key)
+		stale := false
 		if prior == nil && len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
 			prior = &joined[0]
+			// Another evidence write may have displaced this key's newer
+			// proof. A redundant plain line is cheaper than losing the journal.
+			stale = prior.joinedSeq != j.evidenceSeq
 		}
 		// A failed tail repair masks every proof for reuse, but cannot
 		// guarantee that a retraction reached disk. Fail closed here too.
@@ -185,7 +190,7 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 			j.poisonEvidence(errors.New("cannot safely retract backup verification without a writable joined record"))
 			return
 		}
-		if prior.Verification == nil {
+		if !stale && prior.Verification == nil {
 			return
 		}
 		entry = prior.SnapshotFile
@@ -216,6 +221,9 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 func (j *snapshotJournal) appendEvidenceLine(key string, line journalEntryLine) error {
 	err := j.appendLine(line)
 	if err == nil {
+		if j.appendOnly {
+			j.evidenceSeq++
+		}
 		return nil
 	}
 	if j.retractsTrust(key, line) {
@@ -300,6 +308,13 @@ type digestChecker interface {
 	CheckDigests(context.Context, []string, func(string) (int64, string, string)) (map[string]bool, error)
 }
 
+// A streaming HEAD result is valid only for the exact request that earned it.
+type streamDigestRequest struct {
+	source, path string
+	size         int64
+	proof        uploadEvidence
+}
+
 // resumeVerifier decides, entry by entry, whether a resumed run may reuse a
 // journaled object, doing only the checks the journal's records leave owing.
 type resumeVerifier struct {
@@ -309,6 +324,7 @@ type resumeVerifier struct {
 	nextReplay      func() (journalEntryLine, bool)
 	replayErr       error
 	matches         map[string]bool
+	streamMatches   map[streamDigestRequest]bool
 	openSource      func(string) (io.ReadCloser, error)
 	journal         *snapshotJournal
 	digester        providers.StoredObjectDigester
@@ -372,6 +388,10 @@ func (v *resumeVerifier) clearVerification(key string) {
 func (v *resumeVerifier) collides(key, path string) bool {
 	if line := v.journal.currentFor(key); line != nil {
 		return line.tainted
+	}
+	// The streaming join is the only source of collision information.
+	if v.journal.appendOnly && v.journal.entries == nil {
+		return true
 	}
 	return v.tainted[path]
 }
@@ -778,7 +798,17 @@ func (v *resumeVerifier) eligibleSeed(e SnapshotFile, tainted bool, proof *uploa
 // belongs to the last journal line for this exact entry. Match by object key,
 // independently of the order in which the broker answers.
 func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e SnapshotFile) (bool, error) {
-	if match, ok := v.matches[key]; ok {
+	if v.journal.appendOnly {
+		// A source key alone cannot carry a positive HEAD across a
+		// retraction, displacement or replacement of the upload proof.
+		proof := v.uploadProof(key)
+		if proof == nil {
+			return false, nil
+		}
+		if match, ok := v.streamMatches[streamDigestRequest{key, e.BackupPath, e.Size, *proof}]; ok {
+			return match, nil
+		}
+	} else if match, ok := v.matches[key]; ok {
 		return match, nil
 	}
 	type request struct {
@@ -839,9 +869,16 @@ func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e Snapsh
 		results = nil
 	}
 	// Never transfer a verdict to another entry that names the same object.
-	v.matches = make(map[string]bool, len(want))
-	for path, r := range want {
-		v.matches[r.source] = results[path]
+	if v.journal.appendOnly {
+		v.streamMatches = make(map[streamDigestRequest]bool, len(want))
+		for path, r := range want {
+			v.streamMatches[streamDigestRequest{r.source, path, r.size, *r.proof}] = results[path]
+		}
+	} else {
+		v.matches = make(map[string]bool, len(want))
+		for path, r := range want {
+			v.matches[r.source] = results[path]
+		}
 	}
 	return results[e.BackupPath], nil
 }
