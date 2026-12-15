@@ -13,13 +13,15 @@ import { catalogState, ONE_ARG, THREE_ARG, type CatalogState } from './policyPre
 
 const DATABASE_URL = process.env.DATABASE_URL!;
 
-const SIX_ROOTS = [
+const LISTED_ROOTS = [
   'public.devices',
   'public.device_metrics',
   'public.audit_logs',
   'public.device_event_logs',
   'public.snmp_metrics',
   'public.software_inventory',
+  'public.device_custom_field_values',
+  'public.organizations',
 ];
 const METRIC_ROOT = 'public.metric_rollups';
 const SAMPLE_ROOT = 'public.topology_interface_samples';
@@ -216,22 +218,22 @@ describe('policy predicate canary list and new partitions', () => {
     await owner?.end();
   });
 
-  it('the canary list is the six roots and the whole metric_rollups tree', async () => {
+  it('the canary list is the listed roots and the whole metric_rollups tree', async () => {
     const names = await canaryNames(owner);
     const tree = await treeMembers(owner, METRIC_ROOT);
-    expect(names).toEqual([...new Set([...SIX_ROOTS, ...tree])].sort());
+    expect(names).toEqual([...new Set([...LISTED_ROOTS, ...tree])].sort());
     expect(tree).toContain(METRIC_ROOT);
     expect(tree.length).toBeGreaterThan(1);
   });
 
   it('returns an empty array, not NULL, when no listed table exists', async () => {
-    const r = await inRolledBack(owner, (tx) => renameRoots(tx, [...SIX_ROOTS, METRIC_ROOT]), listInTx);
+    const r = await inRolledBack(owner, (tx) => renameRoots(tx, [...LISTED_ROOTS, METRIC_ROOT]), listInTx);
     expect(r).toEqual({ isNull: false, cardinality: 0 });
   });
 
-  it('lists the six roots alone when metric_rollups does not exist', async () => {
+  it('lists the listed roots alone when metric_rollups does not exist', async () => {
     const names = await inRolledBack(owner, (tx) => renameRoots(tx, [METRIC_ROOT]), (tx) => canaryNames(tx));
-    expect(names).toEqual([...SIX_ROOTS].sort());
+    expect(names).toEqual([...LISTED_ROOTS].sort());
   });
 
   it('the canary list is owner-only', async () => {

@@ -695,6 +695,18 @@ describe('migration filename conventions', () => {
     expect(sorted.indexOf(predicate)).toBeGreaterThan(-1);
   });
 
+  it('the migration that adds tables to the start-up pass list is transactional and follows the list function', () => {
+    const dir = path.join(__dirname, '../../migrations');
+    const canary = '2027-02-18-130100-policy-predicate-canary-functions.sql';
+    const listed = '2027-02-19-120000-policy-predicate-canary-tables-2.sql';
+    const text = readFileSync(path.join(dir, listed), 'utf8');
+    expect(hasNoTransactionDirective(text)).toBe(false);
+    expect(text).toMatch(/CREATE OR REPLACE FUNCTION public\.breeze_policy_predicate_canary_tables\(\)/);
+    const sorted = readdirSync(dir).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort((a, b) => a.localeCompare(b));
+    expect(sorted.indexOf(listed)).toBeGreaterThan(sorted.indexOf(canary));
+    expect(sorted.indexOf(canary)).toBeGreaterThan(-1);
+  });
+
   it('#4547 W01: the block-hours migrations sort 100000 < 100100 < 100200 < 100300; the enum file is one statement; only the time_entries file is no-transaction and validates its constraints', () => {
     const dir = path.join(__dirname, '../../migrations');
     const names = [

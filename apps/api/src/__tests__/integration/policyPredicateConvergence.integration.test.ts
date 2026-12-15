@@ -14,6 +14,7 @@ import {
   migrationSessionSql,
   splitSqlStatements,
 } from '../../db/autoMigrate';
+import { saveLedgerRows } from './policyPredicateCatalog';
 
 const DATABASE_URL = process.env.DATABASE_URL!;
 
@@ -1585,6 +1586,75 @@ describe('converge procedure', () => {
     expect(summary(notices)).toEqual({ converted: 0, skipped: 0, remaining: 0 });
     expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
     expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
+  });
+
+  describe('the listed organizations and device custom field value tables', () => {
+    const REAL = ['public.device_custom_field_values', 'public.organizations'];
+    const REAL_NAMES = ['device_custom_field_values', 'organizations'];
+    const oneArg = (col: string) => `public.breeze_has_org_access(${col})`;
+    const threeArg = (col: string) => `public.breeze_has_org_access(${col}, ( SELECT public.breeze_current_scope() AS breeze_current_scope), ( SELECT public.breeze_accessible_org_ids() AS breeze_accessible_org_ids))`;
+    // The four policies of each table, as pg_get_expr prints them under a pinned search path.
+    const textOf = (form: (col: string) => string) => REAL.flatMap((tbl) => {
+      const e = form(tbl === 'public.organizations' ? 'id' : 'org_id');
+      return [
+        { tbl, name: 'breeze_org_isolation_delete', qual: e, with_check: null },
+        { tbl, name: 'breeze_org_isolation_insert', qual: null, with_check: e },
+        { tbl, name: 'breeze_org_isolation_select', qual: e, with_check: null },
+        { tbl, name: 'breeze_org_isolation_update', qual: e, with_check: e },
+      ];
+    });
+    let startedConverted: boolean;
+    let restoreLedger: () => Promise<void>;
+
+    beforeAll(async () => {
+      startedConverted = (await remaining(REAL)) === 0;
+      restoreLedger = await saveLedgerRows(owner, REAL_NAMES);
+    });
+
+    afterAll(async () => {
+      // Leave both tables, and their ledger rows, as they were when this block
+      // began. Independent steps: one failing step must not skip the others.
+      const errors: unknown[] = [];
+      const step = async (fn: () => Promise<unknown>) => {
+        try { await fn(); } catch (err) { errors.push(err); }
+      };
+      await step(() => call(REAL, { form: startedConverted ? 'per_statement' : 'per_row', budget: '1 minute' }));
+      await step(() => restoreLedger());
+      await step(async () => expect(await remaining(REAL)).toBe(startedConverted ? 0 : 8));
+      expect(errors).toEqual([]);
+    });
+
+    it('are listed, and the procedure converts their policies to the exact statement-context text', async () => {
+      const [row] = await owner<{ listed: boolean }[]>`
+        SELECT ${REAL}::text[]::regclass[] <@ public.breeze_policy_predicate_canary_tables() AS listed`;
+      expect(row!.listed).toBe(true);
+
+      expect(summary(await call(REAL, { form: 'per_row' }))).toMatchObject({ skipped: 0, remaining: 0 });
+      expect(await storedText(REAL)).toEqual(textOf(oneArg));
+
+      const notices = await call(REAL);
+      expect(notices).toEqual([expect.stringMatching(SUMMARY)]);
+      expect(summary(notices)).toEqual({ converted: 2, skipped: 0, remaining: 0 });
+      expect(await storedText(REAL)).toEqual(textOf(threeArg));
+      expect(await remaining(REAL)).toBe(0);
+      expect(await convertedCount(REAL)).toBe(8);
+
+      const ledger = await ledgerRows(REAL_NAMES);
+      expect(ledger.map((r) => ({
+        table: r.table_name, policy: r.policy_name, state: r.state, qual: r.original_qual,
+        withCheck: r.original_with_check, hashed: /^[0-9a-f]{64}$/.test(r.installed_hash ?? ''), sqlstate: r.last_sqlstate,
+      }))).toEqual(textOf(oneArg).map((t) => ({
+        table: t.tbl.replace('public.', ''), policy: t.name, state: 'per_statement', qual: t.qual,
+        withCheck: t.with_check, hashed: true, sqlstate: null,
+      })).sort((a, b) => (a.table + a.policy).localeCompare(b.table + b.policy)));
+    });
+
+    it('per_row restores their policies byte for byte', async () => {
+      await call(REAL);
+      expect(summary(await call(REAL, { form: 'per_row' }))).toEqual({ converted: 2, skipped: 0, remaining: 0 });
+      expect(await storedText(REAL)).toEqual(textOf(oneArg));
+      expect(await convertedCount(REAL)).toBe(0);
+    });
   });
 
   it('is invoker-rights, has no SET clause, and grants no execute to the request role', async () => {
