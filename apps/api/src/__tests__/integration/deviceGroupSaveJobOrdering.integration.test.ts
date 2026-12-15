@@ -315,7 +315,7 @@ describe('what the keys cost a job', () => {
   /** Every statement drizzle sends while `run` runs (each one is logged to the session's logger first). */
   async function statementsOf(run: () => Promise<unknown>): Promise<string[]> {
     const statements: string[] = [];
-    const spy = vi.spyOn(NoopLogger.prototype, 'logQuery').mockImplementation((query: string) => { statements.push(query); });
+    const spy = vi.spyOn(NoopLogger.prototype, 'logQuery').mockImplementation((...args: unknown[]) => { statements.push(String(args[0])); });
     try {
       await run();
     } finally {

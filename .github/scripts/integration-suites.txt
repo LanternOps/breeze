@@ -181,6 +181,7 @@ suite device sources apps/api/src/services/device*
 suite device sources apps/api/src/routes/device*
 suite device sources apps/api/src/jobs/device*
 # import evidence: owned by another suite and imported by a test here
+suite device sources apps/api/src/services/orgGroupEvaluation.ts
 suite device sources apps/api/src/jobs/alertCorrelation.ts
 suite device sources apps/api/src/jobs/automationWorker.ts
 suite device sources apps/api/src/jobs/backupRetention.ts
