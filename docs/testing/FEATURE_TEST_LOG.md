@@ -2,6 +2,24 @@
 
 Tracking file for post-implementation feature verification results. Entries are logged most-recent-first.
 
+## Reuse the IdP session for device-move MFA (#11880) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot; contributor reported live verification of the preceding full-login implementation.
+**Result:** PARTIAL — automated checks pass; OTP-only warm-session browser verification remains required.
+
+### What was tested
+- [x] API: 537 tests across device-move SSO, SSO routes, SSO services and final device moves (two opt-in real-Redis tests skipped). The compatible development backport passed 477 tests across those suites.
+- [x] Session reuse: no forced full-login parameters; old or absent `auth_time` accepted only with the existing signed, exact ACR/MFA/nonce checks and newly issued token. Malformed, stale, future and inconsistent token times are rejected; replayed callbacks and one-time results remain denied.
+- [x] Static checks: API project-reference typecheck and affected-file ESLint. Enrollment/account-factor reauthentication and final move authorization are unchanged.
+- [ ] Live Keycloak: two successive moves must each ask for a new OTP without username/password while LoA 1 and the IdP session are reusable. A cold/expired session must still require login.
+
+### Notes
+- Fresh factor enforcement relies on the explicitly configured non-reusable ACR policy (Keycloak LoA Max Age 0), not `iat` or the original session's `auth_time`. Providers unable to guarantee that policy must remain opted out.
+- The contributor confirmed the preceding implementation successfully moved a device and confirmed the client-minimum-ACR flow avoids duplicate OTP prompts; that result does not verify this session-reuse update.
+- No new services, database migration, or IdP configuration changes are required by this update.
+
 ## OIDC fresh MFA for device moves (#11880) — 2026-12-11
 
 **Branch:** `feat/11880-oidc-device-move-step-up`

@@ -238,8 +238,8 @@ describe('device-move OIDC step-up', () => {
       .toEqual({ providers: [{ id: id.provider, name: 'Trusted SSO' }] });
     const attempt = await ceremony();
     const url = new URL(attempt.authUrl);
-    expect(url.searchParams.get('prompt')).toBe('login');
-    expect(url.searchParams.get('max_age')).toBe('0');
+    expect(url.searchParams.has('prompt')).toBe(false);
+    expect(url.searchParams.has('max_age')).toBe(false);
     expect(url.searchParams.get('acr_values')).toBe('urn:example:mfa');
     expect(JSON.parse(url.searchParams.get('claims')!)).toEqual({
       id_token: { acr: { essential: true, value: 'urn:example:mfa' }, amr: { essential: true } },
@@ -302,12 +302,16 @@ describe('device-move OIDC step-up', () => {
     ['subject', { sub: 'other' }], ['issuer', { iss: 'https://other.example' }],
     ['missing MFA', { amr: undefined }], ['single factor', { amr: ['pwd', 'otp'] }],
     ['missing ACR', { acr: undefined }], ['wrong ACR', { acr: 'urn:other' }],
-    ['missing auth_time', { auth_time: undefined }], ['stale auth_time', { auth_time: 1 }],
+    ['missing iat', { iat: undefined }], ['string iat', { iat: '1' }],
+    ['fractional iat', { iat: 1.5 }], ['invalid iat', { iat: NaN }],
+    ['stale iat', { iat: 1 }], ['future iat', { iat: 9999999999 }],
+    ['negative auth_time', { auth_time: -1 }], ['invalid auth_time', { auth_time: NaN }],
+    ['string auth_time', { auth_time: '1' }],
     ['future auth_time', { auth_time: 9999999999 }], ['expired token', { exp: 1 }],
   ])('rejects signed claims with %s and records coarse failure', async (_label, change) => {
     const attempt = await ceremony();
     const claims = await vi.mocked(verifyIdTokenSignature).getMockImplementation()!('signed', config, 'nonce');
-    vi.mocked(verifyIdTokenSignature).mockResolvedValue({ ...claims, ...change });
+    vi.mocked(verifyIdTokenSignature).mockResolvedValue(Object.assign(claims, change));
     expect((await callback(attempt)).status).toBe(403);
     expect(mocks.mint).not.toHaveBeenCalled();
     const result = await poll(attempt.requestId);
@@ -315,6 +319,26 @@ describe('device-move OIDC step-up', () => {
     expect(await result.json()).toEqual({
       error: 'Identity provider verification failed', code: 'SSO_DEVICE_MOVE_VERIFICATION_FAILED',
     });
+  });
+
+  it.each([undefined, 1])('accepts fresh ACR verification with reusable-session auth_time %s', async authTime => {
+    const attempt = await ceremony();
+    const claims = await vi.mocked(verifyIdTokenSignature).getMockImplementation()!('signed', config, 'nonce');
+    vi.mocked(verifyIdTokenSignature).mockResolvedValue({ ...claims, auth_time: authTime });
+    expect((await callback(attempt)).status).toBe(200);
+    expect(await (await poll(attempt.requestId)).json()).toEqual({ stepUpGrantId: 'grant' });
+    expect((await poll(attempt.requestId)).status).toBe(410);
+    expect((await callback(attempt)).status).toBe(410);
+    expect(mocks.mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a token expiring before its issuance despite valid clock skew', async () => {
+    const attempt = await ceremony();
+    const claims = await vi.mocked(verifyIdTokenSignature).getMockImplementation()!('signed', config, 'nonce');
+    const now = Math.floor(Date.now() / 1000);
+    vi.mocked(verifyIdTokenSignature).mockResolvedValue({ ...claims, iat: now + 60, exp: now + 30 });
+    expect((await callback(attempt)).status).toBe(403);
+    expect(mocks.mint).not.toHaveBeenCalled();
   });
 
   it('refuses invalid signature and missing ID token', async () => {

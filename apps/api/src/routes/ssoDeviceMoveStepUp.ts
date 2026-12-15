@@ -11,8 +11,8 @@ import {
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import {
-  assertFreshIdpAuthentication, buildAuthorizationUrl, exchangeCodeForTokens,
-  generateNonce, generatePKCEChallenge, idpAssertedMfa, verifyIdTokenSignature, type OIDCConfig,
+  buildAuthorizationUrl, exchangeCodeForTokens, generateNonce, generatePKCEChallenge,
+  idpAssertedMfa, verifyIdTokenSignature, type IDTokenClaims, type OIDCConfig,
 } from '../services/sso';
 import { mintStepUpGrant, moveOrgResourceDigest, stepUpGrantTtlSeconds } from '../services/mfaStepUpGrant';
 import { authorizationResponseIssuerMatches } from '../services/ssoCallbackBinding';
@@ -60,6 +60,7 @@ interface Attempt {
 
 const PREFIX = 'device-move:';
 const TTL = 5 * 60;
+const TOKEN_CLOCK_SKEW_SECONDS = 120;
 const startSchema = z.object({
   providerId: z.string().uuid(),
   resource: moveOrgStepUpResource.strict(),
@@ -86,6 +87,21 @@ function eligible(provider: Provider, partnerId: string): boolean {
     && provider.partnerId === partnerId && provider.orgId === null
     && provider.trustsIdpMfa === true && !!provider.issuer
     && typeof provider.stepUpAcr === 'string' && provider.stepUpAcr.trim().length > 0;
+}
+
+function validTokenTimes(claims: IDTokenClaims, startedAt: number): boolean {
+  const now = Math.floor(Date.now() / 1000);
+  // iat binds issuance to this nonce-bound response, not the factor's age.
+  // Fresh MFA depends on the opted-in ACR's mandatory, non-reusable IdP flow;
+  // auth_time can still describe the original reusable password login.
+  return Number.isSafeInteger(claims.iat)
+    && claims.iat >= Math.floor(startedAt / 1000) - TOKEN_CLOCK_SKEW_SECONDS
+    && claims.iat <= now + TOKEN_CLOCK_SKEW_SECONDS
+    && Number.isFinite(claims.exp) && claims.exp > now && claims.exp > claims.iat
+    && (claims.auth_time === undefined || (
+      Number.isSafeInteger(claims.auth_time) && claims.auth_time >= 0
+      && claims.auth_time <= claims.iat + TOKEN_CLOCK_SKEW_SECONDS
+    ));
 }
 
 function cookie(state: string, value: string, maxAge: number): string {
@@ -223,7 +239,7 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
       }
       const authUrl = buildAuthorizationUrl({
         config: deps.getOIDCConfig(provider), state, nonce: attempt.nonce,
-        redirectUri: attempt.redirectUri, pkce, prompt: 'login', maxAge: 0,
+        redirectUri: attempt.redirectUri, pkce,
         acrValues: attempt.acr,
         claims: { id_token: { acr: { essential: true, value: attempt.acr }, amr: { essential: true } } },
       });
@@ -333,9 +349,9 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
         return await fail(403);
       }
       if (claims.sub !== attempt.externalId || claims.iss !== attempt.issuer
-        || !Number.isFinite(claims.exp) || claims.exp * 1000 <= Date.now()
+        || !validTokenTimes(claims, attempt.startedAt)
         || claims.acr !== attempt.acr || !idpAssertedMfa(claims)
-        || !assertFreshIdpAuthentication(claims, attempt.startedAt).ok) return await fail(403);
+      ) return await fail(403);
       if (Date.now() >= attempt.expiresAt) return await fail(410);
       const currentProvider = await pinnedAuthority(attempt);
       if (!currentProvider || !await system(() => liveBinding(attempt, currentProvider))) return await fail(403);
