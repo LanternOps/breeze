@@ -67,3 +67,22 @@ func TestApplyDefenderDefinitionsFillsOnlyEmptyForOtherProviders(t *testing.T) {
 		})
 	}
 }
+
+// An unparseable Defender signature date must not replace a valid Security
+// Center date on a Defender provider.
+func TestApplyDefenderDefinitionsKeepsDateWhenDefenderDateUnparseable(t *testing.T) {
+	status := SecurityStatus{
+		Provider:             "windows_defender",
+		DefinitionsUpdatedAt: "2026-12-11T01:48:25Z",
+	}
+	defender := DefenderStatus{
+		DefinitionsVersion:   "1.465.81.0",
+		DefinitionsUpdatedAt: `\/Date(bogus)\/`,
+	}
+
+	applyDefenderDefinitions(&status, defender)
+
+	if status.DefinitionsUpdatedAt != "2026-12-11T01:48:25Z" {
+		t.Errorf("DefinitionsUpdatedAt = %q, want Security Center date kept", status.DefinitionsUpdatedAt)
+	}
+}

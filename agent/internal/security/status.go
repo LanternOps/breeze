@@ -240,8 +240,16 @@ func defenderOwnsProvider(providerIdentified, currentRealTime, defenderRealTime 
 // signature version with the WSC timestamp and report stale definitions on
 // current Defender installs (#13992). Other providers keep the existing
 // fill-if-empty behaviour.
+// definitionsDateParses reports whether a Defender signature date normalized by
+// normalizeTimeString is an RFC3339 timestamp. Unparseable values are left to
+// the fill-if-empty path so they never replace a valid Security Center date.
+func definitionsDateParses(value string) bool {
+	_, err := time.Parse(time.RFC3339, value)
+	return err == nil
+}
+
 func applyDefenderDefinitions(status *SecurityStatus, defender DefenderStatus) {
-	if status.Provider == "windows_defender" && defender.DefinitionsUpdatedAt != "" {
+	if status.Provider == "windows_defender" && definitionsDateParses(defender.DefinitionsUpdatedAt) {
 		status.DefinitionsUpdatedAt = defender.DefinitionsUpdatedAt
 	} else if status.DefinitionsUpdatedAt == "" {
 		status.DefinitionsUpdatedAt = defender.DefinitionsUpdatedAt
