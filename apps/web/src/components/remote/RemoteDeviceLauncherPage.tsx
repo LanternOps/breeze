@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft, Loader2, Monitor, RefreshCcw, Search } from 'lucide-react';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { DeviceListView } from '../devices/list/DeviceListView';
+import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
+import type { DeviceAction } from '../devices/list/deviceActions';
+import { ENABLE_ENDPOINT_MESSAGING } from '../../lib/featureFlags';
 
 type LauncherMode = 'terminal' | 'files';
 
@@ -45,7 +49,106 @@ function formatLastSeen(value?: string): string {
   return formatDateTime(value, { fallback: '-' });
 }
 
+/** Only online devices can start a session. */
+const ONLINE_PRESET = {
+  operator: 'AND' as const,
+  conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }],
+};
+
+/** Columns the launcher shows until the account chooses its own. */
+const LAUNCHER_COLUMNS = ['hostname', 'os', 'status', 'lastSeen'] as const;
+
+/** The launcher's list: the shared device list, online devices only, one launch action per row. */
+function LauncherDeviceList({ mode }: RemoteDeviceLauncherPageProps) {
+  const { t } = useTranslation('remote');
+  const config = MODE_CONFIG[mode];
+  const actionId = mode === 'terminal' ? 'open-terminal' : 'open-files';
+  const pageActions = useMemo<DeviceAction[]>(
+    () => [
+      {
+        id: actionId,
+        label: t(/* i18n-dynamic */ config.actionLabelKey),
+        appliesTo: () => true,
+        run: async (targets) => {
+          if (targets.mode !== 'ids' || targets.ids.length !== 1) return;
+          const deviceId = targets.ids[0]!.split(':').slice(1).join(':');
+          await navigateTo(`${config.pathPrefix}/${deviceId}`);
+        },
+        surfaces: ['row'],
+        primary: true,
+      },
+    ],
+    [actionId, config.actionLabelKey, config.pathPrefix, t],
+  );
+  return (
+    <DeviceListView
+      listId={`remote-launcher-${mode}`}
+      label={t(/* i18n-dynamic */ config.titleKey)}
+      context={{ scope: 'all' }}
+      preset={{ filter: ONLINE_PRESET, label: t('common:states.online') }}
+      defaultColumns={LAUNCHER_COLUMNS}
+      handlers={{}}
+      pageActions={pageActions}
+      messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
+      testId="remote-launcher-list"
+      emptyState={
+        <div
+          data-testid="remote-launcher-empty"
+          className="flex u-min-h-px-220 flex-col items-center justify-center gap-3 p-8 text-center"
+        >
+          <Monitor className="h-8 w-8 text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">{t('remoteDeviceLauncherPage.noOnlineDevices')}</p>
+          <a href="/devices" className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+            {t('remoteDeviceLauncherPage.openDeviceList')}
+          </a>
+        </div>
+      }
+    />
+  );
+}
+
 export default function RemoteDeviceLauncherPage({ mode }: RemoteDeviceLauncherPageProps) {
+  const { t } = useTranslation('remote');
+  const config = MODE_CONFIG[mode];
+  const preview = useDeviceListPreview();
+
+  return (
+    <div className="space-y-6">
+      <LauncherHeader title={t(/* i18n-dynamic */ config.titleKey)} description={t(/* i18n-dynamic */ config.descriptionKey)} />
+      {!preview.settled ? (
+        <div data-testid="remote-launcher-loading" className="flex u-min-h-px-220 items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </div>
+      ) : preview.available ? (
+        <LauncherDeviceList mode={mode} />
+      ) : (
+        <LegacyLauncherBody mode={mode} />
+      )}
+    </div>
+  );
+}
+
+function LauncherHeader({ title, description }: { title: string; description: string }) {
+  const { t } = useTranslation('remote');
+  return (
+    <div className="flex items-center gap-4">
+      <a
+        href="/remote"
+        className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
+        aria-label={t('remoteDeviceLauncherPage.backToRemoteAccess')}
+      >
+        <ArrowLeft className="h-5 w-5" />
+      </a>
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <p className="text-muted-foreground">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+/** The page's table, shown while the `device_list_v2` preview is off. */
+function LegacyLauncherBody({ mode }: RemoteDeviceLauncherPageProps) {
   const { t } = useTranslation('remote');
   const config = MODE_CONFIG[mode];
   const [query, setQuery] = useState('');
@@ -56,21 +159,7 @@ export default function RemoteDeviceLauncherPage({ mode }: RemoteDeviceLauncherP
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <a
-          href="/remote"
-          className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-          aria-label={t('remoteDeviceLauncherPage.backToRemoteAccess')}
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </a>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t(/* i18n-dynamic */ config.titleKey)}</h1>
-          <p className="text-muted-foreground">{t(/* i18n-dynamic */ config.descriptionKey)}</p>
-        </div>
-      </div>
-
+    <>
       <div className="rounded-lg border bg-card p-4">
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
@@ -176,6 +265,6 @@ export default function RemoteDeviceLauncherPage({ mode }: RemoteDeviceLauncherP
           Load more
         </button>
       )}
-    </div>
+    </>
   );
 }

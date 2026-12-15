@@ -1,0 +1,105 @@
+import '@/lib/i18n';
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import RemoteDeviceLauncherPage from './RemoteDeviceLauncherPage';
+import { fetchWithAuth } from '@/stores/auth';
+import { navigateTo } from '@/lib/navigation';
+import { serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('@/lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
+vi.mock('../devices/DeviceFilterToolbar', () => ({
+  DeviceFilterToolbar: () => <div data-testid="toolbar-stub" />,
+}));
+vi.mock('../devices/deviceAttentionCounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../devices/deviceAttentionCounts')>()),
+  useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
+}));
+
+const preview = vi.hoisted(() => ({ available: true, settled: true }));
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => preview,
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const navigateMock = vi.mocked(navigateTo);
+
+describe('RemoteDeviceLauncherPage on the shared device list (device_list_v2 on)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+    preview.available = true;
+    preview.settled = true;
+  });
+
+  it('lists only online devices through the device query', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1), summary(2)], total: 2 }));
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    await waitFor(() => expect(screen.getAllByText('host-1').length).toBeGreaterThan(0));
+    expect(server.queries[0]!.filter).toEqual({
+      operator: 'AND',
+      conditions: [{ field: 'status', operator: 'equals', value: 'online' }],
+    });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options'))).toBe(false);
+  });
+
+  it('the row action opens a terminal for that device', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }));
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    // The table and the phone cards both render in jsdom: use the table's.
+    fireEvent.click((await screen.findAllByTestId(`remote-launcher-list-inline-open-terminal-agent:${uuid(1)}`))[0]!);
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith(`/remote/terminal/${uuid(1)}`));
+  });
+
+  it('the row action opens the file manager in files mode', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }));
+    render(<RemoteDeviceLauncherPage mode="files" />);
+
+    fireEvent.click((await screen.findAllByTestId(`remote-launcher-list-inline-open-files-agent:${uuid(1)}`))[0]!);
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith(`/remote/files/${uuid(1)}`));
+  });
+
+  it('with no online device it says so and links to the device list', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [], total: 0 }));
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    expect(await screen.findByTestId('remote-launcher-empty')).toHaveTextContent('No online devices are available.');
+    expect(screen.getByRole('link', { name: /device list/i })).toHaveAttribute('href', '/devices');
+  });
+
+  it('shows the load failure with a retry', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'boom' }), { status: 503 }));
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /retry/i }).length).toBeGreaterThan(0));
+  });
+
+  it('keeps the current table while the preview is off', async () => {
+    preview.available = false;
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({
+        data: [{ id: uuid(9), hostname: 'legacy-host', displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null }],
+        page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' },
+      }),
+    } as unknown as Response);
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    expect((await screen.findAllByText('legacy-host')).length).toBeGreaterThan(0);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/devices/options?');
+  });
+});
