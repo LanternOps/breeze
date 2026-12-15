@@ -1031,6 +1031,7 @@
       "backup_provider_connection": "Conexão do provedor de backup",
       "backup_provider_customer": "Cliente do provedor de backup",
       "backup_provider_device": "Dispositivo do provedor de backup",
+      "backup_seed_series": "Série de backup inicial",
       "backup_sla_config": "SLA de backup",
       "backup_snapshot": "Snapshot de backup",
       "backup_storage_credential": "Credencial de armazenamento de backup",
