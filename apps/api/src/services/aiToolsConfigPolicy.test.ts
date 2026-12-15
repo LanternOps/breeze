@@ -19,6 +19,13 @@ const { policyEffectivelyArmsOemUpdatesMock } = vi.hoisted(() => ({
   policyEffectivelyArmsOemUpdatesMock: vi.fn(async () => false),
 }));
 
+const { policyEffectivelyArmsPatchBitLockerMock, assignmentRemovalExposesPatchBitLockerMock } = vi.hoisted(() => ({
+  // Default (#13202): BitLocker suspension is off everywhere, so every
+  // pre-existing case keeps its meaning.
+  policyEffectivelyArmsPatchBitLockerMock: vi.fn(async (_id: string) => false),
+  assignmentRemovalExposesPatchBitLockerMock: vi.fn(async (_assignment: unknown) => false),
+}));
+
 const { policyEffectivelyArmsSecurityAgentsMock } = vi.hoisted(() => ({
   // Default: no enabled security agent, so every pre-existing case keeps its meaning.
   policyEffectivelyArmsSecurityAgentsMock: vi.fn(async () => false),
@@ -223,6 +230,8 @@ vi.mock('./configurationPolicy', () => ({
   WarrantyConsentError: WarrantyConsentErrorMock,
   policyEffectivelyEnablesHpCmslCollection: policyEffectivelyEnablesHpCmslCollectionMock,
   policyEffectivelyArmsOemUpdates: policyEffectivelyArmsOemUpdatesMock,
+  policyEffectivelyArmsPatchBitLocker: policyEffectivelyArmsPatchBitLockerMock,
+  assignmentRemovalExposesPatchBitLocker: assignmentRemovalExposesPatchBitLockerMock,
   policyEffectivelyArmsSecurityAgents: policyEffectivelyArmsSecurityAgentsMock,
   policyEffectivelyCarriesPamLink: policyEffectivelyCarriesPamLinkMock,
   policyEffectivelyRunsDeviceActingAutomation: policyEffectivelyRunsDeviceActingAutomationMock,
@@ -2809,6 +2818,187 @@ describe('AI tools cannot arm vendor updates (#11070)', () => {
     const { VALIDATED_INLINE_SETTINGS } = await import('./aiToolsConfigPolicy');
     const result = VALIDATED_INLINE_SETTINGS.oem_updates!.schema.safeParse(settings({ enabled: false }, { blockedUpdateIds: ['ABC12'] }));
     expect(result.success).toBe(false);
+  });
+});
+
+// ============================================================
+// BitLocker suspension before restarts (#13202): the assistant never
+// puts it into effect
+// ============================================================
+
+describe('AI tools cannot turn on BitLocker suspension before restarts (#13202)', () => {
+  const ON = { rebootPolicy: 'always', rebootSuspendBitLocker: true };
+  const OFF = { rebootPolicy: 'always', rebootSuspendBitLocker: false };
+  const patchLink = (inlineSettings: unknown, id = 'link-1') => ({ id, featureType: 'patch', featurePolicyId: null, inlineSettings });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(addFeatureLink).mockReset();
+    vi.mocked(updateFeatureLink).mockReset();
+    vi.mocked(removeFeatureLink).mockReset();
+    vi.mocked(updateConfigPolicy).mockReset();
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyArmsPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    assignmentRemovalExposesPatchBitLockerMock.mockReset().mockResolvedValue(false);
+    enable2faState.value = true;
+  });
+
+  function tools(policy: Record<string, unknown> = {}) {
+    vi.mocked(getConfigPolicy).mockResolvedValue({
+      id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', status: 'active',
+      parentPolicyId: null, parentPolicy: null, featureLinks: [], ...policy,
+    } as any);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+
+  const link = async (map: Map<string, any>, args: Record<string, unknown>) =>
+    JSON.parse(await map.get('manage_policy_feature_link')!.handler({ configPolicyId: POLICY_ID, ...args }, makeAuth()));
+
+  it('manage_policy_feature_link add that turns it on is refused, before anything is written', async () => {
+    const out = await link(tools(), { action: 'add', featureType: 'patch', inlineSettings: ON });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(out.error).toMatch(/assistant cannot turn on BitLocker suspension/i);
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('add with it off passes, without claiming authority; an override that keeps a parent\'s "on" passes', async () => {
+    vi.mocked(addFeatureLink).mockResolvedValue(patchLink(OFF) as any);
+    const out = await link(tools(), { action: 'add', featureType: 'patch', inlineSettings: OFF });
+    expect(out.success).toBe(true);
+    const call = vi.mocked(addFeatureLink).mock.calls[0]!;
+    expect((call[6] as { patchBitLockerArmAuthorized?: boolean } | undefined)?.patchBitLockerArmAuthorized).not.toBe(true);
+
+    const map = tools({ parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [patchLink(ON, 'parent-link')] } });
+    expect((await link(map, { action: 'add', featureType: 'patch', inlineSettings: ON })).success).toBe(true);
+  });
+
+  it('add of an override with an unresolvable parent is compared with nothing (fails closed)', async () => {
+    const out = await link(tools({ parentPolicyId: 'parent', parentPolicy: null }), { action: 'add', featureType: 'patch', inlineSettings: ON });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('update that turns the stored link on is refused; turning it off or keeping it on passes', async () => {
+    let map = tools({ featureLinks: [patchLink(OFF)] });
+    mockSelectRows([{ featureType: 'patch', inlineSettings: OFF }]);
+    const on = await link(map, { action: 'update', featureLinkId: 'link-1', inlineSettings: ON });
+    expect(on.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+
+    vi.mocked(updateFeatureLink).mockResolvedValue(patchLink(OFF) as any);
+    map = tools({ featureLinks: [patchLink(ON)] });
+    for (const inlineSettings of [OFF, { rebootPolicy: 'never' }, ON]) {
+      mockSelectRows([{ featureType: 'patch', inlineSettings: ON }]);
+      expect((await link(map, { action: 'update', featureLinkId: 'link-1', inlineSettings })).success).toBe(true);
+    }
+  });
+
+  it('update is compared with the stored link as the route reads it (the normalized row), not a stale mirror', async () => {
+    // The JSON mirror says on, the normalized settings (what devices get) say off.
+    const map = tools({ featureLinks: [patchLink(OFF)] });
+    mockSelectRows([{ featureType: 'patch', inlineSettings: ON }]);
+    const out = await link(map, { action: 'update', featureLinkId: 'link-1', inlineSettings: ON });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('remove of an override that exposes a parent\'s "on" is refused; other removes pass', async () => {
+    const onParent = { parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [patchLink(ON, 'parent-link')] } };
+    const refused = await link(tools({ ...onParent, featureLinks: [patchLink(OFF)] }), { action: 'remove', featureLinkId: 'link-1' });
+    expect(refused.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+
+    const unresolved = await link(tools({ parentPolicyId: 'parent', parentPolicy: null, featureLinks: [patchLink(OFF)] }), { action: 'remove', featureLinkId: 'link-1' });
+    expect(unresolved.code).toBe('patch_bitlocker_execute_required');
+    expect(vi.mocked(removeFeatureLink)).not.toHaveBeenCalled();
+
+    vi.mocked(removeFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'patch' } as any);
+    expect((await link(tools({ featureLinks: [patchLink(ON)] }), { action: 'remove', featureLinkId: 'link-1' })).success).toBe(true);
+    expect((await link(tools({ ...onParent, featureLinks: [patchLink(ON)] }), { action: 'remove', featureLinkId: 'link-1' })).success).toBe(true);
+  });
+
+  it('a service-backstop refusal reaches the model as a readable result', async () => {
+    const { PatchBitLockerLinkWriteError } = await import('./patchBitLockerLinkWrite');
+    vi.mocked(addFeatureLink).mockRejectedValue(new PatchBitLockerLinkWriteError());
+    const out = await link(tools(), { action: 'add', featureType: 'patch', inlineSettings: OFF });
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(out.error).toMatch(/assistant cannot turn on BitLocker suspension/i);
+  });
+
+  it('apply_configuration_policy refuses a policy that effectively has it on', async () => {
+    mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Patch fleet' }]);
+    validateAssignmentTargetMock.mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    policyEffectivelyArmsPatchBitLockerMock.mockResolvedValueOnce(true);
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    const out = JSON.parse(await map.get('apply_configuration_policy')!.handler({
+      configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID,
+    }, makeAuth()));
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+    expect(policyEffectivelyArmsPatchBitLockerMock).toHaveBeenCalledWith(POLICY_ID);
+    expect(assignPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('manage_configuration_policy refuses to activate a policy with it on (own, inherited, unresolvable parent), and allows deactivating', async () => {
+    for (const policy of [
+      { status: 'inactive', featureLinks: [patchLink(ON)] },
+      { status: 'inactive', parentPolicyId: 'parent', parentPolicy: { id: 'parent', featureLinks: [patchLink(ON, 'parent-link')] } },
+    ]) {
+      const map = tools(policy);
+      const call = (args: Record<string, unknown>) =>
+        map.get('manage_configuration_policy')!.handler({ policyId: POLICY_ID, ...args }, makeAuth()).then(JSON.parse);
+      expect((await call({ action: 'activate' })).code).toBe('patch_bitlocker_execute_required');
+      expect((await call({ action: 'update', status: 'active' })).code).toBe('patch_bitlocker_execute_required');
+    }
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+
+    // An unresolvable parent fails closed on the first arming check it meets.
+    const unresolved = tools({ status: 'inactive', parentPolicyId: 'parent', parentPolicy: null });
+    const out = JSON.parse(await unresolved.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+    expect(out.code).toMatch(/_execute_required$/);
+    expect(vi.mocked(updateConfigPolicy)).not.toHaveBeenCalled();
+
+    const map = tools({ status: 'active', featureLinks: [patchLink(ON)] });
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'inactive' } as any);
+    expect(JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'deactivate', policyId: POLICY_ID }, makeAuth())).success).toBe(true);
+  });
+
+  it('an unresolvable parent is refused by the BitLocker check itself when the earlier checks pass', async () => {
+    const map = tools({ status: 'inactive', parentPolicyId: 'parent', parentPolicy: null });
+    vi.mocked(policyArmsOemUpdates).mockReturnValueOnce(false);
+    const out = JSON.parse(await map.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth()));
+    expect(out.code).toBe('patch_bitlocker_execute_required');
+
+    const off = tools({ status: 'inactive', featureLinks: [patchLink(OFF)] });
+    vi.mocked(updateConfigPolicy).mockResolvedValue({ id: POLICY_ID, name: 'Org policy', status: 'active' } as any);
+    expect(JSON.parse(await off.get('manage_configuration_policy')!.handler({ action: 'activate', policyId: POLICY_ID }, makeAuth())).success).toBe(true);
+  });
+
+  it('remove_configuration_policy_assignment refuses a removal that exposes another policy\'s "on" for the target; others pass', async () => {
+    authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
+    unassignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+    const map = tools();
+    const remove = () => {
+      mockSelectRows([{ id: 'assignment-1', configPolicyId: POLICY_ID, policyName: 'Patch fleet', policyOrgId: ORG_ID, level: 'site', targetId: DEVICE_ID }]);
+      return map.get('remove_configuration_policy_assignment')!.handler({ assignmentId: 'assignment-1' }, makeAuth()).then(JSON.parse);
+    };
+
+    assignmentRemovalExposesPatchBitLockerMock.mockResolvedValueOnce(true);
+    const refused = await remove();
+    expect(refused.code).toBe('patch_bitlocker_execute_required');
+    expect(assignmentRemovalExposesPatchBitLockerMock).toHaveBeenCalledWith({ configPolicyId: POLICY_ID, level: 'site', targetId: DEVICE_ID });
+    expect(unassignPolicyMock).not.toHaveBeenCalled();
+
+    expect((await remove()).success).toBe(true);
+    expect(unassignPolicyMock).toHaveBeenCalledTimes(1);
   });
 });
 

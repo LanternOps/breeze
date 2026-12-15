@@ -5,6 +5,11 @@ import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
 import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLinkWrite';
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
+import {
+  assertPatchBitLockerLinkWrite,
+  patchBitLockerTurnsOn,
+  patchSettingsSuspendBitLocker,
+} from './patchBitLockerLinkWrite';
 import { armsBeyond, hasArmedCategory, QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
@@ -114,6 +119,7 @@ import {
   assertCodeHandoffAllowed,
   assertConfigPolicyCodeInEffectAllowed,
   assertInheritedCodeAllowed,
+  handoffCandidatePolicyIds,
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import { assertPamInEffectChangeAuthorized, assertPamLinkWriteAuthorized } from './configPolicyPamLink';
@@ -693,6 +699,123 @@ export async function policyEffectivelyArmsOemUpdates(policyId: string): Promise
     .limit(1);
   if (!parent) return true;
   return parentPolicyArmsOemUpdates(parent.id);
+}
+
+/**
+ * Whether a patch link has BitLocker suspension before restarts on (#13202),
+ * read as listFeatureLinks reads it: the normalized settings row wins, the
+ * JSON mirror is the fallback for a link with no row (parsed like the runtime
+ * parses it, so a blob that no longer parses credits nothing).
+ */
+async function patchLinkSuspendsBitLocker(linkId: string, mirror: unknown, executor: DbExecutor): Promise<boolean> {
+  const [row] = await executor
+    .select({ rebootSuspendBitLocker: configPolicyPatchSettings.rebootSuspendBitLocker })
+    .from(configPolicyPatchSettings)
+    .where(eq(configPolicyPatchSettings.featureLinkId, linkId))
+    .limit(1);
+  return row ? row.rebootSuspendBitLocker === true : patchSettingsSuspendBitLocker(mirror);
+}
+
+/** A policy's OWN patch link: whether it has suspension on, or null when it has no patch link. */
+async function ownPatchLinkSuspendsBitLocker(policyId: string, executor: DbExecutor = db): Promise<boolean | null> {
+  const [link] = await executor
+    .select({ id: configPolicyFeatureLinks.id, inlineSettings: configPolicyFeatureLinks.inlineSettings })
+    .from(configPolicyFeatureLinks)
+    .where(and(eq(configPolicyFeatureLinks.configPolicyId, policyId), eq(configPolicyFeatureLinks.featureType, 'patch')))
+    .limit(1);
+  if (!link) return null;
+  return patchLinkSuspendsBitLocker(link.id, link.inlineSettings, executor);
+}
+
+/**
+ * True when the named parent policy's own patch link has BitLocker suspension
+ * before restarts on (#13202): the input to the create-with-parent and
+ * copy-under-parent gates. One level, for the reason given on
+ * parentPolicyEnablesHpCmslCollection.
+ */
+export async function parentPolicyArmsPatchBitLocker(parentId: string): Promise<boolean> {
+  return (await ownPatchLinkSuspendsBitLocker(parentId)) === true;
+}
+
+/**
+ * BitLocker suspension in effect on a policy: its own patch link, else its
+ * parent's, whole. 'none' when neither has a patch link; 'unresolved' when the
+ * policy or a parent it names is not visible to this context.
+ */
+async function patchBitLockerInEffect(policyId: string): Promise<'on' | 'off' | 'none' | 'unresolved'> {
+  const own = await ownPatchLinkSuspendsBitLocker(policyId);
+  if (own !== null) return own ? 'on' : 'off';
+
+  const [policy] = await db
+    .select({ parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policyId))
+    .limit(1);
+  if (!policy) return 'unresolved';
+  if (!policy.parentPolicyId) return 'none';
+
+  const [parent] = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policy.parentPolicyId))
+    .limit(1);
+  if (!parent) return 'unresolved';
+  const inherited = await ownPatchLinkSuspendsBitLocker(parent.id);
+  if (inherited === null) return 'none';
+  return inherited ? 'on' : 'off';
+}
+
+/**
+ * True when the patch link in effect on a policy (its own, else its parent's,
+ * whole) has BitLocker suspension before restarts on (#13202). For callers
+ * without a loaded policy aggregate (the AI tools). FAILS CLOSED like
+ * policyEffectivelyArmsOemUpdates: a policy or a parent that is set but not
+ * visible to this context reads as on.
+ */
+export async function policyEffectivelyArmsPatchBitLocker(policyId: string): Promise<boolean> {
+  const state = await patchBitLockerInEffect(policyId);
+  return state === 'on' || state === 'unresolved';
+}
+
+/**
+ * The assistant's `remove_configuration_policy_assignment` door (#13202): true
+ * when removing this assignment could put BitLocker suspension before restarts
+ * into effect on the devices it reaches, because a policy that takes the patch
+ * settings over from it there has suspension on while the removed policy did
+ * not. A person's removal is never gated; the assistant's is refused.
+ *
+ * "Next in line" is taken conservatively: every other active policy assigned
+ * where it can take over (handoffCandidatePolicyIds), without the priority and
+ * role/OS filter refinements, so a removal is refused when ANY of them
+ * effectively has suspension on. Not a change: the removed policy has
+ * suspension on itself, carries no patch link (it decides nothing for patch
+ * there), or is not active (it applies nowhere). Fails CLOSED: a removed
+ * policy this context cannot read refuses; a removed policy whose parent it
+ * cannot read is judged as off (it shields nothing); a candidate whose parent
+ * it cannot read reads as on.
+ */
+export async function assignmentRemovalExposesPatchBitLocker(
+  assignment: { configPolicyId: string; level: string; targetId: string },
+): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, assignment.configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+  if (policy.status !== 'active') return false;
+
+  const removed = await patchBitLockerInEffect(assignment.configPolicyId);
+  if (removed === 'on' || removed === 'none') return false;
+
+  const candidates = await handoffCandidatePolicyIds(db, assignment.configPolicyId, {
+    level: assignment.level,
+    targetId: assignment.targetId,
+  });
+  for (const candidate of candidates) {
+    if (await policyEffectivelyArmsPatchBitLocker(candidate)) return true;
+  }
+  return false;
 }
 
 /**
@@ -2436,6 +2559,13 @@ export type FeatureLinkWriteOptions = {
    */
   oemUpdatesArmAuthorized?: boolean;
   /**
+   * `patch` links only (#13202): the caller has verified the writer may turn
+   * on BitLocker suspension before restarts (devices.execute + MFA). Absent
+   * means NOT authorized, so the AI tool and any future job can turn it off
+   * but never on.
+   */
+  patchBitLockerArmAuthorized?: boolean;
+  /**
    * `backup` links only (#13261): do NOT attach the partner's built-in backup
    * continuity monitors alongside the new link. Policy copy sets it so a copy
    * reproduces its source (including a detach the MSP made there).
@@ -2481,6 +2611,28 @@ async function effectiveOemUpdatesSettings(configPolicyId: string, executor: DbE
     )
     .limit(1);
   return row?.inlineSettings ?? null;
+}
+
+/**
+ * The patch settings in effect on a policy before a new patch link is added
+ * (#13202): the link it inherits (the effective view returns the parent's link
+ * while the policy has none of its own), normalized row first. Read in the
+ * caller's context; a parent it cannot see reads as null, which only makes the
+ * check stricter.
+ */
+async function effectivePatchBitLockerSettings(configPolicyId: string, executor: DbExecutor): Promise<unknown> {
+  const [row] = await executor
+    .select({ id: configPolicyEffectiveFeatureLinks.id, inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings })
+    .from(configPolicyEffectiveFeatureLinks)
+    .where(
+      and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configPolicyId),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'patch'),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  return { rebootSuspendBitLocker: await patchLinkSuspendsBitLocker(row.id, row.inlineSettings, executor) };
 }
 
 /**
@@ -2637,6 +2789,21 @@ export async function addFeatureLink(
       previous,
       next: inlineSettings ?? null,
       armAuthorized,
+    });
+  }
+
+  // #13202: service-level backstop for the route/AI checks on BitLocker
+  // suspension before restarts, against what is in effect now. The inherited
+  // link is read only when this write asks for it and is not authorized.
+  if (
+    featureType === 'patch'
+    && options.patchBitLockerArmAuthorized !== true
+    && patchBitLockerTurnsOn(null, inlineSettings ?? null)
+  ) {
+    assertPatchBitLockerLinkWrite({
+      previous: await effectivePatchBitLockerSettings(configPolicyId, executor),
+      next: inlineSettings ?? null,
+      armAuthorized: false,
     });
   }
 
@@ -2855,6 +3022,20 @@ export async function updateFeatureLink(
         armAuthorized: options.oemUpdatesArmAuthorized === true,
       });
       if (updates.inlineSettings !== undefined) updates.inlineSettings = parsed;
+    }
+
+    // #13202: same backstop as addFeatureLink, compared with the stored link
+    // under its row lock (normalized row first, as listFeatureLinks reads it).
+    if (
+      existing.featureType === 'patch'
+      && options.patchBitLockerArmAuthorized !== true
+      && patchBitLockerTurnsOn(null, updates.inlineSettings)
+    ) {
+      assertPatchBitLockerLinkWrite({
+        previous: { rebootSuspendBitLocker: await patchLinkSuspendsBitLocker(existing.id, existing.inlineSettings, tx) },
+        next: updates.inlineSettings,
+        armAuthorized: false,
+      });
     }
 
     // #5511 W02: same consent rule as addFeatureLink, but with the row's
