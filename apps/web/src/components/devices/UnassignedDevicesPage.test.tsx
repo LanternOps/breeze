@@ -12,6 +12,8 @@ const { fetchMock, gate, navigateToMock, partnerState } = vi.hoisted(() => ({
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchMock,
+  // Read when the org store loads (the shared list's organization scope).
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean } }) => unknown) =>
     select({ user: { mfaEnabled: false, hasPassword: true } }),
 }));
@@ -23,6 +25,9 @@ vi.mock('../shared/OrgRequiredState', () => ({
 // The page exists only while the platform enrollment flag (runtime /config) is on.
 vi.mock('../../stores/featuresStore', () => ({ usePreAssignmentGate: () => gate }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: navigateToMock }));
+// This file covers the page's own table (`device_list_v2` off); the shared list
+// is in UnassignedDevicesPage.list.test.tsx.
+vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => ({ available: false, settled: true }) }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
   default: (props: { devices: Array<{ id: string }>; partnerId?: string | null; onCompleted: () => void; onClose: () => void }) => (
     <div data-testid="dialog-stub">
