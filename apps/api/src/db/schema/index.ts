@@ -255,6 +255,7 @@ export * from './serviceCatalogs';
 export * from './connectionHealth';
 export * from './circuits';
 export * from './endpointMessages';
+export * from './restartBitLocker';
 export * from './emailOptouts';
 export * from './endpointConversations';
 export * from './partnerEntitlements';

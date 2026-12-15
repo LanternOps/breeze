@@ -576,6 +576,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // excludedOpen. body_sha256 is a content digest of the exported body, not a
   // credential verifier, and trips no SUSPICIOUS_NAME_PARTS entry.
   "endpoint_message_deliveries": tablePolicy("org_id", {"included":["id","endpoint_message_id","org_id","device_id","command_id","status","surface","error_code","delivered_at","displayed_at","acknowledged_at","dismissed_at","retracted_at","retract_command_id","expires_at","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  "restart_bitlocker_event_receipts": tablePolicy("org_id", {"included":["id","org_id","device_id","event_id","outcome","rejected_reason","received_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "endpoint_message_receipts": tablePolicy("org_id", {"included":["id","delivery_id","org_id","device_id","session_key","session_username","event_type","occurred_at","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "endpoint_messages": tablePolicy("org_id", {"included":["id","org_id","batch_id","client_message_id","created_by","target_mode","title","body","severity","requires_ack","expires_at","ai_initiator_kind","ai_session_id","ai_agent_run_id","body_sha256","body_length","body_purged_at","resend_of_id","retracted_at","retracted_by","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["target_spec","branding"]}),
   // source_link_key_id / source_link_key_generation (fix round, #2776
