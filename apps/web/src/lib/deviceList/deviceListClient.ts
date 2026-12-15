@@ -16,6 +16,11 @@ export interface DeviceListQueryOptions {
   preset?: FilterConditionGroup | null;
   includeDecommissioned?: boolean;
   siteIds?: string[];
+  /**
+   * Groups the list is fixed to (a group's member list): sent as `scope.groupIds`
+   * in place of any group the list state names, so the list never reads beyond them.
+   */
+  groupIds?: readonly string[];
 }
 
 const CLASSES: readonly string[] = ['agent', 'network', 'manual', 'all'];
@@ -53,7 +58,8 @@ export function toDeviceListQuery(
 ): DeviceListQuery {
   const scope: DeviceListQuery['scope'] = {};
   if (ctx.scope === 'org') scope.orgIds = [ctx.orgId];
-  if (state.groupIds?.length) scope.groupIds = state.groupIds;
+  if (opts.groupIds?.length) scope.groupIds = [...opts.groupIds];
+  else if (state.groupIds?.length) scope.groupIds = state.groupIds;
   if (opts.siteIds?.length) scope.siteIds = opts.siteIds;
 
   const query: DeviceListQuery = {

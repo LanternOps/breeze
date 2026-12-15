@@ -5188,6 +5188,7 @@
     "retryHint": "Breeze versucht es für diese Organisationen automatisch erneut. Das Speichern des Gruppenfilters startet eine neue Auswertung.",
     "showMembers": "Mitglieder anzeigen",
     "hideMembers": "Mitglieder ausblenden",
+    "membersLabel": "Gruppenmitglieder",
     "device": "Gerät",
     "organizationColumn": "Organisation",
     "status": "Zustand",
