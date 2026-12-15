@@ -407,3 +407,23 @@ describe('FlowEnableDialog', () => {
     });
   });
 });
+
+describe('FlowEnableDialog — a document with several triggers (#13824)', () => {
+  const withTriggers = (...kinds: string[]) => {
+    const f = flow() as unknown as { definition: Record<string, unknown> };
+    const { trigger: _v1, ...rest } = f.definition;
+    const triggers = kinds.map((kind, i) => ({ id: `11111111-1111-4111-8111-00000000000${i}`, kind, ...(kind === 'event' ? { eventType: 'device.online', filter: {} } : { auth: 'hmac' }) }));
+    return { ...f, definition: { ...rest, version: 2, quietPeriodMinutes: 60, triggers } } as never;
+  };
+
+  it('offers pre-approval and names the event scope when one trigger is an event', () => {
+    render(<FlowEnableDialog open flow={withTriggers('webhook', 'event')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.getByTestId('flow-enable-event-scope')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-enable-webhook-no-preapproval')).not.toBeInTheDocument();
+  });
+
+  it('offers none when the webhook is the only trigger', () => {
+    render(<FlowEnableDialog open flow={withTriggers('webhook')} validation={validation} onClose={vi.fn()} onEnabled={vi.fn()} />);
+    expect(screen.getByTestId('flow-enable-webhook-no-preapproval')).toBeInTheDocument();
+  });
+});
