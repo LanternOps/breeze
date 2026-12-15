@@ -2654,7 +2654,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		journalBytes = uint64(info.Size())
 	}
-	if err := workspace.checkSpace(projectStreamSpool(walk.seq, baseCount, journalBytes)); err != nil {
+	if err := workspace.checkProjection(walk.seq, baseCount, journalBytes); err != nil {
 		return nil, err
 	}
 	pass.id, pass.markVerified = snapshot.ID, markVerified

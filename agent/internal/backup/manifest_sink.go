@@ -110,6 +110,15 @@ func (s *manifestSink) Finish(snapshot *Snapshot) error {
 	return s.write(tail)
 }
 
+// ResultFileIndex exposes the files array only during result construction.
+// A nil index asks the command to use the legacy snapshot's Files instead.
+type ResultFileIndex interface {
+	Spilled() bool
+	Len() int
+	EncodedLen() int64
+	WriteJSON(io.Writer) error
+}
+
 // manifestIndex implements the command builder's resultFileIndex. The spool
 // owner keeps the reader open until the result is built.
 type manifestIndex struct {
