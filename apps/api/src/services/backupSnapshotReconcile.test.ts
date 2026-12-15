@@ -3,6 +3,16 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// Observe actual inflater output before the reader checks its chunk budget.
+let onDecoded: ((bytes: number) => void) | undefined;
+vi.mock('node:zlib', async original => {
+  const zlib = await original<typeof import('node:zlib')>();
+  return { ...zlib, crc32(chunk: Buffer, seed: number) {
+    onDecoded?.(chunk.length);
+    return zlib.crc32(chunk, seed);
+  } };
+});
+
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const OTHER_ORG_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const CONFIG_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -940,6 +950,94 @@ describe('reconcileOrphanedBackupSnapshots', () => {
     const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
 
     expect(result.candidates[0]!.skipReason).toBe('no-matching-job');
+  });
+
+  describe('request work budget', () => {
+    const ids = Array.from({ length: 8 }, (_, i) => `snap-${i}`);
+    const request = { orgId: ORG_ID, configId: CONFIG_ID };
+
+    function setup(count: number, segmented: boolean) {
+      const objects = new Map<string, Buffer>();
+      const snapshots = ids.slice(0, count);
+      queueSelects(baseSelects(snapshots.map(snapshotId => claimingJob({ id: snapshotId, snapshotId }))));
+      listBackupObjectsUnderPrefixMock.mockResolvedValue(snapshots.map(snapshotId => {
+        const key = `snapshots/${snapshotId}/manifest.json`;
+        if (segmented) {
+          // Two inflater chunks (16 KiB and the tail) in one valid part.
+          const { root, segments } = v4Fixture(snapshotId, Buffer.from(manifest(snapshotId).padEnd(20_000)), 2);
+          objects.set(key, root);
+          for (const [part, data] of segments) objects.set(part, data);
+        } else {
+          objects.set(key, snapshotId === 'snap-0'
+            ? Buffer.from(JSON.stringify({ id: snapshotId, baseSnapshotId: 'gone', files: [] }))
+            : Buffer.from(manifest(snapshotId)));
+        }
+        return { key, lastModified: new Date('2026-08-01T10:00:00Z') };
+      }));
+      openBackupObjectStreamMock.mockImplementation(async ({ key }) => Readable.from([objects.get(key)!]));
+    }
+
+    function opened() {
+      return openBackupObjectStreamMock.mock.calls.filter(([{ key }]) => key.endsWith('/manifest.json')).length;
+    }
+
+    it.each([false, true])('single objects only spend the adoption limit on success (dryRun=%s)', async dryRun => {
+      setup(3, false);
+      const result = await reconcileOrphanedBackupSnapshots({ ...request, dryRun, limit: 1 });
+      expect(opened()).toBe(dryRun ? 3 : 2);
+      expect(result).not.toHaveProperty('budgetExhausted');
+      expect(result).toMatchObject({
+        adopted: dryRun ? 0 : 1, remaining: dryRun ? 0 : 1, skipped: 1, skippedByReason: { 'base-missing': 1 },
+        candidates: [
+          { snapshotId: 'snap-0', adopted: false, skipReason: 'base-missing', fileCount: null },
+          { snapshotId: 'snap-1', adopted: !dryRun, skipReason: null, fileCount: 2, size: 300 },
+          { snapshotId: 'snap-2', adopted: false, skipReason: dryRun ? null : 'limit-reached', fileCount: dryRun ? 2 : null },
+        ],
+      });
+    });
+
+    it.each([false, true])('cuts the second v4 read at the shared deadline (dryRun=%s)', async dryRun => {
+      setup(ids.length, true);
+      vi.stubEnv('BACKUP_RECONCILE_TIME_BUDGET_MS', '3');
+      let decoded = 0;
+      onDecoded = bytes => {
+        decoded += bytes;
+        vi.setSystemTime(Date.now() + 1);
+      };
+      const result = await reconcileOrphanedBackupSnapshots({ ...request, dryRun, limit: ids.length });
+      expect({ opened: opened(), decoded }).toEqual({ opened: 2, decoded: 20_000 + 16_384 });
+      expect(result).toMatchObject({
+        budgetExhausted: true, remaining: 6, adopted: dryRun ? 0 : 1, skippedByReason: { 'manifest-unreadable': 1 },
+      });
+      expect(result.candidates[1]).toMatchObject({ snapshotId: 'snap-1', skipReason: 'manifest-unreadable', adopted: false });
+      expect(applyBackupCommandResultToJobMock.mock.calls.map(([input]) => input.jobId)).toEqual(dryRun ? [] : ['snap-0']);
+    });
+
+    it('reports a deadline cut even on the last candidate', async () => {
+      setup(1, true);
+      vi.stubEnv('BACKUP_RECONCILE_TIME_BUDGET_MS', '1');
+      onDecoded = () => vi.setSystemTime(Date.now() + 1);
+      const result = await reconcileOrphanedBackupSnapshots(request);
+      expect(result).toMatchObject({
+        budgetExhausted: true, remaining: 0, adopted: 0, skippedByReason: { 'manifest-unreadable': 1 },
+      });
+      expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('charges v4 reads even without a successful write (dryRun=%s)', async dryRun => {
+      setup(ids.length, true);
+      applyBackupCommandResultToJobMock.mockResolvedValue({ applied: true, snapshotDbId: null });
+      const result = await reconcileOrphanedBackupSnapshots({ ...request, dryRun, limit: 2 });
+      expect(opened()).toBe(2);
+      expect(result).toMatchObject({ budgetExhausted: true, remaining: 6, adopted: 0, skipped: dryRun ? 0 : 2 });
+      if (!dryRun) expect(result.skippedByReason).toEqual({ 'adoption-failed': 2 });
+      expect(applyBackupCommandResultToJobMock).toHaveBeenCalledTimes(dryRun ? 0 : 2);
+    });
+
+    afterEach(() => {
+      onDecoded = undefined;
+      vi.unstubAllEnvs();
+    });
   });
 
   // --- listing hygiene, dry run, limits, manifest integrity -----------------
