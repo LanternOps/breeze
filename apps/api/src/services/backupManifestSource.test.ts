@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { expect, it, vi } from 'vitest';
-import { openManifestSource, type ManifestLimits } from './backupManifestSource';
+import { manifestReadOptions, openManifestSource, type ManifestLimits } from './backupManifestSource';
 import { scanManifest } from './backupManifestScanner';
 import { v4Fixture } from './backupManifestSource.testFixture';
 
@@ -21,6 +21,18 @@ function reader(root: Buffer, segments = new Map<string, Buffer>(), id = 's1') {
   }) };
 }
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+
+it('defaults the decoded work budget to the format ceiling and accepts a lower override', () => {
+  try {
+    vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '');
+    const { limits, budget } = manifestReadOptions();
+    expect(budget.maxBytes).toBe(limits.totalDecodedBytes);
+    vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1024');
+    expect(manifestReadOptions().budget.maxBytes).toBe(1024);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 it.each(vectors)('$name', async vector => {
   const id = vector.parts[0]?.key.split('/')[1] ?? 's1';

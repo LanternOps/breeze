@@ -50,13 +50,14 @@ function positiveInteger(value: string | undefined, fallback: number) {
   return Number.isSafeInteger(n) && n > 0 ? n : fallback;
 }
 
-// 5M × 616 B = 3.08 GB, about 26 min at 2 MB/s including scanning.
+// Default to the format ceiling (512 × 32 MiB = 16 GiB). Operators can
+// lower it independently of the time budget. 5M × 616 B = 3.08 GB, about 26 min at 2 MB/s including scanning.
 export function manifestReadOptions(deadlineMs?: number) {
   return {
     limits: formatLimits,
     budget: {
       deadlineMs,
-      maxBytes: positiveInteger(process.env.BACKUP_MANIFEST_MAX_DECODED_BYTES, 4 * 2 ** 30),
+      maxBytes: positiveInteger(process.env.BACKUP_MANIFEST_MAX_DECODED_BYTES, formatLimits.totalDecodedBytes),
       maxMs: positiveInteger(process.env.BACKUP_MANIFEST_TIME_BUDGET_MS, 3_600_000),
     },
   };

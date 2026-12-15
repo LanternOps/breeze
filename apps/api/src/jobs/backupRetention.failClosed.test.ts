@@ -73,7 +73,7 @@ const units = vi.fn();
 vi.mock('../services/backupMetrics', () => ({ recordBackupGcUnit: units }));
 const sentry = vi.fn();
 vi.mock('../services/sentry', () => ({ captureException: sentry }));
-const { sweepUnreferencedBackupObjects, normalizeStorageIdentity } = await import('./backupRetention');
+const { __backupGcTestHooks, sweepUnreferencedBackupObjects, normalizeStorageIdentity } = await import('./backupRetention');
 const { BackupObjectTooLargeError } = await import('../services/backupSnapshotStorage');
 const destination = { id: 'cfg', provider: 's3', providerConfig: { bucket: 'backups', region: 'us-east-1' } };
 const storageIdentity = normalizeStorageIdentity(destination.provider, destination.providerConfig);
@@ -109,7 +109,7 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
       yield (prefix === 'snapshots' ? objects : relisted ?? objects).filter(o => o.key.startsWith(prefix + '/'));
     });
   });
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+  afterEach(() => { delete __backupGcTestHooks.beforeIdentityState; vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
   async function check(keys: string[], {
     blocked = 0, skip = blocked, roots = ['R'], retirements = [],
@@ -156,26 +156,78 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
   it.each([
     ['manifest_bytes', 'BACKUP_MANIFEST_MAX_DECODED_BYTES'],
     ['manifest_time', 'BACKUP_MANIFEST_TIME_BUDGET_MS'],
-    ['run_deadline', 'BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS'],
   ])('stops v4 mid-part on %s and sweeps the next org sharing storage', async (reason, knob) => {
     serveLarge();
     const budget = 64 << 10;
     const start = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => start + (consumed >= budget ? 100 : 0));
-    if (reason !== 'run_deadline') vi.stubEnv(knob, String(reason === 'manifest_bytes' ? budget : 100));
+    vi.stubEnv(knob, String(reason === 'manifest_bytes' ? budget : 100));
     const other = 'snapshots/B/files/unused';
     objects.push(item(manifest('B')), item(other));
     const owners = ['R', 'B'].map(snapshotId => ({ snapshotId, orgId: snapshotId, storageIdentity }));
     rows.push([], owners.map(({ orgId }) => ({ ...destination, orgId, id: orgId })),
       [{ storageIdentity, count: 2 }], owners, [], []);
     for (const owner of owners) rows.push([owner], [], [], []);
-    const result = await sweepUnreferencedBackupObjects({ deadlineMs: start + (reason === 'run_deadline' ? 100 : 1000) });
+    const result = await sweepUnreferencedBackupObjects({ deadlineMs: start + 1000 });
     expect(consumed).toBeGreaterThanOrEqual(budget);
     expect(consumed).toBeLessThanOrEqual(budget + (64 << 10));
     expect(remove.mock.calls.flatMap(([input]) => input.keys)).toEqual([other]);
     expect(result).toMatchObject({ deferredIdentities: 1, blockedIdentities: 0 });
     expect(units.mock.calls).toEqual([['deferred', reason], ['swept', 'none']]);
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(knob));
+  });
+
+  function sharedDeadlineRun() {
+    const start = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => start + (consumed >= 65536 ? 100 : 0));
+    const owners = ['R', 'B', 'C'].map(snapshotId => ({ snapshotId, orgId: snapshotId, storageIdentity }));
+    const data = new Map([[root, segmented.root], ...segmented.segments] as const);
+    for (const id of ['B', 'C']) {
+      const fixture = v4Fixture(id, Buffer.from(body()), 0);
+      data.set(manifest(id), fixture.root);
+      for (const [key, bytes] of fixture.segments) data.set(key, bytes);
+    }
+    __backupGcTestHooks.beforeIdentityState = async ({ orgId }) => {
+      rows.push(owners.filter(owner => owner.orgId === orgId), [], [], []);
+    };
+    return async (resumeCursor?: string) => {
+      consumed = 0;
+      vi.clearAllMocks();
+      objects = [...data.keys(), dead, 'snapshots/B/files/dead', 'snapshots/C/files/dead'].map(key => item(key));
+      openStream.mockImplementation(async ({ key }) => Readable.from([data.get(key)!]));
+      rows.push([], owners.map(({ orgId }) => ({ ...destination, orgId, id: orgId })),
+        [{ storageIdentity, count: owners.length }], owners, [], []);
+      return sweepUnreferencedBackupObjects({ deadlineMs: start + 100, resumeCursor });
+    };
+  }
+
+  it('defers only the cut unit and leaves unread siblings uncounted', async () => {
+    const run = sharedDeadlineRun();
+    const result = await run();
+    expect(result).toMatchObject({ deferredIdentities: 1, skippedIdentities: 1, blockedIdentities: 0 });
+    expect(units.mock.calls).toEqual([['deferred', 'run_deadline']]);
+    expect(remove).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS'));
+  });
+
+  it('starts with the next sibling after a cut and sweeps it', async () => {
+    const run = sharedDeadlineRun();
+    const first = await run();
+    await run(first.resumeCursor);
+    expect(openStream.mock.calls[0]![0].key).toBe(manifest('B'));
+    expect(remove.mock.calls.flatMap(([input]) => input.keys)).toContain('snapshots/B/files/dead');
+  });
+
+  it('keeps sweeping siblings when the first unit always exhausts the run', async () => {
+    const run = sharedDeadlineRun();
+    let result = await run();
+    for (let cycle = 0; cycle < 2; cycle++) {
+      result = await run(result.resumeCursor);
+      expect(remove.mock.calls.flatMap(([input]) => input.keys)).toEqual(['snapshots/B/files/dead', 'snapshots/C/files/dead']);
+      result = await run(result.resumeCursor);
+      expect(openStream.mock.calls[0]![0].key).toBe(root);
+      expect(remove).not.toHaveBeenCalled();
+    }
   });
 
   it('marks a large v4 through the inclusive byte budget and defers one byte below it', async () => {

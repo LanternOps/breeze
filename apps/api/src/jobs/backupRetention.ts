@@ -1303,8 +1303,7 @@ export type BackupGcResult = {
   orphansSwept: number;
   deferredIdentities: number;
   unreachableIdentities: number;
-  // #12061: set only when the run stopped before every storage identity was
-  // visited (time budget or deletion cap). Pass it back as
+  // #12061: set when a time budget or deletion cap stops the run. Pass it back as
   // `BackupGcRunOptions.resumeCursor` and the next run starts there.
   resumeCursor?: string;
 };
@@ -1322,7 +1321,7 @@ export type BackupGcRunOptions = {
 };
 
 /**
- * Opaque, stable cursor for one sweep unit (#12061). Hashed so the storage
+ * Opaque, stable cursor for one storage group (#12061). Hashed so the storage
  * identity (bucket, endpoint, path) is not copied into Redis.
  */
 export function backupGcResumeCursorFor(groupKey: string): string {
@@ -3250,8 +3249,11 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
   // around, so a run that stops early hands the rest to the next run instead
   // of revisiting the same first units every time.
   const groupEntries = [...identityGroupsByKey.entries()];
-  const resumeIndex = options.resumeCursor
-    ? groupEntries.findIndex(([groupKey]) => backupGcResumeCursorFor(groupKey) === options.resumeCursor)
+  // Old cursors name only a group. A v4 deadline cut can also name the
+  // next unread (root, org) without putting either identifier in Redis.
+  const [resumeGroup, resumeUnit] = options.resumeCursor?.split('.') ?? [];
+  const resumeIndex = resumeGroup
+    ? groupEntries.findIndex(([groupKey]) => backupGcResumeCursorFor(groupKey) === resumeGroup)
     : -1;
   const groupsInRunOrder = resumeIndex > 0
     ? [...groupEntries.slice(resumeIndex), ...groupEntries.slice(0, resumeIndex)]
@@ -3259,7 +3261,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
   let resumeCursor: string | undefined;
   let groupsStarted = 0;
 
-  for (const [groupKey, orgIdentities] of groupsInRunOrder) {
+  sweepGroups: for (const [groupKey, orgIdentities] of groupsInRunOrder) {
     const physicalKey = orgIdentities[0]!.key;
     if (deletesRemaining <= 0) {
       console.log('[BackupGC] Deletion cap reached for this run — stopping cleanly; remaining identities resume next run');
@@ -3399,26 +3401,36 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
       ...keyRoots.roots.filter((root) => root.layout === 'legacy_flat'),
     ];
     // Rule 10: the orgs whose units run under each root, in identity order.
-    const unitsByRootId = new Map(rootsInSweepOrder.map((root) => [
-      keyRootId(root),
-      orgIdentities.filter((identity) => orgRunsUnderRoot(identity, root, keyRoots)),
-    ]));
-    const unitsTotal = [...unitsByRootId.values()].reduce((n, units) => n + units.length, 0);
+    const batches = rootsInSweepOrder.map(root => ({
+      root,
+      units: orgIdentities.filter(identity => orgRunsUnderRoot(identity, root, keyRoots)),
+    })).filter(batch => batch.units.length > 0);
+    const unitToken = (root: SnapshotKeyRoot, identity: BackupGcStorageIdentity) =>
+      backupGcResumeCursorFor(identityOrgMapKey(keyRootId(root), identity.orgId));
+    // Finish the unread suffix before moving on to other groups. Retrying
+    // the cut unit in this pass could starve those groups too. If the saved
+    // unit disappeared, start the group from the beginning.
+    if (groupsStarted === 1 && resumeIndex >= 0 && resumeUnit) {
+      for (const [index, batch] of batches.entries()) {
+        const start = batch.units.findIndex(identity => unitToken(batch.root, identity) === resumeUnit);
+        if (start < 0) continue;
+        batches.splice(0, index);
+        batch.units = batch.units.slice(start);
+        break;
+      }
+    }
+    const unitsTotal = batches.reduce((n, batch) => n + batch.units.length, 0);
     let unitsAccounted = 0;
     let identityStopped = false;
     let unitsStoppedEarly = false;
 
-    for (const root of rootsInSweepOrder) {
+    for (const [batchIndex, { root, units: rootUnits }] of batches.entries()) {
       if (identityStopped) break;
       if (deletesRemaining <= 0) {
         console.log('[BackupGC] Deletion cap reached for this run — stopping cleanly; remaining identities resume next run');
         break;
       }
       const rootId = keyRootId(root);
-      const rootUnits = unitsByRootId.get(rootId) ?? [];
-      // No org has rows under this root or writes there now: nothing on it
-      // is any unit's to reclaim, so it is not listed at all.
-      if (rootUnits.length === 0) continue;
       // Listed, and fenced manifests read, with an in-scope org's
       // destination: an org whose credentials are scoped to its own prefix
       // never lists another org's root.
@@ -3474,7 +3486,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
       }
       crossRootProtected += crossRootIds.size;
 
-      for (const identity of rootUnits) {
+      for (const [unitIndex, identity] of rootUnits.entries()) {
         if (deletesRemaining <= 0) {
           console.log('[BackupGC] Deletion cap reached for this run — stopping cleanly; remaining identities resume next run');
           break;
@@ -3687,6 +3699,18 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
             skippedIdentities++;
             if (!identityDeferred) deferredIdentities++;
             recordBackupGcUnit('deferred', failure.reason);
+            if (failure.reason === 'run_deadline') {
+              const sibling = rootUnits[unitIndex + 1];
+              const nextBatch = batches[batchIndex + 1];
+              const next = sibling ? unitToken(root, sibling)
+                : nextBatch && unitToken(nextBatch.root, nextBatch.units[0]!);
+              // At the end of a group, continue with the next group as
+              // usual. The cut unit starts from scratch on its next pass.
+              resumeCursor = next
+                ? `${backupGcResumeCursorFor(groupKey)}.${next}`
+                : backupGcResumeCursorFor(groupsInRunOrder[groupsStarted % groupsInRunOrder.length]![0]);
+              break sweepGroups;
+            }
             continue;
           }
           // A sweep abort here is a fail-closed failure path — an unfetchable
