@@ -618,12 +618,13 @@ describe('buildAgentRunTaskPrompt', () => {
   });
 
   it('labels an email comment from a copied contact as a participant, not the requester', () => {
+    // The channel is email, but the label comes from authorRole only.
     const context = ticketCtx();
     const prompt = buildAgentRunTaskPrompt({
       ...context,
       ticket: { ...context.ticket!, comments: [{
-        authorType: 'email', authorRole: 'participant', content: 'Same here on my PC.', createdAt: '2026-08-27T12:00:00.000Z',
-      } as never] },
+        authorRole: 'participant', content: 'Same here on my PC.', createdAt: '2026-08-27T12:00:00.000Z',
+      }] },
     });
     expect(prompt).toContain('Participant: Same here on my PC.');
     expect(prompt).not.toContain('Requester: Same here on my PC.');

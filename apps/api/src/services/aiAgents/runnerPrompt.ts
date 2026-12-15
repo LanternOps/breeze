@@ -2140,12 +2140,6 @@ export function buildAgentRunTaskPrompt(ctx: AgentRunPromptContext): string {
 }
 
 /**
- * The ticket portion of the task turn: structured fields, then the
- * (already HTML-stripped, already size-bounded) description and comment
- * history `ticketContext.ts` assembled. Comments are oldest-first — see
- * `AgentRunTicketPromptContext`'s docstring.
- */
-/**
  * Non-identifying label for a comment's author role — never the commenter's
  * own name. The role comes from the shared author projection
  * (`commentAuthorRoleSql`, #14028), the same one the console, the portal and
@@ -2164,6 +2158,12 @@ function commentAuthorLabel(authorRole: TicketAuthorRole): string {
   return COMMENT_AUTHOR_LABELS[authorRole];
 }
 
+/**
+ * The ticket portion of the task turn: structured fields, then the
+ * (already HTML-stripped, already size-bounded) description and comment
+ * history `ticketContext.ts` assembled. Comments are oldest-first — see
+ * `AgentRunTicketPromptContext`'s docstring.
+ */
 function ticketPromptLines(ticket: AgentRunTicketPromptContext): string[] {
   const lines: string[] = [''];
   lines.push(`Ticket: ${ticket.subject}`);

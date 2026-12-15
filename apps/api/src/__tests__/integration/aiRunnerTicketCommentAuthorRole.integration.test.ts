@@ -70,7 +70,7 @@ describe('AI runner ticket context — comment author role (#14028)', () => {
     expect(prompt).not.toContain('Copied contact');
   });
 
-  it('labels a technician-started request: the opening message as the technician, the Assist reply as the requester', async () => {
+  it('labels a technician-started request (opening message as the technician, Assist reply as the requester) and honours a stored role', async () => {
     const { admin, partnerId, orgId } = await seedOrg();
     const ticketId = randomUUID();
     await admin.insert(tickets).values({
@@ -80,15 +80,20 @@ describe('AI runner ticket context — comment author role (#14028)', () => {
     await admin.insert(ticketComments).values([
       { ticketId, content: 'OPENING', authorType: 'internal', channel: 'console', authorRole: 'technician', createdAt: at(1) },
       { ticketId, content: 'ASSIST_REPLY', authorType: 'assist', channel: 'assist', authorRole: 'requester', createdAt: at(2) },
+      // A stored role wins over what author_type would derive (the
+      // projection's coalesce): Assist channel, stored as a participant.
+      { ticketId, content: 'STORED_PARTICIPANT', authorType: 'assist', channel: 'assist', authorRole: 'participant', createdAt: at(3) },
     ]);
 
     const ticket = await withSystemDbAccessContext(() => loadTicketContext(ticketId, orgId));
     expect(ticket!.comments.map((c) => [c.content, c.authorRole])).toEqual([
       ['OPENING', 'technician'],
       ['ASSIST_REPLY', 'requester'],
+      ['STORED_PARTICIPANT', 'participant'],
     ]);
     const prompt = promptFor(ticket!);
     expect(prompt).toMatch(/\] Technician: OPENING$/m);
     expect(prompt).toMatch(/\] Requester: ASSIST_REPLY$/m);
+    expect(prompt).toMatch(/\] Participant: STORED_PARTICIPANT$/m);
   });
 });
