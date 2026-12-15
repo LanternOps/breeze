@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -100,6 +101,18 @@ func TestSpawnedPIDStaysAuthoritative(t *testing.T) {
 	}
 }
 
+func TestSpawnedPIDIsStoppedWhenTheStatusFileNamesAnother(t *testing.T) {
+	mgr, state, stopped := statusPIDHarness(t, "7", 4242)
+	mgr.pinProcessFunc = pinAs("8", nil)
+	state.spawnedPID = 5151
+	if err := mgr.ensureStoppedSession(state); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*stopped, []int{5151}) {
+		t.Fatalf("stopped %v, want only the spawned PID", *stopped)
+	}
+}
+
 // The pin must outlast the stop, or the PID could pass to another process.
 func TestStatusPIDIsPinnedUntilStopped(t *testing.T) {
 	mgr, state, _ := statusPIDHarness(t, "7", 4242)
@@ -108,9 +121,10 @@ func TestStatusPIDIsPinnedUntilStopped(t *testing.T) {
 		order = append(order, "pin")
 		return "7", func() { order = append(order, "release") }, nil
 	}
-	mgr.stopIfOursFunc = func(int, string) (bool, error) { order = append(order, "stop"); return true, nil }
-	if err := mgr.ensureStoppedSession(state); err != nil {
-		t.Fatal(err)
+	want := errors.New("access denied")
+	mgr.stopIfOursFunc = func(int, string) (bool, error) { order = append(order, "stop"); return false, want }
+	if err := mgr.ensureStoppedSession(state); !errors.Is(err, want) {
+		t.Fatalf("err = %v, want the failed stop", err)
 	}
 	if !slices.Equal(order, []string{"pin", "stop", "release"}) {
 		t.Fatalf("order = %v", order)

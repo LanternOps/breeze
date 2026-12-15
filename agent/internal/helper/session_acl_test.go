@@ -251,3 +251,46 @@ func TestIsUserAccountSID(t *testing.T) {
 		}
 	}
 }
+
+// A write that ran out of time can still land later. The agent must not take
+// the last config it saw written for the one on disk.
+func TestApplyWritesAgainAfterAFailedWrite(t *testing.T) {
+	acl := &fakeSessionACL{sidErr: errors.New("no token")} // no grant is due, so only the config can cause a write
+	mgr, _ := aclHarness(t, acl)
+	apply(mgr, setDecision("s1", "Acme IT"))
+	dir := filepath.Dir(mgr.sessions["1"].configPath)
+	acl.take()
+
+	held := make(chan struct{})
+	holdFolder(t, dir, held)
+	apply(mgr, setDecision("s1", "Other Name")) // fails: the folder is busy
+	wantCalls(t, acl)
+	close(held)
+	waitFolderFree(t, dir)
+
+	apply(mgr, setDecision("s1", "Acme IT"))
+	wantCalls(t, acl, "prepare:")
+}
+
+// Turning Assist off removes the session folders, so turning it on again must
+// write and grant from scratch, with the same settings too.
+func TestApplyGrantsAgainAfterAssistWasTurnedOff(t *testing.T) {
+	acl := &fakeSessionACL{sid: testUserSID}
+	mgr, _ := aclHarness(t, acl)
+	origUninstall := uninstallPackageFunc
+	uninstallPackageFunc = func() error { return nil }
+	t.Cleanup(func() { uninstallPackageFunc = origUninstall })
+	apply(mgr, nil)
+	config := mgr.sessions["1"].configPath
+	acl.take()
+
+	mgr.Apply(&Settings{Enabled: false})
+	if _, err := os.Stat(config); !os.IsNotExist(err) {
+		t.Fatalf("setup: the config is still there: %v", err)
+	}
+	apply(mgr, nil)
+	wantCalls(t, acl, "prepare:"+testUserSID, "grant:"+testUserSID)
+	if _, err := os.Stat(config); err != nil {
+		t.Fatalf("no config after turning Assist on again: %v", err)
+	}
+}

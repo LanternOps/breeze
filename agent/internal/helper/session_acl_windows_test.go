@@ -499,6 +499,7 @@ func TestWindowsSessionWriteIsBoundedByAnOplock(t *testing.T) {
 
 	release()
 	waitFolderFree(t, dir)
+	folderOpWait = 30 * time.Second // the time limit has been shown; do not race it
 	writeFor(t, mgr, state, testOtherUserSID)
 	assertFolder(t, dir, openFolderEntries(testOtherUserSID))
 }

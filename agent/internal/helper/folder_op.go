@@ -42,12 +42,20 @@ func runInFolder(dir string, op func() error) error {
 	folderOpsMu.Unlock()
 
 	done := make(chan error, 1)
+	late := make(chan struct{})
 	go func() {
 		err := op()
 		folderOpsMu.Lock()
 		delete(folderOps, key)
 		folderOpsMu.Unlock()
 		done <- err
+		select {
+		case <-late:
+			if err != nil {
+				log.Warn("a delayed session folder operation failed", "path", dir, "error", err.Error())
+			}
+		default:
+		}
 	}()
 	timer := time.NewTimer(folderOpWait)
 	defer timer.Stop()
@@ -55,6 +63,7 @@ func runInFolder(dir string, op func() error) error {
 	case err := <-done:
 		return err
 	case <-timer.C:
+		close(late)
 		return fmt.Errorf("%s: %w", dir, errFolderBusy)
 	}
 }

@@ -32,6 +32,11 @@ func TestWindowsSessionStatusPIDStopsOnlyItsOwnSession(t *testing.T) {
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-exited })
 	pid := cmd.Process.Pid
 
+	// Only the status file may lead to the process, not the process list.
+	orig := listHelperInstancesFunc
+	listHelperInstancesFunc = func(string) ([]helperInstance, error) { return nil, nil }
+	t.Cleanup(func() { listHelperInstancesFunc = orig })
+
 	run := func(key string) {
 		t.Helper()
 		mgr, base := brandingHarness(t, key)

@@ -23,8 +23,9 @@ type sessionState struct {
 	configPath  string
 	statusPath  string
 	lastConfig  *Config
-	pid         int // from status file (via refreshPID)
-	spawnedPID  int // PID we actually spawned (not overwritten by refreshPID)
+	configStale bool // lastConfig may not be what is on disk: a write failed or ran late
+	pid         int  // from status file (via refreshPID)
+	spawnedPID  int  // PID we actually spawned (not overwritten by refreshPID)
 	watcher     *watcher
 	lastApplied time.Time
 
@@ -127,7 +128,7 @@ func (s *sessionState) clearUserWait() {
 }
 
 func (s *sessionState) configUnchanged(cfg *Config) bool {
-	if s.lastConfig == nil {
+	if s.lastConfig == nil || s.configStale {
 		return false
 	}
 	return s.lastConfig.ShowOpenPortal == cfg.ShowOpenPortal &&

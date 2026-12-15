@@ -15,6 +15,25 @@ func shortFolderWait(t *testing.T, wait time.Duration) {
 	t.Cleanup(func() { folderOpWait = orig })
 }
 
+// holdFolder keeps an operation under way in dir until held is closed, and
+// returns once the folder is busy.
+func holdFolder(t *testing.T, dir string, held chan struct{}) {
+	t.Helper()
+	orig := folderOpWait
+	folderOpWait = 20 * time.Millisecond
+	defer func() { folderOpWait = orig }()
+	t.Cleanup(func() {
+		select {
+		case <-held:
+		default:
+			close(held)
+		}
+	})
+	if err := runInFolder(dir, func() error { <-held; return nil }); !errors.Is(err, errFolderBusy) {
+		t.Fatalf("setup: %v", err)
+	}
+}
+
 // waitFolderFree waits until no operation is under way in dir.
 func waitFolderFree(t *testing.T, dir string) {
 	t.Helper()
@@ -64,15 +83,17 @@ func TestRunInFolderIsBoundedAndSingle(t *testing.T) {
 
 func TestRunInFolderReturnsTheResult(t *testing.T) {
 	want := errors.New("boom")
-	if err := runInFolder(t.TempDir(), func() error { return want }); !errors.Is(err, want) {
-		t.Fatalf("err = %v", err)
+	dir := t.TempDir()
+	for range 2 { // a failed operation frees the folder
+		if err := runInFolder(dir, func() error { return want }); !errors.Is(err, want) {
+			t.Fatalf("err = %v", err)
+		}
 	}
 }
 
 // Turning Assist off removes every session folder that can be removed; a busy
 // one stays for the next heartbeat and is not deleted behind a later write.
 func TestRemoveSessionFoldersSkipsABusyOne(t *testing.T) {
-	shortFolderWait(t, 50*time.Millisecond)
 	sessions := filepath.Join(t.TempDir(), "sessions")
 	for _, key := range []string{"1", "2"} {
 		if err := os.MkdirAll(filepath.Join(sessions, key), 0o755); err != nil {
@@ -80,9 +101,7 @@ func TestRemoveSessionFoldersSkipsABusyOne(t *testing.T) {
 		}
 	}
 	held := make(chan struct{})
-	if err := runInFolder(filepath.Join(sessions, "1"), func() error { <-held; return nil }); !errors.Is(err, errFolderBusy) {
-		t.Fatalf("setup: %v", err)
-	}
+	holdFolder(t, filepath.Join(sessions, "1"), held)
 	if err := removeSessionFolders(sessions); !errors.Is(err, errFolderBusy) {
 		t.Fatalf("err = %v, want errFolderBusy", err)
 	}

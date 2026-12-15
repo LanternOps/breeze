@@ -728,6 +728,11 @@ func (m *Manager) uninstallLocked() {
 	if err := removeSessionFolders(sessionsDir); err != nil {
 		log.Warn("uninstall: remove sessions dir failed", "path", sessionsDir, "error", err.Error())
 	}
+	// Turning Assist on again must write and grant from scratch.
+	for _, state := range m.sessions {
+		state.lastConfig = nil
+		state.grantedSID = ""
+	}
 
 	if err := os.Remove(m.legacyConfigPath()); err != nil && !os.IsNotExist(err) {
 		log.Debug("uninstall: legacy config removal", "error", err.Error())
@@ -881,9 +886,11 @@ func (m *Manager) writeSessionConfig(state *sessionState, cfg *Config, si Sessio
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
+	state.configStale = true // until the write is known to have worked
 	if err := runInFolder(dir, func() error { return replaceHelperConfig(state.configPath, data, 0600) }); err != nil {
 		return err
 	}
+	state.configStale = false
 	m.grantSessionFolder(state, dir, grantee)
 
 	copied := *cfg
