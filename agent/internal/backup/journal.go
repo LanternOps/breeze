@@ -213,6 +213,10 @@ func identityFingerprint(identity string) string {
 // treat that as "proceed without a journal" — log and degrade to a
 // journal-less run — never as a reason to fail the backup.
 func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJournal, bool, error) {
+	return openRunJournal(dir, identity, maxAge, nil)
+}
+
+func openRunJournal(dir, identity string, maxAge time.Duration, r *streamRun) (*snapshotJournal, bool, error) {
 	if dir == "" {
 		return nil, false, errors.New("backup journal directory is required")
 	}
@@ -226,7 +230,13 @@ func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJ
 	if err != nil {
 		return nil, false, err
 	}
-	j, resumed, err := openSnapshotJournalAt(path, identity, maxAge)
+	var j *snapshotJournal
+	var resumed bool
+	if r == nil {
+		j, resumed, err = openSnapshotJournalAt(path, identity, maxAge)
+	} else {
+		j, resumed, err = r.open(path, identity, maxAge, r.workspace, r.budget)
+	}
 	if err != nil || j == nil {
 		lock.release()
 		return j, resumed, err

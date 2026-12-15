@@ -13,6 +13,7 @@ import type { SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
 import type { DeviceListAuth } from '../scope';
+import { managementPostureProjection } from './managementPosture';
 import { oemUpdateProjection } from './oemUpdate';
 import { patchProjection } from './patch';
 import { softwareProjection } from './software';
@@ -87,5 +88,6 @@ export interface DeviceListProjection {
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
   patch: patchProjection,
+  managementPosture: managementPostureProjection,
   oemUpdate: oemUpdateProjection,
 });

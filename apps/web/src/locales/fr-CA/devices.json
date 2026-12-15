@@ -3123,7 +3123,8 @@
       "software": "Logiciels",
       "hierarchy": "Hiérarchie",
       "computed": "Calculé",
-      "custom": "Champs personnalisés"
+      "custom": "Champs personnalisés",
+      "patches": "Correctifs"
     },
     "fields": {
       "hostname": "Nom d’hôte",
@@ -5746,7 +5747,8 @@
     "reload": "Recharger",
     "updateConfirm": "Mettre à jour le groupe",
     "updated": "La règle du groupe « {{name}} » a été mise à jour",
-    "updateFailed": "Impossible de mettre à jour le groupe"
+    "updateFailed": "Impossible de mettre à jour le groupe",
+    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire; il ne peut donc pas devenir un groupe d’appareils"
   },
   "deviceListV2": {
     "label": "Appareils",

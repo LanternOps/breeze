@@ -38,6 +38,9 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'managementPosture.status',
+      'managementPosture.version',
+      'managementPosture.scannedAt',
       'oemUpdate.state',
       'oemUpdate.lane',
       'oemUpdate.lastAttemptAt',
@@ -48,7 +51,7 @@ describe('DEVICE_LIST_SORT', () => {
       expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
-    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x', 'oemUpdate.unknown', 'oemUpdate']) {
+    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x', 'managementPosture.detected', 'managementPosture', 'oemUpdate.unknown', 'oemUpdate']) {
       expect(isDeviceListSortKey(unknown)).toBe(false);
     }
   });

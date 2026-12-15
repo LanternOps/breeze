@@ -234,3 +234,36 @@ func TestStreamSpoolManifestENOSPC(t *testing.T) {
 		}
 	}
 }
+
+// A downloaded base has been decoded and its staging files removed by
+// preflight. Only its keyed sort belongs in the workspace projection.
+func TestStreamProjectionSplit(t *testing.T) {
+	const reserve = 1 << 30
+	var tempChecks int
+	s := fileSpool{path: t.TempDir(), free: func(dir string) (uint64, uint64, error) {
+		if dir == os.TempDir() {
+			tempChecks++
+			return reserve + 601, 1 << 34, nil
+		}
+		// One base row and one decision with a base, without either staging
+		// copy or the private publication file, fit within 5,000 bytes.
+		return reserve + 5000, 1 << 34, nil
+	}}
+	if err := s.checkProjection(1, 1, 0); err != nil || tempChecks != 1 {
+		t.Fatalf("temp checks %d: %v", tempChecks, err)
+	}
+}
+
+func TestStreamWorkspaceProbeFull(t *testing.T) {
+	if !extsort.IsFull(syscall.ENOSPC) {
+		t.Skip("platform uses a different disk full code")
+	}
+	old := fileSpoolFreeSpace
+	defer func() { fileSpoolFreeSpace = old }()
+	fileSpoolFreeSpace = func(string) (uint64, uint64, error) { return 0, 0, syscall.ENOSPC }
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{"unused"}, StagingDir: t.TempDir()})
+	job, err := runStreamingBackup(t.Context(), m, nil, 1, func(*BackupJob, error, ResultFileIndex) {})
+	if job.Status != jobStatusFailed || !errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ") {
+		t.Fatalf("status=%s err=%v", job.Status, err)
+	}
+}

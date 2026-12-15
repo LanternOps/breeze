@@ -3123,7 +3123,8 @@
       "software": "Software",
       "hierarchy": "Hierarquia",
       "computed": "Calculados",
-      "custom": "Campos personalizados"
+      "custom": "Campos personalizados",
+      "patches": "Patches"
     },
     "fields": {
       "hostname": "Hostname",
@@ -5746,7 +5747,8 @@
     "reload": "Recarregar",
     "updateConfirm": "Atualizar grupo",
     "updated": "A regra de “{{name}}” foi atualizada",
-    "updateFailed": "Não foi possível atualizar o grupo"
+    "updateFailed": "Não foi possível atualizar o grupo",
+    "saveAsGroupPageFields": "Este filtro usa campos que só esta lista pode ler, então não pode ser um grupo de dispositivos"
   },
   "deviceListV2": {
     "label": "Dispositivos",

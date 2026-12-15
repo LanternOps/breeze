@@ -51,7 +51,8 @@ export type FilterFieldCategory =
   | 'software'
   | 'hierarchy'
   | 'custom'
-  | 'computed';
+  | 'computed'
+  | 'patches'; // fields of the device list's `patch` projection, not in the catalog
 
 /**
  * Field data types that determine available operators
