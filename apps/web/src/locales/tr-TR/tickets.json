@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Kuruluş kişileri",
+    "saveContact": "Talep sahibini kuruluş kişisi olarak kaydet",
+    "saveContactHint": "Bir e-posta adresi gerektirir. Portal hesabı oluşturulmaz veya davet gönderilmez. Mevcut bir portal hesabına bağlanırsa o hesap bu bileti görebilir.",
+    "limitHint": "En fazla 100 kuruluş kişisi listelenir. Başka bir kişi için adını ve e-posta adresini elle girin.",
+    "notLinked": "Bilet kaydedildi ancak talep sahibi erişilebilir tek bir kişiyle ilişkilendirilemedi. Gerekirse kişiyi açıkça seçin."
+  },
   "ticketReply": {
     "osAccount": "İşletim sistemi hesabı",
     "closeLive": "Canlı bağlantıdan ayrılıp Bilet yanıtı panelini kapatmak istiyor musunuz?",
