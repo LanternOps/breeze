@@ -177,10 +177,13 @@ describe('groups that reference a group follow its membership changes (#13918)',
       conditions: [...HOSTNAME_SRV.conditions, { field: 'groupId', operator: 'equals', value: e }],
     });
     const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+    const tryShared = vi.spyOn(ownership, 'tryAcquireGroupOrgMembershipLocksShared');
 
     await setHostname(deviceId, 'srv-1');
     await runHostnameJob(deviceId, orgId);
     expect(await memberships(deviceId, [a, e, p])).toEqual(new Set([a, e, p]));
+    // Only E's key is tried: P is a field candidate, whose key the job holds already.
+    expect(tryShared.mock.calls.map(([pairs]) => pairs.map((pair) => pair.groupId))).toEqual([[e]]);
   }, 30_000);
 
   runDb(`a chain of ${MAX_DEPENDENT_GROUP_WALK} referencing groups follows in one job; one past the bound does not`, async () => {
@@ -263,7 +266,7 @@ describe('groups that reference a group follow its membership changes (#13918)',
     expect(without.length).toBeGreaterThan(0);
     // The same statements, and the groups are read twice: by the field-candidate
     // query and by the refresh under the candidates' keys (#13917); never by
-    // the referencing-rule read, and no key beyond the candidates' is tried.
+    // the referencing-rule read, and no try-lock statement is issued.
     expect(withReference).toEqual(without);
     expect(withReference.filter((query) => query.includes('from "device_groups"'))).toHaveLength(2);
     expect(withReference.filter((query) => query.includes('jsonb_path_exists') || query.includes('pg_try_advisory'))).toEqual([]);

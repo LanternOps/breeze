@@ -93,7 +93,6 @@ export function orgRuleIndex(rules: readonly OrgRuleGroup[]): OrgRuleIndex {
   return { rules, byId: new Map(rules.map((rule) => [rule.id, rule])), graph, referencedBy: referencingGroups(graph) };
 }
 
-
 /** The cycle path if saving `filter` on `groupId` would create one, over the org's rules in `graph`. */
 export function findCycleInGraph(
   groupId: string,

@@ -5,6 +5,8 @@
  *    per-device writer, its org-owned candidates' keys too; see below).
  * 3. Read/evaluate the diff. Only for a nonempty diff, acquire the org export
  *    lock BEFORE any membership/log/device row write, then recheck insert orgs.
+ *    (The per-device job first tries the shared keys of the org groups that
+ *    reference a changing group; see below, #13918.)
  * 4. Write memberships/logs. No group/advisory lock follows a membership write.
  *
  * The per-device writer (evaluateDeviceGroupMemberships) first takes its
@@ -39,7 +41,8 @@
  * keys of its groups exclusively (ONE for a partner-wide group's evaluation).
  * Every multi-key holder takes its keys in one statement in ascending signed
  * bigint order and never WAITS for another key after them (the job's later
- * keys are only tried), so advisory waits are acyclic. KEY SHARE protects deletion/key changes without conflicting with
+ * keys are only tried), so advisory waits are acyclic.
+ * KEY SHARE protects deletion/key changes without conflicting with
  * non-key filter revision updates.
  *
  * Export locks precede membership row locks, matching executeOrgMerge's Phase B (orgMerge.ts) and

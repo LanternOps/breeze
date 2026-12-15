@@ -15,19 +15,23 @@
  *
  * Keys (#13917). The job holds the shared (group, device org) key of every
  * field candidate from before its read phase; an org group save holds the
- * exclusive keys of the saved group and of every group that references it.
+ * exclusive keys of the saved group and of every group that references it,
+ * directly or transitively.
  * A group added here must be held the same way, or a save of it can commit
  * between the job's read of its rule and the job's commit, and the job then
  * writes an answer from the replaced rule. The job learns of these groups only
  * after its candidates' keys are held, so it cannot wait for theirs in key
  * order: a save of A holding B's key while it waits for A's would deadlock
  * with it. It therefore only TRIES their keys: a miss means a save holds one
- * (or waits for one), and the job rolls back (ReferencingGroupBusyError) and
- * is retried by its queue. A save that commits between this read and the key
- * is seen by the write phase: under the export lock it reads every planned
- * group again, these included, and evaluates the deferred groups from those
- * rows (checkPlanUnderLock). A save that starts later waits for the job. No
- * key is taken after the export lock: this runs before the write phase takes it.
+ * (or waits for one), and the job rolls back (ReferencingGroupBusyError). The
+ * job then waits for those keys holding nothing else, so for the save to
+ * commit, and evaluates the device again (runDeviceGroupReevaluationJob).
+ * A save that commits between this read and the key is seen by the write
+ * phase: under the export lock it reads every planned group again, these
+ * included, and when a definition changed it evaluates the deferred groups
+ * from those fresh rows, a deleted or re-owned group dropping out
+ * (checkPlanUnderLock). A save that starts later waits for the job. No key is
+ * taken after the export lock: this runs before the write phase takes it.
  *
  * Load: groupMembership.ts loads this module, and many suites load that with
  * partial mocks of the schema and drizzle, so nothing here reads a schema
@@ -37,22 +41,47 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroups } from '../db/schema';
-import { tryAcquireGroupOrgMembershipLocksShared } from './deviceGroupOwnership';
+import { acquireGroupOrgMembershipLocks, tryAcquireGroupOrgMembershipLocksShared } from './deviceGroupOwnership';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { orderByGroupReferences, type CandidateGroup, type DeviceMembershipPlan } from './deviceMembershipDiff';
 import { collectGroupRefs, MAX_DEPENDENT_GROUP_WALK, referencingGroups } from './groupFilterRefCollect';
 
 /**
  * A group the job reached through a reference is held exclusively by a
- * writer (an org group save): the job rolls back with nothing written, and
- * its queue retries it.
+ * writer (an org group save), or a writer waits for it: the job rolls back
+ * with nothing written, waits for the keys (waitForReferencingGroupKeys) and
+ * evaluates the device again.
  */
 export class ReferencingGroupBusyError extends Error {
-  constructor(public readonly deviceId: string, public readonly groupIds: readonly string[]) {
-    super(`device ${deviceId}: a group whose rule references a group this job changes is being saved `
-      + `(${groupIds.join(', ')}); the job is retried`);
+  constructor(
+    public readonly deviceId: string,
+    public readonly orgId: string,
+    /** Every reached group whose key this job did not hold. */
+    public readonly groupIds: readonly string[],
+  ) {
+    super(`device ${deviceId}: a save holds or waits for the key of a group whose rule references a group `
+      + `this job changes (${groupIds.join(', ')}); the device is evaluated again after it`);
     this.name = 'ReferencingGroupBusyError';
   }
+}
+
+/** The ReferencingGroupBusyError in a job's failure, directly or among an AggregateError's errors (the event bus). */
+export function referencingGroupBusy(error: unknown): ReferencingGroupBusyError | null {
+  if (error instanceof ReferencingGroupBusyError) return error;
+  if (error instanceof AggregateError) {
+    for (const inner of error.errors) if (inner instanceof ReferencingGroupBusyError) return inner;
+  }
+  return null;
+}
+
+/**
+ * Waits until no writer holds or waits for the keys `busy` names
+ * exclusively, by taking them shared. Call it in a transaction of its own
+ * that holds nothing else and commits at once: it then waits behind the save
+ * without any lock the save could wait for.
+ */
+export async function waitForReferencingGroupKeys(busy: ReferencingGroupBusyError): Promise<void> {
+  await acquireGroupOrgMembershipLocks(busy.groupIds.map((groupId) => ({ groupId, orgId: busy.orgId })), 'shared');
 }
 
 interface ReferenceWalk { reached: string[]; rows: Map<string, CandidateGroup>; more: boolean }
@@ -101,7 +130,7 @@ async function walkUnderKeys(plan: DeviceMembershipPlan): Promise<ReferenceWalk>
   const missing = walk.reached.filter((id) => !held.has(id));
   if (missing.length === 0) return walk;
   const locked = await tryAcquireGroupOrgMembershipLocksShared(missing.map((groupId) => ({ groupId, orgId: plan.device.orgId })));
-  if (!locked) throw new ReferencingGroupBusyError(plan.device.id, missing);
+  if (!locked) throw new ReferencingGroupBusyError(plan.device.id, plan.device.orgId, missing);
   return walk;
 }
 
@@ -110,8 +139,8 @@ async function walkUnderKeys(plan: DeviceMembershipPlan): Promise<ReferenceWalk>
  * was not a candidate, and moved from the evaluated groups to the deferred
  * ones when it was (its answer was read before a membership it reads was
  * written). Call it only for a plan that changes membership, before the write
- * phase. Throws ReferencingGroupBusyError when a save holds the key of a group
- * it reaches.
+ * phase. Throws ReferencingGroupBusyError when a save holds (or waits for) the
+ * key of a group it reaches.
  */
 export async function deferReferencingGroups(plan: DeviceMembershipPlan): Promise<DeviceMembershipPlan> {
   const { reached, rows, more } = await walkUnderKeys(plan);

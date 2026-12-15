@@ -19,7 +19,8 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { deviceGroupMemberships, deviceGroups } from '../../db/schema';
-import { runDeviceGroupReevaluationJob, shutdownDeviceGroupJobs, type DeviceGroupReevaluationEventType } from '../../jobs/deviceGroupJobs';
+import { REFERENCING_GROUP_SAVE_ROUNDS, runDeviceGroupReevaluationJob, shutdownDeviceGroupJobs, type DeviceGroupReevaluationEventType } from '../../jobs/deviceGroupJobs';
+import type { ReferencingGroupBusyError } from '../../services/deviceMembershipReferences';
 import { shutdownPeripheralJobs } from '../../jobs/peripheralJobs';
 import { closeRedis } from '../../services/redis';
 import { ERROR_CODES } from '@breeze/shared';
@@ -121,6 +122,22 @@ async function blockedOn(blockers: number | readonly number[], operation: Promis
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error(`no backend waits on backends ${String(blockers)}`);
+}
+
+/** Holds one (group, org) key exclusively on its own connection until released. */
+async function holdKey(groupId: string, orgId: string) {
+  const held = gate();
+  const release = gate();
+  let pid = 0;
+  const done = getTestDb().transaction(async (tx) => {
+    const [row] = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+    pid = row!.pid;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`device_group_membership:${groupId}:${orgId}`}, 0))`);
+    held.release();
+    await release.promise;
+  });
+  await held.promise;
+  return { pid, release: release.release, done };
 }
 
 /** The (group, organization) membership key, as PostgreSQL computes it. */
@@ -266,8 +283,9 @@ describe('organization group save and per-device job ordering', () => {
  * change reaches that group through a reference ("member of group A"), holds
  * the group's key shared as well, from before the write phase reads that
  * group's rule again until it commits (#13918). It learns of the group only
- * after its read phase, so it takes those keys without waiting, and rolls back
- * and retries when a save holds one.
+ * after its read phase, so it takes those keys without waiting; when a save
+ * holds one it rolls back, waits for the save holding nothing, and evaluates
+ * the device again.
  */
 describe('groups a job reaches through a reference', () => {
   const memberOf = (groupId: string): FilterConditionGroup => ({ operator: 'AND', conditions: [
@@ -289,7 +307,7 @@ describe('groups a job reaches through a reference', () => {
     let save: Promise<Awaited<ReturnType<typeof updateOrgDeviceGroup>>> | undefined;
     let saveWaitedForJob = false;
     try {
-      // The job has planned A and B, and waits right before writing them.
+      // The job has planned A and B and holds both keys; it waits at its first membership write.
       const jobPid = await blockedOn(holder.pid, job);
       // B's new rule leaves the device out; against the committed rows (the
       // device is in neither group) the save's own evaluation changes nothing.
@@ -309,7 +327,7 @@ describe('groups a job reaches through a reference', () => {
     expect(saveWaitedForJob).toBe(true);
   }, 30000);
 
-  runDb('a save that holds a reached group\'s key and waits for a key the job holds: the job retries, no deadlock', async () => {
+  runDb('a save that holds a reached group\'s key and waits for a key the job holds: the job steps back and waits, no deadlock', async () => {
     const f = await seedOrgWithDevice();
     // B's key sorts below A's, so a save of A, which takes A's and B's keys
     // in one ordered statement, holds B's while it waits for A's.
@@ -317,11 +335,10 @@ describe('groups a job reaches through a reference', () => {
     const a = await seedOrgGroup(f.orgId, matching, 'A', aId);
     await seedOrgGroup(f.orgId, memberOf(a.id), 'B', bId);
     let save: Promise<Awaited<ReturnType<typeof updateOrgDeviceGroup>>> | undefined;
-    let pausedOnce = false;
+    const tries: boolean[] = [];
     const realTryShared = ownership.tryAcquireGroupOrgMembershipLocksShared;
     vi.spyOn(ownership, 'tryAcquireGroupOrgMembershipLocksShared').mockImplementation(async (pairs) => {
-      if (!pausedOnce) {
-        pausedOnce = true;
+      if (tries.length === 0) {
         // The job holds A's key (a field candidate) and has just found B.
         // Start the save of A here and let it take B's key and queue on A's.
         const [row] = await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
@@ -329,25 +346,71 @@ describe('groups a job reaches through a reference', () => {
         save = runOutsideDbContext(() => withSystemDbAccessContext(() => updateOrgDeviceGroup(a, { filterConditions: matchingNarrower })));
         await blockedOn(row!.pid, save);
       }
-      return realTryShared(pairs);
+      const locked = await realTryShared(pairs);
+      tries.push(locked);
+      return locked;
     });
-    const [first] = await Promise.allSettled([runJob(f.deviceId, f.orgId, ['hostname'])]);
-    expect(pausedOnce).toBe(true);
+    const [job] = await Promise.allSettled([runJob(f.deviceId, f.orgId, ['hostname'])]);
     const [saved] = await Promise.allSettled([save!]);
     // The job could not take B's key without waiting: it rolled back with
-    // nothing written. The save then had both keys and settled A and B
-    // itself. (Had the job waited, PostgreSQL would have broken the deadlock
-    // (40P01) by aborting one of them; a save answers that with GROUP_SAVE_RETRY.)
+    // nothing written, so the save took A's key and settled A and B itself;
+    // the job waited for the save holding nothing, then evaluated again and
+    // found nothing left to change. (Had the job waited for B's key in the
+    // first transaction, PostgreSQL would have broken the deadlock (40P01) by
+    // aborting one of them; a save answers that with GROUP_SAVE_RETRY.)
     const saveOutcome = saved!.status === 'fulfilled'
       ? (saved!.value.ok ? 'ok' : saved!.value.refusal.body.code) : outcome(saved!);
-    expect({
-      job: first!.status === 'fulfilled' ? 'ok' : jobErrors(first!.reason).map((error) => error.name).join(),
-      save: saveOutcome,
-    }).toEqual({ job: 'ReferencingGroupBusyError', save: 'ok' });
+    expect({ job: outcome(job!), save: saveOutcome, tries }).toEqual({ job: 'ok', save: 'ok', tries: [false] });
     expect(await memberGroupIds(f.deviceId)).toEqual([a.id, bId].sort());
-    // The retry (BullMQ's next attempt) finds nothing left to change.
-    await expect(runJob(f.deviceId, f.orgId, ['hostname'])).resolves.toMatchObject({ evaluated: true });
-    expect(await memberGroupIds(f.deviceId)).toEqual([a.id, bId].sort());
+  }, 30000);
+
+  runDb('a miss on one of several reached keys: the job rolls back and waits for the save in a transaction of its own', async () => {
+    const f = await seedOrgWithDevice();
+    const a = await seedOrgGroup(f.orgId, matching, 'A');
+    const b1 = await seedOrgGroup(f.orgId, memberOf(a.id), 'B1');
+    const b2 = await seedOrgGroup(f.orgId, memberOf(a.id), 'B2');
+    // A save of B2 holds its key.
+    const holder = await holdKey(b2.id, f.orgId);
+    const busy: string[][] = [];
+    const warn = vi.spyOn(console, 'warn');
+    const job = runJob(f.deviceId, f.orgId, ['hostname']);
+    try {
+      const jobPid = await blockedOn(holder.pid, job);
+      // It waits in a transaction of its own, which took nothing before the
+      // reached groups' keys (taken in key order, as any multi-key holder
+      // does): the candidate A's key went with the rolled-back evaluation.
+      const aKey = await membershipKey(a.id, f.orgId);
+      const held = await getTestDb().execute<{ key: string }>(sql`SELECT
+          ((l.classid::bigint << 32) | l.objid::bigint)::text AS key
+        FROM pg_locks l WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted`);
+      expect(held.map((row) => BigInt.asIntN(64, BigInt(row.key)))).not.toContain(aKey);
+      expect(jobPid).not.toBe(holder.pid);
+      for (const call of warn.mock.calls) {
+        const match = /waiting for a save of (\d+) group/.exec(String(call[0]));
+        if (match) busy.push([match[1]!]);
+      }
+      expect(busy).toEqual([['2']]);
+    } finally {
+      holder.release();
+      await holder.done;
+    }
+    await expect(job).resolves.toMatchObject({ evaluated: true });
+    expect(await memberGroupIds(f.deviceId)).toEqual([a.id, b1.id, b2.id].sort());
+  }, 30000);
+
+  runDb(`a job that misses a reached key ${REFERENCING_GROUP_SAVE_ROUNDS} times fails to the queue with nothing written`, async () => {
+    const f = await seedOrgWithDevice();
+    const a = await seedOrgGroup(f.orgId, matching, 'A');
+    const b = await seedOrgGroup(f.orgId, memberOf(a.id), 'B');
+    // Every try misses, as when a new save of B starts each time the last one commits.
+    const tryShared = vi.spyOn(ownership, 'tryAcquireGroupOrgMembershipLocksShared').mockResolvedValue(false);
+    const [job] = await Promise.allSettled([runJob(f.deviceId, f.orgId, ['hostname'])]);
+    expect(job!.status).toBe('rejected');
+    const errors = jobErrors((job as PromiseRejectedResult).reason);
+    expect(errors.map((error) => error.name)).toEqual(['ReferencingGroupBusyError']);
+    expect((errors[0] as ReferencingGroupBusyError).groupIds).toEqual([b.id]);
+    expect(tryShared).toHaveBeenCalledTimes(REFERENCING_GROUP_SAVE_ROUNDS);
+    expect(await memberGroupIds(f.deviceId)).toEqual([]);
   }, 30000);
 
   runDb('a save of a reached group that commits after the job read its rule: the job evaluates the saved rule', async () => {
@@ -370,7 +433,8 @@ describe('groups a job reaches through a reference', () => {
     await expect(runJob(f.deviceId, f.orgId, ['hostname'])).resolves.toMatchObject({ evaluated: true });
     expect(saved).toBe(true);
     // B evaluated with its saved rule, not the one the job read first: the
-    // write phase reads the planned groups again under the export lock.
+    // write phase reads the planned groups again under the export lock (this
+    // interleaving needs no key; the key is for a save that starts later).
     expect(await memberGroupIds(f.deviceId)).toEqual([a.id]);
   }, 30000);
 
@@ -429,22 +493,6 @@ describe('groups a job reaches through a reference', () => {
 });
 
 describe('(group, org) membership keys', () => {
-  /** Holds one (group, org) key exclusively on its own connection until released. */
-  async function holdKey(groupId: string, orgId: string) {
-    const held = gate();
-    const release = gate();
-    let pid = 0;
-    const done = getTestDb().transaction(async (tx) => {
-      const [row] = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
-      pid = row!.pid;
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`device_group_membership:${groupId}:${orgId}`}, 0))`);
-      held.release();
-      await release.promise;
-    });
-    await held.promise;
-    return { pid, release: release.release, done };
-  }
-
   runDb('one statement takes the keys in ascending bigint order: a waiter holds exactly the keys below the one it waits for', async () => {
     const orgId = randomUUID();
     const pairs = Array.from({ length: 5 }, () => ({ groupId: randomUUID(), orgId }));

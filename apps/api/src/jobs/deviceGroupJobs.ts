@@ -55,6 +55,7 @@ import {
   emitDeviceChange,
   initializeDeviceEventHandlers,
 } from '../events/deviceEvents';
+import { referencingGroupBusy, waitForReferencingGroupKeys } from '../services/deviceMembershipReferences';
 import {
   forgetStatusGroupsAbsent,
   readStatusGroupPresence,
@@ -570,7 +571,7 @@ export async function runDeviceGroupReevaluationJob(
     return { evaluated: false, orgId: null };
   }
 
-  const outcome = await runWithSystemDbAccess(() => processDeviceGroupReevaluation(data));
+  const outcome = await evaluateWaitingForReferencingGroupSaves(data);
 
   // Only for the organization the generation was read for.
   if (presence && outcome.orgId === data.orgId && outcome.statusGroups !== undefined) {
@@ -578,6 +579,34 @@ export async function runDeviceGroupReevaluationJob(
     else if (presence.absent) await forgetStatusGroupsAbsent(data.orgId);
   }
   return { evaluated: outcome.evaluated, orgId: outcome.orgId };
+}
+
+/** Evaluations of one job, at most: the first and two after waiting for a save. */
+export const REFERENCING_GROUP_SAVE_ROUNDS = 3;
+
+/**
+ * One evaluation in its own transaction. When it rolled back because an org
+ * group save holds the key of a group the job reached through a reference
+ * (#13918, deviceMembershipReferences.ts), wait for that save in a separate
+ * transaction holding nothing else, then evaluate again from the start: the
+ * same thing a queue retry does, without spending an attempt or a backoff
+ * shorter than the save. Past REFERENCING_GROUP_SAVE_ROUNDS the error goes
+ * to the queue, which retries the job.
+ */
+async function evaluateWaitingForReferencingGroupSaves(
+  data: DeviceGroupReevaluationJobData,
+): Promise<DeviceGroupReevaluationOutcome> {
+  for (let round = 1; ; round += 1) {
+    try {
+      return await runWithSystemDbAccess(() => processDeviceGroupReevaluation(data));
+    } catch (error) {
+      const busy = referencingGroupBusy(error);
+      if (!busy || round >= REFERENCING_GROUP_SAVE_ROUNDS) throw error;
+      console.warn(`[DeviceGroupJobs] device ${data.deviceId}: waiting for a save of ${busy.groupIds.length} group(s) `
+        + `that reference a group this job changes, then evaluating again (round ${round + 1} of ${REFERENCING_GROUP_SAVE_ROUNDS})`);
+      await runWithSystemDbAccess(() => waitForReferencingGroupKeys(busy));
+    }
+  }
 }
 
 /**
