@@ -66,6 +66,7 @@ export default function WakeOnLanTab({
   return (
     <div className="space-y-6">
     <FeatureTabShell
+      featureType="wake_on_lan"
       title={meta.label}
       description={meta.description}
       icon={<Power className="h-5 w-5" />}

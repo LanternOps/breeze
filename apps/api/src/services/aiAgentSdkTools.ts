@@ -1,3 +1,4 @@
+import type { createProposeRequestTool } from './assistRequests/proposeTool';
 import { AI_AGENT_RUN_STATUSES, CATALOG_TAB_KEYS, TOPOLOGY_INTERFACE_METRIC_SERIES, type AiToolDomain } from '@breeze/shared';
 /**
  * AI Agent SDK Tool Definitions
@@ -16,9 +17,10 @@ import type { AuthContext } from '../middleware/auth';
 import { dbAccessContextFromAuth } from '../middleware/auth';
 import { db, withDbAccessContext, runOutsideDbContext } from '../db';
 import type { DbAccessContext } from '../db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { executeTool, aiTools, toolManagesDbContext, getAllRegisteredToolNames, getToolAlwaysLoad, getToolDomain, getToolSearchHint, compactDescriptionFor, type ExecuteToolOptions } from './aiTools';
 import type { ToolExposure } from './aiModels/toolExposure';
+import type { ToolExamplesMode } from './aiToolExamples';
 import { isTopologyAiToolName, loadTopologyAiPreconditions, withTopologyAiPreconditions, type TopologyToolBinding } from './topology/aiToolGate';
 import { WORKSPACE_MCP_SHAPES } from './workspace/workspaceTools';
 import type { CaptureScope } from './artifacts/toolResultCapture';
@@ -34,9 +36,18 @@ import { buildToolHandoffResult, handoffIsError, type ToolHandoffStatus } from '
 import type { ActiveSession } from './streamingSessionManager';
 import type { SdkTool } from './aiAgents/outcomeTools';
 import { waitForPlanApproval } from './aiAgent';
+import {
+  PLAN_APPROVAL_TIMEOUT_MS,
+  PLAN_APPROVAL_TOOL_NAME,
+  classifyPlanSteps,
+  openPlanApproval,
+  planApprovalRiskTier,
+} from './approvals/chatPlanApproval';
 import { planCardKey, publishPendingCard, resolvePendingCard } from './sessionPendingCards';
 import {
   aiActionPlans,
+  aiMessages,
+  aiToolExecutions,
   peripheralDeviceClassEnum,
   peripheralPolicyActionEnum,
 } from '../db/schema';
@@ -58,9 +69,11 @@ import { fleetDesignToolSchemas } from './aiToolSchemasFleetDesigns';
 import { TOOL_SDK_INPUT_SHAPES } from './aiToolSchemasBackup';
 import { aiScriptAuthoringEnabled, aiWorkspaceEnabled, flowsEnabled, wispEnabled } from '../config/env';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
+import { FLEET_SAMPLE_PAGE, fleetFilterZodShape } from './fleetFilter';
 import { fleetHealthActionShape } from './aiToolSchemasAlertTriage';
 import { captureException, captureMessage } from './sentry';
-import { postToolUseForCall, sdkToolUseIdFromExtra } from './aiToolUseCorrelation';
+import { claimToolUseId, postToolUseForCall, sdkToolUseIdFromExtra } from './aiToolUseCorrelation';
+import { recordToolOutcomeForAutoFlag } from './aiSessionAutoFlag';
 import {
   m365LookupUserHandler, m365RecentSigninsHandler, m365ListGroupMembershipsHandler,
   m365DisableUserHandler, m365ResetPasswordHandler,
@@ -86,6 +99,7 @@ import {
   SECRET_UNAVAILABLE_TEXT,
   type SecretToolResult,
 } from './actionIntents/secretBearingTools';
+import { isToolMaturityHidden, toolMaturityFeature, toolMaturityGateKey } from './aiToolEnvGates';
 
 /**
  * Shown when a secret-bearing tool call is refused BEFORE execution because
@@ -838,7 +852,6 @@ export const TOOL_TIERS = {
   manage_tickets: 1,
   manage_quotes: 2,
   manage_billing_catalog: 2,
-  manage_saved_filters: 1,
   manage_tags: 2,
   manage_notification_channels: 1,
   test_webhook: 3,
@@ -1373,8 +1386,12 @@ function makeToolHandler(
           }
         } catch (err) {
           console.error(`[AI-SDK] Failed to parse vision content blocks for ${toolName}:`, err);
+          const text = JSON.stringify({ error: 'Screenshot captured but response format was invalid. Please try again.' });
+          // Every call the pre-hook allowed is recorded, this one included: an
+          // unrecorded call stays "in flight" to its caller (#12951).
+          await safePostToolUse(postToolUse, toolName, args, text, true, Date.now() - startTime);
           return {
-            content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Screenshot captured but response format was invalid. Please try again.' }) }],
+            content: [{ type: 'text' as const, text }],
             isError: true,
           };
         }
@@ -1460,6 +1477,17 @@ function makeSessionAwareHandler(
     // start with a clean transaction context.
     return runOutsideDbContext(async (): Promise<SdkToolResult> => {
     const startTime = Date.now();
+
+    // Feature maturity registry: session-aware tools never pass through executeTool, so a hidden
+    // feature's tool is refused here, before the approval gate and the provider call, exactly
+    // like an unknown tool.
+    if (isToolMaturityHidden(toolName)) {
+      console.warn(`[featureMaturity] refused ${toolName}: ${toolMaturityFeature(toolName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`);
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify({ error: `Unknown tool: ${toolName}` }) }],
+        isError: true,
+      };
+    }
 
     // Resolve the active session up front. The no_active_session guard precedes
     // enforcement — there is no tenant/session to gate against if it's absent.
@@ -1717,6 +1745,314 @@ function lateBoundSessionAwareHandler(
  * reference. Throws on a template entry with no late-bound handler: binding
  * it as-is would share one closure across every session.
  */
+/**
+ * Record an approved plan on its row: pending → approved, by the session
+ * owner, who is the only person who can decide the plan's approval request.
+ * False when the row is no longer pending (an abort landed first) or the
+ * write failed; the plan then does not start.
+ */
+async function recordPlanApproved(orgId: string, planId: string, userId: string): Promise<boolean> {
+  try {
+    const updated = await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.update(aiActionPlans)
+          .set({ status: 'approved', approvedBy: userId, approvedAt: new Date() })
+          .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'pending')))
+          .returning({ id: aiActionPlans.id }),
+    );
+    return updated.length > 0;
+  } catch (err) {
+    console.error('[AI-SDK] Failed to record the plan approval; the plan does not start:', planId, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  }
+}
+
+/**
+ * A plan that did not start: a row still pending becomes rejected. True when
+ * this call closed it. Best-effort.
+ */
+async function closePendingPlanRow(orgId: string, planId: string): Promise<boolean> {
+  try {
+    const closed = await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.update(aiActionPlans)
+          .set({ status: 'rejected' })
+          .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'pending')))
+          .returning({ id: aiActionPlans.id }),
+    );
+    return closed.length > 0;
+  } catch (err) {
+    console.error('[AI-SDK] Failed to close a plan that did not start:', planId, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  }
+}
+
+/**
+ * The plan's approval was granted but the plan did not start: record that on
+ * its execution row, so the ledger does not read as an approval that ran. The
+ * approval request keeps the person's decision. Best-effort.
+ */
+async function closeApprovedPlanExecution(orgId: string, executionId: string): Promise<void> {
+  try {
+    await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.update(aiToolExecutions)
+          .set({ status: 'rejected', errorMessage: 'The plan was approved but did not start; nothing was run.' })
+          .where(and(eq(aiToolExecutions.id, executionId), eq(aiToolExecutions.status, 'approved'))),
+    );
+  } catch (err) {
+    console.error('[AI-SDK] Failed to close the approval record of a plan that did not start:', executionId, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
+/** The `propose_action_plan` input, as its declaration validates it. */
+type ProposeActionPlanArgs = {
+  title: string;
+  steps: Array<{ toolName: string; input: Record<string, unknown>; reasoning: string }>;
+};
+
+/**
+ * Propose a plan, wait for its approval to be decided, and start it when it
+ * is approved. Returns the tool result; the handler records it.
+ */
+async function proposeActionPlan(session: ActiveSession, args: ProposeActionPlanArgs): Promise<SdkToolResult> {
+  // Validate all step tool names exist. A hidden feature's tool (feature maturity registry)
+  // reads as unknown, so a plan cannot name it or learn that it exists.
+  for (const step of args.steps) {
+    if (!TOOL_TIERS[step.toolName] || isToolMaturityHidden(step.toolName)) {
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify({ error: `Unknown tool in plan: ${step.toolName}` }) }],
+        isError: true,
+      };
+    }
+  }
+
+  // Build plan steps with indexes
+  const planSteps: ActionPlanStep[] = args.steps.map((s) => ({
+    toolName: s.toolName,
+    input: s.input,
+    reasoning: s.reasoning,
+    status: 'pending' as const,
+  }));
+
+  // Canonical session org (always set) — `session.auth.orgId` is null for
+  // partner-scope logins, which hard-failed every plan proposal for
+  // exactly the population #3087 narrows tool execution for. Every other
+  // DB write in this handler already keys off session.orgId (see
+  // aiAgentSdk.ts's withDbAccessContext calls).
+  const orgId = session.orgId;
+
+  // Insert plan record
+  let planId: string;
+  try {
+    const [row] = await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.insert(aiActionPlans).values({
+          sessionId: session.breezeSessionId,
+          orgId,
+          status: 'pending',
+          steps: planSteps,
+        }).returning({ id: aiActionPlans.id })
+    );
+    if (!row) {
+      return { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Failed to create action plan record' }) }], isError: true };
+    }
+    planId = row.id;
+  } catch (err) {
+    console.error('[AI-SDK] Failed to create action plan:', err);
+    return { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Failed to create action plan' }) }], isError: true };
+  }
+
+  // Rule: approving a plan applies the organization's approval policy,
+  // once per plan, against its highest-risk step. The plan is decided on
+  // one approval request rated at that step; without it the plan is not
+  // offered, since an approve could not be checked against the policy.
+  const riskTier = planApprovalRiskTier(await classifyPlanSteps(session, planSteps));
+  const planApproval = await openPlanApproval({
+    session,
+    planId,
+    title: args.title,
+    steps: planSteps,
+    riskTier,
+    expiresAt: new Date(Date.now() + PLAN_APPROVAL_TIMEOUT_MS),
+  });
+  if (!planApproval) {
+    await closePendingPlanRow(orgId, planId);
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify({
+        error: 'The action plan could not be offered for approval. Nothing was run; try again.',
+      }) }],
+      isError: true,
+    };
+  }
+
+  // Set active plan ID on session before emitting event
+  session.activePlanId = planId;
+  session.planApproval = planApproval;
+
+  // Emit plan_approval_required event. #9427: tracked as a pending card
+  // until the wait below ends — a rejection or timeout publishes nothing.
+  const planCard = planCardKey(planId);
+  publishPendingCard(session, planCard, {
+    type: 'plan_approval_required',
+    planId,
+    steps: planSteps,
+  });
+
+  // Block until the plan's approval request is decided (10-min timeout).
+  let approved: boolean;
+  try {
+    approved = await waitForPlanApproval(session, planApproval.executionId, PLAN_APPROVAL_TIMEOUT_MS);
+  } finally {
+    resolvePendingCard(session, planCard);
+  }
+
+  // The approval counts only for the plan this session still holds, and
+  // only once the plan row records it: an abort that landed first wins.
+  const holdsPlan = () => session.activePlanId === planId && session.planApproval?.planId === planId;
+  const started = approved
+    && holdsPlan()
+    && await recordPlanApproved(orgId, planId, session.auth.user.id)
+    && holdsPlan();
+
+  if (!started) {
+    if (session.activePlanId === planId) {
+      session.activePlanId = null;
+      session.planApproval = null;
+    }
+    // A deny on the Approvals page, or a timeout, leaves the row pending.
+    const closed = await closePendingPlanRow(orgId, planId);
+    if (approved) {
+      // Approved, but the plan did not start (an abort landed first, a
+      // newer plan replaced it, or its row could not be recorded). Say
+      // so, rather than reporting a rejection the person never made.
+      await closeApprovedPlanExecution(orgId, planApproval.executionId);
+    }
+    if (closed || approved) {
+      // Every window clears the card or progress bar for this plan.
+      session.eventBus.publish({ type: 'plan_complete', planId, status: 'aborted' });
+    }
+    return {
+      content: [{ type: 'text' as const, text: JSON.stringify(approved
+        ? {
+          result: 'not_started',
+          message: 'The action plan was approved but could not be started, so nothing was run. Tell the user and ask whether to propose it again.',
+        }
+        : {
+          result: 'rejected',
+          message: 'The action plan was rejected by the user. Ask them what changes they would like.',
+        }) }],
+    };
+  }
+
+  // Populate approved plan steps map on the session. Only now does the
+  // plan's approval let its steps run (planStepWithinApprovedRisk).
+  session.approvedPlanSteps.clear();
+  session.currentPlanStepIndex = 0;
+  for (let i = 0; i < planSteps.length; i++) {
+    const step = planSteps[i]!;
+    session.approvedPlanSteps.set(i, { toolName: step.toolName, input: step.input });
+  }
+  session.planApproval = { ...planApproval, approved: true };
+
+  // Update DB status to executing (an abort written meanwhile stays).
+  try {
+    await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.update(aiActionPlans)
+          .set({ status: 'executing' })
+          .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'approved')))
+    );
+  } catch (err) {
+    console.error('[AI-SDK] Failed to update plan status to executing:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify({
+      result: 'approved',
+      planId,
+      stepCount: planSteps.length,
+      message: 'Plan approved. Execute the steps in order now.',
+    }) }],
+  };
+}
+
+/**
+ * Record the plan tool's own result the way postToolUse records every other
+ * tool's (#12938): pair it with its tool_use id, publish the `tool_result`
+ * event, write the transcript row and report the outcome to the session's
+ * tool-failure flag. Unrecorded, the id stayed pending and the dropped-call
+ * fallback (#3094) wrote a decided plan up as a call rejected before it ran.
+ *
+ * Not through `onPostToolUse`, which inserts an `ai_tool_executions` row for
+ * the call (or closes the one its gate left `executing`). A plan already has
+ * its one row, the one its approval is decided on (chatPlanApproval.ts); the
+ * wait and the decide core own that row's status, and nothing here writes it.
+ *
+ * The claim runs first and synchronously, so it lands even when a later step
+ * fails or the caller's timeout fires; the rest is best-effort, as in
+ * postToolUse.
+ */
+async function recordPlanToolResult(
+  session: ActiveSession,
+  result: SdkToolResult,
+  sdkToolUseId: string | undefined,
+): Promise<void> {
+  const toolName = PLAN_APPROVAL_TOOL_NAME;
+  const isError = result.isError === true;
+  const toolUseId = claimToolUseId(session, toolName, sdkToolUseId);
+  const text = result.content
+    .map((block) => (block.type === 'text' ? block.text : ''))
+    .join('');
+  let output: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    output = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : { value: parsed };
+  } catch {
+    output = { raw: text };
+  }
+
+  session.eventBus.publish({ type: 'tool_result', toolUseId: toolUseId ?? '', output, isError });
+
+  try {
+    await withDbAccessContext(
+      { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
+      () =>
+        db.insert(aiMessages).values({
+          sessionId: session.breezeSessionId,
+          role: 'tool_result',
+          toolName,
+          toolOutput: output,
+          toolUseId: toolUseId ?? null,
+        }),
+    );
+  } catch (err) {
+    console.error(`[AI-SDK] Failed to save tool_result message for ${toolName}:`, err instanceof Error ? err.message : err);
+    session.eventBus.publish({
+      type: 'warning',
+      message: 'Some tool execution data may not have been saved.',
+      context: `tool: ${toolName}`,
+    });
+  }
+
+  await recordToolOutcomeForAutoFlag(session, toolName, {
+    isError,
+    errorCode: output.error,
+    errorMsg: (typeof output.error === 'string' ? output.error : text).slice(0, 500),
+  });
+}
+
 function bindBreezeSdkTools(templates: readonly SdkTool[], binding: BreezeToolBinding): SdkTool[] {
   return templates.map((template) => {
     const bind = (template.handler as { [LATE_BOUND_HANDLER]?: (b: BreezeToolBinding) => SdkTool['handler'] })[LATE_BOUND_HANDLER];
@@ -1740,7 +2076,7 @@ function toolSurfaceGateKey(): string {
     wispEnabled(),
     m365ToolsExposed(),
     googleToolsExposed(),
-  ].map((on) => (on ? '1' : '0')).join('');
+  ].map((on) => (on ? '1' : '0')).join('') + `|${toolMaturityGateKey()}`;
 }
 
 interface BreezeToolTemplate {
@@ -1760,7 +2096,9 @@ function breezeToolTemplate(): BreezeToolTemplate {
   if (cachedBreezeToolTemplate?.gateKey === gateKey) return cachedBreezeToolTemplate;
   // A throw here (an unregistered description) caches nothing: the next call
   // retries, exactly as the per-session build used to fail every time.
-  const declarations = Object.freeze(declareBreezeSdkToolTemplates());
+  // Feature maturity registry: a hidden, un-previewed feature's tools are never declared, so
+  // chat, Helper, Office/client AI, agent runs and the system-prompt tool index all drop them.
+  const declarations = Object.freeze(declareBreezeSdkToolTemplates().filter((t) => !isToolMaturityHidden(t.name)));
   cachedBreezeToolTemplate = { gateKey, declarations, withRegistryMeta: new WeakMap(), withCompactMeta: new WeakMap() };
   return cachedBreezeToolTemplate;
 }
@@ -2714,13 +3052,6 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     ),
 
     tool(
-      'manage_saved_filters',
-      registryDescription('manage_saved_filters'),
-      inputShape('manage_saved_filters'),
-      makeHandler('manage_saved_filters')
-    ),
-
-    tool(
       'manage_tags',
       registryDescription('manage_tags'),
       inputShape('manage_tags'),
@@ -3156,7 +3487,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     tool(
       'get_fleet_device_stats',
       registryDescription('get_fleet_device_stats'),
-      { orgId: uuid.optional() },
+      { orgId: uuid.optional(), ...fleetFilterZodShape(), ...pageZodShape(FLEET_SAMPLE_PAGE.defaultLimit, FLEET_SAMPLE_PAGE.maxLimit) },
       makeHandler('get_fleet_device_stats')
     ),
 
@@ -3463,16 +3794,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     tool(
       'manage_groups',
       registryDescription('manage_groups'),
-      {
-        action: z.enum(['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices']),
-        groupId: uuid.optional(),
-        name: z.string().max(255).optional(),
-        type: z.enum(['static', 'dynamic']).optional(),
-        siteId: uuid.optional(),
-        filterConditions: z.record(z.string(), z.unknown()).optional(),
-        deviceIds: z.array(uuid).max(100).optional(),
-        limit: z.number().int().min(1).max(200).optional(),
-      },
+      inputShape('manage_groups'),
       makeHandler('manage_groups')
     ),
 
@@ -4638,7 +4960,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         configId: uuid.optional(),
         name: z.string().min(1).max(200).optional(),
         type: z.enum(['file', 'system_image', 'database', 'application']).optional(),
-        provider: z.enum(['s3', 'azure_blob', 'google_cloud', 'backblaze', 'local']).optional(),
+        provider: z.enum(['s3', 'local']).optional(),
         providerConfig: z.record(z.string(), z.unknown()).optional(),
         schedule: z.record(z.string(), z.unknown()).optional(),
         retention: z.record(z.string(), z.unknown()).optional(),
@@ -5465,6 +5787,9 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         // authorized-key list (services/actionIntents/effectDigest.ts), not so
         // a caller can choose a target.
         orgId: uuid,
+        // #12956 W03a: no `lane`. A Wisp promotion is requested only through
+        // the promote route; the key is validated for that route's intent
+        // (aiToolSchemas.ts) and never offered to a model.
       },
       makeHandler('manage_ai_agents')
     ),
@@ -5877,118 +6202,40 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
           reasoning: z.string().max(500),
         })).min(1).max(20),
       },
-      lateBound(({ getActiveSession }) => async (args: { title: string; steps: Array<{ toolName: string; input: Record<string, unknown>; reasoning: string }> }) => {
+      lateBound(({ getActiveSession }) => async (args: ProposeActionPlanArgs, extra?: unknown) => {
         const session = getActiveSession?.();
         if (!session) {
           return { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'No active session' }) }], isError: true };
         }
-
-        // Validate all step tool names exist
-        for (const step of args.steps) {
-          if (!TOOL_TIERS[step.toolName]) {
-            return {
-              content: [{ type: 'text' as const, text: JSON.stringify({ error: `Unknown tool in plan: ${step.toolName}` }) }],
-              isError: true,
-            };
-          }
-        }
-
-        // Build plan steps with indexes
-        const planSteps: ActionPlanStep[] = args.steps.map((s) => ({
-          toolName: s.toolName,
-          input: s.input,
-          reasoning: s.reasoning,
-          status: 'pending' as const,
-        }));
-
-        // Canonical session org (always set) — `session.auth.orgId` is null for
-        // partner-scope logins, which hard-failed every plan proposal for
-        // exactly the population #3087 narrows tool execution for. Every other
-        // DB write in this handler already keys off session.orgId (see
-        // aiAgentSdk.ts's withDbAccessContext calls).
-        const orgId = session.orgId;
-
-        // Insert plan record
-        let planId: string;
+        // #12938: every outcome is recorded before the SDK sees it, so the
+        // dropped-call fallback (#3094) never reads a decided plan as a call
+        // rejected before it ran.
+        let result: SdkToolResult;
         try {
-          const [row] = await withDbAccessContext(
-            { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
-            () =>
-              db.insert(aiActionPlans).values({
-                sessionId: session.breezeSessionId,
-                orgId,
-                status: 'pending',
-                steps: planSteps,
-              }).returning({ id: aiActionPlans.id })
-          );
-          if (!row) {
-            return { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Failed to create action plan record' }) }], isError: true };
-          }
-          planId = row.id;
+          result = await proposeActionPlan(session, args);
         } catch (err) {
-          console.error('[AI-SDK] Failed to create action plan:', err);
-          return { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Failed to create action plan' }) }], isError: true };
-        }
-
-        // Set active plan ID on session before emitting event
-        session.activePlanId = planId;
-
-        // Emit plan_approval_required event. #9427: tracked as a pending card
-        // until the wait below ends — a rejection or timeout publishes nothing.
-        const planCard = planCardKey(planId);
-        publishPendingCard(session, planCard, {
-          type: 'plan_approval_required',
-          planId,
-          steps: planSteps,
-        });
-
-        // Block until user approves or rejects (10-min timeout)
-        let approved: boolean;
-        try {
-          approved = await waitForPlanApproval(planId, session);
-        } finally {
-          resolvePendingCard(session, planCard);
-        }
-
-        if (!approved) {
-          session.activePlanId = null;
-          return {
-            content: [{ type: 'text' as const, text: JSON.stringify({
-              result: 'rejected',
-              message: 'The action plan was rejected by the user. Ask them what changes they would like.',
-            }) }],
+          // A throw is recorded as the call's error result like any other
+          // failure, rather than left for the fallback to report.
+          console.error('[AI-SDK] propose_action_plan failed:', err);
+          captureException(err instanceof Error ? err : new Error(String(err)));
+          result = {
+            content: [{ type: 'text' as const, text: JSON.stringify({ error: 'The action plan failed. Nothing was run; try again.' }) }],
+            isError: true,
           };
         }
-
-        // Populate approved plan steps map on the session
-        session.approvedPlanSteps.clear();
-        session.currentPlanStepIndex = 0;
-        for (let i = 0; i < planSteps.length; i++) {
-          const step = planSteps[i]!;
-          session.approvedPlanSteps.set(i, { toolName: step.toolName, input: step.input });
-        }
-
-        // Update DB status to executing
+        // Bounded and never thrown, like safePostToolUse: the bookkeeping must
+        // not change or delay the result the model gets.
         try {
-          await withDbAccessContext(
-            { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
-            () =>
-              db.update(aiActionPlans)
-                .set({ status: 'executing' })
-                .where(eq(aiActionPlans.id, planId))
+          await withToolTimeout(
+            recordPlanToolResult(session, result, sdkToolUseIdFromExtra(extra)),
+            POST_TOOL_USE_TIMEOUT_MS,
+            `postToolUse:${PLAN_APPROVAL_TOOL_NAME}`,
           );
         } catch (err) {
-          console.error('[AI-SDK] Failed to update plan status to executing:', err);
+          console.error(`[AI-SDK] Recording the ${PLAN_APPROVAL_TOOL_NAME} result failed:`, err instanceof Error ? err.message : err);
+          captureException(err instanceof Error ? err : new Error(String(err)));
         }
-
-        return {
-          content: [{ type: 'text' as const, text: JSON.stringify({
-            result: 'approved',
-            planId,
-            stepCount: planSteps.length,
-            message: 'Plan approved. Execute the steps in order now.',
-          }) }],
-        };
+        return result;
       })
     ),
 
@@ -6045,7 +6292,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       registryDescription('test_ticket_routing_rule'),
       {
         orgId: uuid.describe('Organization the sample ticket belongs to (UUID)'),
-        source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']).describe('Ticket source'),
+        source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']).describe('Ticket source'),
         subject: z.string().min(1).max(255).describe('Sample ticket subject (max 255)'),
         requesterEmail: z.string().max(320).nullable().describe('Requester email, or null when unknown'),
         categoryId: uuid.optional().describe('Category already on the ticket (UUID, optional)'),
@@ -6174,6 +6421,8 @@ export function breezeServerTools(
   extraTools: SdkTool[] = [],
   options?: {
     onlyTools?: ReadonlySet<string>;
+    /** Live helper card, bound to the verified turn by the helper factory. */
+    helperRequestProposal?: ReturnType<typeof createProposeRequestTool>;
     /**
      * #10430: a tool this rejects is not registered at all, registry or extra.
      * Set for a Wisp chat session from its grant ceiling's tool term
@@ -6192,6 +6441,11 @@ export function breezeServerTools(
      * none, changes nothing.
      */
     toolExposure?: Pick<ToolExposure, 'names' | 'promptMode'> & Partial<Pick<ToolExposure, 'extraToolNames'>>;
+    /**
+     * #12421: input-example bridge mode. Accepted and ignored until W03 gives
+     * it behaviour; descriptions stay byte-identical for every value.
+     */
+    toolExamples?: ToolExamplesMode;
   },
 ) {
   // #11004: the static declarations come from the per-process template; only
@@ -6264,5 +6518,7 @@ export function breezeServerTools(
     { getAuth, getActiveSession, onPreToolUse, onPostToolUse },
   );
 
-  return [...boundTools, ...wrappedExtraTools.filter((t) => admit(t.name))];
+  const registered = [...boundTools, ...wrappedExtraTools.filter((t) => admit(t.name))];
+  if (options?.helperRequestProposal) registered.push(options.helperRequestProposal as SdkTool);
+  return registered;
 }

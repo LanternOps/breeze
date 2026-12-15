@@ -16,6 +16,7 @@ import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { devicePatches, devices, patches } from '../db/schema';
 import type { OutstandingDeviceScope } from './patchOutstandingDevices';
+import { SHARED_PATCH_SEVERITY_SQL } from './patchSeverityOverlay';
 
 export type ReportedSeveritySource = 'vendor' | 'derived';
 
@@ -41,8 +42,9 @@ function narrowSource(value: string | null): ReportedSeveritySource | null {
 /**
  * For GET /patches (one row per catalog entry, no device row in scope): the
  * most severe value the caller's in-scope devices reported for each patch,
- * with its provenance — only for patches whose shared `patches.severity` is
- * still unknown, since a trusted value always wins over device reports.
+ * with its provenance — only for patches with no trusted shared severity
+ * (SHARED_PATCH_SEVERITY_SQL), since a trusted value always wins over device
+ * reports.
  *
  * `scope` is the caller's device-row predicates from
  * `resolveOutstandingDeviceScope` (accessible orgs, `?orgId=`, site
@@ -71,7 +73,7 @@ export async function loadCatalogReportedSeverities(
       inArray(devicePatches.patchId, [...patchIds]),
       isNotNull(devicePatches.reportedSeverity),
       ne(devicePatches.reportedSeverity, 'unknown'),
-      sql`COALESCE(${patches.severity}::text, 'unknown') = 'unknown'`,
+      sql`${SHARED_PATCH_SEVERITY_SQL} IS NULL`,
       ...scope,
     ))
     .groupBy(devicePatches.patchId, devicePatches.reportedSeverity, devicePatches.reportedSeveritySource);

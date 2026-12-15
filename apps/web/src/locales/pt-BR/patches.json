@@ -352,6 +352,10 @@
     "title": "Gerenciamento de patches",
     "description": "Gerencie anéis de atualização, aprovações, conformidade e implantações de patches.",
     "ringScopeHint": "Os anéis de atualização são gerenciados no nível do parceiro",
+    "partnerWideAccess": {
+      "approvals": "Aprovar, recusar ou adiar patches requer acesso a todas as organizações.",
+      "rings": "Criar, editar ou excluir anéis de atualização requer acesso a todas as organizações."
+    },
     "loadingRings": "Carregando anéis de atualização...",
     "tabs": {
       "compliance": "Conformidade",
@@ -493,7 +497,8 @@
       "ring_unavailable": "Ignorado: o anel de atualização foi excluído ou desativado antes do envio para este dispositivo.",
       "all_managed_by_vendor_updates": "Ignorado: todas as atualizações pendentes neste dispositivo são gerenciadas pelas atualizações do fabricante, então nenhuma aprovação é necessária.",
       "requested_patches_not_eligible": "Ignorado: nenhuma das atualizações selecionadas para este trabalho pode ser instalada neste dispositivo de acordo com a política de atualização atual.",
-      "invalid_patch_ids": "Ignorado: a lista de atualizações selecionadas para este trabalho não era válida, então nada foi instalado."
+      "invalid_patch_ids": "Ignorado: a lista de atualizações selecionadas para este trabalho não era válida, então nada foi instalado.",
+      "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão."
     },
     "errors": {
       "load": "Falha ao carregar o trabalho de patch"
@@ -569,6 +574,7 @@
     "featureUpdates": {
       "title": "Atualizações de recursos do Windows",
       "description": "Se os dispositivos deste anel recebem versões de recursos do Windows (por exemplo, 25H2). O Breeze as instala apenas pelas regras de aprovação abaixo; adicione uma substituição de Atualizações de recursos para aprová-las automaticamente.",
+      "windowsOnly": "Isso se aplica ao Windows. Atualizações de versão principal do macOS sempre exigem aprovação manual.",
       "modeBlock": "Bloquear",
       "modeAllow": "Permitir a versão mais recente",
       "modePin": "Fixar em uma versão",

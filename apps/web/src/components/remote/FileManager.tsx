@@ -52,6 +52,7 @@ import { useTranslation } from 'react-i18next';
 import { AGENT_MAX_FILE_READ_BYTES, ERROR_CODES } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import '@/lib/i18n';
+import { randomUuid } from '@/lib/randomUuid';
 
 export type FileEntry = {
   name: string;
@@ -246,11 +247,15 @@ export default function FileManager({
         // — shared ERROR_CODES, #6317) alongside an English `error` string.
         // Prefer the localized copy for the code when one exists; fall back to
         // the server's English string, then the generic fallback.
+        // An agent-side failure keeps the agent's own reason (a folder that
+        // does not exist, a denied path) the same way the mutations do: the
+        // code's translation says the agent could not be reached (#12800).
         const code: unknown = json?.code;
+        const reason = typeof code === 'string' ? agentReason(code, '', json) : undefined;
         const translated = typeof code === 'string' && i18n.exists(`errors:${code}`)
           ? i18n.t(/* i18n-dynamic */ `errors:${code}`)
           : undefined;
-        throw new Error(translated || json.error || t('fileManager.errors.loadDirectory'));
+        throw new Error(reason || translated || json.error || t('fileManager.errors.loadDirectory'));
       }
       const json = await response.json();
       if (requestId !== directoryRequestId.current) return;
@@ -342,7 +347,7 @@ export default function FileManager({
 
   // Initiate file download
   const initiateDownload = useCallback(async (entry: FileEntry) => {
-    const transferId = crypto.randomUUID();
+    const transferId = randomUuid();
 
     // Pre-flight the agent's 1MB read cap. The directory listing already carries
     // every entry's size, so an over-cap file can be refused here — with the
@@ -448,7 +453,7 @@ export default function FileManager({
     if (!canWriteToCurrentFolder) return;
 
     for (const file of Array.from(files)) {
-      const transferId = crypto.randomUUID();
+      const transferId = randomUuid();
       const controller = new AbortController();
       transferControllersRef.current.set(transferId, controller);
 
@@ -648,7 +653,7 @@ export default function FileManager({
   // Add activity log entry
   const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string) => {
     setActivities(prev => [{
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       timestamp: new Date().toISOString(),
       action,
       paths,

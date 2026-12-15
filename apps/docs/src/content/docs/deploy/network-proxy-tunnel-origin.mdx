@@ -2,11 +2,17 @@
 title: Network Proxy Dedicated Origin
 description: Serve Network Proxy device UIs from their own origin per tunnel (host mode) - second domain, wildcard DNS and certificate, Caddy and API settings, boot-time validation, Cloudflare rules, and the Public Suffix List caveat.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 11
   label: Network Proxy Dedicated Origin
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="proxy_dedicated_origin" />
 
 [Network Proxy](/features/remote-access/#network-proxy) can serve a device's web UI in two ways. **Path mode** is the default and needs no setup. **Host mode** (the dedicated tunnel origin) gives every tunnel its own browser origin. This page covers what host mode needs, how to configure it, and what to do if you can't meet its requirements.
 
@@ -47,9 +53,11 @@ TUNNEL_ORIGIN_TEMPLATE=https://{id}.us.tunnel.example.net
 TUNNEL_FRAME_ANCESTOR=https://breeze.example.com
 
 # Caddy: which hostnames the tunnel site block answers
-TUNNEL_SITE_ADDRESS=*.us.tunnel.example.net, *.*.us.tunnel.example.net
+TUNNEL_SITE_ADDRESS="*.us.tunnel.example.net, *.*.us.tunnel.example.net"
 TUNNEL_HOST_SUFFIX=us.tunnel.example.net
 ```
+
+Keep the double quotes around `TUNNEL_SITE_ADDRESS` and `TUNNEL_TLS_DIRECTIVE`. Their values contain spaces, so a shell that sources `.env` would split them unquoted. Docker Compose removes the quotes when it reads `.env`.
 
 | Variable | Used by | What it does |
 |---|---|---|
@@ -68,7 +76,7 @@ TUNNEL_HOST_SUFFIX=us.tunnel.example.net
 Cloudflare terminates TLS and sends plain HTTP to Caddy, so use `http://` site addresses and no certificate on Caddy:
 
 ```bash
-TUNNEL_SITE_ADDRESS=http://*.us.tunnel.example.net, http://*.*.us.tunnel.example.net
+TUNNEL_SITE_ADDRESS="http://*.us.tunnel.example.net, http://*.*.us.tunnel.example.net"
 ```
 
 Add a public hostname for `*.us.tunnel.example.net` to your tunnel, pointing at `http://caddy:80`. The API variables stay `https://`, because that is the origin the browser sees.
@@ -78,8 +86,8 @@ Add a public hostname for `*.us.tunnel.example.net` to your tunnel, pointing at 
 Put the certificate and key where Caddy can read them, then point the directive at them:
 
 ```bash
-TUNNEL_SITE_ADDRESS=*.us.tunnel.example.net, *.*.us.tunnel.example.net
-TUNNEL_TLS_DIRECTIVE=tls /etc/caddy/tunnel.pem /etc/caddy/tunnel.key
+TUNNEL_SITE_ADDRESS="*.us.tunnel.example.net, *.*.us.tunnel.example.net"
+TUNNEL_TLS_DIRECTIVE="tls /etc/caddy/tunnel.pem /etc/caddy/tunnel.key"
 ```
 
 Compose does not mount the certificate for you. Add the mounts to the `caddy` service in a `docker-compose.override.yml`:
@@ -118,7 +126,7 @@ The API refuses to boot if `TUNNEL_ORIGIN_TEMPLATE` is malformed or unsafe, in e
   ```
 
   The comparison covers `PUBLIC_APP_URL`, `DASHBOARD_URL`, `PUBLIC_API_URL`, `PUBLIC_PORTAL_URL`, `PUBLIC_WEB_URL`, `PUBLIC_URL`, `API_URL`, `TUNNEL_FRAME_ANCESTOR`, `WEBAUTHN_ORIGIN` and `CORS_ALLOWED_ORIGINS`. The name in the message tells you which one collided.
-- An app origin that can't be checked: `TUNNEL_ORIGIN_TEMPLATE cannot verify separation from <SOURCE> entry "<value>": not a parseable origin` (or `host has no registrable domain`). Fix or remove that entry. For example, a portal URL with no hostname fails here.
+- An app origin that can't be checked: `TUNNEL_ORIGIN_TEMPLATE cannot verify separation from <SOURCE> entry "<value>": not a parseable origin` (or `host has no registrable domain`). Fix or remove that entry. For example, a portal URL with no hostname fails here. `CORS_ALLOWED_ORIGINS` entries with a non-web scheme, such as the Breeze Viewer's `tauri://localhost`, are skipped by this check, because a browser never treats them as the same site as an `https://` tunnel host. Entries such as `http://localhost:4321` or a container name like `http://api:3001` are still checked, and still fail in production.
 - Scheme and port:
   - `TUNNEL_ORIGIN_TEMPLATE must use https:// (http is accepted only for *.localhost outside production)`
   - `TUNNEL_ORIGIN_TEMPLATE must not contain a port (accepted only for *.localhost outside production)`

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Settings → Enrollment Keys → Create Key**: each field label is now tied to its control, so screen readers announce Name, Organization, Site, Max Usage and Expires At, and clicking a label focuses its field. The help text under Site, Max Usage and Expires At is linked to its control. No behavior change otherwise; no new environment variables (#12840).
 - PAM requests can be denied without a reason from the dashboard, API, or mobile approval flow. Missing, empty, and whitespace-only denial reasons now store "Denied without reason"; supplied reasons are trimmed. The database constraint is unchanged.
 
 ### Added
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The legacy development stack (`docker-compose.dev.yml`) runs RustFS 1.0.6, pinned by tag and digest, instead of MinIO, whose images can no longer be pulled. Credentials are `rustfsadmin`/`rustfsadmin` on the same ports 9000 and 9001. Data starts empty in the new `breeze-rustfs-dev-data` volume; remove the old one with `docker volume rm breeze-minio-dev-data`. CI now runs an S3-compatibility suite against that RustFS. The unused `MINIO_API_PORT` and `MINIO_CONSOLE_PORT` variables are gone from `.env.example`. Production is unaffected: it never bundled MinIO and still uses any external `S3_ENDPOINT`. See [Tested S3-compatible stores](https://docs.breezermm.com/backup/storage/#tested-s3-compatible-stores) and [Moving from MinIO to RustFS](https://docs.breezermm.com/backup/storage/#moving-from-minio-to-rustfs) (#8350).
 - Approving a UAC interception request now requires `devices:execute` in addition to `pam:approve`. The approvals inbox/mobile path newly enforces the dashboard's MFA session gate: when two-factor authentication is enabled, a session without the qualifying MFA claim receives 403. Both paths verify the device's current organization and site; denial permissions are unchanged.
 
 - Network checks are authored under **Alerts → Monitors**, with asset binding; **Network** keeps Assets, SNMP Templates and Results. Interactive conversion adopts supported legacy probes, preserves results and open alerts, and supports ledger retirement/Undo while the network runtime remains. Startup sweeps exclude network sources.

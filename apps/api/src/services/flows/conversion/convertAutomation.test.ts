@@ -97,6 +97,15 @@ describe('convertAutomation — triggers and targets', () => {
     expect(has(convertAutomation(row({ trigger: { type: 'webhook', secret: 's' } }), ctx({ legacySecretHeaderAllowed: true })), 'legacy_secret_header_possible')).toBe(true);
   });
 
+  it('a non-webhook step that is not pre-approvable gets its own code, not the webhook one (#12779)', () => {
+    const r = convertAutomation(row({ actions: [{ type: 'run_script', scriptId: SCRIPT_ELEVATED }] }), ctx());
+    expect(has(r, 'approval_not_preapprovable')).toBe(true);
+    expect(has(r, 'approval_each_run')).toBe(false);
+    const hook = convertAutomation(row({ trigger: { type: 'webhook', secret: 's' } }), ctx());
+    expect(has(hook, 'approval_each_run')).toBe(true);
+    expect(has(hook, 'approval_not_preapprovable')).toBe(false);
+  });
+
   it('source digest ignores the secret', () => {
     const a = automationSourceDigest(row({ trigger: { type: 'webhook', secret: 'one' } }));
     const b = automationSourceDigest(row({ trigger: { type: 'webhook', secret: 'two' } }));

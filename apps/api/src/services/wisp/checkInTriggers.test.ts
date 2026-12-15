@@ -41,6 +41,7 @@ const NOW = new Date('2026-11-08T12:00:00.000Z');
 const FINISHED = new Date('2026-11-08T11:58:00.000Z');
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: '00000000-0000-4000-8000-000000000a01',
   revisionId: '00000000-0000-4000-8000-000000000a02',
   partnerId: PARTNER,
@@ -194,6 +195,24 @@ describe('evaluateCheckInTrigger — run_settled', () => {
         evidence: { kind: 'run_settled', status, at: (status === 'awaiting_approval' ? NOW : FINISHED).toISOString() },
       });
     }
+  });
+
+  // #11965: a run parked on approval is not settled while any step it proposed
+  // is still open (waiting for a person, approved but not yet run, or running).
+  it('pending while awaiting_approval with open steps; met once none is open', async () => {
+    h.rows = [run({ status: 'awaiting_approval', finishedAt: FINISHED, openSteps: 2 })];
+    expect(await evaluateCheckInTrigger(row('run_settled'), ceiling(), NOW)).toEqual({ state: 'pending', stateLine: 'the run is still going' });
+    h.rows = [run({ status: 'awaiting_approval', finishedAt: FINISHED, openSteps: '1' })];
+    expect(await evaluateCheckInTrigger(row('run_settled'), ceiling(), NOW)).toEqual({ state: 'pending', stateLine: 'the run is still going' });
+    h.rows = [run({ status: 'awaiting_approval', finishedAt: FINISHED, openSteps: 0 })];
+    expect(await evaluateCheckInTrigger(row('run_settled'), ceiling(), NOW)).toEqual({
+      state: 'met', evidence: { kind: 'run_settled', status: 'awaiting_approval', at: FINISHED.toISOString() },
+    });
+  });
+
+  it('an open-step count never holds back a run in any other settled status', async () => {
+    h.rows = [run({ status: 'completed', openSteps: 3 })];
+    expect(await evaluateCheckInTrigger(row('run_settled'), ceiling(), NOW)).toMatchObject({ state: 'met' });
   });
 
   it('pending while queued or running', async () => {

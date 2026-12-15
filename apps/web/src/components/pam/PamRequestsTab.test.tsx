@@ -6,7 +6,8 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import type { ElevationRequest } from './types';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   // usePermissions() (PAM RBAC UI gating, PR review fix) reads grants off the
   // store; grant the admin wildcard here so this file's existing tests (which
@@ -194,6 +195,49 @@ describe('PamRequestsTab', () => {
     await waitFor(() => screen.getByTestId('pam-request-row-req-9'));
     expect(screen.getByTestId('pam-risk-tier-req-9')).toHaveTextContent('T2');
     expect(screen.queryByTestId('pam-risk-tier-req-1')).toBeNull();
+  });
+
+  it('shows the recorded script, run-as account and parameters on a remediation approval row', async () => {
+    const remediation: ElevationRequest = {
+      ...pendingRequest,
+      id: 'req-rem',
+      flowType: 'tech_jit_admin',
+      targetExecutablePath: null,
+      reason: 'Remediation suggestion "Clear temp files" requires approval before it runs',
+      remediationApproval: {
+        deviceId: 'dev-1', deviceHostname: 'WS-ALPHA', targetType: 'script', scriptId: 'script-1',
+        scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+        builtinAction: null, riskTier: 'high', parameters: { path: 'C:\\Temp' }, variables: [],
+      },
+    };
+    fetchWithAuthMock.mockResolvedValueOnce(listResponse([pendingRequest, remediation]));
+    render(<PamRequestsTab liveTick={0} />);
+    await waitFor(() => screen.getByTestId('pam-request-row-req-rem'));
+    const row = screen.getByTestId('pam-request-row-req-rem');
+    expect(row).toHaveTextContent('Clear temp files');
+    expect(row).toHaveTextContent('system');
+    // Parameters are shown as JSON, so the backslash is escaped.
+    expect(row).toHaveTextContent('"path": "C:\\\\Temp"');
+    expect(screen.getByTestId('pam-request-row-req-1').querySelector('[data-testid="pam-remediation-approval"]')).toBeNull();
+  });
+
+  it('marks a remediation approval row that no longer matches what would run', async () => {
+    const remediation: ElevationRequest = {
+      ...pendingRequest,
+      id: 'req-rem',
+      flowType: 'tech_jit_admin',
+      targetExecutablePath: null,
+      remediationApprovalMatchesCurrent: false,
+      remediationApproval: {
+        deviceId: 'dev-1', deviceHostname: 'WS-ALPHA', targetType: 'script', scriptId: 'script-1',
+        scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+        builtinAction: null, riskTier: 'high', parameters: {}, variables: [], parameterValues: [],
+      },
+    };
+    fetchWithAuthMock.mockResolvedValueOnce(listResponse([remediation]));
+    render(<PamRequestsTab liveTick={0} />);
+    await waitFor(() => screen.getByTestId('pam-request-row-req-rem'));
+    expect(screen.getByTestId('pam-request-row-req-rem')).toHaveTextContent(/no longer matches/i);
   });
 
   it('shows who decided a request, preferring the joined display name', async () => {
@@ -517,5 +561,21 @@ describe('PamRequestsTab', () => {
         expect.objectContaining({ method: 'POST' }),
       );
     });
+  });
+});
+
+describe('PamRequestsTab device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('links the device by hostname, or by id when the row has no hostname', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      listResponse([pendingRequest, { ...pendingRequest, id: 'req-2', deviceId: 'dev-2', deviceHostname: null }]),
+    );
+    render(<PamRequestsTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'WS-ALPHA' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
   });
 });

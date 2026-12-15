@@ -131,7 +131,6 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   isIntentBackedExecution: vi.fn(),
   searchSessions: vi.fn(),
 }));

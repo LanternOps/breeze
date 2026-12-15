@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext } from '../../db';
+import { db, runOutsideDbContext, withDbTransaction } from '../../db';
 import {
   backupProviderCustomers,
   backupProviderDeviceHistory,
@@ -11,9 +11,16 @@ import { captureException } from '../sentry';
 import { resolveProviderAlertsForCustomer } from './alertsResolve';
 import type { ProviderSyncTx } from './persist';
 
-import { resolveAutoMapNameSuggestions, resolveAutoMappings } from '../externalTenantMapping';
+import {
+  confirmedSuggestion,
+  resolveAutoMapNameSuggestions,
+  resolveAutoMappings,
+  type OrgMatchTier,
+} from '../externalTenantMapping';
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
+import { managedOrgRefusalForType } from '../unassignedPool/protectedOrg';
 import { loadMappableOrgs } from '../mappableOrgs';
+import { buildBackupCustomerSuggestions } from './customerSuggestions';
 export interface RemapCustomerActor {
   userId: string | null;
   partnerId: string;
@@ -86,10 +93,12 @@ export async function remapCustomer(
         'The target organization does not belong to this partner',
       );
     }
-    if (isUnassignedPoolOrgType(org.type)) {
+    if (managedOrgRefusalForType(org.type)) {
       throw new RemapCustomerError(
         'ORG_NOT_IN_PARTNER',
-        'The unassigned-device holding area cannot be a mapping target',
+        isUnassignedPoolOrgType(org.type)
+          ? 'The unassigned-device holding area cannot be a mapping target'
+          : 'The Quick Support organization cannot be a mapping target',
       );
     }
   }
@@ -193,6 +202,180 @@ export async function remapCustomer(
     resolvedAlerts,
     syncJobId,
   };
+}
+
+const ACCEPT_ERROR_STATUS = {
+  NOT_FOUND: 404,
+  ALREADY_MAPPED: 409,
+  NOT_SUGGESTED: 409,
+  DUPLICATE_CUSTOMER: 400,
+} as const;
+
+export type AcceptSuggestionErrorCode = keyof typeof ACCEPT_ERROR_STATUS;
+
+/** Refusal of a whole accept batch. Nothing was written when one is thrown. */
+export class AcceptSuggestionError extends Error {
+  readonly status: (typeof ACCEPT_ERROR_STATUS)[AcceptSuggestionErrorCode];
+
+  constructor(
+    readonly code: AcceptSuggestionErrorCode,
+    message: string,
+    /** The items that caused the refusal. */
+    readonly customerIds: string[],
+  ) {
+    super(message);
+    this.name = 'AcceptSuggestionError';
+    this.status = ACCEPT_ERROR_STATUS[code];
+  }
+}
+
+export interface AcceptSuggestionItem {
+  customerId: string;
+  orgId: string;
+}
+
+export interface AcceptedSuggestion {
+  customerId: string;
+  orgId: string;
+  matchTier: OrgMatchTier;
+  matchKey: string;
+}
+
+/**
+ * Map a batch of customers onto the orgs Breeze suggested for them, in one
+ * transaction, or nothing (#12933). Used for both accept-one and accept-all.
+ *
+ * The client's org ids are never trusted: under a row lock, the suggestions are
+ * recomputed from the connection's current customers and the partner's current
+ * mappable orgs (`loadMappableOrgs`, so another partner's org, the holding org
+ * and archived orgs can never qualify), and every item must still be a plain
+ * one-to-one `match` on exactly that org. Ambiguous and contested rows, and a
+ * customer someone chose to keep unmapped, never are.
+ *
+ * - A customer that is already mapped refuses the batch with ALREADY_MAPPED,
+ *   so accepting can never move a mapped customer (that is `remapCustomer`'s
+ *   job, with its device and alert cleanup). Replaying a batch that already
+ *   succeeded is refused the same way, never applied twice.
+ * - Unmapped customers have no stored devices or ledger rows (persist.ts only
+ *   writes devices for mapped customers), so there is nothing to delete here.
+ * - The mapping is written as `manual`: a person confirmed it, so auto-mapping
+ *   never revisits it. The route records the match tier and key in the audit.
+ *
+ * The caller authorizes each target org (`canAccessOrg`) and catches
+ * `AcceptSuggestionError` outside this call.
+ */
+export async function acceptCustomerSuggestions(input: {
+  connectionId: string;
+  partnerId: string;
+  items: AcceptSuggestionItem[];
+}): Promise<{ accepted: AcceptedSuggestion[]; syncJobId: string | null }> {
+  const { connectionId, partnerId, items } = input;
+  const customerIds = items.map((item) => item.customerId);
+  const duplicates = [...new Set(customerIds.filter((id, i) => customerIds.indexOf(id) !== i))];
+  if (duplicates.length > 0) {
+    throw new AcceptSuggestionError('DUPLICATE_CUSTOMER', 'A customer appears more than once in this batch', duplicates);
+  }
+
+  const accepted = await withDbTransaction(async () => {
+    // Locked in id order, so a concurrent remap or a second submit of the same
+    // batch waits, then sees the new state.
+    const locked = await db
+      .select({ id: backupProviderCustomers.id, orgId: backupProviderCustomers.orgId })
+      .from(backupProviderCustomers)
+      .where(and(
+        eq(backupProviderCustomers.connectionId, connectionId),
+        eq(backupProviderCustomers.partnerId, partnerId),
+        inArray(backupProviderCustomers.id, customerIds),
+      ))
+      .orderBy(backupProviderCustomers.id)
+      .for('update');
+    const lockedById = new Map(locked.map((row) => [row.id, row]));
+
+    const missing = customerIds.filter((id) => !lockedById.has(id));
+    if (missing.length > 0) {
+      throw new AcceptSuggestionError('NOT_FOUND', 'Backup provider customer not found', missing);
+    }
+
+    const mapped = customerIds.filter((id) => lockedById.get(id)!.orgId !== null);
+    if (mapped.length > 0) {
+      throw new AcceptSuggestionError('ALREADY_MAPPED', 'Some customers are already mapped to an organization', mapped);
+    }
+
+    const rows = await db
+      .select({
+        id: backupProviderCustomers.id,
+        vendorCustomerName: backupProviderCustomers.vendorCustomerName,
+        vendorExternalCode: backupProviderCustomers.vendorExternalCode,
+        orgId: backupProviderCustomers.orgId,
+        mappingSource: backupProviderCustomers.mappingSource,
+      })
+      .from(backupProviderCustomers)
+      .where(and(
+        eq(backupProviderCustomers.connectionId, connectionId),
+        eq(backupProviderCustomers.partnerId, partnerId),
+      ));
+    const suggestions = buildBackupCustomerSuggestions(rows, await loadMappableOrgs(db, partnerId));
+
+    const results: AcceptedSuggestion[] = [];
+    const notSuggested: string[] = [];
+    for (const item of items) {
+      const match = confirmedSuggestion(suggestions, item.customerId, item.orgId);
+      if (!match) notSuggested.push(item.customerId);
+      else results.push({ customerId: item.customerId, orgId: item.orgId, matchTier: match.tier, matchKey: match.matchKey });
+    }
+    if (notSuggested.length > 0) {
+      throw new AcceptSuggestionError(
+        'NOT_SUGGESTED',
+        'Some suggestions changed since this list was loaded',
+        notSuggested,
+      );
+    }
+
+    // `org_id IS NULL` repeats the lock-time check, so the write can never
+    // overwrite a mapping even if the lock above were ever removed.
+    const values = sql.join(
+      results.map((r) => sql`(${r.customerId}::uuid, ${r.orgId}::uuid)`),
+      sql`, `,
+    );
+    const updated = await db.execute(sql`
+      UPDATE backup_provider_customers AS c
+      SET org_id = v.org_id, mapping_source = 'manual', updated_at = now()
+      FROM (VALUES ${values}) AS v(customer_id, org_id)
+      WHERE c.id = v.customer_id
+        AND c.connection_id = ${connectionId}::uuid
+        AND c.partner_id = ${partnerId}::uuid
+        AND c.org_id IS NULL
+      RETURNING c.id
+    `);
+    const updatedCount = (updated as unknown as unknown[]).length;
+    if (updatedCount !== results.length) {
+      // Unreachable while the rows are locked; throwing rolls back the batch.
+      throw new Error(`acceptCustomerSuggestions: wrote ${updatedCount} of ${results.length} mappings`);
+    }
+    return results;
+  });
+
+  // Outside every DB context, as in `remapCustomer`. When called from a route
+  // this runs after the savepoint but BEFORE the request transaction commits,
+  // so a fast worker may still see the customers unmapped and store nothing;
+  // the scheduled sync then fills the devices. A failed enqueue is likewise
+  // not a failed accept.
+  let syncJobId: string | null = null;
+  try {
+    syncJobId = await runOutsideDbContext(() => enqueueBackupProviderSync(connectionId));
+  } catch (error) {
+    console.error(
+      `[backupProvider] accepted ${accepted.length} suggestion(s) on connection ${connectionId}, but the follow-up sync could not be queued:`,
+      error instanceof Error ? error.message : error,
+    );
+    captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+      service: 'backupProviders',
+      operation: 'acceptCustomerSuggestions.enqueueSync',
+      connectionId,
+    });
+  }
+
+  return { accepted, syncJobId };
 }
 
 export interface AutoMapCustomerRow {
@@ -326,7 +509,7 @@ export async function autoMapCustomers(
   );
   const updated = await tx.execute(sql`
     UPDATE backup_provider_customers AS c
-    SET org_id = v.org_id, mapping_source = v.mapping_source, updated_at = now()
+    SET org_id = v.org_id, mapping_source = v.mapping_source, updated_at = ${new Date().toISOString()}::timestamptz
     FROM (VALUES ${values}) AS v(customer_id, org_id, mapping_source)
     WHERE c.id = v.customer_id
       AND c.connection_id = ${connectionId}::uuid

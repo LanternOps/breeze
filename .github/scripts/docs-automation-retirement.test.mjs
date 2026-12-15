@@ -101,3 +101,14 @@ test('the docs check lives in ci.yml, is gated on the classifier, and runs deter
   assert.equal(docsPackage.scripts?.check, 'astro check');
   assert.equal(docsPackage.scripts?.build, 'astro build');
 });
+
+test('registers link into the repository, not into one machine\'s checkout', () => {
+  const registers = readdirSync(absolute('docs/registers')).filter((name) => name.endsWith('.md'));
+  const offenders = registers.flatMap((name) =>
+    read(`docs/registers/${name}`)
+      .split('\n')
+      .flatMap((line, index) => (/\]\(\/(?:Users|home)\//u.test(line) ? [`docs/registers/${name}:${index + 1}`] : [])),
+  );
+
+  assert.deepEqual(offenders, [], 'use repository-relative links such as ../../apps/api/src/...');
+});

@@ -55,6 +55,7 @@ async function code(p: Promise<unknown>): Promise<string | undefined> {
 }
 
 const ceiling = (f: MemoryFixture, grantorUserId: string): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: randomUUID(), revisionId: randomUUID(), partnerId: f.partnerA, grantorUserId, scopeOrgId: null,
   partnerWide: true, orgIds: new Set([f.orgA1, f.orgA2]), siteIds: null, permissionKeys: new Set(),
   toolAllowlist: null, deniedTools: new Set(), orgTerms: new Map(), status: 'active',

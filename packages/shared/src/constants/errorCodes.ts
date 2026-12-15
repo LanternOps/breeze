@@ -50,6 +50,86 @@ export const ERROR_CODES = {
   PARTNER_GROUP_TARGET_UNSUPPORTED: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
   PARTNER_GROUP_READ_ONLY: 'PARTNER_GROUP_READ_ONLY',
   PARTNER_GROUP_FILTER_UNSUPPORTED: 'PARTNER_GROUP_FILTER_UNSUPPORTED',
+  // A device group save re-evaluates the groups whose rules reference the saved
+  // group; it is refused when one of them cannot be evaluated, or when more
+  // reference it than one save re-evaluates.
+  GROUP_REFERENCE_EVALUATION_FAILED: 'GROUP_REFERENCE_EVALUATION_FAILED',
+  GROUP_REFERENCE_LIMIT: 'GROUP_REFERENCE_LIMIT',
+  // A device group save ran into a concurrent membership change; nothing was
+  // saved, and the same save may be sent again.
+  GROUP_SAVE_RETRY: 'GROUP_SAVE_RETRY',
+  // A device group save sent with an expected `updatedAt` (PATCH /groups/:id)
+  // found the group changed since that time; nothing was saved. Reload the
+  // group and make the change again.
+  GROUP_CHANGED: 'GROUP_CHANGED',
+  // Refresh of a device group's members (POST /groups/:id/evaluate) is limited
+  // to one request per group per minute; the answer carries retryAfterSeconds.
+  GROUP_REFRESH_RATE_LIMITED: 'GROUP_REFRESH_RATE_LIMITED',
+  // A write through the deprecated /filters routes to a saved filter the
+  // conversion job has made a device group (same id); the answer is 410 and
+  // carries groupId. Edit or delete it under /groups.
+  SAVED_FILTER_CONVERTED: 'SAVED_FILTER_CONVERTED',
+  // Deployment drafts store `targetConfig.deviceIds` verbatim; ids the
+  // organization does not own are rejected at create/update time instead of
+  // being silently dropped when the deployment is initialized.
+  FOREIGN_TARGET_DEVICE_IDS: 'FOREIGN_TARGET_DEVICE_IDS',
+  // A standalone run, an automation or a deployment saved with a device group
+  // the execution-target judge refuses for a broken definition (unavailable,
+  // cycle, limit, unexplained_members, unreadable_rules); the answer is 400 and
+  // carries the groups and reasons. A group refused only for device-reported
+  // fields is saved, with a warning.
+  GROUP_TARGET_BROKEN: 'GROUP_TARGET_BROKEN',
+  // A preferences write would leave the user's stored preferences over 64 KB;
+  // nothing was saved.
+  PREFERENCES_TOO_LARGE: 'PREFERENCES_TOO_LARGE',
+  // The device list query (POST /devices/query) failed validation; the answer
+  // names the offending path.
+  INVALID_LIST_QUERY: 'INVALID_LIST_QUERY',
+  // The device list query ran past its deadline; narrow the filter or retry.
+  LIST_QUERY_TIMEOUT: 'LIST_QUERY_TIMEOUT',
+  // A device group named by a list scope or filter does not exist or is not
+  // readable by the caller.
+  DEVICE_GROUP_NOT_FOUND: 'DEVICE_GROUP_NOT_FOUND',
+  // An update ring named by a list query's `patch` projection does not exist
+  // or is not readable by the caller.
+  PATCH_RING_NOT_FOUND: 'PATCH_RING_NOT_FOUND',
+  // An export matched more rows than the export cap allows.
+  EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
+  // A filter in a request holds more conditions, or nests deeper, than
+  // `MAX_FILTER_CONDITIONS` / `MAX_FILTER_DEPTH` (validators/filterBounds.ts);
+  // the answer is 400.
+  FILTER_TOO_LARGE: 'FILTER_TOO_LARGE',
+  // A device group membership request names more devices than
+  // `BULK_GROUP_MEMBERSHIP_CAP`; the answer is 400 and nothing was changed.
+  TOO_MANY_DEVICES: 'TOO_MANY_DEVICES',
+  // Reviewed device groups (#13824). An admission request or a review-change
+  // confirmation named a group revision that is no longer current; nothing was
+  // written, and the answer carries currentRevision.
+  GROUP_REVISION_CHANGED: 'GROUP_REVISION_CHANGED',
+  // An admission request named a group whose members a person does not review.
+  GROUP_NOT_REVIEWED: 'GROUP_NOT_REVIEWED',
+  // A group save would move a group into or out of review; the answer lists
+  // each change, and the same save with confirmReviewChange proceeds.
+  GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED: 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED',
+  // Taking a group out of review is confirmed by a person in an interactive session only.
+  REVIEW_EXIT_REQUIRES_PERSON: 'REVIEW_EXIT_REQUIRES_PERSON',
+  // A group save would move a group the caller cannot read and write (another
+  // site's group that references the saved one) into or out of review; nothing
+  // was saved, and the answer names no group.
+  GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS: 'GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS',
+  // A config-policy automation item names more triggers than it may hold
+  // (validators/automationTriggers.ts: in all, one per item until the worker
+  // runs every trigger, or of one kind); the answer is 400 and nothing was
+  // saved.
+  TRIGGER_LIMIT: 'TRIGGER_LIMIT',
+  // A trigger in an automation item's `triggers` list, or its
+  // `quietPeriodMinutes`, is not valid; the answer is 400 and names it.
+  TRIGGER_INVALID: 'TRIGGER_INVALID',
+  // An automation item sent both `triggers` and the legacy trigger fields
+  // (triggerType, cronExpression, timezone, eventType), disagreeing, and the
+  // save cannot tell which one the caller meant (both changed, neither
+  // changed, or a new item); the answer is 400. Send one of them.
+  TRIGGER_CONFLICT: 'TRIGGER_CONFLICT',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

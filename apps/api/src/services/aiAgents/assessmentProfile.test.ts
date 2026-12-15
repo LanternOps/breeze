@@ -22,7 +22,7 @@ import { classifyTerminal } from './agentCircuit';
 import { outcomeToolsForProfile } from './outcomeTools';
 import { TOOL_TIERS } from '../aiAgentSdkTools';
 import { TIER1_READ_ACTIONS, TIER2_ACTIONS, TIER3_ACTIONS, TIER3_SUPERVISED_ACTIONS } from '../aiGuardrails';
-import { getAllRegisteredToolNames } from '../aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from '../aiTools';
 
 /** Same approach as designProfile.test.ts: names declared via `tool('<name>', …)` in aiAgentSdkTools.ts. */
 function declaredBreezeMcpToolNames(): Set<string> {
@@ -73,7 +73,7 @@ describe('assessment profile (Wisp W05)', () => {
 
   it('assessmentToolAllowlist is read-only: every name is registered and its TOOL_TIERS base tier is 1', () => {
     expect(ASSESSMENT_TOOL_ALLOWLIST.length).toBeGreaterThan(0);
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const reachable = new Set(listAgentReachableTools());
     const declared = declaredBreezeMcpToolNames();
     const tiers = TOOL_TIERS as Readonly<Record<string, number>>;
@@ -131,7 +131,7 @@ describe('assessment profile (Wisp W05)', () => {
     it('classifies every trigger event, and every read is tier 1, registered, agent-reachable and MCP-declared', () => {
       expect(Object.keys(CHECK_IN_SUBJECT_READ_TOOLS).sort()).toEqual([...WISP_CHECK_IN_TRIGGER_EVENTS].sort());
       expect(CHECK_IN_SUBJECT_READ_TOOLS.run_settled).toContain('get_ai_agent_run');
-      const registered = new Set(getAllRegisteredToolNames());
+      const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
       const reachable = new Set(listAgentReachableTools());
       const declared = declaredBreezeMcpToolNames();
       const tiers = TOOL_TIERS as Readonly<Record<string, number>>;

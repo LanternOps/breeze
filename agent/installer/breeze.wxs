@@ -217,6 +217,36 @@
     </Property>
     <Launch Condition="Installed OR WINDOWS_CURRENT_MAJOR_VERSION" Message="Breeze Agent requires Windows 10 or Windows Server 2016 or later. Legacy Windows versions (7, 8, 8.1, Server 2008 R2 through 2012 R2) are not supported." />
     <Launch Condition="(NOT SERVER_URL AND NOT ENROLLMENT_KEY) OR (SERVER_URL AND ENROLLMENT_KEY)" Message="SERVER_URL and ENROLLMENT_KEY must be provided together." />
+    <!-- Enrollment values are checked here, at LaunchConditions, before any
+         deferred action runs. The enrollment actions run the agent as
+         LocalSystem: EnrollAgent's script splits its data on "|" and quotes
+         SERVER_URL on the agent's command line, and BootstrapEnroll quotes
+         BOOTSTRAP_TOKEN and SERVER_URL on its command line. So none of these
+         properties may contain "|" or a double quote, and SERVER_URL must be
+         an http(s) URL. SERVER_URL also may not contain "%": the script
+         starts the agent with WScript.Shell.Run, which expands %NAME% in the
+         command line after the checks, nor "\": a trailing backslash
+         would escape the closing quote around it. The script repeats the checks (and the full host
+         check, which a condition cannot express) on the deferred side.
+         A condition's string literal cannot contain a double quote, so the
+         quote character comes from BreezeQuoteChar. It is PRIVATE (mixed
+         case) on purpose: a public property could be changed on the msiexec
+         command line and switch the check off. REMOVE="ALL" keeps an
+         uninstall from ever being blocked by stray values.
+         installer/enroll_action_test.go evaluates these conditions. -->
+    <Property Id="BreezeQuoteChar" Value="&quot;" />
+    <!-- The enrollment rows below allow a run on an installed product only
+         when AdminUser is set. By default Windows Installer sets AdminUser
+         for every account in a maintenance run of a product installed per
+         machine, so a standard user's `msiexec /i {ProductCode}` passed that
+         check. With MSIUSEREALADMINDETECTION=1, AdminUser is set only for an
+         elevated administrator or SYSTEM. installer/enroll_action_test.go
+         checks this property. -->
+    <Property Id="MSIUSEREALADMINDETECTION" Value="1" />
+    <Launch Condition="REMOVE=&quot;ALL&quot; OR NOT SERVER_URL OR ((SERVER_URL ~&lt;&lt; &quot;https://&quot; OR SERVER_URL ~&lt;&lt; &quot;http://&quot;) AND NOT (SERVER_URL ~= &quot;https://&quot;) AND NOT (SERVER_URL ~= &quot;http://&quot;) AND NOT (SERVER_URL ~&lt;&lt; &quot;https:///&quot;) AND NOT (SERVER_URL ~&lt;&lt; &quot;http:///&quot;) AND NOT (SERVER_URL &gt;&lt; &quot;|&quot;) AND NOT (SERVER_URL &gt;&lt; BreezeQuoteChar) AND NOT (SERVER_URL &gt;&lt; &quot;%&quot;) AND NOT (SERVER_URL &gt;&lt; &quot;\&quot;))" Message="SERVER_URL must be an http:// or https:// URL with a host name, and must not contain a double quote, a backslash (\) or the % or | character." />
+    <Launch Condition="REMOVE=&quot;ALL&quot; OR NOT (ENROLLMENT_KEY &gt;&lt; &quot;|&quot; OR ENROLLMENT_KEY &gt;&lt; BreezeQuoteChar)" Message="ENROLLMENT_KEY must not contain a double quote or the | character." />
+    <Launch Condition="REMOVE=&quot;ALL&quot; OR NOT (ENROLLMENT_SECRET &gt;&lt; &quot;|&quot; OR ENROLLMENT_SECRET &gt;&lt; BreezeQuoteChar)" Message="ENROLLMENT_SECRET must not contain a double quote or the | character." />
+    <Launch Condition="REMOVE=&quot;ALL&quot; OR NOT (BOOTSTRAP_TOKEN &gt;&lt; &quot;|&quot; OR BOOTSTRAP_TOKEN &gt;&lt; BreezeQuoteChar)" Message="BOOTSTRAP_TOKEN must not contain a double quote or the | character." />
 
     <?ifdef ServerUrlDefault ?>
     <Property Id="SERVER_URL" Secure="yes" Value="$(var.ServerUrlDefault)" />
@@ -236,7 +266,7 @@
     <Property Id="ENROLLMENT_SECRET" Secure="yes" Hidden="yes" />
     <?endif?>
     <Property Id="BOOTSTRAP_TOKEN" Secure="yes" Hidden="yes" />
-    <!-- Carries key|server|secret|exePath from the immediate Set_EnrollAgent
+    <!-- Carries exePath|key|server|secret from the immediate Set_EnrollAgent
          CustomAction to the deferred EnrollAgent script CA via
          CustomActionData — see that CA's comment. Hidden for the same
          reason as ENROLLMENT_KEY/ENROLLMENT_SECRET above: it embeds both. -->
@@ -668,11 +698,19 @@
          (the property's name must match the deferred CA's Id). This is
          formatted at schedule time, same as every other property reference
          in this file; the deferred CA reads it back via
-         Session.Property("CustomActionData"). -->
+         Session.Property("CustomActionData").
+
+         The installed agent's path comes FIRST. A Windows path cannot
+         contain "|", so the first field is always the program this package
+         installed, whatever the caller-supplied values hold; the script
+         requires exactly four fields, so a "|" in any value stops the
+         action instead of shifting another value into the program's place.
+         A deferred script CA can read only CustomActionData, so the path
+         cannot travel separately; it rides first in the same string. -->
     <CustomAction
       Id="Set_EnrollAgent"
       Property="EnrollAgent"
-      Value="[ENROLLMENT_KEY]|[SERVER_URL]|[ENROLLMENT_SECRET]|[#filBreezeAgentExe]" />
+      Value="[#filBreezeAgentExe]|[ENROLLMENT_KEY]|[SERVER_URL]|[ENROLLMENT_SECRET]" />
 
     <!-- EnrollAgent is a script CA (installer/scripts/enroll-agent.vbs), not
          an EXE CA — see that script's header comment for why: it lets the
@@ -740,7 +778,7 @@
          <OriginalDatabase>|<BOOTSTRAP_TOKEN>|<SERVER_URL> shape mirrors the
          agent's resolveBootstrapInputs payload (an explicitly-supplied token +
          server take precedence; both are empty on the filename-bootstrap path). -->
-    <SetProperty Id="BootstrapEnroll" Value="&quot;[#filBreezeAgentExe]&quot; bootstrap --install-data &quot;[OriginalDatabase]|[BOOTSTRAP_TOKEN]|[SERVER_URL]&quot; --quiet" Before="BootstrapEnroll" Sequence="execute" />
+    <SetProperty Id="BootstrapEnroll" Value="&quot;[#filBreezeAgentExe]&quot; bootstrap --install-data &quot;[OriginalDatabase]|[BOOTSTRAP_TOKEN]|[SERVER_URL]&quot; --quiet" Before="BootstrapEnroll" Sequence="execute" Condition="NOT REMOVE AND NOT REINSTALL AND (NOT Installed OR AdminUser) AND NOT (SERVER_URL AND ENROLLMENT_KEY)" />
     <CustomAction
       Id="BootstrapEnroll"
       BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
@@ -821,8 +859,15 @@
            restart. This is the intended flow for imaged/sysprep'd
            deployments.
 
-           Both enrollment CAs run on every non-uninstall path, INCLUDING
-           maintenance mode (Installed is true): re-running the SAME MSI file
+           Neither enrollment CA runs on a repair (REINSTALL is set by msiexec
+           /f, by a repair started from Apps or Programs and Features, and by
+           a repair of the cached package): a repair puts back the installed
+           files and never needs to enroll, and it can be started by an
+           account that could not install the product.
+
+           Both enrollment CAs do run on the other non-uninstall paths,
+           INCLUDING maintenance mode (Installed is true; for an administrator
+           only, see the paragraph after this one): re-running the SAME MSI file
            has the same ProductCode, so it is a maintenance run, not an
            upgrade, and a `NOT Installed` gate made that retry a silent no-op
            on a box whose agent never enrolled (#4127). Running them there is
@@ -830,17 +875,22 @@
            flag, which this CA never passes) and `bootstrap` both exit 0
            WITHOUT contacting the server when agent.yaml already has an
            agent_id, so an enrolled agent is never re-enrolled and a
-           single-use bootstrap token is never burned. A maintenance run
-           launched from the Windows Installer cache (Apps repair) has a
-           tokenless OriginalDatabase and takes the soft no-token path. -->
-      <Custom Action="Set_EnrollAgent" Before="EnrollAgent" Condition="NOT REMOVE AND SERVER_URL AND ENROLLMENT_KEY" />
-      <Custom Action="EnrollAgent" Before="InstallServices" Condition="NOT REMOVE AND SERVER_URL AND ENROLLMENT_KEY" />
+           single-use bootstrap token is never burned. A non-repair
+           maintenance run of the cached package has a tokenless
+           OriginalDatabase and takes the soft no-token path.
+
+           On an already installed product the enrollment CAs also need
+           AdminUser: a maintenance run enrolls only when an administrator
+           or SYSTEM (a deployment tool) started it. A first install or an
+           upgrade (Installed not set for the new product) is unchanged. -->
+      <Custom Action="Set_EnrollAgent" Before="EnrollAgent" Condition="NOT REMOVE AND NOT REINSTALL AND (NOT Installed OR AdminUser) AND SERVER_URL AND ENROLLMENT_KEY" />
+      <Custom Action="EnrollAgent" Before="InstallServices" Condition="NOT REMOVE AND NOT REINSTALL AND (NOT Installed OR AdminUser) AND SERVER_URL AND ENROLLMENT_KEY" />
       <!-- Filename/property bootstrap enrollment: only when explicit
            SERVER_URL+ENROLLMENT_KEY were NOT supplied (those take the
            EnrollAgent path above). The deferred CA references [OriginalDatabase]
            directly (baked at schedule time, here, while it still names the
            downloaded file) — no immediate capture CA is needed. -->
-      <Custom Action="BootstrapEnroll" Before="InstallServices" Condition="NOT REMOVE AND NOT (SERVER_URL AND ENROLLMENT_KEY)" />
+      <Custom Action="BootstrapEnroll" Before="InstallServices" Condition="NOT REMOVE AND NOT REINSTALL AND (NOT Installed OR AdminUser) AND NOT (SERVER_URL AND ENROLLMENT_KEY)" />
       <!-- Post-upgrade backstop: undo whatever the OLD product's nested
            uninstall (REP, scheduled afterInstallExecute) did to the NEW
            services and scheduled task. See CA definitions above.

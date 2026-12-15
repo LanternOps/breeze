@@ -28,6 +28,20 @@ export function isRunContextValue(value: unknown): value is RunContextValue {
   return value === 'system' || value === 'user' || value === 'elevated';
 }
 
+/**
+ * The launch-time run context a "run it now" control starts from, given the
+ * script's SAVED `runAs` (#13076).
+ *
+ * One mapping for every launch surface — the Scripts page Run dialog and the
+ * device/bulk script picker — so the same script never starts as the user on
+ * one page and as SYSTEM on another. `elevated` is save-time only (the launch
+ * enum cannot express it) and a missing value falls back to `system`, as the
+ * Scripts page always has.
+ */
+export function launchRunContextFor(saved: unknown): RunContextChoice {
+  return saved === 'user' ? 'user' : 'system';
+}
+
 const SELECT_CLASS =
   'h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60';
 

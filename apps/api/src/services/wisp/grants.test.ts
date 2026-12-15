@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { wispGrantRevisions, wispGrants } from '../../db/schema';
+import { auditLogs, wispGrantRevisions, wispGrants } from '../../db/schema';
 
 /**
  * Guard / shape tests for services/wisp/grants.ts. DB behaviour (RLS, the
@@ -15,11 +17,26 @@ const h = vi.hoisted(() => {
   const results: unknown[] = [];
   const calls: Array<{ op: string; args: unknown[] }> = [];
   const next = () => (results.length ? results.shift() : []);
-  const chain = (): unknown => {
+  /**
+   * The audit row insert, and the revision-key check and scope election
+   * before it (changeGrantWithAudit), resolve to nothing without consuming a
+   * queued result, so the queues stay the grant's own reads and writes.
+   */
+  const bookkeeping = (op: string, args: unknown[]): boolean => {
+    const first = args[0] as Record<string | symbol, unknown> | undefined;
+    if (op === 'insert') return first?.[Symbol.for('drizzle:Name')] === 'audit_logs';
+    if (op === 'execute') {
+      const chunks = (first?.queryChunks ?? []) as Array<{ value?: unknown }>;
+      const text = chunks.map((c) => (Array.isArray(c.value) ? c.value.join('') : '')).join('');
+      return text.includes("set_config('breeze.scope'") || text.startsWith('SET CONSTRAINTS ');
+    }
+    return false;
+  };
+  const chain = (consume = true): unknown => {
     const proxy: unknown = new Proxy(function noop() {}, {
       get(_t, prop) {
         if (prop === 'then') {
-          const value = next();
+          const value = consume ? next() : [];
           return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
             (value instanceof Error ? Promise.reject(value) : Promise.resolve(value)).then(res, rej);
         }
@@ -35,7 +52,7 @@ const h = vi.hoisted(() => {
   for (const op of ['select', 'insert', 'update', 'delete', 'execute']) {
     db[op] = (...args: unknown[]) => {
       calls.push({ op, args });
-      return chain();
+      return chain(!bookkeeping(op, args));
     };
   }
   db.transaction = async (fn: (tx: unknown) => unknown) => fn(db);
@@ -47,17 +64,30 @@ const h = vi.hoisted(() => {
     getUserEpochs: vi.fn(),
     computeLiveHumanTerm: vi.fn(),
     createAuditLogAsync: vi.fn(),
+    markRequestAuditWritten: vi.fn(),
     loadWispEntitlement: vi.fn(),
     getEntitlements: vi.fn(),
     hasSatisfiedMfa: vi.fn(),
+    /** routes/auth/schemas ENABLE_2FA, read through a getter so a test can turn it off. */
+    enable2fa: { value: true },
     getPartnerSettings: vi.fn(),
   };
 });
 
 vi.mock('../../db', () => ({
   db: h.db,
-  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
-  getCurrentDbAccessContext: vi.fn(() => undefined),
+  runOutsideDbContext: vi.fn((fn: () => unknown) => {
+    h.calls.push({ op: 'outside', args: [] });
+    return fn();
+  }),
+  // The caller's request context (a grant change reopens it outside the request).
+  getCurrentDbAccessContext: vi.fn(() => ({ scope: 'partner' })),
+  withDbAccessContext: vi.fn(async (_context: unknown, fn: () => Promise<unknown>) => {
+    h.calls.push({ op: 'tx:begin', args: [] });
+    const value = await fn();
+    h.calls.push({ op: 'tx:commit', args: [] });
+    return value;
+  }),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('../mfaStepUpGrant', async (orig) => ({
@@ -65,7 +95,7 @@ vi.mock('../mfaStepUpGrant', async (orig) => ({
   consumeStepUpGrant: h.consumeStepUpGrant,
 }));
 vi.mock('../authEpochs', () => ({ getUserEpochs: h.getUserEpochs }));
-vi.mock('../auditService', () => ({ createAuditLogAsync: h.createAuditLogAsync }));
+vi.mock('../auditService', () => ({ createAuditLogAsync: h.createAuditLogAsync, markRequestAuditWritten: h.markRequestAuditWritten }));
 vi.mock('./wispEntitlementLimits', () => ({ loadWispEntitlement: h.loadWispEntitlement }));
 // W05 plan budget default (spec §16): createGrant reads the partner's plan.
 vi.mock('../entitlements', async (orig) => ({
@@ -73,6 +103,12 @@ vi.mock('../entitlements', async (orig) => ({
   getEntitlements: h.getEntitlements,
 }));
 vi.mock('../../middleware/auth', () => ({ hasSatisfiedMfa: h.hasSatisfiedMfa }));
+vi.mock('../../routes/auth/schemas', async (orig) => ({
+  ...(await orig<typeof import('../../routes/auth/schemas')>()),
+  get ENABLE_2FA() {
+    return h.enable2fa.value;
+  },
+}));
 // W08 (w00 A35): the partner enable switch. Mocked so the chain fake's result
 // queue is not shifted by the switch read.
 vi.mock('./partnerSettings', () => ({ getPartnerSettings: h.getPartnerSettings }));
@@ -95,6 +131,8 @@ import {
   listGrants,
   getActiveGrantForUser,
   previewGrantCeiling,
+  assessmentAutonomySelectable,
+  assessmentAutonomySelectableForReach,
   WispGrantError,
   GrantLimitReachedError,
 } from './grants';
@@ -130,12 +168,14 @@ const grantRow = (o: Record<string, unknown> = {}) => ({
   id: 'g1', partnerId: PARTNER, orgId: null, grantorUserId: USER, grantee: 'wisp', currentRevisionId: 'r1',
   status: 'active', pausedReason: null, pausedAt: null, revokedAt: null, revokedByUserId: null,
   expiresAt: new Date(Date.now() + 30 * 86_400_000), budgetCentsPerDay: 200, floorTickMinutes: 30,
-  createdAt: new Date(), updatedAt: new Date(), ...o,
+  assessmentAutonomy: 'ask', createdAt: new Date(), updatedAt: new Date(), ...o,
 });
 
 const callsOf = (op: string) => h.calls.filter((c) => c.op === op);
 const valuesInserted = () => callsOf('values').map((c) => c.args[0] as Record<string, unknown>);
 const setsApplied = () => callsOf('set').map((c) => c.args[0] as Record<string, unknown>);
+/** The grant audit rows inserted on a change's own transaction (changeGrantWithAudit). */
+const audited = () => valuesInserted().filter((v) => v.resourceType === 'wisp_grant');
 
 beforeEach(() => {
   h.results.length = 0;
@@ -148,6 +188,8 @@ beforeEach(() => {
   h.loadWispEntitlement.mockResolvedValue({ enabled: true, limits: null });
   h.getEntitlements.mockResolvedValue({ plan: 'pro', entitlements: { wisp: { state: 'enabled', limits: null } } });
   h.getPartnerSettings.mockResolvedValue({ enabled: true, urgentCapableSeverities: [] });
+  h.enable2fa.value = true;
+  vi.unstubAllEnvs();
 });
 
 describe('createGrant', () => {
@@ -339,7 +381,7 @@ describe('refreshGrant', () => {
     h.results.push([grantRow({ currentRevisionId: 'r4' })]); // update grant
     const g = await refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' });
     expect(g.currentRevisionId).toBe('r4');
-    expect(callsOf('insert').map((c) => c.args[0])).toEqual([wispGrantRevisions]);
+    expect(callsOf('insert').map((c) => c.args[0])).toEqual([wispGrantRevisions, auditLogs]);
     expect(valuesInserted()[0]).toMatchObject({ grantId: 'g1', revision: 4 });
     expect(callsOf('update').map((c) => c.args[0])).toEqual([wispGrants]);
     expect(Object.keys(setsApplied()[0]!).sort()).toEqual(['currentRevisionId', 'expiresAt']);
@@ -361,9 +403,9 @@ describe('refreshGrant', () => {
     expect(setsApplied()[0]).not.toHaveProperty('status');
   });
 
-  it('a concurrent refresh that loses the revision race is a 409-class not_active, not a 500', async () => {
+  it('a concurrent refresh that loses the revision race is a 409-class grant_changed, not a 500', async () => {
     h.results.push([grantRow()], [{ maxRevision: 1 }], Object.assign(new Error('dup'), { cause: { code: '23505', constraint_name: 'wisp_grant_revisions_grant_rev_uq' } }));
-    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' })).rejects.toMatchObject({ code: 'not_active' });
+    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' })).rejects.toMatchObject({ code: 'grant_changed' });
   });
 
   it('refuses a non-grantor with forbidden', async () => {
@@ -383,7 +425,7 @@ describe('updateGrantSettings', () => {
     const g = await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { floorTickMinutes: 60 } });
     expect(g.floorTickMinutes).toBe(60);
     expect(setsApplied()[0]).toEqual({ floorTickMinutes: 60 });
-    expect(h.createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({ action: 'wisp.grant.settings_changed' }));
+    expect(audited()).toContainEqual(expect.objectContaining({ action: 'wisp.grant.settings_changed' }));
   });
 
   describe('#10390 summaryRefine: spend, not authority', () => {
@@ -398,7 +440,7 @@ describe('updateGrantSettings', () => {
       const g = await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { summaryRefine: value } });
       expect(g.summaryRefine).toBe(value);
       expect(setsApplied()[0]).toEqual({ summaryRefine: value });
-      expect(h.createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      expect(audited()).toContainEqual(expect.objectContaining({
         action: 'wisp.grant.settings_changed',
         details: expect.objectContaining({
           from: expect.objectContaining({ summaryRefine: !value }),
@@ -685,7 +727,7 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     expect(valuesInserted()[0]!.ceilingSnapshot).toMatchObject(SNAPSHOT_FLAG);
     expect(setsApplied()[0]).toMatchObject({ currentRevisionId: 'r2', unattendedReads: true });
     expect(g).toMatchObject({ unattendedReads: true, unattendedReadsPinned: true });
-    expect(h.createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+    expect(audited()).toContainEqual(expect.objectContaining({
       action: 'wisp.grant.refreshed',
       details: expect.objectContaining({ unattendedReads: 'enabled' }),
     }));
@@ -751,7 +793,7 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     h.results.push([{ maxRevision: 1 }]);
     h.results.push([{ id: 'r2' }]);
     h.results.push([]); // the compare-and-set matched nothing
-    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' })).rejects.toMatchObject({ code: 'not_active' });
+    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' })).rejects.toMatchObject({ code: 'grant_changed' });
     const rendered = callsOf('where').map((c) => new PgDialect().sqlToQuery(c.args[0] as SQL).sql);
     expect(rendered.at(-1)).toMatch(/"unattended_reads" = \$/);
   });
@@ -785,11 +827,29 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     await expect(userPauseGrant({ auth: auth(), grantId: 'g1' })).resolves.toMatchObject({ unattendedReads: true, unattendedReadsPinned: true });
   });
 
-  it('settings PATCH: a failed pin read writes no audit row, because the request transaction rolls back', async () => {
+  it('settings PATCH: the change and its audit row are one transaction of their own, committed before the response reads anything', async () => {
     h.results.push([grantRow({ unattendedReads: true })]);
     h.results.push([grantRow({ unattendedReads: false })]);
     h.results.push(new Error('connection lost'));
     await expect(updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { unattendedReads: false } })).rejects.toThrow('connection lost');
+    const ops = h.calls.map((c) => c.op);
+    const at = (op: string, from = 0) => ops.indexOf(op, from);
+    const begin = at('tx:begin');
+    expect(at('outside'), 'opened outside the request transaction').toBeLessThan(begin);
+    expect(at('update', begin)).toBeGreaterThan(begin);
+    // The revision-key check, the scope election and the audit row come after
+    // the change and are the last statements before the commit, the key check
+    // first, while still in the caller's scope.
+    expect(ops.slice(at('update', begin) + 1, at('tx:commit'))).toEqual(['set', 'where', 'returning', 'execute', 'execute', 'insert', 'values']);
+    const statements = h.calls.slice(at('update', begin), at('tx:commit')).filter((c) => c.op === 'execute')
+      .map((c) => ((c.args[0] as { queryChunks: Array<{ value?: unknown }> }).queryChunks)
+        .map((q) => (Array.isArray(q.value) ? q.value.join('') : '')).join(''));
+    expect(statements).toEqual([
+      'SET CONSTRAINTS wisp_grants_current_revision_fk IMMEDIATE',
+      "select set_config('breeze.scope', 'system', true)",
+    ]);
+    expect(audited()).toEqual([expect.objectContaining({ action: 'wisp.grant.settings_changed', partnerId: PARTNER, orgId: undefined })]);
+    expect(at('select', at('tx:commit')), 'the response read follows the commit').toBeGreaterThan(at('tx:commit'));
     expect(h.createAuditLogAsync).not.toHaveBeenCalled();
   });
 
@@ -814,7 +874,7 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     const g = await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { unattendedReads: false } });
     expect(setsApplied()[0]).toEqual({ unattendedReads: false });
     expect(g).toMatchObject({ unattendedReads: false, unattendedReadsPinned: true });
-    expect(h.createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+    expect(audited()).toContainEqual(expect.objectContaining({
       action: 'wisp.grant.settings_changed',
       details: expect.objectContaining({
         from: expect.objectContaining({ unattendedReads: true }),
@@ -835,5 +895,475 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     h.results.push([]); // revision not flagged
     const [g] = await listGrants({ auth: auth(), view: 'mine' });
     expect(g).toMatchObject({ unattendedReads: false, unattendedReadsPinned: false });
+  });
+});
+
+describe('assessment autonomy (#12956 W01): the grantor sets the level in settings', () => {
+  it.each([
+    ['ask', 'record_only'],
+    ['record_only', 'ask'],
+  ] as const)('the grantor moves it %s → %s with no step-up, and the audit records from/to', async (from, to) => {
+    h.results.push([grantRow({ assessmentAutonomy: from })], [grantRow({ assessmentAutonomy: to })]);
+    const g = await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { assessmentAutonomy: to } });
+    expect(g.assessmentAutonomy).toBe(to);
+    expect(setsApplied()[0]).toEqual({ assessmentAutonomy: to });
+    expect(h.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(audited()).toContainEqual(expect.objectContaining({
+      action: 'wisp.grant.settings_changed',
+      details: expect.objectContaining({
+        from: expect.objectContaining({ assessmentAutonomy: from }),
+        to: expect.objectContaining({ assessmentAutonomy: to }),
+      }),
+    }));
+  });
+
+  it.each(['record_only', 'ask'] as const)('a partner admin who is not the grantor may not set it to %s (pause and revoke are their brakes); nothing written', async (level) => {
+    h.results.push([grantRow({ grantorUserId: ADMIN, assessmentAutonomy: level === 'ask' ? 'record_only' : 'ask' })]);
+    await expect(updateGrantSettings({ auth: auth({ partnerOrgAccess: 'all' }), grantId: 'g1', patch: { assessmentAutonomy: level } }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(callsOf('update')).toHaveLength(0);
+    expect(audited()).toEqual([]);
+    expect(h.createAuditLogAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['act_within_policy', 'full_auto'])('a direct service call with %s (not selectable in this wave) is refused before any read or write', async (level) => {
+    await expect(updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { assessmentAutonomy: level as never } }))
+      .rejects.toMatchObject({ code: 'settings_out_of_bounds' });
+    expect(callsOf('select')).toHaveLength(0);
+    expect(callsOf('update')).toHaveLength(0);
+  });
+
+  it('a partner admin bundling the level with a budget change is refused whole: nothing written', async () => {
+    h.results.push([grantRow({ grantorUserId: ADMIN })]);
+    await expect(updateGrantSettings({ auth: auth({ partnerOrgAccess: 'all' }), grantId: 'g1', patch: { budgetCentsPerDay: 500, assessmentAutonomy: 'record_only' } }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(callsOf('update')).toHaveLength(0);
+  });
+
+  it('a change that does not touch the level leaves it out of the audit from/to', async () => {
+    h.results.push([grantRow()], [grantRow({ floorTickMinutes: 60 })]);
+    await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { floorTickMinutes: 60 } });
+    const details = audited()[0]!.details as { from: object; to: object };
+    expect(details.from).not.toHaveProperty('assessmentAutonomy');
+    expect(details.to).not.toHaveProperty('assessmentAutonomy');
+  });
+
+  it('a grant carries its live level; a value outside the four reads as the lowest', async () => {
+    h.results.push([
+      grantRow({ id: 'a', currentRevisionId: null, assessmentAutonomy: 'record_only' }),
+      grantRow({ id: 'b', currentRevisionId: null, assessmentAutonomy: 'ask' }),
+      grantRow({ id: 'c', currentRevisionId: null, assessmentAutonomy: 'bogus' }),
+    ]);
+    const grants = await listGrants({ auth: auth(), view: 'mine' });
+    expect(grants.map((g) => [g.id, g.assessmentAutonomy])).toEqual([['a', 'record_only'], ['b', 'ask'], ['c', 'record_only']]);
+  });
+});
+
+describe('assessment autonomy (#12956 W01): no revision writer pins a level', () => {
+  const scope = { partnerId: PARTNER, orgId: null };
+  const revisionSnapshots = () => valuesInserted()
+    .filter((v) => 'ceilingSnapshot' in v)
+    .map((v) => v.ceilingSnapshot as Record<string, unknown>);
+
+  it('createGrant and refreshGrant (with and without unattended reads) never pin a level', async () => {
+    const writes: Array<[string, () => Promise<unknown>]> = [
+      ['createGrant', () => {
+        h.results.push([grantRow({ currentRevisionId: null })], [{ id: 'r1' }], [grantRow()]);
+        return createGrant({ auth: auth(), scope, stepUpGrantId: 'step-1' });
+      }],
+      ['refreshGrant', () => {
+        h.results.push([grantRow()], [{ maxRevision: 1 }], [{ id: 'r2' }], [grantRow({ currentRevisionId: 'r2' })]);
+        return refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' });
+      }],
+      ['refreshGrant + unattendedReads', () => {
+        h.results.push([grantRow()], [{ maxRevision: 1 }], [{ id: 'r2' }], [grantRow({ currentRevisionId: 'r2', unattendedReads: true })]);
+        return refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', unattendedReads: true });
+      }],
+    ];
+    for (const [label, write] of writes) {
+      h.results.length = 0;
+      h.calls.length = 0;
+      await write();
+      const snapshots = revisionSnapshots();
+      expect(snapshots, label).toHaveLength(1);
+      expect(snapshots[0], label).not.toHaveProperty('assessmentAutonomy');
+    }
+  });
+
+  it('the preview a step-up binds to never pins a level either', async () => {
+    for (const extra of [{}, { unattendedReads: true as const }]) {
+      const preview = await previewGrantCeiling({ auth: auth(), scope, ...extra });
+      expect(preview.ceilingSnapshot).not.toHaveProperty('assessmentAutonomy');
+    }
+  });
+
+  it('services/wisp/grants.ts holds the only two wisp_grant_revisions inserts (a third writer is a review decision)', () => {
+    const SRC = path.resolve(__dirname, '..', '..');
+    const EE = path.resolve(SRC, '..', '..', '..', 'ee');
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) {
+          if (name === '__tests__' || name === 'node_modules' || name === 'dist') continue;
+          walk(full, out);
+        } else if (name.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(name) && !name.endsWith('.d.ts')) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    const files = [...walk(SRC), ...(existsSync(EE) ? walk(EE) : [])];
+    expect(files.length).toBeGreaterThan(100);
+    const INSERT = /\binsert\(\s*(?:\w+\.)?wispGrantRevisions\s*\)|\bINSERT\s+INTO\s+(?:public\.)?wisp_grant_revisions\b/gi;
+    const counts: Record<string, number> = {};
+    for (const file of files) {
+      const n = readFileSync(file, 'utf8').match(INSERT)?.length ?? 0;
+      if (n > 0) counts[path.relative(SRC, file)] = n;
+    }
+    expect(counts).toEqual({ [path.join('services', 'wisp', 'grants.ts')]: 2 });
+  });
+
+  it("services/wisp/grants.ts refreshGrant and updateGrantSettings are the only writers of a grant's assessment autonomy", () => {
+    const SRC = path.resolve(__dirname, '..', '..');
+    const EE = path.resolve(SRC, '..', '..', '..', 'ee');
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) {
+          if (name === '__tests__' || name === 'node_modules' || name === 'dist') continue;
+          walk(full, out);
+        } else if (name.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(name) && !name.endsWith('.d.ts')) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    /** The balanced-paren argument text starting at `open` (the index just after a `(`). */
+    const argAt = (src: string, open: number): string => {
+      let depth = 1;
+      let i = open;
+      while (i < src.length && depth > 0) {
+        if (src[i] === '(') depth += 1;
+        else if (src[i] === ')') depth -= 1;
+        i += 1;
+      }
+      return src.slice(open, i - 1);
+    };
+    const enclosingFunction = (src: string, at: number): string =>
+      [...src.slice(0, at).matchAll(/(?:async\s+)?function\s+(\w+)/g)].at(-1)?.[1] ?? '<module>';
+
+    const files = [...walk(SRC), ...(existsSync(EE) ? walk(EE) : [])];
+    expect(files.length).toBeGreaterThan(100);
+    const UPDATE = /\bupdate\(\s*(?:\w+\.)?wispGrants\s*\)\s*\.set\(/g;
+    const RAW = /\bUPDATE\s+(?:public\.)?wisp_grants\b[^;`]*?\bassessment_autonomy\b/gi;
+    const writers: string[] = [];
+    let updates = 0;
+    for (const file of files) {
+      const src = readFileSync(file, 'utf8');
+      const rel = path.relative(SRC, file);
+      for (const m of src.matchAll(UPDATE)) {
+        updates += 1;
+        const arg = argAt(src, m.index! + m[0].length).trim();
+        // An inline object names the column itself; an identifier is followed
+        // to its own assignments in the same file.
+        const writes = /^\w+$/.test(arg)
+          ? new RegExp(`\\b${arg}\\.assessmentAutonomy\\s*=|\\b${arg}\\b[^=;]*=\\s*\\{[^;]*\\bassessmentAutonomy\\b`).test(src)
+          : /\bassessmentAutonomy\b/.test(arg);
+        if (writes) writers.push(`${rel}:${enclosingFunction(src, m.index!)}`);
+      }
+      for (const m of src.matchAll(RAW)) writers.push(`${rel}:${enclosingFunction(src, m.index!)}`);
+    }
+    // Guard against a vacuous pass: the scan must see the grant updates.
+    expect(updates).toBeGreaterThanOrEqual(5);
+    // W03b (#12956, wave map C3): the step-up refresh is the one raise; the settings PATCH lowers.
+    expect(writers).toEqual([
+      `${path.join('services', 'wisp', 'grants.ts')}:refreshGrant`,
+      `${path.join('services', 'wisp', 'grants.ts')}:updateGrantSettings`,
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W03b (#12956, plan D10, B11, B27): raising and lowering the level
+// ---------------------------------------------------------------------------
+
+const OTHER_ORG = '66666666-6666-4666-8666-666666666666';
+
+/** Every switch `wispActingAvailable` reads, with `orgIds` listed. Undone by vi.unstubAllEnvs(). */
+function armActing(orgIds: string[]): void {
+  vi.stubEnv('IS_HOSTED', 'true');
+  vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
+  vi.stubEnv('BREEZE_WISP_ENABLED', 'true');
+  vi.stubEnv('BREEZE_WISP_EVIDENCE_ENABLED', 'true');
+  vi.stubEnv('BREEZE_WISP_ASSESSMENT_ACT_ENABLED', 'true');
+  vi.stubEnv('BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED', 'true');
+  vi.stubEnv('BREEZE_WISP_ACT_ORG_IDS', orgIds.join(','));
+}
+
+describe('W03b: which levels a grant offers (one availability rule, B11)', () => {
+  it('Record only and Ask always; Act within policy only while acting is available for an org the grant reaches', () => {
+    expect(assessmentAutonomySelectableForReach([ORG])).toEqual(['record_only', 'ask']);
+    armActing([ORG]);
+    expect(assessmentAutonomySelectableForReach([ORG])).toEqual(['record_only', 'ask', 'act_within_policy']);
+    expect(assessmentAutonomySelectableForReach([OTHER_ORG, ORG])).toEqual(['record_only', 'ask', 'act_within_policy']);
+    expect(assessmentAutonomySelectableForReach([OTHER_ORG])).toEqual(['record_only', 'ask']);
+    expect(assessmentAutonomySelectableForReach([])).toEqual(['record_only', 'ask']);
+  });
+
+  it('read at call time: the org dropped from the setting withdraws the offer in the same process', () => {
+    armActing([ORG]);
+    expect(assessmentAutonomySelectableForReach([ORG])).toContain('act_within_policy');
+    vi.stubEnv('BREEZE_WISP_ACT_ORG_IDS', OTHER_ORG);
+    expect(assessmentAutonomySelectableForReach([ORG])).not.toContain('act_within_policy');
+    vi.stubEnv('BREEZE_WISP_ACT_ORG_IDS', ORG);
+    vi.stubEnv('BREEZE_WISP_ASSESSMENT_ACT_ENABLED', 'false');
+    expect(assessmentAutonomySelectableForReach([ORG])).not.toContain('act_within_policy');
+  });
+
+  const snap = (orgIds: string[]) => ({ version: 1, permissionKeys: [], orgIds, siteIds: null, toolAllowlist: null, deniedTools: [] });
+  const grantOf = (id: string, orgId: string | null, currentRevisionId: string | null) =>
+    ({ id, partnerId: PARTNER, grantorUserId: USER, orgId, currentRevisionId });
+
+  it("each grant reaches its current revision's orgs that the grantor still reaches, clamped to an org-scoped grant's org (one read, one live term per grantor)", async () => {
+    armActing([ORG]);
+    h.computeLiveHumanTerm.mockResolvedValue({ ...LIVE, orgIds: [OTHER_ORG, ORG] });
+    h.results.push([
+      { id: 'r-scoped', grantId: 'scoped', ceilingSnapshot: snap([ORG]) },
+      { id: 'r-scoped-2', grantId: 'scoped-other', ceilingSnapshot: snap([OTHER_ORG]) },
+      { id: 'r-wide', grantId: 'wide', ceilingSnapshot: snap([OTHER_ORG, ORG]) },
+      { id: 'r-other', grantId: 'wide-other', ceilingSnapshot: snap([OTHER_ORG]) },
+    ]);
+    const out = await assessmentAutonomySelectable([
+      grantOf('scoped', ORG, 'r-scoped'),
+      grantOf('scoped-other', OTHER_ORG, 'r-scoped-2'),
+      grantOf('wide', null, 'r-wide'),
+      grantOf('wide-other', null, 'r-other'),
+      grantOf('wide-unpinned', null, null),
+    ]);
+    expect(Object.fromEntries(out)).toEqual({
+      scoped: ['record_only', 'ask', 'act_within_policy'],
+      'scoped-other': ['record_only', 'ask'],
+      wide: ['record_only', 'ask', 'act_within_policy'],
+      'wide-other': ['record_only', 'ask'],
+      'wide-unpinned': ['record_only', 'ask'],
+    });
+    expect(callsOf('select')).toHaveLength(1);
+    expect(h.computeLiveHumanTerm).toHaveBeenCalledTimes(1);
+  });
+
+  it('the grantor no longer reaches the enabled org: no Act, whatever the revision pinned', async () => {
+    armActing([ORG]);
+    h.computeLiveHumanTerm.mockResolvedValue({ ...LIVE, orgIds: [OTHER_ORG] });
+    h.results.push([
+      { id: 'r-wide', grantId: 'wide', ceilingSnapshot: snap([OTHER_ORG, ORG]) },
+      { id: 'r-scoped', grantId: 'scoped', ceilingSnapshot: snap([ORG]) },
+    ]);
+    const out = await assessmentAutonomySelectable([grantOf('wide', null, 'r-wide'), grantOf('scoped', ORG, 'r-scoped')]);
+    expect(Object.fromEntries(out)).toEqual({ wide: ['record_only', 'ask'], scoped: ['record_only', 'ask'] });
+  });
+
+  it("a failed live term, an unreadable revision or another grant's revision offers no Act", async () => {
+    armActing([ORG]);
+    h.computeLiveHumanTerm.mockResolvedValue({ ok: false, reason: 'grantor_access_lost' });
+    h.results.push([{ id: 'r-wide', grantId: 'wide', ceilingSnapshot: snap([ORG]) }]);
+    expect((await assessmentAutonomySelectable([grantOf('wide', null, 'r-wide')])).get('wide')).toEqual(['record_only', 'ask']);
+
+    h.computeLiveHumanTerm.mockResolvedValue(LIVE);
+    h.results.push([
+      { id: 'r-bad', grantId: 'bad', ceilingSnapshot: { orgIds: [ORG] } },
+      { id: 'r-theirs', grantId: 'someone-else', ceilingSnapshot: snap([ORG]) },
+    ]);
+    const out = await assessmentAutonomySelectable([grantOf('bad', null, 'r-bad'), grantOf('mine', null, 'r-theirs')]);
+    expect(Object.fromEntries(out)).toEqual({ bad: ['record_only', 'ask'], mine: ['record_only', 'ask'] });
+  });
+
+  it('nothing pinned is available: no live term is computed', async () => {
+    armActing([OTHER_ORG]);
+    h.results.push([{ id: 'r1', grantId: 'scoped', ceilingSnapshot: snap([ORG]) }]);
+    expect((await assessmentAutonomySelectable([grantOf('scoped', ORG, 'r1')])).get('scoped')).toEqual(['record_only', 'ask']);
+    expect(h.computeLiveHumanTerm).not.toHaveBeenCalled();
+  });
+});
+
+describe('W03b: the preview carries the level in the snapshot and its hash (B27)', () => {
+  const scope = { partnerId: PARTNER, orgId: ORG };
+
+  it('naming Act within policy while unavailable is level_not_available (no snapshot to store and clamp later)', async () => {
+    await expect(previewGrantCeiling({ auth: auth(), scope, assessmentAutonomy: 'act_within_policy' }))
+      .rejects.toMatchObject({ name: 'WispGrantError', code: 'level_not_available' });
+    armActing([OTHER_ORG]);
+    await expect(previewGrantCeiling({ auth: auth(), scope, assessmentAutonomy: 'act_within_policy' }))
+      .rejects.toMatchObject({ code: 'level_not_available' });
+  });
+
+  it('naming it while available pins it, so the hash differs from the plain one', async () => {
+    armActing([ORG]);
+    const plain = await previewGrantCeiling({ auth: auth(), scope });
+    const raised = await previewGrantCeiling({ auth: auth(), scope, assessmentAutonomy: 'act_within_policy' });
+    expect(raised.ceilingSnapshot.assessmentAutonomy).toBe('act_within_policy');
+    expect(raised.ceilingHash).toBe(ceilingSnapshotHash(raised.ceilingSnapshot));
+    expect(raised.ceilingHash).not.toBe(plain.ceilingHash);
+  });
+
+  it('naming Ask or Record only pins nothing above Ask (the hash of a plain preview)', async () => {
+    const plain = await previewGrantCeiling({ auth: auth(), scope });
+    for (const level of ['ask', 'record_only'] as const) {
+      const p = await previewGrantCeiling({ auth: auth(), scope, assessmentAutonomy: level });
+      expect(p.ceilingSnapshot, level).not.toHaveProperty('assessmentAutonomy');
+      expect(p.ceilingHash, level).toBe(plain.ceilingHash);
+    }
+  });
+
+  it('a refresh preview naming no level copies the current pin, hashing exactly as the refresh will', async () => {
+    h.results.push([grantRow({ orgId: ORG, assessmentAutonomy: 'act_within_policy', pinnedAssessmentAutonomy: 'act_within_policy' })]);
+    const preview = await previewGrantCeiling({ auth: auth(), scope, refreshGrantId: 'g1' });
+    expect(preview.ceilingSnapshot.assessmentAutonomy).toBe('act_within_policy');
+
+    h.results.push(
+      [grantRow({ orgId: ORG, assessmentAutonomy: 'act_within_policy', pinnedAssessmentAutonomy: 'act_within_policy' })],
+      [{ maxRevision: 1 }], [{ id: 'r2' }],
+      [grantRow({ orgId: ORG, currentRevisionId: 'r2', assessmentAutonomy: 'act_within_policy' })],
+    );
+    await refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' });
+    expect(h.consumeStepUpGrant.mock.calls[0]![1]).toMatchObject({
+      resourceDigest: wispGrantResourceDigest({ grantorUserId: USER, partnerId: PARTNER, orgId: ORG, requestedCeilingHash: preview.ceilingHash }),
+    });
+  });
+
+  it("a refresh preview by grant id alone evaluates the grant's own org scope, not the caller's partner-wide reach", async () => {
+    armActing([OTHER_ORG]);
+    h.computeLiveHumanTerm.mockResolvedValue({ ...LIVE, orgIds: [ORG, OTHER_ORG] });
+    h.results.push([grantRow({ orgId: ORG })]);
+    await expect(previewGrantCeiling({ auth: auth(), scope: { partnerId: PARTNER }, refreshGrantId: 'g1', assessmentAutonomy: 'act_within_policy' }))
+      .rejects.toMatchObject({ code: 'level_not_available' });
+
+    armActing([ORG]);
+    h.results.push([grantRow({ orgId: ORG })]);
+    const p = await previewGrantCeiling({ auth: auth(), scope: { partnerId: PARTNER }, refreshGrantId: 'g1' });
+    expect(p.scope).toEqual({ partnerId: PARTNER, orgId: ORG });
+    expect(p.ceilingSnapshot.orgIds).toEqual([ORG]);
+  });
+
+  it('a refresh preview naming another org than the grant’s own (or partner-wide for an org grant) is scope_mismatch', async () => {
+    h.results.push([grantRow({ orgId: ORG })]);
+    await expect(previewGrantCeiling({ auth: auth({ canAccessOrg: () => true }), scope: { partnerId: PARTNER, orgId: OTHER_ORG }, refreshGrantId: 'g1' }))
+      .rejects.toMatchObject({ code: 'scope_mismatch' });
+    h.results.push([grantRow({ orgId: ORG })]);
+    await expect(previewGrantCeiling({ auth: auth(), scope: { partnerId: PARTNER, orgId: null }, refreshGrantId: 'g1' }))
+      .rejects.toMatchObject({ code: 'scope_mismatch' });
+    h.results.push([grantRow({ orgId: null })]);
+    await expect(previewGrantCeiling({ auth: auth(), scope: { partnerId: PARTNER, orgId: ORG }, refreshGrantId: 'g1' }))
+      .rejects.toMatchObject({ code: 'scope_mismatch' });
+  });
+});
+
+describe('W03b: refresh is the only raise (B27)', () => {
+  const RAISED = { orgId: ORG };
+
+  it('Act within policy named while unavailable: level_not_available BEFORE the step-up is consumed, nothing written', async () => {
+    h.results.push([grantRow(RAISED)]);
+    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', assessmentAutonomy: 'act_within_policy' }))
+      .rejects.toMatchObject({ code: 'level_not_available' });
+    expect(h.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(callsOf('insert')).toEqual([]);
+    expect(callsOf('update')).toEqual([]);
+  });
+
+  it('a partner-wide grant: available for any org of the new pin', async () => {
+    armActing([ORG]);
+    h.computeLiveHumanTerm.mockResolvedValue({ ...LIVE, orgIds: [OTHER_ORG, ORG] });
+    h.results.push([grantRow({ orgId: null })], [{ maxRevision: 1 }], [{ id: 'r2' }],
+      [grantRow({ orgId: null, currentRevisionId: 'r2', assessmentAutonomy: 'act_within_policy' })]);
+    await expect(refreshGrant({ auth: auth({ canAccessOrg: () => true }), grantId: 'g1', stepUpGrantId: 'step-1', assessmentAutonomy: 'act_within_policy' }))
+      .resolves.toMatchObject({ assessmentAutonomy: 'act_within_policy' });
+  });
+
+  it('the raise pins the level on revision n+1, sets the live level in the compare-and-set, and audits from/to', async () => {
+    armActing([ORG]);
+    h.results.push([grantRow(RAISED)], [{ maxRevision: 1 }], [{ id: 'r2' }],
+      [grantRow({ ...RAISED, currentRevisionId: 'r2', assessmentAutonomy: 'act_within_policy' })]);
+    const g = await refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', assessmentAutonomy: 'act_within_policy' });
+    expect(g.assessmentAutonomy).toBe('act_within_policy');
+    const snapshot = valuesInserted()[0]!.ceilingSnapshot as Record<string, unknown>;
+    expect(snapshot.assessmentAutonomy).toBe('act_within_policy');
+    expect(setsApplied()[0]).toMatchObject({ currentRevisionId: 'r2', assessmentAutonomy: 'act_within_policy' });
+    // The proof bound the pinned ceiling, not the plain one.
+    expect(h.consumeStepUpGrant.mock.calls[0]![1]).toMatchObject({
+      resourceDigest: wispGrantResourceDigest({
+        grantorUserId: USER, partnerId: PARTNER, orgId: ORG,
+        requestedCeilingHash: ceilingSnapshotHash(snapshot as never),
+      }),
+    });
+    expect(audited()).toContainEqual(expect.objectContaining({
+      action: 'wisp.grant.refreshed',
+      details: expect.objectContaining({ assessmentAutonomy: { from: 'ask', to: 'act_within_policy' } }),
+    }));
+  });
+
+  it('a proof minted for the plain ceiling cannot raise', async () => {
+    armActing([ORG]);
+    const plain = await previewGrantCeiling({ auth: auth(), scope: { partnerId: PARTNER, orgId: ORG } });
+    h.results.push([grantRow(RAISED)]);
+    h.consumeStepUpGrant.mockImplementationOnce(async (_id: string, expected: { resourceDigest: string }) =>
+      expected.resourceDigest === wispGrantResourceDigest({ grantorUserId: USER, partnerId: PARTNER, orgId: ORG, requestedCeilingHash: plain.ceilingHash }));
+    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', assessmentAutonomy: 'act_within_policy' }))
+      .rejects.toMatchObject({ code: 'step_up_required' });
+    expect(callsOf('insert')).toEqual([]);
+  });
+
+  it('2FA off: a refresh that pins a level above Ask is step_up_unavailable, never the pass-through; nothing consumed or written', async () => {
+    armActing([ORG]);
+    h.enable2fa.value = false;
+    h.results.push([grantRow(RAISED)]);
+    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', assessmentAutonomy: 'act_within_policy' }))
+      .rejects.toMatchObject({ code: 'step_up_unavailable' });
+    // An unrelated refresh of an Act grant pins Act as well, so it is refused the same way.
+    h.results.push([grantRow({ ...RAISED, assessmentAutonomy: 'act_within_policy', pinnedAssessmentAutonomy: 'act_within_policy' })]);
+    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' }))
+      .rejects.toMatchObject({ code: 'step_up_unavailable' });
+    expect(h.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(callsOf('insert')).toEqual([]);
+  });
+
+  it('2FA off: a refresh pinning nothing above Ask keeps the existing pass-through', async () => {
+    h.enable2fa.value = false;
+    h.results.push([grantRow(RAISED)], [{ maxRevision: 1 }], [{ id: 'r2' }], [grantRow({ ...RAISED, currentRevisionId: 'r2' })]);
+    await refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' });
+    expect(valuesInserted()[0]!.factorProof).toMatchObject({ method: 'mfa_disabled' });
+  });
+
+  it('an unrelated refresh of an Act grant copies the pin and leaves the live level alone', async () => {
+    h.results.push(
+      [grantRow({ ...RAISED, assessmentAutonomy: 'act_within_policy', pinnedAssessmentAutonomy: 'act_within_policy' })],
+      [{ maxRevision: 1 }], [{ id: 'r2' }],
+      [grantRow({ ...RAISED, currentRevisionId: 'r2', assessmentAutonomy: 'act_within_policy' })],
+    );
+    // Availability is off: copying the pin is not a raise, so it is not refused.
+    const g = await refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' });
+    expect((valuesInserted()[0]!.ceilingSnapshot as Record<string, unknown>).assessmentAutonomy).toBe('act_within_policy');
+    expect(setsApplied()[0]).not.toHaveProperty('assessmentAutonomy');
+    expect(g.assessmentAutonomy).toBe('act_within_policy');
+    expect(audited()[0]!.details).not.toHaveProperty('assessmentAutonomy');
+  });
+
+  it('the compare-and-set compares the values read before the step-up: status, switch, revision and level', async () => {
+    armActing([ORG]);
+    h.results.push([grantRow(RAISED)], [{ maxRevision: 1 }], [{ id: 'r2' }], []);
+    await expect(refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', assessmentAutonomy: 'act_within_policy' }))
+      .rejects.toMatchObject({ name: 'WispGrantError', code: 'grant_changed' });
+    const where = callsOf('where').map((c) => new PgDialect().sqlToQuery(c.args[0] as SQL)).at(-1)!;
+    expect(where.sql).toMatch(/"status" = \$/);
+    expect(where.sql).toMatch(/"unattended_reads" = \$/);
+    expect(where.sql).toMatch(/"current_revision_id" = \$/);
+    expect(where.sql).toMatch(/"assessment_autonomy" = \$/);
+    expect(where.params).toEqual(expect.arrayContaining(['active', false, 'r1', 'ask']));
+  });
+
+  it('every refresh makes a new revision, the re-raise included', async () => {
+    armActing([ORG]);
+    h.results.push([grantRow({ ...RAISED, assessmentAutonomy: 'act_within_policy', pinnedAssessmentAutonomy: 'act_within_policy' })],
+      [{ maxRevision: 4 }], [{ id: 'r5' }], [grantRow({ ...RAISED, currentRevisionId: 'r5', assessmentAutonomy: 'act_within_policy' })]);
+    await refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', assessmentAutonomy: 'act_within_policy' });
+    expect(valuesInserted()[0]).toMatchObject({ revision: 5 });
   });
 });

@@ -18,6 +18,7 @@ import {
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
+import { DeviceCell } from "../shared/list";
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -105,6 +106,17 @@ export default function HuntressIncidentList() {
       setPromotingId(null);
     }
   };
+  const renderDisconnectedBadge = (incident: HuntressIncident) =>
+    incident.integrationDisconnected ? (
+      <span
+        data-testid="huntress-incident-disconnected-badge"
+        title={t("securityHuntressIncidentList.disconnectedIntegrationTooltip")}
+        className="ml-2 inline-flex rounded-full border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+      >
+        {t("securityHuntressIncidentList.disconnectedIntegration")}
+      </span>
+    ) : null;
+
   const renderSeverityBadge = (incident: HuntressIncident) => (
     <span
       className={cn(
@@ -127,6 +139,16 @@ export default function HuntressIncidentList() {
   );
   const deviceLabel = (incident: HuntressIncident) =>
     incident.deviceHostname ?? incident.deviceId ?? "-";
+  const renderDevice = (incident: HuntressIncident, className?: string) =>
+    incident.deviceId ? (
+      <DeviceCell
+        device={{ id: incident.deviceId, name: deviceLabel(incident) }}
+        showOrg={false}
+        className={className}
+      />
+    ) : (
+      deviceLabel(incident)
+    );
   const renderActions = (incident: HuntressIncident) => (
     <button
       type="button"
@@ -319,9 +341,12 @@ export default function HuntressIncidentList() {
                     )}
                   >
                     <td className="px-4 py-3 font-medium">
-                      {deviceLabel(incident)}
+                      {renderDevice(incident)}
                     </td>
-                    <td className="px-4 py-3">{incident.title}</td>
+                    <td className="px-4 py-3">
+                      {incident.title}
+                      {renderDisconnectedBadge(incident)}
+                    </td>
                     <td className="px-4 py-3">{incident.category ?? "-"}</td>
                     <td className="px-4 py-3">
                       {renderSeverityBadge(incident)}
@@ -368,9 +393,10 @@ export default function HuntressIncidentList() {
                   <div className="min-w-0">
                     <div className="truncate font-semibold">
                       {incident.title}
+                      {renderDisconnectedBadge(incident)}
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {deviceLabel(incident)}
+                      {renderDevice(incident, "[&_span]:text-xs [&_span]:font-normal")}
                     </div>
                   </div>
                   <div className="shrink-0">

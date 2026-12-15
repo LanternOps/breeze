@@ -18,6 +18,32 @@ export interface WhatsNewEntry {
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    version: '0.132.0',
+    date: '2026-12-10',
+    title: 'Disk space over time, printer supplies, device groups and a new Breeze Assist',
+    highlights: [
+      'Each device’s Performance tab has a Storage card with every drive’s daily history and the date it will be full. Analytics → Capacity lists the drives across your customers that will fill soonest, and the optional Disk projected to fill monitor warns you ahead of time.',
+      'See toner levels, run-out estimates and page counts for your monitored network printers on the new Printers page. Filter to low supplies and export to CSV.',
+      'Save a Devices list filter as a device group from the new Groups menu, and refresh a dynamic group to see its current members. Partner-wide automations and script runs can now target your MSP’s device groups.',
+      'Breeze Assist has a Home screen with your logo and colors, a This computer tab with the details your technicians ask for, your own tray icon, and your support phone and email. Needs this release’s agent and Breeze Assist.',
+      'Revealing a disk encryption recovery key or creating recovery codes now asks for your second factor, and saving or turning on a Job that runs a script needs permission to run scripts.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
+    version: '0.131.0',
+    date: '2026-11-28',
+    title: 'Configuration policy redesign, endpoint chat, a flow editor and a new device header',
+    highlights: [
+      'Configuration policies show where they apply and where a more specific policy outranks each feature. Change targets with one Apply that counts the devices added and removed, and copy a policy to another organization or your MSP. New policies start inactive until you Activate them and choose where they apply.',
+      'Send a message to the person signed in at a Windows computer’s console, or open a live chat from the device’s new Chat tab. Turn on Endpoint messaging in the Breeze Assist policy first; needs agent and Breeze Assist 0.128.0 or later.',
+      'Build flows by hand in the new flow editor; Flows is still a preview. Flows and Jobs now share one Automations entry in the sidebar, and New job works again while Flows is on.',
+      'The device page header shows model, serial, LAN IP, contact, warranty and rack placement at a glance. Edit a device’s name, tags and purchase date on its Details tab.',
+      'Disconnect a SentinelOne or Huntress integration from its panel, mark a secret script parameter as optional, and type a folder path straight into the remote file browser.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
     version: '0.130.0',
     date: '2026-11-20',
     title: 'Ticket import, reinstall reattach, portal SCIM and remote desktop fixes',

@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 import { Hono } from 'hono';
+import Redis from 'ioredis';
+import * as redisService from '../services/redis';
+import * as anomalyMetrics from '../services/anomalyMetrics';
+import * as rateLimitService from '../services/rate-limit';
+import * as tokenRevocation from '../services/tokenRevocation';
+import { openApiSpec } from '../openapi';
 import { authRoutes } from './auth';
 
 // Mock all services
@@ -61,7 +67,7 @@ vi.mock('../services', () => {
   isTokenIssuedBeforePasswordChange: vi.fn(() => false),
   revokeAllUserTokens: vi.fn().mockResolvedValue(undefined),
   revokeAllRefreshTokenFamiliesForUser: vi.fn().mockResolvedValue(undefined),
-  isRefreshTokenJtiRevoked: vi.fn().mockResolvedValue(false),
+  lookupRefreshTokenJti: vi.fn(async (_jti: string) => 'clean' as const),
   revokeRefreshTokenJti: vi.fn().mockResolvedValue(true),
   // #1107: rotation-grace helpers. Default mock = "not recently rotated" so
   // existing reuse-detection tests keep exercising the family-kill path.
@@ -81,6 +87,7 @@ vi.mock('../services', () => {
   bindRefreshJtiToFamily,
   getUserEpochs,
   getRefreshFamily: vi.fn().mockResolvedValue({ revokedAt: null, absoluteExpiresAt: new Date(Date.now() + 86_400_000) }),
+  refundRateLimitEntries: vi.fn<typeof rateLimitService.refundRateLimitEntries>().mockResolvedValue(true),
   rateLimiter: vi.fn().mockResolvedValue({ allowed: true, remaining: 4, resetAt: new Date() }),
   loginLimiter: { limit: 5, windowSeconds: 300 },
   forgotPasswordLimiter: { limit: 3, windowSeconds: 3600 },
@@ -263,16 +270,25 @@ vi.mock('../services/mfaStepUpGrant', () => ({
   parkedAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0a551900000000000000000000000000000000000000000000000000001'),
   parkedBulkAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0b01k000000000000000000000000000000000000000000000000000002'),
   preAssignmentEnableResourceDigest: vi.fn(() => 'sha256:9reass19ne00000000000000000000000000000000000000000000000000000003'),
+  // Deploy keys (#8318 wave D-1): two more distinct constants, same reason.
+  deployKeyMintResourceDigest: vi.fn(() => 'sha256:de9101e7000000000000000000000000000000000000000000000000000000d1'),
+  deployKeyRotateResourceDigest: vi.fn(() => 'sha256:de9107a7000000000000000000000000000000000000000000000000000000d2'),
   // Script lane / partner ceiling (#8112): two more distinct constants, so a
   // mint dispatch that swapped the two digest functions fails below.
   scriptLanePolicyResourceDigest: vi.fn(() => 'sha256:5c719710a9e000000000000000000000000000000000000000000000000000004'),
   partnerScriptCeilingResourceDigest: vi.fn(() => 'sha256:9a7c3111n9000000000000000000000000000000000000000000000000000005'),
+  partnerMcpProposalCeilingResourceDigest: vi.fn(() => 'sha256:3c9c1111n9000000000000000000000000000000000000000000000000000006'),
   // Autopay charge now / partner payment settings / redirected authorization
   // request: three more distinct constants, same reason.
   autopayChargeNowResourceDigest: vi.fn(() => 'sha256:c4a79e0000000000000000000000000000000000000000000000000000000006'),
   partnerPaymentSettingsResourceDigest: vi.fn(() => 'sha256:9a75e77000000000000000000000000000000000000000000000000000000007'),
   autopayRequestRecipientResourceDigest: vi.fn(() => 'sha256:7ec191e000000000000000000000000000000000000000000000000000000008'),
   orgPaymentSettingsResourceDigest: vi.fn(() => 'sha256:0a95e77000000000000000000000000000000000000000000000000000000009'),
+  // Recovery secrets: two more distinct constants, same reason.
+  recoveryKeyRevealResourceDigest: vi.fn(() => 'sha256:7e5ea1000000000000000000000000000000000000000000000000000000000013'),
+  recoveryCredentialMintResourceDigest: vi.fn(() => 'sha256:c7ed000000000000000000000000000000000000000000000000000000000014'),
+  // #12956 W02: Wisp failure acknowledgement, another distinct constant.
+  wispAcknowledgeResourceDigest: vi.fn(() => 'sha256:a1c4000000000000000000000000000000000000000000000000000000000012'),
   // NB: the MAINTENANCE_MAX_* maxima are deliberately NOT restated here. They
   // live in services/maintenanceStepUpLimits.ts, which nothing mocks, so the
   // schemas under test bind the REAL 168/500 rather than a copy in this
@@ -325,7 +341,8 @@ vi.mock('../db', () => ({
     transaction: vi.fn()
   },
   withSystemDbAccessContext: vi.fn(async <T>(fn: () => Promise<T>) => fn()),
-  runOutsideDbContext: vi.fn((fn: () => any) => fn())
+  runOutsideDbContext: vi.fn((fn: () => any) => fn()),
+  getCurrentDbAccessContext: vi.fn(() => undefined)
 }));
 
 // advanceUserEpochs/revokeAllRefreshFamilies stay REAL (they just issue
@@ -452,7 +469,7 @@ import {
   isTokenIssuedBeforePasswordChange,
   revokeAllUserTokens,
   revokeAllRefreshTokenFamiliesForUser,
-  isRefreshTokenJtiRevoked,
+  lookupRefreshTokenJti,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
   wasRefreshTokenJtiRecentlyRotated,
@@ -461,6 +478,7 @@ import {
   getFamilyForJti,
   getTrustedClientIp,
   rateLimiter,
+  refundRateLimitEntries,
   getRedis,
   getUserEpochs,
   reserveAccountAttempt,
@@ -496,10 +514,23 @@ import { hashRecoveryCode, encryptMfaSecret } from './auth/helpers';
 import { finalizeSsoPendingLink } from './auth/ssoLinkCompletion';
 import * as mfaPolicyModule from '../services/mfaPolicy';
 import { enforceIpAllowlist } from '../services/ipAllowlist';
-import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, deviceReattachResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest } from '../services/mfaStepUpGrant';
+import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, deviceReattachResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, deployKeyMintResourceDigest, deployKeyRotateResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, partnerMcpProposalCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest, recoveryKeyRevealResourceDigest, recoveryCredentialMintResourceDigest } from '../services/mfaStepUpGrant';
 import { checkPasskeyRemovalEligibility, verifyStepUpPasskeyAssertion } from './auth/passkeys';
 import { getTwilioService } from '../services/twilio';
 import { authMiddleware } from '../middleware/auth';
+import { sealServerSealedGrant } from '../services/serverSealedGrant';
+import { hashPasswordResetToken, passwordResetGrantKey } from '../services/passwordResetGrant';
+import { hashInviteToken, inviteRedisKey } from '../services/staffInviteGrant';
+
+/** The stored reset grant the API seals for `token` (services/passwordResetGrant.ts). */
+function sealedResetGrantFor(token: string, claims: { userId: string; passwordResetEpoch: number; email: string }): string {
+  return sealServerSealedGrant('password-reset', passwordResetGrantKey(hashPasswordResetToken(token)), { ...claims }, { ttlSeconds: 3600 });
+}
+
+/** The stored invite the API seals for `token` (services/staffInviteGrant.ts). */
+function sealedInviteGrantFor(token: string, userId: string): string {
+  return sealServerSealedGrant('staff-invite', inviteRedisKey(hashInviteToken(token)), { userId }, { ttlSeconds: 3600 });
+}
 
 // SR2-08: stub `db.transaction` so advanceUserEpochs/revokeAllRefreshFamilies
 // (kept REAL, see the authLifecycle mock above) run against a fake `tx`
@@ -579,7 +610,7 @@ describe('auth routes', () => {
     vi.mocked(isUserTokenRevoked).mockResolvedValue(false);
     vi.mocked(isTokenIssuedBeforePasswordChange).mockReturnValue(false);
     vi.mocked(revokeAllRefreshTokenFamiliesForUser).mockResolvedValue(undefined);
-    vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(false);
+    vi.mocked(lookupRefreshTokenJti).mockResolvedValue('clean');
     // #1107: reset rotation-grace + family helpers to the happy-path baseline.
     vi.mocked(revokeRefreshTokenJti).mockResolvedValue(true);
     vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(false);
@@ -720,7 +751,11 @@ describe('auth routes', () => {
     it('previews invite tokens from the request body with no-store caching', async () => {
       vi.mocked(getRedis).mockReturnValue({
         setex: vi.fn(),
-        get: vi.fn().mockResolvedValue('user-1'),
+        // A stored invite the API sealed for this token (services/staffInviteGrant.ts).
+        // ...and the user's invite index naming it.
+        get: vi.fn(async (key: string) => (key.startsWith('invite-user:')
+          ? hashInviteToken('raw-invite-token')
+          : sealedInviteGrantFor('raw-invite-token', '00000000-0000-4000-8000-0000000000a1'))),
         del: vi.fn()
       } as any);
       vi.mocked(db.select).mockReturnValue({
@@ -2396,7 +2431,7 @@ describe('auth routes', () => {
   });
 
   describe('POST /auth/refresh', () => {
-    it('should refresh tokens successfully', async () => {
+    function arrangeValidRefresh() {
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123',
         email: 'test@example.com',
@@ -2446,8 +2481,10 @@ describe('auth routes', () => {
           })
         })
       } as any);
+    }
 
-      const res = await app.request('/auth/refresh', {
+    function requestRefresh() {
+      return app.request('/auth/refresh', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2455,7 +2492,136 @@ describe('auth routes', () => {
           Cookie: 'breeze_refresh_token=valid-refresh-token; breeze_csrf_token=test-csrf-token'
         }
       });
+    }
 
+    it('documents the retryable refresh response', () => {
+      expect(openApiSpec.paths['/auth/refresh'].post.responses['503']).toMatchObject({
+        headers: { 'Retry-After': { schema: { type: 'integer', example: 1 } } },
+      });
+    });
+
+    describe('refresh store availability', () => {
+      let redis: Redis;
+
+      beforeEach(({ onTestFinished }) => {
+        arrangeValidRefresh();
+        vi.stubEnv('E2E_MODE', 'false');
+        redis = new Redis({ lazyConnect: true });
+        const client = vi.spyOn(redisService, 'getRedis').mockReturnValue(redis);
+        const metric = vi.spyOn(anomalyMetrics, 'recordFailedLogin');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        onTestFinished(() => {
+          vi.unstubAllEnvs();
+          warn.mockRestore();
+          metric.mockRestore();
+          client.mockRestore();
+          redis.disconnect();
+        });
+        vi.mocked(lookupRefreshTokenJti).mockImplementation(tokenRevocation.lookupRefreshTokenJti);
+      });
+
+      async function expectStoreUnavailable(res: Response) {
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: 'Service temporarily unavailable' });
+        expect(res.headers.get('set-cookie')).toBeNull();
+        expect.soft(res.headers.get('retry-after')).toBe('1');
+        expect(anomalyMetrics.recordFailedLogin).toHaveBeenCalledExactlyOnceWith('refresh_store_unavailable');
+        expect(wasRefreshTokenJtiRecentlyRotated).not.toHaveBeenCalled();
+        expect(beginAuthIssuance).not.toHaveBeenCalled();
+        expect(issueUserSession).not.toHaveBeenCalled();
+        expect(createTokenPair).not.toHaveBeenCalled();
+        expect(revokeRefreshTokenJti).not.toHaveBeenCalled();
+        expect(markRefreshTokenJtiRotated).not.toHaveBeenCalled();
+        expect(revokeFamily).not.toHaveBeenCalled();
+        expect(createAuditLogAsync).not.toHaveBeenCalled();
+      }
+
+      it('answers a missing limiter client with a retryable store refusal', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(null);
+        await expectStoreUnavailable(await requestRefresh());
+        expect(lookupRefreshTokenJti).not.toHaveBeenCalled();
+        expect(refundRateLimitEntries).not.toHaveBeenCalled();
+      });
+
+      it('surfaces an unexpected refresh limiter error as HTTP 500', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.mocked(rateLimiter).mockRejectedValueOnce(new Error('Unexpected limiter failure'));
+
+        const res = await requestRefresh();
+        expect(rateLimiter).toHaveBeenCalledOnce();
+        expect(res.status).toBe(500);
+        expect(anomalyMetrics.recordFailedLogin).not.toHaveBeenCalledWith('refresh_store_unavailable');
+      });
+
+      it('answers a rejected limiter MULTI with a retryable store refusal', async () => {
+        const multi = redis.multi();
+        const exec = vi.spyOn(multi, 'exec').mockRejectedValue(new Error('Command timed out'));
+        vi.spyOn(redis, 'multi').mockReturnValue(multi);
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.mocked(rateLimiter).mockImplementationOnce(rateLimitService.rateLimiter);
+
+        const res = await requestRefresh();
+        expect(exec).toHaveBeenCalledOnce();
+        await expectStoreUnavailable(res);
+        expect(lookupRefreshTokenJti).not.toHaveBeenCalled();
+        expect(refundRateLimitEntries).not.toHaveBeenCalled();
+      });
+
+      it('refunds the admitted entries and accepts the same cookie after JTI read recovery', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        const entries = ['admitted-member'];
+        vi.mocked(rateLimiter).mockResolvedValueOnce({ allowed: true, remaining: 4, resetAt: new Date(), entries });
+        const read = vi.spyOn(redis, 'get').mockRejectedValueOnce(new Error('Command timed out')).mockResolvedValue(null);
+
+        const unavailable = await requestRefresh();
+        expect(rateLimiter).toHaveBeenCalledOnce();
+        expect(read).toHaveBeenCalledWith('token:refresh:revoked:refresh-jti-1');
+        expect(refundRateLimitEntries).toHaveBeenCalledExactlyOnceWith(redis, 'refresh:fam:family-id-mock', entries);
+        await expectStoreUnavailable(unavailable);
+        expect(vi.mocked(console.warn).mock.calls).toEqual([['[token-revocation] Refresh token lookup unavailable']]);
+
+        const retry = await requestRefresh();
+        expect(retry.status).toBe(200);
+        expect(await retry.json()).toHaveProperty('tokens.accessToken');
+        expect(retry.headers.get('set-cookie')).toContain('breeze_refresh_token=');
+        expect(refundRateLimitEntries).toHaveBeenCalledOnce();
+      });
+
+      it('returns 503 for an unavailable JTI with a grace marker and a rejected refund', async () => {
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        vi.mocked(rateLimiter).mockResolvedValueOnce({
+          allowed: true, remaining: 4, resetAt: new Date(), entries: ['refundable-member'],
+        });
+        vi.mocked(refundRateLimitEntries).mockRejectedValueOnce(new Error('Refund unavailable'));
+        vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockImplementation(tokenRevocation.wasRefreshTokenJtiRecentlyRotated);
+        const read = vi.spyOn(redis, 'get').mockImplementation(async (key) => {
+          if (key === 'refresh-rotated-grace:refresh-jti-1') return '1';
+          throw new Error('JTI read unavailable');
+        });
+
+        const res = await requestRefresh();
+        expect(read).toHaveBeenCalledExactlyOnceWith('token:refresh:revoked:refresh-jti-1');
+        expect(refundRateLimitEntries).toHaveBeenCalledExactlyOnceWith(redis, 'refresh:fam:family-id-mock', ['refundable-member']);
+        await expectStoreUnavailable(res);
+      });
+
+      it('answers a pending JTI read at the two-second deadline', async ({ onTestFinished }) => {
+        vi.useFakeTimers();
+        onTestFinished(() => { vi.useRealTimers(); });
+        vi.mocked(getRedis).mockReturnValueOnce(redis);
+        const read = vi.spyOn(redis, 'get').mockReturnValue(new Promise(() => {}));
+
+        const response = requestRefresh();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(read).toHaveBeenCalledExactlyOnceWith('token:refresh:revoked:refresh-jti-1');
+        await vi.advanceTimersByTimeAsync(2_000);
+        await expectStoreUnavailable(await response);
+      });
+    });
+
+    it('should refresh tokens successfully', async () => {
+      arrangeValidRefresh();
+      const res = await requestRefresh();
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.tokens).toBeDefined();
@@ -2514,7 +2680,7 @@ describe('auth routes', () => {
     });
 
     it('should reject revoked refresh token sessions', async () => {
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123',
         email: 'test@example.com',
@@ -2550,7 +2716,7 @@ describe('auth routes', () => {
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123', email: 'test@example.com', roleId: null, orgId: null,
         partnerId: null, scope: 'system', type: 'refresh', mfa: false,
-        iat: 123456, jti: 'refresh-jti-orphan'
+        iat: 123456, jti: 'refresh-jti-orphan', fam: 'family-id-mock'
       });
       vi.mocked(db.select)
         .mockReturnValueOnce({
@@ -2579,6 +2745,70 @@ describe('auth routes', () => {
       });
 
       expect(res.status).toBe(401);
+      // Reached the resolver (the token carries a family), and ended the session.
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
+      expect(createTokenPair).not.toHaveBeenCalled();
+    });
+
+    it('refuses a system session refresh once the platform admin holds a tenant membership', async () => {
+      vi.mocked(verifyToken).mockResolvedValue({
+        sub: 'user-123', email: 'test@example.com', roleId: null, orgId: null,
+        partnerId: null, scope: 'system', type: 'refresh', mfa: false,
+        iat: 123456, jti: 'refresh-jti-admin', fam: 'family-id-mock'
+      });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'user-123', email: 'test@example.com', status: 'active', isPlatformAdmin: true }]) }) })
+        } as any)
+        // The user-wide lookup now finds a partner membership.
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ partnerId: 'partner-new', roleId: 'role-new', isPlatformAdmin: true }]) }) })
+        } as any);
+
+      const res = await app.request('/auth/refresh', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-breeze-csrf': 'test-csrf-token',
+          Cookie: 'breeze_refresh_token=admin-refresh-token; breeze_csrf_token=test-csrf-token'
+        }
+      });
+
+      expect(res.status).toBe(401);
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
+      expect(createTokenPair).not.toHaveBeenCalled();
+    });
+
+    it('refuses (and revokes) a system session whose admin gained a membership on an inactive tenant', async () => {
+      vi.mocked(verifyToken).mockResolvedValue({
+        sub: 'user-123', email: 'test@example.com', roleId: null, orgId: null,
+        partnerId: null, scope: 'system', type: 'refresh', mfa: false,
+        iat: 123456, jti: 'refresh-jti-admin-inactive', fam: 'family-id-mock'
+      });
+      vi.mocked(assertActiveTenantContext).mockRejectedValue(new TenantInactiveError('Partner is not active'));
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'user-123', email: 'test@example.com', status: 'active', isPlatformAdmin: true }]) }) })
+        } as any)
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ partnerId: 'partner-suspended', roleId: 'role-new' }]) }) })
+        } as any);
+
+      const res = await app.request('/auth/refresh', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-breeze-csrf': 'test-csrf-token',
+          Cookie: 'breeze_refresh_token=admin-inactive-refresh-token; breeze_csrf_token=test-csrf-token'
+        }
+      });
+
+      expect(res.status).toBe(401);
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
       expect(createTokenPair).not.toHaveBeenCalled();
     });
 
@@ -2638,10 +2868,7 @@ describe('auth routes', () => {
     });
 
     it('#1107: benign concurrent replay within the rotation-grace window is not treated as reuse', async () => {
-      // The same cookie is replayed seconds after its own legitimate rotation
-      // (multi-tab / heartbeat / reload-mid-flight). isRefreshTokenJtiRevoked is
-      // true, but wasRefreshTokenJtiRecentlyRotated is also true → benign race.
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(true);
       vi.mocked(getFamilyForJti).mockResolvedValue('fam-raced');
       vi.mocked(verifyToken).mockResolvedValue({
@@ -2680,7 +2907,7 @@ describe('auth routes', () => {
 
     it('#1107: a genuine replay outside the grace window still kills the family', async () => {
       // Revoked jti, NOT recently rotated → real token-reuse → family revoked.
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(false);
       vi.mocked(getFamilyForJti).mockResolvedValue('fam-attacked');
       vi.mocked(verifyToken).mockResolvedValue({
@@ -2716,7 +2943,7 @@ describe('auth routes', () => {
     it.each((['confirmed', 'unavailable', 'failed'] as const).flatMap((redis) =>
       (['confirmed', 'not_found', 'failed'] as const).map((database) => ({ redis, database })),
     ))('records bounded family outcomes redis=$redis database=$database without claiming complete containment', async (outcome) => {
-      vi.mocked(isRefreshTokenJtiRevoked).mockResolvedValue(true);
+      vi.mocked(lookupRefreshTokenJti).mockResolvedValue('revoked');
       vi.mocked(wasRefreshTokenJtiRecentlyRotated).mockResolvedValue(false);
       vi.mocked(revokeFamily).mockResolvedValue(outcome);
       vi.mocked(verifyToken).mockResolvedValue({
@@ -2750,7 +2977,7 @@ describe('auth routes', () => {
         resourceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         details: {
           replayedJti: 'rejected-jti',
-          detection: 'revoked_or_unavailable',
+          detection: 'revoked',
           familyRevocation: outcome,
           reason: outcome.database === 'confirmed'
             ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'
@@ -2785,12 +3012,12 @@ describe('auth routes', () => {
           })
         })
       } as any);
-      // security review #2: membership lookups + users.isPlatformAdmin resolve a
-      // platform admin so this membership-less token re-derives to system scope.
+      // The session's own org membership (roleId) and the org's owning
+      // partner (partnerId) both resolve, so the refresh re-issues org-1.
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ isPlatformAdmin: true }])
+            limit: vi.fn().mockResolvedValue([{ roleId: 'role-1', partnerId: 'partner-1' }])
           })
         })
       } as any);
@@ -2815,19 +3042,23 @@ describe('auth routes', () => {
       expect(markOrder).toBeLessThan(revokeOrder);
     });
 
-    it('should re-derive token claims from current memberships', async () => {
+    it('keeps the session\'s own tenant scope and re-reads the live role on that membership', async () => {
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123',
         email: 'test@example.com',
         roleId: 'stale-role',
-        orgId: null,
-        partnerId: 'stale-partner',
-        scope: 'partner',
+        orgId: 'org-live',
+        // A stale partner claim is ignored: the org's owner is re-read.
+        partnerId: 'partner-stale',
+        scope: 'organization',
         type: 'refresh',
         mfa: false,
         iat: 123456,
         jti: 'refresh-jti-3',
         fam: 'family-id-mock'
+      });
+      const membershipWhere = vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([{ roleId: 'role-live' }])
       });
       vi.mocked(db.select)
         .mockReturnValueOnce({
@@ -2842,21 +3073,7 @@ describe('auth routes', () => {
           })
         } as any)
         .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([])
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{
-                orgId: 'org-live',
-                roleId: 'role-live'
-              }])
-            })
-          })
+          from: vi.fn().mockReturnValue({ where: membershipWhere })
         } as any)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
@@ -2876,6 +3093,12 @@ describe('auth routes', () => {
       });
 
       expect(res.status).toBe(200);
+      expect(membershipWhere).toHaveBeenCalledTimes(1);
+      expect(assertActiveTenantContext).toHaveBeenCalledWith({
+        scope: 'organization',
+        partnerId: 'partner-live',
+        orgId: 'org-live'
+      });
       expect(createTokenPair).toHaveBeenCalledWith(
         expect.objectContaining({
           sub: 'user-123',
@@ -2888,6 +3111,70 @@ describe('auth routes', () => {
         expect.any(Object)
       );
       expect(revokeRefreshTokenJti).toHaveBeenCalledWith('refresh-jti-3');
+    });
+
+    it('refuses refresh and revokes the family when the session\'s own membership is gone, without trying another axis', async () => {
+      vi.mocked(verifyToken).mockResolvedValue({
+        sub: 'user-123',
+        email: 'test@example.com',
+        roleId: 'role-old',
+        orgId: null,
+        partnerId: 'partner-old',
+        scope: 'partner',
+        type: 'refresh',
+        mfa: false,
+        iat: 123456,
+        jti: 'refresh-jti-lost',
+        fam: 'family-id-mock'
+      });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{
+                id: 'user-123',
+                email: 'test@example.com',
+                status: 'active'
+              }])
+            })
+          })
+        } as any)
+        // No partner_users row for partner-old any more.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([])
+            })
+          })
+        } as any)
+        // An org membership that a user-wide lookup would have fallen back to.
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ orgId: 'org-other', roleId: 'role-other', partnerId: 'partner-other' }])
+            })
+          })
+        } as any);
+
+      const res = await app.request('/auth/refresh', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-breeze-csrf': 'test-csrf-token',
+          Cookie: 'breeze_refresh_token=refresh-token-lost-membership; breeze_csrf_token=test-csrf-token'
+        }
+      });
+
+      expect(res.status).toBe(401);
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
+      expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'auth.refresh.tenant_axis_lost',
+        resourceId: 'family-id-mock',
+        result: 'denied',
+        details: expect.objectContaining({ mintedScope: 'partner' }),
+      }));
+      expect(createTokenPair).not.toHaveBeenCalled();
+      expect(revokeRefreshTokenJti).not.toHaveBeenCalled();
     });
 
     it('rejects refresh when current tenant context is inactive or deleted', async () => {
@@ -2935,7 +3222,14 @@ describe('auth routes', () => {
       });
 
       expect(res.status).toBe(401);
+      expect(assertActiveTenantContext).toHaveBeenCalledWith({
+        scope: 'partner',
+        partnerId: 'partner-old',
+        orgId: null
+      });
       expect(createTokenPair).not.toHaveBeenCalled();
+      // An inactive tenant is not a lost membership: the family is left alone.
+      expect(revokeFamily).not.toHaveBeenCalled();
     });
   });
 
@@ -3022,7 +3316,7 @@ describe('auth routes', () => {
       // SR2-08: the stored reset token is a generation+email envelope, not a
       // bare userId. Redemption reloads the live row and requires BOTH the
       // epoch and email to match.
-      const envelope = JSON.stringify({ userId: 'user-123', passwordResetEpoch: 3, email: 'test@example.com' });
+      const envelope = sealedResetGrantFor('valid-reset-token', { userId: 'user-123', passwordResetEpoch: 3, email: 'test@example.com' });
       const mockRedis = {
         getdel: vi.fn().mockResolvedValue(envelope),
         del: vi.fn().mockResolvedValue(1),
@@ -3106,7 +3400,7 @@ describe('auth routes', () => {
         reason: 'sso_required',
         userId: 'user-123',
       });
-      const envelope = JSON.stringify({ userId: 'user-123', passwordResetEpoch: 3, email: 'test@example.com' });
+      const envelope = sealedResetGrantFor('valid-reset-token', { userId: 'user-123', passwordResetEpoch: 3, email: 'test@example.com' });
       const mockRedis = {
         getdel: vi.fn().mockResolvedValue(envelope),
         del: vi.fn().mockResolvedValue(1),
@@ -3138,7 +3432,7 @@ describe('auth routes', () => {
 
     it('consumes reset tokens atomically so concurrent redemption only succeeds once', async () => {
       vi.mocked(isPasswordStrong).mockReturnValue({ valid: true, errors: [] });
-      const envelope = JSON.stringify({ userId: 'user-123', passwordResetEpoch: 3, email: 'test@example.com' });
+      const envelope = sealedResetGrantFor('same-reset-token', { userId: 'user-123', passwordResetEpoch: 3, email: 'test@example.com' });
       const mockRedis = {
         getdel: vi.fn()
           .mockResolvedValueOnce(envelope)
@@ -3169,7 +3463,9 @@ describe('auth routes', () => {
 
       expect(first.status).toBe(200);
       expect(second.status).toBe(400);
-      expect(mockRedis.getdel).toHaveBeenCalledTimes(2);
+      // Each redemption looks under the earlier reset key first; the one that
+      // finds nothing there also looks under the sealed key.
+      expect(mockRedis.getdel).toHaveBeenCalledTimes(3);
       expect(hashPassword).toHaveBeenCalledTimes(1);
     });
   });
@@ -5186,6 +5482,50 @@ describe('auth routes', () => {
 			}));
 		});
 
+		// #12956 W02 (R9): the grant is bound to the exact attempts shown.
+		it('mints a wisp_acknowledge_failures grant bound to its own digest of the attempts shown', async () => {
+			const { wispAcknowledgeResourceDigest } = await import('../services/mfaStepUpGrant');
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-wisp-ack');
+			const resource = {
+				orgId: '00000000-0000-4000-8000-000000000004',
+				opKey: 'manage_services:restart',
+				attempts: [{ intentId: '00000000-0000-4000-8000-000000000005', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+				reason: 'Restarted it by hand',
+			};
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'wisp_acknowledge_failures', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(wispAcknowledgeResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'wisp_acknowledge_failures',
+				resourceDigest: 'sha256:a1c4000000000000000000000000000000000000000000000000000000000012',
+			}));
+		});
+
+		it('rejects wisp_acknowledge_failures before factor verification when the resource is missing or not as shown', async () => {
+			const attempt = { intentId: '00000000-0000-4000-8000-000000000005', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' };
+			for (const resource of [
+				undefined,
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [], reason: 'x' },
+				// A millisecond time is not the microsecond text the page was given.
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [{ ...attempt, adverseAt: '2026-12-01T10:00:00.123Z' }], reason: 'x' },
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [attempt], reason: '   ' },
+			]) {
+				const res = await app.request('/auth/mfa/step-up', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+					body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'wisp_acknowledge_failures', resource }),
+				});
+				expect(res.status).toBe(400);
+			}
+			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
 		it('rejects caller_verification_administrative_disable before factor verification when the resource is missing or short', async () => {
 			for (const resource of [undefined, { orgId: '00000000-0000-4000-8000-000000000004', entraTenantId: 't', entraOid: 'o', reason: 'short' }]) {
 				const res = await app.request('/auth/mfa/step-up', {
@@ -5310,6 +5650,55 @@ describe('auth routes', () => {
 				method: 'POST',
 				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
 				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'device_force_reboot', resource }),
+			});
+			expect(res.status).toBe(400);
+			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
+		it('mints a recovery_key_reveal grant bound to the device and key digest', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-reveal');
+			const resource = { deviceId: '00000000-0000-4000-8000-000000000010', keyId: '00000000-0000-4000-8000-000000000011' };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'recovery_key_reveal', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(recoveryKeyRevealResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'recovery_key_reveal',
+				resourceDigest: 'sha256:7e5ea1000000000000000000000000000000000000000000000000000000000013',
+			}));
+		});
+
+		it('mints a recovery_credential_mint grant bound to the credential digest', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-mint');
+			const resource = { kind: 'bmr_recovery_code', recoveryId: '00000000-0000-4000-8000-000000000012' };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'recovery_credential_mint', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(recoveryCredentialMintResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'recovery_credential_mint',
+				resourceDigest: 'sha256:c7ed000000000000000000000000000000000000000000000000000000000014',
+			}));
+		});
+
+		it.each([
+			['recovery_key_reveal', undefined],
+			['recovery_key_reveal', { deviceId: '00000000-0000-4000-8000-000000000010' }],
+			['recovery_credential_mint', { kind: 'bmr_token' }],
+		])('refuses a %s step-up with a missing or partial resource, before verifying a factor', async (operation, resource) => {
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation, resource }),
 			});
 			expect(res.status).toBe(400);
 			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
@@ -5517,6 +5906,7 @@ describe('auth routes', () => {
 				unattendedAllowedClasses: ['temp_files'],
 				maxUnattendedPerHour: 7,
 				protectedResourcesEmptied: false,
+				protectedResources: { services: ['spooler'], paths: [], registryKeys: [], deviceTags: [] },
 				proposingEnabled: true,
 			};
 			const resource = { ...base, widening };
@@ -5529,6 +5919,95 @@ describe('auth routes', () => {
 			const digestFn = operation === 'ai_partner_script_ceiling_grant' ? partnerScriptCeilingResourceDigest : scriptLanePolicyResourceDigest;
 			expect(digestFn).toHaveBeenCalledWith(expect.objectContaining({ ...base, widening }));
 			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({ operation, resourceDigest: digest }));
+		});
+
+		it('mints an ai_partner_mcp_proposal_ceiling grant bound to the partner and the exact ceiling', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-mcp-ceiling');
+			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', mcpUnattendedProposalMaxRisk: 'medium' };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'ai_partner_mcp_proposal_ceiling', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(partnerMcpProposalCeilingResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'ai_partner_mcp_proposal_ceiling',
+				resourceDigest: 'sha256:3c9c1111n9000000000000000000000000000000000000000000000000000006',
+			}));
+		});
+
+		it.each([
+			[{ partnerId: '00000000-0000-4000-8000-000000000040', mcpUnattendedProposalMaxRisk: 'extreme' }],
+			[{ partnerId: '00000000-0000-4000-8000-000000000040' }],
+			[{ partnerId: '00000000-0000-4000-8000-000000000040', mcpUnattendedProposalMaxRisk: 'low', unattendedAllowed: true }],
+		])('refuses a malformed ai_partner_mcp_proposal_ceiling resource %j before factor verification', async (resource) => {
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'ai_partner_mcp_proposal_ceiling', resource }),
+			});
+			expect(res.status).toBe(400);
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
+		const mintLimits = { expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: [' 10.0.0.0/8 '] };
+
+		it('mints a deploy_key_mint grant bound to the partner, the trimmed image label and the key limits', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-mint');
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'deploy_key_mint', resource: { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '  Win11 Q4 ', ...mintLimits } }),
+			});
+			expect(res.status).toBe(200);
+			expect(deployKeyMintResourceDigest).toHaveBeenCalledWith({
+				partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11 Q4',
+				expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: ['10.0.0.0/8'],
+			});
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'deploy_key_mint',
+				resourceDigest: 'sha256:de9101e7000000000000000000000000000000000000000000000000000000d1',
+			}));
+		});
+
+		it('mints a deploy_key_rotate grant bound to the partner and the key', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-rotate');
+			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041', expiresInDays: 90, sourceCidrs: null };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'deploy_key_rotate', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(deployKeyRotateResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'deploy_key_rotate',
+				resourceDigest: 'sha256:de9107a7000000000000000000000000000000000000000000000000000000d2',
+			}));
+		});
+
+		it.each([
+			['deploy_key_mint without an image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', ...mintLimits }],
+			['deploy_key_mint with a blank image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '   ', ...mintLimits }],
+			['deploy_key_mint without its limits', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11' }],
+			['deploy_key_mint over a ceiling', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11', ...mintLimits, maxUsage: 1001 }],
+			['deploy_key_mint with a rotate-shaped resource', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041', ...mintLimits }],
+			['deploy_key_rotate with a mint-shaped resource', 'deploy_key_rotate', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11', expiresInDays: 30 }],
+			['deploy_key_rotate without a lifetime', 'deploy_key_rotate', { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041' }],
+			['deploy_key_rotate without a resource', 'deploy_key_rotate', undefined],
+		])('rejects %s, before factor verification', async (_label, operation, resource) => {
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation, ...(resource ? { resource } : {}) }),
+			});
+			expect(res.status).toBe(400);
+			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
 		});
 
 		it('refuses a pre_assignment_enable grant for enabled=false (disabling needs no step-up)', async () => {

@@ -1,16 +1,37 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo: vi.fn(),
+}));
 vi.mock('../reports/reportExport', () => ({
   exportReport: vi.fn().mockResolvedValue(undefined),
   getBrowserTimezone: () => 'UTC',
+}));
+// #12951: the Stop control is offered only to a viewer with `ai_agents:write`.
+let mockCanWriteAgents = true;
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({
+    permissions: [],
+    can: (resource: string, action: string) => resource === 'ai_agents' && action === 'write' && mockCanWriteAgents,
+  }),
+}));
+vi.mock('../shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/Toast')>()),
+  showToast: vi.fn(),
 }));
 
 import { PATCH_PLAN_REFUSAL_REASONS } from '@breeze/shared';
 import RunDetailPage from './RunDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { exportReport } from '../reports/reportExport';
+import { showToast } from '../shared/Toast';
+import { navigateTo } from '@/lib/navigation';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const exportReportMock = vi.mocked(exportReport);
@@ -271,6 +292,8 @@ function mockEndpoints(opts: {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  mockCanWriteAgents = true;
+  vi.mocked(showToast).mockReset();
   exportReportMock.mockReset();
   exportReportMock.mockResolvedValue(undefined);
 });
@@ -1416,6 +1439,17 @@ describe('RunDetailPage verdict vs findings', () => {
     expect(screen.queryByTestId('run-detail-findings-badge')).not.toBeInTheDocument();
   });
 
+  it.each([null, 'no_action' as const])('#13285: a failed run (stored verdict %s) shows "No verdict", never "No action needed"', async (verdict) => {
+    mockEndpoints({
+      detail: { ...RUN_DETAIL, status: 'failed' as const, runVerdict: verdict, sweep: null, trace: [], findingsToReview: 0 },
+    });
+    render(<RunDetailPage runId="run-1" />);
+
+    await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
+    expect(screen.getByTestId('run-detail-verdict-badge')).toHaveTextContent('No verdict');
+    expect(screen.queryByText('No action needed')).not.toBeInTheDocument();
+  });
+
   it('keeps the plain verdict badge when a no-action run really found nothing', async () => {
     mockEndpoints({
       detail: { ...RUN_DETAIL, runVerdict: 'no_action' as const, sweep: null, trace: [] },
@@ -1538,6 +1572,18 @@ describe('RunDetailPage evidence rendering', () => {
     const link = screen.getByTestId('ai-agent-run-sweep-finding-0-device').querySelector('a');
     expect(link).toHaveAttribute('href', '/devices/d1');
     expect(link).toHaveTextContent('WKS-01');
+  });
+
+  it('soft-navigates to the device from the finding row and the finding card', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, sweep: SWEEP } });
+    render(<RunDetailPage runId="run-1" />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
+    for (const testId of ['ai-agent-run-sweep-finding-0-device', 'ai-agent-run-sweep-finding-card-0-device']) {
+      vi.mocked(navigateTo).mockClear();
+      fireEvent.click(within(screen.getByTestId(testId)).getByRole('link', { name: 'WKS-01' }));
+      expect(navigateTo).toHaveBeenCalledWith('/devices/d1');
+    }
   });
 
   it('translates a linked-approval status instead of printing the raw enum token', async () => {
@@ -1959,6 +2005,7 @@ describe('RunDetailPage evidence absent-string leak and device fallback', () => 
 
     await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
     expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toHaveTextContent('SRV-05');
+    expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device').querySelector('a')).toBeNull();
   });
 });
 
@@ -2803,5 +2850,114 @@ describe('RunDetailPage analysis chain and scope (W06)', () => {
     await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
     expect(screen.queryByTestId('run-detail-scope')).toBeNull();
     expect(screen.queryByTestId('run-detail-chain')).toBeNull();
+  });
+});
+
+// #12951 — a person can stop a queued or running run.
+describe('RunDetailPage stop control', () => {
+  const CANCEL_URL = '/ai/agents/runs/run-1/cancel';
+
+  function mockStop(opts: {
+    initial: Record<string, unknown>;
+    afterStop: Record<string, unknown>;
+    cancel: Response;
+  }) {
+    let stopped = false;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === CANCEL_URL) {
+        stopped = true;
+        return Promise.resolve(opts.cancel);
+      }
+      if (url.startsWith('/ai/agents/runs/')) {
+        return Promise.resolve(json({ data: stopped ? opts.afterStop : opts.initial }));
+      }
+      if (url.startsWith('/ai/agents/exposure-budget')) return Promise.resolve(json({ data: BUDGET }));
+      return Promise.resolve(json({ data: [] }));
+    });
+  }
+
+  const detailGets = () =>
+    fetchMock.mock.calls.filter(([url, init]) => url === '/ai/agents/runs/run-1' && (init?.method ?? 'GET') === 'GET');
+
+  it.each(['queued', 'running', 'awaiting_approval'] as const)('offers Stop for a %s run', async (status) => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status, finishedAt: null } });
+    render(<RunDetailPage runId="run-1" />);
+    await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
+    expect(screen.getByTestId('run-stop-button')).toHaveTextContent('Stop');
+  });
+
+  it.each(['completed', 'failed', 'cancelled'] as const)('offers no Stop for a %s run', async (status) => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status } });
+    render(<RunDetailPage runId="run-1" />);
+    await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
+    expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument();
+  });
+
+  it('offers no Stop to a viewer without ai_agents:write', async () => {
+    mockCanWriteAgents = false;
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running', finishedAt: null } });
+    render(<RunDetailPage runId="run-1" />);
+    await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
+    expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument();
+  });
+
+  it('asks first, then POSTs the cancel and re-reads the run', async () => {
+    mockStop({
+      initial: { ...RUN_DETAIL, status: 'running', finishedAt: null },
+      afterStop: { ...RUN_DETAIL, status: 'cancelled', errorCode: 'stopped_by_user' },
+      cancel: json({ data: { runId: 'run-1', status: 'cancelled', previousStatus: 'running' } }),
+    });
+    render(<RunDetailPage runId="run-1" />);
+    await waitFor(() => expect(screen.getByTestId('run-stop-button')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('run-stop-button'));
+    // Nothing is sent until the person confirms.
+    expect(fetchMock.mock.calls.some(([url]) => url === CANCEL_URL)).toBe(false);
+    const dialog = await screen.findByTestId('run-stop-dialog');
+    expect(dialog).toHaveTextContent('next step');
+    expect(dialog).not.toHaveTextContent('approver');
+    const getsBefore = detailGets().length;
+
+    fireEvent.click(screen.getByTestId('run-stop-confirm'));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === CANCEL_URL)).toBe(true));
+    const cancelCall = fetchMock.mock.calls.find(([url]) => url === CANCEL_URL);
+    expect(cancelCall?.[1]?.method).toBe('POST');
+    await waitFor(() => expect(detailGets().length).toBeGreaterThan(getsBefore));
+    await waitFor(() => expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument());
+    expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped by a person');
+  });
+
+  it('tells the person that pending approvals are left for an approver', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'awaiting_approval', finishedAt: null } });
+    render(<RunDetailPage runId="run-1" />);
+    await waitFor(() => expect(screen.getByTestId('run-stop-button')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('run-stop-button'));
+    expect(await screen.findByTestId('run-stop-dialog')).toHaveTextContent('approver');
+  });
+
+  it('re-reads the run without an error toast when it was already stopped (409 run_not_live)', async () => {
+    mockStop({
+      initial: { ...RUN_DETAIL, status: 'queued', finishedAt: null, startedAt: null },
+      afterStop: { ...RUN_DETAIL, status: 'cancelled', errorCode: 'agent_disabled' },
+      cancel: json({ error: 'Run is not live', code: 'run_not_live', status: 'cancelled' }, false, 409),
+    });
+    render(<RunDetailPage runId="run-1" />);
+    await waitFor(() => expect(screen.getByTestId('run-stop-button')).toBeInTheDocument());
+    const getsBefore = detailGets().length;
+    fireEvent.click(screen.getByTestId('run-stop-button'));
+    fireEvent.click(await screen.findByTestId('run-stop-confirm'));
+
+    await waitFor(() => expect(detailGets().length).toBeGreaterThan(getsBefore));
+    await waitFor(() => expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument());
+    expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'error')).toBe(false);
+    expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped because the agent was switched off');
+  });
+
+  it('shows no stop reason for a run that ended any other way', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'failed', errorCode: 'provider_error' } });
+    render(<RunDetailPage runId="run-1" />);
+    await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
+    expect(screen.queryByTestId('run-detail-stop-reason')).not.toBeInTheDocument();
   });
 });

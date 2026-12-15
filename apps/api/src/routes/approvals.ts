@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { ticketReplyApprovalDetail } from '../services/ticketReply/approvalDetail';
 import { reportSuspiciousMcpOrigin } from '../services/mcpIntentCreation';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
@@ -10,9 +11,12 @@ import {
 } from '../services/aiToolHandoff';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { authMiddleware, isInteractiveUserSession } from '../middleware/auth';
+import { lookupTicketWorkRefs } from '../services/aiAgents/ticketWorkApprovalRefs';
+import { authMiddleware, hasSatisfiedMfa, isInteractiveUserSession } from '../middleware/auth';
 import { approvalRequests } from '../db/schema/approvals';
 import { diagnosticAccessGrants } from '../db/schema/diagnosticAccess';
+import { devices as devicesTable } from '../db/schema/devices';
+import { isEligibleApprover as isEligibleDiagnosticApprover } from '../services/diagnosticAccess/grants';
 import { aiToolExecutions, aiSessions } from '../db/schema/ai';
 import { delegantM365Connections } from '../db/schema/delegant';
 import { organizations } from '../db/schema/orgs';
@@ -25,11 +29,28 @@ import {
   type ActionIntentStatus,
 } from '../db/schema/actionIntents';
 import { publishIntentTerminalOutbox } from '../services/aiOperator/taskOutbox';
+import {
+  isPolicyAuthorizedWispAttempt,
+  wispAttemptOutcome,
+  wispAttemptSentence,
+  wispRestartNames,
+} from '../services/wisp/actionReportCopy';
 import { dispatchApprovalPush } from '../services/expoPush';
 import { revokeUserOauthClient } from './lifecycle';
 import { recordActionIntentEvent } from '../services/actionIntents/metrics';
-import { isAgentIntentDecideAuthorized } from '../services/actionIntents/intentApprovers';
-import { getUserPermissions, userCanDecideApprovals, canAccessOrg } from '../services/permissions';
+import { canAccessOrg, canAccessSite, hasPermission, PERMISSIONS } from '../services/permissions';
+import { getDeciderPermissionsForOrg } from '../services/approvals/deciderPermissions';
+import {
+  isIntentRowLiveAuthorized,
+  isIntentRowVisibleToUser,
+  makeAgentDecideAuthorizer,
+  makeOrgDecideAuthorizer,
+} from '../services/approvals/liveAuthorization';
+import { elevationRequests } from '../db/schema/elevations';
+import {
+  recordDecisionMfaVerification,
+  type DecisionMfaVerification,
+} from '../services/approvals/decisionMfaVerification';
 import { generateApprovalAssertionOptions } from '../services/approverWebAuthn';
 import { issueMobileAssertionNonce } from '../services/mobileHwKey';
 import { requireCurrentPasswordStepUp, requireFreshMfaStepUp } from './auth/helpers';
@@ -39,9 +60,13 @@ import { authenticatorDevices } from '../db/schema/authenticatorDevices';
 // file keeps only the thin HTTP adapters over it (see
 // services/approvals/decideApprovalRequest.ts).
 import {
+  approveCodeCanCount,
   decideApprovalRequest,
+  loadDecidableApprovalRow,
   resolveTargetDevices,
   serialize,
+  SESSION_MFA_REQUIRED_BODY,
+  targetRemovedRefusal,
   toIntentAttribution,
   toIntentTargetRef,
   type DecideApprovalResult,
@@ -50,10 +75,13 @@ import {
 } from '../services/approvals/decideApprovalRequest';
 import {
   batchAssertionKey,
+  batchRequiresSessionMfa,
   decideApprovalBatch,
   loadHomogeneousBatch,
 } from '../services/approvals/batchDecide';
 import {
+  TICKET_REPLY_INTENT_ACTION,
+  WISP_UNATTENDED_AUTHORIZED,
   acknowledgedPatternsSchema,
   assertionProofSchema,
   mobileHwKeyProofSchema,
@@ -128,33 +156,6 @@ function isAfterPendingCursor(
   return row.id < cursor.id;
 }
 
-/** The only fields of a linked intent the live-authorization rule reads.
- * Wave 3b: agent-originated intents (`requestingAgentRunId` set) are
- * authorized per-user via `isAgentIntentDecideAuthorized`, which needs the
- * intent's id (memoization key + run lookup), actionName and arguments. */
-type LiveAuthzIntent = Pick<
-  ActionIntent,
-  | 'id'
-  | 'status'
-  | 'approvalScope'
-  | 'orgId'
-  | 'requestedByUserId'
-  | 'requestingAgentRunId'
-  // Tool catalog W04 (#5219): a FLOW-originated intent is the other
-  // requester-less shape. `isAgentIntentDecideAuthorized` dispatches on
-  // `requestingFlowRunId` and reads `toolSourceToolId` for a tenant-tool step.
-  | 'requestingFlowRunId'
-  | 'toolSourceToolId'
-  | 'actionName'
-  | 'arguments'
-  // P2-2 (#4189): `isAgentIntentDecideAuthorized` resolves the intent's
-  // target through these two before it looks at the run at all — a
-  // tombstoned scope means nobody is decide-authorized.
-  | 'scopeKind'
-  | 'scopeDeviceId'
-  | 'scopeTicketId'
->;
-
 /** An approval row paired with its linked intent's scope (null when the row
  * has no intent). The scope is what lets a client tell a supervised row —
  * decided with a plain click — from a four_eyes one that may demand a
@@ -177,156 +178,183 @@ interface AuthorizedApproval {
   intent?: typeof actionIntents.$inferSelect | null;
 }
 
+/** The org and site of a PAM elevation, as the decide rules read them. */
+interface ElevationTarget {
+  orgId: string;
+  siteId: string | null;
+}
+
 /**
- * "Does `userId` STILL hold `approvals:decide` + access for `orgId`?", memoised
- * per org for the lifetime of one request. A caller can have several pending
- * rows against the same org, and `getUserPermissions` is cached internally, but
- * there's no reason to redo the canAccessOrg/userCanDecideApprovals pairing per
- * row.
- *
- * System-scoped: the org membership/role reads must resolve regardless of the
- * caller's ambient request scope (partner approvers have no
- * `organization_users` row), and a bare (non-exited) `withSystemDbAccessContext`
- * from inside a request context is a no-op passthrough (db/index.ts), hence
- * `runOutsideDbContext`.
+ * "Can `userId` still decide this elevation?": `pam:approve` for its org and
+ * access to its site, the rules the decide core applies to both approve and
+ * deny of a PAM row, so a row this refuses is one the caller cannot act on at
+ * all. Permissions are memoised per org for one request (a queue can hold
+ * many PAM rows for one org).
  */
-function makeOrgDecideAuthorizer(
+function makePamDecideAuthorizer(
   userId: string,
-  partnerId: string | null,
-): (orgId: string) => Promise<boolean> {
-  const cache = new Map<string, Promise<boolean>>();
-  return (orgId: string) => {
-    let resolved = cache.get(orgId);
+): (target: ElevationTarget) => Promise<boolean> {
+  const cache = new Map<string, Promise<Awaited<ReturnType<typeof getDeciderPermissionsForOrg>>>>();
+  return async (target: ElevationTarget) => {
+    let resolved = cache.get(target.orgId);
     if (!resolved) {
-      resolved = runOutsideDbContext(() =>
-        withSystemDbAccessContext(() =>
-          getUserPermissions(userId, { partnerId: partnerId ?? undefined, orgId }),
-        ),
-      ).then((perms) => !!perms && canAccessOrg(perms, orgId) && userCanDecideApprovals(perms));
-      cache.set(orgId, resolved);
+      resolved = getDeciderPermissionsForOrg(userId, target.orgId);
+      cache.set(target.orgId, resolved);
+    }
+    const perms = await resolved;
+    return !!perms
+      && canAccessOrg(perms, target.orgId)
+      && hasPermission(perms, PERMISSIONS.PAM_APPROVE.resource, PERMISSIONS.PAM_APPROVE.action)
+      && (!target.siteId || canAccessSite(perms, target.siteId));
+  };
+}
+
+/** The org and site of these PAM elevations (system scope); an id that no longer resolves is absent. */
+async function loadElevationTargets(elevationRequestIds: string[]): Promise<Map<string, ElevationTarget>> {
+  if (elevationRequestIds.length === 0) return new Map();
+  const rows = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ id: elevationRequests.id, orgId: elevationRequests.orgId, siteId: elevationRequests.siteId })
+        .from(elevationRequests)
+        .where(inArray(elevationRequests.id, elevationRequestIds)),
+    ),
+  );
+  return new Map(rows.map((r) => [r.id, { orgId: r.orgId, siteId: r.siteId }]));
+}
+
+/** A diagnostic read grant's org, its device's current org and site, and the org's owning partner. */
+interface DiagnosticGrantTarget {
+  orgId: string;
+  deviceOrgId: string;
+  siteId: string;
+  partnerId: string | null;
+}
+
+/** The targets of these diagnostic read grants (system scope); an id that no longer resolves is absent. */
+async function loadDiagnosticGrantTargets(grantIds: string[]): Promise<Map<string, DiagnosticGrantTarget>> {
+  if (grantIds.length === 0) return new Map();
+  const rows = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({
+          id: diagnosticAccessGrants.id,
+          orgId: diagnosticAccessGrants.orgId,
+          deviceOrgId: devicesTable.orgId,
+          siteId: devicesTable.siteId,
+          partnerId: organizations.partnerId,
+        })
+        .from(diagnosticAccessGrants)
+        .innerJoin(devicesTable, eq(devicesTable.id, diagnosticAccessGrants.deviceId))
+        .innerJoin(organizations, eq(organizations.id, diagnosticAccessGrants.orgId))
+        .where(inArray(diagnosticAccessGrants.id, grantIds)),
+    ),
+  );
+  return new Map(rows.map((r) => [
+    r.id,
+    { orgId: r.orgId, deviceOrgId: r.deviceOrgId, siteId: r.siteId, partnerId: r.partnerId ?? null },
+  ]));
+}
+
+/**
+ * "Can `userId` still decide this diagnostic read grant?": the decide core's
+ * own rule (`isEligibleApprover`: an active account holding devices:execute
+ * and approvals:decide for the grant's org, resolved in the org's owning
+ * partner, with access to the device's current site), and the device still
+ * in the grant's org. Memoised per org and site for one request.
+ */
+function makeDiagnosticDecideAuthorizer(
+  userId: string,
+): (target: DiagnosticGrantTarget) => Promise<boolean> {
+  const cache = new Map<string, Promise<boolean>>();
+  return async (target: DiagnosticGrantTarget) => {
+    if (target.deviceOrgId !== target.orgId) return false;
+    const key = `${target.orgId}:${target.siteId}`;
+    let resolved = cache.get(key);
+    if (!resolved) {
+      resolved = isEligibleDiagnosticApprover(
+        userId,
+        { orgId: target.orgId, siteId: target.siteId },
+        target.partnerId,
+      );
+      cache.set(key, resolved);
     }
     return resolved;
   };
 }
 
 /**
- * Per-user live authority over a SUPERVISED AGENT-originated intent (wave 3b
- * Task 6), memoised per intent id for the lifetime of one request — the
- * pending list is already per-user rows, so this runs once per visible agent
- * intent. Delegates to `isAgentIntentDecideAuthorized` (action-and-target
- * authority: the tool's full RBAC mapping AND reach over the intent's
- * concrete target — never `approvals:decide`, never requester identity, which
- * is NULL for a requester-less intent).
+ * THE live-authorization rule for an approval row with no linked intent,
+ * shared by every read surface (`GET /pending`, `GET /pending/count`, the
+ * Recent view, `GET /:id` and `POST /:id/assertion-challenge`) and by
+ * `POST /:id/report-suspicious`:
+ *   - a PAM row: `pam:approve` in the elevation's org and access to its site;
+ *   - a diagnostic read grant row: the decide core's approver rule for it;
+ *   - a row whose target was removed (`targetRemovedAt` set: its PAM
+ *     elevation, grant or execution was deleted, which cleared the link) is
+ *     refused for everyone, because nobody can be shown to hold authority
+ *     over a target that no longer exists (the challenge route answers the
+ *     owner of such a pending row with the decide route's 410 before it gets
+ *     here, #13572);
+ *   - any other row (one linked to an AI tool execution, a dev seed or test
+ *     approval) concerns only the caller and is allowed.
+ * A row whose linked target cannot be read when this runs is refused.
+ * Targets are read in one query per kind for the given rows, so call it once
+ * per page of rows.
  */
-function makeAgentDecideAuthorizer(
+async function makeIntentlessRowAuthorizer(
   userId: string,
-): (intent: LiveAuthzIntent) => Promise<boolean> {
-  const cache = new Map<string, Promise<boolean>>();
-  return (intent: LiveAuthzIntent) => {
-    let resolved = cache.get(intent.id);
-    if (!resolved) {
-      resolved = isAgentIntentDecideAuthorized(userId, intent);
-      cache.set(intent.id, resolved);
+  approvals: readonly (typeof approvalRequests.$inferSelect)[],
+): Promise<(approval: typeof approvalRequests.$inferSelect) => Promise<boolean>> {
+  const intentless = approvals.filter((a) => !a.intentId);
+  const elevationIds = [...new Set(intentless.flatMap((a) => (a.elevationRequestId ? [a.elevationRequestId] : [])))];
+  const grantIds = [...new Set(intentless.flatMap((a) => (a.diagnosticAccessGrantId ? [a.diagnosticAccessGrantId] : [])))];
+  // Sequential: each read opens its own system context.
+  const elevationTargets = await loadElevationTargets(elevationIds);
+  const grantTargets = await loadDiagnosticGrantTargets(grantIds);
+  const pamDecideAuthorizer = makePamDecideAuthorizer(userId);
+  const diagnosticDecideAuthorizer = makeDiagnosticDecideAuthorizer(userId);
+  return async (approval) => {
+    if (approval.targetRemovedAt) return false;
+    if (approval.elevationRequestId) {
+      const target = elevationTargets.get(approval.elevationRequestId);
+      return !!target && pamDecideAuthorizer(target);
     }
-    return resolved;
+    if (approval.diagnosticAccessGrantId) {
+      const target = grantTargets.get(approval.diagnosticAccessGrantId);
+      return !!target && diagnosticDecideAuthorizer(target);
+    }
+    return true;
   };
 }
 
 /**
- * THE live-authorization rule for an intent-linked approval row (spec
- * docs/superpowers/specs/ai-mcp/2026-08-05-tier3-supervised-four-eyes-split-design.md
- * §4.2). Deliberately one function shared by every read surface that can hand
- * back a row's contents — `GET /pending`, `GET /pending/count`, `GET /:id` and
- * `POST /:id/assertion-challenge` — so a demoted approver can never be filtered
- * out of the list yet still fetch the same row's `actionArguments` (script
- * bodies, target user emails, device identifiers) from the detail endpoint, or
- * burn a WebAuthn challenge against it.
- *
- * A row is authorized only when its intent is still 'pending_approval' AND
- * either:
- *   - supervised: the caller is still the intent's requester (the row is
- *     always fanned out to the requester for a supervised intent, but this
- *     re-derives identity rather than trusting row ownership alone); or
- *   - four_eyes: the caller currently still holds `approvals:decide` + org
- *     access for the intent's org — an approver demoted after fan-out must
- *     stop seeing (and being able to act on) the row, exactly like the
- *     decide handler's own stale-approver re-check.
- */
-async function isIntentRowLiveAuthorized(
-  intent: LiveAuthzIntent | null,
-  userId: string,
-  orgDecideAuthorizer: (orgId: string) => Promise<boolean>,
-  agentDecideAuthorizer: (intent: LiveAuthzIntent) => Promise<boolean>,
-): Promise<boolean> {
-  if (!intent || intent.status !== 'pending_approval') return false;
-  return isIntentRowVisibleToUser(intent, userId, orgDecideAuthorizer, agentDecideAuthorizer);
-}
-
-/**
- * The IDENTITY/PERMISSION half of the rule above, with the
- * `status === 'pending_approval'` gate lifted.
- *
- * Split out for the #6022 "Recent" view: a terminal intent (failed, rejected,
- * expired, cancelled, completed) can never be decided again, so the pending
- * gate is not what protects it — the identity and permission checks are, and
- * they are unchanged here. `isIntentRowLiveAuthorized` remains the ONLY rule
- * used by every decide-capable surface (`GET /pending`, `/pending/count`,
- * `GET /:id`, `POST /:id/assertion-challenge`); this function is used solely
- * by the read-only recent listing, so widening visibility to already-decided
- * rows can never widen the ability to act on one.
- */
-async function isIntentRowVisibleToUser(
-  intent: LiveAuthzIntent | null,
-  userId: string,
-  orgDecideAuthorizer: (orgId: string) => Promise<boolean>,
-  agentDecideAuthorizer: (intent: LiveAuthzIntent) => Promise<boolean>,
-): Promise<boolean> {
-  if (!intent) return false;
-  // Wave 3b: an AGENT-originated intent has no requester, so the supervised
-  // identity rule below can never authorize anyone for it. Supervised agent
-  // rows are fanned out to action-and-target-eligible humans and re-checked
-  // per user here; four_eyes agent rows keep the unchanged org
-  // approvals:decide rule. (`!= null` on purpose: never routes a legacy row
-  // whose projection lacks the column into the agent branch.)
-  //
-  // Tool catalog W04 (#5219): a FLOW-originated intent (`requestingFlowRunId`
-  // set) is the same requester-less shape and takes the same branch —
-  // supervised → the action-and-target pool (the decide core's own branch,
-  // decideApprovalRequest.ts), four_eyes → org approvals:decide. Left on the
-  // human rule it matched `requestedByUserId (NULL) === userId` for nobody.
-  if (intent.requestingAgentRunId != null || intent.requestingFlowRunId != null) {
-    if (intent.approvalScope !== 'supervised') return orgDecideAuthorizer(intent.orgId);
-    return agentDecideAuthorizer(intent);
-  }
-  if (intent.approvalScope === 'supervised') return intent.requestedByUserId === userId;
-  return orgDecideAuthorizer(intent.orgId);
-}
-
-/**
- * Single-row form of the rule above, for the surfaces that read ONE
+ * Single-row form of `isIntentRowLiveAuthorized`
+ * (`services/approvals/liveAuthorization.ts`), for the surfaces that read ONE
  * already-owned approval row rather than the caller's whole queue. Loads the
  * linked intent under system scope (same reason the pending join does) and
  * returns both the verdict and the intent's scope so the caller can serialize
  * it without a second read.
  *
- * A row with NO intent — executionId-linked (legacy AI SDK flow),
- * elevationRequestId-linked (PAM), or a plain dev-seed row with none of the
- * three; the `approval_requests_one_source_chk` constraint permits at most one
- * of execution_id / elevation_request_id / intent_id to be set, and permits
- * all three to be NULL — has no scope/live-authz story to re-check and is
- * authorized unchanged.
+ * A row with NO intent (the `approval_requests_one_source_chk` constraint
+ * permits at most one of its source links) takes the intent-less rule
+ * (`makeIntentlessRowAuthorizer`): a PAM row or a diagnostic read grant row
+ * is authorized only while the caller could still decide it.
  */
 async function resolveRowLiveAuthorization(
   row: typeof approvalRequests.$inferSelect,
   userId: string,
-  partnerId: string | null,
 ): Promise<{
   authorized: boolean;
   approvalScope: ActionIntentApprovalScope | null;
   attribution: IntentAttribution;
   targetRef: IntentTargetRef | null;
+  actionName: string | null;
 }> {
-  if (!row.intentId) return { authorized: true, approvalScope: null, attribution: null, targetRef: null };
+  if (!row.intentId) {
+    const authorized = await (await makeIntentlessRowAuthorizer(userId, [row]))(row);
+    return { authorized, approvalScope: null, attribution: null, targetRef: null, actionName: null };
+  }
   const intentId = row.intentId;
   const intent = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
@@ -340,7 +368,7 @@ async function resolveRowLiveAuthorization(
   const authorized = await isIntentRowLiveAuthorized(
     intent,
     userId,
-    makeOrgDecideAuthorizer(userId, partnerId),
+    makeOrgDecideAuthorizer(userId),
     makeAgentDecideAuthorizer(userId),
   );
   return {
@@ -348,8 +376,24 @@ async function resolveRowLiveAuthorization(
     approvalScope: intent?.approvalScope ?? null,
     attribution: toIntentAttribution(intent),
     targetRef: toIntentTargetRef(intent),
+    actionName: intent?.actionName ?? null,
   };
 }
+
+/**
+ * W03b (plan D2 "Approvals views", D11): a Wisp proposal Breeze's policy
+ * decided (`decided_via = 'policy'`, `wisp_unattended_reason = 'authorized'`)
+ * while it is authorised or being sent. The decision expired every person's
+ * request for it in the same transaction, so nobody can decide it any more:
+ * Pending (and so `GET /pending/count`) no longer lists it, and Recent lists
+ * it as a read-only entry (`wispHandled`).
+ */
+const wispInProgressIntent = and(
+  eq(actionIntents.triggerKind, 'wisp_assessment'),
+  eq(actionIntents.decidedVia, 'policy'),
+  eq(actionIntents.wispUnattendedReason, WISP_UNATTENDED_AUTHORIZED),
+  inArray(actionIntents.status, ['approved', 'executing']),
+);
 
 /**
  * The full, already-live-authorized set of this caller's pending approval
@@ -368,7 +412,6 @@ async function resolveRowLiveAuthorization(
  */
 async function fetchAuthorizedPendingApprovals(
   userId: string,
-  partnerId: string | null,
 ): Promise<AuthorizedApproval[]> {
   const rows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() =>
@@ -379,19 +422,26 @@ async function fetchAuthorizedPendingApprovals(
         .where(
           and(
             eq(approvalRequests.userId, userId),
-            eq(approvalRequests.status, 'pending'),
-            gt(approvalRequests.expiresAt, new Date()),
+            isNull(approvalRequests.targetRemovedAt),
+            // W03b (D2, D11; wave map C8): a Wisp attempt Breeze's policy
+            // decided is never listed here: its requests were expired by the
+            // decision, and its read-only entry lives in Recent only.
+            and(eq(approvalRequests.status, 'pending'), gt(approvalRequests.expiresAt, new Date())),
           ),
         )
         .orderBy(desc(approvalRequests.createdAt), desc(approvalRequests.id)),
     ),
   );
 
-  const orgDecideAuthorizer = makeOrgDecideAuthorizer(userId, partnerId);
+  const orgDecideAuthorizer = makeOrgDecideAuthorizer(userId);
   const agentDecideAuthorizer = makeAgentDecideAuthorizer(userId);
+  const intentlessRowAuthorizer = await makeIntentlessRowAuthorizer(userId, rows.map(({ approval }) => approval));
   const authorized: AuthorizedApproval[] = [];
   for (const { approval, intent } of rows) {
     if (!approval.intentId) {
+      // A PAM or diagnostic read grant row is offered only to a caller who
+      // can still decide it.
+      if (!(await intentlessRowAuthorizer(approval))) continue;
       authorized.push({ approval, approvalScope: null, attribution: null, targetRef: null });
       continue;
     }
@@ -405,6 +455,46 @@ async function fetchAuthorizedPendingApprovals(
     }
   }
   return authorized;
+}
+
+/**
+ * The read-only Wisp line of a row (W03b, D11): non-null only for a Wisp
+ * attempt Breeze's policy decided. `in_progress` while it is authorised or
+ * being sent, then `ended` with the outcome's sentence. While it is non-null
+ * the row offers no Approve or Decline.
+ */
+type WispHandled = { state: 'in_progress' | 'ended'; sentence: string } | null;
+
+async function wispHandledLines(page: AuthorizedApproval[]): Promise<Map<string, NonNullable<WispHandled>>> {
+  const lines = new Map<string, NonNullable<WispHandled>>();
+  const wisp = page.filter((r): r is AuthorizedApproval & { intent: ActionIntent } =>
+    r.intent != null && isPolicyAuthorizedWispAttempt(r.intent));
+  if (wisp.length === 0) return lines;
+  const deviceIds = [...new Set(wisp.map((r) => r.intent.scopeDeviceId).filter((id): id is string => id !== null))];
+  const deviceRows = deviceIds.length === 0 ? [] : await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ id: devicesTable.id, orgId: devicesTable.orgId, displayName: devicesTable.displayName, hostname: devicesTable.hostname })
+        .from(devicesTable)
+        .where(inArray(devicesTable.id, deviceIds)),
+    ),
+  );
+  const byId = new Map(deviceRows.map((d) => [d.id, d]));
+  const needsReason = wisp.some((r) => wispAttemptOutcome(r.intent) === 'withdrawn');
+  const reasonInWords = needsReason
+    ? (await import('../services/wisp/unattendedDelivery')).wispWithdrawalReasonInWords
+    : () => 'a check before sending did not pass';
+  for (const { approval, intent } of wisp) {
+    const device = intent.scopeDeviceId ? byId.get(intent.scopeDeviceId) : undefined;
+    // A device that has since left the intent's org is not named.
+    const names = wispRestartNames(intent.arguments, device && device.orgId === intent.orgId ? device : null);
+    const inProgress = wispAttemptOutcome(intent) === 'in_progress';
+    lines.set(approval.id, {
+      state: inProgress ? 'in_progress' : 'ended',
+      sentence: wispAttemptSentence(intent, names, reasonInWords),
+    });
+  }
+  return lines;
 }
 
 /**
@@ -426,7 +516,6 @@ async function fetchAuthorizedPendingApprovals(
  */
 async function fetchAuthorizedRecentApprovals(
   userId: string,
-  partnerId: string | null,
   limit: number,
 ): Promise<AuthorizedApproval[]> {
   const rows = await runOutsideDbContext(() =>
@@ -438,12 +527,17 @@ async function fetchAuthorizedRecentApprovals(
         .where(
           and(
             eq(approvalRequests.userId, userId),
+            // A row whose target was removed is listed to nobody.
+            isNull(approvalRequests.targetRemovedAt),
             // Intent-linked rows: the intent reached a terminal status.
             // Unlinked rows (PAM / legacy execution-linked / dev seed) have no
             // intent lifecycle, so fall back to the approval row's own status.
             or(
               inArray(actionIntents.status, [...TERMINAL_INTENT_STATUSES]),
               and(isNull(approvalRequests.intentId), ne(approvalRequests.status, 'pending')),
+              // W03b (D2): a Wisp attempt Breeze's policy decided, while it is
+              // authorised or being sent: a read-only "in progress" entry.
+              wispInProgressIntent,
             ),
           ),
         )
@@ -456,12 +550,16 @@ async function fetchAuthorizedRecentApprovals(
     ),
   );
 
-  const orgDecideAuthorizer = makeOrgDecideAuthorizer(userId, partnerId);
+  const orgDecideAuthorizer = makeOrgDecideAuthorizer(userId);
   const agentDecideAuthorizer = makeAgentDecideAuthorizer(userId);
+  const intentlessRowAuthorizer = await makeIntentlessRowAuthorizer(userId, rows.map(({ approval }) => approval));
   const authorized: AuthorizedApproval[] = [];
   for (const { approval, intent } of rows) {
     if (authorized.length >= limit) break;
     if (!approval.intentId) {
+      // The pending list's rule for a row with no intent: a PAM or diagnostic
+      // read grant row is listed only to a caller who could still decide it.
+      if (!(await intentlessRowAuthorizer(approval))) continue;
       authorized.push({ approval, approvalScope: null, attribution: null, targetRef: null, intent: null });
       continue;
     }
@@ -560,23 +658,46 @@ async function serializePage(page: AuthorizedApproval[]) {
   // the page's batched lookups so a page with no orgId at all (every row
   // intent-less) never issues it at all.
   const orgNames = await lookupOrgNames(page.map(({ targetRef }) => targetRef?.orgId ?? null));
-  return page.map(({ approval, approvalScope, attribution, targetRef, intent }) =>
-    serialize(
-      approval,
-      (approval.executionId && tenants.get(approval.executionId)) || null,
-      approvalScope,
-      attribution,
-      targetDevices.get(approval.id) ?? null,
-      targetRef?.orgId ?? null,
-      (targetRef?.orgId && orgNames.get(targetRef.orgId)) || null,
-      toIntentOutcome(intent ?? null, approval),
-    ),
-  );
+  // A row raised from a Breeze AI chat (a per-step tool approval or an action
+  // plan) has no intent: its organization is its AI session's (#12939).
+  const executionOrgs = await lookupExecutionOrgs(page.map((r) => r.approval));
+  // W03b (D2, D11): the read-only line of a Wisp attempt Breeze's policy decided.
+  const wispLines = await wispHandledLines(page);
+  // #4176 W05: a diagnosis card (a ticket_work run's intent) links to its
+  // ticket. One query per page.
+  const ticketRefs = await lookupTicketWorkRefs(page.map(({ approval, targetRef }) => ({
+    key: approval.id,
+    runId: targetRef?.requestingAgentRunId ?? null,
+    orgId: targetRef?.orgId ?? null,
+  })));
+  return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
+    const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
+    const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
+    const orgName = targetRef
+      ? (targetRef.orgId && orgNames.get(targetRef.orgId)) || null
+      : executionOrg?.orgName ?? null;
+    const wispHandled = wispLines.get(approval.id) ?? null;
+    const outcome = toIntentOutcome(intent ?? null, approval);
+    return {
+      ...serialize(
+        approval,
+        (approval.executionId && tenants.get(approval.executionId)) || null,
+        approvalScope,
+        attribution,
+        targetDevices.get(approval.id) ?? null,
+        orgId,
+        orgName,
+        // A policy-decided Wisp attempt that ended says so in D11's words.
+        outcome && wispHandled?.state === 'ended' ? { ...outcome, reason: wispHandled.sentence } : outcome,
+      ),
+      wispHandled,
+      ticket: ticketRefs.get(approval.id) ?? null,
+    };
+  });
 }
 
 approvalRoutes.get('/pending', async (c) => {
   const userId = c.get('auth').user.id;
-  const partnerId = c.get('auth').partnerId ?? null;
 
   const requestedLimit = Number(c.req.query('limit'));
   const limit =
@@ -595,11 +716,11 @@ approvalRoutes.get('/pending', async (c) => {
   // decision time, not creation time), so it always returns `nextCursor: null`.
   const recentView = c.req.query('view') === 'recent';
   if (recentView) {
-    const rows = await fetchAuthorizedRecentApprovals(userId, partnerId, Math.min(limit, RECENT_PAGE_MAX));
+    const rows = await fetchAuthorizedRecentApprovals(userId, Math.min(limit, RECENT_PAGE_MAX));
     return c.json({ approvals: await serializePage(rows), nextCursor: null });
   }
 
-  const authorized = await fetchAuthorizedPendingApprovals(userId, partnerId);
+  const authorized = await fetchAuthorizedPendingApprovals(userId);
   const afterCursor = cursor
     ? authorized.filter((r) => isAfterPendingCursor(r.approval, cursor))
     : authorized;
@@ -623,14 +744,13 @@ approvalRoutes.get('/pending', async (c) => {
  * (#11677), which says how many are waiting and nothing about them. Opens its
  * own system context (`runOutsideDbContext`), so call it outside any held one.
  */
-export async function countAuthorizedPendingApprovals(userId: string, partnerId: string | null): Promise<number> {
-  return (await fetchAuthorizedPendingApprovals(userId, partnerId)).length;
+export async function countAuthorizedPendingApprovals(userId: string): Promise<number> {
+  return (await fetchAuthorizedPendingApprovals(userId)).length;
 }
 
 approvalRoutes.get('/pending/count', async (c) => {
   const userId = c.get('auth').user.id;
-  const partnerId = c.get('auth').partnerId ?? null;
-  return c.json({ count: await countAuthorizedPendingApprovals(userId, partnerId) });
+  return c.json({ count: await countAuthorizedPendingApprovals(userId) });
 });
 
 const denySchema = z.object({
@@ -715,6 +835,10 @@ const BATCH_ID_CAP = 200;
 const batchTargetSchema = z.object({
   approvalRequestIds: z.array(z.string().min(1)).min(1).max(BATCH_ID_CAP),
   decision: z.enum(['approved', 'denied']),
+  // Omitted = `same_org`, so existing callers (web, mobile) are unchanged.
+  // `cross_org` must be sent to BOTH routes: it is folded into the challenge
+  // key, so a challenge minted under one scope never verifies under the other.
+  scope: z.enum(['same_org', 'cross_org']).optional(),
 });
 const batchDecideSchema = batchTargetSchema.extend({
   reason: z.string().max(500).optional(),
@@ -746,11 +870,22 @@ approvalRoutes.post(
     }
     const userId = auth.user.id;
     const { approvalRequestIds, decision } = c.req.valid('json');
+    const scope = c.req.valid('json').scope ?? 'same_org';
 
-    const loaded = await loadHomogeneousBatch(userId, approvalRequestIds);
+    const loaded = await loadHomogeneousBatch(
+      userId,
+      approvalRequestIds,
+      scope === 'cross_org' ? { scope, auth } : {},
+    );
     if (!loaded.ok) return c.json(loaded.body, loaded.httpStatus as 422);
 
-    const challengeKey = batchAssertionKey(loaded.ids, decision);
+    // The decide would refuse this approve for want of the session MFA claim,
+    // so do not send the approver through a ceremony that cannot succeed.
+    if (decision === 'approved' && batchRequiresSessionMfa(loaded) && !hasSatisfiedMfa(auth)) {
+      return c.json({ ...SESSION_MFA_REQUIRED_BODY }, 403);
+    }
+
+    const challengeKey = batchAssertionKey(loaded.ids, decision, scope);
 
     // Identical device query to the single-card challenge route: the caller's
     // active platform approver devices (the userId predicate is
@@ -810,6 +945,7 @@ approvalRoutes.post('/batch/decide', zValidator('json', batchDecideSchema), asyn
   const outcome = await decideApprovalBatch(auth, {
     approvalRequestIds: body.approvalRequestIds,
     decision: body.decision,
+    scope: body.scope,
     reason: body.reason,
     proof: body.proof,
   });
@@ -819,7 +955,6 @@ approvalRoutes.post('/batch/decide', zValidator('json', batchDecideSchema), asyn
 
 approvalRoutes.get('/:id', async (c) => {
   const userId = c.get('auth').user.id;
-  const partnerId = c.get('auth').partnerId ?? null;
   const id = c.req.param('id');
   if (!id) return c.json({ error: 'Bad request' }, 400);
   const [row] = await db
@@ -836,7 +971,7 @@ approvalRoutes.get('/:id', async (c) => {
   // demoted after fan-out (or a supervised row whose intent already settled)
   // must not be able to read them just because the row is still theirs.
   // Indistinguishable-from-missing 404, matching the not-found branch above.
-  const live = await resolveRowLiveAuthorization(row, userId, partnerId);
+  const live = await resolveRowLiveAuthorization(row, userId);
   if (!live.authorized) return c.json({ error: 'Not found' }, 404);
 
   const tenants = await lookupCustomerTenants([row]);
@@ -854,6 +989,29 @@ approvalRoutes.get('/:id', async (c) => {
   });
 });
 
+// W07 (#4176): the exact text of an AI reply card, for the approver to read
+// before deciding. Same ownership + live-authorization rule as GET /:id; a row
+// the caller cannot see, or one that is not a ticket reply, is an
+// indistinguishable 404.
+approvalRoutes.get('/:id/ticket-reply', async (c) => {
+  const userId = c.get('auth').user.id;
+  const id = c.req.param('id');
+  if (!id) return c.json({ error: 'Bad request' }, 400);
+  const [row] = await db
+    .select()
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.id, id), eq(approvalRequests.userId, userId)));
+  if (!row || !row.intentId) return c.json({ error: 'Not found' }, 404);
+
+  const live = await resolveRowLiveAuthorization(row, userId);
+  if (!live.authorized || live.actionName !== TICKET_REPLY_INTENT_ACTION) {
+    return c.json({ error: 'Not found' }, 404);
+  }
+  const orgId = live.targetRef?.orgId;
+  if (!orgId) return c.json({ error: 'Not found' }, 404);
+  return c.json({ data: await ticketReplyApprovalDetail(row.intentId, orgId) });
+});
+
 // Phase 2: issue a short-lived (120s) WebAuthn assertion challenge bound to
 // {approvalId,userId} so the technician can satisfy a Windows-Hello / Touch-ID
 // step-up before approving. allowCredentials is the caller's active platform
@@ -861,7 +1019,6 @@ approvalRoutes.get('/:id', async (c) => {
 // and the console falls back to an L1 (session-tap) approval — P2 is opt-in.
 approvalRoutes.post('/:id/assertion-challenge', async (c) => {
   const userId = c.get('auth').user.id;
-  const partnerId = c.get('auth').partnerId ?? null;
   const id = c.req.param('id');
   if (!id) return c.json({ error: 'Bad request' }, 400);
 
@@ -877,11 +1034,26 @@ approvalRoutes.post('/:id/assertion-challenge', async (c) => {
     );
   if (!existing) return c.json({ error: 'Not found' }, 404);
 
+  // #13572: the caller's own pending row whose target was removed. The
+  // live-authorization rule below refuses such a row for everyone (there is no
+  // target left to hold authority over), so this would be a bare 404 and the
+  // web would report a failed verification for an approve that can never
+  // succeed. Answer what the decide route answers for the same row instead,
+  // behind the same gates it passes first: an interactive session, and the
+  // caller's own row, still pending (the lookup above). A caller who does not
+  // own the row, or is not an interactive session, still gets the 404, so
+  // this tells nobody more than the decide route already tells them. Nothing
+  // is minted.
+  if (existing.targetRemovedAt) {
+    if (!isInteractiveUserSession(c.get('auth'))) return c.json({ error: 'Not found' }, 404);
+    return respond(c, targetRemovedRefusal());
+  }
+
   // Same live-authorization filter `/pending` and `GET /:id` apply. Ordered
   // BEFORE the challenge is minted for the same reason the decide handler
   // orders its stale-approver re-check ahead of the assurance proof: a caller
   // who can no longer act on this row must never consume a challenge/nonce.
-  const live = await resolveRowLiveAuthorization(existing, userId, partnerId);
+  const live = await resolveRowLiveAuthorization(existing, userId);
   if (!live.authorized) return c.json({ error: 'Not found' }, 404);
 
   // Caller's active platform approver devices (RLS scopes to the user; the
@@ -954,6 +1126,35 @@ approvalRoutes.post('/:id/approve', async (c) => {
     stepUpGrantId = parsed.data;
   }
 
+  // W03 (#5612): the script-proposal card submits the STRICT patterns the
+  // approver ticked. Shape-checked here so a malformed array is a 400 rather
+  // than a silently-dropped acknowledgement the approver believes they granted
+  // (same reasoning as unknownSecurityPatternDescriptions in
+  // scriptSecurityAcknowledgement.ts). Resolution against strict_hits, the
+  // scripts:write + MFA bar and the 422s live in the decide core. Checked
+  // before the password and the code below, so a malformed body spends neither.
+  let acknowledgedPatterns: string[] | undefined;
+  if (raw && raw.acknowledgedPatterns !== undefined) {
+    const parsed = acknowledgedPatternsSchema.safeParse(raw.acknowledgedPatterns);
+    if (!parsed.success) return c.json({ error: 'Invalid acknowledgedPatterns' }, 400);
+    acknowledgedPatterns = parsed.data;
+  }
+
+  const sentPassword = Boolean(raw && typeof raw.reauthPassword === 'string' && raw.reauthPassword.length > 0);
+  const sentCode = Boolean(raw && typeof raw.reauthMfaCode === 'string' && raw.reauthMfaCode.length > 0);
+
+  // A password or a code is checked against a per-user attempt limit, and a
+  // code is used up once accepted. Before checking either, run the decide
+  // core's own first checks (a human session; the caller's row, still pending
+  // and not expired) and answer with its refusal, so a request it would refuse
+  // anyway spends nothing. The decide core runs the same checks again below.
+  let codeCanCount = false;
+  if (sentPassword || sentCode) {
+    const decidable = await loadDecidableApprovalRow(c.get('auth'), c.req.param('id'));
+    if ('refusal' in decidable) return respond(c, decidable.refusal);
+    codeCanCount = approveCodeCanCount(decidable.row);
+  }
+
   // L4 (critical) re-auth: the client may include a fresh `reauthPassword` to
   // satisfy the critical-tier re-authentication factor (spec §5). Verified
   // server-side here — a bad/rate-limited password short-circuits with the
@@ -961,7 +1162,11 @@ approvalRoutes.post('/:id/approve', async (c) => {
   // which only matters for a critical approval (it then 401s 'reauth_required'
   // so the client knows to collect the password and retry).
   let reauthVerified = false;
-  if (raw && typeof raw.reauthPassword === 'string' && raw.reauthPassword.length > 0) {
+  // Set only below, after requireFreshMfaStepUp accepted a fresh code for
+  // this user: the code then also counts as the decision's second factor
+  // (alongside the session's MFA claim). Never read from the body.
+  let decisionMfa: DecisionMfaVerification | undefined;
+  if (sentPassword) {
     const reauthError = await requireCurrentPasswordStepUp(
       c,
       c.get('auth').user.id,
@@ -970,9 +1175,14 @@ approvalRoutes.post('/:id/approve', async (c) => {
     );
     if (reauthError) return reauthError;
     reauthVerified = true;
-  } else if (raw && typeof raw.reauthMfaCode === 'string' && raw.reauthMfaCode.length > 0) {
-    // Login-MFA (TOTP) fallback for SSO-only / passwordless accounts that have
-    // no password to satisfy the password step-up above.
+  }
+  // Verified even beside a password: a password is not a second factor, so a
+  // code sent with one is still what satisfies the second-factor rule. Not
+  // checked for a row where no code can change the outcome (approveCodeCanCount):
+  // there it would only be used up.
+  if (sentCode && codeCanCount) {
+    // Login-MFA (TOTP) code: the critical-tier re-auth for accounts with no
+    // password, and the second factor for this decision.
     const reauthError = await requireFreshMfaStepUp(
       c,
       c.get('auth').user.id,
@@ -981,19 +1191,7 @@ approvalRoutes.post('/:id/approve', async (c) => {
     );
     if (reauthError) return reauthError;
     reauthVerified = true;
-  }
-
-  // W03 (#5612): the script-proposal card submits the STRICT patterns the
-  // approver ticked. Shape-checked here so a malformed array is a 400 rather
-  // than a silently-dropped acknowledgement the approver believes they granted
-  // (same reasoning as unknownSecurityPatternDescriptions in
-  // scriptSecurityAcknowledgement.ts). Resolution against strict_hits, the
-  // scripts:write + MFA bar and the 422s live in the decide core.
-  let acknowledgedPatterns: string[] | undefined;
-  if (raw && raw.acknowledgedPatterns !== undefined) {
-    const parsed = acknowledgedPatternsSchema.safeParse(raw.acknowledgedPatterns);
-    if (!parsed.success) return c.json({ error: 'Invalid acknowledgedPatterns' }, 400);
-    acknowledgedPatterns = parsed.data;
+    decisionMfa = recordDecisionMfaVerification(c.get('auth').user.id);
   }
 
   return respond(
@@ -1004,6 +1202,7 @@ approvalRoutes.post('/:id/approve', async (c) => {
       status: 'approved',
       proof,
       reauthVerified,
+      decisionMfa,
       stepUpGrantId,
       acknowledgedPatterns,
     }),
@@ -1123,6 +1322,16 @@ approvalRoutes.post('/:id/report-suspicious', async (c) => {
     .where(and(eq(approvalRequests.id, id), eq(approvalRequests.userId, userId)));
 
   if (!existing) return c.json({ error: 'Not found' }, 404);
+
+  // A PAM or diagnostic read grant row is reported only by a caller who could
+  // still decide it, the rule every read route applies (a report denies a
+  // diagnostic grant for every approver). Others get the same 404 as a
+  // missing row. An intent row keeps the deny rule: any of its approvers may
+  // refuse it.
+  if (!existing.intentId) {
+    const live = await resolveRowLiveAuthorization(existing, userId);
+    if (!live.authorized) return c.json({ error: 'Not found' }, 404);
+  }
 
   // Set when the intent CAS below matched ZERO rows — i.e. a concurrent decide
   // (or the reaper) already moved the intent out of 'pending_approval'. On an
@@ -1630,6 +1839,48 @@ async function lookupCustomerTenants(
     }
   }
   return map;
+}
+
+/**
+ * Resolve the organization (id and display name) of every approval row on a
+ * page that is linked to an AI tool execution and to nothing else: a request
+ * raised from a Breeze AI chat, per step or for an action plan. Walks
+ * executionId -> ai_tool_executions.sessionId -> ai_sessions.orgId ->
+ * organizations in ONE query for the page (no N+1).
+ *
+ * Read in the request's own DB access context, like `lookupCustomerTenants`
+ * above, not under system scope: row level security on ai_sessions and
+ * organizations decides what is returned, so a row is named only with an
+ * organization the caller's session can read. The row itself is listed by the
+ * unchanged rule (`makeIntentlessRowAuthorizer`: it concerns only its owner);
+ * this lookup only names it. A row whose session or organization the caller's
+ * session cannot read is absent from the map and serializes `orgId: null`,
+ * `orgName: null`, as before.
+ */
+async function lookupExecutionOrgs(
+  rows: (typeof approvalRequests.$inferSelect)[],
+): Promise<Map<string, { orgId: string; orgName: string }>> {
+  const executionIds = [
+    ...new Set(
+      rows
+        .filter((r) => r.executionId && !r.intentId && !r.elevationRequestId && !r.diagnosticAccessGrantId)
+        .map((r) => r.executionId as string),
+    ),
+  ];
+  if (executionIds.length === 0) return new Map();
+
+  const joined = await db
+    .select({
+      executionId: aiToolExecutions.id,
+      orgId: organizations.id,
+      orgName: organizations.name,
+    })
+    .from(aiToolExecutions)
+    .innerJoin(aiSessions, eq(aiSessions.id, aiToolExecutions.sessionId))
+    .innerJoin(organizations, eq(organizations.id, aiSessions.orgId))
+    .where(inArray(aiToolExecutions.id, executionIds));
+
+  return new Map(joined.map((row) => [row.executionId, { orgId: row.orgId, orgName: row.orgName }]));
 }
 
 /**

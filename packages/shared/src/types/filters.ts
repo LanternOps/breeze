@@ -75,6 +75,8 @@ export interface FilterFieldDefinition {
   type: FilterFieldType;
   operators: FilterOperator[];
   enumValues?: string[];
+  /** Display text per enum value, when the value is an id. */
+  enumLabels?: Record<string, string>;
   description?: string;
   computed?: boolean;
 }

@@ -15,6 +15,7 @@ import {
   L4_TRUSTED_PLATFORM_BOUND_BASES,
 } from './authenticatorAssurance';
 import type { AssuranceDecision } from './authenticatorAssurance';
+import { stepUpRequiredBody } from './stepUpRequiredBody';
 import type { PlatformBoundBasis } from '../db/schema/authenticatorDevices';
 import * as anomalyMetrics from './anomalyMetrics';
 
@@ -157,6 +158,23 @@ describe('assertApprovalAssurance (Phase 2: verify a presented proof, non-blocki
     expect(d.authenticatorDeviceId).toBeNull();
     expect(mockDb.select).not.toHaveBeenCalled();
     expect(mockVerify).not.toHaveBeenCalled();
+  });
+
+  it('an approve reads the policy BEFORE verifying a proof: a policy-read fault spends no challenge', async () => {
+    setupDbMocks({ id: 'dev-1', credentialId: 'cred-123', publicKey: 'pub', signCount: 2, transports: ['internal'] });
+    mockVerify.mockResolvedValue({ verified: true, newSignCount: 5 });
+    mockConsumeNonce.mockResolvedValue({ nonce: 'server-nonce-xyz', issuedAt: Date.now() });
+    mockLoadPolicy.mockRejectedValueOnce(new Error('pool exhausted')).mockRejectedValueOnce(new Error('pool exhausted'));
+
+    await expect(
+      assertApprovalAssurance({ approvalId: 'appr-1', userId: 'user-1', riskTier: 'high', proof: PROOF, decision: 'approved' }),
+    ).rejects.toThrow('pool exhausted');
+    await expect(
+      assertApprovalAssurance({ approvalId: 'appr-1', userId: 'user-1', riskTier: 'high', proof: mobileProof(), decision: 'approved' }),
+    ).rejects.toThrow('pool exhausted');
+
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockConsumeNonce).not.toHaveBeenCalled();
   });
 
   it('valid proof → webauthn_platform / level 2, device id, signCount bumped', async () => {
@@ -707,6 +725,28 @@ describe('assertApprovalAssurance — L3 recency + L4 re-auth (no PIN)', () => {
         ),
       ).rejects.toThrow(StepUpRequiredError);
       expect(mockRecordL4Basis).toHaveBeenCalledWith('legacy_unattested', 'denied');
+    });
+
+    // #13278: the 403 must let a client tell "registered but not attested"
+    // from "not registered". The reason is the case distinction and nothing else.
+    it.each([
+      ['untrusted basis', { isPlatformBound: true, platformBoundBasis: 'legacy_unattested', attestationVerifiedAt: null }],
+      ['not platform-bound', { isPlatformBound: false, platformBoundBasis: 'ios_se_p256_app_attest', attestationVerifiedAt: new Date() }],
+    ] as const)('tags the step-up refusal device_not_attested (%s)', async (_label, device) => {
+      const err = await assertApprovalAssurance(criticalCtx({ reauth: true, ...device })).catch((e) => e);
+      expect(err).toBeInstanceOf(StepUpRequiredError);
+      expect(err).toMatchObject({ requiredLevel: 4, achievedLevel: 3, reason: 'device_not_attested' });
+      expect(stepUpRequiredBody(err)).toEqual({
+        error: 'step_up_required',
+        requiredLevel: 4,
+        reason: 'device_not_attested',
+      });
+    });
+
+    it('carries no reason when the approve had no device proof at all (not registered)', async () => {
+      const err = new StepUpRequiredError(4, 1);
+      expect(err.reason).toBeUndefined();
+      expect(stepUpRequiredBody(err)).toEqual({ error: 'step_up_required', requiredLevel: 4 });
     });
 
     it('records an allowed outcome for a trusted basis', async () => {

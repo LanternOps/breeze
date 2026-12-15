@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -16,9 +17,6 @@ import (
 	agentws "github.com/breeze-rmm/agent/internal/websocket"
 	"github.com/breeze-rmm/agent/internal/workspaceindex"
 )
-
-// crawlConfigAbsentBackoff mirrors workspaceindex/loop.go moduleAbsentBackoff.
-const crawlConfigAbsentBackoff = 6 * time.Hour
 
 // simulatedUptime is added to run time for the heartbeat's uptime field.
 const simulatedUptime = 72 * time.Hour
@@ -48,9 +46,12 @@ type Agent struct {
 	rng   *rand.Rand
 
 	commands chan agentws.Command
-	seenMu   sync.Mutex
-	seen     map[string]struct{}
-	inflight sync.WaitGroup
+	// unifiWake carries a heartbeat's unifi_collectors_assigned hint to the
+	// idle unifi loop; one pending signal at most.
+	unifiWake chan struct{}
+	seenMu    sync.Mutex
+	seen      map[string]struct{}
+	inflight  sync.WaitGroup
 }
 
 // NewAgent builds one agent. reenroll, when set, replaces an identity the
@@ -59,10 +60,11 @@ func NewAgent(cfg *Config, rec *Recorder, id Identity, reenroll func(context.Con
 	seed := uint64(id.Index) + 1
 	a := &Agent{
 		cfg: cfg, rec: rec, id: id, reenroll: reenroll,
-		client:   newAgentHTTPClient(rec, cfg.RequestTimeout),
-		rng:      rand.New(rand.NewPCG(seed, 0x5eed)),
-		commands: make(chan agentws.Command, 16),
-		seen:     map[string]struct{}{},
+		client:    newAgentHTTPClient(rec, cfg.RequestTimeout),
+		rng:       rand.New(rand.NewPCG(seed, 0x5eed)),
+		commands:  make(chan agentws.Command, 16),
+		unifiWake: make(chan struct{}, 1),
+		seen:      map[string]struct{}{},
 	}
 	if isLegacy(cfg, id.Index) {
 		a.client.Transport = &stripRetryAfter{base: a.client.Transport}
@@ -129,6 +131,12 @@ func (a *Agent) agentPath(action string) string {
 	return "/api/v1/agents/" + a.identity().AgentID + "/" + action
 }
 
+// workspacePath is the workspace-index request path the real agent sends: the
+// default endpoint base carries the agent ID (#12690).
+func (a *Agent) workspacePath(action string) string {
+	return workspaceindex.DefaultEndpointBase + "/" + url.PathEscape(a.identity().AgentID) + "/" + action
+}
+
 // send is one agent HTTP call through the agent's own retry wrapper.
 func (a *Agent) send(ctx context.Context, method, path string, payload any) (*http.Response, []byte, error) {
 	headers := http.Header{"Authorization": {"Bearer " + a.identity().AuthToken}}
@@ -157,11 +165,28 @@ func (a *Agent) recordOutcome(ctx context.Context, route string, resp *http.Resp
 	if ctx.Err() != nil {
 		return
 	}
-	status := 0
+	a.rec.ObserveOutcome(route, time.Now(), outcomeOfResult(route, resp, err))
+}
+
+// outcomeOfResult is outcomeOK for what httputil.Do returned. Do reports a
+// retryable status (503) as an error with no response, so the status is read
+// back from that error; otherwise crawl-config's 503 would count as a failure.
+func outcomeOfResult(route string, resp *http.Response, err error) bool {
 	if resp != nil {
-		status = resp.StatusCode
+		return outcomeOK(route, resp.StatusCode, err)
 	}
-	a.rec.ObserveOutcome(route, time.Now(), outcomeOK(route, status, err))
+	if rse, ok := finalRetryableStatus(err); ok {
+		return outcomeOK(route, rse.StatusCode, nil)
+	}
+	return outcomeOK(route, 0, err)
+}
+
+// finalRetryableStatus returns err as the retryable-status answer httputil.Do
+// ended on. It does not search the chain: Do wraps an earlier 503 into a later
+// transport or context error, and that is not the server's final answer.
+func finalRetryableStatus(err error) (*httputil.RetryableStatusError, bool) {
+	rse, ok := err.(*httputil.RetryableStatusError) //nolint:errorlint // direct match on purpose, see above
+	return rse, ok
 }
 
 func (a *Agent) sendAsync(ctx context.Context, method, action string, payload any) {
@@ -238,6 +263,12 @@ func (a *Agent) heartbeat(ctx context.Context) int {
 		a.rec.HeartbeatOK(a.identity().Index, time.Now())
 		var hr heartbeat.HeartbeatResponse
 		if json.Unmarshal(body, &hr) == nil {
+			if unifiHint(hr.ConfigUpdate) {
+				select {
+				case a.unifiWake <- struct{}{}:
+				default:
+				}
+			}
 			for _, c := range hr.Commands {
 				a.enqueue(agentws.Command{ID: c.ID, Type: c.Type, Payload: c.Payload}, "http")
 			}
@@ -309,21 +340,94 @@ func (a *Agent) periodic(ctx context.Context, period time.Duration, f func()) {
 	}
 }
 
+// unifiHint is heartbeat.go applyConfigUpdate's unifi_collectors_assigned
+// check: only a true bool counts, under either key spelling.
+func unifiHint(update map[string]any) bool {
+	raw, ok := update["unifi_collectors_assigned"]
+	if !ok {
+		raw, ok = update["unifiCollectorsAssigned"]
+	}
+	assigned, isBool := raw.(bool)
+	return ok && isBool && assigned
+}
+
+// fetchUnifi is unifi/collector.go fetchConfigs: one plain GET, no retry
+// wrapper. It returns how many collectors the server listed.
+func (a *Agent) fetchUnifi(ctx context.Context) (collectors int, ok bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.ServerURL+a.agentPath("unifi-collectors"), nil)
+	if err != nil {
+		return 0, false
+	}
+	req.Header.Set("Authorization", "Bearer "+a.identity().AuthToken)
+	resp, err := a.client.Do(req)
+	a.recordOutcome(ctx, RouteUnifi, resp, err)
+	if err != nil {
+		return 0, false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return 0, false
+	}
+	var out struct {
+		Collectors []json.RawMessage `json:"collectors"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out) != nil {
+		return 0, false
+	}
+	return len(out.Collectors), true
+}
+
 func (a *Agent) unifiLoop(ctx context.Context) {
-	a.periodic(ctx, a.cfg.Cadence.UnifiPoll, func() {
-		// unifi/collector.go fetchConfigs: one plain GET, no retry wrapper.
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.ServerURL+a.agentPath("unifi-collectors"), nil)
-		if err != nil {
-			return
+	c := a.cfg.Cadence
+	if c.UnifiIdle <= 0 { // legacy: a fixed ticker
+		a.periodic(ctx, c.UnifiPoll, func() { a.fetchUnifi(ctx) })
+		return
+	}
+	if c.UnifiPoll <= 0 {
+		return
+	}
+	// unifi/collector_schedule.go: the first fetch comes one active interval
+	// after a start; a warm agent is at a random phase of the idle interval.
+	// Idle after an empty list (±25 %), active (UnifiPoll) while collectors
+	// exist, and a heartbeat hint ends an idle wait early, at most once per
+	// UnifiPoll.
+	wait := c.UnifiPoll
+	if a.cfg.StartMode == StartWarm {
+		wait = a.randDuration(c.UnifiIdle)
+	}
+	var last time.Time
+	idle := false
+	for {
+		deadline := time.Now().Add(wait)
+		for waiting := true; waiting; {
+			timer := time.NewTimer(time.Until(deadline))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+				waiting = false
+			case <-a.unifiWake:
+				timer.Stop()
+				if idle && time.Since(last) >= c.UnifiPoll {
+					waiting = false
+				}
+			}
 		}
-		req.Header.Set("Authorization", "Bearer "+a.identity().AuthToken)
-		resp, err := a.client.Do(req)
-		a.recordOutcome(ctx, RouteUnifi, resp, err)
-		if err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			_ = resp.Body.Close()
+		n, ok := a.fetchUnifi(ctx)
+		last = time.Now()
+		// collector.go: a failed fetch leaves the idle state as it was. The
+		// real loop also honours a Retry-After on the failure; the sim does not.
+		if ok {
+			idle = n == 0
 		}
-	})
+		if idle {
+			wait = a.jitter(c.UnifiIdle, 0.25)
+		} else {
+			wait = c.UnifiPoll
+		}
+	}
 }
 
 func (a *Agent) processSampleLoop(ctx context.Context) {
@@ -337,17 +441,48 @@ func (a *Agent) crawlConfigLoop(ctx context.Context) {
 	if period <= 0 {
 		return
 	}
-	wait := a.randDuration(period)
+	fromServer := a.cfg.Cadence.CrawlConfigFromServer
+	phase := period
+	if fromServer && a.cfg.Cadence.CrawlConfigServer > 0 {
+		phase = a.cfg.Cadence.CrawlConfigServer
+	}
+	wait := a.randDuration(phase)
 	for {
 		if !sleepCtx(ctx, wait) {
 			return
 		}
-		resp, _, err := a.send(ctx, http.MethodGet, workspaceindex.DefaultEndpointBase+"/crawl-config", nil)
-		if err == nil && resp.StatusCode == http.StatusNotFound {
-			wait = crawlConfigAbsentBackoff
+		resp, body, err := a.send(ctx, http.MethodGet, a.workspacePath("crawl-config"), nil)
+		// 404 (module absent), 503 and 403 back off exactly as the agent's
+		// loop does; the wait comes from the agent package itself. httputil.Do
+		// returns a retryable 503 as an error once its retries are spent.
+		status, hint := 0, time.Duration(0)
+		if err == nil {
+			status, hint = resp.StatusCode, workspaceindex.ConfigPollRetryAfter(resp.Header)
+		} else if rse, ok := finalRetryableStatus(err); ok {
+			// Known gap: httputil.Do caps this hint at 300 s and retries a 503
+			// before returning it, so the sim's 503 wait honours a shorter
+			// Retry-After than the agent's client does (which reads it up to 6 h),
+			// and reads "Retry-After: 0" as no hint (30-60 min) where the agent
+			// reads it as the one-minute floor.
+			status, hint = rse.StatusCode, rse.RetryAfter
+		}
+		if backoff, ok := workspaceindex.ConfigPollBackoff(status, hint); ok {
+			wait = backoff
 			continue
 		}
-		wait = a.jitter(period, 0.10)
+		next := period
+		if fromServer && err == nil && resp.StatusCode == http.StatusOK {
+			// loop.go: nextFetch = now + jitterPollInterval(config.PollIntervalSeconds),
+			// where a value <= 0 means the 60 s default. A body that does not
+			// decode makes FetchConfig fail; the sim treats that as the default too.
+			var cfg struct {
+				PollIntervalSeconds int `json:"pollIntervalSeconds"`
+			}
+			if json.Unmarshal(body, &cfg) == nil && cfg.PollIntervalSeconds > 0 {
+				next = time.Duration(cfg.PollIntervalSeconds) * time.Second
+			}
+		}
+		wait = a.jitter(next, 0.10)
 	}
 }
 

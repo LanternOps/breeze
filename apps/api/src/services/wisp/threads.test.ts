@@ -141,6 +141,7 @@ const THREAD = '00000000-0000-4000-8000-000000000f01';
 const ARTIFACT = '00000000-0000-4000-8000-000000000a77';
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: GRANT,
   revisionId: REVISION,
   partnerId: PARTNER,

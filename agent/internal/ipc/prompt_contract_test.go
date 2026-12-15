@@ -3,6 +3,7 @@ package ipc
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -72,23 +73,21 @@ func promptFixtureTarget(name string) (newTarget func() any, handled bool) {
 }
 
 func TestPromptFixturesRoundTrip(t *testing.T) {
-	entries, err := os.ReadDir(promptFixtureDir)
-	if err != nil {
-		t.Fatalf("read fixture dir: %v", err)
-	}
 	ipcFixtures := 0
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".json") {
-			continue
+	err := fs.WalkDir(os.DirFS(promptFixtureDir), ".", func(name string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-		newTarget, handled := promptFixtureTarget(name)
+		if e.IsDir() || !strings.HasSuffix(name, ".json") {
+			return nil
+		}
+		newTarget, handled := promptFixtureTarget(e.Name())
 		if !handled {
 			t.Errorf("fixture %s has no Go round-trip target; map it in promptFixtureTarget", name)
-			continue
+			return nil
 		}
 		if newTarget == nil {
-			continue
+			return nil
 		}
 		ipcFixtures++
 		t.Run(name, func(t *testing.T) {
@@ -105,6 +104,10 @@ func TestPromptFixturesRoundTrip(t *testing.T) {
 				t.Fatalf("round trip changed the payload\n got: %s\nwant: %s", got, want)
 			}
 		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if ipcFixtures < 14 {
 		t.Fatalf("only %d IPC fixtures round-tripped; the fixture set is incomplete", ipcFixtures)

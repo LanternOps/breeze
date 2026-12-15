@@ -187,6 +187,8 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
         rows = []; label = 'baseFallbackProbeSelect';
       } else if (keys.length === 1 && keys[0] === 'id') {
         rows = []; label = 'baseLockOrRetirementSelect';
+      } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
+        rows = [{ seedSeriesId: null }]; label = 'jobSeriesSelect';
       } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
         // stampDispatchPinAndIdentity's helper-capability read: an older
         // helper, so the legacy base selection runs.
@@ -270,6 +272,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // tentative identity/lease stamp UPDATE, both inside this same short
       // context (no eligible base -> one candidate select, one update).
       'deviceIntegritySelect@depth1',
+      'jobSeriesSelect@depth1',
       'baseCandidateSelect@depth1',
       'update@depth1',
       'baseFallbackProbeSelect@depth1',
@@ -406,6 +409,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
       // tentative identity/lease stamp UPDATE, both inside this same short
       // context (no eligible base -> one candidate select, one update).
       'deviceIntegritySelect@depth1',
+      'jobSeriesSelect@depth1',
       'baseCandidateSelect@depth1',
       'update@depth1',
       'baseFallbackProbeSelect@depth1',

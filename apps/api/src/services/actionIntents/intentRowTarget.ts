@@ -203,6 +203,7 @@ export const INTENT_ROW_LEFT: Readonly<Record<string, string>> = {
   operator_plan: 'filed by plan approval in the task\'s org, and release requires that org',
   'manage_ai_agents:authorize_supervised_key': '`orgId` must equal the authorized org, and createActionIntent refuses a mismatch',
   wisp_specialist_request: 'filed by the coordinator in the request org, and release refuses another',
+  ticket_ai_reply: 'filed by createTicketReplyIntent in the ticket\'s org; the ticket_comments guard refuses any other org',
   run_flow: 'the run-flow gate resolves the flow\'s org',
   diagnose_connectivity: 'a pinned recipe with its own approval path, resolved through its origin device and site',
   // `ai_memory_blocks` is reached only through the memory broker and service (Wisp spec §8.4,

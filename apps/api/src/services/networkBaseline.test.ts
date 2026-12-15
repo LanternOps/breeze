@@ -102,7 +102,8 @@ describe('hasHostChanged', () => {
     manufacturer: 'Dell',
     linkedDeviceId: null,
     firstSeen: '2026-02-18T00:00:00.000Z',
-    lastSeen: '2026-02-18T00:00:00.000Z'
+    lastSeen: '2026-02-18T00:00:00.000Z',
+    fieldsFrom: 'stored_scan'
   };
 
   const baseCurrent: DiscoveredHostResult & { linkedDeviceId?: string | null } = {
@@ -161,6 +162,21 @@ describe('hasHostChanged', () => {
     const current = { ...baseCurrent, hostname: undefined };
     const result = hasHostChanged(baseExisting, current);
     expect(result).toBe(true);
+  });
+
+  it('does not compare the type of a record from the earlier comparison', () => {
+    const { fieldsFrom: _f, ...recorded } = baseExisting;
+    expect(hasHostChanged({ ...recorded, assetType: 'unknown' }, { ...baseCurrent, assetType: 'printer' })).toBe(false);
+  });
+
+  it('still compares MAC and hostname of a record from the earlier comparison', () => {
+    const { fieldsFrom: _f, ...recorded } = baseExisting;
+    expect(hasHostChanged(recorded, { ...baseCurrent, mac: 'ff:ee:dd:cc:bb:aa' })).toBe(true);
+    expect(hasHostChanged(recorded, { ...baseCurrent, hostname: 'printer-2' })).toBe(true);
+  });
+
+  it('does not compare a hostname the operator set', () => {
+    expect(hasHostChanged(baseExisting, { ...baseCurrent, hostname: 'Front desk', hostnameSetByOperator: true })).toBe(false);
   });
 });
 
@@ -376,6 +392,22 @@ describe('renderTemplate', () => {
       hostname: 'my-host'
     });
     expect(result).toBe('10.0.0.1 (my-host)');
+  });
+});
+
+describe('known device field source', () => {
+  it('records merged hosts as holding stored-result values', () => {
+    const merged = mergeKnownDevices([], [{ ip: '10.0.0.1', assetType: 'printer', methods: ['arp'] }]);
+    expect(merged[0]!.fieldsFrom).toBe('stored_scan');
+  });
+
+  it('keeps the marker when parsing and leaves older records unmarked', () => {
+    const parsed = parseKnownDevices([
+      { ip: '10.0.0.1', fieldsFrom: 'stored_scan', firstSeen: '2026-02-18T00:00:00.000Z', lastSeen: '2026-02-18T00:00:00.000Z' },
+      { ip: '10.0.0.2', firstSeen: '2026-02-18T00:00:00.000Z', lastSeen: '2026-02-18T00:00:00.000Z' }
+    ]);
+    expect(parsed[0]!.fieldsFrom).toBe('stored_scan');
+    expect(parsed[1]!.fieldsFrom).toBeUndefined();
   });
 });
 

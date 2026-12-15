@@ -239,7 +239,7 @@ describe("Dropsuite connections", () => {
   it("passes the provider to customer mapping", async () => {
     routeFetch([{ ...conn, provider: "dropsuite" }], [{ id: "cust-1", vendorCustomerName: "Acme", deviceCount: 2 }]);
     render(<BackupProvidersIntegration />);
-    expect(await screen.findByTestId("backup-mapping-count-heading")).toHaveTextContent("Workloads");
+    expect(await screen.findByTestId("backup-mapping-count-heading")).toHaveTextContent("Workload types");
   });
 });
 

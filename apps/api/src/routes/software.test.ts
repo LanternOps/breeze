@@ -109,6 +109,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  maintenanceWindows: { id: 'mw.id', orgId: 'mw.org_id' },
   softwareCatalog: { id: 'id', orgId: 'org_id', partnerId: 'partner_id', integrationProvider: 'integration_provider', name: 'name', vendor: 'vendor', description: 'description', category: 'category' },
   softwareVersions: { id: 'id', catalogId: 'catalog_id', isLatest: 'is_latest' },
   softwareDeployments: { id: 'id', orgId: 'org_id', softwareVersionId: 'software_version_id', dependencyFingerprint: 'dependency_fingerprint', createdAt: 'created_at', dispatchedAt: 'dispatched_at' },
@@ -233,6 +234,13 @@ vi.mock('../services/softwareDownloadPolicy', () => ({
   getOrganizationSoftwareDownloadPolicy: vi.fn(),
   setOrganizationSoftwareDownloadPolicy: vi.fn(),
   setSiteSoftwareDownloadPolicy: vi.fn(),
+}));
+
+// The deployment save rule's judge (groupTargetSaveRule.ts): every group is
+// allowed here; software.deployments.groupTarget.test.ts covers its refusals.
+vi.mock('../services/executionTargetGating', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/executionTargetGating')>(),
+  resolveExecutionSafeGroupIds: vi.fn(async (groupIds: string[]) => ({ allowedGroupIds: [...groupIds], refusedGroups: [] })),
 }));
 
 vi.mock('../services/deploymentTargetResolver', () => ({
@@ -865,7 +873,7 @@ describe('software routes', () => {
     });
 
     it('refuses to clear the download URL of a URL-only version', async () => {
-      mockSelects({ id: VER_ID, catalogId: CAT_ID, version: '1.0.0', s3Key: null });
+      mockSelects({ id: VER_ID, catalogId: CAT_ID, version: '1.0.0', s3Key: null, downloadUrl: 'https://dl.example/a.msi' });
       const res = await patchReq({ downloadUrl: null });
       expect(res.status).toBe(400);
       expect((await res.json()).error).toMatch(/needs a download URL/);
@@ -1111,6 +1119,45 @@ describe('software routes', () => {
     });
   });
 
+  const selectRows = (rows: any): any => {
+    const p: any = new Proxy(() => p, {
+      get: (_t, prop) => (prop === 'then' ? (resolve: any) => resolve(rows) : () => p),
+    });
+    return p;
+  };
+
+  it('PATCH /software/catalog/:id/versions/:versionId 409s a rename onto an existing (version, architecture) (#12898)', async () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    const vid = '22222222-2222-2222-2222-222222222222';
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectRows([{ id, orgId: 'org-123', name: 'Acme Tool' }]))
+      .mockReturnValueOnce(selectRows([{ id: vid, catalogId: id, version: '0.9.0', architecture: 'x64' }]))
+      .mockReturnValueOnce(selectRows([{ id: 'ver-other' }]));
+    const res = await app.request(`/software/catalog/${id}/versions/${vid}`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: '1.0.0' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Version 1.0.0 (x64) already exists for this package' });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('POST /software/catalog/:id/versions 409s a duplicate (version, architecture) (#12898)', async () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectRows([{ id, orgId: 'org-123', name: 'Acme Tool' }]))
+      .mockReturnValueOnce(selectRows([{ id: 'ver-existing' }]));
+    const res = await app.request(`/software/catalog/${id}/versions`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: '1.0.0', architecture: 'x64', downloadUrl: 'https://example.com/a.msi' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Version 1.0.0 (x64) already exists for this package' });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
   describe('POST /software/catalog/:id/versions/upload', () => {
     const catalogId = '11111111-1111-1111-1111-111111111111';
 
@@ -1153,6 +1200,22 @@ describe('software routes', () => {
       const call = vi.mocked(uploadBinary).mock.calls[0]!;
       expect(call[2]).toBe(expectedChecksum); // checksum from the streamed hash
       expect(typeof call[0]).toBe('string');  // temp file path, not an in-memory buffer
+    });
+
+    it('409s a duplicate (version, architecture) before any object is written (#12898)', async () => {
+      vi.mocked(isS3Configured).mockReturnValueOnce(true);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([{ id: catalogId, orgId: 'org-123', name: 'Acme Tool' }]))
+        .mockReturnValueOnce(selectResult([{ id: 'ver-existing' }]));
+      const fd = new FormData();
+      fd.append('version', '1.0.0');
+      fd.append('file', new File(['payload'], 'pkg.msi', { type: 'application/octet-stream' }));
+      const res = await app.request(`/software/catalog/${catalogId}/versions/upload`, {
+        method: 'POST', headers: { Authorization: 'Bearer token' }, body: fd,
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Version 1.0.0 already exists for this package' });
+      expect(uploadBinary).not.toHaveBeenCalled();
     });
 
     it('compensates the uploaded object when the version insert loses a catalog-delete race', async () => {
@@ -1952,6 +2015,7 @@ describe('software routes', () => {
 
     it('passes maintenanceWindowId through to the service when supplied', async () => {
       vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([{ id: MW_ID }]))  // the window is the org's own
         .mockReturnValueOnce(selectResult([versionRow]))
         .mockReturnValueOnce(selectResult([catalogRow]));
 
@@ -1981,6 +2045,48 @@ describe('software routes', () => {
       expect(createDeploymentMock).toHaveBeenCalledWith(
         expect.objectContaining({ maintenanceWindowId: MW_ID })
       );
+    });
+
+    it('refuses a maintenance window that is not in the deployment org with 400 and creates nothing', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(selectResult([])); // no window with that id in this org
+
+      const res = await app.request('/software/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          name: 'MW Deploy',
+          softwareVersionId: VERSION_ID,
+          deploymentType: 'install',
+          targetType: 'devices',
+          targetIds: [DEVICE_ID],
+          scheduleType: 'maintenance',
+          maintenanceWindowId: MW_ID,
+        }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a foreign maintenance window on the package-manager path too', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(selectResult([]));
+
+      const res = await app.request('/software/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          name: 'MW Deploy',
+          catalogId: '33333333-3333-4333-8333-333333333333',
+          deploymentType: 'install',
+          targetType: 'devices',
+          targetIds: [DEVICE_ID],
+          scheduleType: 'maintenance',
+          maintenanceWindowId: MW_ID,
+        }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
     });
 
     it('stores non-devices targetType as given (not coerced to "devices")', async () => {
@@ -3434,6 +3540,468 @@ describe('software routes', () => {
     });
   });
 
+  // #13143 — the legacy route accepted targets.deviceGroupIds but resolved
+  // targets from deviceIds alone, so groups were silently dropped.
+  describe('POST /software/deploy device-group targets (#13143)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const DEVICE_B = '33333333-3333-4333-8333-333333333333';
+    const DEVICE_C = '44444444-4444-4444-8444-444444444444';
+    const GROUP_ID = '66666666-6666-4666-8666-666666666666';
+    const OTHER_ORG_GROUP_ID = '88888888-8888-4888-8888-888888888888';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+
+    // Models the real resolver's tenancy: a group resolves to its stored
+    // members only when asked in the group's own org (proven on real Postgres
+    // in automationGroupTargetFanout.integration.test.ts); devices resolve
+    // when they belong to the org.
+    const groupMembers: Record<string, { orgId: string; members: string[] }> = {
+      [GROUP_ID]: { orgId: 'org-123', members: [DEVICE_A, DEVICE_B] },
+      [OTHER_ORG_GROUP_ID]: { orgId: 'other-org', members: [DEVICE_C] },
+    };
+    const mockResolver = () =>
+      vi.mocked(resolveDeploymentTargets).mockImplementation(async ({ orgId, targetConfig }) => {
+        if (targetConfig.type === 'groups') {
+          return [...new Set((targetConfig.groupIds ?? []).flatMap((id) =>
+            groupMembers[id]?.orgId === orgId ? groupMembers[id]!.members : []))];
+        }
+        if (targetConfig.type === 'devices') {
+          return (targetConfig.deviceIds ?? []).filter((id) => id !== DEVICE_C);
+        }
+        return [];
+      });
+
+    const deploy = (targets: Record<string, string[]>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets }),
+      });
+
+    const restrictToSites = async (allowedSiteIds: string[]) => {
+      const { authMiddleware } = await import('../middleware/auth');
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          userId: 'user-123',
+          scope: 'organization',
+          orgId: 'org-123',
+          partnerId: null,
+        });
+        c.set('permissions', { allowedSiteIds });
+        return next();
+      });
+    };
+
+    const deployedDeviceIds = () => createDeploymentMock.mock.calls[0]![0].deviceIds as string[];
+
+    beforeEach(() => {
+      mockResolver();
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-groups',
+        deployment: { id: 'dep-groups' },
+        status: 'pending',
+        dispatchedDeviceIds: [],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      // Drop any queued select results a test did not consume so they cannot
+      // leak into the next test, then restore the module default.
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it("deploys a groups-only request to the group's stored members", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(resolveDeploymentTargets).toHaveBeenCalledWith({
+        orgId: 'org-123',
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID] },
+      });
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(createDeploymentMock).toHaveBeenCalledWith(expect.objectContaining({
+        deviceIds: [DEVICE_A, DEVICE_B],
+        targetType: 'devices',
+        targetIds: [DEVICE_A, DEVICE_B],
+      }));
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        details: expect.objectContaining({ deviceCount: 2 }),
+      }));
+    });
+
+    it('deploys devices + groups to the union, each device once', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(deployedDeviceIds()).toHaveLength(2);
+      expect(new Set(deployedDeviceIds())).toEqual(new Set([DEVICE_A, DEVICE_B]));
+    });
+
+    it("does not target a group member outside a site-restricted caller's sites", async () => {
+      await restrictToSites(['site-1']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        // group members' sites: A is reachable, B is not
+        .mockReturnValueOnce(selectResult([
+          { id: DEVICE_A, siteId: 'site-1' },
+          { id: DEVICE_B, siteId: 'site-2' },
+        ]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(deployedDeviceIds()).toEqual([DEVICE_A]);
+    });
+
+    it('answers 400 and deploys nothing when every group member is outside the caller\'s sites', async () => {
+      await restrictToSites(['site-9']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        .mockReturnValueOnce(selectResult([
+          { id: DEVICE_A, siteId: 'site-1' },
+          { id: DEVICE_B, siteId: 'site-2' },
+        ]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'No devices resolved for the selected targets' });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('still refuses a named device outside the caller\'s sites with 403 when groups are also named', async () => {
+      await restrictToSites(['site-1']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        // the named device's site
+        .mockReturnValueOnce(selectResult([{ id: DEVICE_B, siteId: 'site-2' }]));
+
+      const res = await deploy({ deviceIds: [DEVICE_B], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to one or more device sites denied' });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses another organization's group like an unknown device: 400, nothing deployed", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceGroupIds: [OTHER_ORG_GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'No devices resolved for the selected targets' });
+      expect(resolveDeploymentTargets).toHaveBeenCalledWith({
+        orgId: 'org-123',
+        targetConfig: { type: 'groups', groupIds: [OTHER_ORG_GROUP_ID] },
+      });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("drops another organization's group beside a valid device, as it drops an unknown device id", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [OTHER_ORG_GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(deployedDeviceIds()).toEqual([DEVICE_A]);
+      expect(deployedDeviceIds()).not.toContain(DEVICE_C);
+    });
+
+    it('refuses a partner-wide group named beside devices before resolving or deploying anything', async () => {
+      vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([GROUP_ID]);
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [GROUP_ID] });
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // #13152 — the legacy route accepted targets.siteIds and never read it, so a
+  // sites-only request answered "No devices resolved" and devices + sites
+  // deployed to the devices alone. The shared software target resolver has no
+  // sites target (it refuses one as not implemented), so the field is gone and
+  // any target key the route does not resolve is refused by validation.
+  describe('POST /software/deploy refuses targets it does not resolve (#13152)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const SITE_ID = '77777777-7777-4777-8777-777777777777';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+
+    const deploy = (targets: Record<string, string[]>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets }),
+      });
+
+    beforeEach(() => {
+      // Catalog item + version exist, so a request that got past validation
+      // would reach target resolution (as it did before the fix).
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-sites',
+        deployment: { id: 'dep-sites' },
+        status: 'pending',
+        dispatchedDeviceIds: [],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it('refuses a sites-only request by validation, naming the field, before resolving anything', async () => {
+      const res = await deploy({ siteIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe(
+        'targets: siteIds not supported — this endpoint targets deviceIds and deviceGroupIds only',
+      );
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses devices + sites instead of deploying to the devices and dropping the sites', async () => {
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([DEVICE_A]);
+
+      const res = await deploy({ deviceIds: [DEVICE_A], siteIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/siteIds/);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an empty siteIds array too: the field is not part of this endpoint', async () => {
+      const res = await deploy({ deviceIds: [DEVICE_A], siteIds: [] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/siteIds/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses any other unrecognised target key rather than stripping it', async () => {
+      // e.g. `groupIds` (the /deployments spelling) instead of deviceGroupIds
+      const res = await deploy({ deviceIds: [DEVICE_A], groupIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/groupIds/);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('names every unrecognised target key in one message', async () => {
+      const res = await deploy({ siteIds: [SITE_ID], groupIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'targets: siteIds, groupIds not supported — this endpoint targets deviceIds and deviceGroupIds only',
+      );
+    });
+
+    it('keeps the default message for a targets value that is not an object (the custom message is only for unknown keys)', async () => {
+      const res = await app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets: [SITE_ID] }),
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.targets).toEqual([expect.stringMatching(/expected object/i)]);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // #13163 — configuration (and the body) were plain objects that stripped
+  // unknown keys. The route refuses scheduleType 'scheduled' and
+  // 'maintenance_window', but a request carrying configuration.scheduledAt or
+  // maintenanceWindowId with no scheduleType passed validation with those keys
+  // removed and deployed at once: a client that meant "later" got "now", 201.
+  describe('POST /software/deploy refuses keys it does not read (#13163)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+    const WINDOW_ID = '99999999-9999-4999-8999-999999999999';
+    const LATER = '2027-01-01T09:00:00.000Z';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+    const valid = { softwareId: SOFTWARE_ID, version: '1.2.3', targets: { deviceIds: [DEVICE_A] } };
+
+    const deploy = (body: Record<string, unknown>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+
+    beforeEach(() => {
+      // Catalog item, version and target all resolve, so a request that got
+      // past validation would be created and dispatched (as it was before).
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([DEVICE_A]);
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-strict',
+        deployment: { id: 'dep-strict' },
+        status: 'pending',
+        dispatchedDeviceIds: [DEVICE_A],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it('refuses configuration.scheduledAt without scheduleType, naming the key, and deploys nothing', async () => {
+      const res = await deploy({ ...valid, configuration: { scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'configuration: scheduledAt not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment',
+      );
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses configuration.maintenanceWindowId the same way', async () => {
+      const res = await deploy({ ...valid, configuration: { maintenanceWindowId: WINDOW_ID } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toMatch(/^configuration: maintenanceWindowId not supported/);
+      expect(body.error).toMatch(/POST \/software\/deployments/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses configuration.scheduledAt even beside scheduleType 'immediate'", async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'immediate', scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/^configuration: scheduledAt not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a top-level scheduledAt beside valid fields, naming the key, and deploys nothing', async () => {
+      const res = await deploy({ ...valid, scheduledAt: LATER });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe(
+        'scheduledAt not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options',
+      );
+      expect(body.details.formErrors).toEqual([body.error]);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('names every unrecognised top-level key in one message', async () => {
+      const res = await deploy({ ...valid, scheduledAt: LATER, maintenanceWindowId: WINDOW_ID });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/^scheduledAt, maintenanceWindowId not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default message for a configuration value that is not an object (the custom message is only for unknown keys)', async () => {
+      const res = await deploy({ ...valid, configuration: 'immediate' });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.configuration).toEqual([expect.stringMatching(/expected object/i)]);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default message for a body that is not an object', async () => {
+      const res = await deploy([valid] as unknown as Record<string, unknown>);
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toMatch(/expected object/i);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the existing refusal for a non-immediate scheduleType unchanged', async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'scheduled' } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'configuration.scheduleType: Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+      );
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("reports both refusals for a scheduling attempt: the unknown key and the non-immediate scheduleType", async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'scheduled', scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.configuration).toEqual([expect.stringMatching(/^scheduledAt not supported/)]);
+      expect(body.details.fieldErrors['configuration.scheduleType']).toEqual([
+        'Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+      ]);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no configuration', valid],
+      ["configuration.scheduleType 'immediate'", { ...valid, configuration: { scheduleType: 'immediate' } }],
+      ['an empty configuration', { ...valid, configuration: {} }],
+    ])('still deploys a request with %s (201)', async (_name, body) => {
+      const res = await deploy(body);
+
+      expect(res.status).toBe(201);
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(createDeploymentMock).toHaveBeenCalledWith(expect.objectContaining({ scheduleType: 'immediate' }));
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Private software download origin policy (Wave 6 Task 4, security remediation)
   // -------------------------------------------------------------------------
@@ -3969,15 +4537,16 @@ describe('software version install spec (#6958)', () => {
       expect(captured.values).toBeUndefined();
     });
 
-    it('(b) the same body with no script → 201, installScriptsEnabled:false (devices.execute not needed)', async () => {
-      permissionGate.denied.add('devices:execute');
+    // Every version create needs devices.execute (it becomes latest; see
+    // "creating a version with no installer fields" below), so these two pin
+    // only that a body without a real script stores none enabled.
+    it('(b) the same body with no script → 201, installScriptsEnabled:false', async () => {
       const { res, captured } = await createVersion({ supportedOs: ['windows'] });
       expect(res.status).toBe(201);
       expect(captured.values!.installScriptsEnabled).toBe(false);
     });
 
-    it('(b) a whitespace-only script is no script: stored dormant, no devices.execute needed', async () => {
-      permissionGate.denied.add('devices:execute');
+    it('(b) a whitespace-only script is no script: stored dormant', async () => {
       const { res, captured } = await createVersion({ supportedOs: ['windows', 'macos'], postInstallScript: '   ' });
       expect(res.status).toBe(201);
       expect(captured.values!.installScriptsEnabled).toBe(false);
@@ -4036,7 +4605,6 @@ describe('software version install spec (#6958)', () => {
     });
 
     it('(b) no script → installScriptsEnabled:false', async () => {
-      permissionGate.denied.add('devices:execute');
       const { res, captured } = await uploadVersion({}, 'pkg.msi');
       expect(res.status).toBe(201);
       expect(captured.values!.installScriptsEnabled).toBe(false);
@@ -4046,6 +4614,153 @@ describe('software version install spec (#6958)', () => {
       const { res } = await uploadVersion({}, 'pkg.msi', { ...builtinRow, orgId: 'org-123' });
       expect(res.status).toBe(403);
       expect(uploadBinary).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('version writes that change what runs need devices:execute', () => {
+    const urlVersion = {
+      id: VER_ID, catalogId: CAT_ID, version: '1.0.0', s3Key: null, fileType: 'exe', downloadUrl: 'https://downloads.example.test/a.exe',
+      supportedOs: ['windows'], installScriptsEnabled: false, preInstallScript: null, postInstallScript: null,
+      silentInstallArgs: '/S', silentUninstallArgs: null,
+    };
+    const patchVersion = async (body: unknown) => {
+      selectOnce([orgRow]);
+      selectOnce([urlVersion]);
+      const setSpy = vi.fn((v: Record<string, unknown>) => ({
+        where: () => ({ returning: async () => [{ ...urlVersion, ...v }] }),
+      }));
+      vi.mocked(db.update).mockReturnValueOnce({ set: setSpy } as any);
+      const res = await app.request(`/software/catalog/${CAT_ID}/versions/${VER_ID}`, { ...json(body), method: 'PATCH' });
+      return { res, setSpy };
+    };
+
+    it('a download URL change with only devices:write → 403, nothing written', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, setSpy } = await patchVersion({ downloadUrl: 'https://downloads.example.test/b.exe' });
+      expect(res.status).toBe(403);
+      expect(setSpy).not.toHaveBeenCalled();
+    });
+
+    it('a silent-install args change with only devices:write → 403, nothing written', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, setSpy } = await patchVersion({ silentInstallArgs: '/S /D=C:\\x' });
+      expect(res.status).toBe(403);
+      expect(setSpy).not.toHaveBeenCalled();
+    });
+
+    it('a release-notes edit that re-sends the stored URL and args needs only devices:write', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, setSpy } = await patchVersion({
+        releaseNotes: 'notes', downloadUrl: urlVersion.downloadUrl, silentInstallArgs: urlVersion.silentInstallArgs,
+      });
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('a PATCH that re-sends only the stored installer fields succeeds and writes nothing', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, setSpy } = await patchVersion({
+        downloadUrl: urlVersion.downloadUrl,
+        silentInstallArgs: urlVersion.silentInstallArgs,
+      });
+      expect(res.status).toBe(200);
+      expect(setSpy).not.toHaveBeenCalled();
+      expect((await res.json()).data).toMatchObject({ id: urlVersion.id, downloadUrl: urlVersion.downloadUrl });
+    });
+
+    it('a re-sent stored URL or args is not written back, so it cannot undo a concurrent installer change', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, setSpy } = await patchVersion({
+        releaseNotes: 'notes',
+        downloadUrl: urlVersion.downloadUrl,
+        silentInstallArgs: urlVersion.silentInstallArgs,
+        silentUninstallArgs: urlVersion.silentUninstallArgs,
+      });
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledWith({ releaseNotes: 'notes' });
+    });
+
+    it('with devices:execute a download URL change is written', async () => {
+      const { res, setSpy } = await patchVersion({ downloadUrl: 'https://downloads.example.test/b.exe' });
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('a site-restricted caller cannot change a download URL, even with devices:execute', async () => {
+      authState.allowedSiteIds = ['99999999-9999-4999-8999-999999999999'];
+      const { res, setSpy } = await patchVersion({ downloadUrl: 'https://downloads.example.test/b.exe' });
+      expect(res.status).toBe(403);
+      expect(setSpy).not.toHaveBeenCalled();
+    });
+
+    it('creating a version with a download URL with only devices:write → 403, nothing written', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, captured } = await createVersion({ downloadUrl: 'https://downloads.example.test/a.exe', supportedOs: ['windows'] });
+      expect(res.status).toBe(403);
+      expect(captured.values).toBeUndefined();
+    });
+
+    // Every new version becomes the package's latest, so even one with no
+    // installer fields changes what armed auto-install and `latest`
+    // deployments run.
+    it('creating a version with no installer fields with only devices:write → 403: it would become latest', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, captured } = await createVersion({ supportedOs: ['windows'] });
+      expect(res.status).toBe(403);
+      expect(captured.values).toBeUndefined();
+    });
+
+    it('a site-restricted caller cannot create a version with no installer fields, even with devices:execute', async () => {
+      authState.allowedSiteIds = ['99999999-9999-4999-8999-999999999999'];
+      const { res, captured } = await createVersion({ supportedOs: ['windows'] });
+      expect(res.status).toBe(403);
+      expect(captured.values).toBeUndefined();
+    });
+
+    // An installer field re-sent with its stored value is not written, so an
+    // edit that echoes the form's URL and args cannot put back a value a
+    // concurrent, authorized edit has replaced since this request read the row.
+    it('a release-notes edit does not write back the stored URL and args it re-sends', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, setSpy } = await patchVersion({
+        releaseNotes: 'notes',
+        downloadUrl: urlVersion.downloadUrl,
+        silentInstallArgs: urlVersion.silentInstallArgs,
+        silentUninstallArgs: null,
+      });
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledWith({ releaseNotes: 'notes' });
+    });
+
+    it('a changed download URL next to re-sent args writes only the URL', async () => {
+      const { res, setSpy } = await patchVersion({
+        downloadUrl: 'https://downloads.example.test/b.exe',
+        silentInstallArgs: urlVersion.silentInstallArgs,
+      });
+      expect(res.status).toBe(200);
+      expect(setSpy).toHaveBeenCalledWith({ downloadUrl: 'https://downloads.example.test/b.exe' });
+    });
+
+    it('creating a version with a download URL and devices:execute → 201', async () => {
+      const { res, captured } = await createVersion({ downloadUrl: 'https://downloads.example.test/a.exe', supportedOs: ['windows'] });
+      expect(res.status).toBe(201);
+      expect(captured.values!.downloadUrl).toBe('https://downloads.example.test/a.exe');
+    });
+
+    it('uploading a version file with only devices:write → 403, nothing stored', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, captured } = await uploadVersion({ supportedOs: 'windows' }, 'setup.exe');
+      expect(res.status).toBe(403);
+      expect(captured.values).toBeUndefined();
+    });
+
+    it('promoting a version with only devices:write → 403', async () => {
+      permissionGate.denied.add('devices:execute');
+      selectOnce([orgRow]);
+      selectOnce([urlVersion]);
+      const res = await app.request(`/software/catalog/${CAT_ID}/versions/${VER_ID}/promote`, json({}));
+      expect(res.status).toBe(403);
+      expect(db.transaction).not.toHaveBeenCalled();
     });
   });
 
@@ -4079,10 +4794,10 @@ describe('software version install spec (#6958)', () => {
       expect(setSpy).not.toHaveBeenCalled();
     });
 
-    it('dedupes before the check: [windows, windows] stays single-OS and is stored once', async () => {
+    it('dedupes before the check: [windows, windows] stays single-OS, the stored list, so nothing is written', async () => {
       const { res, setSpy } = await patch({ supportedOs: ['windows', 'windows'] });
       expect(res.status).toBe(200);
-      expect(setSpy).toHaveBeenCalledWith({ supportedOs: ['windows'] });
+      expect(setSpy).not.toHaveBeenCalled();
     });
 
     it('rejects an empty supportedOs entry with 400', async () => {
@@ -4105,10 +4820,10 @@ describe('software version install spec (#6958)', () => {
       expect(setSpy).not.toHaveBeenCalled();
     });
 
-    it('editing a version WITHOUT enabled scripts needs no devices.execute', async () => {
+    it('a metadata edit of a version WITHOUT enabled scripts needs no devices.execute', async () => {
       permissionGate.denied.add('devices:execute');
       const { res } = await patch(
-        { downloadUrl: 'https://dl.example/other.exe' },
+        { releaseNotes: 'n' },
         { ...scriptVersion, installScriptsEnabled: false },
       );
       expect(res.status).toBe(200);

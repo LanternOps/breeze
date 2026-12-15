@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { MCP_GRANTABLE_DOMAINS, normalizeMcpDomainsInput } from '@breeze/shared';
 import { apiKeyRoutes } from './apiKeys';
@@ -42,7 +43,7 @@ vi.mock('../services/tenantStatus', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
-  apiKeys: { mcpDomains: { col: 'api_keys.mcp_domains' } },
+  apiKeys: { mcpDomains: { col: 'api_keys.mcp_domains' }, mcpToolListMode: { col: 'api_keys.mcp_tool_list_mode' } },
   organizations: {},
   // Sentinel columns so the mint guard's WHERE predicate can be inspected.
   users: {
@@ -106,6 +107,8 @@ vi.mock('../middleware/auth', () => ({
 
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: vi.fn() }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
+
 // The delegation ceiling (same permission set as scope delegation) is covered in
 // apiKeys.mutationCeiling.test.ts; stub it so the widening re-check below is the
 // only thing that can deny a PATCH.
@@ -117,6 +120,12 @@ vi.mock('../services/delegationCeiling', async (importActual) => ({
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { createAuditLogAsync } from '../services/auditService';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 describe('api keys routes', () => {
   let app: Hono;
@@ -192,40 +201,83 @@ describe('api keys routes', () => {
     expect(body.pagination.total).toBe(1);
   });
 
-  it.skip('should create an API key', async () => {
-    // Skipped: Requires crypto mock for key generation
-    vi.mocked(db.insert).mockReturnValue({
-      values: vi.fn().mockReturnValue({
-        returning: vi.fn().mockResolvedValue([{
-          id: KEY_ID,
-          orgId: ORG_ID,
-          name: 'Primary Key',
-          keyPrefix: 'brz_abc12345',
-          scopes: ['read'],
-          expiresAt: null,
-          rateLimit: 1000,
-          createdBy: 'user-123',
-          createdAt: new Date(),
-          status: 'active'
-        }])
-      })
-    } as any);
+  describe('the partner\'s Quick Support org', () => {
+    function asPartnerMember() {
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', {
+          scope: 'partner',
+          partnerId: 'partner-1',
+          orgId: null,
+          token: { mfa: true },
+          user: { id: 'user-123', email: 'test@example.com' },
+          canAccessOrg: () => true,
+        });
+        c.set('permissions', {
+          permissions: [{ resource: '*', action: '*' }],
+          partnerId: 'partner-1',
+          orgId: null,
+          roleId: 'role-1',
+          scope: 'partner',
+        });
+        return next();
+      });
+    }
 
-    const res = await app.request('/api-keys', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        orgId: ORG_ID,
-        name: 'Primary Key',
-        scopes: ['read'],
-        rateLimit: 1000
-      })
+    function existingKeyInOrg() {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(() => Promise.resolve([{
+              id: KEY_ID, orgId: ORG_ID, name: 'Key', status: 'active', scopes: [], createdBy: 'user-123',
+            }])),
+          })),
+        })),
+      } as any);
+    }
+
+    it('refuses to create an API key on it', async () => {
+      asPartnerMember();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request('/api-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgId: ORG_ID, name: 'Key', scopes: [], rateLimit: 1000 }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
     });
 
-    expect(res.status).toBe(201);
-    const body = await res.json();
-    expect(body.key).toMatch(/^brz_/);
-    expect(body.warning).toBeDefined();
+    it('refuses to change an API key on it', async () => {
+      asPartnerMember();
+      existingKeyInOrg();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request(`/api-keys/${KEY_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Renamed' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to rotate an API key on it', async () => {
+      asPartnerMember();
+      existingKeyInOrg();
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+
+      const res = await app.request(`/api-keys/${KEY_ID}/rotate`, { method: 'POST' });
+
+      expect(res.status).toBe(409);
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('creator epoch snapshot at mint (#7489)', () => {
@@ -338,6 +390,21 @@ describe('api keys routes', () => {
         creatorMfaEpoch: 2,
         creatorCredentialEpoch: 3,
       });
+    });
+
+    it('returns the full key once, with a storage warning', async () => {
+      const captured = mockInsertCapture();
+      authWithToken({ aep: 5, mep: 2 });
+      mockLiveCreatorRow([{ credentialEpoch: 3 }]);
+
+      const res = await createKey();
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.key).toMatch(/^brz_/);
+      expect(body.key.startsWith(captured.values?.keyPrefix as string)).toBe(true);
+      expect(captured.values?.keyHash).toBe(createHash('sha256').update(body.key).digest('hex'));
+      expect(body.warning).toBeDefined();
     });
 
     it('refuses to mint when the session epochs no longer match the creator live row', async () => {
@@ -687,6 +754,7 @@ describe('api keys routes', () => {
             returning: vi.fn(() => Promise.resolve([{
               id: KEY_ID, orgId: ORG_ID, name: 'K', keyPrefix: 'brz_abc12345',
               scopes: values.scopes, mcpDomains: values.mcpDomains ?? null,
+              mcpToolListMode: values.mcpToolListMode ?? null,
               expiresAt: null, rateLimit: 1000, createdBy: 'user-123',
               createdAt: new Date(), status: 'active'
             }]))
@@ -903,6 +971,141 @@ describe('api keys routes', () => {
       await createWith({ mcpDomains: ['tickets'] });
       const call = vi.mocked(createAuditLogAsync).mock.calls.find((c) => c[0].action === 'api_key.create');
       expect(call?.[0].details).toMatchObject({ mcpDomains: ['tickets'] });
+    });
+
+    describe('mcpToolListMode (#12429)', () => {
+      const INHERITED = { mode: 'full', source: 'deployment_default' };
+      afterEach(() => vi.unstubAllEnvs());
+
+      it("create stores the mode, and null when it is absent or null", async () => {
+        for (const [extra, stored, effective] of [
+          [{ mcpToolListMode: 'progressive' }, 'progressive', { mode: 'progressive', source: 'credential' }],
+          [{ mcpToolListMode: 'full' }, 'full', { mode: 'full', source: 'credential' }],
+          [{ mcpToolListMode: null }, null, INHERITED],
+          [{}, null, INHERITED],
+        ] as const) {
+          const captured = mockCreate();
+          const res = await createWith(extra);
+          expect(res.status).toBe(201);
+          expect(captured.values).toHaveProperty('mcpToolListMode', stored);
+          expect(await res.json()).toMatchObject({ mcpToolListMode: stored, mcpToolListModeEffective: effective });
+        }
+      });
+
+      it('create and patch refuse anything but the two exact values', async () => {
+        mockPatch({ scopes: ['ai:read'] });
+        for (const bad of ['Full', 'bulk', '', true, ['full']]) {
+          asFullAccess();
+          expect((await createWith({ mcpToolListMode: bad })).status).toBe(400);
+          expect((await patch({ mcpToolListMode: bad })).status).toBe(400);
+        }
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('list and get carry the stored mode, what it resolves to, and the deployment default', async () => {
+        vi.stubEnv('MCP_TOOL_LIST_DEFAULT', 'progressive');
+        const row = { id: KEY_ID, orgId: ORG_ID, name: 'K', keyPrefix: 'brz_abc12345', scopes: ['ai:read'], status: 'active' };
+        const rows = [{ ...row, mcpToolListMode: 'full' }, { ...row, mcpToolListMode: null }];
+        const listSelect = vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue(rows) }) })
+            })
+          })
+        });
+        vi.mocked(db.select)
+          .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 2 }]) }) } as any)
+          .mockImplementationOnce(listSelect as any);
+        const list = await (await app.request('/api-keys', { method: 'GET' })).json();
+        expect(listSelect.mock.calls[0]?.[0]).toHaveProperty('mcpToolListMode');
+        expect(list.mcpToolListDefault).toBe('progressive');
+        expect(list.data.map((k: any) => [k.mcpToolListMode, k.mcpToolListModeEffective])).toEqual([
+          ['full', { mode: 'full', source: 'credential' }],
+          [null, { mode: 'progressive', source: 'deployment_default' }],
+        ]);
+
+        const getSelect = vi.fn().mockReturnValue(selectReturning([rows[1]]));
+        vi.mocked(db.select).mockImplementationOnce(getSelect as any);
+        const got = await (await app.request(`/api-keys/${KEY_ID}`, { method: 'GET' })).json();
+        expect(getSelect.mock.calls[0]?.[0]).toHaveProperty('mcpToolListMode');
+        expect(got).toMatchObject({
+          mcpToolListMode: null, mcpToolListModeEffective: { mode: 'progressive', source: 'deployment_default' }, mcpToolListDefault: 'progressive',
+        });
+      });
+
+      it('an empty list still carries the deployment default (the create form needs it)', async () => {
+        vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+          c.set('auth', { scope: 'partner', partnerId: 'p-1', orgId: null, accessibleOrgIds: [], user: { id: 'user-123' }, canAccessOrg: () => false });
+          return next();
+        });
+        const res = await app.request('/api-keys', { method: 'GET' });
+        expect(await res.json()).toMatchObject({ data: [], mcpToolListDefault: 'full' });
+      });
+
+      it('patch sets, clears and leaves the mode; the response carries the effective one', async () => {
+        const set = mockPatch({ scopes: ['ai:read'], mcpToolListMode: 'full' }, { mcpToolListMode: 'progressive' });
+        const res = await patch({ mcpToolListMode: 'progressive' });
+        expect(res.status).toBe(200);
+        expect(set.set).toHaveProperty('mcpToolListMode', 'progressive');
+        expect(set.returningArg).toHaveProperty('mcpToolListMode');
+        expect(await res.json()).toMatchObject({ mcpToolListMode: 'progressive', mcpToolListModeEffective: { mode: 'progressive', source: 'credential' } });
+
+        const cleared = mockPatch({ scopes: ['ai:read'], mcpToolListMode: 'full' }, { mcpToolListMode: null });
+        const clearedRes = await patch({ mcpToolListMode: null });
+        expect(cleared.set).toHaveProperty('mcpToolListMode', null);
+        expect(await clearedRes.json()).toMatchObject({ mcpToolListMode: null, mcpToolListModeEffective: INHERITED });
+
+        const untouched = mockPatch({ scopes: ['ai:read'], mcpToolListMode: 'progressive' });
+        await patch({ name: 'Renamed' });
+        expect(untouched.set).not.toHaveProperty('mcpToolListMode');
+      });
+
+      it('the update audit carries previous and next only when the caller touched it', async () => {
+        mockPatch({ scopes: ['ai:read'], mcpToolListMode: 'full' }, { mcpToolListMode: null });
+        await patch({ mcpToolListMode: null });
+        mockPatch({ scopes: ['ai:read'], mcpToolListMode: 'full' });
+        await patch({ name: 'Renamed' });
+        const details = vi.mocked(createAuditLogAsync).mock.calls.filter((c) => c[0].action === 'api_key.update').map((c) => c[0].details);
+        expect(details[0]).toMatchObject({ changedFields: ['mcpToolListMode'], mcpToolListMode: { previous: 'full', next: null } });
+        expect(details[1]).not.toHaveProperty('mcpToolListMode');
+      });
+
+      it('the create audit carries the mode', async () => {
+        mockCreate();
+        await createWith({ mcpToolListMode: 'progressive' });
+        const call = vi.mocked(createAuditLogAsync).mock.calls.find((c) => c[0].action === 'api_key.create');
+        expect(call?.[0].details).toMatchObject({ mcpToolListMode: 'progressive' });
+      });
+
+      it('rotate keeps the mode: the in-place rotation never writes it', async () => {
+        asFullAccess();
+        vi.mocked(db.select)
+          .mockReturnValueOnce(selectReturning([{
+            id: KEY_ID, orgId: ORG_ID, status: 'active', createdBy: 'user-123', scopes: ['ai:read'], mcpToolListMode: 'progressive'
+          }]))
+          .mockReturnValueOnce(selectReturning([{ credentialEpoch: 1 }]));
+        let setArg: Record<string, unknown> | undefined;
+        let returningArg: Record<string, unknown> | undefined;
+        vi.mocked(db.update).mockReturnValue({
+          set: vi.fn((s: Record<string, unknown>) => {
+            setArg = s;
+            return { where: vi.fn().mockReturnValue({
+              returning: vi.fn((arg: Record<string, unknown>) => {
+                returningArg = arg;
+                return Promise.resolve([{ id: KEY_ID, orgId: ORG_ID, name: 'K', keyPrefix: 'brz_r', scopes: ['ai:read'], mcpToolListMode: 'progressive', status: 'active' }]);
+              })
+            }) };
+          })
+        } as any);
+        const res = await app.request(`/api-keys/${KEY_ID}/rotate`, { method: 'POST' });
+        expect(res.status).toBe(200);
+        expect(setArg).not.toHaveProperty('mcpToolListMode');
+        expect(returningArg).toHaveProperty('mcpToolListMode');
+        expect(await res.json()).toMatchObject({ mcpToolListMode: 'progressive', mcpToolListModeEffective: { mode: 'progressive', source: 'credential' } });
+        const call = vi.mocked(createAuditLogAsync).mock.calls.find((c) => c[0].action === 'api_key.rotate');
+        expect(call?.[0].details).toMatchObject({ mcpToolListMode: 'progressive' });
+      });
     });
 
     // Reuses the create helpers above; not mcpDomains-specific.

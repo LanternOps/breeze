@@ -1,6 +1,8 @@
+import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, useStartChat } from "./startChat/useStartChat";
 import { Fragment, useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { usePermissions } from "../../lib/permissions";
 import { ENABLE_ENDPOINT_MESSAGING } from "../../lib/featureFlags";
+import { useFeatureAvailable } from "../../lib/featureMaturity";
 import { createPortal } from "react-dom";
 import {
   ChevronLeft,
@@ -15,7 +17,7 @@ import {
   Terminal,
   FileCode,
   RotateCcw,
-  Settings,
+  Pencil,
   Shield,
   Trash2,
   Zap,
@@ -89,6 +91,7 @@ import {
   getVpnProviderLabel,
   getVpnBadgeClass,
   formatVpnTooltip,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import {
   PAGE_SIZE_OPTIONS,
@@ -149,6 +152,11 @@ import { downloadBlob } from "../../lib/downloadBlob";
 import { showToast } from "../shared/Toast";
 import { helperInstallIssueKey, helperInstalledDespiteIssue } from "./promptRenderer";
 import { useTranslation } from "react-i18next";
+import { useReviewList } from "./admissions/useReviewList";
+import { useAdmissionFilter } from "./admissions/useAdmissionFilter";
+import { AdmissionReviewBar, AllOrgsReviewNote, ReviewCheckError } from "./admissions/AdmissionReviewBar";
+import { AdmissionCell } from "./admissions/AdmissionCell";
+import { AdmissionBulkActions } from "./admissions/AdmissionBulkActions";
 import "../../lib/i18n";
 
 export type DeviceStatus =
@@ -579,11 +587,11 @@ type DeviceListProps = {
   devices: Device[];
   orgs?: { id: string; name: string }[];
   sites?: { id: string; name: string }[];
-  // Still accepted by callers but unused: the device-group filter lives in the
-  // chip bar, and group creation lives on the Device Groups page (#9865).
+  // The review list uses the selected group's name and owner when available.
   groups?: {
     id: string;
     name: string;
+    orgId?: string | null;
     type: "static" | "dynamic";
     deviceCount: number;
   }[];
@@ -977,6 +985,7 @@ export default function DeviceList({
   onShowDecommissioned,
   serverFilterIds = null,
   advancedFilter,
+  groups,
   serverFilterLoading = false,
   serverFilterError = false,
   onRetryServerFilter,
@@ -993,6 +1002,8 @@ export default function DeviceList({
   sortInHash = false,
 }: DeviceListProps) {
   const { t } = useTranslation("devices");
+  // Compare is a hidden feature (device_compare): the bulk item shows only while the server previews it.
+  const { available: compareAvailable } = useFeatureAvailable("device_compare");
   // Tooltip copy follows the reason the server is withholding update offers;
   // edition_unconfirmed and any unrecognized reason keep the edition copy.
   const withheldTooltip = (reason: string | null | undefined): string => {
@@ -1006,6 +1017,8 @@ export default function DeviceList({
     }
   };
   const { can } = usePermissions();
+  const startChat = useStartChat();
+  const canStartChat = useCanStartChat();
   const canSendMessage = ENABLE_ENDPOINT_MESSAGING && can("endpoint_messages", "send"); // UX gate; POST /endpoint-messages requires endpoint_messages.send; #8968: hidden until the build enables messaging
   const canWake = can("devices", "execute"); // UX gate; POST /devices/:id/commands requires devices.execute
   // UX gate; PATCH /devices/:id and POST /devices/bulk/site (#9796) both require devices.write (+ MFA).
@@ -1232,13 +1245,44 @@ export default function DeviceList({
     setVisibleColumns(new Set(cols.filter((c) => c.visible).map((c) => c.id)));
   };
 
+  // Fleet (All-organizations) view: only then does the Organization column
+  // carry information — in single-org scope it would repeat the header's org
+  // on every row, so it disappears from the table and the column picker.
+  // The hook call stays UNCONDITIONAL even when `forceSingleOrg` already
+  // decides the answer — hooks must run in the same order on every render,
+  // so gating this call behind an `if (!forceSingleOrg)` would violate the
+  // rules of hooks regardless of whether the prop's value ever changes.
+  const fleetFromStore = useOrgStore((s) => !s.currentOrgId && s.allOrgs);
+  const isFleetView = !forceSingleOrg && fleetFromStore;
+
+  // A reviewed group's review list (#13824 A3b): its admission filter swaps the
+  // id set, so a device proposed for removal still shows after it left the members.
+  const review = useReviewList(advancedFilter ?? null, groups, isFleetView);
+  const [admissionFilter, admissionOrg, setAdmissionFilter] = useAdmissionFilter({
+    groupChosen: review.groupChosen,
+    active: review.active,
+    // Kept for the switch to all organizations, where the list is reviewed.
+    reviewKnown: review.verdictKnown && !review.needsAllOrgs && !review.checkError,
+  });
+  // An organization the list has no counts for (another group's, or a list too
+  // long to count) narrows nothing: no chip would show it.
+  const shownAdmissionOrg = review.orgCounts.some((o) => o.orgId === admissionOrg) ? admissionOrg : null;
+  const rowFilterIds = useMemo(() => {
+    if (!review.active || !admissionFilter) return serverFilterIds;
+    const ids = review.idsByState[admissionFilter];
+    return shownAdmissionOrg ? new Set([...ids].filter((id) => review.byId.get(id)?.orgId === shownAdmissionOrg)) : ids;
+  }, [review.active, review.idsByState, review.byId, admissionFilter, shownAdmissionOrg, serverFilterIds]);
+  // An admission filter whose sets have not loaded (or failed to) says so in the
+  // table instead of reading as "no matches".
+  const reviewPending = review.active && admissionFilter !== null && !review.hasData;
+
   // Reset to page 1 whenever a list-local narrowing changes (device search,
   // the VPN facet, the server-resolved id set). The page-level class segment
   // hands in a new `devices` array instead; a data refresh does too, and must
   // NOT yank the user back to page 1, so `devices` is deliberately not a dep.
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, vpnFilter, serverFilterIds]);
+  }, [query, vpnFilter, serverFilterIds, admissionFilter, admissionOrg]);
 
   // Every filter EXCEPT the hidden-by-default decommissioned rule. Split out
   // so the removed-hint counts (#2251/#5023) can be taken from the rows the
@@ -1257,7 +1301,7 @@ export default function DeviceList({
       // disagree with the rows rendered here.
       if (
         !matchesMergedListFilters(device, {
-          serverFilterIds,
+          serverFilterIds: rowFilterIds,
           advancedFilter,
           // The decommissioned rule is applied one step later (filteredDevices)
           // so decommissionedCount can see what "show" would reveal (#5023).
@@ -1275,7 +1319,7 @@ export default function DeviceList({
     devices,
     query,
     vpnFilter,
-    serverFilterIds,
+    rowFilterIds,
     advancedFilter,
     filterBlocked,
   ]);
@@ -1577,16 +1621,6 @@ export default function DeviceList({
     selectablePageDevices.length > 0 &&
     selectablePageDevices.every((d) => selectedIds.has(d.id));
   const someSelected = selectablePageDevices.some((d) => selectedIds.has(d.id));
-
-  // Fleet (All-organizations) view: only then does the Organization column
-  // carry information — in single-org scope it would repeat the header's org
-  // on every row, so it disappears from the table and the column picker.
-  // The hook call stays UNCONDITIONAL even when `forceSingleOrg` already
-  // decides the answer — hooks must run in the same order on every render,
-  // so gating this call behind an `if (!forceSingleOrg)` would violate the
-  // rules of hooks regardless of whether the prop's value ever changes.
-  const fleetFromStore = useOrgStore((s) => !s.currentOrgId && s.allOrgs);
-  const isFleetView = !forceSingleOrg && fleetFromStore;
 
   // Which classes are actually on screen — drives the class-adaptive column
   // set below (a Network-only view has no use for OS/CPU/RAM; an agent-only
@@ -1892,6 +1926,8 @@ export default function DeviceList({
         return t("deviceList.helperInstallIssueTooltip.crashLoop");
       case "unmanagedInstall":
         return t("deviceList.helperInstallIssueTooltip.unmanagedInstall");
+      case "noDesktopSession":
+        return t("deviceList.helperInstallIssueTooltip.noDesktopSession");
       default:
         return t("deviceList.helperInstallIssueTooltip.unknown");
     }
@@ -2648,8 +2684,8 @@ export default function DeviceList({
       header: () =>
         sortHeader(
           "helperVersion",
-          "Helper Version",
-          "Sort by helper version",
+          "Assist version",
+          "Sort by Assist version",
         ),
       cell: (device) => (
         <td
@@ -2968,7 +3004,11 @@ export default function DeviceList({
         const shown = active.slice(0, VPN_CHIP_CAP);
         const overflow = active.length - shown.length;
         const stateLabel = (vpn: (typeof active)[number]) =>
-          vpn.active ? undefined : t("deviceList.vpnDisconnected");
+          vpn.active
+            ? undefined
+            : isVpnTunnelStateUnknown(vpn)
+              ? t("deviceList.vpnClientRunning")
+              : t("deviceList.vpnDisconnected");
         // Full list on the cell title so hover reveals every provider/IP/DNS.
         const fullTitle = active
           .map((vpn) => formatVpnTooltip(vpn, stateLabel(vpn)))
@@ -3111,6 +3151,7 @@ export default function DeviceList({
   // instead of disappearing (#5023 paper cut). Shared by the active and the
   // all-removed branches of the menu.
   const renderCompareItem = () => {
+    if (!compareAvailable) return null;
     // Only agents can be compared, so the cap counts agents, not rows.
     const overCap = selectedAgentCount > COMPARE_MAX_DEVICES;
     const capLabel = t("deviceList.compareMaxDevices", { count: COMPARE_MAX_DEVICES });
@@ -3130,6 +3171,7 @@ export default function DeviceList({
 
   return (
     <div>
+      {startChat.dialog}
       {/* #9035: one bordered card — header strip (count + list controls),
           optional bulk bar, then the table — instead of a free-standing count
           row and a gap above the table. Not overflow-hidden: the Columns and
@@ -3305,6 +3347,12 @@ export default function DeviceList({
           </div>
         </div>
 
+      {review.active && (
+        <AdmissionReviewBar review={review} filter={admissionFilter} orgFilter={shownAdmissionOrg} onFilter={setAdmissionFilter} />
+      )}
+      {review.needsAllOrgs && <AllOrgsReviewNote />}
+      {review.checkError && <ReviewCheckError message={review.checkError} onRetry={review.reload} />}
+
       {selectedIds.size > 0 && (
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2">
           <span className="text-sm font-medium" data-testid="bulk-selection-summary">
@@ -3322,6 +3370,20 @@ export default function DeviceList({
               </span>
             )}
           </span>
+          {review.active && review.groupId && (
+            <AdmissionBulkActions
+              key={review.groupId}
+              groupId={review.groupId}
+              groupName={review.groupName}
+              groupRevision={review.groupRevision}
+              selected={[...selectedIds].map((sid) => ({ id: sid, state: review.byId.get(sid)?.admission.state ?? null }))}
+              onDecided={() => {
+                setSelectedIds(new Set());
+                review.reload();
+              }}
+              onRevisionChanged={review.reload}
+            />
+          )}
           <div className="relative" ref={bulkMenuRootRef}>
             <button
               ref={bulkTriggerRef}
@@ -3595,6 +3657,11 @@ export default function DeviceList({
               </th>
               {renderedColumns.map((id) => columnDefs[id].header())}
               {visibleCustomFieldDefs.map((def) => customColumnHeader(def))}
+              {review.active && (
+                <th className="px-3 py-3 text-left text-xs font-medium text-muted-foreground">
+                  {t("admissions.review.column")}
+                </th>
+              )}
               <th className="px-3 py-3 text-right">
                 {t("deviceList.actions")}
               </th>
@@ -3607,11 +3674,18 @@ export default function DeviceList({
                   colSpan={
                     renderedColumns.length +
                     visibleCustomFieldDefs.length +
+                    (review.active ? 1 : 0) +
                     2 /* checkbox + Actions; renderedColumns already drops flag-gated columns */
                   }
                   className="px-3 py-6 text-center text-sm text-muted-foreground"
                 >
-                  {devices.length > 0 ? (
+                  {reviewPending ? (
+                    <p data-testid="admission-review-pending" role={review.error ? "alert" : "status"}>
+                      {review.error
+                        ? t("admissions.review.error", { message: review.error })
+                        : t("admissions.review.loading")}
+                    </p>
+                  ) : devices.length > 0 ? (
                     // Rows exist; the filters (search, VPN, advanced group) or
                     // the hidden-removed rule excluded all of them (#9036 c).
                     // The removed case has its own "show" hint on the count line.
@@ -3744,6 +3818,7 @@ export default function DeviceList({
                     </td>
                     {renderedColumns.map((id) => columnDefs[id].cell(device))}
                     {visibleCustomFieldDefs.map((def) => customColumnCell(def, device))}
+                    {review.active && <AdmissionCell deviceId={device.id} entry={review.byId.get(device.id)} />}
                     <td
                       className="px-3 py-3 text-sm"
                       onClick={(e) => e.stopPropagation()}
@@ -3909,6 +3984,15 @@ export default function DeviceList({
                                     <FileCode className="h-4 w-4" />
                                     {t("deviceList.runScript")}{" "}
                                   </button>
+                                  {canStartChat && device.status !== "decommissioned" && (
+                                    <StartChatMenuItem
+                                      gate={startChat.gateFor(device.id)}
+                                      onSelect={() => {
+                                        startChat.open(startChatDeviceFrom(device));
+                                        setRowMenuOpenId(null);
+                                      }}
+                                    />
+                                  )}
                                   {/* Reboot is ALSO a queued command, so it is
                                       gated like Run Script: the API refuses only
                                       decommissioned, and an offline box reboots
@@ -3953,13 +4037,13 @@ export default function DeviceList({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      onAction?.("settings", device);
+                                      onAction?.("edit-details", device);
                                       setRowMenuOpenId(null);
                                     }}
                                     className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
                                   >
-                                    <Settings className="h-4 w-4" />
-                                    {t("deviceList.settings")}{" "}
+                                    <Pencil className="h-4 w-4" />
+                                    {t("deviceList.editDetails")}{" "}
                                   </button>
                                   {/* #9796: a site move is a DB write, not an
                                       agent command — not gated on status (the
@@ -4116,7 +4200,7 @@ export default function DeviceList({
                       >
                         <td
                           colSpan={
-                            renderedColumns.length + visibleCustomFieldDefs.length + 2 /* checkbox + Actions */
+                            renderedColumns.length + visibleCustomFieldDefs.length + (review.active ? 1 : 0) + 2 /* checkbox + Actions */
                           }
                           className="border-l-2 border-l-primary/40 px-3 py-1.5"
                         >
@@ -4149,7 +4233,7 @@ export default function DeviceList({
                     >
                       <td
                         colSpan={
-                          renderedColumns.length + visibleCustomFieldDefs.length + 2 /* checkbox + Actions */
+                          renderedColumns.length + visibleCustomFieldDefs.length + (review.active ? 1 : 0) + 2 /* checkbox + Actions */
                         }
                         className="px-3 py-1.5"
                       >

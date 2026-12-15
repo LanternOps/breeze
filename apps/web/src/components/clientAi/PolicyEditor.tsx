@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import ModelDefaultsLink from "../settings/aiModels/ModelDefaultsLink";
 import TranscriptRetentionPreview, { previewDays } from "../ai/TranscriptRetentionPreview";
+import { randomUuid } from '@/lib/randomUuid';
 
 /**
  * AI for Office — per-org policy editor (spec §9.2). Reached via
@@ -299,7 +300,7 @@ export default function PolicyEditor({
   const addRule = () =>
     setCustomRules((prev) => [
       ...prev,
-      { id: crypto.randomUUID(), name: "", pattern: "", action: "redact" },
+      { id: randomUuid(), name: "", pattern: "", action: "redact" },
     ]);
   const removeRule = (id: string) =>
     setCustomRules((prev) => prev.filter((r) => r.id !== id));

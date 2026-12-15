@@ -152,7 +152,7 @@ Ticket events are published from the ticketing transactional outbox with **id-on
 
 | Event | Payload (besides `ticketId`) | Description |
 |-------|------------------------------|-------------|
-| `ticket.created` | `internalNumber`, `source`, `assigneeId`, `actorPrincipalId` | A ticket was opened (from the portal, email, an alert, the UI, the Partner API or AI). `actorPrincipalId` is the service principal that opened it (`null` otherwise) |
+| `ticket.created` | `internalNumber`, `source`, `assigneeId`, `actorPrincipalId` | A ticket was opened (from the portal, email, an alert, the UI, the Partner API, AI or Breeze Assist). Breeze Assist requests carry `source: "assist"`. `actorPrincipalId` is the service principal that opened it (`null` otherwise) |
 | `ticket.commented` | `commentId`, `isPublic`, `originPrincipalKind`, `originPrincipalId` | A comment, note or feed entry was added. `originPrincipalKind` and `originPrincipalId` are the comment's stored origin, the same values the Partner API feed returns for it: `service_principal` with the principal's id, `ai_agent` with the agent's id, `user` for people, and `system` for Breeze's own system notes, such as caller verification (`originPrincipalId` is `null` for the last two). A comment Breeze writes on a customer's behalf is `user` by design: a reply that arrives by email (or a public email linked from the Outlook add-in) and the reopen that reply triggers. A mirroring integration skips exactly the comments it wrote by matching `service_principal` and its own principal id |
 | `ticket.status_changed` | `from`, `to`, `statusId` | The core status changed (`statusId` is the partner's custom status row, when one was used) |
 | `ticket.updated` | `changed` (field names) | Fields were edited — subject, description, priority, category, due date, device, tags, requester |
@@ -497,13 +497,15 @@ Every non-2xx response, timeout, or transport error is retried on this fixed sch
 | 6 | 6 hours |
 | 7 | 12 hours |
 
+A delivery that cannot connect records a short reason (v0.131.0), such as "the connection was refused", "the host name could not be resolved" or "the server's TLS certificate has expired", rather than the raw socket error. The full error stays in the server log. When the endpoint's host has more than one address and the first cannot be reached, the next one is tried.
+
 Each delay has **±20% jitter**. The base schedule spans about **21 hours** from the first attempt to the last; a seventh failure leaves the delivery `failed`. The per-webhook `retry_policy` is ignored.
 
 Retry state lives in Postgres, with BullMQ delayed jobs waking each attempt. A wake-up lost to a failed enqueue or to Redis data loss is re-driven by the recovery sweep once the delivery is more than 15 minutes overdue. Each attempt is claimed before sending, so two workers cannot send the same attempt. If a worker stops mid-request, recovery marks the delivery `failed` with an unknown outcome instead of re-sending a potentially delivered request.
 
 Editing or disabling a webhook stops its scheduled retries; each is marked `failed` (`superseded_by_edit:`) when it next comes due, including retries re-driven by the recovery sweep. Replay it manually if needed. A delivery keeps the payload version it was recorded at; this also applies to manual replays and legacy rows.
 
-The Redis dead-letter queue is retired. On first start after upgrading, Breeze drains the old Redis delivery list and DLQ: pending rows and old in-memory retries are re-driven; entries whose delivery no longer exists or already finished are dropped and counted. DLQ entries become `failed` deliveries available for manual replay when their webhook still exists. Entries that fail to process stay in Redis and are retried by the recovery sweep.
+The Redis dead-letter queue is retired. On first start after upgrading, Breeze drains the old Redis delivery list and DLQ once. A list entry only points at a stored delivery: when that delivery is still waiting, or failed on the attempt the entry recorded, it is re-driven with its stored payload and configuration, unless it failed, was recorded without a generation, and its webhook was edited after it was recorded; entries whose delivery no longer exists or already finished are dropped and counted. DLQ entries are dropped, and none is created from an entry. An entry whose delivery is stored loses nothing: that delivery is a `failed` delivery you can retry manually. An entry left by a replay from the old DLQ has no stored delivery, so that replay is not sent; the `WEBHOOK_LEGACY_QUEUE_CUTOVER` log line counts these entries as `dlqDropped` (and the others as `dlqAlreadyPresent`). Entries that fail to process stay in Redis and are retried by the recovery sweep. Once the lists are empty the drain is finished and never runs again.
 
 <Aside type="caution">
   Redirects are rejected (`redirect: "error"`). If your endpoint returns a 3xx redirect, the delivery will be treated as a failure and retried.
@@ -649,6 +651,7 @@ Response:
       "eventId": "event-uuid",
       "responseStatus": 200,
       "attempt": 1,
+      "errorMessage": null,
       "nextAttemptAt": null,
       "createdAt": "2026-02-18T12:34:56.000Z",
       "deliveredAt": "2026-02-18T12:34:57.123Z"
@@ -661,6 +664,8 @@ Response:
   }
 }
 ```
+
+`errorMessage` is the short reason the last attempt failed, or `null`. An HTTP failure reads `HTTP 503: <summary of the response>`. A connection failure is named by its kind, for example `the connection was refused` or `the host name could not be resolved`, with no address or port. The delivery history in the web UI shows it in the Response column.
 
 ### Delivery Statistics
 
@@ -882,7 +887,7 @@ All webhook routes require authentication and are scoped to `organization`, `par
 | `attempts` | integer | Number of delivery attempts made |
 | `next_retry_at` | timestamp | Due time (`scheduled`), execution lease (`retrying`), or the recovery sweep’s 15-minute lease on a re-driven `pending` row |
 | `failed_at` | timestamp, nullable | When the delivery became `failed`; null on legacy rows |
-| `webhook_generation` | integer, nullable | Webhook approval generation when recorded; retries stop after an edit. Legacy null rows fall back to the webhook’s current generation |
+| `webhook_generation` | integer, nullable | Webhook approval generation when recorded; retries stop after an edit. The delivery worker reads it from this row, never from the queued job. An upgrade migration decides each legacy row that was still waiting to be sent: when its webhook was edited after the row was recorded, the row is closed as failed with `superseded_by_edit:` (any edit counts, a rename included; a manual retry sends it again with the current configuration), otherwise it gets the webhook’s current generation. A remaining null (a legacy delivered or failed row) means the webhook’s current generation |
 | `response_status` | integer | HTTP response status code from the endpoint |
 | `response_body` | text | Response body (truncated to 1,000 characters) |
 | `response_time_ms` | integer | Round-trip time in milliseconds |

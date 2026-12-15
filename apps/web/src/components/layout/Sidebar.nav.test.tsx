@@ -90,6 +90,11 @@ describe('navSections structure (#1321, #1324)', () => {
     expect(section('security').items[0].href).toBe('/security');
   });
 
+  it('lists AI governance under AI, not Security', () => {
+    expect(hrefsOf('security')).not.toContain('/ai-risk');
+    expect(hrefsOf('ai')).toContain('/ai-risk');
+  });
+
   it('groups billing surfaces under Billing and device config under Fleet Management', () => {
     // #5075 W04 — Timesheets moved to the new Service Desk section (logging
     // time is service-desk work, not billing document work).
@@ -125,6 +130,7 @@ describe('navSections structure (#1321, #1324)', () => {
       '/software-inventory',
       '/software-policies',
       '/monitoring',
+      '/monitoring/printers',
       '/discovery',
       '/onedrive',
       '/endpoint-messages',
@@ -132,10 +138,10 @@ describe('navSections structure (#1321, #1324)', () => {
   });
 
   it('keeps every AI surface together and every platform-admin surface in Administration', () => {
-    // #10135: Wisp · Breeze AI · Workers{…} · Breeze AI for Office (the Workers
+    // #10135: Wisp · Breeze AI · Workers{…} · Breeze AI for Office · AI governance (the Workers
     // heading is not an item; see Sidebar.aiSection.test.tsx).
     expect(hrefsOf('ai')).toEqual([
-      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office',
+      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office', '/ai-risk',
     ]);
     const admin = section('administration');
     expect(admin.items.length).toBeGreaterThan(0);
@@ -224,6 +230,15 @@ describe('navSections structure (#1321, #1324)', () => {
     const item = section('administration').items.find((i) => i.href === '/admin/monitor-conversion');
     expect(item, 'Administration section should link to /admin/monitor-conversion').toBeDefined();
     expect(item?.platformAdminOnly).toBe(true);
+  });
+
+  it('lists a platform-admin-only Preview features entry in Administration', () => {
+    const item = section('administration').items.find((i) => i.href === '/admin/preview-features');
+    expect(item, 'Administration section should link to /admin/preview-features').toBeDefined();
+    expect(item?.labelKey).toBe('nav.previewFeatures');
+    expect(item?.platformAdminOnly).toBe(true);
+    const allHrefs = navSections.flatMap((s) => s.items.map((i) => i.href));
+    expect(allHrefs.filter((h) => h === '/admin/preview-features')).toHaveLength(1);
   });
 
   it('lists Deliverable Templates under the Billing section (M3, #6224)', () => {

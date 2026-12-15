@@ -13,16 +13,15 @@ import {
   assertSafeOidcEndpoint,
   validateDiscoveredEndpoints,
   exchangeCodeForTokens,
+  getUserInfo,
   _resetIdTokenJwksCacheForTests,
   OIDC_FETCH_TIMEOUT_MS,
   type OIDCConfig,
   type OIDCDiscoveryDocument,
-  PROVIDER_PRESETS,
-  SAML_PROVIDER_PRESETS,
-  ALL_SSO_PRESETS
+  PROVIDER_PRESETS
 } from './sso';
 import { createRemoteJWKSet, customFetch } from 'jose';
-import { safeFetch, SsrfBlockedError } from './urlSafety';
+import { safeFetch, ResponseDeadlineError, SsrfBlockedError } from './urlSafety';
 import { assertOutsideHeldDbContext } from '../db';
 
 // SR2-13/14: mock the outbound-HTTP + jose transport so the SSRF-safe wiring
@@ -289,26 +288,6 @@ describe('sso service', () => {
         expect(preset.attributeMapping.name).toBeTruthy();
       }
     });
-
-    it('should define SAML provider presets with required fields', () => {
-      for (const preset of Object.values(SAML_PROVIDER_PRESETS)) {
-        expect(preset.type).toBe('saml');
-        expect(preset.name).toBeTruthy();
-        expect(preset.certificateInstructions).toBeTruthy();
-        expect(preset.attributeMapping.email).toBeTruthy();
-        expect(preset.attributeMapping.name).toBeTruthy();
-      }
-    });
-
-    it('should combine all presets in ALL_SSO_PRESETS', () => {
-      for (const [key, preset] of Object.entries(PROVIDER_PRESETS)) {
-        expect(ALL_SSO_PRESETS[key]).toBe(preset);
-      }
-
-      for (const [key, preset] of Object.entries(SAML_PROVIDER_PRESETS)) {
-        expect(ALL_SSO_PRESETS[key]).toBe(preset);
-      }
-    });
   });
 
   describe('discoverOIDCConfig (SSRF defenses)', () => {
@@ -552,6 +531,44 @@ describe('SSRF-safe OIDC transport (SR2-13/14)', () => {
     ).toThrow(/jwks_uri/);
   });
 
+  it('discoverOIDCConfig reports a connection failure with fixed text and keeps the detail as the cause', async () => {
+    const connectErr = Object.assign(
+      new Error('connect ENETUNREACH 2606:4700:4700::1111:443 - Local (:::0)'),
+      { code: 'ENETUNREACH' }
+    );
+    vi.mocked(safeFetch).mockRejectedValueOnce(connectErr);
+    const err = await discoverOIDCConfig('https://issuer.example.com').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe('OIDC discovery failed: the server could not be reached');
+    expect((err as Error).cause).toBe(connectErr);
+
+    const internal = new TypeError("Cannot read properties of null (reading 'setServername')");
+    vi.mocked(safeFetch).mockRejectedValueOnce(internal);
+    const err2 = await discoverOIDCConfig('https://issuer.example.com').catch((e: unknown) => e);
+    expect((err2 as Error).message).toBe('OIDC discovery failed: the request could not be completed');
+    expect((err2 as Error).cause).toBe(internal);
+  });
+
+  it('token exchange and userinfo report a connection failure with fixed text and keep the detail as the cause', async () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+    vi.mocked(safeFetch).mockRejectedValueOnce(refused);
+    const err = (await exchangeCodeForTokens({ config: baseConfig, code: 'c', redirectUri: 'https://app.example.com/cb' })
+      .catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe('Token exchange failed: the connection was refused');
+    expect(err.cause).toBe(refused);
+
+    vi.mocked(safeFetch).mockRejectedValueOnce(refused);
+    const err2 = (await getUserInfo(baseConfig, 'access-token').catch((e: unknown) => e)) as Error;
+    expect(err2.message).toBe('User info fetch failed: the connection was refused');
+    expect(err2.cause).toBe(refused);
+  });
+
+  it("discoverOIDCConfig keeps safeFetch's own fixed-text bound errors as they are", async () => {
+    const deadline = new ResponseDeadlineError(30_000);
+    vi.mocked(safeFetch).mockRejectedValueOnce(deadline);
+    await expect(discoverOIDCConfig('https://issuer.example.com')).rejects.toBe(deadline);
+  });
+
   // 3
   it('discoverOIDCConfig rejects a document with an internal jwks_uri (and does not return it)', async () => {
     vi.mocked(safeFetch).mockResolvedValueOnce(
@@ -572,6 +589,19 @@ describe('SSRF-safe OIDC transport (SR2-13/14)', () => {
 
     const fetchImpl = opts[customFetch] as (u: string, o: Record<string, unknown>) => Promise<Response>;
     await expect(fetchImpl('http://169.254.169.254/jwks', {})).rejects.toThrow(SsrfBlockedError);
+  });
+
+  it('the injected JWKS fetch reports a connection failure with fixed text and keeps the detail as the cause', async () => {
+    const config: OIDCConfig = { ...baseConfig, jwksUrl: 'https://idp-jwks-text.example.com/jwks' };
+    await verifyIdTokenSignature('a.b.c', config, 'nonce').catch(() => {});
+    const opts = vi.mocked(createRemoteJWKSet).mock.calls.at(-1)![1] as Record<PropertyKey, unknown>;
+    const fetchImpl = opts[customFetch] as (u: string, o: Record<string, unknown>) => Promise<Response>;
+
+    const refused = Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+    vi.mocked(safeFetch).mockRejectedValueOnce(refused);
+    const err = (await fetchImpl('https://idp-jwks-text.example.com/jwks', {}).catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe('JWKS fetch failed: the connection was refused');
+    expect(err.cause).toBe(refused);
   });
 
   // 5
@@ -760,6 +790,28 @@ describe('verifyIdTokenSignature clock tolerance + diagnostics (#8862)', () => {
       sub: 'external-sub-8862',
       nonce: NONCE,
     });
+  });
+
+  it('refuses a correctly signed token whose issuer is not the provider issuer, in every mode', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { SignJWT } = await vi.importActual<typeof import('jose')>('jose');
+    const now = nowSec();
+    const token = await new SignJWT({ nonce: NONCE, email: 'tech@acme.example', iat: now, exp: now + 3600 })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setIssuer('https://other-idp.example.net')
+      .setAudience(config.clientId)
+      .setSubject('external-sub-8862')
+      .sign(privateKey);
+
+    for (const options of [
+      { mode: 'login' as const },
+      { mode: 'link' as const },
+      { mode: 'reauth' as const, clockToleranceSeconds: 300 },
+    ]) {
+      await expect(verifyIdTokenSignature(token, config, NONCE, options)).rejects.toMatchObject({
+        failureKind: 'claims',
+      });
+    }
   });
 
   it('re-auth tolerance accepts a token that expired 200s ago (the Entra max_age=0 shape)', async () => {

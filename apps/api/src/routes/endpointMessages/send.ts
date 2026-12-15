@@ -10,7 +10,7 @@ import { queueCommandForExecution } from '../../services/commandQueue';
 import { CommandTypes } from '../../services/commandTypes';
 import { deliveryTtlMs } from '../../services/commandOfflinePolicy';
 import { agentSupportsMessaging } from '../../services/commandMinVersion';
-import { buildHelperConfigUpdate } from '../../services/helperSettings';
+import { buildHelperConfigUpdate, endpointMessagingMayBeEnabled } from '../../services/helperSettings';
 import type { BrandingDecision } from '../../services/helperBranding';
 import { endpointMessageIdentity } from '../../services/helperBrandingEndpointIdentity';
 import { writeAuditEventAsync, type RequestLike } from '../../services/auditEvents';
@@ -40,7 +40,9 @@ import {
   type PersistDeviceInput,
 } from '../../services/endpointMessaging/persistence';
 import { withdrawCommand } from '../../services/endpointMessaging/retract';
+import { warningsForRefusedExecutionGroups } from '../../services/executionTargetGating';
 import { resolveTargetsDetailed, type TargetGroup } from './resolveTargets';
+import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../../services/tenantWorkEligibility';
 
 export type SendErrorCode =
   | 'agent_unsupported'
@@ -51,7 +53,9 @@ export type SendErrorCode =
   | 'feature_disabled'
   | 'queue_failed'
   // A retract landed while this send was still queueing its devices.
-  | 'retracted';
+  | 'retracted'
+  // The device's organization or partner is not active.
+  | typeof TENANT_INACTIVE_COMMAND_REFUSAL_CODE;
 
 export interface DeviceSendResult {
   deviceId: string;
@@ -65,6 +69,8 @@ export interface SendSuccessBody {
   batchId: string;
   deviceCount: number;
   results: DeviceSendResult[];
+  /** One line per requested device group refused as a target (it reached no device); absent when none. */
+  warnings?: string[];
 }
 
 /** Everything a send needs from its caller; the HTTP route, resend and the AI tool each build one. */
@@ -97,7 +103,8 @@ function targetMode(t: EndpointMessageSendInput['targets']): string {
 }
 
 /** Map a queueCommandForExecution refusal onto the public error codes. */
-function queueErrorCode(res: { error?: string; trust?: unknown }): SendErrorCode {
+function queueErrorCode(res: { error?: string; trust?: unknown; refusal?: unknown }): SendErrorCode {
+  if (isTenantInactiveRefusal(res)) return TENANT_INACTIVE_COMMAND_REFUSAL_CODE;
   if (res.trust) return 'no_permission';
   if (res.error && /offline/i.test(res.error)) return 'offline_rejected';
   return 'queue_failed';
@@ -107,12 +114,13 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
   const { auth, permissions } = ctx;
   const startedAt = Date.now();
 
-  const { groups, denied } = await resolveTargetsDetailed(auth, input.targets, { permissions });
+  const { groups, denied, refusedGroups } = await resolveTargetsDetailed(auth, input.targets, { permissions });
   const resolvedDevices = groups.flatMap((g) => g.devices.map((d) => ({ ...d, orgId: g.orgId })));
   const deviceCount = resolvedDevices.length;
+  const warnings = warningsForRefusedExecutionGroups(refusedGroups);
 
   if (deviceCount === 0 && denied.length === 0) {
-    return { status: 400, body: { error: 'no_devices_resolved' } };
+    return { status: 400, body: { error: 'no_devices_resolved', ...(warnings.length > 0 ? { warnings } : {}) } };
   }
   if (deviceCount > ENDPOINT_MESSAGE_LIMITS.maxDevices) {
     return { status: 400, body: { error: 'cap_exceeded', deviceCount } };
@@ -122,6 +130,18 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
   // resolution on up to 5 000 devices (#8742 carry-forward).
   if (deviceCount > ENDPOINT_MESSAGE_LIMITS.confirmAbove && input.confirmedCount !== deviceCount) {
     return { status: 409, body: { error: 'confirmation_required', deviceCount } };
+  }
+
+  // Before any per-device work: one query refuses a send no helper policy of
+  // the target orgs could allow, and the actor budget is spent next, so each
+  // per-device resolution below is paid for by a counted send.
+  if (deviceCount > 0 && !(await endpointMessagingMayBeEnabled(groups.map((g) => g.orgId)))) {
+    return { status: 403, body: { error: 'feature_disabled' } };
+  }
+
+  const actor = await runOutsideDbContext(() => checkActorSendLimit(auth.user.id));
+  if (!actor.allowed) {
+    return { status: 429, body: { error: 'rate_limited', retryAfterSeconds: actor.retryAfterSeconds } };
   }
 
   // Rollout flag, resolved per device. The Redis settings cache is skipped on
@@ -146,11 +166,6 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
   }
   if (deviceCount > 0 && [...flagOn.values()].every((v) => v === false)) {
     return { status: 403, body: { error: 'feature_disabled' } };
-  }
-
-  const actor = await runOutsideDbContext(() => checkActorSendLimit(auth.user.id));
-  if (!actor.allowed) {
-    return { status: 429, body: { error: 'rate_limited', retryAfterSeconds: actor.retryAfterSeconds } };
   }
 
   // Sender identity, once per org, from the org itself (never the request).
@@ -382,7 +397,7 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
     });
   }
 
-  return { status: 200, body: { batchId, deviceCount: results.length, results } };
+  return { status: 200, body: { batchId, deviceCount: results.length, results, ...(warnings.length > 0 ? { warnings } : {}) } };
 }
 
 /**

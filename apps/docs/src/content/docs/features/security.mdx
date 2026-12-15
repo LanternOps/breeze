@@ -164,7 +164,7 @@ To run sets across many devices right now, use **Sweep now** in the rule-set edi
 
 ### Permissions
 
-Viewing rule sets needs `devices:read`. Creating, editing, deleting, importing and testing need `devices:write`, and turning on a set's **Auto-quarantine** also needs `devices:execute`. Site-restricted users cannot edit rule sets, and only partner-level users can edit all-organizations sets. The AI assistant can import indicators only with approval, and never into a set that has auto-quarantine on.
+Viewing rule sets needs `devices:read`. Creating, editing, deleting, importing and testing need `devices:write`. Turning on a set's **Auto-quarantine** also needs `devices:execute`, and so does adding, editing or importing rules into a set that has auto-quarantine on; deleting a rule from it does not. Site-restricted users cannot edit rule sets, and only partner-level users can edit all-organizations sets. The AI assistant can import indicators only with approval, and never into a set that has auto-quarantine on.
 
 ## IOC sweeps
 
@@ -571,6 +571,15 @@ Open a device's **Security** tab to see its **Recovery Keys** panel:
 - **Rotate key** — requests a new recovery key be generated and escrowed (where the platform supports rotation).
 - **Reveal** — shows an escrowed key's value. Every reveal is recorded in an audit trail.
 
+Revealing a key requires a second factor on your Breeze account that you have proven, whatever your organization's MFA policy:
+
+- **Signed in with your second factor** (authenticator app, passkey or text-message code): **Reveal** shows the key straight away.
+- **Any other session**, such as a password-only sign-in or a single sign-on session (even one where your identity provider asked for MFA): the panel asks you to confirm your Breeze factor first. Enter an authenticator or text-message code, or use your passkey. Signing in again through single sign-on does not count; confirm in the prompt instead. Each confirmation covers one reveal of one key (`MFA_STEP_UP_REQUIRED`).
+- **No second factor on your account**: the prompt links to **Profile** to set one up, then **Retry** reveals the key (`MFA_FACTOR_ENROLLMENT_REQUIRED`).
+- **Server running with `ENABLE_2FA=false`**: no second factor can be set up or confirmed, so revealing keys is refused (`TWO_FACTOR_DISABLED`) until an administrator turns two-factor authentication on. The API still accepts a current authenticator code from an account that already holds one.
+
+Reveals are limited to 20 per user and 10 per device per hour. Confirmations are limited to 5 per user per 5 minutes, and an authenticator code works only once, so a technician revealing keys on several devices in a row with codes can reveal about one key per 30-second code period.
+
 Recovery keys are stored **encrypted at rest**. Access is org-scoped, and each time a key is collected, revealed, or rotated the action is written to a recovery-key access log so you retain a full history of who saw which key and when.
 
 <Aside type="note">
@@ -583,7 +592,10 @@ Recovery keys are stored **encrypted at rest**. Access is org-scoped, and each t
 # List escrowed recovery keys for a device
 GET  /security/encryption/devices/:deviceId/recovery-keys
 
-# Reveal a specific key (audited)
+# Reveal a specific key (audited; proven second factor required).
+# Optional body: { "secondFactorGrant": "<id>" } from POST /auth/mfa/step-up
+# (operation "recovery_key_reveal", resource { deviceId, keyId }),
+# or { "reauthMfaCode": "123456" }. A wrong code answers 400.
 POST /security/encryption/devices/:deviceId/recovery-keys/:keyId/reveal
 
 # Ask the agent to collect/report the device's key

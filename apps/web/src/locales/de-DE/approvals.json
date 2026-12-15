@@ -1,6 +1,6 @@
 {
-  "title": "Genehmigungen",
-  "description": "Prüfen Sie Aktionen mit großer Auswirkung, die auf Ihre Entscheidung warten.",
+  "title": "Aktionsfreigaben",
+  "description": "Prüfen Sie KI-Aktionen und andere folgenreiche Anfragen, die auf Ihre Entscheidung warten.",
   "loading": "Genehmigungen werden geladen…",
   "loadError": "Genehmigungen konnten nicht geladen werden. Versuchen Sie es erneut.",
   "retry": "Erneut versuchen",
@@ -16,7 +16,21 @@
     "declineAll": "Alle ablehnen ({{count}})",
     "groupTitle": "{{count}} ähnliche Anfragen · {{tool}}",
     "moreHostnames": "+{{count}} weitere",
-    "denyConfirmSummary": "Dies lehnt {{count}} Anfragen für {{org}} ab."
+    "denyConfirmSummary": "Dies lehnt {{count}} Anfragen für {{org}} ab.",
+    "crossOrg": {
+      "summary_one": "{{count}} {{tool}}-Anfrage in {{orgCount}} Organisationen",
+      "summary_other": "{{count}} {{tool}}-Anfragen in {{orgCount}} Organisationen",
+      "reviewHint": "Eine einzige Bestätigung entscheidet über alle unten aufgeführten Anfragen. Prüfen Sie jede Organisation, bevor Sie entscheiden.",
+      "review": "Prüfen",
+      "hideReview": "Ausblenden",
+      "orgRequestCount_one": "{{count}} Anfrage",
+      "orgRequestCount_other": "{{count}} Anfragen",
+      "unknownDevice": "Unbekanntes Gerät",
+      "changed": "Diese Liste hat sich geändert – prüfen Sie sie erneut",
+      "reReview": "Erneut prüfen",
+      "denyConfirmSummary_one": "Dies lehnt {{count}} Anfrage in {{orgCount}} Organisationen ab.",
+      "denyConfirmSummary_other": "Dies lehnt {{count}} Anfragen in {{orgCount}} Organisationen ab."
+    }
   },
   "filters": {
     "orgLabel": "Organisation",
@@ -68,15 +82,45 @@
     "noApproverDevice": "Registrieren Sie in Ihrem Profil ein Genehmigungsgerät und versuchen Sie es erneut.",
     "notSoleApprover": "Eine andere berechtigte Person muss diese Anfrage genehmigen.",
     "siteCeiling": "Diese Genehmigung gewährt organisationsweite Berechtigungen. Ihr Zugriff ist auf bestimmte Standorte beschränkt, daher muss eine andere Person diese Anfrage entscheiden.",
+    "siteAccessDenied": "Ihr Zugriff umfasst den Standort dieser Anfrage nicht, daher muss eine andere Person darüber entscheiden.",
+    "selfApprovalForbidden": "Sie haben diese Anfrage gestellt, daher muss eine andere Person sie genehmigen.",
+    "mfaRequired": "Für die Genehmigung dieser Anfrage ist ein zweiter Faktor erforderlich: eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung oder ein Code aus Ihrer Authenticator-App. Geben Sie unten den Code ein und genehmigen Sie erneut, oder melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
+    "mfaNoAuthenticator": "Für die Genehmigung dieser Anfrage ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an, oder richten Sie in Ihrem Profil eine Authenticator-App ein und genehmigen Sie erneut mit einem Code daraus.",
+    "codeRejected": "Dieser Code wurde nicht akzeptiert. Jeder Code gilt nur einmal. Warten Sie auf den nächsten Code aus Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "codeThrottled": "Es wurden zu viele Codes versucht. Warten Sie einige Minuten und versuchen Sie es erneut.",
+    "codeUnavailable": "Codes können derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
+    "codeNotPermitted": "Ihre Organisation erlaubt hierfür keine Authenticator-Codes. Melden Sie sich ab, melden Sie sich erneut mit Ihrem zweiten Faktor an und genehmigen Sie dann.",
+    "reauthRequired": "Dies ist eine kritische Anfrage. Bestätigen Sie, dass Sie es sind, mit Ihrem Passwort oder einem Code aus Ihrer Authenticator-App, und genehmigen Sie dann erneut.",
+    "reauthElsewhere": "Dies ist eine kritische Anfrage. Genehmigen Sie sie auf der Seite „Genehmigungen“, wo Sie Ihr Passwort oder einen Code aus Ihrer Authenticator-App bestätigen können.",
+    "passwordRejected": "Dieses Passwort wurde nicht akzeptiert. Prüfen Sie es und versuchen Sie es erneut.",
+    "passwordThrottled": "Zu viele Passwortversuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
+    "passwordUnavailable": "Ihr Passwort kann derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
+    "batchMfaRequired": "Für die gemeinsame Genehmigung dieser Anfragen ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Genehmigen Sie jede Anfrage einzeln mit einem Code aus Ihrer Authenticator-App, oder melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "verificationFailed": "Die Überprüfung wurde abgebrochen oder ist fehlgeschlagen. Versuchen Sie es erneut.",
     "alreadyDecided": "Über diese Anfrage wurde bereits entschieden.",
     "expired": "Diese Anfrage ist abgelaufen, bevor eine Entscheidung getroffen wurde.",
+    "targetRemoved": "Das Gerät, die Sitzung oder die Anfrage, für die diese Genehmigung bestimmt war, wurde entfernt.",
     "decisionFailed": "Die Entscheidung konnte nicht gesendet werden. Versuchen Sie es erneut.",
     "batchStepUp": "Für diesen Stapel ist eine stärkere Anmeldung erforderlich. Genehmigen Sie die Anfragen einzeln.",
     "batchNotHomogeneous": "Über diese Anfragen kann nicht mehr gemeinsam entschieden werden.",
     "batchTooLarge": "Dieser Stapel enthält zu viele Anfragen, um sie gemeinsam zu entscheiden. Genehmigen Sie sie in kleineren Gruppen.",
+    "batchScopeNotPermitted": "Nur eine genehmigende Person auf Partnerebene kann Anfragen aus mehreren Organisationen gemeinsam entscheiden. Entscheiden Sie die Anfragen jeder Organisation einzeln.",
     "driftedFromBatch": "Diese Anfrage hat sich geändert und muss einzeln entschieden werden."
+  },
+  "mfaCode": {
+    "label": "Code aus Ihrer Authenticator-App",
+    "hint": "Jeder Code gilt nur einmal und wird nur für diese Genehmigung geprüft.",
+    "spent": "Der eingegebene Code wurde bereits verwendet. Geben Sie zum erneuten Genehmigen den nächsten Code aus Ihrer Authenticator-App ein."
+  },
+  "reauth": {
+    "passwordLabel": "Ihr Passwort, um eine kritische Anfrage zu genehmigen",
+    "codeLabel": "Code aus Ihrer Authenticator-App, um eine kritische Anfrage zu genehmigen",
+    "usePassword": "Stattdessen Ihr Passwort verwenden",
+    "useCode": "Stattdessen einen Authenticator-Code verwenden",
+    "hint": "Wird nur für diese Genehmigung geprüft und nicht gespeichert.",
+    "unavailable": "Für kritische Anfragen werden Ihr Passwort oder ein Code aus einer Authenticator-App benötigt, und für dieses Konto ist beides nicht vorhanden. Richten Sie in Ihrem Profil eine Authenticator-App ein und genehmigen Sie dann erneut.",
+    "openProfile": "Profil öffnen"
   },
   "registerDevice": "Gerät registrieren",
   "alwaysAllow": {
@@ -177,5 +221,6 @@
       "expired": "Abgelaufen",
       "cancelled": "Abgebrochen"
     }
-  }
+  },
+  "ticketLink": "Ticket-Nr. {{number}}"
 }

@@ -27,7 +27,13 @@ export const HUMAN_ONLY_TOOLS: ReadonlyMap<string, string> = new Map<string, str
   ['retract_memory', 'A person confirms or retracts memory; Wisp never does (spec §8.3). Reached through the memory page routes, never declared to chat, Helper or agents.'],
   // Wisp W07 (spec §7.5 — the sign-off for this entry).
   ['wisp_specialist_request', 'Approval carrier minted only by the Wisp coordinator under an assessment run; releasing it admits one specialist under the approver\'s authority, so it is never declared to chat, Helper or agents (Wisp spec §7.5).'],
+  // AI-run helpdesk loop W06 (#4176; Todd's sign-off for this entry given
+  // 2026-11-24, W00 "Decided" (a)).
+  ['ticket_ai_reply', 'Reply-authorisation carrier minted only by createTicketReplyIntent under the reply run; releasing it posts one customer-visible comment the database binds to this approval, so it is never declared to chat, Helper or agents (AI-run helpdesk spec §4.4).'],
 ]);
+
+/** Tools refused on every AI surface. */
+export const BLOCKED_TOOLS: ReadonlySet<string> = new Set<string>();
 
 /**
  * Tools the `ai_agent` principal may NEVER call, whatever its allowlist says.
@@ -184,6 +190,10 @@ export const AGENT_HUMAN_ONLY_TOOLS = new Set<string>([
  */
 export const AGENT_COORDINATOR_CARRIER_TOOLS: ReadonlySet<string> = new Set<string>([
   'wisp_specialist_request',
+  // AI-run helpdesk loop W06 (#4176): minted only by createTicketReplyIntent
+  // under the helpdesk ticket run's agent principal; the ticket_comments
+  // guard binds its release to one comment of exactly the approved text.
+  'ticket_ai_reply',
 ]);
 
 /**

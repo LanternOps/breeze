@@ -50,4 +50,28 @@ describe('Dialog', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('focuses the first control on the next frame when nothing inside has focus', async () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <input data-testid="first" />
+        <input data-testid="second" />
+      </Dialog>,
+    );
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    expect(screen.getByTestId('first')).toHaveFocus();
+  });
+
+  it('leaves focus where it is when a control inside already has it', async () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <input data-testid="first" />
+        <input data-testid="second" />
+      </Dialog>,
+    );
+    // The user (or an autoFocus field) got there before the deferred focus ran.
+    screen.getByTestId('second').focus();
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    expect(screen.getByTestId('second')).toHaveFocus();
+  });
 });

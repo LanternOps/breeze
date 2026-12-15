@@ -23,7 +23,7 @@ import { DASHBOARD_METRICS, metricHref, type MetricKey } from '../dashboardLinks
 import { ORG_A, ORG_B, SITE_A, hashOf, type Session } from './parityFixtures';
 import { PATCHES_AFFECTED, PATCHES_PARITY, patchComplianceFor } from './parityFixtures.patches';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../../lib/permissions', () => ({

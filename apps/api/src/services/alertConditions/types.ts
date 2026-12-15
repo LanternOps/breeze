@@ -207,6 +207,13 @@ export interface ContainerImageCurrencyCondition {
   minDaysBehind: number;
 }
 
+// Disk space over time (#13090). Root-only subject monitor: one subject per
+// volume with a stored nightly forecast on device_volumes.
+export interface DiskRunwayCondition {
+  type: 'disk_runway';
+  withinDays: number;
+}
+
 // Union of all condition types
 export type AlertCondition =
   | ThresholdCondition
@@ -227,7 +234,8 @@ export type AlertCondition =
   | NetworkCheckCondition
   | HardwareHealthCondition
   | TimeSyncCondition
-  | ContainerImageCurrencyCondition;
+  | ContainerImageCurrencyCondition
+  | DiskRunwayCondition;
 
 // Compound condition with AND/OR logic
 export interface ConditionGroup {

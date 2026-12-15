@@ -41,6 +41,7 @@ import {
   isAccountingProviderId,
   useActivePushProvider,
 } from '../../lib/accountingProviders';
+import { randomUuid } from '@/lib/randomUuid';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -259,8 +260,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // yet, so taking money against it would book a payment to an invoice that was
   // never issued. Gate on a non-draft, unpaid, still-owing status.
   const canRecordPayment =
-    invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'paid' && Number(invoice.balance) > 0;
-  const canVoid = invoice.status !== 'void' && invoice.status !== 'draft';
+    invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'paid' && invoice.status !== 'refunded' && Number(invoice.balance) > 0;
+  const canVoid = invoice.status !== 'void' && invoice.status !== 'draft' && invoice.status !== 'refunded';
   // Same statuses the collection service accepts; a paid or void invoice has nothing to charge.
   const autopayChargeable = ['sent', 'partially_paid', 'overdue'].includes(invoice.status) && Number(invoice.balance) > 0;
   const autopayStateText = detail.autopay ? t(/* i18n-dynamic */ `autopay.states.${detail.autopay.state}`, { defaultValue: detail.autopay.state }) : '';
@@ -279,7 +280,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // isn't payable yet and a void invoice owes nothing, so neither has a deposit
   // "due now"; a zero charge (balance already cleared) has nothing to lead with.
   const leadWithDeposit =
-    chargeNow.isDeposit && invoice.status !== 'void' && invoice.status !== 'draft' && Number(chargeNow.amount) > 0;
+    chargeNow.isDeposit && invoice.status !== 'void' && invoice.status !== 'refunded' && invoice.status !== 'draft' && Number(chargeNow.amount) > 0;
 
   // The due date is editable once the invoice is live (issued/partially paid/overdue);
   // the /due-date route is gated on invoices:write.
@@ -332,7 +333,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     // payment after a success.
     const fingerprint = JSON.stringify([invoice.id, payment.amount, payment.method, payment.reference ?? null, payment.receivedAt]);
     if (paymentAttemptRef.current?.fingerprint !== fingerprint) {
-      paymentAttemptRef.current = { fingerprint, key: crypto.randomUUID() };
+      paymentAttemptRef.current = { fingerprint, key: randomUuid() };
     }
     const idempotencyKey = paymentAttemptRef.current.key;
     try {
@@ -665,8 +666,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             </dl>
             {/* Balance-due focal number */}
             <div className="mt-3 flex min-w-0 items-end justify-between gap-2 border-t pt-3">
-              {invoice.status === 'void' ? (
-                // A void invoice owes nothing — show the state, not a stale balance.
+              {invoice.status === 'void' || invoice.status === 'refunded' ? (
+                // A void or refunded invoice owes nothing — show the state, not a stale balance.
                 <span className="text-2xl font-semibold uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-void-state">
                   {invoiceStatusLabel}
                 </span>
@@ -770,7 +771,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               the header. */}
           <div className="space-y-2">
             {!actionsInHeader && <InvoiceActions detail={detail} onChanged={onChanged} variant="rail" />}
-            {invoice.status !== 'draft' && invoice.status !== 'void' && can('invoices', 'send') && (
+            {invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'refunded' && can('invoices', 'send') && (
               <button
                 type="button" onClick={() => setResetLinkOpen(true)}
                 data-testid="invoice-reset-link-open"
@@ -861,7 +862,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       <span className="whitespace-nowrap text-[11px] text-muted-foreground">{t('invoiceDetail.payments.viaStripe')}</span>
                     ) : can('invoices', 'send') ? (
                       <button
-                        type="button" onClick={() => setReversePayment(p)} disabled={busy || invoice.status === 'void'}
+                        type="button" onClick={() => setReversePayment(p)} disabled={busy || invoice.status === 'void' || invoice.status === 'refunded'}
                         aria-label={t('invoiceDetail.payments.reverseAria', { amount: formatMoney(p.amount, currency) })}
                         data-testid={`invoice-payment-void-${p.id}`}
                         className="rounded-md border border-destructive/40 px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"

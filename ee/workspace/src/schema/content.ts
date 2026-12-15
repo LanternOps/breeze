@@ -81,6 +81,8 @@ export const workspaceFileEnrichment = pgTable('workspace_file_enrichment', {
   } | null>(),
   confidence: varchar('confidence', { length: 16 }),
   model: text('model'),
+  classifyAttempts: integer('classify_attempts').notNull().default(0),
+  classifyError: text('classify_error'),
   enrichedAt: timestamp('enriched_at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

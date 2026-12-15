@@ -6,6 +6,12 @@
  *    lock BEFORE any membership/log/device row write, then recheck insert orgs.
  * 4. Write memberships/logs. No group/advisory lock follows a membership write.
  *
+ * The per-device writer (evaluateDeviceGroupMemberships) first takes its
+ * device's re-evaluation key (deviceMembershipDiff.ts), holding nothing, then
+ * steps 1-2. Its step 3 evaluates every candidate group before the export
+ * lock; under it, it rechecks the device and the planned groups and evaluates
+ * a changed group again over the already-locked set only (#13870).
+ *
  * Per-device writers hold shared advisory keys; whole-org writers hold ONE
  * exclusive key. Sorted keys, shared-only multi-lock holders and single-lock
  * exclusive holders prevent advisory cycles. KEY SHARE protects deletion/key
@@ -26,6 +32,7 @@ import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog, orga
 import { acquireGroupOrgMembershipLocks, acquireMembershipExportOrgLock, acquirePartnerGroupRowLocks } from './deviceGroupOwnership';
 import { GroupEvaluationError, resolveEffectiveGroupMembers, schedulePeripheralMembershipChanges } from './groupMembership';
 import { excludeQuickSupportOrgs } from './quickSupportOrg';
+import { beginStatusGroupEvaluation } from './statusGroupPresence';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
 export const PARTNER_GROUP_ORG_PAGE_SIZE = 50;
@@ -98,6 +105,8 @@ export async function evaluatePartnerGroupForOrg(
       if (opts.expectedRevision !== undefined && freshGroup.filterRevision !== opts.expectedRevision) {
         return { ...empty, ok: true, status: 'superseded' };
       }
+      // Before any device is read (see evaluateGroupMembership, #13956).
+      await beginStatusGroupEvaluation(orgId);
       const started = performance.now();
       let effective;
       try {

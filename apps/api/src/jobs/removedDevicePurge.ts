@@ -104,6 +104,19 @@ export interface RemovedDevicePurgeSummary {
    * on its own, so counting them as backlog would alarm every night forever.
    */
   skippedUninstallNotConfirmed: number;
+  /**
+   * Refused under the lock because backups of the device are under legal hold
+   * or inside an immutability window (a configuration-policy hold, which the
+   * candidate query cannot see). Not a backlog: the purge cannot take them
+   * until the hold is released.
+   */
+  skippedBackupProtected: number;
+  /**
+   * Past the window but kept out of the candidates because a snapshot of the
+   * device is under legal hold or inside its immutability window. Not a
+   * backlog either: they wait for the hold to end.
+   */
+  skippedBackupHeld: number;
   /** Restored or already gone between the SELECT and the lock — not an error. */
   skippedRaced: number;
   failed: number;
@@ -261,6 +274,8 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
     purged: 0,
     skippedUninstallPending: 0,
     skippedUninstallNotConfirmed: 0,
+    skippedBackupProtected: 0,
+    skippedBackupHeld: 0,
     skippedRaced: 0,
     failed: 0,
     durationMs: 0,
@@ -301,6 +316,15 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
       lt(devices.decommissionedAt, cutoff),
     );
 
+    // A snapshot of the device is under legal hold or inside its immutability
+    // window: kept out of the candidates below, and counted after them.
+    const snapshotHeld = sql`EXISTS (
+            SELECT 1 FROM backup_snapshots bs
+             WHERE bs.device_id = ${devices.id}
+               AND (bs.legal_hold = true
+                 OR (bs.is_immutable = true AND bs.immutable_until IS NOT NULL AND bs.immutable_until > now()))
+          )`;
+
     let candidates: EligibleDevice[];
     try {
       candidates = await inSystemContext('removedDevicePurge.selectEligible', () =>
@@ -314,7 +338,12 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
           // #11153 — only devices the purge could actually take: confirmed, or
           // still pending (refused below as UNINSTALL_PENDING, and back on a
           // later run). See the module doc for why this is not a per-row skip.
-          .where(and(pastWindow, purgeUninstallAttemptableSql()))
+          // A device whose snapshots are under legal hold or inside their
+          // immutability window is refused under the lock (BACKUP_PROTECTED);
+          // left in the oldest-first, capped set it would be re-picked every
+          // night ahead of devices that could go. Policy-level holds are only
+          // visible to the locked check and are counted there.
+          .where(and(pastWindow, purgeUninstallAttemptableSql(), sql`NOT ${snapshotHeld}`))
           // Oldest first: a capped org drains deterministically instead of
           // re-picking an arbitrary slice every night.
           .orderBy(asc(devices.decommissionedAt))
@@ -344,6 +373,26 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
       }
     } catch (err) {
       console.error(`${LOG_PREFIX} Failed to count unconfirmed-uninstall devices for org ${orgId}:`, err);
+      captureException(err);
+    }
+
+    // The devices kept out of the candidates for a held snapshot. Reporting
+    // only, like the count above.
+    try {
+      const [row] = await inSystemContext('removedDevicePurge.countHeld', () =>
+        db
+          .select({ heldCount: sql<number>`count(*)::int` })
+          .from(devices)
+          .where(and(pastWindow, purgeUninstallAttemptableSql(), snapshotHeld)));
+      const held = Number(row?.heldCount ?? 0);
+      if (held > 0) {
+        summary.skippedBackupHeld += held;
+        console.warn(
+          `${LOG_PREFIX} org ${orgId}: ${held} removed device(s) past the ${days}-day window were NOT purged because a backup snapshot of the device is under legal hold or still immutable.`,
+        );
+      }
+    } catch (err) {
+      console.error(`${LOG_PREFIX} Failed to count held-backup devices for org ${orgId}:`, err);
       captureException(err);
     }
 
@@ -386,6 +435,13 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
         // Its state changed between the candidate query and the lock (for
         // example a pending uninstall expired). Same skip as the count above.
         summary.skippedUninstallNotConfirmed += 1;
+        continue;
+      }
+      if (code === 'BACKUP_PROTECTED') {
+        summary.skippedBackupProtected += 1;
+        console.warn(
+          `${LOG_PREFIX} org ${orgId}: removed device ${candidate.id} was not purged because its backups are under legal hold or inside an immutability window`,
+        );
         continue;
       }
       if (code !== null) {
@@ -449,7 +505,7 @@ export async function runRemovedDevicePurgeOnce(now: Date = new Date()): Promise
 
   console.log(
     `${LOG_PREFIX} Purged ${summary.purged} removed devices across ${summary.orgsWithPolicy}/${summary.orgsChecked} orgs ` +
-    `(uninstall-pending=${summary.skippedUninstallPending}, uninstall-not-confirmed=${summary.skippedUninstallNotConfirmed}, raced=${summary.skippedRaced}, ` +
+    `(uninstall-pending=${summary.skippedUninstallPending}, uninstall-not-confirmed=${summary.skippedUninstallNotConfirmed}, backup-protected=${summary.skippedBackupProtected}, backup-held=${summary.skippedBackupHeld}, raced=${summary.skippedRaced}, ` +
     `failed=${summary.failed}, orgs-skipped=${summary.orgsFailed}, orgs-capped=${summary.orgsCapped}) in ${summary.durationMs}ms`,
   );
 

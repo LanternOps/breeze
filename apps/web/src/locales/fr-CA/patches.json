@@ -352,6 +352,10 @@
     "title": "Gestion des correctifs",
     "description": "Gérer les anneaux de mise à jour, les approbations, la conformité et les déploiements de correctifs.",
     "ringScopeHint": "Les anneaux de mise à jour sont gérés au niveau du partenaire",
+    "partnerWideAccess": {
+      "approvals": "L’approbation, le refus ou le report de correctifs nécessite l’accès à toutes les organisations.",
+      "rings": "La création, la modification ou la suppression d’anneaux de mise à jour nécessite l’accès à toutes les organisations."
+    },
     "loadingRings": "Chargement des anneaux de mise à jour...",
     "tabs": {
       "compliance": "Conformité",
@@ -493,7 +497,8 @@
       "ring_unavailable": "Ignoré : l’anneau de mise à jour a été supprimé ou désactivé avant l’envoi à cet appareil.",
       "all_managed_by_vendor_updates": "Ignoré : toutes les mises à jour en attente sur cet appareil sont gérées par les mises à jour du fabricant; aucune approbation n’est nécessaire.",
       "requested_patches_not_eligible": "Ignoré : aucune des mises à jour sélectionnées pour cette tâche ne peut être installée sur cet appareil selon sa politique de mise à jour actuelle.",
-      "invalid_patch_ids": "Ignoré : la liste des mises à jour sélectionnées pour cette tâche n'était pas valide; rien n'a été installé."
+      "invalid_patch_ids": "Ignoré : la liste des mises à jour sélectionnées pour cette tâche n'était pas valide; rien n'a été installé.",
+      "requested_patches_no_longer_eligible": "Annulé avant la livraison : au moins une des mises à jour sélectionnées pour cette tâche n’est plus admissible sur cet appareil. Relancez l’installation pour installer celles qui le sont encore."
     },
     "errors": {
       "load": "Échec du chargement de la tâche de correctif"
@@ -569,6 +574,7 @@
     "featureUpdates": {
       "title": "Mises à jour de fonctionnalités Windows",
       "description": "Si les appareils de cet anneau reçoivent les versions de fonctionnalités Windows (par exemple 25H2). Breeze ne les installe que par les règles d'approbation ci-dessous; ajoutez une exception Mises à jour des fonctionnalités pour les approuver automatiquement.",
+      "windowsOnly": "Ces réglages s'appliquent à Windows. Les mises à niveau majeures de macOS exigent toujours une approbation manuelle.",
       "modeBlock": "Bloquer",
       "modeAllow": "Autoriser la version la plus récente",
       "modePin": "Épingler à une version",

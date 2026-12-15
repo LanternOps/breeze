@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { useHashState } from "@/lib/useHashState";
 import { usePermissions } from "@/lib/permissions";
+import MaturityBadge from "@/components/shared/MaturityBadge";
 import OrgsTab from "./OrgsTab";
 import PolicyEditor from "./PolicyEditor";
 import SessionsTab from "./SessionsTab";
@@ -83,7 +84,10 @@ export default function AiForOfficePage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">
-          {t("aiForOfficePage.title")}
+          {t("aiForOfficePage.title")}{' '}
+          <span className="ml-2 align-middle">
+            <MaturityBadge feature="ai_for_office" />
+          </span>
         </h1>
         <p className="text-muted-foreground">
           {t("aiForOfficePage.description")}

@@ -48,7 +48,7 @@ vi.mock('../db/schema', () => ({
   mobileDevices: { userId: 'user_id', fcmToken: 'fcm_token', apnsToken: 'apns_token', platform: 'platform', status: 'status', notificationsEnabled: 'notifications_enabled', quietHours: 'quiet_hours' },
   ticketPushPreferences: { userId: 'user_id', assignedEnabled: 'assigned_enabled', slaScope: 'sla_scope' },
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] },
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] },
 }));
 // W07 (#3901): the assignee branch now writes through createNotification and
 // consults the ticketPush helpers. Stub them so this file keeps testing exactly
@@ -90,6 +90,10 @@ vi.mock('../db/schema/mobile', () => ({
 vi.mock('../services/ticketMailbox/resolveOutboundMailbox', () => ({ resolveOutboundMailbox: resolveMailboxMock }));
 vi.mock('../services/ticketMailbox/graphReplySender', () => ({ sendThreadedReply: sendThreadedMock, sendNewMail: sendNewMock }));
 vi.mock('../services/inboundEmail/requesterReplyAddress', () => ({ requesterReplyAddress: requesterReplyMock }));
+// W07 (#4176): the AI reply collector, so a test can hand the send loop an AI
+// payload on a Graph lane (which the real collector withholds first).
+const collectAiReplyEmailMock = vi.hoisted(() => vi.fn());
+vi.mock('./ticketAiReplyMail', () => ({ collectAiReplyEmail: collectAiReplyEmailMock }));
 vi.mock('../services/inboundEmail/commentNotificationPortalHref', () => ({
   resolveCommentNotificationPortalHref: resolvePortalHrefMock,
 }));
@@ -123,6 +127,23 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(sendThreadedMock).toHaveBeenCalledWith(MAILBOX, 'orig-1', expect.stringContaining('<!doctype html>'), { to: 'cust@x.com' });
     expect(sendNewMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  // W07 (#4176): the send loop's last line of defence. The collector withholds
+  // an AI reply on an unpinned Graph lane; if one ever reached the loop, the
+  // Graph lane must refuse it rather than let createReply pick its recipients.
+  it('graph lane refused for an AI reply while recipients are not pinned', async () => {
+    collectAiReplyEmailMock.mockResolvedValueOnce([{
+      to: 'cust@x.com', subject: 'Re: Printer', html: '<p>x</p>', purpose: 'ticket.customer_notification', trigger: 'internal',
+      partnerId: 'p-1', partnerName: 'Acme', aiReply: true, graphMailbox: { ...MAILBOX, originalMessageId: 'orig-1' },
+    }]);
+    await handleTicketEvent({
+      type: 'ticket.commented', ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: null, eventId: 'evt-ai', payload: { commentId: 'c-1', isPublic: true, aiReplyIntentId: 'intent-1' },
+    } as never).catch(() => undefined);
+    expect(collectAiReplyEmailMock).toHaveBeenCalled();
+    expect(sendThreadedMock).not.toHaveBeenCalled();
+    expect(sendNewMock).not.toHaveBeenCalled();
   });
 
   it('appends the comment body on the Graph path when fullMessageReply is on, to the requester only', async () => {
@@ -167,7 +188,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(call[0]).toEqual(MAILBOX);
     expect(call[1]).toBe('orig-1');
     const opts = call[3] as { to?: string; subject?: string } | undefined;
-    expect(opts?.subject).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(opts?.subject).toBe('[T-2026-0001] We received your request: printer down');
     // Recipient replace: the autoresponse goes to event.payload.to only (the
     // ingest-time reply address), never the ticket's submitterEmail.
     expect(opts?.to).toBe('jane.home@x.com');
@@ -225,7 +246,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
 
     expect(sendNewMock).toHaveBeenCalledTimes(1);
     expect(sendNewMock).toHaveBeenCalledWith(
-      MAILBOX, 'cust@x.com', expect.stringContaining('KQ-1'), expect.stringContaining('<!doctype html>'),
+      MAILBOX, 'cust@x.com', expect.stringContaining('T-1'), expect.stringContaining('<!doctype html>'),
     );
     expect(sendThreadedMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();

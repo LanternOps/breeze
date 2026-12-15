@@ -23,7 +23,7 @@ vi.mock('../services/redis', () => ({
 }));
 
 vi.mock('../jobs/networkBaselineWorker', () => ({
-  enqueueBaselineScan: vi.fn().mockResolvedValue('job-123'),
+  runManualBaselineScan: vi.fn().mockResolvedValue({ queued: true, discoveryJobId: 'discovery-123' }),
 }));
 
 vi.mock('../services/networkBaseline', () => ({

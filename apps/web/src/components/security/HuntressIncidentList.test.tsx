@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -24,6 +26,7 @@ type IncidentFixture = {
   status: string;
   category?: string | null;
   reportedAt?: string | null;
+  integrationDisconnected?: boolean;
 };
 
 function routeFetch(rows: IncidentFixture[] = [], total = rows.length) {
@@ -130,5 +133,49 @@ describe('HuntressIncidentList', () => {
     expect((body as any).classification).toBe('huntress-incident');
     expect(navigateTo).toHaveBeenCalledWith('/incidents/inc-3');
     expect(navigateTo).not.toHaveBeenCalledWith('/devices/dev-3');
+  });
+  it('badges incidents from a disconnected integration in table and card layouts only', async () => {
+    routeFetch([
+      { id: 'd1', title: 'Old incident', status: 'open', integrationDisconnected: true },
+      { id: 'c1', title: 'Live incident', status: 'open', integrationDisconnected: false },
+    ]);
+
+    render(<HuntressIncidentList />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      await waitFor(() => expect(view.getByText('Old incident')).toBeInTheDocument());
+      const badges = view.getAllByTestId('huntress-incident-disconnected-badge');
+      expect(badges).toHaveLength(1);
+      expect(badges[0]).toHaveTextContent('Disconnected integration');
+      expect(badges[0]).toHaveAttribute(
+        'title',
+        'Synced from an integration that is no longer connected',
+      );
+      expect(badges[0].parentElement).toHaveTextContent('Old incident');
+    }
+  });
+});
+
+describe('HuntressIncidentList device cell', () => {
+  it('links the device, without the click reaching the row, and keeps plain text with no device id', async () => {
+    routeFetch([
+      { id: 'i1', deviceId: 'dev-3', deviceHostname: 'SRV-2', title: 'Persistence', status: 'open' },
+      { id: 'i2', deviceId: null, deviceHostname: 'UNLINKED-1', title: 'Beacon', status: 'open' },
+    ]);
+
+    render(<HuntressIncidentList />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      const link = await view.findByRole('link', { name: 'SRV-2' });
+      expect(link).toHaveAttribute('href', '/devices/dev-3');
+      expect(view.getByText('UNLINKED-1')).toBeInTheDocument();
+      expect(view.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
+      navigateTo.mockClear();
+      fireEvent.click(link);
+      expect(navigateTo).toHaveBeenCalledTimes(1);
+      expect(navigateTo).toHaveBeenCalledWith('/devices/dev-3');
+    }
   });
 });

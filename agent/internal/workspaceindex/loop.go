@@ -8,19 +8,51 @@ import (
 	"log/slog"
 	"maps"
 	"math/rand/v2"
+	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/breeze-rmm/agent/internal/audit"
+	"github.com/breeze-rmm/agent/internal/httputil"
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/parked"
 )
 
 const moduleAbsentBackoff = 6 * time.Hour
+
+// Back-off after crawl-config answers ErrUnavailable (#12713). Without it,
+// every agent re-polls each minute for a feature that is off.
+const (
+	// Without Retry-After the wait is uniform in [min, max], so a fleet that
+	// hit the same 503 does not come back in step.
+	unavailableBackoffMin = 30 * time.Minute
+	unavailableBackoffMax = 60 * time.Minute
+	// A Retry-After is honoured within [floor, ceiling]. The floor is the
+	// loop's normal one-minute tick, so a short hint never makes the agent
+	// poll faster than it did before. The ceiling is moduleAbsentBackoff, so
+	// a Retry-After never parks the poll longer than a 404 already does.
+	unavailableRetryAfterFloor   = time.Minute
+	unavailableRetryAfterCeiling = moduleAbsentBackoff
+
+	// A run of consecutive ErrUnavailable answers stops running crawls and
+	// watchers (#12727) once it is both unavailableStopAfterRefusals answers
+	// long and unavailableStopGrace old (measured from its first answer). The
+	// first refusal only backs off the poll, so a short proxy or deploy blip
+	// does not tear indexing down.
+	unavailableStopAfterRefusals = 2
+	// unavailableStopGrace keeps the grace period time-based: a short
+	// Retry-After (a proxy answering "60" during a deploy) brings the second
+	// refusal a minute after the first, and a count alone would then stop
+	// indexing within minutes. It must not exceed unavailableBackoffMin, so
+	// with no Retry-After the second refusal is always old enough and stops.
+	unavailableStopGrace = 30 * time.Minute
+)
 
 // indexingScopeSignature reduces the announced source set to a comparable
 // string so the consent signal re-fires when the server changes WHAT is
@@ -64,6 +96,13 @@ type Deps struct {
 	// is server-driven (no local opt-in), so activation must at least leave a
 	// prominent local log + tamper-evident audit trace (#2425).
 	Audit AuditLogger
+
+	// Parked is the holding-area state (#8318 D-1a): while it reads parked
+	// the loop fetches nothing (the server refuses the device's workspace
+	// routes). A refusal that parks the device is not counted as the server
+	// being unavailable, and leaving the state clears the back-off and the
+	// refusal run and fetches at once. Nil keeps the old behaviour.
+	Parked *parked.State
 
 	TickInterval  time.Duration
 	WatchDebounce time.Duration
@@ -111,6 +150,11 @@ type crawlResult struct {
 type activeCrawl struct {
 	sourceID string
 	cancel   context.CancelFunc
+	// cancelled is set once the loop has cancelled this crawl. It still
+	// occupies the single crawl slot until its result arrives, but it will
+	// not finish its source, so a poll in the meantime must queue that
+	// source again instead of treating it as already being crawled.
+	cancelled bool
 }
 
 type watchRegistration struct {
@@ -138,6 +182,22 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 		watchers := make(map[string]watchRegistration)
 		var running *activeCrawl
 		var nextFetch time.Time
+		// lastUnavailableStatus is the status of the previous fetch when it
+		// was ErrUnavailable, else 0; it keeps repeat back-off logs quiet.
+		lastUnavailableStatus := 0
+		// unavailableRefusals counts consecutive ErrUnavailable fetches and
+		// unavailableSince is when the first of them came; any other outcome
+		// resets both.
+		unavailableRefusals := 0
+		var unavailableSince time.Time
+		resetUnavailable := func() {
+			lastUnavailableStatus = 0
+			unavailableRefusals = 0
+			unavailableSince = time.Time{}
+		}
+		// wasParked: the last fetch attempt found the device parked (#8318
+		// D-1a). The first attempt after it is not parked starts clean.
+		wasParked := false
 		// auditedScope is the signature of the source set last announced by the
 		// consent signal (prominent log + device-audit event, #2425). Tracking
 		// the SCOPE rather than a mere on/off bool means a server that widens
@@ -203,6 +263,12 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 			}
 		}
 
+		cancelRunning := func() {
+			if running != nil {
+				running.cancel()
+				running.cancelled = true
+			}
+		}
 		stopWatches := func() {
 			for id, watcher := range watchers {
 				watcher.stop()
@@ -210,9 +276,7 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 			}
 		}
 		cancelActivity := func() {
-			if running != nil {
-				running.cancel()
-			}
+			cancelRunning()
 			stopWatches()
 			queue = queue[:0]
 			clear(queued)
@@ -264,7 +328,7 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 
 			if running != nil {
 				if _, exists := desired[running.sourceID]; !exists {
-					running.cancel()
+					cancelRunning()
 				}
 			}
 
@@ -300,7 +364,7 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 				if _, active := desired[src.ID]; !active || !isSourceDue(now, src) {
 					continue
 				}
-				if queued[src.ID] || (running != nil && running.sourceID == src.ID) {
+				if queued[src.ID] || (running != nil && running.sourceID == src.ID && !running.cancelled) {
 					continue
 				}
 				queue = append(queue, crawlRequest{src: src, limits: config.Limits})
@@ -310,16 +374,79 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 		}
 
 		fetch := func() {
+			if deps.Parked.Parked() {
+				wasParked = true
+				return
+			}
+			if wasParked {
+				// Assigned. Refusals and back-off left from before or
+				// during the parked spell say nothing about the assigned
+				// device: start clean and fetch now. Done here, once, so a
+				// tick and the parked-state wake cannot both fetch.
+				wasParked = false
+				resetUnavailable()
+				nextFetch = time.Time{}
+			}
 			now := deps.Now()
 			if !nextFetch.IsZero() && now.Before(nextFetch) {
 				return
 			}
+			// Taken before the request: a parked transition during it
+			// closes this channel, even one that is already over by the
+			// time the answer is read (parked by the refusal, then assigned).
+			parkedDuringFetch := deps.Parked.Changed()
 			config, err := deps.Client.FetchConfig(ctx)
+			if err != nil && (deps.Parked.Parked() || isClosed(parkedDuringFetch)) {
+				// #8318 D-1a: the refusal parked the device (the client's
+				// transport notes it), or a beat did meanwhile. That is not
+				// the server being unavailable: count nothing and set no
+				// back-off. The next attempt after the device is assigned
+				// starts clean and fetches at once.
+				wasParked = true
+				return
+			}
+			if !errors.Is(err, ErrUnavailable) {
+				resetUnavailable()
+			}
 			if err != nil {
 				if errors.Is(err, ErrModuleAbsent) {
 					markIndexingInactive("workspace module absent on server")
 					cancelActivity()
 					nextFetch = now.Add(moduleAbsentBackoff)
+					return
+				}
+				if errors.Is(err, ErrUnavailable) {
+					// The first refusal only slows the config poll: a 503 may
+					// be a brief proxy blip, and a crawl that gets the same
+					// answer fails on its own. A run of refusals that lasts
+					// unavailableStopGrace stops crawls and watchers as a 404
+					// does, and a later successful fetch starts them again
+					// (#12727).
+					var retryAfter time.Duration
+					status := 0
+					if httpErr, ok := errors.AsType[*HTTPError](err); ok {
+						retryAfter, status = httpErr.RetryAfter, httpErr.StatusCode
+					}
+					wait := unavailableBackoff(retryAfter)
+					// Warn (which ships) on entering the state or a change of
+					// status; repeats of the same answer stay local at Debug.
+					logAt := deps.Log.Debug
+					if status != lastUnavailableStatus {
+						logAt = deps.Log.Warn
+					}
+					lastUnavailableStatus = status
+					logAt("workspace index unavailable; backing off config poll",
+						"status", status, "retryAfterHint", retryAfter, "retryIn", wait, "err", err)
+					unavailableRefusals++
+					if unavailableSince.IsZero() {
+						unavailableSince = now
+					}
+					if unavailableRefusals >= unavailableStopAfterRefusals &&
+						now.Sub(unavailableSince) >= unavailableStopGrace {
+						markIndexingInactive(fmt.Sprintf("workspace index unavailable on server (HTTP %d)", status))
+						cancelActivity()
+					}
+					nextFetch = now.Add(wait)
 					return
 				}
 				deps.Log.Warn("fetch workspace index config", "err", err)
@@ -334,9 +461,18 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 			deps.Log.Error("workspace index loop requires a client")
 			return
 		}
+		// Taken before the first Parked read, so a transition in between is
+		// not missed (see parked.State.Changed). Nil (no state) never fires.
+		parkedChanged := deps.Parked.Changed()
 		fetch()
 		for {
 			select {
+			case <-parkedChanged:
+				parkedChanged = deps.Parked.Changed()
+				// Assigned (#8318 D-1a): fetch now, not on the next tick.
+				// fetch starts clean after a parked spell, and does nothing
+				// if a tick already did.
+				fetch()
 			case <-ctx.Done():
 				cancelActivity()
 				if running != nil {
@@ -360,6 +496,17 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 	return done
 }
 
+// isClosed reports whether ch is closed. A nil channel (no parked state)
+// never is.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
 func isSourceDue(now time.Time, src SourceConfig) bool {
 	if src.CadenceMinutes <= 0 {
 		return false
@@ -368,6 +515,60 @@ func isSourceDue(now time.Time, src SourceConfig) bool {
 		return true
 	}
 	return now.Sub(*src.LastCompleteRunAt) >= time.Duration(src.CadenceMinutes)*time.Minute
+}
+
+// unavailableBackoff returns how long to wait after an ErrUnavailable
+// crawl-config answer. retryAfter is the server's hint (0 when absent). With a
+// hint the wait is the hint clamped to [floor, ceiling] plus up to 10% jitter,
+// never past the ceiling and never earlier than the server asked; without one
+// it is uniform in [unavailableBackoffMin, unavailableBackoffMax].
+func unavailableBackoff(retryAfter time.Duration) time.Duration {
+	if retryAfter <= 0 {
+		span := unavailableBackoffMax - unavailableBackoffMin
+		return unavailableBackoffMin + time.Duration(rand.Int64N(int64(span)+1))
+	}
+	base := min(max(retryAfter, unavailableRetryAfterFloor), unavailableRetryAfterCeiling)
+	jitter := time.Duration(rand.Int64N(int64(base/10) + 1))
+	return min(base+jitter, unavailableRetryAfterCeiling)
+}
+
+// isUnavailableStatus reports whether a crawl-config status is an
+// ErrUnavailable answer (see ErrUnavailable).
+func isUnavailableStatus(status int) bool {
+	return status == http.StatusServiceUnavailable || status == http.StatusForbidden
+}
+
+// ConfigPollRetryAfter reads a crawl-config answer's Retry-After the way the
+// client does (see parseConfigPollRetryAfter).
+func ConfigPollRetryAfter(header http.Header) time.Duration {
+	return parseConfigPollRetryAfter(header, time.Now())
+}
+
+// parseConfigPollRetryAfter returns a non-2xx answer's Retry-After hint,
+// capped at the back-off ceiling; 0 means no hint (absent, malformed, negative
+// or a past date). "Retry-After: 0" is the shortest hint a server can send, so
+// it reads as the floor (retry in a minute), the same as a one-second hint,
+// and not as no hint, which would wait 30 to 60 minutes.
+func parseConfigPollRetryAfter(header http.Header, now time.Time) time.Duration {
+	if secs, err := strconv.Atoi(header.Get("Retry-After")); err == nil && secs == 0 {
+		return unavailableRetryAfterFloor
+	}
+	return httputil.ParseRetryAfterCapped(header, now, unavailableRetryAfterCeiling)
+}
+
+// ConfigPollBackoff is how long the loop waits before its next crawl-config
+// poll after an answer with the given status; retryAfter is the server's hint
+// (0 when absent). ok is false when the status does not trigger a back-off (the
+// caller keeps its normal cadence). The load simulator calls this so its
+// polling cannot drift from the agent's.
+func ConfigPollBackoff(status int, retryAfter time.Duration) (wait time.Duration, ok bool) {
+	switch {
+	case status == http.StatusNotFound:
+		return moduleAbsentBackoff, true
+	case isUnavailableStatus(status):
+		return unavailableBackoff(retryAfter), true
+	}
+	return 0, false
 }
 
 func jitterPollInterval(seconds int) time.Duration {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   addMock, getRepeatableJobsMock, removeRepeatableByKeyMock,
-  selectMock, deleteMock, unlinkMock,
+  selectMock, deleteMock, unlinkMock, readdirMock, statMock,
   withSystemDbAccessContextMock, capturedWorkerProcessor,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
@@ -11,6 +11,8 @@ const {
   selectMock: vi.fn(),
   deleteMock: vi.fn(),
   unlinkMock: vi.fn(async () => undefined),
+  readdirMock: vi.fn(async (_dir?: string): Promise<string[]> => []),
+  statMock: vi.fn(async (): Promise<{ mtimeMs: number; isFile: () => boolean }> => ({ mtimeMs: 0, isFile: () => true })),
   withSystemDbAccessContextMock: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   capturedWorkerProcessor: { current: null as null | ((job: unknown) => Promise<unknown>) },
 }));
@@ -33,7 +35,23 @@ vi.mock('bullmq', () => ({
   Job: class {},
 }));
 
-vi.mock('node:fs/promises', () => ({ unlink: unlinkMock }));
+// stat and lstat share one mock: a test describes the entry, whichever call reads it. A test names the
+// directory's entries through `readdirMock`, whether the code lists it whole or streams it through `opendir`.
+vi.mock('node:fs/promises', () => ({
+  unlink: unlinkMock,
+  readdir: readdirMock,
+  opendir: async (dir: string) => {
+    const names = await readdirMock(dir);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for (const name of names) yield { name };
+      },
+      close: async () => undefined,
+    };
+  },
+  stat: statMock,
+  lstat: statMock,
+}));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 
@@ -61,6 +79,8 @@ vi.mock('../db/schema', () => ({
   },
 }));
 
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { captureException } from '../services/sentry';
 import {
   initializeSoftwareUploadSessionCleanupWorker,
@@ -72,6 +92,9 @@ describe('softwareUploadSessionCleanup', () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     getRepeatableJobsMock.mockResolvedValue([]);
+    selectMock.mockReset();
+    readdirMock.mockResolvedValue([]);
+    statMock.mockResolvedValue({ mtimeMs: 0, isFile: () => true });
     delete process.env.SOFTWARE_UPLOAD_SESSION_CLEANUP_ENABLED;
     delete process.env.SOFTWARE_UPLOAD_SESSION_IDLE_TTL_HOURS;
     delete process.env.SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS;
@@ -109,6 +132,8 @@ describe('softwareUploadSessionCleanup', () => {
     });
 
     const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+    // One system-scope transaction for the reap. The orphan sweep opens one only
+    // per batch of row lookups, and an empty upload directory needs none.
     expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(1);
     expect(unlinkMock).toHaveBeenCalledTimes(2);
     expect(unlinkMock).toHaveBeenCalledWith('/tmp/breeze-uploads/session-s-1.part');
@@ -227,5 +252,200 @@ describe('softwareUploadSessionCleanup', () => {
     expect(unlinkMock).not.toHaveBeenCalled();
     expect(deleteMock).not.toHaveBeenCalled();
     expect(result).toMatchObject({ deletedCount: 0 });
+  });
+  describe('orphan temp file sweep', () => {
+    const DIR = join(tmpdir(), 'breeze-uploads');
+    const ORPHAN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const LIVE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const noStaleRows = () => selectMock.mockReturnValueOnce({
+      from: () => ({ where: () => Promise.resolve([]) }),
+    });
+    const liveRows = (rows: Array<{ id: string }>) => {
+      selectMock.mockReturnValueOnce({ from: () => ({ where: () => Promise.resolve(rows) }) });
+    };
+
+    it('removes a session temp file that no session row references', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      noStaleRows();
+      readdirMock.mockResolvedValueOnce([
+        `session-${ORPHAN}.part`,
+        `session-${LIVE}.part`,
+        // The legacy multipart route's staging files and anything else in the
+        // directory are never touched.
+        'cccccccc-cccc-4ccc-8ccc-cccccccccccc.upload',
+        'notes.txt',
+      ]);
+      liveRows([{ id: LIVE }]);
+
+      const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+
+      expect(readdirMock).toHaveBeenCalledWith(DIR);
+      expect(unlinkMock).toHaveBeenCalledTimes(1);
+      expect(unlinkMock).toHaveBeenCalledWith(join(DIR, `session-${ORPHAN}.part`));
+      expect(result).toMatchObject({ deletedCount: 0, orphanFilesRemoved: 1 });
+    });
+
+    // Every run streams the directory from the top. Files a live session
+    // still references (or that cannot be removed) do not use up the run, so
+    // an orphan listed after many of them is still reached.
+    it('reaches an orphan listed after more referenced files than one run removes', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      noStaleRows();
+      const referenced = Array.from({ length: 10_000 }, (_, i) =>
+        `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+      readdirMock.mockResolvedValueOnce([
+        ...referenced.map((id) => `session-${id}.part`),
+        `session-${ORPHAN}.part`,
+      ]);
+      const referencedRows = referenced.map((id) => ({ id }));
+      selectMock.mockReturnValue({ from: () => ({ where: () => Promise.resolve(referencedRows) }) });
+
+      const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+
+      expect(unlinkMock).toHaveBeenCalledTimes(1);
+      expect(unlinkMock).toHaveBeenCalledWith(join(DIR, `session-${ORPHAN}.part`));
+      expect(result).toMatchObject({ orphanFilesRemoved: 1 });
+    });
+
+    it('leaves an unreferenced temp file modified within the idle window', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      noStaleRows();
+      readdirMock.mockResolvedValueOnce([`session-${ORPHAN}.part`]);
+      liveRows([]);
+      statMock.mockResolvedValueOnce({ mtimeMs: Date.now(), isFile: () => true });
+
+      const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+
+      expect(unlinkMock).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ orphanFilesRemoved: 0 });
+    });
+
+    it('a missing upload directory is not an error', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      noStaleRows();
+      readdirMock.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+
+      const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+
+      expect(captureException).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ deletedCount: 0, orphanFilesRemoved: 0 });
+    });
+
+    it('runs the sweep after the reap transaction has finished, outside any transaction', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      const events: string[] = [];
+      withSystemDbAccessContextMock.mockImplementation(async (fn: () => Promise<unknown>) => {
+        events.push('begin');
+        try {
+          return await fn();
+        } finally {
+          events.push('end');
+        }
+      });
+      const stale = [{ id: 's-1', tempPath: '/tmp/breeze-uploads/session-s-1.part' }];
+      selectMock.mockReturnValueOnce({ from: () => ({ where: () => Promise.resolve(stale) }) });
+      deleteMock.mockImplementationOnce(() => {
+        events.push('delete');
+        return { where: () => ({ returning: () => Promise.resolve(stale) }) };
+      });
+      readdirMock.mockImplementationOnce(async () => {
+        events.push('readdir');
+        return [];
+      });
+
+      try {
+        await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+      } finally {
+        withSystemDbAccessContextMock.mockImplementation(async (fn: () => Promise<unknown>) => fn());
+      }
+
+      expect(events).toEqual(['begin', 'delete', 'end', 'readdir']);
+    });
+
+    it('reads the directory and touches files with no transaction open; only each row lookup runs in one', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      noStaleRows();
+      const events: string[] = [];
+      let open = false;
+      withSystemDbAccessContextMock.mockImplementation(async (fn: () => Promise<unknown>) => {
+        open = true;
+        try {
+          return await fn();
+        } finally {
+          open = false;
+        }
+      });
+      const at = (label: string) => events.push(open ? `${label}:in-transaction` : label);
+      readdirMock.mockImplementationOnce(async () => {
+        at('readdir');
+        return [`session-${ORPHAN}.part`];
+      });
+      selectMock.mockImplementationOnce(() => ({
+        from: () => ({ where: () => { at('lookup'); return Promise.resolve([]); } }),
+      }));
+      statMock.mockImplementationOnce(async () => {
+        at('lstat');
+        return { mtimeMs: 0, isFile: () => true };
+      });
+      unlinkMock.mockImplementationOnce(async () => {
+        at('unlink');
+      });
+
+      try {
+        const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+        expect(result).toMatchObject({ orphanFilesRemoved: 1 });
+      } finally {
+        withSystemDbAccessContextMock.mockImplementation(async (fn: () => Promise<unknown>) => fn());
+      }
+
+      expect(events).toEqual(['readdir', 'lookup:in-transaction', 'lstat', 'unlink']);
+    });
+
+    it('a failed directory read is reported and the reap result is still returned', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      const stale = [{ id: 's-1', tempPath: '/tmp/breeze-uploads/session-s-1.part' }];
+      selectMock.mockReturnValueOnce({ from: () => ({ where: () => Promise.resolve(stale) }) });
+      deleteMock.mockReturnValueOnce({
+        where: () => ({ returning: () => Promise.resolve(stale) }),
+      });
+      const eacces = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      readdirMock.mockRejectedValueOnce(eacces);
+
+      const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+
+      expect(result).toMatchObject({ deletedCount: 1, orphanFilesRemoved: 0 });
+      expect(captureException).toHaveBeenCalledWith(eacces);
+    });
+
+    it('leaves an entry with a session file name that is not a regular file, without reporting it', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      noStaleRows();
+      readdirMock.mockResolvedValueOnce([`session-${ORPHAN}.part`]);
+      liveRows([]);
+      // A directory (or a link) that happens to carry a session file's name.
+      statMock.mockResolvedValueOnce({ mtimeMs: 0, isFile: () => false });
+
+      const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+
+      expect(unlinkMock).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ orphanFilesRemoved: 0 });
+    });
+
+    it('reports a failed orphan unlink and keeps going', async () => {
+      await initializeSoftwareUploadSessionCleanupWorker();
+      noStaleRows();
+      const SECOND = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+      readdirMock.mockResolvedValueOnce([`session-${ORPHAN}.part`, `session-${SECOND}.part`]);
+      liveRows([]);
+      const eacces = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      unlinkMock.mockRejectedValueOnce(eacces);
+
+      const result = await capturedWorkerProcessor.current!({ name: __testOnly.JOB_NAME });
+
+      expect(captureException).toHaveBeenCalledWith(eacces);
+      expect(unlinkMock).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({ orphanFilesRemoved: 1 });
+    });
   });
 });

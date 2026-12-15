@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/breeze-rmm/agent/internal/obfuscate"
 	"github.com/breeze-rmm/agent/internal/yarascan"
@@ -56,11 +58,36 @@ const (
 )
 
 type threatSignature struct {
-	Name             string
-	Type             string
-	Severity         string
+	Name     string
+	Type     string
+	Severity string
+	// FilenamePatterns match as substrings of the lower-cased file name OR
+	// the full path (a tool's own directory counts as a hit).
 	FilenamePatterns []string
-	ContentPattern   []byte
+	// NoteName, when set, matches the file NAME only — never the directory
+	// path — against ransom-note-shaped names; see noteNameRule.
+	NoteName       *noteNameRule
+	ContentPattern []byte
+}
+
+// noteNameRule matches ransom-note file names (issue #12986). The bare tokens
+// "recover"/"decrypt" matched anywhere in the path used to flag ordinary files
+// such as the stock Windows "Administrative Tools\RecoveryDrive.lnk"
+// shortcut, so a note rule:
+//   - looks at the file name only, never at the directories above it;
+//   - requires a note-type extension (Extensions, lower-case with the dot);
+//   - compares Prefixes (HasPrefix) and Contains (substring) against the stem
+//     (name minus its last extension), lower-cased with every run of
+//     non-letter, non-digit runes (Unicode) folded to one '_'. So
+//     "How-To-Decrypt", "HOW TO DECRYPT" and "!!!HOW_TO_DECRYPT!!!" all
+//     contain "how_to_decrypt", while "recovery_plan" or "decrypt_notes"
+//     never match. A leading separator becomes a leading '_': the "_readme"
+//     prefix matches "_readme" and "!_readme!" but not "readme" or
+//     "project_readme".
+type noteNameRule struct {
+	Extensions []string
+	Prefixes   []string
+	Contains   []string
 }
 
 // The threat-signature table is stored XOR-obfuscated (see internal/obfuscate)
@@ -141,11 +168,30 @@ func buildDefaultThreatSignatures() []threatSignature {
 			Name:     dec([]byte{0x08, 0x3b, 0x34, 0x29, 0x35, 0x37, 0x2d, 0x3b, 0x28, 0x3f, 0x77, 0x14, 0x35, 0x2e, 0x3f}), // "Ransomware-Note"
 			Type:     "ransomware",
 			Severity: ThreatSeverityHigh,
-			FilenamePatterns: []string{
-				dec([]byte{0x05, 0x28, 0x3f, 0x3b, 0x3e, 0x37, 0x3f}),                                           // "_readme"
-				dec([]byte{0x32, 0x35, 0x2d, 0x05, 0x2e, 0x35, 0x05, 0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}), // "how_to_decrypt"
-				dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28}),                                           // "recover"
-				dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}),                                           // "decrypt"
+			NoteName: &noteNameRule{
+				Extensions: []string{
+					dec([]byte{0x74, 0x2e, 0x22, 0x2e}),       // ".txt"
+					dec([]byte{0x74, 0x32, 0x2e, 0x37}),       // ".htm"
+					dec([]byte{0x74, 0x32, 0x2e, 0x37, 0x36}), // ".html"
+					dec([]byte{0x74, 0x32, 0x2e, 0x3b}),       // ".hta"
+					dec([]byte{0x74, 0x28, 0x2e, 0x3c}),       // ".rtf"
+				},
+				Prefixes: []string{
+					dec([]byte{0x05, 0x28, 0x3f, 0x3b, 0x3e, 0x37, 0x3f}), // "_readme"
+				},
+				Contains: []string{
+					dec([]byte{0x32, 0x35, 0x2d, 0x05, 0x2e, 0x35, 0x05, 0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}),                                                       // "how_to_decrypt"
+					dec([]byte{0x32, 0x3f, 0x36, 0x2a, 0x05, 0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e}),                                                                   // "help_decrypt"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x33, 0x34, 0x29, 0x2e, 0x28, 0x2f, 0x39, 0x2e, 0x33, 0x35, 0x34, 0x29}),                   // "decrypt_instructions"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x33, 0x35, 0x34, 0x05, 0x33, 0x34, 0x29, 0x2e, 0x28, 0x2f, 0x39, 0x2e, 0x33, 0x35, 0x34, 0x29}), // "decryption_instructions"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                                             // "decrypt_files"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x37, 0x23, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                           // "decrypt_my_files"
+					dec([]byte{0x3e, 0x3f, 0x39, 0x28, 0x23, 0x2a, 0x2e, 0x05, 0x23, 0x35, 0x2f, 0x28, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                               // "decrypt_your_files"
+					dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                                             // "recover_files"
+					dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x37, 0x23, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                                           // "recover_my_files"
+					dec([]byte{0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x23, 0x35, 0x2f, 0x28, 0x05, 0x3c, 0x33, 0x36, 0x3f, 0x29}),                               // "recover_your_files"
+					dec([]byte{0x32, 0x35, 0x2d, 0x05, 0x2e, 0x35, 0x05, 0x28, 0x3f, 0x39, 0x35, 0x2c, 0x3f, 0x28, 0x05, 0x3e, 0x3b, 0x2e, 0x3b}),                         // "how_to_recover_data"
+				},
 			},
 		},
 	}
@@ -280,6 +326,9 @@ func scanFileForThreats(path string, size int64, content io.ReaderAt, options th
 }
 
 func signatureMatchesName(signature threatSignature, nameLower string, pathLower string) bool {
+	if signature.NoteName != nil && signature.NoteName.matches(nameLower) {
+		return true
+	}
 	for _, pattern := range signature.FilenamePatterns {
 		if pattern == "" {
 			continue
@@ -290,6 +339,51 @@ func signatureMatchesName(signature threatSignature, nameLower string, pathLower
 		}
 	}
 	return false
+}
+
+// matches reports whether the lower-cased file name (no directory) has a
+// note-type extension and a ransom-note-shaped stem.
+func (r *noteNameRule) matches(nameLower string) bool {
+	ext := filepath.Ext(nameLower)
+	if ext == "" || !slices.Contains(r.Extensions, ext) {
+		return false
+	}
+	stem := normalizeNoteStem(strings.TrimSuffix(nameLower, ext))
+	if stem == "" {
+		return false
+	}
+	for _, prefix := range r.Prefixes {
+		if prefix != "" && strings.HasPrefix(stem, prefix) {
+			return true
+		}
+	}
+	for _, token := range r.Contains {
+		if token != "" && strings.Contains(stem, token) {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeNoteStem folds every run of characters that are neither letters nor
+// digits into a single '_' ("!!!how-to decrypt!!!" -> "_how_to_decrypt_").
+// The input is already lower-cased.
+func normalizeNoteStem(stem string) string {
+	var b strings.Builder
+	b.Grow(len(stem))
+	sep := false
+	for _, r := range stem {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			sep = false
+			continue
+		}
+		if !sep {
+			b.WriteByte('_')
+			sep = true
+		}
+	}
+	return b.String()
 }
 
 // readFileSample reads up to maxReadBytes from the start of r.

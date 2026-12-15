@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 const actorGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<unknown> => null) }));
@@ -178,6 +178,63 @@ function prepareHandlerMocks(toolName: string) {
   }
 }
 
+// The Hyper-V engine of restore_as_vm is a hidden feature (backup_vm_restore_new); the cases below
+// preview it unless they say otherwise.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('restore_as_vm while backup_vm_restore_new is hidden', () => {
+  let toolMap: Map<string, AiTool>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setDefaultDbMocks();
+    toolMap = buildToolMap();
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+  });
+
+  it.each([
+    ['engine omitted (defaults to hyperv)', {}],
+    ['engine hyperv', { engine: 'hyperv' }],
+  ])('refuses %s before reading or queuing anything', async (_label, engine) => {
+    prepareHandlerMocks('restore_as_vm');
+    const result = JSON.parse(await toolMap.get('restore_as_vm')!.handler(
+      { ...engine, snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, hypervisor: 'hyperv', vmName: 'Recovered VM' },
+      makeAuth(),
+    ));
+
+    expect(result).toEqual({ error: 'Restore engine "hyperv" is not available on this server. Use engine "rebuild" with a rebuildHostDeviceId to rebuild the snapshot into a VHDX instead.' });
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+  });
+
+  it('still starts a rebuild-engine restore', async () => {
+    prepareHandlerMocks('restore_as_vm');
+    vi.mocked(startRebuildEngineVmRestore).mockResolvedValue({
+      ok: true,
+      jobId: RESTORE_JOB_ID,
+      recoveryId: RECOVERY_ID,
+      commandId: COMMAND_ID,
+      status: 'queued',
+    });
+
+    const result = JSON.parse(await toolMap.get('restore_as_vm')!.handler({
+      engine: 'rebuild',
+      snapshotId: SNAPSHOT_ID,
+      rebuildHostDeviceId: HOST_ID,
+      outputPath: '/srv/rebuild/dev-1.vhdx',
+    }, makeAuth()));
+
+    expect(startRebuildEngineVmRestore).toHaveBeenCalled();
+    expect(result).toMatchObject({ success: true, engine: 'rebuild' });
+  });
+});
+
 describe('registerBackupVmTools', () => {
   let toolMap: Map<string, AiTool>;
 
@@ -232,6 +289,30 @@ describe('aiToolsBackupVm handlers', () => {
     const result = await toolMap.get(toolName)!.handler(input as Record<string, unknown>, makeAuth());
     expect(typeof result).toBe('string');
     expect(() => JSON.parse(result)).not.toThrow();
+  });
+
+  it.each(['restore_as_vm', 'instant_boot_vm'])('%s refuses a seed checkpoint before dispatch', async (toolName) => {
+    mockSelectSequence([
+      [{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, coverageKind: 'seed_checkpoint' }],
+      [{ id: DEVICE_ID }],
+    ]);
+    const result = await toolMap.get(toolName)!.handler({
+      snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM',
+      ...(toolName === 'restore_as_vm' ? { hypervisor: 'hyperv' } : {}),
+    }, makeAuth());
+    expect(JSON.parse(result)).toMatchObject({ code: 'checkpoint_selective_only' });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+  });
+
+  it.each(['restore_as_vm', 'instant_boot_vm'])('%s still dispatches ordinary snapshots', async (toolName) => {
+    prepareHandlerMocks(toolName);
+    const result = await toolMap.get(toolName)!.handler({
+      snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM',
+      ...(toolName === 'restore_as_vm' ? { hypervisor: 'hyperv' } : {}),
+    }, makeAuth());
+    expect(JSON.parse(result)).toMatchObject({ success: true, restoreJobId: RESTORE_JOB_ID, commandId: 'cmd-1' });
+    expect(aiQueueCommandForExecution).toHaveBeenCalledOnce();
   });
 
   it('uses orgCondition for org-scoped backup VM lookups', async () => {
@@ -320,6 +401,13 @@ describe('restore_as_vm — rebuild engine (W05a)', () => {
     expect(validateToolInput('restore_as_vm', { engine: 'rebuild', snapshotId: SNAPSHOT_ID, outputPath: '/srv/out.vhdx' }).success).toBe(false);
     // legacy Hyper-V input still validates without an engine
     expect(validateToolInput('restore_as_vm', { snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, hypervisor: 'hyperv', vmName: 'VM' })).toEqual({ success: true });
+  });
+
+  it('refuses a seed checkpoint before starting the rebuild engine', async () => {
+    mockSelectSequence([[{ id: SNAPSHOT_ID, orgId: ORG_ID, coverageKind: 'seed_checkpoint' }]]);
+    const result = await toolMap.get('restore_as_vm')!.handler(rebuildInput, makeAuth());
+    expect(JSON.parse(result)).toMatchObject({ error: 'checkpoint_selective_only' });
+    expect(startRebuildEngineVmRestore).not.toHaveBeenCalled();
   });
 
   it('starts the rebuild-engine restore through the shared service with identity forced server-side', async () => {

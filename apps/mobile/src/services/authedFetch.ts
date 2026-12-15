@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from './fetchWithTimeout';
+import { refreshUnavailableResponse } from './refreshVerdict';
 
 /**
  * `fetchWithTimeout` for services that build their own bearer request instead
@@ -23,12 +24,15 @@ export async function fetchWithAuthRefresh(
   if (!readHeader(init.headers, 'Authorization')) return res;
   // Lazy: api.ts drags react-native into the module graph, and the services
   // that use this wrapper are node-testable precisely because they do not.
-  const { refreshAccessToken } = await import('./api');
-  const fresh = await refreshAccessToken();
-  if (!fresh) return res;
+  const { refreshAccessTokenDetailed } = await import('./api');
+  const refreshed = await refreshAccessTokenDetailed();
+  // No verdict (#13507): a temporary 503 instead of the original 401, so the
+  // caller never reads a session that is still valid as an expired one.
+  if (refreshed.kind === 'no_verdict') return refreshUnavailableResponse();
+  if (refreshed.kind !== 'refreshed') return res;
   return fetchWithTimeout(
     url,
-    { ...init, headers: withHeader(init.headers, 'Authorization', `Bearer ${fresh}`) },
+    { ...init, headers: withHeader(init.headers, 'Authorization', `Bearer ${refreshed.token}`) },
     timeoutMs
   );
 }

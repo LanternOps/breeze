@@ -14,7 +14,9 @@ import {
   type SQL
 } from 'drizzle-orm';
 
-import { db } from '../db';
+import { db, hasDbAccessContext, withDbTransactionIfHeld } from '../db';
+import { lockTimeoutWasChanged, tightenStatementTimeout } from '../db/lockTimeout';
+import { isStatementTimeoutError } from '../db/requestStatementTimeout';
 import {
   alerts,
   devices,
@@ -31,6 +33,7 @@ import {
 import type { AuthContext } from '../middleware/auth';
 import { escapeLike } from '../utils/sql';
 import { createSourcedAlert } from './alertService';
+import { captureException } from './sentry';
 import {
   resolveVisibleCategories,
   SENSITIVE_EVENT_LOG_CATEGORY,
@@ -999,6 +1002,57 @@ async function runPatternDetection(
   };
 }
 
+/**
+ * Statement timeout for each pattern-detection query. The regex is vetted in
+ * JavaScript (`sanitizeCorrelationPattern`) but executed by PostgreSQL's `~*`,
+ * and background callers (the correlation worker, concurrency 1) run with no
+ * statement timeout of their own; requests already carry a looser default,
+ * which this never widens.
+ *
+ * The limit applies to each statement, not to the detection as a whole: one
+ * detection runs three statements (summary, affected devices, sample lines)
+ * one after another on the transaction's connection, so it can take up to
+ * three times this (90 s) before one of them is cancelled.
+ */
+export const CORRELATION_PATTERN_STATEMENT_TIMEOUT_MS = 30_000;
+
+/** A pattern-detection query was cancelled by its statement timeout. */
+export class CorrelationPatternTimeoutError extends Error {
+  constructor() {
+    super(`Pattern detection exceeded its time limit of ${CORRELATION_PATTERN_STATEMENT_TIMEOUT_MS / 1000}s per query. Narrow the pattern or the time window.`);
+    this.name = 'CorrelationPatternTimeoutError';
+  }
+}
+
+/**
+ * `runPatternDetection` in a savepoint under a transaction-local statement
+ * timeout. The savepoint keeps a failed query (timeout, or a regex PostgreSQL
+ * refuses) from aborting the caller's transaction, so the caller can catch it
+ * and carry on; the timeout is restored on success because `SET LOCAL` would
+ * otherwise outlive the savepoint and bind the rest of the caller's
+ * transaction (a rolled-back savepoint undoes it by itself). With no context
+ * held there is no transaction to scope the setting to, and the queries run
+ * as before.
+ */
+async function runBoundedPatternDetection(
+  ...args: Parameters<typeof runPatternDetection>
+): ReturnType<typeof runPatternDetection> {
+  try {
+    return await withDbTransactionIfHeld(async () => {
+      if (!hasDbAccessContext()) return runPatternDetection(...args);
+      const priorMs = await tightenStatementTimeout(db, CORRELATION_PATTERN_STATEMENT_TIMEOUT_MS);
+      const detected = await runPatternDetection(...args);
+      if (lockTimeoutWasChanged(priorMs, CORRELATION_PATTERN_STATEMENT_TIMEOUT_MS)) {
+        await db.execute(sql`select set_config('statement_timeout', ${`${priorMs}ms`}, true)`);
+      }
+      return detected;
+    });
+  } catch (error) {
+    if (isStatementTimeoutError(error)) throw new CorrelationPatternTimeoutError();
+    throw error;
+  }
+}
+
 export function normalizeCorrelationTimestamp(value: unknown, field: string): Date | null {
   if (value == null) return null;
 
@@ -1035,7 +1089,7 @@ export async function detectPatternCorrelation(input: PatternDetectionInput): Pr
 
   let detected;
   try {
-    detected = await runPatternDetection(
+    detected = await runBoundedPatternDetection(
       input.orgId, pattern, isRegex, since, sampleLimit, false, allowedDeviceIds, input.allowedSiteIds,
     );
   } catch (error) {
@@ -1044,7 +1098,7 @@ export async function detectPatternCorrelation(input: PatternDetectionInput): Pr
       throw error;
     }
     console.warn('[logSearch] Regex pattern detection failed, falling back to ILIKE:', error.message);
-    detected = await runPatternDetection(
+    detected = await runBoundedPatternDetection(
       input.orgId, pattern, false, since, sampleLimit, true, allowedDeviceIds, input.allowedSiteIds,
     );
   }
@@ -1197,6 +1251,67 @@ export async function persistCorrelationForRule(
   return { correlationId, alertId };
 }
 
+/**
+ * Back-off for a correlation rule whose pattern hits the detection time limit
+ * (`CorrelationPatternTimeoutError`). After the n-th timeout in a row a rule
+ * sweep leaves the rule alone for 10 min × 2^(n−1), capped at 6 h: 10, 20, 40,
+ * 80, 160, 320 min, then every 6 h. The scheduled sweep runs every 5 min, so
+ * a rule is retried at the first sweep after its wait.
+ */
+const RULE_TIMEOUT_BACKOFF_BASE_MS = 10 * 60_000;
+const RULE_TIMEOUT_BACKOFF_MAX_MS = 6 * 60 * 60_000;
+/** The first consecutive timeout whose back-off is the cap (7). */
+const RULE_TIMEOUT_FIRST_AT_MAX = 1 + Math.ceil(Math.log2(RULE_TIMEOUT_BACKOFF_MAX_MS / RULE_TIMEOUT_BACKOFF_BASE_MS));
+/** At the cap, report every 4th timeout: 4 × 6 h, about once a day. */
+const RULE_TIMEOUT_REPORT_EVERY_AT_MAX = 4;
+
+export function correlationRuleTimeoutBackoffMs(consecutiveTimeouts: number): number {
+  if (consecutiveTimeouts <= 0) return 0;
+  return Math.min(RULE_TIMEOUT_BACKOFF_BASE_MS * 2 ** (consecutiveTimeouts - 1), RULE_TIMEOUT_BACKOFF_MAX_MS);
+}
+
+/**
+ * Whether the n-th timeout in a row is sent to error reporting: the first of
+ * a streak, then every 4th attempt once the back-off is at its cap (the 7th,
+ * 11th, 15th, ...), so a rule that always times out is reported about once a
+ * day rather than on every run.
+ */
+export function shouldReportCorrelationRuleTimeout(consecutiveTimeouts: number): boolean {
+  if (consecutiveTimeouts === 1) return true;
+  return consecutiveTimeouts >= RULE_TIMEOUT_FIRST_AT_MAX
+    && (consecutiveTimeouts - RULE_TIMEOUT_FIRST_AT_MAX) % RULE_TIMEOUT_REPORT_EVERY_AT_MAX === 0;
+}
+
+type CorrelationRuleRow = typeof logCorrelationRules.$inferSelect;
+
+function correlationRuleInBackoff(rule: CorrelationRuleRow, now: Date): boolean {
+  if (!rule.consecutiveTimeouts || !rule.lastTimeoutAt) return false;
+  return now.getTime() < new Date(rule.lastTimeoutAt).getTime() + correlationRuleTimeoutBackoffMs(rule.consecutiveTimeouts);
+}
+
+async function recordCorrelationRuleTimeout(rule: CorrelationRuleRow, error: CorrelationPatternTimeoutError): Promise<void> {
+  const [updated] = await db
+    .update(logCorrelationRules)
+    .set({
+      consecutiveTimeouts: sql`${logCorrelationRules.consecutiveTimeouts} + 1`,
+      lastTimeoutAt: new Date(),
+    })
+    .where(eq(logCorrelationRules.id, rule.id))
+    .returning({ consecutiveTimeouts: logCorrelationRules.consecutiveTimeouts });
+  const consecutiveTimeouts = updated?.consecutiveTimeouts ?? (rule.consecutiveTimeouts ?? 0) + 1;
+  console.warn(
+    `[logSearch] Correlation rule ${rule.id} hit the time limit (${consecutiveTimeouts} in a row); `
+    + `next try in ${Math.round(correlationRuleTimeoutBackoffMs(consecutiveTimeouts) / 60_000)} min: ${error.message}`,
+  );
+  if (shouldReportCorrelationRuleTimeout(consecutiveTimeouts)) {
+    captureException(error, undefined, {
+      correlationRuleId: rule.id,
+      orgId: rule.orgId,
+      consecutiveTimeouts: String(consecutiveTimeouts),
+    }, { fingerprint: ['log-correlation-rule-timeout'] });
+  }
+}
+
 export async function runCorrelationRules(options?: {
   orgId?: string;
   ruleIds?: string[];
@@ -1217,16 +1332,40 @@ export async function runCorrelationRules(options?: {
     .where(and(...conditions));
 
   const detections: Array<PatternDetectionResult & { ruleId: string; ruleName: string; correlationId: string; alertId: string | null }> = [];
+  // A sweep over rules honours each rule's time-limit back-off; a caller that
+  // names rules explicitly runs them regardless.
+  const sweeping = !(options?.ruleIds && options.ruleIds.length > 0);
+  const now = new Date();
 
   for (const rule of rules) {
-    const result = await detectPatternCorrelation({
-      orgId: rule.orgId,
-      pattern: rule.pattern,
-      isRegex: rule.isRegex,
-      minDevices: rule.minDevices,
-      minOccurrences: rule.minOccurrences,
-      timeWindowSeconds: rule.timeWindow,
-    });
+    if (sweeping && correlationRuleInBackoff(rule, now)) {
+      continue;
+    }
+
+    let result: PatternDetectionResult | null;
+    try {
+      result = await detectPatternCorrelation({
+        orgId: rule.orgId,
+        pattern: rule.pattern,
+        isRegex: rule.isRegex,
+        minDevices: rule.minDevices,
+        minOccurrences: rule.minOccurrences,
+        timeWindowSeconds: rule.timeWindow,
+      });
+    } catch (error) {
+      // A slow pattern costs only its own rule this run; the cancelled query
+      // rolled back to its savepoint, so the transaction is still usable.
+      if (!(error instanceof CorrelationPatternTimeoutError)) throw error;
+      await recordCorrelationRuleTimeout(rule, error);
+      continue;
+    }
+
+    if (rule.consecutiveTimeouts > 0) {
+      await db
+        .update(logCorrelationRules)
+        .set({ consecutiveTimeouts: 0, lastTimeoutAt: null })
+        .where(eq(logCorrelationRules.id, rule.id));
+    }
 
     if (!result) {
       continue;

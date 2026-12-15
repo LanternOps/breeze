@@ -3,9 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CreateTicketPage from './CreateTicketPage';
 import { fetchWithAuth } from '../../stores/auth';
+import type { OrgScopeState } from '../../hooks/useOrgScope';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
+}));
+
+const mockUseOrgScope = vi.fn<() => OrgScopeState>();
+vi.mock('../../hooks/useOrgScope', () => ({
+  useOrgScope: () => mockUseOrgScope()
 }));
 
 const showToast = vi.fn();
@@ -55,6 +61,9 @@ function mockOptionsApi() {
     if (url.startsWith('/tickets/requesters?orgId=')) {
       return makeJsonResponse({ data: [{ id: 'pu-1', name: 'Jane Doe', email: 'jane@example.com' }] });
     }
+    if (/^\/orgs\/organizations\/[^/]+\/contacts\?/.test(url)) {
+      return makeJsonResponse({ data: [{ id: 'contact-1', name: 'Customer Contact', email: 'contact@example.com' }], pagination: { total: 1 } });
+    }
     if (url.startsWith('/ticket-forms/available')) {
       return makeJsonResponse({
         data: [{
@@ -79,22 +88,160 @@ describe('CreateTicketPage', () => {
     vi.clearAllMocks();
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
+    mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null });
   });
 
   afterEach(() => {
-    window.location.hash = '';
+    window.history.replaceState(null, '', window.location.pathname);
+  });
+
+  it('offers organization contacts alongside portal users and submits the contact identity', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    expect(screen.getByRole('option', { name: 'Jane Doe (jane@example.com)' })).toBeTruthy();
+    fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: 'contact:contact-1' } });
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Contact request' } });
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    const post = fetchMock.mock.calls.find(([url, init]) => url === '/tickets' && init?.method === 'POST');
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect(body.requesterContactId).toBe('contact-1');
+    expect(body).not.toHaveProperty('submittedBy');
+    expect(body).not.toHaveProperty('saveRequesterContact');
+  });
+
+  it.each([
+    { email: 'new@example.com', optIn: false },
+    { email: 'new@example.com', optIn: true },
+    { email: '', optIn: false },
+  ])('saves a manual requester as a contact only after explicit opt-in: %o', async ({ email, optIn }) => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
+    fireEvent.change(screen.getByTestId('create-ticket-requester-name-input'), { target: { value: 'New Person' } });
+    fireEvent.change(screen.getByTestId('create-ticket-requester-email-input'), { target: { value: email } });
+    const checkbox = screen.getByTestId('create-ticket-save-requester-contact');
+    expect(checkbox).not.toBeChecked();
+    if (optIn) fireEvent.click(checkbox);
+    if (!email) expect(checkbox).toBeDisabled();
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Manual request' } });
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    const post = fetchMock.mock.calls.find(([url, init]) => url === '/tickets' && init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).saveRequesterContact).toBe(optIn ? true : undefined);
+  });
+
+  it('resets contact opt-in when the organization, requester choice or email changes', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    const manual = () => fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '__manual__' } });
+    const email = (value: string) => fireEvent.change(screen.getByTestId('create-ticket-requester-email-input'), { target: { value } });
+    const checkbox = () => screen.getByTestId('create-ticket-save-requester-contact');
+    manual();
+    email('new@example.com');
+    fireEvent.click(checkbox());
+    email('other@example.com');
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    fireEvent.change(screen.getByTestId('create-ticket-requester-input'), { target: { value: '' } });
+    manual();
+    expect(checkbox()).not.toBeChecked();
+    fireEvent.click(checkbox());
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    manual();
+    expect(checkbox()).not.toBeChecked();
+    expect(checkbox()).toBeDisabled();
   });
 
   it('pre-fills the organization from a #orgId= deep link (the org record\'s Tickets tab)', async () => {
     // `replaceState`, not `location.hash =` — see the org-scope-fixes test
     // below for why (a jsdom-only async hashchange dispatch this avoids).
     window.history.replaceState(null, '', '#orgId=org-b');
+    mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-a', org: null, error: null });
     mockOptionsApi();
     render(<CreateTicketPage />);
     await screen.findByTestId('create-ticket-form');
     await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b'));
     // A convenience default, not a lock — the select stays enabled and editable.
     expect(screen.getByTestId('create-ticket-org-input')).not.toBeDisabled();
+  });
+
+  it.each([false, true])('defaults to the header organization (scope initially loading: %s)', async (loading) => {
+    mockUseOrgScope.mockReturnValue(loading
+      ? { ready: false, status: 'loading', scope: null, orgId: null, org: null, error: null }
+      : { ready: true, status: 'resolved', scope: 'org', orgId: 'org-b', org: null, error: null });
+    mockOptionsApi();
+    const { rerender } = render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org B' });
+
+    if (loading) {
+      expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('');
+      mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-b', org: null, error: null });
+      rerender(<CreateTicketPage />);
+    }
+
+    await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-b'));
+    expect(screen.getByTestId('create-ticket-org-input')).not.toBeDisabled();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/tickets/requesters?orgId=org-b'));
+    expect(fetchMock).toHaveBeenCalledWith('/ticket-forms/available?orgId=org-b');
+  });
+
+  it('leaves the organization unselected in All Organizations scope', async () => {
+    mockOptionsApi();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org B' });
+
+    expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('');
+    expect(screen.getByTestId('create-ticket-device-input')).toBeDisabled();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/tickets/requesters?'))).toBe(false);
+  });
+
+  it('submits a manual organization override and uses the header default again on a new visit', async () => {
+    mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-a', org: null, error: null });
+    mockOptionsApi();
+    const { unmount } = render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org B' });
+    await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a'));
+
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
+    await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/tickets', expect.objectContaining({ method: 'POST' })));
+    const post = fetchMock.mock.calls.find(([url, init]) => String(url) === '/tickets' && init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ orgId: 'org-b', subject: 'Printer down' });
+
+    unmount();
+    render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org A' });
+    await waitFor(() => expect(screen.getByTestId('create-ticket-org-input')).toHaveValue('org-a'));
+  });
+
+  it.each(['org-b', ''])('preserves a manual organization choice of "%s" when header scope loads later', async (choice) => {
+    mockUseOrgScope.mockReturnValue({ ready: false, status: 'loading', scope: null, orgId: null, org: null, error: null });
+    mockOptionsApi();
+    const { rerender } = render(<CreateTicketPage />);
+    await screen.findByRole('option', { name: 'Org B' });
+    fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+    await screen.findByText('PC-1');
+    await screen.findByTestId('create-ticket-form-picker');
+    if (!choice) fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: '' } });
+
+    mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-a', org: null, error: null });
+    rerender(<CreateTicketPage />);
+
+    expect(screen.getByTestId('create-ticket-org-input')).toHaveValue(choice);
   });
 
   it('omits deviceId, categoryId and description from the payload when left empty', async () => {
@@ -392,7 +539,7 @@ describe('CreateTicketPage', () => {
 
       // No /orgs/organizations call
       const allUrls = fetchMock.mock.calls.map((c) => String(c[0]));
-      expect(allUrls.every((u) => !u.includes('/orgs/organizations'))).toBe(true);
+      expect(allUrls.every((u) => !u.startsWith('/orgs/organizations?'))).toBe(true);
 
       // Fill subject and submit
       fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer down' } });
@@ -419,6 +566,7 @@ describe('CreateTicketPage', () => {
       // `replaceState` sets the fragment without that dispatch, matching how
       // the fragment is actually seen at initial page load.
       window.history.replaceState(null, '', '#orgId=org-2');
+      mockUseOrgScope.mockReturnValue({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-2', org: null, error: null });
       mockGetJwtClaims.mockReturnValue({ scope: 'organization', orgId: 'org-1', partnerId: null });
       fetchMock.mockImplementation(async (input, init) => {
         const url = String(input);

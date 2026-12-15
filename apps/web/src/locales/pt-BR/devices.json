@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Iniciar chat",
+    "title": "Iniciar chat",
+    "who": "Com quem",
+    "signedInNow": "Sessão ativa",
+    "sharedAccount": "Esta solicitação pertence a essa conta.",
+    "openRequests": "Solicitações abertas",
+    "openTicket": "Abrir chamado",
+    "firstMessage": "Mensagem",
+    "subject": "Assunto",
+    "explain": "{{name}} recebe uma notificação em {{device}} e o chat é aberto como uma solicitação no Breeze Assist. Um chamado é criado e atribuído a você.",
+    "explainOffline": "{{device}} está offline. {{name}} verá a mensagem quando o dispositivo estiver online novamente.",
+    "send": "Enviar e entrar",
+    "noAccount": "Ninguém usou o Breeze Assist neste dispositivo nos últimos 30 dias.",
+    "createTicket": "Criar chamado",
+    "sendMessage": "Enviar mensagem",
+    "maybeSent": "Seu envio anterior pode já ter criado um chamado. Confira as solicitações abertas acima antes de enviar a mensagem novamente.",
+    "accountsChanged": "As contas do sistema operacional deste dispositivo mudaram. Escolha uma conta novamente. Sua mensagem foi mantida.",
+    "loadFailed": "Não foi possível carregar as contas deste dispositivo.",
+    "retry": "Tentar novamente",
+    "retryJoin": "Tentar entrar novamente",
+    "created": "Chamado {{number}} criado",
+    "reasons": {
+      "requests_off": "As solicitações estão desativadas para esta organização.",
+      "messaging_off": "O envio de mensagens está desativado na política de configuração deste dispositivo.",
+      "agent_unsupported": "O agente deste dispositivo é antigo demais para aceitar solicitações.",
+      "no_recipient": "Ninguém usou o Breeze Assist neste dispositivo nos últimos 30 dias.",
+      "no_permission": "Você não tem permissão para iniciar um chat.",
+      "rate_limited": "Muitos chats foram iniciados. Tente novamente em um minuto."
+    }
+  },
   "timeSync": {
     "title": "Hora",
     "loading": "Carregando o status de hora…",
@@ -453,7 +484,7 @@
       },
       "clearSessions": {
         "title": "Encerrar sessões",
-        "message": "Encerrar todas as sessões remotas ativas de {{hostname}}? Isso desconectará todos os usuários conectados por terminal, desktop ou transferência de arquivos.",
+        "message": "Encerrar suas próprias sessões remotas travadas de {{hostname}}? Isso encerra as tentativas de conexão que você iniciou e que nunca foram concluídas. As sessões de outros usuários e as sessões conectadas não são afetadas.",
         "confirm": "Encerrar sessões"
       },
       "installHomebrew": {
@@ -496,30 +527,20 @@
       "leaveHint": "A máquina continua executando o agente, mas não pode ser gerenciada.",
       "confirm": "Remover"
     },
-    "runScript": "Executar script",
+    "runScriptQueuedLabel": "Executar script quando estiver online",
+    "runScriptQueuedHint": "{{reason}}. O script fica na fila e é executado na próxima vez que o dispositivo se conectar.",
     "remoteTools": "Ferramentas remotas",
     "reRunAgentInventoryCollectorsSo": "Coletar inventário agora",
     "refresh": "Atualizar",
-    "reboot": "Reiniciar",
     "forceRebootNow": "Forçar reinicialização agora",
     "forceRebootHint": "Reinicia imediatamente e fecha os apps em execução. O trabalho não salvo é perdido.",
     "forceRebootAgentUpgradeRequired": "Atualização do agente necessária: a reinicialização forçada exige o agente {{version}} ou posterior",
     "forceRebootQueued": "Reinicialização forçada na fila para {{hostname}}. Ela é executada assim que nada mais estiver em execução no dispositivo.",
-    "wake": "Acordar",
-    "rebootToSafeMode": "Reiniciar no modo de segurança",
-    "deploySoftware": "Implantar software",
     "clearSessions": "Limpar sessões",
-    "changeSite": "Alterar site",
     "moveOrg": "Mover para organização",
-    "exitMaintenance": "Sair da manutenção",
-    "enterMaintenance": "Entrar em manutenção",
-    "decommission": "Remover",
-    "restore": "Restaurar",
-    "permanentlyDelete": "Excluir permanentemente",
     "sendAWakeOnLanPacket": "Enviar um pacote Wake-on-LAN por um agente par online na LAN do dispositivo",
     "power": "Energia",
-    "shutdown": "Desligar",
-    "deviceSettings": "Configurações do dispositivo",
+    "editDetails": "Editar detalhes",
     "installHomebrew": "Instalar o Homebrew",
     "restartAgent": "Reiniciar agente",
     "runVendorUpdates": "Executar atualizações do fabricante",
@@ -557,7 +578,8 @@
       "automation": "Automação",
       "ticket": "Chamado",
       "anomaly": "Anomalia",
-      "api": "Chamada de API"
+      "api": "Chamada de API",
+      "wisp_assessment": "Verificação do Wisp"
     }
   },
   "deviceAlertHistory": {
@@ -719,7 +741,7 @@
     "remoteTerminal": "Terminal remoto",
     "runScript": "Executar script",
     "reboot": "Reiniciar",
-    "settings": "Configurações",
+    "editDetails": "Editar detalhes",
     "restore": "Restaurar",
     "decommission": "Remover",
     "permanentlyDelete": "Excluir permanentemente",
@@ -887,6 +909,7 @@
   "deviceDetailPage": {
     "movedToOrg": "{{hostname}} foi movido para {{orgName}}",
     "failedToFetchDevice": "Falha ao buscar o dispositivo",
+    "refreshAfterEditFailed": "Salvo, mas não foi possível atualizar esta página. Recarregue para ver a alteração em todos os lugares.",
     "online": "online",
     "offline": "offline",
     "rebootToSafeMode": "Reiniciar no modo de segurança",
@@ -1010,6 +1033,7 @@
     "endpointProtectionEdr": "Proteção de endpoint (EDR)",
     "isolateDevice": "Isolar dispositivo",
     "removeIsolation": "Remover isolamento",
+    "s1StatusUnknown": "Não foi possível verificar o isolamento do SentinelOne para este dispositivo",
     "sentineloneThreats": "Ameaças do SentinelOne",
     "loading": "Carregando…",
     "noSentineloneThreatsForThisDevice": "Nenhuma ameaça do SentinelOne neste dispositivo.",
@@ -1027,7 +1051,9 @@
     "cancel": "Cancelar",
     "isolate": "Isolar",
     "managedSecurityAgents": "Agentes de segurança gerenciados",
-    "since": "Desde {{date}}"
+    "since": "Desde {{date}}",
+    "isolationRequested": "Isolamento solicitado",
+    "isolationRemovalRequested": "Remoção do isolamento solicitada"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Carregando configuração efetiva...",
@@ -1072,6 +1098,64 @@
       "more_specific_level": "ela é definida em um nível mais específico",
       "lower_priority_number": "mesmo nível, número de prioridade menor",
       "assigned_earlier": "mesmo nível e prioridade, atribuída antes"
+    },
+    "restriction": {
+      "restrictedBy": "{{feature}} está restrito por",
+      "throughGroup": "por meio do grupo \"{{group}}\".",
+      "explain": "O grupo se baseia em dados informados pelo próprio dispositivo, então esta política só pode tornar as configurações mais rígidas. O dispositivo recebe o valor mais rígido de cada configuração:",
+      "promptUnreadable": "Não foi possível ler as configurações do aviso de sessão, então as sessões remotas não serão iniciadas até que a política seja salva novamente.",
+      "restrictionUnreadable": "Não foi possível ler as configurações da política que restringe, então o dispositivo não recebe destinos extras enquanto estiver isolado.",
+      "remoteRestrictionUnreadable": "Não foi possível ler as configurações da política que restringe, então todos os recursos remotos ficam desativados neste dispositivo até a política ser salva novamente.",
+      "value": {
+        "minutes": "{{value}} minutos",
+        "hours": "{{value}} horas",
+        "none": "Nenhuma",
+        "never": "Nunca"
+      },
+      "on": "Ativado",
+      "off": "Desativado",
+      "settings": {
+        "webrtcDesktop": "Área de trabalho remota",
+        "vncRelay": "Relay VNC",
+        "remoteTools": "Ferramentas remotas",
+        "enableProxy": "Proxy de rede",
+        "clipboardHostToViewer": "Área de transferência do dispositivo",
+        "clipboardViewerToHost": "Área de transferência para o dispositivo",
+        "sessionPromptMode": "Aviso de sessão",
+        "consentUnavailableBehavior": "Quando ninguém responde",
+        "requireSignedReleaseToken": "Token de liberação assinado obrigatório",
+        "autoEnableProxy": "Ativar o proxy automaticamente para dispositivos descobertos",
+        "defaultAllowedPorts": "Portas permitidas padrão",
+        "maxConcurrentTunnels": "Máximo de túneis simultâneos",
+        "idleTimeoutMinutes": "Tempo limite de inatividade",
+        "maxSessionDurationHours": "Duração máxima da sessão",
+        "notifyOnSessionEnd": "Aviso de término de sessão",
+        "showActiveIndicator": "Indicador de sessão ativa",
+        "technicianIdentityLevel": "Identidade do técnico",
+        "allowUserEndSession": "Permitir que o usuário encerre a sessão",
+        "deadManMinutes": "Liberação dead-man"
+      },
+      "promptMode": {
+        "off": "Desativado",
+        "notify": "Notificar",
+        "consent": "Pedir consentimento"
+      },
+      "noAnswer": {
+        "block": "Bloquear a sessão",
+        "proceed": "Iniciar a sessão"
+      },
+      "identity": {
+        "name_email": "Nome e e-mail",
+        "name": "Somente nome",
+        "generic": "Genérico"
+      },
+      "peripheralExplainAdmission": "O dispositivo ainda não foi admitido neste grupo, então até lá a política do grupo se aplica apenas às classes de dispositivo em que é pelo menos tão rígida quanto a regra que o dispositivo recebe de outra forma. A regra do dispositivo por classe:",
+      "peripheralExplain": "Este grupo não é usado para executar nada em seus dispositivos, então a política dele se aplica apenas às classes de dispositivo em que é pelo menos tão rígida quanto a regra que o dispositivo recebe de outra forma. A regra do dispositivo por classe:",
+      "afterAdmission": "Quando o dispositivo for admitido no grupo, esta política se aplicará por completo.",
+      "peripheralRule": "{{action}}, de {{policy}}",
+      "peripheralFromRestriction": "mais rígida, então a política do grupo se aplica",
+      "peripheralNoRule": "Nenhuma classe de dispositivo tem uma regra, então os periféricos são permitidos.",
+      "peripheralClassesUnreadable": "Não foi possível ler a regra do dispositivo por classe de dispositivo. A aba Periféricos mostra as regras que ele recebe."
     }
   },
   "deviceEventLogViewer": {
@@ -1270,7 +1354,8 @@
     },
     "previewSummary": "{{count}} candidatos · {{size}} recuperáveis",
     "historyReclaimable": "{{size}} recuperáveis",
-    "filesystemScanFinished": "Análise do sistema de arquivos concluída"
+    "filesystemScanFinished": "Análise do sistema de arquivos concluída",
+    "storageHistoryLink": "Histórico de armazenamento"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Pesquisar dispositivos",
@@ -1323,8 +1408,6 @@
     "deviceGroups2": "Grupos de dispositivos",
     "organizeDevicesIntoStaticAndDynamic": "Organize dispositivos em grupos estáticos e dinâmicos para realizar ações direcionadas.",
     "createGroup": "Criar grupo",
-    "group": "grupo",
-    "s": "s",
     "selected": "selecionado",
     "runScript": "Executar script",
     "applyPolicy": "Aplicar política",
@@ -1335,12 +1418,10 @@
     "selectGroup": "Selecionar grupo {{name}}",
     "dynamic": "Dinâmico",
     "static": "Estático",
-    "device": "dispositivo",
     "policy": "Política:",
     "edit": "Editar",
     "delete": "Excluir",
     "autoMembershipRules": "Regras de associação automática",
-    "matches": "Corresponde a",
     "noRulesDefined": "Nenhuma regra definida.",
     "devices": "Dispositivos",
     "dragDevicesBetweenGroups": "Arraste dispositivos entre grupos",
@@ -1364,21 +1445,15 @@
     "createGroup2": "Criar grupo",
     "saveChanges": "Salvar alterações",
     "deleteGroup": "Excluir grupo",
-    "areYouSureYouWantTo": "Tem certeza de que deseja excluir",
-    "thisWillRemove": "? Isso removerá",
-    "fromTheGroup": "do grupo.",
     "reassignDevicesOptional": "Reatribuir dispositivos (opcional)",
     "leaveUnassigned": "Deixar sem atribuição",
     "deleting": "Excluindo...",
     "deleteGroup2": "Excluir grupo",
     "runScriptOnGroups": "Executar script em grupos",
-    "chooseAScriptToRunOn": "Escolha um script para executar em",
-    "selectedGroup": "grupo",
     "script": "Script",
     "selectAScript": "Selecione um script",
     "running": "Executando...",
     "applyPolicyToGroups": "Aplicar política a grupos",
-    "assignAPolicyTo": "Atribuir uma política a",
     "policy2": "Política",
     "selectAPolicy": "Selecione uma política",
     "applying": "Aplicando...",
@@ -1389,7 +1464,36 @@
     "managedByPartner": "Gerenciado pelo seu provedor de serviços. As regras de associação não são exibidas; você vê os dispositivos da sua organização.",
     "partnerDynamicType": "Dinâmico · Todas as org.",
     "partnerDeleteWarning": "Isso remove o grupo de todas as organizações e exclui suas atribuições de políticas.",
-    "policyRefusedForGroup": "Nada foi aplicado. {{group}}: {{reason}}"
+    "policyRefusedForGroup": "Nada foi aplicado. {{group}}: {{reason}}",
+    "monitorThisGroup": "Monitorar este grupo",
+    "moreActionsFor": "Mais ações para {{name}}",
+    "groupsSelected_one": "{{count}} grupo selecionado",
+    "groupsSelected_many": "{{count}} de grupos selecionados",
+    "groupsSelected_other": "{{count}} grupos selecionados",
+    "deviceCount_one": "{{count}} dispositivo",
+    "deviceCount_many": "{{count}} de dispositivos",
+    "deviceCount_other": "{{count}} dispositivos",
+    "matchesDevices_one": "Corresponde a {{count}} dispositivo",
+    "matchesDevices_many": "Corresponde a {{count}} de dispositivos",
+    "matchesDevices_other": "Corresponde a {{count}} dispositivos",
+    "deleteConfirm_one": "Tem certeza de que deseja excluir {{name}}? {{count}} dispositivo será removido do grupo.",
+    "deleteConfirm_many": "Tem certeza de que deseja excluir {{name}}? {{count}} de dispositivos serão removidos do grupo.",
+    "deleteConfirm_other": "Tem certeza de que deseja excluir {{name}}? {{count}} dispositivos serão removidos do grupo.",
+    "scriptOnGroupsPrompt_one": "Escolha um script para executar em {{count}} grupo selecionado.",
+    "scriptOnGroupsPrompt_many": "Escolha um script para executar em {{count}} de grupos selecionados.",
+    "scriptOnGroupsPrompt_other": "Escolha um script para executar em {{count}} grupos selecionados.",
+    "policyOnGroupsPrompt_one": "Atribua uma política a {{count}} grupo selecionado.",
+    "policyOnGroupsPrompt_many": "Atribua uma política a {{count}} de grupos selecionados.",
+    "policyOnGroupsPrompt_other": "Atribua uma política a {{count}} grupos selecionados.",
+    "review": {
+      "admitted_one": "{{count}} admitido",
+      "admitted_other": "{{count}} admitidos",
+      "proposed_one": "{{count}} proposto",
+      "proposed_other": "{{count}} propostos",
+      "toReview_one": "{{count}} para revisar",
+      "toReview_other": "{{count}} para revisar",
+      "filter": "Precisa de revisão"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Falha ao buscar o inventário de hardware",
@@ -1432,7 +1536,8 @@
     "partNumber": "Número da peça",
     "serialNumber": "Nº de série",
     "emptySlot": "Vazio",
-    "ratedSpeed": "nominal {{speed}}"
+    "ratedSpeed": "nominal {{speed}}",
+    "storageHistoryLink": "Histórico de armazenamento"
   },
   "deviceInfoTab": {
     "updateStuck": "A atualização do agente para {{target}} parece travada: {{attempts}} tentativas desde {{since}} e o dispositivo continua na versão antiga. O atualizador tenta novamente a cada heartbeat; verifique os logs do agente, ou o próprio dispositivo se ele não enviar nenhum.",
@@ -1445,6 +1550,7 @@
       "webview2Outdated": "O Breeze Assist está instalado, mas o agente não o inicia (desde {{since}}): o WebView2 Runtime deste dispositivo é mais antigo do que o Breeze Assist precisa. Os avisos usam as caixas de diálogo padrão do Windows até que o WebView2 Runtime seja atualizado. O log do agente informa a versão encontrada.",
       "crashLoop": "O Breeze Assist fechava logo depois de iniciar (desde {{since}}), então o agente parou de reiniciá-lo. Ele tentará de novo em 6 horas ou assim que uma nova versão do Breeze Assist for instalada. O log do agente contém os códigos de saída.",
       "unmanagedInstall": "O Breeze Assist deste dispositivo não foi instalado pelo Breeze (desde {{since}}). A implantação está desativada na política deste dispositivo, então o agente deixa esta cópia como está: não a inicia, não a atualiza nem a remove. Ative a implantação para que o agente passe a gerenciá-la.",
+      "noDesktopSession": "O agente não encontrou uma sessão de desktop para iniciar o Breeze Assist para o usuário conectado (desde {{since}}). Ele tenta de novo a cada check-in. O log do agente tem o motivo.",
       "unknown": "O Breeze Assist está ativado, mas não instalado (desde {{since}})."
     },
     "assistStatus": {
@@ -1456,6 +1562,7 @@
         "webview2Outdated": "WebView2 Runtime muito antigo",
         "crashLoop": "fecha repetidamente",
         "unmanagedInstall": "não instalado pelo Breeze",
+        "noDesktopSession": "sem sessão de desktop",
         "awaitingServerOffer": "ainda não instalado",
         "installAbandoned": "a instalação falhou",
         "unknown": "consulte o log do agente"
@@ -1489,6 +1596,11 @@
       "lastKnown": "Último relato: {{time}}. O dispositivo não se comunicou desde então, então isso pode não se aplicar mais.",
       "howToFix": "Como corrigir",
       "noDetail": "sem detalhes"
+    },
+    "plaintextServerConnection": {
+      "title": "A conexão do agente não é criptografada",
+      "message": "Este agente se conecta ao servidor por http:// simples (um WebSocket sem criptografia). Qualquer pessoa no caminho de rede entre o dispositivo e o servidor pode ler e alterar o tráfego, incluindo as credenciais do agente. Altere a server_url do agente para o endereço https:// do servidor.",
+      "howToFix": "Como corrigir"
     },
     "logShipping": {
       "label": "Envio de logs",
@@ -1589,11 +1701,12 @@
     "vpnState": "Estado",
     "vpnConnected": "Conectado",
     "vpnDisconnected": "Desconectado",
+    "vpnClientRunning": "Cliente em execução",
     "detectionSource": "Origem da detecção",
     "agent": "Agente",
     "agentVersion": "Versão do agente",
     "watchdogVersion": "Versão do watchdog",
-    "helperVersion": "Versão do assistente",
+    "helperVersion": "Versão do Assist",
     "status": "Status",
     "lastSeen": "Visto por último",
     "enrolled": "Registrado",
@@ -1619,7 +1732,21 @@
     "customFields": "Campos personalizados",
     "text2": "*",
     "edit": "Editar",
-    "roleNotAssessed": "Função ainda não avaliada"
+    "roleNotAssessed": "Função ainda não avaliada",
+    "noTags": "Sem tags",
+    "editTags": "Editar tags",
+    "addTag": "Adicionar uma tag",
+    "removeTag": "Remover tag {{tag}}",
+    "tagsSaved": "Tags salvas",
+    "tagsSaveFailed": "Não foi possível salvar as tags",
+    "purchaseDate": "Data de compra",
+    "editPurchaseDate": "Editar data de compra",
+    "purchaseDateNotSet": "Não definida",
+    "purchaseDateFromVendor": "Do fabricante",
+    "purchaseDateSaved": "Data de compra salva",
+    "purchaseDateSaveFailed": "Não foi possível salvar a data de compra",
+    "purchaseDateHelp": "Usada pelo relatório de ciclo de vida do hardware para planejar a substituição.",
+    "purchaseDateVendorHint": "Obtida da data de envio do fabricante. Informe uma data para substituí-la."
   },
   "deviceIpHistoryTab": {
     "true": "true",
@@ -1683,7 +1810,29 @@
     "thisDevice": "(este dispositivo)",
     "fillSuccess": "fill-success",
     "fillMutedForeground": "fill-muted-foreground",
-    "online": "Online"
+    "online": "Online",
+    "addMember": {
+      "addGuest": "Adicionar VM convidada",
+      "addProfile": "Adicionar perfil de inicialização",
+      "titleGuest": "Adicionar VMs convidadas a este host",
+      "titleProfile": "Adicionar perfis de inicialização a esta máquina",
+      "descriptionGuest": "Escolha dispositivos desta organização que ainda não estão vinculados. Cada um se torna uma VM convidada aninhada sob o servidor host.",
+      "descriptionProfile": "Escolha dispositivos desta organização que ainda não estão vinculados. Cada um se torna outro perfil de inicialização desta máquina.",
+      "remaining_one": "Você pode adicionar mais {{count}} dispositivo.",
+      "remaining_other": "Você pode adicionar até mais {{count}} dispositivos.",
+      "search": "Pesquisar dispositivos",
+      "loading": "Carregando dispositivos…",
+      "loadFailed": "Não foi possível carregar os dispositivos.",
+      "empty": "Nenhum dispositivo não vinculado encontrado nesta organização.",
+      "truncated": "Mostrando as primeiras {{max}} correspondências. Pesquise para refinar a lista.",
+      "cancel": "Cancelar",
+      "confirm_one": "Adicionar {{count}} dispositivo",
+      "confirm_other": "Adicionar {{count}} dispositivos",
+      "groupFull": "Este grupo já tem o máximo de {{max}} dispositivos.",
+      "added_one": "{{count}} dispositivo adicionado ao grupo.",
+      "added_other": "{{count}} dispositivos adicionados ao grupo.",
+      "addFailed": "Não foi possível adicionar dispositivos a este grupo"
+    }
   },
   "deviceList": {
     "diskUsage": "Uso dos discos",
@@ -1804,6 +1953,7 @@
     "allVpn": "Todas as VPNs",
     "anyActiveVpn": "Qualquer VPN ativa",
     "vpnDisconnected": "desconectado",
+    "vpnClientRunning": "cliente em execução",
     "off": "desativado",
     "on": "ativado",
     "multiBootMachinesTuckExpectedOffline": "Máquinas com inicialização múltipla: recolha os perfis de inicialização que deveriam estar offline sob o perfil relacionado que está online, em faixas estreitas. Desativado = lista simples.",
@@ -1845,7 +1995,7 @@
     "reboot": "Reiniciar",
     "sendAWakeOnLanPacket": "Enviar um pacote Wake-on-LAN por um agente par online na LAN do dispositivo",
     "wake": "Acordar",
-    "settings": "Configurações",
+    "editDetails": "Editar detalhes",
     "enterMaintenance": "Entrar em manutenção",
     "exitMaintenance": "Sair da manutenção",
     "restore": "Restaurar",
@@ -1890,6 +2040,7 @@
       "webview2Outdated": "O Breeze Assist está instalado, mas não é iniciado: o WebView2 Runtime do dispositivo é muito antigo.",
       "crashLoop": "O Breeze Assist fechava logo depois de iniciar; o agente tentará de novo em 6 horas.",
       "unmanagedInstall": "O Breeze Assist não foi instalado pelo Breeze e a implantação está desativada, então o agente o deixa como está.",
+      "noDesktopSession": "O agente não encontrou uma sessão de desktop para iniciar o Breeze Assist; ele tenta de novo a cada check-in.",
       "unknown": "O Breeze Assist está ativado, mas não instalado."
     },
     "controlPlaneBlockBadge": "Filtro de rede",
@@ -2153,6 +2304,7 @@
     "perUserBadge": "Por usuário",
     "perUserBadgeTitle": "Instalado no perfil do usuário conectado; ainda não pode ser corrigido a partir do contexto do sistema",
     "perUserNotScanned": "Os aplicativos por usuário não foram verificados (nenhuma sessão de usuário interativa) — atualizações por usuário podem estar ausentes.",
+    "thirdPartyScanFailed": "Falha na verificação de terceiros: {{reason}}",
     "rebootRequired": "Reinicialização necessária",
     "table": {
       "approval": "Aprovação",
@@ -2195,6 +2347,7 @@
       "pending": "Aprovação pendente",
       "needsApprovalRingTitle": "O anel de atualização {{ring}} não aprova este patch automaticamente. Aprove-o manualmente para instalá-lo.",
       "needsApprovalNoRingTitle": "Nenhum anel de atualização está vinculado à política de patches deste dispositivo, então este patch só é instalado após uma aprovação manual.",
+      "needsApprovalDeviceReportTitle": "Aguardando este dispositivo relatar esta atualização novamente: a categoria ainda não é conhecida, então as regras de categoria e a aprovação automática não se aplicam. Após uma aprovação manual, Instalar neste dispositivo a instala agora. As instalações agendadas a deixam de fora se o anel de atualização do dispositivo tiver listas de categorias, ou se as atualizações de recursos estiverem bloqueadas ou fixadas (bloqueadas é o padrão, também para um dispositivo sem anel) e for uma atualização do Windows cujo título este dispositivo não relatou ou que indica uma versão do Windows. A primeira execução agendada após a próxima verificação do dispositivo a inclui se a categoria relatada for permitida.",
       "unnamedRing": "o anel de atualização vinculado",
       "ringLine": "As aprovações seguem o anel de atualização: {{ring}}",
       "noRingLine": "Nenhum anel de atualização se aplica a este dispositivo. Os patches só são instalados após uma aprovação manual.",
@@ -2230,6 +2383,38 @@
     "title": "Gráficos de desempenho",
     "noSamples": "Nenhuma amostra nas últimas {{range}}",
     "offlineSince": "Dispositivo offline · visto pela última vez {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Armazenamento",
+    "rangeAll": "Tudo",
+    "rangeAria": "Intervalo do histórico de armazenamento",
+    "usedFree": "{{used}} usados · {{free}} livres",
+    "usedFreeAsOf": "{{used}} usados · {{free}} livres · em {{date}}",
+    "growing": "Enchendo a {{pace}} por mês · cheio por volta de {{date}}",
+    "growingRange": "Enchendo a {{pace}} por mês · cheio por volta de {{date}} ({{earliest}} a {{latest}})",
+    "growingEarliest": "Enchendo a {{pace}} por mês · cheio por volta de {{date}} (já em {{earliest}})",
+    "fullNow": "Cheio agora · enchendo a {{pace}} por mês",
+    "variable": "Sem tendência estável",
+    "variableEarliest": "Sem tendência estável · pode encher já em {{earliest}}",
+    "stable": "Estável · {{pace}} por mês",
+    "stableNoChange": "Estável · sem alteração mensurável",
+    "stale": "Nenhum dado de uso desde {{date}}",
+    "insufficientDays_one": "Registrando desde {{since}} · tendência disponível em cerca de {{count}} dia",
+    "insufficientDays_other": "Registrando desde {{since}} · tendência disponível em cerca de {{count}} dias",
+    "insufficientWeeks_one": "Registrando desde {{since}} · tendência disponível em cerca de {{count}} semana",
+    "insufficientWeeks_other": "Registrando desde {{since}} · tendência disponível em cerca de {{count}} semanas",
+    "sharesCapacity": "Compartilha espaço com {{mountPoint}}, cuja previsão abrange ambos",
+    "sharesCapacityUnknown": "Compartilha espaço com outro volume neste disco",
+    "estimatedForecast": "Estimativa: usa métricas da unidade do sistema anteriores ao início do registro",
+    "need": "Neste ritmo: {{need1y}} necessários em 1 ano e {{need3y}} em 3 anos",
+    "estimatedNote": "Estimado a partir de métricas da unidade do sistema anteriores a {{date}}",
+    "legendUsed": "Usado",
+    "legendCapacity": "Capacidade",
+    "legendEstimated": "Estimado",
+    "legendProjection": "Projeção",
+    "empty": "Ainda não há histórico de volumes. Ele começa com o próximo relatório de disco do dispositivo.",
+    "noDataInRange": "Nenhum histórico neste intervalo.",
+    "loadError": "Não foi possível carregar o histórico de armazenamento."
   },
   "devicePeripheralsTab": {
     "actions": {
@@ -2427,6 +2612,8 @@
     },
     "noOutput": "Sem saída",
     "output": "Saída",
+    "queuedExpired": "Expirou {{when}}",
+    "queuedExpires": "Expira {{when}}",
     "refreshing": "Atualizando...",
     "runAgain": "Executar novamente",
     "runCount_one": "{{count}} execução",
@@ -2500,31 +2687,6 @@
     "scanAlreadyRunning": "A verificação já está em execução no dispositivo e não pode ser cancelada.",
     "scanAlreadyQueued": "Já existe uma verificação na fila para este dispositivo."
   },
-  "deviceSettingsModal": {
-    "addTagPlaceholder": "Adicionar uma tag...",
-    "dangerZone": "Zona de perigo",
-    "decommissionDevice": "Remover dispositivo",
-    "decommissionWarning": "Remover tira este dispositivo da sua frota ativa. O histórico é mantido e você pode restaurá-lo depois.",
-    "decommissionedDescription": "Este dispositivo foi removido. Você pode restaurá-lo ou excluí-lo permanentemente.",
-    "decommissionedTitle": "Dispositivo removido",
-    "displayName": "Nome de exibição",
-    "errors": {
-      "loadSites": "Falha ao carregar os sites",
-      "saveSettings": "Falha ao salvar as configurações",
-      "siteChanged": "Este dispositivo foi movido por outra pessoa: recarregue para ver o site atual"
-    },
-    "hostname": "Nome do host: {{hostname}}",
-    "saved": "Configurações do dispositivo salvas",
-    "permanentlyDelete": "Excluir permanentemente",
-    "restoreDevice": "Restaurar dispositivo",
-    "saveChanges": "Salvar alterações",
-    "site": "Site",
-    "tags": "Tags",
-    "title": "Configurações do dispositivo",
-    "purchaseDate": "Data de compra",
-    "purchaseDateHelp": "Usada pelo relatório de ciclo de vida do hardware para planejar a substituição.",
-    "purchaseDateVendorHint": "Obtida da data de envio do fabricante. Informe uma data para substituí-la."
-  },
   "deviceSoftwareInventory": {
     "actions": {
       "uninstall": "Desinstalar",
@@ -2567,14 +2729,29 @@
     "toasts": {
       "actionQueued": "{{action}} colocado na fila para \"{{name}}\"",
       "couldNotQueue": "Não foi possível colocar {{action}} na fila",
-      "updateVersionQueued": "Atualização para {{version}} colocada na fila para \"{{name}}\""
+      "updateVersionQueued": "Atualização para {{version}} colocada na fila para \"{{name}}\"",
+      "uninstallFailed": "Falha ao desinstalar \"{{name}}\"",
+      "uninstallSucceeded": "\"{{name}}\" desinstalado"
     },
     "uninstallTitle": "Desinstalar este pacote",
     "unknownSoftware": "Software desconhecido",
     "updateTitle": "Enfileirar uma atualização para este pacote",
     "updatesAvailable": "{{count}} atualizações disponíveis",
     "updatesAvailable_one": "{{count}} atualização disponível",
-    "updatesAvailable_other": "{{count}} atualizações disponíveis"
+    "updatesAvailable_other": "{{count}} atualizações disponíveis",
+    "failureHints": {
+      "anotherInstall": "Outra instalação já está em andamento no dispositivo. Aguarde o término e tente novamente.",
+      "cancelledOrInUse": "O instalador foi cancelado ou o aplicativo estava em uso. Feche-o e tente novamente.",
+      "noSilentMode": "Este desinstalador não tem modo silencioso, por isso não foi executado.",
+      "perUser": "Nenhuma entrada de desinstalação para todo o computador foi encontrada. O aplicativo pode estar instalado para um único usuário.",
+      "timeout": "A desinstalação expirou antes de terminar."
+    },
+    "uninstallState": {
+      "failed": "Falha na desinstalação",
+      "noReason": "O dispositivo não informou um motivo.",
+      "running": "Desinstalando…",
+      "succeeded": "Desinstalado"
+    }
   },
   "deviceUserIdleStat": {
     "active": "Ativo",
@@ -2659,7 +2836,6 @@
     "compactTitle": "Garantia",
     "endDate": "Data de término",
     "error": "Erro: {{error}}",
-    "expires": "Expira em",
     "lastChecked": "Última verificação: {{time}}",
     "loadFailed": "Não foi possível carregar a garantia.",
     "lookupUnavailable": "A consulta de garantia não está disponível para este fabricante",
@@ -2700,7 +2876,11 @@
       "import": "Importado",
       "importVendorEarlier": "Importado (o fabricante informa uma data de término anterior)",
       "provider": "API do fabricante"
-    }
+    },
+    "sectionTitle": "Garantia e compra",
+    "coverage": "Cobertura",
+    "coverageStarts": "Início da cobertura",
+    "coverageEnds": "Fim da cobertura"
   },
   "devicesPage": {
     "accessDenied": "Você não tem permissão para visualizar dispositivos.",
@@ -2853,7 +3033,9 @@
       "bulkWakeAllBlockedByPolicy": "Nenhum wake enviado: {{count}} bloqueados pela política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} não puderam ser verificados, tente novamente",
       "bulkWakeAllLookupFailed": "Nenhum wake enviado: {{count}} não puderam ser verificados, tente novamente",
-      "scriptQueuedOneOffline": "Script \"{{script}}\" na fila para {{hostname}} — será executado quando o dispositivo se reconectar"
+      "scriptQueuedOneOffline": "Script \"{{script}}\" na fila para {{hostname}} — será executado quando o dispositivo se reconectar",
+      "matchingOrgUnknown": "Não foi possível determinar a organização dos dispositivos correspondentes. Marque os dispositivos da página.",
+      "matchingBusy": "Outra ação ainda está em andamento. Tente novamente quando ela terminar."
     },
     "tryAgain": "Tentar novamente",
     "unknownDevice": "Desconhecido",
@@ -2905,6 +3087,19 @@
       "invalidRelay": "com seleção de relay inválida",
       "policyNotReady": "bloqueados pela política de Wake-on-LAN (não prontos)",
       "policyLookupFailed": "cuja política de Wake-on-LAN não pôde ser verificada — tente novamente"
+    },
+    "linkGroup": {
+      "spansGroups": "Estes dispositivos já estão em grupos de vínculo diferentes: {{names}}. Selecione dispositivos de no máximo um grupo ou desvincule um primeiro.",
+      "alreadyMultiboot": "Já vinculados como perfis de multi-boot: {{names}}. Desvincule-os primeiro para usá-los em um grupo de host de VM + convidadas.",
+      "alreadyVmHost": "Já estão em um grupo de host de VM + convidadas: {{names}}. Desvincule-os primeiro para vinculá-los como perfis de multi-boot.",
+      "nothingToAdd": "Todos os dispositivos selecionados já estão neste grupo de vínculo.",
+      "tooMany": "Adicione no máximo {{max}} dispositivos a um grupo de vínculo por vez.",
+      "addFailed": "Não foi possível adicionar os dispositivos ao grupo de vínculo",
+      "theHost": "o servidor host",
+      "guestsAdded_one": "{{count}} VM convidada adicionada sob {{host}}.",
+      "guestsAdded_other": "{{count}} VMs convidadas adicionadas sob {{host}}.",
+      "profilesAdded_one": "{{count}} perfil de inicialização adicionado ao grupo vinculado.",
+      "profilesAdded_other": "{{count}} perfis de inicialização adicionados ao grupo vinculado."
     }
   },
   "filterAddDropdown": {
@@ -2987,7 +3182,7 @@
       "networkIsolation": {
         "active": "Isolado"
       },
-      "helperVersion": "Versão do assistente",
+      "helperVersion": "Versão do Assist",
       "deviceFunction": "Função do dispositivo",
       "hostsWorkloads": "Hospeda cargas de trabalho",
       "workloadRuntimes": "Runtimes de cargas de trabalho",
@@ -3162,6 +3357,13 @@
       "logShippingFailing": "Envio de logs com falha",
       "networkIsolation": {
         "active": "Isolado"
+      },
+      "helperVersion": "Versão do Assist",
+      "deviceFunction": "Função do dispositivo",
+      "hostsWorkloads": "Hospeda cargas de trabalho",
+      "workloadRuntimes": "Runtimes de cargas de trabalho",
+      "warranty": {
+        "status": "Status da garantia"
       }
     }
   },
@@ -3697,6 +3899,7 @@
     },
     "printer": {
       "low": "Baixo",
+      "someRemaining": "Ainda resta um pouco",
       "supplyFallback": "Suprimento {{instance}}",
       "pageCount": "Total de páginas",
       "sinceYesterday": "{{count}} desde ontem",
@@ -3819,27 +4022,6 @@
     },
     "label": "Filtros rápidos"
   },
-  "savedViewsMenu": {
-    "applyTitle": "Aplicar \"{{name}}\"",
-    "buildFilterFirst": "Crie um filtro primeiro",
-    "defaultAppliedTitle": "Visualização padrão — aplicada ao carregar",
-    "deleteTitle": "Excluir \"{{name}}\"",
-    "empty": "Ainda não há visualizações salvas. Crie um filtro e salve-o como uma visualização.",
-    "manageAll": "Gerenciar todas as visualizações",
-    "ownerOrgHint": "As visualizações pertencem a uma única organização. Escolha qual delas é a proprietária desta visualização.",
-    "saveCurrent": "Salvar atual como visualização…",
-    "saveCurrentTitle": "Salvar o filtro atual como uma visualização",
-    "setDefaultTitle": "Definir como visualização padrão",
-    "title": "Visualizações salvas",
-    "toasts": {
-      "deleteFailed": "Não foi possível excluir a visualização",
-      "deleted": "Visualização \"{{name}}\" excluída",
-      "saveFailed": "Não foi possível salvar a visualização",
-      "saved": "Visualização \"{{name}}\" salva"
-    },
-    "viewNamePlaceholder": "Nome da visualização…",
-    "views": "Visualizações"
-  },
   "scriptPickerModal": {
     "allCategories": "Todas as categorias",
     "availableCount": "Scripts disponíveis: {{count}}",
@@ -3854,14 +4036,9 @@
     "generalCategory": "Geral",
     "paramCount": "Parâmetros: {{count}}",
     "boundParamCount": "Automáticos: {{count}}",
-    "runAs": {
-      "system": "Executar como: Sistema",
-      "user": "Executar como: usuário conectado"
-    },
     "runOnDevice": "Executar script em {{hostname}}",
     "runScript": "Executar script",
     "searchPlaceholder": "Pesquisar scripts...",
-    "sessionAny": "Qualquer sessão (console)",
     "title": "Selecionar script",
     "unnamedScript": "Script sem nome"
   },
@@ -3871,6 +4048,8 @@
     "loading": "Carregando sessões…",
     "fetchFailed": "Não foi possível carregar as sessões",
     "noSessions": "Nenhuma sessão interativa encontrada",
+    "signInScreen": "Tela de login (console)",
+    "signInScreenHint": "Conectar à sessão do console, mesmo sem nenhum usuário conectado",
     "sessionLabel": "sessão {{id}}",
     "idleMinutes": "{{count}} min inativa",
     "disconnectedNotShadowable": "Sessões desconectadas não podem ser visualizadas — nenhuma área de trabalho ativa para capturar",
@@ -4254,7 +4433,11 @@
   },
   "unassignedDevices": {
     "title": "Dispositivos não atribuídos",
-    "description": "Dispositivos registrados com uma chave de implantação do parceiro aguardam aqui até você atribuí-los a uma organização cliente.",
+    "description": "Esta é a sua área de espera. Dispositivos registrados com uma chave de implantação do parceiro aguardam aqui até você atribuí-los a uma organização cliente.",
+    "tabs": {
+      "devices": "Dispositivos em espera",
+      "deployKeys": "Chaves de implantação"
+    },
     "refresh": "Atualizar",
     "bulkAssign": "Atribuir selecionados ({{count}})",
     "reportedCaption": "Nome do host, sistema operacional, número de série, endereço MAC e modelo são informados por cada dispositivo e não são verificados.",
@@ -4274,7 +4457,128 @@
       "parkedAt": "Aguardando desde",
       "lastSeen": "Visto por último"
     },
-    "selectionCap": "No máximo {{max}} dispositivos podem ser atribuídos em um lote."
+    "selectionCap": "No máximo {{max}} dispositivos podem ser atribuídos em um lote.",
+    "partnerRequired": "A área de espera pertence a um parceiro. Escolha uma organização desse parceiro para ver os dispositivos em espera e as chaves de implantação.",
+    "mfaRequired": {
+      "title": "É preciso entrar com autenticação multifator",
+      "setUp": "A área de espera exige uma sessão iniciada com autenticação multifator. <link>Configure a MFA no seu perfil</link> e entre novamente.",
+      "signInAgain": "A área de espera exige uma sessão iniciada com autenticação multifator. Saia e entre novamente usando o seu segundo fator.",
+      "sso": "A área de espera exige uma sessão iniciada com autenticação multifator. Sua organização faz o seu login por um provedor de identidade — peça ao administrador para ativar a confiança de MFA nele ou cadastre um fator nas configurações do seu perfil.",
+      "action": "Esta ação exige uma sessão iniciada com autenticação multifator. Entre novamente com o seu segundo fator e tente de novo."
+    }
+  },
+  "deployKeys": {
+    "title": "Chaves de implantação",
+    "description": "Estas são as configurações de chaves de imagem da área de espera. Uma chave de implantação vai dentro de uma imagem de máquina. Uma máquina criada com ela se registra com <cmd>{{command}}</cmd> e espera aqui até você atribuí-la. Trate toda chave como pública: quem tem a imagem tem a chave.",
+    "usage": "{{active}} de {{maxActive}} chaves ativas · {{parked}} de {{cap}} dispositivos em espera",
+    "loading": "Carregando chaves de implantação…",
+    "loadFailed": "Não foi possível carregar as chaves de implantação.",
+    "rotatedSuccessor": "Sucessora de rotação",
+    "neverUsed": "Nunca usada",
+    "anySource": "Qualquer rede",
+    "state": {
+      "active": "Ativa",
+      "expired": "Expirada",
+      "revoked": "Revogada"
+    },
+    "columns": {
+      "name": "Nome",
+      "imageLabel": "Rótulo da imagem",
+      "status": "Situação",
+      "expires": "Expira em",
+      "uses": "Registros",
+      "parked": "Em espera",
+      "lastUsed": "Último uso",
+      "sources": "Redes de origem",
+      "actions": "Ações"
+    },
+    "actions": {
+      "mint": "Nova chave de implantação",
+      "rotate": "Rotacionar",
+      "rotateDescription": "Emite uma sucessora para uma imagem refeita; esta chave continua funcionando até você revogá-la.",
+      "revoke": "Revogar",
+      "expireRemaining": "Expirar dispositivos restantes",
+      "menu": "Ações de {{name}}"
+    },
+    "empty": {
+      "title": "Nenhuma chave de implantação ainda",
+      "description": "Crie uma chave de implantação, coloque-a na imagem da máquina, e as máquinas novas vão esperar aqui pela atribuição."
+    },
+    "switch": {
+      "title": "Registro por chave de implantação",
+      "description": "Enquanto estiver desligado, nenhuma chave de implantação registra máquinas e não é possível criar chaves novas. Ligar exige um segundo fator; desligar vale na hora.",
+      "on": "Ligado",
+      "off": "Desligado",
+      "turnOn": "Ligar",
+      "turnOff": "Desligar",
+      "turnedOn": "O registro por chave de implantação está ligado.",
+      "turnedOff": "O registro por chave de implantação está desligado. Nenhuma chave de implantação registra máquinas.",
+      "failed": "Não foi possível alterar o registro por chave de implantação."
+    },
+    "revoke": {
+      "title": "Revogar {{name}}?",
+      "retryTitle": "Expirar os dispositivos que {{name}} ainda mantém?",
+      "messageNone": "A chave para de funcionar na hora. Nenhum dispositivo estacionado por ela está em espera agora. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
+      "message_one": "A chave para de funcionar na hora, e o dispositivo que ela estacionou e ainda está em espera é expirado e recebe a ordem de desinstalar o agente. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
+      "message_other": "A chave para de funcionar na hora, e os {{count}} dispositivos que ela estacionou e ainda estão em espera são expirados e recebem a ordem de desinstalar o agente. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
+      "done_one": "{{name}} revogada; {{count}} dispositivo em espera expirado.",
+      "done_other": "{{name}} revogada; {{count}} dispositivos em espera expirados.",
+      "partial_one": "{{count}} dispositivo não pôde ser expirado. Revogue a chave de novo para tentar outra vez.",
+      "partial_other": "{{count}} dispositivos não puderam ser expirados. Revogue a chave de novo para tentar outra vez.",
+      "failed": "Não foi possível revogar a chave de implantação. Tente de novo para terminar de expirar os dispositivos dela."
+    },
+    "issue": {
+      "mintTitle": "Nova chave de implantação",
+      "rotateTitle": "Rotacionar {{name}}",
+      "mintDescription": "Escolha os limites sob os quais esta chave registra máquinas. Criá-la exige um segundo fator.",
+      "rotateDescription": "A sucessora mantém o rótulo da imagem. Coloque-a na imagem refeita; a chave antiga continua funcionando até você revogá-la.",
+      "revealTitle": "Copie a chave de implantação agora",
+      "revealWarning": "Esta é a única vez que a chave aparece. Guarde-a na imagem agora; ela não poderá ser mostrada de novo. Se perdê-la, rotacione a chave.",
+      "copied": "Copiada",
+      "copyFailed": "Não foi possível copiar automaticamente. Selecione a chave e copie-a à mão.",
+      "revealUsage": "A imagem se registra com:",
+      "imageLabelHelp": "A imagem em que esta chave vai. Uma imagem tem no máximo {{max}} chaves ativas: a atual e a sucessora de rotação.",
+      "lifetime": "Validade (dias)",
+      "maxUsage": "Registros permitidos",
+      "maxParked": "Dispositivos em espera ao mesmo tempo",
+      "atMost": "No máximo {{max}}",
+      "sourceCidrs": "Redes de origem (opcional)",
+      "sourceCidrsHelp": "Endereços ou faixas CIDR, um por linha. Quando preenchido, só são aceitas máquinas que se registram a partir delas. Deixe vazio para qualquer rede.",
+      "rotateNote": "A validade recomeça hoje. Os outros limites partem dos da chave atual.",
+      "mintSubmit": "Criar chave",
+      "rotateSubmit": "Rotacionar chave",
+      "mintFailed": "Não foi possível criar a chave de implantação.",
+      "rotateFailed": "Não foi possível rotacionar a chave de implantação.",
+      "minted": "Chave de implantação {{name}} criada.",
+      "rotated": "Sucessora de {{name}} criada."
+    },
+    "ineligible": {
+      "platformDisabled": "O registro por chave de implantação não está habilitado nesta instância do Breeze.",
+      "partnerNotTrusted": "Chaves de implantação exigem uma conta de parceiro em situação regular.",
+      "enrollmentSwitchOff": "Ligue o registro por chave de implantação para criar ou rotacionar chaves.",
+      "paymentMethodMissing": "Chaves de implantação exigem uma forma de pagamento cadastrada.",
+      "billingStatus": "As chaves de implantação ficam indisponíveis enquanto a assinatura não estiver em situação regular.",
+      "unknown": "As chaves de implantação não estão disponíveis para este parceiro agora."
+    },
+    "errors": {
+      "activeKeyLimit": "Esta imagem já tem as duas chaves ativas: a atual e a sucessora de rotação. Revogue uma antes de criar ou rotacionar outra.",
+      "partnerActiveKeyLimit": "Seu parceiro chegou ao limite de chaves de implantação ativas. Revogue as chaves que nenhuma imagem usa antes de criar outra.",
+      "keyRevoked": "Uma chave revogada não pode ser rotacionada. Crie uma nova.",
+      "keyNotFound": "Esta chave de implantação não existe mais. Atualize a lista.",
+      "platformDisabled": "O registro por chave de implantação não está habilitado nesta instância do Breeze, por isso não pode ser ligado."
+    },
+    "stepUp": {
+      "heading": "Confirme que é você",
+      "intro": "Isto abre um caminho para máquinas se registrarem, por isso exige o seu segundo fator.",
+      "code": "Código do autenticador",
+      "passkey": "Use a sua chave de acesso para continuar.",
+      "noFactor": "Configure uma chave de acesso ou um aplicativo autenticador para fazer isto.",
+      "confirm": "Verificar e continuar",
+      "failed": "A verificação falhou.",
+      "retry": "A verificação expirou. Verifique de novo.",
+      "unavailable": "Não foi possível iniciar a verificação. Tente de novo.",
+      "twoFactorUnavailable": "A autenticação de dois fatores está desligada neste servidor, por isso esta ação não pode ser verificada."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "Atribuir {{hostname}}",
@@ -4484,6 +4788,9 @@
       "agentVersion": "Versão do agente",
       "lastSeen": "Visto pela última vez"
     },
+    "lastSeenUnknown": "Desconhecido",
+    "healthStale": "Não verificado recentemente",
+    "stateAsOf": "leitura: {{time}}",
     "health": {
       "healthy": "Saudável",
       "degraded": "Degradado",
@@ -4552,6 +4859,23 @@
         "submitted": "Em andamento",
         "succeeded": "Concluída",
         "failed": "Falhou"
+      },
+      "awaitingConfirmation": "Aceita, aguardando a confirmação do dispositivo",
+      "unknownRequester": "Usuário desconhecido",
+      "failure": {
+        "vendor_rejected": "Rejeitada pelo fornecedor",
+        "licence": "A licença do fornecedor da empresa não inclui esta ação",
+        "api_not_enabled": "A chave de API do fornecedor não tem a API de que esta ação precisa",
+        "rate_limited": "O limite de solicitações do fornecedor foi atingido; nada foi enviado",
+        "vendor_auth": "O fornecedor rejeitou a chave de API",
+        "audit_unavailable": "Não enviada: o log de auditoria estava indisponível",
+        "outcome_unknown_reissue_manually": "O resultado nunca foi confirmado; verifique o console do fornecedor antes de tentar novamente",
+        "not_sent_or_rejected": "O fornecedor indica que não foi aplicada",
+        "detached_unsettled": "O mapeamento da empresa mudou antes da conclusão",
+        "vendor_status_timeout": "O fornecedor não confirmou em 24 horas que a tarefa terminou; verifique o console do fornecedor",
+        "vendor_task_failed": "O fornecedor informou que a tarefa falhou",
+        "isolation_unconfirmed": "Aceita, mas o dispositivo não confirmou em 24 horas. A tarefa do fornecedor ainda pode ser aplicada quando o dispositivo se reconectar; verifique o console do fornecedor",
+        "unknown": "A ação não foi concluída"
       }
     }
   },
@@ -4618,6 +4942,7 @@
       "cap_exceeded": "Este envio excede o limite permitido.",
       "feature_disabled": "A mensagem para endpoints não está habilitada para esta organização.",
       "queue_failed": "Não foi possível colocar a mensagem na fila para este dispositivo.",
+      "TENANT_INACTIVE": "A organização ou o parceiro deste dispositivo não está ativo, por isso a mensagem não foi enviada.",
       "in_progress": "Esta mensagem já está sendo enviada. Aguarde um momento e verifique o resultado.",
       "unavailable": "O envio de mensagens está temporariamente indisponível. Tente novamente em instantes.",
       "no_devices_resolved": "Nenhum dispositivo corresponde a esta seleção.",
@@ -4717,16 +5042,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Chat ao vivo",
-    "tabTitle": "Chat ao vivo com a pessoa que usa este dispositivo",
-    "unsupported": "Sem chat neste dispositivo. O chat exige o Breeze Assist em uma sessão de console do Windows.",
     "footer": "O usuário vê isso como uma janela de chat. Um chat nunca concede acesso remoto.",
-    "startHeading": "Iniciar um chat",
-    "firstMessageLabel": "Primeira mensagem",
-    "startChat": "Iniciar chat",
-    "starting": "Iniciando...",
-    "recentHeading": "Chats recentes",
-    "empty": "Ainda não há chats com este dispositivo.",
     "loadFailed": "Não foi possível carregar os chats.",
     "loading": "Carregando...",
     "back": "Voltar aos chats",
@@ -4735,7 +5051,6 @@
     "messageLabel": "Mensagem",
     "send": "Enviar",
     "sending": "Enviando...",
-    "openExisting": "Abrir o chat existente",
     "user": "Usuário",
     "technician": "Técnico",
     "fromUser": "{{name}} (usuário)",
@@ -4744,15 +5059,11 @@
       "opening": "Aguardando o usuário ver a janela de chat...",
       "open": "Chat aberto",
       "closed": "Este chat foi encerrado.",
-      "expired": "Este chat foi encerrado após 30 minutos de inatividade.",
-      "failed": "Não foi possível iniciar o chat."
+      "expired": "Este chat foi encerrado após 30 minutos de inatividade."
     },
     "statusShort": {
       "opening": "Abrindo",
-      "open": "Aberto",
-      "closed": "Encerrado",
-      "expired": "Expirado",
-      "failed": "Com falha"
+      "open": "Aberto"
     },
     "errors": {
       "chat_requires_assist": "O chat exige o Breeze Assist em uma sessão de console do Windows.",
@@ -4768,7 +5079,6 @@
       "no_permission": "Você não tem permissão para conversar com este dispositivo.",
       "device_not_found": "Este dispositivo não foi encontrado.",
       "generic": "Algo deu errado com o chat. Tente novamente.",
-      "open_failed": "Não foi possível iniciar o chat. Tente novamente.",
       "send_failed": "Não foi possível enviar a mensagem. Tente novamente.",
       "close_failed": "Não foi possível encerrar o chat. Tente novamente."
     },
@@ -5094,6 +5404,20 @@
       "retryLater": "A ferramenta do fabricante pediu para tentar mais tarde. O Breeze não alterou nada no dispositivo.",
       "interrupted": "A execução parou antes de terminar, geralmente porque o dispositivo reiniciou ou o agente parou. Execute as atualizações do fabricante novamente."
     },
+    "toolConfigOutcome": {
+      "notManual": "Ferramenta do fabricante fora do modo de atualizações manuais",
+      "policyNotManual": "Agendamento da ferramenta definido por política",
+      "unreadable": "Agendamento da ferramenta ilegível",
+      "policyUnknown": "Ferramenta do fabricante gerenciada por uma política não reconhecida",
+      "toolNotInstalled": "Ferramenta do fabricante não instalada"
+    },
+    "toolConfigHelp": {
+      "notManual": "O Breeze não iniciou a ferramenta do fabricante porque o próprio agendamento de atualizações dela não está em atualizações manuais, e dois agendamentos não devem atualizar o firmware no mesmo dispositivo. No dispositivo, execute dcu-cli /configure -scheduleManual como administrador e depois execute as atualizações do fabricante novamente.",
+      "policyNotManual": "O Breeze não iniciou a ferramenta do fabricante porque uma política define o agendamento de atualizações dela com um valor diferente de atualizações manuais. Altere a política para atualizações manuais e depois execute as atualizações do fabricante novamente.",
+      "unreadable": "O Breeze não conseguiu ler no registro o agendamento de atualizações da ferramenta do fabricante, então não iniciou a ferramenta. Verifique o log do agente no dispositivo e depois execute as atualizações do fabricante novamente.",
+      "policyUnknown": "O Breeze não iniciou a ferramenta do fabricante porque uma política gerencia o Dell Command | Update de um jeito que o Breeze não consegue interpretar, então ele não sabe se a ferramenta agenda as próprias atualizações. Defina o agendamento de atualizações da política como atualizações manuais ou remova a política e depois execute as atualizações do fabricante novamente. Informe também ao Breeze a estrutura da política para que ela possa ser suportada.",
+      "toolNotInstalled": "O Dell Command | Update não está instalado neste dispositivo. O Breeze não o instala, porque uma nova instalação agenda as próprias atualizações automaticamente. Instale o Dell Command | Update no dispositivo, defina-o para atualizações manuais executando dcu-cli /configure -scheduleManual como administrador e depois execute as atualizações do fabricante novamente."
+    },
     "categoriesHeading": "O que pode ser executado neste dispositivo",
     "category": {
       "bios": "BIOS",
@@ -5154,7 +5478,8 @@
       "systemUuid": "UUID do sistema",
       "serial": "número de série e fabricante",
       "hostname": "somente o nome do host",
-      "other": "identificadores informados"
+      "other": "identificadores informados",
+      "tpmEk": "chave de endosso do TPM"
     },
     "evidenceNoticeHint": "Identificadores de hardware informados pelo dispositivo. Não verificados.",
     "evidenceNoticeTpm": "Mesma chave de endosso do TPM cuja posse a instalação antiga comprovou. Isso comprova a continuidade da chave, não o mesmo TPM físico; TPMs virtuais clonados compartilham chaves.",
@@ -5205,8 +5530,365 @@
       "confirm_target_name_required": "Digite o nome do dispositivo existente para confirmar.",
       "confirm_target_name_mismatch": "O nome digitado não corresponde a {{hostname}}.",
       "same_device": "Um dispositivo não pode ser revinculado a si mesmo.",
-      "invalid_target_version": "A versão do registro existente está ausente. Abra a revinculação de novo."
+      "invalid_target_version": "A versão do registro existente está ausente. Abra a revinculação de novo.",
+      "evidence_changed": "A evidência da chave do TPM de {{hostname}} mudou desde que foi exibida. A lista foi recarregada: confirme o nome para continuar."
     },
-    "stepUpHeld": "Sua verificação ainda é válida para esta revinculação."
+    "stepUpHeld": "Sua verificação ainda é válida para esta revinculação.",
+    "evidenceGap": {
+      "sourceKeyChanged": "A chave do TPM não conta: a nova instalação tem uma troca de chave aguardando revisão.",
+      "sourceKeyNotProvenByInstall": "A chave do TPM não conta: ela foi comprovada antes do início desta instalação.",
+      "targetKeyChanged": "A chave do TPM não conta: o registro antigo tem uma troca de chave aguardando revisão.",
+      "keysDiffer": "Os dois registros têm chaves de TPM diferentes.",
+      "keyShared": "A chave do TPM não conta: outro dispositivo do seu parceiro tem a mesma chave (uma máquina virtual clonada, por exemplo)."
+    }
+  },
+  "deviceHeaderFacts": {
+    "ariaLabel": "Dados do dispositivo",
+    "serial": "Número de série",
+    "serialShort": "N/S",
+    "lanIp": "IP da LAN",
+    "warranty": {
+      "active": "Garantia até {{date}}",
+      "expiring": "A garantia termina em {{date}}",
+      "expired": "Garantia expirada em {{date}}"
+    },
+    "warrantyStatus": "Garantia: {{status}}",
+    "warrantyDetails": "Detalhes da garantia",
+    "manageContacts": "Gerenciar contatos",
+    "more": "mais {{count}}",
+    "showLess": "Mostrar menos",
+    "call": "Ligar para {{name}}",
+    "loadFailed": "Alguns detalhes não foram carregados"
+  },
+  "deviceAssetRecord": {
+    "title": "Registro do ativo",
+    "description": "Quem contatar, onde fica e quem paga por ele."
+  },
+  "tpmKeyPanel": {
+    "title": "Chave do TPM",
+    "loading": "Carregando o estado da chave do TPM…",
+    "loadError": "Não foi possível carregar o estado da chave do TPM.",
+    "attested": "Chave de referência registrada. Última comprovação em {{time}}.",
+    "noTpm": "O dispositivo informa que não tem TPM.",
+    "notAttested": "Nenhuma chave de referência do TPM registrada ainda.",
+    "explainer": "A primeira chave de endosso do TPM que o dispositivo comprova passa a ser a referência. Uma reinstalação que comprove a mesma chave pode ser revinculada sem digitar o nome. Isso mostra a continuidade da chave, não um TPM genuíno.",
+    "mismatch": "O dispositivo comprovou uma chave de TPM diferente em {{time}}. Ela aguarda revisão.",
+    "mismatchHelp": "Até você decidir, a chave do TPM deste dispositivo não conta como evidência de revinculação. Aceite-a se o TPM foi trocado ou redefinido de propósito; caso contrário, mantenha a chave atual.",
+    "accept": "Aceitar a nova chave",
+    "acceptStepUp": "Confirmar e aceitar",
+    "dismiss": "Manter a chave atual",
+    "working": "Processando…",
+    "stepUpCodeLabel": "Código do autenticador",
+    "stepUpPasskeyNote": "Confirme com sua chave de acesso para aceitar a nova chave.",
+    "noStepUpFactor": "Para aceitar, sua conta precisa de uma chave de acesso ou de um app autenticador.",
+    "stepUpRetry": "Essa verificação expirou ou não corresponde mais. Tente de novo.",
+    "genericError": "Não foi possível revisar a troca de chave do TPM. Tente de novo.",
+    "acceptedToast": "Nova chave do TPM aceita",
+    "dismissedToast": "Troca de chave do TPM descartada",
+    "refusals": {
+      "mismatch_changed": "O estado da chave do TPM mudou desde que foi exibido. Ele foi recarregado.",
+      "reattach_in_progress": "Este dispositivo está em uma revinculação aberta. Conclua ou cancele-a primeiro.",
+      "org_draining": "A organização do dispositivo não está ativa.",
+      "permission_denied": "Revisar uma troca de chave do TPM exige permissão para editar e excluir dispositivos.",
+      "org_access_denied": "Você não tem acesso à organização deste dispositivo.",
+      "MFA_REQUIRED": "Ative a autenticação de dois fatores na sua conta para revisar uma troca de chave do TPM.",
+      "device_not_found": "O dispositivo não foi encontrado ou você não pode revisar a chave do TPM dele."
+    },
+    "reviewNeedsAccess": "Um usuário do parceiro com permissão para editar e excluir dispositivos pode revisá-la."
+  },
+  "deviceGroupForm": {
+    "createdWithSomeDevices": "{{name}} foi criado com {{added}} de {{total}} dispositivos. Edite o grupo para adicionar o restante.",
+    "description": "Descrição (opcional)",
+    "partnerRefusedReason": "Não disponível: a regra usa uma condição por organização ou grupo de dispositivos, que não pode ser usada em um grupo de todo o parceiro.",
+    "lagHint": "A janela de tempo desta regra é inferior a {{minutes}} minutos. As regras que dependem do tempo são reavaliadas a cada {{minutes}} minutos, por isso a atualização da associação pode atrasar até {{minutes}} minutos.",
+    "notSavedTitle": "Não foi salvo com o grupo",
+    "nameRequired": "O nome do grupo é obrigatório.",
+    "conditionRequired": "Adicione pelo menos uma condição de filtro a um grupo dinâmico.",
+    "reviewChange": {
+      "title": "Confirmar a mudança de revisão",
+      "message": "Este salvamento move grupos para dentro ou para fora da revisão. Os trabalhos em um grupo em revisão são executados apenas nos dispositivos que uma pessoa admite.",
+      "changedAgain": "Os grupos mudaram depois da sua confirmação. Verifique as mudanças abaixo e confirme novamente.",
+      "thisGroup": "{{name}} (este grupo)",
+      "otherGroup": "Outro grupo que usa este",
+      "enters": "Entra em revisão",
+      "leaves": "Sai da revisão",
+      "runsOnMembersNow_one": "Agora é executado em {{count}} membro.",
+      "runsOnMembersNow_other": "Agora é executado em {{count}} membros.",
+      "enterEffect": "Os trabalhos neste grupo serão executados em 0 dispositivos até que membros sejam admitidos.",
+      "openReviewList": "Abrir lista de revisão",
+      "opensInNewTab": "(abre em uma nova aba)",
+      "runsOnAdmittedNow_one": "Agora é executado em {{count}} dispositivo admitido.",
+      "runsOnAdmittedNow_other": "Agora é executado em {{count}} dispositivos admitidos.",
+      "runsOnMembersAfter_one": "Depois de salvar, é executado no seu {{count}} membro.",
+      "runsOnMembersAfter_other": "Depois de salvar, é executado em todos os {{count}} membros.",
+      "usedBy": "Usado por",
+      "usedByNothing": "Nada é executado neste grupo.",
+      "kind": {
+        "policy_assignment": "Política",
+        "automation": "Automação",
+        "flow": "Fluxo"
+      },
+      "hidden": {
+        "policy_assignment_one": "e {{count}} política que você não pode ver",
+        "policy_assignment_other": "e {{count}} políticas que você não pode ver",
+        "automation_one": "e {{count}} automação que você não pode ver",
+        "automation_other": "e {{count}} automações que você não pode ver",
+        "flow_one": "e {{count}} fluxo que você não pode ver",
+        "flow_other": "e {{count}} fluxos que você não pode ver"
+      },
+      "more_one": "e mais {{count}}",
+      "more_other": "e mais {{count}}",
+      "confirm": "Confirmar e salvar",
+      "keepEditing": "Continuar editando",
+      "removal": {
+        "title": "Remover os dispositivos que a nova regra não inclui?",
+        "message_one": "Remover também o {{count}} dispositivo admitido que a nova regra não inclui?",
+        "message_other": "Remover também os {{count}} dispositivos admitidos que a nova regra não inclui?",
+        "keepNote": "Se você os mantiver, eles continuam admitidos e os trabalhos continuam sendo executados neles. A lista de revisão os mostra como propostos para remoção.",
+        "confirm": "Removê-los",
+        "keep": "Mantê-los admitidos",
+        "removed_one": "{{count}} dispositivo removido dos dispositivos admitidos.",
+        "removed_other": "{{count}} dispositivos removidos dos dispositivos admitidos.",
+        "partial": "{{removed}} de {{total}} dispositivos removidos. Os outros mudaram depois do salvamento; verifique a lista de revisão.",
+        "nothingLeft": "Nenhum dispositivo admitido está proposto para remoção agora.",
+        "failed": "Não foi possível remover os dispositivos. Eles continuam admitidos."
+      }
+    }
+  },
+  "groupEvaluation": {
+    "evaluated": "Avaliado {{time}}",
+    "pending": "Ainda não avaliado · avaliação na fila",
+    "pendingSince": "Avaliação na fila · última avaliação: {{time}}",
+    "failed": "A última avaliação falhou ({{time}}). Os membros podem estar desatualizados.",
+    "evaluating": "Avaliando…",
+    "refresh": "Atualizar",
+    "refreshFailed": "Não foi possível atualizar o grupo",
+    "stillQueued": "Ainda na fila. Volte a verificar em breve.",
+    "retryAfter_one": "O grupo foi atualizado há menos de um minuto. Tente novamente em {{count}} segundo.",
+    "retryAfter_other": "O grupo foi atualizado há menos de um minuto. Tente novamente em {{count}} segundos."
+  },
+  "unconvertedFilters": {
+    "title_one": "{{count}} filtro salvo não foi convertido em grupo de dispositivos",
+    "title_other": "{{count}} filtros salvos não foram convertidos em grupos de dispositivos",
+    "intro": "Os filtros salvos estão sendo convertidos em grupos de dispositivos. Não foi possível converter estes filtros. Abra um deles no editor para corrigir a regra e salvá-lo como grupo ou baixe o filtro.",
+    "openInEditor": "Abrir no editor",
+    "download": "Baixar JSON",
+    "loadFailed": "Não foi possível carregar os filtros salvos que não foram convertidos.",
+    "retry": "Tentar novamente",
+    "truncated": "Há mais filtros salvos não convertidos do que os listados aqui. Escolha uma organização para restringir a lista.",
+    "loadMore": "Carregar mais",
+    "loadMoreFailed": "Não foi possível carregar mais filtros salvos.",
+    "retryStateUnavailable": "Alguns filtros salvos cuja conversão falhou podem não estar listados no momento.",
+    "reasons": {
+      "invalid_json": "Não foi possível ler a regra armazenada.",
+      "invalid_filter": "A regra usa um campo, operador ou valor que os grupos de dispositivos não aceitam.",
+      "partner_group_reference": "A regra faz referência a um grupo de todo o parceiro, que um grupo da organização não pode usar.",
+      "cycle": "A regra faz referência a grupos que, por sua vez, fazem referência ao filtro.",
+      "id_conflict": "Já existe um grupo de dispositivos com o mesmo ID.",
+      "evaluation_failed": "A regra ainda não pôde ser avaliada. A avaliação será repetida automaticamente.",
+      "classification_failed": "Não foi possível verificar este filtro salvo. Abra-o no editor e salve-o novamente; se ele continuar aparecendo aqui, entre em contato com o suporte.",
+      "unknown": "Não foi possível converter o filtro."
+    }
+  },
+  "deviceGroupMenu": {
+    "trigger": "Grupos",
+    "title": "Grupos de dispositivos",
+    "showing": "Exibindo",
+    "searchPlaceholder": "Buscar grupos",
+    "createdByMe": "Criados por mim",
+    "all": "Todos",
+    "savedFilters": "Filtros salvos",
+    "empty": "Ainda não há grupos de dispositivos. Crie um filtro e salve-o como grupo.",
+    "noMatches": "Nenhum grupo corresponde à sua busca.",
+    "loadFailed": "Não foi possível carregar os grupos de dispositivos.",
+    "retry": "Tentar novamente",
+    "applyTitle": "Mostrar os dispositivos de “{{name}}”",
+    "applySavedFilterTitle": "Aplicar o filtro salvo “{{name}}”",
+    "editRuleTitle": "Editar a regra de “{{name}}” como filtro",
+    "setDefaultTitle": "Mostrar este grupo ao abrir a lista de dispositivos",
+    "defaultSetTitle": "Exibido ao abrir a lista de dispositivos. Selecione para desativar.",
+    "manage": "Gerenciar grupos de dispositivos",
+    "saveAsGroup": "Salvar como grupo…",
+    "saveAsGroupTitle": "Salvar o filtro atual como grupo de dispositivos",
+    "buildFilterFirst": "Crie um filtro primeiro",
+    "listShowsGroup": "A lista mostra um grupo. Para criar um novo grupo a partir dele, edite primeiro a regra do grupo.",
+    "notSaved": {
+      "search": "Texto de busca",
+      "vpn": "Filtro de VPN",
+      "deviceClass": "Classe de dispositivo",
+      "sort": "Ordem de classificação",
+      "columns": "Seleção de colunas",
+      "pageSize": "Tamanho da página"
+    },
+    "makePartnerWide": "Criar grupo de todo o parceiro…",
+    "makePartnerWideTitle": "Criar um grupo para todas as organizações com a mesma regra",
+    "makePartnerWideConfirmTitle": "Criar um grupo de todo o parceiro a partir de “{{name}}”?",
+    "makePartnerWideMessage": "Isso cria um novo grupo para todas as organizações com a mesma regra. O grupo da organização “{{name}}” permanece como está, e tudo que o utiliza continuará a utilizá-lo.",
+    "makePartnerWideConfirm": "Criar grupo de todo o parceiro",
+    "partnerWideCreated": "O grupo de todo o parceiro “{{name}}” foi criado",
+    "partnerWideFailed": "Não foi possível criar o grupo de todo o parceiro",
+    "editingRule": "Editando a regra de “{{name}}”",
+    "ruleChanged": "O filtro não corresponde mais à regra do grupo.",
+    "saveAsNewGroup": "Salvar como novo grupo…",
+    "updateGroup": "Atualizar grupo…",
+    "updateConfirmTitle": "Atualizar a regra de “{{name}}”?",
+    "updateConfirmMessage": "A nova regra se aplica em todos os lugares onde este grupo é usado. Todas as políticas, automações e alvos que fazem referência ao grupo atuarão sobre os dispositivos que correspondem à nova regra.",
+    "updateConfirmStale": "Alguém alterou a regra deste grupo depois que você começou a editá-la. Atualizar substitui essa alteração pelo seu filtro.",
+    "updateConflict": "Este grupo foi alterado enquanto você confirmava, então nada foi salvo. Recarregue para vê-lo como está agora e atualize novamente.",
+    "reload": "Recarregar",
+    "updateConfirm": "Atualizar grupo",
+    "updated": "A regra de “{{name}}” foi atualizada",
+    "updateFailed": "Não foi possível atualizar o grupo"
+  },
+  "deviceListV2": {
+    "label": "Dispositivos",
+    "openInDevices": "Abrir em Dispositivos",
+    "matchingNotAvailable": "Ainda não é possível agir sobre todos os dispositivos correspondentes nesta lista. Marque os dispositivos da página.",
+    "actions": {
+      "compare": "Comparar",
+      "reboot": "Reiniciar",
+      "rebootSafeMode": "Reiniciar no modo de segurança",
+      "shutdown": "Desligar",
+      "lock": "Bloquear",
+      "sendMessage": "Enviar mensagem",
+      "runScript": "Executar script",
+      "deploySoftware": "Implantar software",
+      "maintenanceOn": "Ativar manutenção",
+      "maintenanceOff": "Desativar manutenção",
+      "moveSite": "Mover para site",
+      "addToGroup": "Adicionar ao grupo",
+      "removeFromGroup": "Remover do grupo",
+      "wake": "Ativar",
+      "linkMultiboot": "Vincular como multi-boot",
+      "linkVmHost": "Vincular como host de VM e convidados",
+      "decommission": "Remover",
+      "deleteManual": "Excluir ativo manual",
+      "restore": "Restaurar",
+      "permanentDelete": "Excluir permanentemente",
+      "connect": "Conectar",
+      "view": "Ver",
+      "edit": "Editar",
+      "reasons": {
+        "manualOnly": "Aplica-se somente a ativos manuais",
+        "removedOnly": "Aplica-se somente a dispositivos removidos",
+        "noBulkAccess": "Você não tem permissão para executar ações em massa em dispositivos.",
+        "alreadyOnline": "Já está online",
+        "notInMaintenance": "Não está em manutenção"
+      }
+    },
+    "loadError": {
+      "forbidden": "Você não tem acesso a estes dispositivos.",
+      "timeout": "A lista de dispositivos demorou demais para carregar. Restrinja o filtro ou tente novamente.",
+      "invalid": "A lista de dispositivos não pôde usar este filtro ou pesquisa. Altere-o e tente novamente.",
+      "network": "Não foi possível carregar a lista de dispositivos. Verifique sua conexão e tente novamente."
+    },
+    "columns": {
+      "organizationHidden": "Oculta porque uma organização está selecionada"
+    },
+    "classes": {
+      "sortNotForClass": "Esta coluna não pode ser ordenada enquanto esta classe de dispositivo é exibida."
+    },
+    "matching": {
+      "title": "{{action}}: todos os dispositivos correspondentes",
+      "included": "Incluídos: {{formatted}}",
+      "skippedHeading": "Ignorados:",
+      "skipped": {
+        "excluded": "Desmarcados: {{formatted}}",
+        "notAgent": "Não são dispositivos com agente: {{formatted}}",
+        "notManual": "Não são ativos manuais: {{formatted}}",
+        "decommissioned": "Removidos: {{formatted}}",
+        "status": "Em um status que esta ação ignora: {{formatted}}"
+      },
+      "deviceReported": "Selecionados por {{fields}}, valores que os dispositivos informam sobre si mesmos.",
+      "groupHidden": "Selecionados por um grupo de dispositivos cuja regra pode usar valores que os dispositivos informam sobre si mesmos.",
+      "projectionFields": {
+        "softwareInstalled": "Aplicativo instalado",
+        "softwareVersion": "Versão do aplicativo"
+      },
+      "requestFailed": "Não foi possível carregar os dispositivos correspondentes. Tente novamente."
+    },
+    "export": {
+      "label": "Exportar CSV",
+      "page": "Esta página",
+      "selection": "Selecionados ({{formatted}})",
+      "selectionEmpty": "Marque linhas para exportá-las.",
+      "selectionExcluded": "Não é possível exportar todos os correspondentes com linhas desmarcadas. Exporte todos os correspondentes ou marque as linhas.",
+      "matching": "Todos os correspondentes ({{formatted}})",
+      "tooMany": "Uma exportação contém até {{max}} linhas. Restrinja o filtro.",
+      "totalUnknown": "O número de linhas correspondentes ainda não é conhecido.",
+      "failed": "A exportação falhou. Tente novamente.",
+      "nothing": "Nada corresponde ao filtro."
+    },
+    "live": {
+      "changed": "A lista mudou.",
+      "refresh": "Atualizar"
+    },
+    "deploy": {
+      "handoffFailed": "Não foi possível levar a seleção para Software. Selecione menos dispositivos ou tente novamente.",
+      "selectionGone": "A seleção de dispositivos não está mais disponível. Selecione os dispositivos novamente na página Dispositivos.",
+      "unavailable": "Sua conta não pode implantar software."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "Decisões de revisão para {{group}}",
+      "admit": "Admitir",
+      "dismiss": "Descartar",
+      "remove": "Remover",
+      "keep": "Manter admitido",
+      "undismiss": "Desfazer descarte",
+      "confirmAdmitTitle_one": "Admitir {{count}} dispositivo em {{group}}?",
+      "confirmAdmitTitle_other": "Admitir {{count}} dispositivos em {{group}}?",
+      "confirmAdmitMessage_one": "Os trabalhos deste grupo serão executados nele.",
+      "confirmAdmitMessage_other": "Os trabalhos deste grupo serão executados neles.",
+      "confirmRemoveTitle_one": "Remover {{count}} dispositivo de {{group}}?",
+      "confirmRemoveTitle_other": "Remover {{count}} dispositivos de {{group}}?",
+      "confirmRemoveMessage_one": "Os trabalhos deste grupo deixarão de ser executados nele.",
+      "confirmRemoveMessage_other": "Os trabalhos deste grupo deixarão de ser executados neles.",
+      "errorFallback": "Não foi possível salvar a decisão de revisão.",
+      "noneDecided": "Nenhum dispositivo foi alterado.",
+      "outcome": {
+        "admit_one": "{{count}} admitido",
+        "admit_other": "{{count}} admitidos",
+        "dismiss_one": "{{count}} descartado",
+        "dismiss_other": "{{count}} descartados",
+        "remove_one": "{{count}} removido",
+        "remove_other": "{{count}} removidos",
+        "keep_one": "{{count}} mantido",
+        "keep_other": "{{count}} mantidos",
+        "undismiss_one": "{{count}} restaurado",
+        "undismiss_other": "{{count}} restaurados",
+        "notMember_one": "{{count}} não é membro",
+        "notMember_other": "{{count}} não são membros",
+        "noAccess_one": "{{count}} fora do seu acesso",
+        "noAccess_other": "{{count}} fora do seu acesso",
+        "notAdmitted_one": "{{count}} não admitido",
+        "notAdmitted_other": "{{count}} não admitidos",
+        "notDismissed_one": "{{count}} não descartado",
+        "notDismissed_other": "{{count}} não descartados"
+      },
+      "partial": "Alguns dispositivos foram decididos antes da falha: {{summary}}."
+    },
+    "review": {
+      "column": "Admissão",
+      "filterLabel": "Lista de revisão de {{group}}",
+      "all": "Todos os membros",
+      "state": {
+        "admitted": "Admitido",
+        "proposed": "Proposto",
+        "removalProposed": "Proposto para remoção",
+        "dismissed": "Dispensado",
+        "pinnedUnmatched": "Fixado, sem correspondência"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Registrado em {{date}}",
+      "reportedNote_one": "{{fields}} é informado pelo próprio dispositivo. Confira a organização, o site e o horário de registro de cada proposta antes de admiti-la.",
+      "reportedNote_other": "{{fields}} são informados pelo próprio dispositivo. Confira a organização, o site e o horário de registro de cada proposta antes de admiti-la.",
+      "truncated": "Somente os primeiros dispositivos da lista de revisão aparecem aqui. As contagens acima incluem todos eles.",
+      "loading": "Carregando a lista de revisão…",
+      "error": "Não foi possível carregar a lista de revisão: {{message}}",
+      "retry": "Tentar novamente",
+      "selectAllOrgs": "Selecione todas as organizações para revisar os dispositivos deste grupo."
+    }
   }
 }

@@ -105,25 +105,6 @@ type run struct {
 	// gateNote names a firmware gate whose reading failed, so an all-skipped
 	// outcome says the reading failed rather than only "no key" or "battery".
 	gateNote map[string]string
-	// takeover is the scheduled run's takeover value, carried onto whatever
-	// result the run ends with. Empty when none was attempted.
-	takeover string
-}
-
-// takeOver takes the vendor tool's own schedule over for a scheduled run
-// (spec §4.2). Its failure never stops the run: the run goes ahead and the
-// result says what happened to the schedule.
-func (r *run) takeOver(ctx context.Context, tk LaneTakeover) {
-	ex := VerifiedExec(r.deps.Exec, r.deps.Verifier, r.lane.Allow())
-	got, err := tk.Takeover(ctx, ex, r.deps.Store)
-	if !contains(takeovers, got) {
-		log.Warn("lane returned an unknown takeover value; reporting not_attempted", "lane", r.req.Lane, "takeover", got)
-		got = TakeoverNotAttempted
-	}
-	if err != nil {
-		log.Warn("vendor schedule takeover incomplete", "lane", r.req.Lane, "takeover", got, "error", err.Error())
-	}
-	r.takeover = got
 }
 
 func (r *run) setStage(stage string) {
@@ -153,17 +134,10 @@ func (r *run) execute(ctx context.Context) RunResult {
 	}
 	r.marker.ToolVersion = tool.Version
 
-	if r.req.Trigger == TriggerScheduled {
-		if tk, ok := r.lane.(LaneTakeover); ok {
-			r.takeOver(runCtx, tk)
-			// The takeover ran the tool; the install that follows is another
-			// execution and is verified fresh too.
-			if err := verifyPublisher(deps.Verifier, tool.Path, r.lane.Allow()); err != nil {
-				r.lane.Gate().Invalidate()
-				return r.finish(refuse(r.req.Lane, OutcomeToolUnavailable, codeOr(err, "publisher_unverified"), err), ToolState{}, nil)
-			}
-		}
-	}
+	// A scheduled run never writes the vendor tool's own schedule or settings,
+	// and never starts the tool to read them (#12267). It runs as Run Now does,
+	// and every result reports takeover not_attempted. A lane may still read
+	// its tool's configuration from the registry (ToolConfigCheckedLane).
 
 	plan, skips, err := r.splitCategories()
 	if err != nil {
@@ -182,6 +156,12 @@ func (r *run) execute(ctx context.Context) RunResult {
 	// everything that gates starting before anything irreversible begins.
 	if refusal, stop := r.recheck(ctx, deadline); stop {
 		return r.finish(refusal, tool, skips)
+	}
+	// Read again before the flash guard and Apply: the tool step may have
+	// installed or replaced it, and an install can leave its default
+	// configuration (Dell: automatic updates, #12267).
+	if outcome, err := checkToolConfig(r.lane); outcome != "" {
+		return r.finish(refuse(r.req.Lane, outcome, codeOr(err, "tool_config_unchecked"), err), tool, skips)
 	}
 	// A section left by a previous process may belong to a flash that is
 	// still running; no vendor tool starts beside it.
@@ -454,12 +434,11 @@ func (r *run) allSkipped(skips []SkippedCategory) RunResult {
 // finish normalizes a result against the contract.
 func (r *run) finish(res RunResult, tool ToolState, skips []SkippedCategory) RunResult {
 	res.Lane = r.req.Lane
-	if r.takeover != "" {
-		res.Takeover = r.takeover
+	// No lane takes a vendor schedule over (#12267), so no result may claim one.
+	if res.Takeover != "" && res.Takeover != TakeoverNotAttempted {
+		log.Warn("lane result claimed a vendor schedule takeover; reporting not_attempted", "lane", r.req.Lane, "takeover", res.Takeover)
 	}
-	if res.Takeover == "" {
-		res.Takeover = TakeoverNotAttempted
-	}
+	res.Takeover = TakeoverNotAttempted
 	if tool.Version != "" {
 		v := sanitizeToolText(tool.Version, maxVersionLen)
 		res.ToolVersion = &v
@@ -470,13 +449,9 @@ func (r *run) finish(res RunResult, tool ToolState, skips []SkippedCategory) Run
 		log.Warn("vendor update result failed the contract; reporting failed", "lane", r.req.Lane, "error", err.Error())
 		// Only fields set here, plus the reboot flags: a bool cannot break the
 		// contract, and a reboot the tool needs must still be scheduled.
-		takeover := TakeoverNotAttempted
-		if r.takeover != "" {
-			takeover = r.takeover
-		}
 		return RunResult{
 			Lane: r.req.Lane, Outcome: OutcomeFailed, ErrorCode: strPtr("result_invalid"),
-			RebootRequired: res.RebootRequired, ShutdownRequired: res.ShutdownRequired, Takeover: takeover,
+			RebootRequired: res.RebootRequired, ShutdownRequired: res.ShutdownRequired, Takeover: TakeoverNotAttempted,
 		}
 	}
 	return res

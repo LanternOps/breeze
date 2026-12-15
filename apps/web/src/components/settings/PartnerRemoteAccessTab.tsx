@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useId } from 'react';
 import { Plus, Trash2, MonitorPlay, Eye, EyeOff, Globe } from 'lucide-react';
 import { useState } from 'react';
 import { isAllowedLauncherScheme, tunnelOriginOptInFromSettings } from '@breeze/shared';
@@ -11,6 +11,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import { randomUuid } from '@/lib/randomUuid';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const SCHEME_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/;
 
@@ -41,10 +43,10 @@ type Props = {
 };
 
 function makeProviderId(): string {
-  // crypto.randomUUID is widely supported in the browsers Breeze targets and
-  // gives a 122-bit-entropy id; Math.random().toString(36).slice(2,10) gave
+  // randomUuid gives a 122-bit-entropy id on any origin, including plain HTTP
+  // (#12802); Math.random().toString(36).slice(2,10) gave
   // ~48 bits and is collidable on large provider lists (issue #714).
-  return `provider-${crypto.randomUUID()}`;
+  return `provider-${randomUuid()}`;
 }
 
 function emptyProvider(): RemoteAccessProvider {
@@ -59,6 +61,7 @@ function emptyProvider(): RemoteAccessProvider {
 }
 
 export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, onNetworkProxyChange }: Props) {
+  const uid = useId();
   const { t } = useTranslation('settings');
   // Same resolver as the API (isTunnelOriginEnabledForOrg), so an unset value
   // shows the platform default the server actually applies.
@@ -151,6 +154,7 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
           {providers.map((p, idx) => {
             const templateError = urlTemplateError(p.urlTemplate, t);
             const isDefault = p.id === defaultProviderId;
+            const fid = `${uid}-${p.id}`;
             return (
               <div
                 key={p.id}
@@ -190,8 +194,9 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.displayName')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-name`}>{t('partnerRemoteAccess.displayName')}</label>
                     <input
+                      id={`${fid}-name`}
                       type="text"
                       value={p.name}
                       placeholder={t('partnerRemoteAccess.displayNamePlaceholder')}
@@ -201,8 +206,11 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
                   </div>
 
                   <div className="space-y-1 sm:col-span-2">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.urlTemplate')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-url`}>{t('partnerRemoteAccess.urlTemplate')}</label>
                     <input
+                      id={`${fid}-url`}
+                      aria-describedby={`${fid}-url-note`}
+                      aria-invalid={templateError ? true : undefined}
                       type="text"
                       value={p.urlTemplate}
                       placeholder={t('partnerRemoteAccess.urlPlaceholder')}
@@ -210,15 +218,16 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
                       className={`h-10 w-full rounded-md border bg-background px-3 text-sm font-mono ${templateError ? 'border-destructive' : ''}`}
                     />
                     {templateError ? (
-                      <p className="text-xs text-destructive">{templateError}</p>
+                      <p id={`${fid}-url-note`} className="text-xs text-destructive">{templateError}</p>
                     ) : (
-                      <p className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
+                      <p id={`${fid}-url-note`} className="text-xs text-muted-foreground">{t('partnerRemoteAccess.templateHint')}</p>
                     )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">{t('partnerRemoteAccess.customFieldKey')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${fid}-field`}>{t('partnerRemoteAccess.customFieldKey')}</label>
                     <input
+                      id={`${fid}-field`}
                       type="text"
                       value={p.customFieldKey}
                       placeholder={t('partnerRemoteAccess.fieldPlaceholder')}
@@ -231,11 +240,12 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-sm font-medium">
+                    <label className="text-sm font-medium" htmlFor={`${fid}-password`}>
                       {t('partnerRemoteAccess.presetPassword')} <span className="text-muted-foreground font-normal">({t('common:labels.optional')})</span>
                     </label>
                     <div className="relative">
                       <input
+                        id={`${fid}-password`}
                         type={revealPassword[p.id] ? 'text' : 'password'}
                         value={p.password ?? ''}
                         onChange={(e) => updateProvider(idx, { password: e.target.value })}
@@ -276,6 +286,7 @@ export default function PartnerRemoteAccessTab({ data, onChange, networkProxy, o
           <Globe className="h-4 w-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">{t('partnerRemoteAccess.networkProxy.title')}</h3>
           <SettingBadge fieldId="networkProxy.dedicatedTunnelOrigin" />
+          <MaturityBadge feature="proxy_dedicated_origin" />
         </div>
         {/* A header-saved boolean is a checkbox; the switch look is reserved for
             autosave controls (spec §3.1). A partner-wide infrastructure choice

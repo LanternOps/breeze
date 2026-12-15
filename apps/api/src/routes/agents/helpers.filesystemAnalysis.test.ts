@@ -106,6 +106,7 @@ import {
   saveFilesystemSnapshot,
   upsertFilesystemScanState,
 } from '../../services/filesystemAnalysis';
+import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
 const DEVICE_ID = '00000000-0000-4000-8000-000000000001';
 const ORG_ID = '00000000-0000-4000-8000-0000000000aa';
@@ -522,6 +523,100 @@ describe('handleFilesystemAnalysisCommandResult — malformed result shapes (#80
   });
  });
 
+describe('filesystem analysis for a device whose tenant is not active', () => {
+  it('never queues a threshold scan', async () => {
+    tenantStateByDevice.set(DEVICE_ID, null);
+    const queued = await maybeQueueThresholdFilesystemAnalysis(
+      { id: DEVICE_ID, osType: 'windows', orgId: ORG_ID } as never,
+      99,
+    );
+    expect(queued).toEqual({ queued: false });
+    expect(insertValuesMock).not.toHaveBeenCalled();
+  });
+
+  it('reads the tenant status only for a device past the cooldowns, just before the insert', async () => {
+    const recentSnapshotDevice = { id: '00000000-0000-4000-8000-0000000002a1', osType: 'windows', orgId: ORG_ID } as never;
+    selectQueue.push([{ id: 'snapshot-1' }]);
+    await expect(maybeQueueThresholdFilesystemAnalysis(recentSnapshotDevice, 99)).resolves.toEqual({ queued: false });
+
+    const recentCommandDevice = { id: '00000000-0000-4000-8000-0000000002a2', osType: 'windows', orgId: ORG_ID } as never;
+    selectQueue.push([]);
+    selectQueue.push([{ id: 'command-1' }]);
+    await expect(maybeQueueThresholdFilesystemAnalysis(recentCommandDevice, 99)).resolves.toEqual({ queued: false });
+
+    expect(tenantReads).toEqual([]);
+    expect(insertValuesMock).not.toHaveBeenCalled();
+  });
+
+  it('never falls back to a raw continuation insert', async () => {
+    tenantStateByDevice.set(DEVICE_ID, null);
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'refused', refusal: 'tenant_inactive' } as never);
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\media', depth: 1 }]);
+    selectQueue.push([{ osType: 'windows' }]);
+    selectQueue.push([{ mountPoint: 'D:\\', usedPercent: 5 }]);
+    selectQueue.push([]);
+
+    await handleFilesystemAnalysisCommandResult(
+      {
+        id: '00000000-0000-4000-8000-0000000000cc',
+        deviceId: DEVICE_ID,
+        payload: { scanMode: 'baseline', trigger: 'on_demand', autoContinue: true, resumeAttempt: 0, path: 'D:\\' },
+        createdBy: null,
+      } as never,
+      result(),
+      ORG_ID,
+    );
+
+    const commandInserts = insertValuesMock.mock.calls.filter(
+      ([vals]) => (vals as { type?: string }).type === 'filesystem_analysis',
+    );
+    expect(commandInserts).toEqual([]);
+  });
+});
+
+describe('disk-threshold scan for a device whose tenant is not active, on repeated heartbeats', () => {
+  it('remembers the refusal for the same time as a policy refusal, then evaluates the device again', async () => {
+    const device = { id: '00000000-0000-4000-8000-0000000003b1', osType: 'windows', orgId: ORG_ID } as never;
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      tenantStateByDevice.set('00000000-0000-4000-8000-0000000003b1', null);
+      selectQueue.push([], []);
+      await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toEqual({ queued: false });
+      expect(tenantReads).toHaveLength(1);
+
+      // A second heartbeat inside the window: no reads at all, no insert.
+      const selectsBefore = dbMock.select.mock.calls.length;
+      now.mockReturnValue(start + 5 * 60 * 1000 - 1);
+      await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toEqual({ queued: false });
+      expect(tenantReads).toHaveLength(1);
+      expect(dbMock.select.mock.calls.length).toBe(selectsBefore);
+      expect(checkDeviceRemoteToolsPolicy).toHaveBeenCalledTimes(1);
+
+      // After the window the device is evaluated again; now active, it is scanned.
+      tenantStateByDevice.set('00000000-0000-4000-8000-0000000003b1', 'active');
+      now.mockReturnValue(start + 5 * 60 * 1000 + 1);
+      selectQueue.push([], []);
+      await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toMatchObject({ queued: true });
+      expect(tenantReads).toHaveLength(2);
+      expect(insertValuesMock).toHaveBeenCalledTimes(1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('does not hold back a device of an active tenant', async () => {
+    const device = { id: '00000000-0000-4000-8000-0000000003b2', osType: 'windows', orgId: ORG_ID } as never;
+    selectQueue.push([], []);
+    await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toMatchObject({ queued: true });
+    selectQueue.push([], []);
+    await expect(maybeQueueThresholdFilesystemAnalysis(device, 99)).resolves.toMatchObject({ queued: true });
+    expect(tenantReads).toHaveLength(2);
+    expect(insertValuesMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('filesystem analysis for a device parked in a holding org', () => {
   it('never queues a threshold scan', async () => {
     parkedDeviceIds.add(DEVICE_ID);
@@ -547,6 +642,39 @@ describe('filesystem analysis for a device parked in a holding org', () => {
         id: '00000000-0000-4000-8000-0000000000cc',
         deviceId: DEVICE_ID,
         payload: { scanMode: 'baseline', trigger: 'on_demand', autoContinue: true, resumeAttempt: 0, path: 'D:\\' },
+        createdBy: null,
+      } as never,
+      result(),
+      ORG_ID,
+    );
+
+    const commandInserts = insertValuesMock.mock.calls.filter(
+      ([vals]) => (vals as { type?: string }).type === 'filesystem_analysis',
+    );
+    expect(commandInserts).toEqual([]);
+  });
+});
+
+// #12321 — the continuation copies the earlier command's payload, which a
+// caller supplied. When the queue refuses it, the raw fallback insert must not
+// write a row that carries the server-only BitLocker-suspend key.
+describe('filesystem analysis continuation and the suspendBitLocker fence (#12321)', () => {
+  it('never falls back to a raw insert of a copied payload carrying the key', async () => {
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'refused' } as never);
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\media', depth: 1 }]);
+    selectQueue.push([{ osType: 'windows' }]);
+    selectQueue.push([{ mountPoint: 'D:\\', usedPercent: 5 }]);
+    selectQueue.push([]);
+
+    await handleFilesystemAnalysisCommandResult(
+      {
+        id: '00000000-0000-4000-8000-0000000000cd',
+        deviceId: DEVICE_ID,
+        payload: {
+          scanMode: 'baseline', trigger: 'on_demand', autoContinue: true, resumeAttempt: 0, path: 'D:\\',
+          SuspendBitLocker: true,
+        },
         createdBy: null,
       } as never,
       result(),

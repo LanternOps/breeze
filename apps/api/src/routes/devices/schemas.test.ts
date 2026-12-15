@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createNetworkAssetSchema, updateNetworkAssetSchema } from './schemas';
+import { Hono } from 'hono';
+import { zValidator } from '../../lib/validation';
+import { createGroupSchema, createNetworkAssetSchema, updateGroupSchema, updateNetworkAssetSchema } from './schemas';
 
 // POST /devices/network create schema (#5213 W02). label is REQUIRED — W01
 // left a known gap where a url-only row renders an empty name in the list
@@ -108,5 +110,35 @@ describe('purchaseDateSchema (Hardware Lifecycle)', () => {
     expect(purchaseDateSchema.safeParse('2023-02-29').success).toBe(false);
     expect(purchaseDateSchema.safeParse('2026-13-01').success).toBe(false);
     expect(purchaseDateSchema.safeParse('06/10/2026').success).toBe(false);
+  });
+});
+
+// POST/PATCH /devices/groups: a name of only spaces used to be saved and the
+// group card then showed no title. The name is trimmed and must be non-empty.
+describe('device group name (createGroupSchema / updateGroupSchema)', () => {
+  const orgId = '11111111-1111-4111-8111-111111111111';
+
+  it('refuses a name of only spaces on create and update', () => {
+    expect(createGroupSchema.safeParse({ orgId, name: '   ', type: 'static' }).success).toBe(false);
+    expect(updateGroupSchema.safeParse({ name: '   ' }).success).toBe(false);
+  });
+
+  it('stores the trimmed name on create and update', () => {
+    const created = createGroupSchema.safeParse({ orgId, name: '  Name  ', type: 'static' });
+    expect(created.success && created.data.name).toBe('Name');
+    const updated = updateGroupSchema.safeParse({ name: '  Name  ' });
+    expect(updated.success && updated.data.name).toBe('Name');
+  });
+
+  it('answers 400 with a clear message through the real validator', async () => {
+    const app = new Hono();
+    app.post('/g', zValidator('json', createGroupSchema), (c) => c.json(c.req.valid('json'), 201));
+    const res = await app.request('/g', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orgId, name: '   ', type: 'static' }),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toContain('Group name is required');
   });
 });

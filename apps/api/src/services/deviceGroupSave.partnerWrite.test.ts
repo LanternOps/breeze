@@ -1,0 +1,54 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const writes = vi.hoisted(() => ({ insert: vi.fn(), update: vi.fn() }));
+
+vi.mock('../db', () => ({
+  db: {
+    insert: (...args: unknown[]) => { writes.insert(...args); throw new Error('no write expected'); },
+    update: (...args: unknown[]) => { writes.update(...args); throw new Error('no write expected'); },
+    select: () => { throw new Error('no read expected'); },
+  },
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
+}));
+vi.mock('../jobs/partnerGroupEvaluationJobs', () => ({ requestPartnerGroupEvaluationAfterCommit: vi.fn() }));
+vi.mock('../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: vi.fn() }));
+
+import { createPartnerDeviceGroup, updatePartnerDeviceGroup, type DeviceGroupRow } from './deviceGroupSave';
+import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
+import type { AuthContext } from '../middleware/auth';
+
+const PARTNER_ID = '11111111-1111-4111-8111-111111111111';
+const RULE = { operator: 'AND' as const, conditions: [{ field: 'osType', operator: 'equals' as const, value: 'windows' }] };
+const GROUP = {
+  id: '22222222-2222-4222-8222-222222222222', orgId: null, partnerId: PARTNER_ID, siteId: null, name: 'Partner wide',
+  type: 'dynamic', filterConditions: RULE, filterFieldsUsed: ['osType'], filterRevision: 1,
+} as unknown as DeviceGroupRow;
+
+const auth = (overrides: Partial<AuthContext>) => ({ scope: 'partner', partnerId: PARTNER_ID, ...overrides }) as AuthContext;
+
+describe('partner-owned device group saves check the partner-wide write capability', () => {
+  beforeEach(() => { writes.insert.mockClear(); writes.update.mockClear(); });
+
+  for (const [label, caller] of [
+    ['a partner user with selected organization access', auth({ partnerOrgAccess: 'selected' } as Partial<AuthContext>)],
+    ['an organization-scoped caller', auth({ scope: 'organization', orgId: '33333333-3333-4333-8333-333333333333' } as Partial<AuthContext>)],
+  ] as const) {
+    it(`refuses a create by ${label}, and writes nothing`, async () => {
+      const saved = await createPartnerDeviceGroup(caller, { name: 'Partner wide', filterConditions: RULE, createdBy: null });
+      expect(saved).toEqual({ ok: false, refusal: { status: 403, body: { error: PARTNER_WIDE_WRITE_DENIED_MESSAGE } } });
+      expect(writes.insert).not.toHaveBeenCalled();
+    });
+
+    it(`refuses an update by ${label}, and writes nothing`, async () => {
+      const saved = await updatePartnerDeviceGroup(caller, GROUP, { name: 'Renamed' });
+      expect(saved).toEqual({ ok: false, refusal: { status: 403, body: { error: PARTNER_WIDE_WRITE_DENIED_MESSAGE } } });
+      expect(writes.update).not.toHaveBeenCalled();
+    });
+  }
+
+  it('refuses a create for a partner other than the caller\'s', async () => {
+    const saved = await createPartnerDeviceGroup(auth({ partnerOrgAccess: 'all', partnerId: null } as Partial<AuthContext>), { name: 'P', filterConditions: RULE, createdBy: null });
+    expect(saved.ok).toBe(false);
+    expect(writes.insert).not.toHaveBeenCalled();
+  });
+});

@@ -29,7 +29,7 @@ import {
   aiSessions, enrollmentKeys, backupConfigs, backupJobs, backupSnapshots, c2cConnections, sites, softwarePolicyAudit, aiToolExecutions, approvalRequests, configPolicyFeatureLinks, configurationPolicies,
   deviceCommands, elevationAudit, elevationRequests, pamRules,
 } from '../../db/schema';
-import { handleApproval } from '../../services/aiAgent';
+import { rejectChatToolExecution } from '../../services/aiAgent';
 import { decideHelperToolAction } from '../../services/pamToolActionGovernance';
 import { SCRIPT_SECRET_ENVELOPE_FIELD } from '../../services/scriptSecretEnvelope';
 import { failClaimedSecretCommandsForUnsupportedAgent } from '../../services/scriptSecretDelivery';
@@ -75,7 +75,7 @@ afterEach(async () => {
   await clearStatementFaults();
 });
 
-describe('aiAgent.handleApproval: the approval_requests mirror failing rolls the decision back', () => {
+describe('aiAgent.rejectChatToolExecution: the approval_requests mirror failing rolls the decision back', () => {
   runDb('the execution row stays pending and the mirror row stays pending', async () => {
     const t = await tenant();
     const auth = await toolAuth(t);
@@ -90,7 +90,7 @@ describe('aiAgent.handleApproval: the approval_requests mirror failing rolls the
     });
     await failWritesOn('approval_requests', { ops: 'UPDATE' });
 
-    await expect(withDbAccessContext({ ...orgContext(t), userId }, () => handleApproval(execution!.id, true, auth)))
+    await expect(withDbAccessContext({ ...orgContext(t), userId }, () => rejectChatToolExecution(execution!.id, auth)))
       .rejects.toSatisfy(forcedOn('approval_requests'));
 
     const [exec] = await getTestDb().select({ status: aiToolExecutions.status }).from(aiToolExecutions).where(eq(aiToolExecutions.id, execution!.id));

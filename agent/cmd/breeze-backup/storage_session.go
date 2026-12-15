@@ -48,6 +48,9 @@ var brokeredWriteCommands = map[string]bool{
 	"hyperv_backup": true,
 }
 
+// Version 1 reads segmented snapshot manifests across all helper readers.
+const backupManifestProtocolVersion = 1
+
 // printProtocolInfo writes the protocol versions this helper implements as a
 // single JSON object (breeze-backup --protocol-info). The main agent reads it
 // from the installed binary and reports it in its heartbeat.
@@ -56,6 +59,9 @@ func printProtocolInfo(w io.Writer) error {
 		BackupReadProtocolVersion:      storagesession.ProtocolVersion,
 		BackupIntegrityProtocolVersion: backup.IntegrityProtocolVersion,
 		BackupWriteProtocolVersion:     storagesession.WriteProtocolVersion,
+		// Advertised only by a build that restores what it backs up.
+		BackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolVersion,
+		BackupManifestProtocolVersion:         backupManifestProtocolVersion,
 	})
 }
 
@@ -157,7 +163,11 @@ func executeBrokeredRead(req backupipc.BackupCommandRequest, mgr *backup.BackupM
 	case "mssql_verify":
 		return execMSSQLVerify(req.Payload, brokered), true
 	case "hyperv_restore":
-		return execHypervRestore(req.Payload, brokered), true
+		// ctx is this command's tracked context; runTrackedHyperv reuses it
+		// and adds the job-id aliases backup_stop names.
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervRestore(ctx, req.Payload, brokered)
+		}), true
 	case "vm_restore_from_backup":
 		return execVMRestoreFromBackup(ctx, req.Payload, brokered), true
 	case "vm_instant_boot":
@@ -228,7 +238,9 @@ func executeBrokeredWrite(req backupipc.BackupCommandRequest, conn *ipc.Conn, co
 		if req.CommandType == "mssql_backup" {
 			return execMSSQLBackup(req.Payload, brokered), true
 		}
-		return execHypervBackup(req.Payload, brokered), true
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervBackup(ctx, req.Payload, brokered)
+		}), true
 	}
 	return fail(fmt.Sprintf("storage session: command %s is not a brokered write", req.CommandType)), true
 }
@@ -291,4 +303,10 @@ func resolveBrokeredMSSQLArtifact(instance string, provider providers.BackupProv
 		return "", nil, nil, err
 	}
 	return artifact, cleanup, append(warnings, fileWarnings...), nil
+}
+
+// The helper resolves backup_staging_dir once at startup. All readers,
+// including brokered reads without a manager, share that staging volume.
+func init() {
+	providers.ManifestStagingDir = func() string { return helperStagingDir }
 }

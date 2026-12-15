@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           id: { type: 'string', format: 'uuid' },
           automationId: { type: 'string', format: 'uuid' },
           triggeredBy: { type: 'string' },
-          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] },
+          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] },
           devicesTargeted: { type: 'integer' },
           devicesSucceeded: { type: 'integer' },
           devicesFailed: { type: 'integer' },
@@ -909,6 +909,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatRequest: {
         type: 'object',
         properties: {
+          securityCapabilities: {
+            type: 'object',
+            description: 'Partial listing of the protocol versions an agent can advertise on this check-in.',
+            properties: {
+              assistPrincipalProtocolVersion: { type: 'integer', description: 'Advertise version 1 to deliver per-person Assist credentials.' },
+              assistRevisionsProtocolVersion: { type: 'integer', description: 'Advertise version 1 to receive Assist owner revisions.' }
+            }
+          },
           metrics: {
             type: 'object',
             properties: {
@@ -941,6 +949,19 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatResponse: {
         type: 'object',
         properties: {
+          assistRevisions: {
+            type: 'array',
+            maxItems: 64,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                ownerKey: { type: 'string' },
+                revision: { type: 'string', pattern: '^[0-9a-f]{32}$' }
+              },
+              required: ['ownerKey', 'revision']
+            }
+          },
           commands: {
             type: 'array',
             items: {
@@ -953,7 +974,15 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           configUpdate: { type: 'object', nullable: true },
-          upgradeTo: { type: 'string', nullable: true }
+          upgradeTo: { type: 'string', nullable: true },
+          parked: {
+            type: 'boolean',
+            enum: [true],
+            description:
+              'Present (true) only on the minimal beat of a device parked in its partner\'s holding area awaiting assignment; '
+              + 'every agent route outside the parked allow-list answers 403 device_pending_assignment meanwhile. '
+              + 'The full heartbeat never carries it, so a successful beat without it means the device is assigned.'
+          }
         }
       },
 
@@ -1230,7 +1259,16 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
-          '403': { description: 'CSRF validation failed' }
+          '403': { description: 'CSRF validation failed' },
+          '503': {
+            description: 'Service temporarily unavailable. Retry with the same session cookie.',
+            headers: {
+              'Retry-After': {
+                description: 'Seconds to wait before retrying when the session store is unavailable.',
+                schema: { type: 'integer', example: 1 }
+              }
+            }
+          }
         }
       }
     },
@@ -3191,7 +3229,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'setPreAssignmentSwitch',
         tags: ['Devices'],
         summary: 'Turn deploy-key enrollment on or off for a partner',
-        description: 'Sets the partner\'s deploy-key enrollment switch (default off). Enrollment into the holding area also requires the platform switch PRE_ASSIGNMENT_ENROLLMENT_ENABLED. Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `pre_assignment_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Sets the partner\'s deploy-key enrollment switch (default off). Enrollment into the holding area also requires the platform switch PRE_ASSIGNMENT_ENROLLMENT_ENABLED, and turning the partner switch ON is refused with 409 `PRE_ASSIGNMENT_PLATFORM_DISABLED` while it is off (turning it OFF never needs it). Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `pre_assignment_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         requestBody: {
           required: true,
@@ -3201,6 +3239,111 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '200': { description: '{ enabled, previous }' },
           '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
           '404': { description: 'Partner not found' },
+          '409': { description: '`PRE_ASSIGNMENT_PLATFORM_DISABLED`: turning it on while the platform flag is off' },
+        },
+      },
+    },
+    '/pre-assignment/deploy-keys': {
+      get: {
+        operationId: 'listDeployKeys',
+        tags: ['Devices'],
+        summary: 'List the partner\'s holding-area deploy keys',
+        description: 'Every deploy key of the partner, active and unexpired keys first, then the rest, each group newest first (at most 500 rows; every working key is always included), with its limits, use count, last use, optional source CIDRs and `parkedCount` (live devices whose latest enrollment used it). The response also carries the resolved `partnerId`, `holdingArea` (`parkedCount`, `parkedCap`), `enrollment` (`switchEnabled`, `eligible`, and the `reason` mint and rotate would be refused with, as on `DEPLOY_KEY_NOT_ELIGIBLE`) and the platform `limits` (`maxTtlDays`, `maxUsage`, `maxParked`, `maxActivePerImage`, `maxActivePerPartner`). Never returns the key or its hash. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        responses: {
+          '200': { description: '{ partnerId, deployKeys: [...], holdingArea, enrollment, limits }' },
+          '403': { description: 'Gate refusal' },
+        },
+      },
+      post: {
+        operationId: 'mintDeployKey',
+        tags: ['Devices'],
+        summary: 'Mint a deploy key for an image',
+        description: 'Mints a `bdk_`-prefixed deploy key that parks enrolling devices in the partner\'s holding area. The plaintext key is returned once, in this response, and only its peppered hash is stored. The partner must be eligible (the platform flag PRE_ASSIGNMENT_ENROLLMENT_ENABLED on, trust state `trusted` and the deploy-key enrollment switch on; where billing is configured, a payment method on file and no contradicting subscription status). At most two active, unexpired keys per image label (case-insensitive): a third is refused with 409 `ACTIVE_KEY_LIMIT_REACHED`; at most 50 across the partner: a 51st is refused with 409 `PARTNER_ACTIVE_KEY_LIMIT_REACHED`. Lifetime at most 365 days, at most 1000 uses, at most 20 devices parked at once. Creates the holding org on first use. While two-factor authentication is enabled, needs a single-use step-up grant for operation `deploy_key_mint` bound to { partnerId, imageLabel, expiresInDays, maxUsage, maxParked, sourceCidrs }. Audited (no key material). Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['name', 'imageLabel', 'expiresInDays', 'maxUsage', 'maxParked'],
+                properties: {
+                  name: { type: 'string', minLength: 1, maxLength: 255 },
+                  imageLabel: { type: 'string', minLength: 1, maxLength: 100, description: 'The image this key is baked into; trimmed' },
+                  expiresInDays: { type: 'integer', minimum: 1, maximum: 365 },
+                  maxUsage: { type: 'integer', minimum: 1, maximum: 1000 },
+                  maxParked: { type: 'integer', minimum: 1, maximum: 20 },
+                  sourceCidrs: { type: 'array', nullable: true, minItems: 1, maxItems: 20, items: { type: 'string' }, description: 'Optional IPv4/IPv6 addresses or CIDRs enrollment must come from; host bits are cleared' },
+                  stepUpGrant: { type: 'string', format: 'uuid' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: '{ deployKey, key (plaintext, shown once), notice }' },
+          '400': { description: 'Invalid body' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED`' },
+          '404': { description: 'Partner not found' },
+          '409': { description: '`DEPLOY_KEY_NOT_ELIGIBLE` (with `reason`), `ACTIVE_KEY_LIMIT_REACHED` or `PARTNER_ACTIVE_KEY_LIMIT_REACHED`' },
+        },
+      },
+    },
+    '/pre-assignment/deploy-keys/{deployKeyId}/rotate': {
+      post: {
+        operationId: 'rotateDeployKey',
+        tags: ['Devices'],
+        summary: 'Mint the rotation successor of a deploy key',
+        description: 'Mints a new key for the same image label, linked by `rotatedFromId`. The old key stays active until it is revoked, so images already in the field keep enrolling. Name, maxUsage, maxParked and sourceCidrs are inherited unless given (sourceCidrs: null clears the list); the lifetime is chosen again and starts now. Same eligibility and two-active-keys-per-image rule as mint; a revoked key cannot be rotated (409 `DEPLOY_KEY_REVOKED`). The plaintext key is returned once. While two-factor authentication is enabled, needs a single-use step-up grant for operation `deploy_key_rotate` bound to { partnerId, deployKeyId, expiresInDays, maxUsage, maxParked, sourceCidrs } (an omitted limit is bound as inherited). Audited (no key material). Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [
+          { name: 'deployKeyId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['expiresInDays'],
+                properties: {
+                  name: { type: 'string', minLength: 1, maxLength: 255 },
+                  expiresInDays: { type: 'integer', minimum: 1, maximum: 365 },
+                  maxUsage: { type: 'integer', minimum: 1, maximum: 1000 },
+                  maxParked: { type: 'integer', minimum: 1, maximum: 20 },
+                  sourceCidrs: { type: 'array', nullable: true, minItems: 1, maxItems: 20, items: { type: 'string' } },
+                  stepUpGrant: { type: 'string', format: 'uuid' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: '{ deployKey, rotatedFrom, key (plaintext, shown once), notice }' },
+          '400': { description: 'Invalid body' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED`' },
+          '404': { description: 'Partner or deploy key not found' },
+          '409': { description: '`DEPLOY_KEY_NOT_ELIGIBLE`, `ACTIVE_KEY_LIMIT_REACHED`, `PARTNER_ACTIVE_KEY_LIMIT_REACHED` or `DEPLOY_KEY_REVOKED`' },
+        },
+      },
+    },
+    '/pre-assignment/deploy-keys/{deployKeyId}/revoke': {
+      post: {
+        operationId: 'revokeDeployKey',
+        tags: ['Devices'],
+        summary: 'Revoke a deploy key and expire everything it parked',
+        description: 'Marks the key revoked and, in the same request, expires every still-parked device it enrolled (cancelling any open reattach intent of those devices first). There is no option to skip the expiry. Revoking an already revoked key runs the expiry again (`alreadyRevoked: true`). No step-up: revoking only closes. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [
+          { name: 'deployKeyId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
+        ],
+        responses: {
+          '200': { description: '{ deployKey, alreadyRevoked, expiry: { matched, expired, skipped, failed } }' },
+          '403': { description: 'Gate refusal' },
+          '404': { description: 'Deploy key not found' },
         },
       },
     },
@@ -4597,7 +4740,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { $ref: '#/components/parameters/idParam' },
           { $ref: '#/components/parameters/pageParam' },
           { $ref: '#/components/parameters/limitParam' },
-          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] } }
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] } }
         ],
         responses: {
           '200': {
@@ -5566,7 +5709,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'approveQuarantinedDevice',
         tags: ['Agents'],
         summary: 'Approve quarantined device',
-        description: 'Approve a quarantined device. Issues a new mTLS certificate and sets status to online.',
+        description: 'Approve a quarantined device. Sets status to online and asks the device to renew its own mTLS certificate; no certificate or key is returned.',
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' }, description: 'Device UUID' }
         ],
@@ -5579,10 +5722,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   type: 'object',
                   properties: {
                     success: { type: 'boolean', example: true },
-                    mtls: {
-                      nullable: true,
-                      allOf: [{ $ref: '#/components/schemas/MtlsCertificate' }],
-                      description: 'New mTLS certificate if mTLS is enabled, null otherwise'
+                    certificateRenewalRequested: {
+                      type: 'boolean',
+                      example: true,
+                      description: 'The device replaces its certificate through its own renewal'
                     }
                   }
                 }

@@ -62,6 +62,25 @@ describe('resolveMetricsScrapeToken', () => {
     expect(resolveMetricsScrapeToken({ METRICS_SCRAPE_TOKEN: 'REDACTED_DEV_TOKEN' }))
       .toBe('REDACTED_DEV_TOKEN');
   });
+
+  it.each([
+    [{ IS_HOSTED: 'true', METRICS_SCRAPE_TOKEN: 'REDACTED_DEV_TOKEN' }],
+    [{ IS_HOSTED: 'true', NODE_ENV: 'development', METRICS_SCRAPE_TOKEN: 'REDACTED_DEV_TOKEN' }],
+    [{ IS_HOSTED: '1', NODE_ENV: 'test' }],
+    [{ IS_HOSTED: 'yes', METRICS_SCRAPE_TOKEN: '  ' }],
+  ])('requires a real token on a hosted deployment whatever NODE_ENV says: %j', (env) => {
+    expect(resolveMetricsScrapeToken(env as NodeJS.ProcessEnv)).toBeUndefined();
+  });
+
+  it('honours a real token on a hosted deployment with NODE_ENV unset', () => {
+    expect(resolveMetricsScrapeToken({ IS_HOSTED: 'true', METRICS_SCRAPE_TOKEN: 'tok' } as NodeJS.ProcessEnv))
+      .toBe('tok');
+  });
+
+  it.each(['Production', ' production ', 'prod'])('treats NODE_ENV=%j as production', (nodeEnv) => {
+    expect(resolveMetricsScrapeToken({ NODE_ENV: nodeEnv, METRICS_SCRAPE_TOKEN: 'REDACTED_DEV_TOKEN' } as NodeJS.ProcessEnv))
+      .toBeUndefined();
+  });
 });
 
 describe('parseMetricsScrapeIpAllowlist', () => {

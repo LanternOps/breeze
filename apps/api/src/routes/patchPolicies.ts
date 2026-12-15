@@ -5,6 +5,7 @@ import { and, eq, sql, desc } from 'drizzle-orm';
 import { db } from '../db';
 import { patchPolicies } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { PERMISSIONS } from '../services/permissions';
 
 export const patchPolicyRoutes = new Hono();
@@ -64,6 +65,8 @@ const listPatchPoliciesSchema = z.object({
 
 // Apply auth middleware to all routes
 patchPolicyRoutes.use('*', authMiddleware);
+// Announced for removal (breaking-changes.json). This router owns its mount.
+patchPolicyRoutes.use('*', deprecatedRoute('patch-policies-endpoints'));
 
 // GET /patch-policies - List patch policies for partner
 patchPolicyRoutes.get(

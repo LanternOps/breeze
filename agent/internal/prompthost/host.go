@@ -72,6 +72,9 @@ type Host struct {
 	limiter   *cardLimiter
 	locked    map[uint32]bool
 	connected map[string]RendererSession // renderers awaiting replay at the next tick
+	// live is the connection (RendererSession.Conn) last announced for each
+	// renderer key and not yet reported gone.
+	live map[string]uint64
 	// revFloor is the last rev of each closed prompt, kept for the
 	// tombstone TTL: a renderer drops any rev not greater than the last it
 	// applied for an id, also across a close, so a Reshowable prompt shown
@@ -112,13 +115,19 @@ type actionKey struct {
 
 // placement is one prompt as delivered to one owner's session.
 type placement struct {
-	owner       Owner
-	path        Path
-	renderer    string         // broker session id while on the prompt path
-	role        ipc.HelperRole // that renderer's helper role
-	version     int
-	epoch       uint32
-	presented   bool
+	owner     Owner
+	path      Path
+	renderer  string         // broker session id while on the prompt path
+	role      ipc.HelperRole // that renderer's helper role
+	version   int
+	epoch     uint32
+	presented bool
+	// seen: some renderer reported it on screen (visible), or held it in a
+	// notification list the person can open (Assist). Sticky for the
+	// placement's life: a seen informational prompt is never drawn again
+	// after its renderer changes, while one that was only held or kept off
+	// screen still is (#12794).
+	seen        bool
 	presentBy   time.Time
 	graceUntil  time.Time
 	deferred    deferReason
@@ -156,6 +165,7 @@ func New(deps Deps) *Host {
 		limiter:   newCardLimiter(),
 		locked:    map[uint32]bool{},
 		connected: map[string]RendererSession{},
+		live:      map[string]uint64{},
 		revFloor:  map[string]revMark{},
 	}
 	if h.clock == nil {
@@ -337,20 +347,55 @@ func (h *Host) Close(id string, reason ipc.PromptCloseReason) error {
 // RendererConnected queues a replay into a renderer that just authenticated.
 // The replay runs at the next tick (within a second) so the broker's
 // connection goroutine never waits on the host.
+//
+// The broker tells the host a session left only after it has removed that
+// session from its maps and released its lock, so a new connection under the
+// same key (Assist's is role-user-pid) can be announced first (#12808). The
+// broker admits one session per key, so a new connection means the earlier
+// one is gone: it is handled as gone here, and its late notice is ignored by
+// rendererLeft.
 func (h *Host) RendererConnected(r RendererSession) {
 	h.mu.Lock()
+	prev, ok := h.live[r.Key]
+	h.live[r.Key] = r.Conn
+	if !ok || prev == r.Conn {
+		h.connected[r.Key] = r
+		h.mu.Unlock()
+		return
+	}
+	h.log.Info("prompt renderer reconnected before its earlier connection was reported closed",
+		"renderer", r.Key)
+	ob := &outbox{}
+	h.rendererGoneLocked(r.Key, h.clock.Now(), ob)
 	h.connected[r.Key] = r
-	h.mu.Unlock()
+	h.unlockAndFlush(ob)
+}
+
+// rendererLeft reports that connection conn of renderer key ended. A notice
+// for an earlier connection than the one announced last is ignored: that
+// connection was handled as gone when the newer one was announced. conn 0
+// (unknown) always applies.
+func (h *Host) rendererLeft(key string, conn uint64) {
+	ob := &outbox{}
+	h.mu.Lock()
+	defer h.unlockAndFlush(ob)
+	if cur, ok := h.live[key]; ok && conn != 0 && cur != conn {
+		h.log.Info("ignoring a late disconnect for an earlier connection of a prompt renderer", "renderer", key)
+		return
+	}
+	delete(h.live, key)
+	h.rendererGoneLocked(key, h.clock.Now(), ob)
 }
 
 // RendererDisconnected starts the grace period for open decisions on that
 // renderer; non-decision prompts wait for a replay. A NeverReask prompt on
 // it is lost at once: there is nothing to wait for, since it is never moved.
 func (h *Host) RendererDisconnected(sessionKey string) {
-	ob := &outbox{}
-	h.mu.Lock()
-	defer h.unlockAndFlush(ob)
-	now := h.clock.Now()
+	h.rendererLeft(sessionKey, 0)
+}
+
+// rendererGoneLocked is RendererDisconnected's work. Called with mu held.
+func (h *Host) rendererGoneLocked(sessionKey string, now time.Time, ob *outbox) {
 	delete(h.connected, sessionKey)
 	for _, rec := range h.sortedRecords() {
 		for _, pl := range rec.placements {
@@ -402,6 +447,16 @@ func (h *Host) choose(rec *record, pl *placement) Choice {
 // neverReask: the kind or this prompt is never moved to another renderer.
 func (r *record) neverReask() bool { return r.p.Kind.NeverReask || r.p.NeverReask }
 
+// informational: the prompt tells the person something and asks nothing
+// (KindSpec.Informational).
+func (r *record) informational() bool { return r.p.Kind.Informational }
+
+// needsDecision: a pending prompt waiting on the person's answer, other than
+// an informational one.
+func (r *record) needsDecision() bool {
+	return ipc.IsPromptDecision(r.show.State, r.show.Presentation) && !r.informational()
+}
+
 func (h *Host) modalBusy(rec *record, o Owner) bool {
 	for _, other := range h.prompts {
 		if other == rec || other.show.Presentation != ipc.PromptPresentationModal || !other.lingerUntil.IsZero() {
@@ -432,13 +487,25 @@ func (h *Host) assign(rec *record, pl *placement, c Choice, now time.Time, ob *o
 		pl.graceUntil = time.Time{}
 		pl.presentBy = now.Add(presentWithin(rec))
 		rec.everPrompt = true
+		limited := false
 		if !pl.rateChecked {
 			pl.rateChecked = true
-			if rec.show.Presentation == ipc.PromptPresentationCard && !h.limiter.allow(pl.owner.Key(), now) {
+			// The limiter limits notices. A prompt that needs the person's
+			// answer (a restart question or its closing card, a consent or
+			// elevation request) is never made list-only by it, and does not
+			// spend its budget: the native renderer has no list, so a list-only
+			// decision would never be asked there (#12794).
+			if rec.show.Presentation == ipc.PromptPresentationCard && !rec.needsDecision() && !h.limiter.allow(pl.owner.Key(), now) {
 				pl.listOnly = true
+				limited = true
 			}
 		}
-		ob.send(pl.renderer, ipc.TypePromptShow, rec.show.Kind, rec.show.PromptID, pl, h.wireShow(rec, pl))
+		show := h.wireShow(rec, pl)
+		// Only this show says the limiter made it list-only; a replay or a
+		// move never does (it is not a new card). A renderer without a list
+		// delivers it in its quietest form rather than nowhere (#12828).
+		show.RateLimited = limited
+		ob.send(pl.renderer, ipc.TypePromptShow, rec.show.Kind, rec.show.PromptID, pl, show)
 	case PathLegacy:
 		pl.renderer = ""
 		if !pl.legacyDone {
@@ -490,6 +557,7 @@ func (h *Host) wireShow(rec *record, pl *placement) ipc.PromptShow {
 	s.Lease = pl.lease()
 	s.KindVersion = pl.version
 	s.Timing = rec.wireTiming()
+	s.RateLimited = false // only assign marks the one show the limiter made list-only
 	if pl.listOnly && s.Presentation != ipc.PromptPresentationIndicator {
 		s.Presentation = ipc.PromptPresentationListOnly
 		s.Focus = ipc.PromptFocusNoActivate
@@ -534,6 +602,8 @@ func (h *Host) fence(rec *record, pl *placement, ob *outbox) {
 
 // fallback moves a placement off a renderer that failed it (render_failed,
 // a missed present budget, a failed send, or a renderer gone past its grace).
+// A seen informational prompt is parked instead: fenced, with no renderer,
+// its list entry kept, until a renderer that connects later lists it.
 func (h *Host) fallback(rec *record, pl *placement, now time.Time, ob *outbox, why string) {
 	if rec.neverReask() {
 		h.lose(rec, pl, now, ob, why)
@@ -542,9 +612,23 @@ func (h *Host) fallback(rec *record, pl *placement, now time.Time, ob *outbox, w
 	if pl.renderer != "" {
 		pl.tried[pl.renderer] = true
 	}
+	if rec.informational() && pl.seen {
+		// The person already had it on screen (or in Assist's list): it is
+		// not drawn again by the next renderer, nor the legacy way. Its list
+		// entry stays, and a renderer that connects later lists it (#12794).
+		h.log.Info("seen informational prompt not re-presented after its renderer changed",
+			"promptId", rec.show.PromptID, "owner", pl.owner.Key(), "from", pl.renderer, "reason", why)
+		h.fence(rec, pl, ob)
+		pl.graceUntil = time.Time{}
+		pl.presented = false
+		return
+	}
 	h.log.Info("prompt falling back", "promptId", rec.show.PromptID, "owner", pl.owner.Key(), "from", pl.renderer, "reason", why)
 	h.fence(rec, pl, ob)
 	pl.graceUntil = time.Time{}
+	// Not a new card: the limiter admitted it when it was first placed (a
+	// list-only placement stays list-only), so a move adds no window beyond
+	// what the card limit already allowed.
 	h.assign(rec, pl, h.choose(rec, pl), now, ob, true)
 }
 
@@ -837,6 +921,9 @@ func (h *Host) onPresented(fromKey string, m ipc.PromptPresented) {
 	}
 	now := h.clock.Now()
 	pl.presented = true
+	if m.Visible || pl.role == ipc.HelperRoleAssist {
+		pl.seen = true
+	}
 	if rec.firstPresentedAt.IsZero() {
 		rec.firstPresentedAt = now
 	}

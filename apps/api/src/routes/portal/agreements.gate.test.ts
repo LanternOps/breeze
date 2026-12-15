@@ -54,6 +54,7 @@ vi.mock('../../db', () => {
   return {
     db: chain,
     withDbAccessContext: (_context: unknown, fn: () => unknown) => fn(),
+    withRequestDbAccessContext: (_context: unknown, fn: () => unknown) => fn(),
     withSystemDbAccessContext: (fn: () => unknown) => fn(),
     runOutsideDbContext: <T,>(fn: () => T): T => fn(),
   };

@@ -27,7 +27,7 @@ function buildPreview(overrides: Partial<AgentPreviewDto> = {}): AgentPreviewDto
     readOnlyToolCount: 14, authorizedScriptCount: 0,
     operations: baseOperations,
     unrecognised: [],
-    triggers: { alertSeverities: ['critical', 'high'], respectMaintenanceWindows: true, ticketAutonomousWrites: false },
+    triggers: { alertSeverities: ['critical', 'high'], respectMaintenanceWindows: true, ticketAutonomousWrites: false, ticketReplyMode: 'draft' },
     protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
     limits: { ...AI_AGENT_LIMIT_DEFAULTS },
     cooldownSeconds: 900,
@@ -134,13 +134,23 @@ describe('AgentSummaryCard', () => {
   it('reads the six-limit sentence from preview.limits plus the sibling cooldownSeconds, with currency and percent formatting', () => {
     render(<AgentSummaryCard preview={buildPreview({ cooldownSeconds: 1800 })} name="Bot" orgName="Acme" />);
     const row = screen.getByTestId('agent-summary-row-limits');
-    expect(row.textContent).toContain(String(AI_AGENT_LIMIT_DEFAULTS.maxDevicesPerRun));
+    // #12955: the enforced sweep cap, never the unread maxDevicesPerRun.
+    expect(row.textContent).toContain('3 devices');
+    expect(row.textContent).toContain('Up to 3 devices per sweep can be acted on without a person');
+    expect(row.textContent).not.toMatch(/devices? per run/i);
+    expect(row.textContent).not.toContain('act-mode');
     expect(row.textContent).toContain(String(AI_AGENT_LIMIT_DEFAULTS.maxRunsPerHour));
     expect(row.textContent).toContain(String(Math.round(AI_AGENT_LIMIT_DEFAULTS.wallClockSeconds / 60)));
     expect(row.textContent).toContain('$10.00');
     expect(row.textContent).toContain('5%');
     // cooldownSeconds: 1800 -> 30 minutes between runs on the same device.
     expect(row.textContent).toContain('30');
+  });
+
+  it('never quotes maxDevicesPerRun, whatever the policy holds (#12955)', () => {
+    const preview = buildPreview({ limits: { ...AI_AGENT_LIMIT_DEFAULTS, maxDevicesPerRun: 77 } });
+    render(<AgentSummaryCard preview={preview} name="Bot" orgName="Acme" />);
+    expect(screen.getByTestId('agent-summary-row-limits').textContent).not.toContain('77');
   });
 
   it('counts approver roles, or says none are configured', () => {
@@ -178,12 +188,12 @@ describe('AgentSummaryCard', () => {
 
   it('pluralises the limits sentence for a single device / run / minute (#5048 QA)', () => {
     const preview = buildPreview({
-      limits: { ...AI_AGENT_LIMIT_DEFAULTS, maxDevicesPerRun: 1, maxRunsPerHour: 1, wallClockSeconds: 60 },
+      limits: { ...AI_AGENT_LIMIT_DEFAULTS, maxUnattendedDevicesPerSweep: 1, maxRunsPerHour: 1, wallClockSeconds: 60 },
       cooldownSeconds: 60,
     });
     render(<AgentSummaryCard preview={preview} name="Bot" orgName="Acme" />);
     const text = screen.getByTestId('agent-summary-row-limits').textContent ?? '';
-    expect(text).toContain('Up to 1 device per run');
+    expect(text).toContain('Up to 1 device per sweep can be acted on without a person');
     expect(text).toContain('1 run per hour');
     expect(text).toContain('1 minute per run');
     expect(text).toContain('1 minute between runs');
@@ -269,18 +279,27 @@ describe('AgentSummaryCard', () => {
   });
 
   it('builds kind-specific "Runs when" phrasing for patch and helpdesk, appending maintenance-window and ticket-write clauses when set', () => {
-    const patchPreview = buildPreview({ kind: 'patch', triggers: { alertSeverities: [], respectMaintenanceWindows: false, ticketAutonomousWrites: false } });
+    const patchPreview = buildPreview({ kind: 'patch', triggers: { alertSeverities: [], respectMaintenanceWindows: false, ticketAutonomousWrites: false, ticketReplyMode: 'draft' } });
     const { rerender } = render(<AgentSummaryCard preview={patchPreview} name="Bot" orgName="Acme" />);
     expect(screen.getByTestId('agent-summary-row-runsWhen').textContent).not.toMatch(/maintenance window/i);
     expect(screen.getByTestId('agent-summary-row-runsWhen').textContent).toMatch(/patch/i);
 
     const helpdeskPreview = buildPreview({
       kind: 'helpdesk',
-      triggers: { alertSeverities: [], respectMaintenanceWindows: true, ticketAutonomousWrites: true },
+      triggers: { alertSeverities: [], respectMaintenanceWindows: true, ticketAutonomousWrites: true, ticketReplyMode: 'draft' },
     });
     rerender(<AgentSummaryCard preview={helpdeskPreview} name="Bot" orgName="Acme" />);
     const row = screen.getByTestId('agent-summary-row-runsWhen');
     expect(row.textContent).toMatch(/ticket/i);
     expect(row.textContent).toMatch(/maintenance window/i);
+  });
+
+  it('shows the reply-review line when ticketReplyMode is review', () => {
+    const preview = buildPreview({
+      kind: 'helpdesk',
+      triggers: { alertSeverities: [], respectMaintenanceWindows: false, ticketAutonomousWrites: false, ticketReplyMode: 'review' },
+    });
+    render(<AgentSummaryCard preview={preview} name="Bot" orgName="Acme" />);
+    expect(screen.getByTestId('agent-summary-row-runsWhen').textContent).toMatch(/after a technician approves/i);
   });
 });

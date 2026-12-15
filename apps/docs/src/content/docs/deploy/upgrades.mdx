@@ -124,7 +124,7 @@ Breeze is tested on PostgreSQL 16, 17 and 18 (see [Supported PostgreSQL versions
 
 **Before you start:**
 
-- Your `docker-compose.yml` must come from a release that has `PGDATA` and `POSTGRES_DATA_VOLUME` on the `postgres` service: `grep -n 'POSTGRES_DATA_VOLUME' docker-compose.yml` prints a line. If it prints nothing, merge the [Compose file changes](#unreleased--postgresql-data-directory-pinned-and-a-second-data-volume) first.
+- Your `docker-compose.yml` must come from a release that has `PGDATA` and `POSTGRES_DATA_VOLUME` on the `postgres` service: `grep -n 'POSTGRES_DATA_VOLUME' docker-compose.yml` prints a line. If it prints nothing, merge the [Compose file changes](#v01300--postgresql-data-directory-pinned-and-a-second-data-volume) first.
 - Free disk of at least 1.5 times the database size (the dump plus the new cluster).
 - Copies of `.env` and your Compose files kept off the host.
 - Run the long steps (dump, restore) under `nohup`, `tmux` or `screen`, so a dropped SSH session does not kill them.
@@ -377,6 +377,8 @@ This only reads. It does not run migrations or record a version. It exits 0. Add
 
 The report never blocks the API from starting. If the deployment has no recorded version history (the first upgrade to a version with this check, or a database the check could not read), the report lists every retirement in effect for the new image and marks it as possibly crossed. It does not report "no issues" in that case.
 
+An endpoint that is announced for removal but still served answers authenticated requests with a `Deprecation` header (the deprecation date as `@<unix-seconds>`, RFC 9745), a `Sunset` header carrying the earliest removal date, and a `Link` to this section.
+
 ### In the web UI
 
 Platform administrators can see the same information at **Administration → System** (`/admin/system`, v0.117.0+). The **Deprecations** tab lists every retirement the running image knows about with its status for this deployment (crossed, possibly crossed, in effect, or upcoming), along with the running version, the last version recorded, the applied and pending migration counts, and the deployment's version history. The **Connections** tab shows each integration the API container is configured for, grouped by area, as enabled, disabled, misconfigured, or required but missing. It reads the API container's environment only, never shows secret values, and does not contact the services themselves, so "enabled" means configured, not reachable. The **Health** tab shows the connection-health reconciler and digest, each per-kind heartbeat, and the queue counts for connection health, alerts and event dispatch. It reads Redis only, so it works without the monitoring overlay. Queue counts are not a health verdict. All three tabs are read-only.
@@ -407,7 +409,78 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
-### Unreleased — PostgreSQL data directory pinned and a second data volume
+### Unreleased: row-security policies evaluate the tenant context once per statement
+
+| Change | Required action |
+|---|---|
+| New `api` mapping `DB_POLICY_STATEMENT_CONTEXT_DISABLED` (`${VAR:-}`, unset = pass on) in both Compose files. At each start, after the API is serving, a short pass rewrites the row-security policies of the device, device metric, audit log, device event log, SNMP metric, software inventory, device custom field value, organization and metric rollup tables so they evaluate the caller's tenant context once per statement. It takes a brief exclusive lock on one table at a time and skips a table that is in use; a skipped table is retried at the next start. While it waits for or holds a table's lock, statements that use that table, including inserts of rows that refer to an organization, wait for it. Only one API replica runs it at a time. | Nothing. Add the mapping to a hand-maintained `api` service if you want to be able to turn the pass off. |
+| What the log shows: when a pass completes, one `[policy-predicates] summary` line with the tables converted, skipped and remaining, and one `[policy-predicates] table` line for each skipped table (`"sqlstate":"55P03"` means the table was in use). Other replicas log `[policy-predicates] locked_elsewhere`; a pass that does not complete logs one `[policy-predicates] failed` line. | Nothing. A summary with tables remaining is normal on a busy install; they are converted at a later start. |
+| Turning it off: set `DB_POLICY_STATEMENT_CONTEXT_DISABLED=true`. Tables already converted stay converted. New monthly partitions of the metric rollup table and new network interface sample partitions are created in the once-per-statement form whether or not the pass runs. | Only if you need to. |
+| With `AUTO_MIGRATE=false` the pass does not run. | After the migrations, run the command below once, as the role that runs migrations. |
+| The pass connects with `DATABASE_URL` and sends its session settings (`statement_timeout`, `client_min_messages`, TCP keepalives, `client_connection_check_interval` and a `breeze_policy_pass.session` marker) when it connects, never with `SET`. PgBouncer refuses settings it does not track, in session and transaction mode alike; the pass then logs `[policy-predicates] failed` with `"stage":"session"` and `"sqlstate":"08P01"` and converts nothing. A `DATABASE_URL` whose query string sets `statement_timeout` or `client_min_messages` makes it log `not_session_affine` instead. | If `DATABASE_URL` goes through a pooler, point it at PostgreSQL directly, or run the command below against PostgreSQL directly after each upgrade. Never put the pass behind a transaction-mode pooler. |
+
+With `AUTO_MIGRATE=false`, run this after migrating, against the Breeze database and as the role that runs migrations (the same connection string as `DATABASE_URL`):
+
+```bash
+psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "CALL public.breeze_policy_predicates_converge(public.breeze_policy_predicate_canary_tables());"
+```
+
+`-X` skips `~/.psqlrc`, which could turn off autocommit. Run it as a single standalone command. Do not run it with `psql -1`, inside `BEGIN … COMMIT`, or in a script that wraps statements in one transaction: it commits after each table and fails inside a transaction block. It prints a summary notice; run it again later if it reports tables remaining. Safe to repeat.
+
+### v0.132.0: new optional settings mapped
+
+The v0.132.0 Compose files add optional mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed. What each setting does is listed in [New optional settings in v0.132.0](#new-optional-settings-in-v01320).
+
+| Change | Required action |
+|---|---|
+| `api` (and `worker`): `BREEZE_PREVIEW_FEATURES`, `APP_ENCRYPTION_KEYRING`, `SSO_SHARED_CALLBACK_CUTOFF`, `EMAIL_REPLY_TO`, `SMTP_REQUIRE_TLS`, `PORTAL_SSR_RELAY_HOSTS` (default `portal`), `TUNNEL_REWRITE_MAX_BYTES`, `TUNNEL_REWRITE_OVERSIZE`, `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT`, `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE`, `PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE`, `IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY`, `PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY`, `PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY`, `AGENT_LOG_RETENTION_MAX_FOLLOW_UPS`, `DEVICE_VOLUME_USAGE_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_ENFORCE`, `DB_STORAGE_LIMIT_GB`, `REDIS_COMMAND_TIMEOUT_MS` (default `5000`), `SAVED_FILTER_CONVERSION_MODE`, `BACKUP_HYPERV_CHECKPOINT`, `BACKUP_HYPERV_CHECKPOINT_ORG_IDS`, `BREEZE_WISP_EVIDENCE_ENABLED`, `BREEZE_WISP_ASSESSMENT_ACT_ENABLED`, `BREEZE_WISP_ACT_ORG_IDS`. | Nothing, unless you use one. A malformed `SSO_SHARED_CALLBACK_CUTOFF` stops the API at start. Leave the Hyper-V checkpoint and Wisp switches unset; they are not available yet. If you run your own Compose file with a customer portal, set `PORTAL_SSR_RELAY_HOSTS` on the API to the portal's service name, and do not add the portal to `TRUSTED_PROXY_CIDRS`. |
+| `web`: `BREEZE_PREVIEW_FEATURES` and `INTERNAL_API_URL` (default `http://api:3001`). | Add both to a hand-maintained `web` service. Without `BREEZE_PREVIEW_FEATURES`, the web service answers the Cloud Backup and Compare pages with "not found" even when the API previews them. |
+| `redis`: `REDIS_METRICS_PASSWORD` (empty default); when set, Redis creates the read-only `breeze-metrics` user. `docker-compose.monitoring.yml`: the Redis exporter uses that user and no longer mounts the Redis password. New `docker-compose.monitoring.legacy-redis.yml` keeps the old exporter. | Nothing for the core stack. If you run the monitoring overlay, set `REDIS_METRICS_PASSWORD` and recreate `redis` and `redis-exporter`, or add the legacy override. |
+| `coturn`: the TLS listening port follows `TURN_TLS_PORT` (default `5349`). | Nothing. See [TURN Server](/deploy/turn-server/) to serve TURN over TLS on port 443. |
+
+### v0.132.0: commands, agent connections and automations of organizations and partners that are not active
+
+| Change | Required action |
+|---|---|
+| Commands for devices of an organization or partner that is not active are refused when requested, and no command is created. A device counts as active when its organization is `active` or `trial` and its partner is `active`; `offboarding` is not active. Removal of the agent and requests that stop or cancel something already running are still accepted, so sessions and tasks can be closed on the server; an agent does not receive the stop or cancel while it cannot check in or while it is offboarding. An action on one device answers `409` with code `TENANT_INACTIVE`, except a manual file backup run, which is accepted and whose job then fails because the agent cannot be reached. An action on several devices answers with its usual status; where it lists each failed device with a code, the refused device's code is `TENANT_INACTIVE` (vulnerability remediation: skip reason `tenant_inactive`). Script runs list the device as not run with the reason code `tenant_inactive`; the mobile run-script action answers `422` with that reason code. Automation runs record the refusal as that device's failure, and scheduled jobs either skip the device or record its run as failed. Commands created earlier stay recorded: until the organization and partner are active again, an agent that cannot check in receives none of them and an offboarding agent receives only the agent removal; after that, a command that has not expired can be delivered. An agent keeps its live connection only while its organization is `active` or `trial` and its partner is `active`: when either stops being active, the open connection is closed and a new one is refused, and an offboarding agent can still check in to receive the agent removal. Setting a partner to `pending` closes its agents' connections and keeps their credentials and enrollment keys. Automations run only for an organization that is `active` or `trial` under an `active` partner. Scheduled and event-triggered automations of an organization or partner that is not active do not run, and the missed occurrences are not run later. A partner-wide automation acts only on devices of active organizations. **Run now** answers `409` with code `TENANT_INACTIVE`, and a webhook trigger is refused with `403`. A run already in progress stops acting on the devices of an organization or partner that is not active and records them as failed, without a failure notification. No migration, setting or new environment variable. | Nothing. API clients and scripts that act on devices of suspended or offboarding organizations should expect the refusal and run the command again after reactivation. Webhook senders for automations of those organizations should expect the `403`. See [Commands for devices that are not active](/reference/organizations-and-sites/#commands-for-devices-that-are-not-active), [Agent connections of organisations that are not active](/reference/organizations-and-sites/#agent-connections-of-organisations-that-are-not-active) and [Automations of organisations that are not active](/reference/organizations-and-sites/#automations-of-organisations-that-are-not-active). |
+
+### v0.132.0: device groups as execution targets judged on referenced groups
+
+| Change | Required action |
+|---|---|
+| A device group used as an execution target (scripts, automations, software policies, update rings, the execution-gated policy features, flows) is now also judged on its current rules, on every group its rules reference through **Device Group**, and, for a static group or a dynamic group with no rules, on whether its members were added by hand. A group that fails one of these checks is skipped as a target, audited with a `reason` and a `causeGroupId`, and named in a warning that says what to do. An automation or flow step whose target conditions name a group is checked the same way: when a named group is skipped, no longer exists or belongs to another organization, the run or step runs on no devices, even where the condition excludes the group, and a partner-wide automation whose target conditions name a group runs on no devices. No migration, setting or new audit action. | After upgrading, search the audit log for actions ending in `refused_agent_reported_fields`, and for `device.isolation.policy_group_refused`, and fix the groups they name; also review automations and flow steps whose target conditions name a group, and partner-wide automations with a group condition, as described in [Dynamic groups as execution targets](/features/device-groups/#dynamic-groups-as-execution-targets). |
+
+### v0.132.0: request statement limit mapped
+
+| Change | Required action |
+|---|---|
+| New `api` mapping `DB_REQUEST_STATEMENT_TIMEOUT_MS` (`${VAR:-}`, unset = `60000`) in both Compose files. A database statement in a user-facing API request (web app sessions, API keys, OAuth and MCP connections, partner service principals, the partner API (reads and writes), the client AI, the Office add-ins and the customer portal, including routes and MCP tool calls that open their own database transactions) that runs longer than this is cancelled, and the request is answered `503` with code `DB_STATEMENT_TIMEOUT`. Not affected: device and helper check-ins, background jobs, background work a request queues or defers to run after it (after-commit and after-exit tasks, detached background processing), system-scope transactions a request opens beside its own transaction, and AI chat turn tool calls. A streamed response body and anything else the handler itself starts are part of the request and are limited, and the request's own transaction is limited whatever its scope. | Nothing. If you rely on a request that legitimately runs a single statement for more than 60 s, raise it, or set `0` to turn the limit off. See [Environment Variables](/deploy/environment/). |
+
+### v0.132.0: device group saves
+
+| Change | Required action |
+|---|---|
+| Device group create and update (`/api/v1/groups`, `PATCH /api/v1/devices/groups/:id`, and the AI assistant's `manage_groups`) share one save path. A save that changes a group's members re-evaluates the groups whose rules reference it in the same request, and answers `409` with code `GROUP_REFERENCE_LIMIT` when more than 50 groups reference it, or `GROUP_REFERENCE_EVALUATION_FAILED` when one of them cannot be evaluated, or `GROUP_SAVE_RETRY` (nothing saved; send the same save again) when another change to the same groups' members ran at the same time; a filter that runs out of time answers `422` (`filter_query_timeout`). Clearing a rule, or changing a dynamic group to static, removes the devices the rule added and keeps pinned and hand-added devices. The assistant's approval shows the whole rule as the filter runs it; the assistant refuses a rule over its size limits, a rule with a condition the approval cannot show as the filter runs it (for example an empty list, a date with a time zone offset, a fraction on a whole-number field, or "is not" on a network address, which the filter checks interface by interface), and a rule on a static group create. When an approved `manage_groups` update runs, it is refused and nothing is written if it sends `filterConditions` (`null` included) for a static group, or leaves `filterConditions` out for a dynamic group that has no rule. No migration, no new environment variable. | MCP clients and scripts that call `manage_groups`: an update of a dynamic group that has no rule must send `filterConditions`: `null` to save it with no rule, or a rule; a name-only update is refused. An update of a static group must leave `filterConditions` out. A dynamic group with no rule that still lists devices a former rule added keeps them until it is saved again; saving it removes them. See [Device groups](/features/device-groups/#saving-a-group). |
+
+### v0.132.0: Breeze Assist rollout switches mapped
+
+| Change | Required action |
+|---|---|
+| New `api` mappings in both Compose files: `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` (`${VAR:-off}`), `ASSIST_IDENTITY_PARTNER_IDS` and `ASSIST_REQUESTS_PARTNER_IDS` (`${VAR:-}`). | Nothing on upgrade: unset keeps every partner at `off`. To roll the feature out, see [Breeze Assist requests and per-person sign-in](#v01320-breeze-assist-requests-and-per-person-sign-in). A rollout value other than `off`, `canary` or `on`, or a partner list entry that is not a UUID, stops the API at boot. |
+
+### v0.131.0 — MCP tool list default, learned networks and groundwork switches mapped
+
+The [v0.131.0 Compose files](https://github.com/LanternOps/breeze/blob/v0.131.0/docker-compose.yml) add 8 optional `api` mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed.
+
+| Change | Required action |
+|---|---|
+| `MCP_TOOL_LIST_DEFAULT` (unset = `full`). | Nothing. Unset keeps today's full tool list. See [Tool list modes](/features/mcp-server/#tool-list-modes). |
+| `LEARNED_NETWORKS_INGEST_ENABLED` (unset = on). | Nothing. Set `false` to stop recording the network attachments agents report. A value that is not a boolean stops the API at boot. |
+| `AI_TOOL_DISCOVERY_RETENTION_ENFORCE` (unset = report-only). | Nothing. Until you set `true`, the nightly AI tool-output job only counts the tool-discovery rows and stored tool-search queries it would remove. See [Environment Variables](/deploy/environment/). |
+| `AI_TOOL_EXAMPLES`, `BACKUP_INDEX_DELTA_PUBLISH` (`off`), `BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS` and `BREEZE_BROWSER_DESKTOP_ENABLED` (`false`). | Nothing. Leave them unset; they are not available yet. A value that is not a boolean for `BREEZE_BROWSER_DESKTOP_ENABLED` stops the API at boot. |
+| `docker-compose.monitoring.yml` moves `postgres-exporter` to v0.21.1. | Nothing unless you run the monitoring overlay; then pull it with the rest. |
+
+### v0.130.0 — PostgreSQL data directory pinned and a second data volume
 
 The `postgres` service in `docker-compose.yml` gains `PGDATA` and a selectable data volume. PostgreSQL 17 and 18 are now tested and supported; the default image stays 16.
 
@@ -418,13 +491,7 @@ The `postgres` service in `docker-compose.yml` gains `PGDATA` and a selectable d
 | The `postgres` mount becomes `${POSTGRES_DATA_VOLUME:-postgres_data}:/var/lib/postgresql/data`, and a second volume, `postgres_data_alt`, is declared. | Nothing. Unset keeps `postgres_data`. Only the [PostgreSQL 16 to 18](#postgresql-16-to-18) procedure sets `POSTGRES_DATA_VOLUME`, and any other volume name makes `docker compose` fail. Never set it to a path, which Compose would bind-mount. |
 | `guided-setup.sh` local-storage mode rewrites either mount form to `./data/postgres`, and treats both volumes as existing data. | Nothing. Fetch the current `guided-setup.sh` as usual. |
 
-### Unreleased — browser remote desktop rollout flag mapped
-
-| Change | Required action |
-|---|---|
-| New `api` mapping `BREEZE_BROWSER_DESKTOP_ENABLED` (`${VAR:-false}`) in both Compose files. | Nothing. Leave it unset. |
-
-### Unreleased — report-only observation retention settings mapped
+### v0.130.0 — report-only observation retention settings mapped
 
 Both Compose files gain 8 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -433,15 +500,21 @@ Both Compose files gain 8 optional `api` mappings (`${VAR:-}`). Leaving them out
 | New `api` mappings for the hourly observation retention job: `AGENT_HEALTH_OBSERVATION_RETENTION_*` and `SOFTWARE_INVENTORY_OBSERVATION_RETENTION_*`, each with `_DAYS` (defaults: 30 for health, 90 for software inventory), `_BATCH_SIZE`, `_MAX_BATCHES` and `_ENFORCE`. | Nothing. The job only counts eligible rows and deletes nothing until you set the matching `_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 | New index on `received_at` for `agent_health_observations` and `software_inventory_observations`, built `CONCURRENTLY` on upgrade. | Nothing. Writes continue during the build; on a large install the migration step takes longer than usual. |
 
-### Unreleased — local backup destinations on the API server
+### v0.130.0 — directory deprovisioning, groundwork switches, ticket import limits, snapshot cleanup, worker metrics route
 
-Both Compose files gain one optional mapping, `BACKUP_LOCAL_ROOT` (`${BACKUP_LOCAL_ROOT:-}`), shared by `api` and `worker`.
+The [v0.130.0 Compose files](https://github.com/LanternOps/breeze/blob/v0.130.0/docker-compose.yml) add these optional `api` mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`, alongside the PostgreSQL and retention entries above. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed.
 
 | Change | Required action |
 |---|---|
-| The API and worker no longer read a local backup destination from its **Local Path** setting. They read it only from `<BACKUP_LOCAL_ROOT>/<organization ID>/<storage configuration ID>/`. | Nothing, unless you use server-side features on local destinations (connectivity test, file-level browse, server-side verification, storage sweep, recovery downloads, recovery media). If you do, follow [Upgrading an install that uses API-side local storage](/backup/storage/#upgrading-an-install-that-uses-api-side-local-storage) before relying on them. Until then they are unavailable and the storage sweep deletes nothing from those destinations. Without `BACKUP_LOCAL_ROOT`, the connectivity test now reports local destinations as **Not tested here** instead of testing the Local Path on the server. |
+| `PORTAL_DIRECTORY_DEPROVISION_ENFORCE` (unset = report-only). | Nothing. Directory deprovisioning records and reports only until you set `true`. See [Directory deprovisioning](/features/portal-directory-deprovisioning/). |
+| `TPM_ATTESTATION_ENABLED` (`false`), `BREEZE_VENDOR_CANARY_PARTNER_IDS` and `BREEZE_VENDOR_CANARY_DISABLED` (empty). | Nothing. Leave them unset; they are groundwork and canary switches. See [Feature Flags](/deploy/environment/#feature-flags). |
+| `TICKET_IMPORT_MAX_TICKET_ARTICLES` (10000) and `TICKET_IMPORT_MAX_TICKET_READ_BYTES` (256 MiB). | Nothing for the defaults. A ticket over either limit fails on its own as "ticket too large". See [Ticket Import](/features/ticket-import/). |
+| `BACKUP_SNAPSHOT_CLEANUP_CRON` (`27 2,8,14,20 * * *` UTC; `off` stops it) and `BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS` (4 hours). | Nothing. Expired-snapshot cleanup now runs on its own bounded schedule and resumes where it stopped. |
+| `BACKUP_GC_LIVE_SET_MAX_BYTES` and `BACKUP_GC_MAX_DELETES_PER_RUN` are now mapped. | If you set either in `.env` before, it had no effect; it now takes effect once you take the new Compose file. |
+| `PARTNER_TRUST_FRAUD_FLAGS_ENABLED` (`false`) and three `IP_CLASSIFY_*_URL` overrides. | Nothing. These serve the hosted service; leave them unset on a self-hosted install. |
+| `docker/Caddyfile.prod` routes `/metrics/worker` to the worker role's metrics, behind the same scrape token. | Nothing unless you scrape the worker from outside the Docker network. See [Worker Split](/deploy/worker-split/#monitoring-the-worker). |
 
-### Unreleased — count-only history retention windows mapped
+### v0.130.0 — count-only history retention windows mapped
 
 Both Compose files gain 10 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -449,7 +522,16 @@ Both Compose files gain 10 optional `api` mappings (`${VAR:-}`). Leaving them ou
 |---|---|
 | New `api` mappings for the count-only targets of the history retention job: `SSO_SESSION_RETENTION_DAYS`, `C2C_CONSENT_SESSION_RETENTION_DAYS`, `TUNNEL_SESSION_RETENTION_DAYS`, `UNIFI_SYNC_RUN_RETENTION_DAYS`, `FLEET_REMEDIATION_RUN_RETENTION_DAYS`, `TICKET_IMPORT_RUN_RETENTION_DAYS`, `TOPOLOGY_DIAGNOSTIC_RUN_RETENTION_DAYS`, `AUDIT_BASELINE_RESULT_RETENTION_DAYS`, `PERIPHERAL_POLICY_DELIVERY_EVENT_RETENTION_DAYS`, `ML_FEEDBACK_EVENT_RETENTION_DAYS`. | Nothing. These targets only count eligible rows. They have no `_ENFORCE` variable and delete nothing. See [Count-only retention targets](/deploy/environment/#count-only-retention-targets). |
 
-### Unreleased — history retention settings mapped
+
+### v0.129.0 — local backup destinations on the API server
+
+Both Compose files gain one optional mapping, `BACKUP_LOCAL_ROOT` (`${BACKUP_LOCAL_ROOT:-}`), shared by `api` and `worker`.
+
+| Change | Required action |
+|---|---|
+| The API and worker no longer read a local backup destination from its **Local Path** setting. They read it only from `<BACKUP_LOCAL_ROOT>/<organization ID>/<storage configuration ID>/`. | Nothing, unless you use server-side features on local destinations (connectivity test, file-level browse, server-side verification, storage sweep, recovery downloads, recovery media). If you do, follow [Upgrading an install that uses API-side local storage](/backup/storage/#upgrading-an-install-that-uses-api-side-local-storage) before relying on them. Until then they are unavailable and the storage sweep deletes nothing from those destinations. Without `BACKUP_LOCAL_ROOT`, the connectivity test now reports local destinations as **Not tested here** instead of testing the Local Path on the server. |
+
+### v0.129.0 — history retention settings mapped
 
 Both Compose files gain 26 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -458,7 +540,7 @@ Both Compose files gain 26 optional `api` mappings (`${VAR:-}`). Leaving them ou
 | New `api` mappings for the report-only history retention job: `HISTORY_RETENTION_BATCH_SIZE`, `HISTORY_RETENTION_MAX_BATCHES`, and a `_DAYS` and `_ENFORCE` pair for each of `AI_AGENT_RUN_RETENTION_*`, `PATCH_JOB_RESULT_RETENTION_*`, `SECURITY_POSTURE_SNAPSHOT_RETENTION_*`, `CIS_BASELINE_RESULT_RETENTION_*`, `AUTOMATION_RUN_RETENTION_*`, `REPORT_RUN_RETENTION_*`, `USER_NOTIFICATION_READ_RETENTION_*`, `USER_NOTIFICATION_RETENTION_*`, `REMOTE_SESSION_RETENTION_*`, `SUPPORT_SESSION_RETENTION_*`, `AUTH_SESSION_RETENTION_*`, `NETWORK_CHANGE_EVENT_RETENTION_*`. | Nothing. Each target only counts eligible rows and deletes nothing until you set its own `_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 | The network baseline worker no longer handles the `prune-change-events` job type. Nothing ever scheduled it. | Nothing. Change-event cleanup moves to `NETWORK_CHANGE_EVENT_RETENTION_*`. |
 
-### Unreleased — report-only script execution retention settings mapped
+### v0.129.0 — report-only script execution retention settings mapped
 
 Both Compose files gain 5 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -466,7 +548,7 @@ Both Compose files gain 5 optional `api` mappings (`${VAR:-}`). Leaving them out
 |---|---|
 | New `api` mappings for the report-only script execution retention job: `SCRIPT_EXECUTION_OUTPUT_RETENTION_DAYS`, `SCRIPT_EXECUTION_RETENTION_DAYS`, `SCRIPT_EXECUTION_RETENTION_BATCH_SIZE`, `SCRIPT_EXECUTION_RETENTION_MAX_BATCHES` and `SCRIPT_EXECUTION_RETENTION_ENFORCE`. | Nothing. The job only counts eligible rows and changes nothing until you set `SCRIPT_EXECUTION_RETENTION_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 
-### Next release — closed-alert retention settings
+### v0.129.0 — closed-alert retention settings
 
 Both Compose files gain the same lines under the `api` environment. Every new mapping is optional; leaving it out of `.env` keeps the default.
 
@@ -474,7 +556,7 @@ Both Compose files gain the same lines under the `api` environment. Every new ma
 |---|---|
 | New `api` mappings `ALERT_RETENTION_DAYS`, `ALERT_RETENTION_BATCH_SIZE`, `ALERT_RETENTION_MAX_BATCHES` and `ALERT_RETENTION_ENFORCE` (`${VAR:-}`). | Nothing for the defaults (365 days, 1000 rows, 100 batches). The job is report-only until you set `ALERT_RETENTION_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 
-### Unreleased — report-only AI transcript retention
+### v0.129.0 — report-only AI transcript retention
 
 Both Compose files gain 3 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default. The release also runs a migration that sets the new technician transcript window to 365 days on every existing partner AI data policy row (a partner with no row already gets 365 by default).
 
@@ -482,7 +564,7 @@ Both Compose files gain 3 optional `api` mappings (`${VAR:-}`). Leaving them out
 |---|---|
 | New `api` mappings for the report-only AI transcript retention job: `AI_TRANSCRIPT_RETENTION_BATCH_SIZE`, `AI_TRANSCRIPT_RETENTION_MAX_BATCHES` and `AI_TRANSCRIPT_RETENTION_ENFORCE`. | Nothing. The job only counts conversations past their window and changes nothing until you set `AI_TRANSCRIPT_RETENTION_ENFORCE=true`. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). |
 
-### Unreleased — report-only retention settings mapped
+### v0.129.0 — report-only retention settings mapped
 
 Both Compose files gain 16 optional `api` mappings (`${VAR:-}`). Leaving them out of `.env` keeps the built-in default.
 
@@ -652,6 +734,460 @@ Changing an existing network's IPAM/subnet requires recreating that network duri
 Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify that `TRUSTED_PROXY_CIDRS` matches the proxy that directly connects to the API. That release's TRANSPORT-001 enforcement only honors forwarded HTTPS headers from trusted peers; a stale address can cause repeated `308` redirects for the UI and agents while `/health` still returns `200`. After restarting, check public sign-in and agent check-ins as well as API logs for `[proxy-trust]` or `[force-https]` warnings (available from v0.104.0).
 
 ## Version-specific notes
+
+### Unreleased: saved filters become device groups
+
+**Saved filters are now device groups. Upgrade through this release before the next one, which removes the saved-filter table.** An install that skips this release loses every saved filter that has not been converted.
+
+`SAVED_FILTER_CONVERSION_MODE` now defaults to `enforce`; unset or empty means `enforce`. No new variable and no migration: the variable is already mapped in both Compose files.
+
+**What converts at upgrade.** The conversion job runs when the worker starts and then hourly at :22. Each saved filter it can convert becomes a dynamic device group in the same organization, with the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on. The group's members are worked out in the same transaction, so it is current as soon as it appears. Each run converts at most 25 filters per organization, so a large organization takes several hourly runs. The saved filter row is kept and marked converted. `GET /api/v1/filters` serves it from its group, and `PATCH` or `DELETE` on it answers `410` with code `SAVED_FILTER_CONVERTED` and the group ID. Each conversion is audited as `device_group.converted_from_saved_filter`. The audit row is written in the conversion's transaction, so every converted filter has one.
+
+**To defer it**, set `SAVED_FILTER_CONVERSION_MODE=report` (count what would convert, write nothing) or `off` (do nothing) in `.env` before you upgrade, then restart. Set it back to `enforce`, or remove it, before you upgrade to the next release. `pnpm --filter @breeze/api saved-filter-conversion:report` prints the same counts as one JSON report and writes nothing, whatever the mode.
+
+**Filters that could not convert** stay saved filters and are tried again on later runs. Anyone who can read devices sees them on the **Device Groups** page, in the list headed "saved filters were not converted to device groups", each with its reason. From there, **Open in editor** loads the rule into the Devices list so it can be fixed and saved as a group, and **Download JSON** saves a copy. The API lists them at `GET /api/v1/groups/unconverted-saved-filters`. Reasons: `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, `evaluation_failed` and `classification_failed`. A filter whose evaluation or classification failed is retried after about 1, 2, 4 hours, up to 24; the other reasons are checked again every run. Each run logs one `saved_filter_conversion_report` line with the counts. Fix or save these filters as groups before you upgrade to the next release. See [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups).
+
+The deprecated `/api/v1/filters` saved filter endpoints now also return `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc `POST /api/v1/filters/preview` is not deprecated.
+
+### Unreleased: reviewed device groups
+
+| Change | Required action |
+|---|---|
+| Groups keyed on device-reported fields (hostname, tags, device role, custom fields, installed software and the others), and groups that reference them, were refused as execution targets. They are now [reviewed groups](/features/device-groups/#reviewed-groups) and run on admitted devices. After the upgrade no device is admitted yet, so such a group still runs on no device until a person admits devices from its review list. | Open the review list of each such group and admit the devices it should run on. |
+| Those groups no longer produce the "excluded from this execution target" warning or a refused-target audit row. A script run or deployment that names only such a group, with nothing admitted, is still refused at submit because it has no targets. | If you alert on `refused_agent_reported_fields` audit actions, expect them to stop for these groups. |
+| A scheduled policy automation on such a group records `no_admitted_members` instead of `no_target_devices`. | Update any report or alert that matches the old skip reason. |
+| A device admitted to a reviewed group gets that group's policy assignments (automations, software policy, maintenance window, patch policy) where a group assignment outranks a broader one. | Review the policies assigned to a reviewed group before admitting devices. |
+| A software policy or configuration-policy maintenance window assigned to such a group applies to its admitted devices only; its other members take their software policy and maintenance window from the next assignment that applies (another group they run in, or the site, organization or partner). After the upgrade nobody is admitted, so on the first compliance pass those members follow that assignment: an enforced policy with automatic install or uninstall acts on them, PAM elevation follows its rules, and reboots and alert suppression follow its maintenance window. A software policy's **Applies to** count changes to match. | Before upgrading, check the software policies and maintenance windows assigned to hostname-, tag- or custom-field-based groups and the broader policies their members would fall to; after upgrading, admit the devices the group policies should govern. |
+| A flow's fleet filter may name a reviewed group and runs on its admitted devices. A legacy flow `group` condition naming one stays refused. | Nothing. |
+| Messages sent to a group, monitors that run a script or have responses, Assist, PAM and OneDrive settings assigned through a group, and AI agents scoped to groups reach a reviewed group's admitted devices only, and none of the devices of a group skipped as an execution target (a message's response lists such a group under `warnings`). Other members take a group's monitor and settings from the next assignment that applies. Monitors that only detect still apply to every member. | Before upgrading, check messages, monitors with scripts or responses, and AI agents aimed at hostname-, tag- or custom-field-based groups; after upgrading, admit the devices they should reach. |
+| A peripheral rule that reaches a device through a reviewed group (a peripheral policy that targets the group, or a configuration policy's peripheral control assigned to it) applies in full to its admitted devices. Its other members, and every member of a group skipped as an execution target, get it only per device class where it is at least as strict as the rule they get without the group (block, read-only, alert, allow, strictest first; an allow exception the other rule lacks makes it less strict). After the upgrade nobody is admitted, so a group policy that allows a device class no longer lifts a broader block for those members; a group policy that blocks still applies to them. Admitting, dismissing or removing devices re-sends their peripheral rule. | Before upgrading, check peripheral policies that allow or add exceptions through hostname-, tag- or custom-field-based groups; after upgrading, admit the devices they should apply to. |
+| An automation, a configuration policy's event automation or an event flow started by an alert whose rule targets a reviewed group, or whose monitor reaches the device only through one, runs only for the group's admitted devices (for any other group, its members). Alerts are still raised for every member. A configuration policy's automation records a skipped run for the others (`no_admitted_members`, or `no_target_devices` for a group that runs on no device). | Check automations and flows that start on `alert.triggered` from rules aimed at hostname-, tag- or custom-field-based groups; after upgrading, admit the devices they should act on. |
+| Software policy **Remediate** (the preview and the manual run) selects the devices the policy covers when you run it, as the compliance pass resolves them; the response's `notCovered` counts requested devices it covers no more. | Nothing. |
+| Groups keyed on server-controlled fields (site, OS, organization, static groups) are unchanged. | Nothing. |
+| A save that moves a group into or out of review answers `409` `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` until it is re-sent with `confirmReviewChange`; leaving review by an API key or automation answers `403` `REVIEW_EXIT_REQUIRES_PERSON`. A save that would move a group in a site the caller cannot access into or out of review answers `403` `GROUP_REVIEW_CHANGE_OUTSIDE_ACCESS`. The AI assistant's group update does not confirm a review change in this release. | Scripts and integrations that save such groups: handle the `409` and confirm as a signed-in person. |
+| A partner-wide group whose rule change took it out of review (dropped its last device-reported field) before this upgrade, and whose evaluation had not completed by then, stays reviewed after the upgrade and runs on no device: no confirmed save settled that exit. | Save the group's rule again as a signed-in person and confirm the exit. |
+| One migration adds `device_groups.review_settled_revision` (nullable). No new environment variable. | Nothing. |
+
+### v0.132.1: Breeze Assist follow-ups, patch list speed, Go 1.26.12
+
+A fix release for v0.132.0. No migrations, and no new required or optional environment variable. On a digest-pinned install, fetch the current `guided-setup.sh` and run `bash guided-setup.sh --upgrade 0.132.1`; on a tag-form install, set `BREEZE_VERSION=0.132.1`. See [Docker Compose Upgrade](#docker-compose-upgrade).
+
+- **Agents and Breeze Assist.** The settings-file fix below needs the 0.132.1 agent, and the macOS menu bar icon and tab fixes need Breeze Assist 0.132.1. The assistant's contact details, the **Requests** tab on devices that use per-person sign-in, and the portal link default are server changes. With `AGENT_AUTO_PROMOTE=false`, the new release is registered but not promoted.
+- **macOS and Linux: Assist reads its settings file.** The file is now owned by the signed-in account, mode `0600`. Assist on those systems starts applying the policy's first-run notice, custom links and switches where it used its defaults before. Windows is unchanged. See [Session Security](/agents/helper/#session-security).
+- **Open Breeze Portal** in Assist opens your customer portal when the policy sets no **Custom Portal URL**. See [Assist policy settings](/agents/helper/#assist-policy-settings).
+- **The Assist assistant needs a slightly larger context window.** Its prompt now carries your support contact, so on a model with a known context window the assistant needs at least 7,604 tokens (was 7,147). **Auto** picks **Minimal** from 7,604, **Standard** from 10,748 and **Full** from 17,414 tokens. See [Tool profiles and context window](/features/bring-your-own-llm-key/#tool-profiles-and-context-window).
+- **Your own proxy:** the API now keeps idle connections open for 130 seconds. Keep your proxy's idle upstream timeout below that. See [occasional 502 on saves](/deploy/tls/#troubleshooting-occasional-502-on-saves-behind-your-own-proxy).
+- **Go 1.26.12.** The agent and the watchdog are built with Go 1.26.12. Building the agent from source needs it; with the default `GOTOOLCHAIN=auto`, `go build` fetches it. Pre-built binaries need no action.
+- **Known gap:** Breeze Assist on Linux reads its settings but does not connect to the agent yet ([#13233](https://github.com/LanternOps/breeze/issues/13233)).
+
+### v0.132.0: Breeze Assist, disk space over time, device groups, preview features
+
+No new required variable. Several changes delete or reset data on upgrade and cannot be undone, and several permission checks are stricter, so read [Before you upgrade to v0.132.0](#before-you-upgrade-to-v01320) first. The sections after this one give the detail for retention, event triggers, Breeze Assist, Microsoft 365 backup and invite links.
+
+#### Before you upgrade to v0.132.0
+
+- **Upgrade the API and the workers together, and do not run this version beside an older API.** Several changes depend on both sides: DNS policy domain removals, commands the workers send to devices through the API, password-reset emails, partner sign-ups waiting for verification, and the patch scheduler (an older and a newer scheduler running together can create two patch jobs for one scheduled occurrence). Recreate `api`, plus `worker` if you run the [worker split](/deploy/worker-split/), in the same deploy. An unknown `BREEZE_ROLE` (set from `BREEZE_API_ROLE` in Compose) now stops the API and the worker at start; accepted values are `all`, `api` and `worker`.
+- **Four retention jobs now delete by default.** To keep that data, set their flags to `false` before you upgrade. See [four retention jobs delete by default](#v01320-four-retention-jobs-delete-by-default).
+- **Count the patch catalog values that will be reset.** One migration resets shared patch catalog values, one way (see [Patch catalog values reset](#patch-catalog-values-reset) below). It takes roughly 10 seconds per million rows changed. Count them first:
+
+  ```sql
+  BEGIN;
+  SELECT set_config('breeze.scope', 'system', true);
+  SELECT count(*) FROM patches
+   WHERE (source <> 'microsoft' AND release_date IS NOT NULL)
+      OR (source = 'third_party' AND (severity IS DISTINCT FROM 'unknown' OR category IS NOT NULL OR cve_ids IS NOT NULL));
+  COMMIT;
+  ```
+
+- **Hidden features: add their keys before you upgrade if your users rely on them.** Nine features that are not ready for general use are hidden by default from this release (see [Preview features](#preview-features) below). Nothing is deleted, but a hidden feature disappears from the web app and the API at upgrade until its key is in `BREEZE_PREVIEW_FEATURES`.
+- **Single sign-on: register each provider's own callback address** with its identity provider (see [Single sign-on callback addresses](#single-sign-on-callback-addresses) below).
+- **Monitoring overlay only: set `REDIS_METRICS_PASSWORD`.** The core stack needs nothing, and an `.env` without it still starts. If you run `docker-compose.monitoring.yml`, the Redis exporter now reads metrics as a read-only `breeze-metrics` Redis user whose password is `REDIS_METRICS_PASSWORD`. Without it the exporter stops with a message naming the setting, and because its scrape target is then down, the bundled `RedisDown` alert fires after two minutes although Redis is healthy. `guided-setup.sh --upgrade` adds a generated value to an `.env` that has none. By hand, add `REDIS_METRICS_PASSWORD=$(openssl rand -hex 32)` to `.env` and recreate `redis` and `redis-exporter`. The value must not contain whitespace, quotes or backslashes. To keep the old exporter until then, add `-f docker-compose.monitoring.legacy-redis.yml` after `docker-compose.monitoring.yml`. See [Redis exporter credentials](/monitoring/stack/#redis-exporter-credentials).
+- **Microsoft 365 Cloud-to-Cloud backup with your own app** needs a delegated Graph permission and a Web redirect URI; see [Microsoft 365 backup sign-in confirms an administrator](#v01320-microsoft-365-backup-sign-in-confirms-an-administrator) and [Cloud-to-Cloud Backup (M365)](/deploy/environment/#cloud-to-cloud-backup-m365).
+- **MCP connections are approved in the browser that started them,** and the consent page's API calls must reach exactly the `OAUTH_ISSUER` host. The default single-hostname setup meets this. A deployment whose web app calls the API on a second hostname gets `403` on every approval until the hosts match. See the deployment requirement under [OAuth 2.1](/features/mcp-server/#oauth-21).
+- **Upgrade scripts that run the strict preflight:** `upgrade-preflight.cjs --strict` exits `1` on this upgrade, because SAML provider records can no longer be created (removal `sso-provider-saml-type`). Without `--strict` it exits `0`. See [Check what an upgrade retires](#check-what-an-upgrade-retires).
+
+#### Upgrade order for v0.132.0
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. Run the patch catalog count above.
+2. Set the flags you need in `.env`: the retention `_ENFORCE` flags you want to keep at `false`, `BREEZE_PREVIEW_FEATURES` for hidden features your users rely on, and `REDIS_METRICS_PASSWORD` if you run the monitoring overlay.
+3. End long-running and idle-in-transaction database sessions. Thirteen migrations build indexes with `CREATE INDEX CONCURRENTLY`, and each waits for every open transaction on its table.
+4. Upgrade the server. On a digest-pinned install (`BREEZE_API_IMAGE_REF` ends in `@sha256:…`), fetch the current `guided-setup.sh` from `main` and run `bash guided-setup.sh --upgrade 0.132.0`. On a tag-form install, set `BREEZE_VERSION=0.132.0`, then pull and recreate `api`, `web`, `portal` and, if you run it, `worker` together.
+5. `--upgrade` does not change your `docker-compose.yml`. Take the v0.132.0 Compose files, or add the new mappings yourself (see [Compose file changes](#v01320-new-optional-settings-mapped)). The `web` service now needs `BREEZE_PREVIEW_FEATURES` too.
+6. Watch the API start log for `[auto-migrate] Applied 87 migration(s)` (from v0.131.0) and let the index builds finish.
+7. Register each single sign-on provider's own callback address with its identity provider.
+8. Update agents and Breeze Assist in stages.
+</Steps>
+
+#### Patch catalog values reset
+
+Each customer now sees and acts on what its own devices reported (see [What a device's report changes](/features/patch-management/#what-a-devices-report-changes)). The migration `2027-02-14-150000-patch-catalog-shared-reported-values-reset.sql` resets the shared values earlier reports left on the catalog:
+
+- Release dates are cleared on every patch that is not from Windows Update. Those patches start their deferral window from when each device first reported them.
+- Third-party patches that are not in Breeze's curated catalog lose the severity, category and CVE identifiers recorded on the shared entry; each device's own report is used instead.
+- Third-party patches in the curated catalog go back to the catalog's default severity and category, with CVE identifiers cleared. CVE identifiers and a raised severity come back after the daily enrichment run, only for catalog entries with an OSV ecosystem and a last tested version.
+
+The earlier values are not kept anywhere, and rolling back does not bring them back. The migration logs each count as a `WARNING`. Until a device scans again, a pending third-party update it has not reported since the upgrade may have no category, so category rules and the update ring's third-party auto-approval do not apply to it yet; its **Patches** tab shows it as pending approval, waiting for the device.
+
+#### Preview features
+
+Nine features are hidden by default, with these keys:
+
+| Feature | Key |
+|---|---|
+| Cloud Backup | `c2c_backup` |
+| Backup encryption-key list | `backup_client_encryption` |
+| Restoring a Hyper-V snapshot as a new VM | `backup_vm_restore_new` |
+| Instant boot | `backup_instant_boot` |
+| Devices → Compare | `device_compare` |
+| "Collect HP warranty from the device" on configuration policies | `hp_warranty_collection` |
+| Display picker in the remote desktop viewer | `remote_multi_monitor` |
+| Recording link in remote session history | `session_recording` |
+| Circuits card and the WAN role of a topology interface | `asset_circuits` |
+
+To keep one available on your server, add its key to `BREEZE_PREVIEW_FEATURES` (comma-separated) in `.env` and recreate the containers (`docker compose up -d api web`, adding `worker` if you run the worker split; `docker compose restart` keeps the old environment). The API, the worker and the web service all read it: a web service that does not receive it keeps the Cloud Backup and Compare pages "not found" even when the API previews them. The setting is unsupported, for testing; it lifts only the hidden state, and permissions, MFA and each feature's other switches still apply. Saved Cloud Backup schedules start no syncs while Cloud Backup is hidden, and the AI tools for hidden features are not offered. A platform administrator can also switch a preview on for one partner under **Administration → Preview features**. See [Beta and preview features](/deploy/beta-and-preview-features/).
+
+#### Single sign-on callback addresses
+
+Each OIDC provider now has its own callback address, `<public base URL>/api/v1/sso/callback/<provider id>`, shown in the provider's settings. New sign-ins use it, so register it with each identity provider. Existing providers keep working on the shared `/api/v1/sso/callback` address until they are switched. Set `SSO_SHARED_CALLBACK_CUTOFF` to a date (`YYYY-MM-DD`, read as 00:00 UTC, or an ISO date and time with an offset) after which the shared address refuses providers still on it. Unset, there is no cutoff. **A malformed value stops the API at start.** See [Redirect URIs](/reference/sso/#redirect-uris).
+
+#### Webhook deliveries queued at upgrade
+
+Each webhook delivery now records the version of the webhook it was made for, and an edit to the webhook stops its pending retries. A migration decides each delivery recorded before this release that is still waiting to be sent: if the webhook was edited after the delivery was recorded (any edit, a rename included), the delivery is closed as `failed` with `superseded_by_edit:` and is not sent; otherwise it is sent as before. Both counts are logged as a `WARNING`. An edit made up to one second before a delivery was recorded also counts as after it. A manual retry sends a closed delivery with the current configuration. On the first start after upgrading from a release that still used the Redis webhook queue, entries in its old dead-letter list are dropped. See [Retry Logic](/features/webhooks/#retry-logic).
+
+#### Permission and behaviour changes in v0.132.0
+
+Administrators and API clients will meet these:
+
+- **Second factor for recovery material.** Revealing a disk-encryption recovery key, using a bare-metal recovery token, and creating or reissuing recovery codes need a second factor proven at sign-in or confirmed again, also where MFA is not required. Without one the request answers `403` with `MFA_FACTOR_ENROLLMENT_REQUIRED` or `MFA_STEP_UP_REQUIRED`. See [Disk Encryption & Recovery Keys](/features/security/#disk-encryption--recovery-keys).
+- **Jobs that run scripts or commands.** Saving or turning on a Job with a **Run script** or **Execute command** action needs `scripts:execute` and access to each script named; so does **Move back to the job** after a switch to Flows. See [Automations](/features/automations/#who-can-save-a-job-that-runs-a-script-or-a-command).
+- **Configuration policies** that run scripts or commands, deploy software or carry Privileged Access settings need the matching permissions to save, assign or activate. The built-in **Org Technician** role no longer changes Privileged Access settings. See [Configuration Policies](/features/configuration-policies/).
+- **Queued patch installs** are cancelled when the person who asked for them can no longer run them on that device. See [Patch Management](/features/patch-management/#when-the-requester-loses-access).
+- **Organizations and partners that are not active** (suspended, offboarding, churned): **Run now**, webhook triggers and device commands are refused, and scheduled and event-triggered runs are skipped. See [Organisation Status](/reference/organizations-and-sites/#organisation-status).
+- **Member management that affects the whole account** (MFA reset, removal, role change, resent invite, access-review revocation) is refused with "Contact support to make this change" in the cases described in [Changes that affect the whole account](/reference/users-and-roles/#changes-that-affect-the-whole-account).
+- **Enrollment keys** cannot be created or rotated in the organizations Breeze manages. See [Enrollment Keys](/agents/enrollment-keys/#organizations-breeze-manages).
+- **Remote access consent:** when the consent prompt is not answered, or nobody is signed in, a session is now blocked by default. Existing policies keep the value they stored. See [Session Consent & End-User Notification](/features/remote-access/#session-consent--end-user-notification).
+- **Patch catalog visibility:** organization and partner users see only the patches their own devices reported, and a vendor name for an app outside the curated catalog appears only once their own devices have reported it.
+- **An agent's own role report** no longer moves a device into or out of the Server role. Set that role on the device in the console.
+- **Shortening audit log retention** at partner or platform level takes effect after 7 days, and the partner's administrators are notified.
+- **Report contact recipients** need `reports:export` and a session verified with MFA. Reading partner payment settings needs `invoices:read` or `billing:manage`.
+- **Scheduled security scans** are created on their schedule again: the first scheduled pass after the upgrade can start a scan on every eligible device at once, within the existing running caps.
+- **Six groups of API endpoints are deprecated** and send `Deprecation` and `Sunset` headers; nothing is removed in this release. **Administration → System → Deprecations** lists each with its replacement.
+
+#### New optional settings in v0.132.0
+
+None is required. Each is mapped in both shipped Compose files.
+
+| Variable | What it does |
+|---|---|
+| `BREEZE_PREVIEW_FEATURES` | Comma-separated keys of hidden features to keep available on this server. Read by the API, the worker and the web service. |
+| `REDIS_METRICS_PASSWORD` | Password of the read-only Redis metrics user. Needed only by the monitoring overlay's exporter. |
+| `SSO_SHARED_CALLBACK_CUTOFF` | Date after which the shared single sign-on callback address refuses providers still on it. Unset: no cutoff. A malformed value stops the API. |
+| `APP_ENCRYPTION_KEYRING` | Earlier application encryption keys, by key ID, so data sealed before a key rotation can still be read. Add the current key here before you rotate it. |
+| `EMAIL_REPLY_TO` | Reply-To on platform emails that set none, so replies reach a mailbox. |
+| `SMTP_REQUIRE_TLS` | With `true` and `SMTP_SECURE=false`, mail is sent only after a successful STARTTLS upgrade. Default `false`. |
+| `PORTAL_SSR_RELAY_HOSTS` | The portal host whose server-side calls may name the visitor's address, so portal pages are rate-limited per visitor. The Compose files default it to `portal`. See [TLS & Reverse Proxy](/deploy/tls/). |
+| `TUNNEL_REWRITE_MAX_BYTES`, `TUNNEL_REWRITE_OVERSIZE` | Largest device page the Network Proxy rewrites (default 2 MiB), and whether a larger one is passed through unrewritten (default) or refused. |
+| `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT`, `PUBLIC_DOWNLOAD_MAX_IN_FLIGHT_PER_SOURCE`, `PUBLIC_DOWNLOAD_MIN_BYTES_PER_MINUTE` | Limits on public installer and agent downloads per API process and per address, and the slowest rate a download may run at. |
+| `IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY` | Daily cap on new IP history rows per device (default 2000). |
+| `PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY`, `PERIPHERAL_EVENTS_MAX_BYTES_PER_DEVICE_PER_DAY` | Daily caps on peripheral events per device. |
+| `AGENT_LOG_RETENTION_MAX_FOLLOW_UPS` | How many follow-up runs agent log retention may queue to catch up (default 23). |
+| `DEVICE_VOLUME_USAGE_RETENTION_DAYS` | Days of [disk space history](/features/disk-space-over-time/) to keep (default 1095). |
+| `PRINTER_READINGS_RETENTION_DAYS`, `PRINTER_READINGS_RETENTION_ENFORCE` | Retention for [printer supplies](/features/printer-supplies/) readings; report-only until enforced. |
+| `DB_STORAGE_LIMIT_GB` | The database's storage limit, for the database storage alerts. |
+| `REDIS_COMMAND_TIMEOUT_MS` | Timeout per command on the API's shared Redis client (default 5000). |
+| `SAVED_FILTER_CONVERSION_MODE` | Job that turns saved device filters into device groups: `report` (default in v0.132.x) only logs. The default becomes `enforce` in the next release; see [Saved filters become device groups](#unreleased-saved-filters-become-device-groups). |
+
+`ASSIST_IDENTITY_ROLLOUT`, `ASSIST_REQUESTS_ROLLOUT` and their partner lists are described in [Breeze Assist requests and per-person sign-in](#v01320-breeze-assist-requests-and-per-person-sign-in). `BACKUP_HYPERV_CHECKPOINT`, `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` and the Wisp switches are not available yet: leave them unset. Full descriptions are in [Environment Variables](/deploy/environment/).
+
+#### Migrations in v0.132.0
+
+87 idempotent migrations apply on boot when upgrading from v0.131.0. No shipped migration was modified, renamed or removed.
+
+- **Thirteen concurrent index builds**, among them on `devices`, `device_patches`, `ticket_comments`, `ticket_attachments` and `discovered_assets`. They do not block writes, but each waits for every open transaction on its table, and API start waits with them.
+- **Rows written:** the patch catalog reset above; queued webhook deliveries closed or kept as described above; and a few smaller backfills (ticket links, approval requests, invoice refunds, AI fix watches of moved devices). The remote access consent change alters only a column default and writes no rows.
+
+#### Rolling back from v0.132.0
+
+The v0.131.0 images boot and serve against a database upgraded to v0.132.0. Stop the v0.132.0 containers first: do not run the two versions side by side. Rolling the images back does not undo what the upgrade changed in the data: the patch catalog reset, the deliveries the webhook migration closed and the rows the retention jobs deleted stay as they are. Invites and reset links issued by v0.132.0 show as invalid on v0.131.0 and work again after you return.
+
+#### Known gaps in v0.132.0
+
+Some changes were not verified on real devices or vendor accounts before this release. See Known gaps in the v0.132.0 release notes on GitHub, which also list every change.
+
+### v0.132.0: four retention jobs delete by default
+
+**This release deletes data on upgrade, and deletion cannot be undone.** Four operational-telemetry retention jobs that shipped report-only now delete by default. Their `_ENFORCE` variables are already mapped in the Compose files since v0.130.0; unset or empty now means **enforce**.
+
+| Job (variable) | Runs | Deletes | Always kept |
+|---|---|---|---|
+| Agent health observations (`AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Heartbeat self-health rows received more than 30 days ago | The row each device's health view currently shows |
+| Software inventory observations (`SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Software inventory reports received more than 90 days ago | Any report the device's current inventory, its software list or a resolved vulnerability still points at |
+| Filesystem snapshots (`FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE`) | Nightly at 11:18 UTC | Disk-usage scans older than 7 days that have a newer scan of the same device and path | The newest scan of each device and path, whatever its age |
+| Read notifications (`USER_NOTIFICATION_READ_RETENTION_ENFORCE`) | Nightly at 16:08 UTC | In-app notifications read more than 90 days ago | Every unread notification |
+
+- **To keep a job's data, set its variable to `false` (or `0`) in `.env` before you upgrade.** The two observation jobs first run within an hour of the new API starting, so setting the flag after the upgrade is too late for them. With `false`, the job only counts what it would delete, logs a `REPORT-ONLY` line and deletes nothing.
+- Any value other than `true`/`1`/`false`/`0` logs a warning and runs report-only. While a variable is unset, the API logs a `RETENTION_ENFORCE_DEFAULTS` warning at boot naming it.
+- Each run deletes in capped batches, so a large backlog drains over several runs. The windows are unchanged and still set by each job's `_DAYS` variable. Every other retention job stays report-only. See [Environment Variables](/deploy/environment/#report-only-retention-jobs).
+
+### v0.132.0: event-triggered automations run only for devices in their target
+
+An event-triggered automation runs only for a device that is in its device target, as a scheduled run of the same automation would resolve it. An event from a device outside the target creates no run and logs `event_device_outside_automation_target`; a group target that cannot be resolved (a deleted, foreign or refused group) creates no run for any device and logs `event_automation_target_unresolvable`. A skipped target is recorded in the audit log at most once per target, cause and action every 6 hours per API process, for every kind of run; this now includes a skipped inline filter target (`deployment_target.filter_refused_agent_reported_fields`), which used to be recorded on every resolution. No migration, setting or new audit action.
+
+- **After upgrading, review event-triggered automations that have a target**, including policy workflows you added a target to: an event from a device outside the target does not start a run. To run for every device that raises the event, set the target to **All Devices**. See [Event triggers and device targeting](/features/automations/#event-triggers-and-device-targeting).
+
+### v0.132.0: Breeze Assist requests and per-person sign-in
+
+Breeze Assist becomes the app a person uses to reach your team: a Home screen, a **This computer** tab, your support contact, your tray icon and links, and, once you roll them out, requests that become tickets and per-person sign-in. What the person sees is on [Your IT team's app](/features/breeze-assist-for-end-users/); what you set is on [Breeze Assist](/agents/helper/#assist-policy-settings).
+
+**Nothing changes for requests or sign-in until you turn them on.** Both rollout switches default to `off`. The new Assist window, the policy settings, the support contact and the tray icon arrive with this release's agent and Assist without a switch.
+
+#### Breeze Assist: action on upgrade
+
+- **Migrations run automatically** when the API starts. They add the request and credential tables, a new `assist` ticket source, and two columns built with concurrent indexes on `ticket_comments` and `ticket_attachments`; end long-running and idle-in-transaction database sessions first so the index builds can finish.
+- **Integrations that read ticket `source`** (the Partner API, webhooks, routing rules) should accept the new value `assist`.
+- **Set your support phone and email** under **Settings → Partner → Company** if you want devices to show something other than your company phone and email.
+
+#### Breeze Assist: rollout order
+
+After the server is on this release, roll out per partner, starting with your own, and identity before requests:
+
+<Steps>
+1. **Update agents and Breeze Assist** to this release on the devices you will start with, with **Deploy Breeze Assist to devices** on, so the agent installs or updates Assist itself. Per-person sign-in starts only on a device whose agent comes from this release and whose Assist was installed or updated by that agent.
+2. **Per-person sign-in.** Set `ASSIST_IDENTITY_ROLLOUT=canary` and add your partner ID to `ASSIST_IDENTITY_PARTNER_IDS`, then restart the API. Check on a test computer that the Assistant tab works for two accounts and that each sees only its own conversations. A device that has started keeps per-person sign-in from then on, even if you lower the switch.
+3. **Requests, a release later.** Once per-person sign-in has run cleanly for a release, set `ASSIST_REQUESTS_ROLLOUT=canary` and add the same partner to `ASSIST_REQUESTS_PARTNER_IDS`. Requests also need the policy's **Requests in Assist** switch (on by default) and Service Management on for the partner.
+4. **Widen** by adding partners to the lists, then by setting each switch to `on`, one at a time.
+</Steps>
+
+#### Breeze Assist: behaviour changes
+
+- **Each person's past conversations list starts when their computer starts using per-person sign-in.** From then on, people who share a computer each see only their own conversations and requests.
+- **The tray menu** gains **Send a request**, **My requests** while the person has open requests, **This computer** and up to eight custom links, and the tooltip reads "*app name* Support". There is still no **Exit**.
+- **Report a problem** on the remote-session indicator opens the request form where requests are available.
+
+See [Environment Variables](/deploy/environment/#breeze-assist-rollout) for the switches.
+
+### v0.132.0: Microsoft 365 backup sign-in confirms an administrator
+
+| Change | Required action |
+|---|---|
+| Connecting a tenant for Cloud-to-Cloud backup (platform app) now links the tenant only when the person who completes the sign-in step is a Global Administrator or Privileged Role Administrator of that tenant. The sign-in requests `openid profile Directory.Read.All`; Breeze reads the role from the ID token's `wids` claim, or from Microsoft Graph when the token carries none. Otherwise nothing is linked and `c2c.connection.tenant_verification_failed` is recorded. Existing connections are not affected. No migration, no new environment variable. | Self-hosters using `C2C_M365_CLIENT_ID`: add the **delegated** Microsoft Graph permission `Directory.Read.All` to the app registration (do not grant tenant-wide admin consent for it). See [Cloud-to-Cloud Backup (M365)](/deploy/environment/#cloud-to-cloud-backup-m365). |
+
+### v0.132.0: staff invites and password-reset links across versions
+
+- **Upgrade `api` and `worker` in the same deploy.** An API or worker still on the previous release cannot open staff invites or password-reset links that this release issued, and a reset email sent by an older worker during the upgrade is refused by the new API (the person requests another).
+- **Password-reset links issued before the upgrade stop working** once the new API starts. They last an hour anyway; the person requests a new link.
+- **Staff and portal invites stored before the upgrade are carried over once, when the new API first starts**, and keep working for the rest of their seven days. Within an hour of first start, an invite that could not be carried over stops working: resend it. A customer portal self-registration link from before the upgrade stops working (they last 30 minutes), and so does the email verification link of a partner sign-up that was waiting for verification (they last an hour): the person starts again.
+- **Changing `APP_ENCRYPTION_KEY` later.** Reset links and invites are now sealed with the application encryption key. Before you rotate it, add the current key to `APP_ENCRYPTION_KEYRING` (a JSON object of earlier key ID to key), or outstanding links stop working at the change. See [Secrets](/security/secrets/) and [Environment Variables](/deploy/environment/).
+- **Rolling back past this release** makes the invites and reset links this release issued, including invites carried over at first start, show as invalid or expired. They are not used up: the same links work again once you return to this release while they are still valid.
+
+### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
+
+No breaking changes to configuration or the upgrade procedure. No setting is removed and no new variable is required. Some changes alter what runs or what is stored, so read [Action on upgrade](#action-on-upgrade) first.
+
+#### Action on upgrade
+
+- **Inactive SentinelOne and Huntress integrations lose their stored credentials, and this cannot be undone.** One migration clears the stored secrets of every SentinelOne and Huntress integration that is not active: the SentinelOne API token and site registration tokens, and the Huntress API key, account key and webhook secret. It logs each count as a `WARNING`. Active integrations and all mappings are untouched, and rolling back does not bring the secrets back. To use an inactive integration again, reconnect it and enter its credentials again (see [Disconnecting SentinelOne or Huntress](/features/edr-integrations/#disconnecting-sentinelone-or-huntress)). If you want a copy first, back up the database before you upgrade.
+- **A closer configuration policy with an empty Automations or Compliance list now overrides a broader one.** After the upgrade, the broader automations and compliance rules stop running on the devices the empty closer policy covers, and their open compliance alerts close. The device's **Effective Configuration** tab already showed the closer policy as the source. To keep the broader list on those devices, remove the feature from the closer policy instead of leaving it empty. See [Configuration Policies](/features/configuration-policies/#where-a-policy-applies).
+- **Windows PowerShell scripts report their real exit code** once a device's agent updates to 0.131.0: `exit 3010` is 3010, not 1. Success and failure do not change: 0 is success and any other code is a failed run. **Check scripts that have an exit-code severity mapping**, because a key such as `3` or `3010` that never matched on Windows now matches. See [Severity by Exit Code](/features/scripts/#severity-by-exit-code).
+- **Customer portal with Microsoft (Entra) sign-in: run the preflight before you upgrade.** See [customer portal Microsoft sign-in links move to their own table](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table) below.
+- **Bitdefender GravityZone connections: enable the Accounts API on the API key.** Breeze reads the key owner's timezone to store GravityZone times in UTC; without it those times are left blank and **Test connection** notes that the Accounts API is not enabled on the key. A one-time migration clears every stored GravityZone last-seen time and logs the count as a `WARNING`; those endpoints show **Unknown** until the next inventory sync re-reads them. See [Bitdefender GravityZone](/features/edr-provider-framework/#bitdefender-gravityzone).
+- **DNSFilter integrations: add a Policy ID** under **Stored data** on the integration row. Without one, pushing a block or allow-list change fails with an error that asks for it. You do not need to re-create the integration. See [DNS Security](/features/dns-security/).
+
+#### Upgrade order
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. The API serves no requests until the migrations finish, and a rollback to v0.130.0 was not tested.
+2. End long-running and idle-in-transaction database sessions. Five index builds wait for every open transaction (see [Migrations](#migrations) below).
+3. Upgrade the server. Check how your install pins its images with `grep '^BREEZE_API_IMAGE_REF=' .env`:
+   - **Digest-pinned** (the value ends in `@sha256:…`; every `guided-setup.sh` install since v0.112.0): fetch the current `guided-setup.sh` from `main`, then run `bash guided-setup.sh --upgrade 0.131.0`. Don't edit only `BREEZE_VERSION` on a digest-pinned install; that re-pulls the images you already run.
+   - **Tag-form** (the value ends in `:${BREEZE_VERSION}`): set `BREEZE_VERSION=0.131.0`, then run `docker compose pull api web portal && docker compose up -d`. If you run the optional `worker` container, pull and restart it too.
+
+   **Update the API, web, portal and worker containers together.** The policy editor, the flow editor and the **Disconnect** buttons call routes the old API does not have.
+4. `--upgrade` does not change your `docker-compose.yml`. To pick up this release's mappings, take the v0.131.0 Compose files or add the lines yourself (see [Compose file changes](#v01310--mcp-tool-list-default-learned-networks-and-groundwork-switches-mapped)).
+5. Watch the API start log for `[auto-migrate] Applied 20 migration(s)` (from v0.130.0). Let the index builds finish.
+6. Update agents and Breeze Assist in stages. The PowerShell exit codes, the pending-restart fix, the Breeze Assist connection fix, long backup file names, the plaintext connection warning and the Workspace indexing fixes need the 0.131.0 agent or Breeze Assist. With `AGENT_AUTO_PROMOTE=false`, the new agent release is registered but not promoted.
+</Steps>
+
+#### Behaviour changes and feature flags
+
+- **Configuration policies:** new policies start inactive until you **Activate** them. **Managed by** and **Based on** are fixed at the first save; use **Copy** to change them. See [Configuration Policies](/features/configuration-policies/).
+- **Endpoint messages and live chat:** the web build flag `PUBLIC_ENABLE_ENDPOINT_MESSAGING` now defaults on, so the **Send message** entry points and the device **Chat** tab are visible. Nothing reaches a device until the Breeze Assist policy's **Endpoint messaging** switch is on. See [Endpoint messaging and live chat](/features/endpoint-messaging/).
+- **Flows:** one **Automations** sidebar entry replaces the separate Jobs and Flows entries, and old links still work. Breeze AI's `draft_flow` tool now also needs `automations.read`; a custom role that grants `automations.write` without read can no longer draft flows through Breeze AI or MCP until read is added. A `draft_flow` update without `expectedVersion` returns the warning `expected_version_required_soon`, and a later release will refuse it.
+- **SentinelOne and Huntress:** `POST /integration` with `isActive: false` now answers `400`; use `DELETE /integration` to disconnect. EDR coverage figures can drop for an organization whose only EDR integration was disconnected.
+- **MCP:** a new setting on the partner's AI script policy, `mcp_unattended_proposal_max_risk` (`none`, `low` or `medium`; default `none`), caps which reviewed proposals a principal named in `MCP_UNATTENDED_TIER3_PRINCIPALS` may run without a human approval. With the default, none can.
+- **Email:** `EMAIL_DOMAINS_DAILY_SEND_CAP` changes meaning when set above 0. See [Custom sender addresses](/deploy/custom-sender-addresses/).
+- **No flag in this release has to be turned on.**
+
+#### Environment variables
+
+**No new required variables.** The config validator refuses to boot when `LEARNED_NETWORKS_INGEST_ENABLED` or `BREEZE_BROWSER_DESKTOP_ENABLED` is set to something other than a boolean. New optional variables are listed in [Compose file changes](#v01310--mcp-tool-list-default-learned-networks-and-groundwork-switches-mapped) and in [Environment Variables](/deploy/environment/).
+
+#### Migrations
+
+20 idempotent migrations apply on boot when upgrading from v0.130.0 (`[auto-migrate] Applied 20 migration(s)`). No shipped migration was modified, renamed or removed, and none needs superuser rights or a new extension.
+
+- **Five concurrent index builds** (`CREATE INDEX CONCURRENTLY`) on `audit_logs`, `group_membership_log`, `device_hardware` (two) and `backup_snapshots`. They do not block writes, but each reads its whole table and waits for every open transaction. A large `audit_logs` table is usually the longest step. If a boot is interrupted during a build, the next start stops with an error saying the build left an `INVALID` index and names it. Run `DROP INDEX CONCURRENTLY public.<name>;` and start the API again. The `backup_snapshots` build repairs itself on the next start.
+- **Two migrations lock busy tables while they run.** `2027-01-29-100000-learned-networks.sql` adds columns to `devices` and `sites` and holds their locks until it finishes, so device reads and writes, heartbeats included, wait. `2027-01-31-120000-backup-tree-checkpoints.sql` locks the backup snapshot and configuration tables; it waits at most 5 seconds for each lock, and otherwise fails and runs again on the next start. Upgrade when no large backup file-index hydration is running.
+- **The migrating role must own the tables**, as a role that has always run the migrations does. `2027-01-30-160000-mcp-tool-list-mode.sql` fails for a role that does not own `oauth_grants`.
+- **Rows written:** inactive SentinelOne and Huntress secrets are cleared, stored GravityZone last-seen times are cleared once, every existing API key and OAuth connection is set to the `full` MCP tool list, and the final portal identity backfill copies any remaining legacy Microsoft sign-in link.
+- **Rolling back.** Not tested. Rolling forward is the supported path. The cleared integration secrets and GravityZone times do not come back on rollback.
+
+#### Known gaps
+
+Some changes were not verified on real devices or vendor accounts before this release, among them the DNSFilter provider calls against a live account. See Known gaps in the [v0.131.0 release notes](https://github.com/LanternOps/breeze/releases/tag/v0.131.0), which also list every change.
+
+### v0.131.0 — customer portal Microsoft sign-in links move to their own table
+
+This release stops using the old `entra_oid` and `entra_tenant_id` columns on portal logins; Microsoft sign-in links have lived in the identities table since v0.128.0. On start, one migration copies across any link that was never moved. The API log shows `final backfill inserted N identit(ies)` when it copied something, or `inserted 0 identities` when it did not. A later release drops the old columns.
+
+**The API can refuse to start at this migration.** This happens only when a portal login holds an old Microsoft link that no identity reserves, and the login is already linked to a different Microsoft account. The migration does not guess which one is right. The start log shows `portal identity final backfill refused`, and nothing is changed. The migration retries at every start, so the API keeps failing until you repair the rows. To fix it:
+
+<Steps>
+1. Copy the read-only preflight out of the API image. It lives at `./migrations/preflight/` relative to the API image's working directory, not in your install directory. A one-off container reads it even while the API keeps crashing:
+
+   ```bash
+   dc run --rm --no-deps -T --entrypoint cat api ./migrations/preflight/2026-11-21-100000-portal-entra-columns-drop-preflight.sql > portal-entra-preflight.sql
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < portal-entra-preflight.sql
+   ```
+
+   (`dc` stands for `docker compose -f docker-compose.yml --env-file .env`, as in [PostgreSQL 16 to 18](#postgresql-16-to-18).) `psql` does not print the query names. The file prints a one-row `set_config` result, then six result sets in the order `sanity`, `schema_state`, `drift_counts`, `drift_samples`, `blocking_unreserved_pairs` and `fence_writes`. Find `blocking_unreserved_pairs` by its columns, `portal_user_id | org_id | current_identity_id`: it lists every login that blocks the migration. If `sanity` shows `portal_users` of `0` on an install that has portal users, the connection is blind: do not read an empty list as clean. The output names portal user and organization ids, so keep it out of tickets and public issues.
+
+2. For each listed login, decide which Microsoft account should own it, and pick one repair:
+   - **The old link may sign in later as a new login.** Clear it on the login.
+   - **The old link is the right owner.** Point the login's Microsoft row in `portal_user_identities` at it. This sets `subject` to `entra_oid`, and `entra_tenant_id` and the issuer from the old `entra_tenant_id`.
+
+   Disabling the portal login does not clear the refusal.
+
+3. Run the repair in one transaction. **Keep the first statement after `BEGIN`.** The portal tables force row-level security, so a database role that is subject to it and has not elected system scope sees no rows: without that line its `UPDATE` matches zero rows, reports `UPDATE 0`, and the migration refuses again at the next start. A superuser role bypasses row-level security and is unaffected, but keep the line anyway. Replace the placeholder with one `portal_user_id` per run, and keep only the repair you chose:
+
+   ```bash
+   dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' <<'SQL'
+   BEGIN;
+   SELECT set_config('breeze.scope', 'system', true);
+
+   -- Repair A: free the old link
+   UPDATE portal_users
+      SET entra_oid = NULL, entra_tenant_id = NULL
+    WHERE id = '<portal_user_id>';
+
+   -- Repair B: make the old link the login's identity
+   UPDATE portal_user_identities i
+      SET subject = pu.entra_oid,
+          entra_tenant_id = pu.entra_tenant_id,
+          issuer = 'https://login.microsoftonline.com/' || pu.entra_tenant_id || '/v2.0'
+     FROM portal_users pu
+    WHERE pu.id = i.portal_user_id AND i.provider = 'entra'
+      AND pu.id = '<portal_user_id>';
+
+   -- Row-count check, before COMMIT: how many logins still block the migration
+   SELECT count(*) AS still_blocking
+     FROM portal_users pu
+     JOIN portal_user_identities i ON i.portal_user_id = pu.id AND i.provider = 'entra'
+    WHERE pu.entra_oid IS NOT NULL AND pu.entra_tenant_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM portal_user_identities r
+                       WHERE r.issuer = 'https://login.microsoftonline.com/' || pu.entra_tenant_id || '/v2.0'
+                         AND r.subject = pu.entra_oid);
+   COMMIT;
+   SQL
+   ```
+
+   Each `UPDATE` must print `UPDATE 1`. `UPDATE 0` means the scope line did not apply or the id is wrong. `still_blocking` must reach `0` once you have repaired every listed login. If it does not, the transaction has already committed, so run the preflight again and repair what it still lists.
+
+4. Restart the API: `dc up -d api`. The migration runs again, and the log shows `final backfill inserted N identit(ies)` or `inserted 0 identities`.
+</Steps>
+
+**`AUTO_MIGRATE=false`.** The migration does not run by itself, so apply it before the new release serves any portal or add-in traffic. The file is at `./migrations/2027-01-30-140000-portal-identity-final-backfill.sql` in the same image directory (read it out the same way as the preflight); run it with `psql -1` (one transaction) as the database owner, after you have run the preflight above. Running it by hand does not record it as applied, so a later start with `AUTO_MIGRATE=true` runs it again and logs `inserted 0 identities`, which is harmless. Until it has run, the new release no longer reads the old columns. A person whose Microsoft link was never copied to the identities table can then get a **new active login** from the Office add-in, even when an MSP has disabled their original account.
+
+**Rolling back.** Rolling back to v0.130.0 after this release has run is safe for the database, because the migration only adds rows, but it is stricter than a normal rollback. This release no longer clears the old columns when an MSP removes a Microsoft sign-in link, so those logins keep a link v0.130.0 still checks. v0.130.0 then refuses that person's Microsoft sign-in (the add-in exchange answers `provisioning_failed`, portal Microsoft sign-in answers `identity_conflict`) instead of creating a login, and its daily drift job reports the rows. Nothing is deleted. To let that person sign in again, clear the old link on their login with Repair A above. Take the `portal_user_id` from the `missing_identity` rows of the preflight's `drift_samples` result.
+
+**More than one API instance?** Do not skip this release. Upgrade every API and `worker` instance to it before you take the release that drops the columns. An older instance still running after the drop would fail when it writes those columns.
+
+### v0.130.0 — ticket import wizard, reinstall reattach, portal Entra SCIM, remote desktop fixes, PostgreSQL 17 and 18
+
+No breaking changes. Several defaults changed (see Behaviour changes below), and many fixes need the 0.130.0 agent.
+
+<Aside type="caution" title="First boot builds six indexes concurrently">
+  Three of this release's migrations build six indexes with `CREATE INDEX CONCURRENTLY` on tables that grow with history: `agent_health_observations`, `software_inventory_observations`, `device_boot_metrics`, `device_hardware_events`, `spc_results` and `alerts`. Reads and writes continue during the builds, but on an install with a long history the first boot can take minutes, and the database needs free disk for the new indexes.
+
+  **Do not restart the API mid-migration.** If a build is interrupted, the next start stops with `INVALID index(es): <name>`. Run `DROP INDEX CONCURRENTLY public.<name>;` for each index it names, then start the API again; the migration rebuilds it.
+</Aside>
+
+**Upgrade order.**
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. A rollback to v0.129.0 was not tested (see Migrations below).
+2. Check free disk on the database volume for the new indexes.
+3. Upgrade the server. Check how your install pins its images with `grep '^BREEZE_API_IMAGE_REF=' .env`:
+   - **Digest-pinned** (the value ends in `@sha256:…`; every `guided-setup.sh` install since v0.112.0): fetch the current `guided-setup.sh` from `main`, then run `bash guided-setup.sh --upgrade 0.130.0`. It also copies the verified release manifest pair into the binaries volume. Don't edit only `BREEZE_VERSION` on a digest-pinned install; that re-pulls the images you already run.
+   - **Tag-form** (the value ends in `:${BREEZE_VERSION}`): set `BREEZE_VERSION=0.130.0`, then run `docker compose pull api web portal && docker compose up -d`. If you run the optional `worker` container, pull and restart it too.
+
+   **Update the API, web, portal and worker containers together.** After the migration, an API still on v0.129.0 fails portal-user disable and reactivate, so every API instance must run 0.130.0 before an MSP uses either. The ticket import wizard, the SCIM panel, the reattach dialog and the Wake-on-LAN tab call routes the old API does not have.
+4. `--upgrade` does not change your `docker-compose.yml`. To pick up this release's mappings and the `postgres` service changes, take the v0.130.0 Compose files or add the lines yourself (see [Compose file changes](#v01300--postgresql-data-directory-pinned-and-a-second-data-volume)). A value only in `.env` does not reach the container. **Already on PostgreSQL 18 with your volume at `/var/lib/postgresql`:** read [Already running 18 with the upstream volume layout](#already-running-18-with-the-upstream-volume-layout) before you take the new `postgres` block.
+5. Watch the API start log for `[auto-migrate] Applied 25 migration(s)` (from v0.129.0). Let the index builds finish.
+6. Update agents in stages, and install the new Breeze Viewer. The remote desktop fixes, network filter detection, Wake-on-LAN readiness, the OS-disk usage column and the backup and agent fixes need the 0.130.0 agent; several remote desktop fixes also need the new Viewer. With `AGENT_AUTO_PROMOTE=false`, the new agent release is registered but not promoted.
+</Steps>
+
+**Air-gapped or `BINARY_SOURCE=local` installs without `guided-setup.sh`** must stage `release-artifact-manifest.json` and its `.ed25519` signature at the root of the binaries volume. This was already required; the API now names the missing file and links [Binaries](/deploy/binaries/) when it is absent.
+
+#### PostgreSQL 17 and 18
+
+PostgreSQL 17 and 18 are now tested and supported; the default image stays 16. Do not change the major version by editing `POSTGRES_IMAGE_REF` on an existing install. Follow [PostgreSQL 16 to 18](#postgresql-16-to-18), which restores into the second data volume and keeps the old one as the rollback. A new install may set a reviewed pg17 or pg18 image before its first start.
+
+#### Behaviour changes and feature flags
+
+- **Cmd+K searches every customer by default** and ranks the header-selected customer first. **This customer only** restores the old filter.
+- **AI and MCP tools refuse arguments they do not define**, naming the unknown key. An integration that sends extra or misspelled keys now gets an error.
+- **MCP and API-key callers with `ENABLE_2FA` on** get `MFA_REQUIRED` for MFA-gated actions, and fully gated tools leave `tools/list`. The highest-risk AI tool tier is refused instead of offered for approval.
+- **Bounded AI device notes and run-mode check-ins no longer raise approval cards.** Actions a check-in proposes still need approval. Device notes written over MCP, unattended grants or flow steps are capped at 200 characters, 30-day expiry and 8 active per device.
+- **Integration Test** stores nothing and is rate limited (`429` with `Retry-After` past 5 tests a minute per user or 10 per organization). Discord accepts only `discord.com` webhook URLs.
+- **Reports:** the Executive Summary health score is the share of devices seen in the last 7 days; a Security Posture GOOD or STRONG score is held at FAIR while critical patches or vulnerabilities are open or a device is unprotected; report PDFs follow the partner's document page size and date format; devices with no data are "not assessed".
+- **Tickets:** the autoresponse cap is 5 per sender per partner per hour (it was 1 per sender per day, shared across partners). Reply-header threading matches only public links from inbound mail and the Outlook add-in. With `EMAIL_PROVIDER=mailgun`, cc recipients start to receive mail.
+- **Compliance:** registry and config checks a device is not probed for are **Not assessed** and raise no alert or remediation. The heartbeat probe list now includes active configuration-policy compliance rules.
+- **Backup:** online-only OneDrive placeholders are skipped with a job warning. Verification results carry `filesUnchecked` and a `storage_session_lost` reason. Status views add an `overdue` bucket.
+- **Windows agent uninstall** reports its result after the teardown finishes, not when it starts.
+- **macOS agents below a release's minimum macOS (currently 12.0)** stay on their current agent, and the pkg refuses to install below the floor. From v0.131.0, macOS agent assets without a signed minimum-OS value are refused at sync; the [self-host signing template](/deploy/sign-your-own-packages/) already includes it.
+- **Network proxy tunnels** queue a burst for up to 5 seconds (96 waiters), then answer `429` with `Retry-After`.
+- **`BINARY_SOURCE=github`:** boot sync retries transient network failures in the background for about 15.5 minutes, then logs the manual `sync-github` command. During a read-only database episode, `/health/ready` reports `binarySyncPending: true` until the sync can run.
+- **Database-only restores:** boot creates `breeze_audit_admin` and `breeze_search` if missing. On managed Postgres without the privilege, it logs the `GRANT` to run.
+- **New partners** get their region's document page size (Letter for the US and Canada, A4 elsewhere). Existing partners keep their stored size.
+- **Customer portal:** directory deprovisioning is report-only until `PORTAL_DIRECTORY_DEPROVISION_ENFORCE=true`. Reactivating a portal user who has no usable credential answers `409 PORTAL_ACCOUNT_RESTORE_SIGN_IN_FIRST`.
+- **Wake-on-LAN:** devices with no Wake-on-LAN policy are unchanged. See [Wake-on-LAN policy and readiness](/features/remote-access/#wake-on-lan-policy-and-readiness-v01300).
+- **Groundwork stays off:** TPM attestation (`TPM_ATTESTATION_ENABLED=false`), network isolation release tokens (leave `NETWORK_ISOLATION_TOKEN_SIGNING_KEY` unset), and the read-only vendor observe steps (`BREEZE_VENDOR_CANARY_PARTNER_IDS` empty). The vendor-updates observe step needs the 0.131.0 agent.
+- **Wisp** stays Breeze Cloud only (`BREEZE_WISP_ENABLED`, default `false`).
+- **No flag in this release has to be turned on.**
+
+#### Environment variables
+
+**No new required variables.** The config validator refuses to boot only when one of `TPM_ATTESTATION_ENABLED`, `NETWORK_ISOLATION_TOKEN_SIGNING_KEY`, `BREEZE_VENDOR_CANARY_PARTNER_IDS`, `BREEZE_VENDOR_CANARY_DISABLED` or `PARTNER_TRUST_FRAUD_FLAGS_ENABLED` is set to a malformed value. New optional variables are listed in [Compose file changes](#v01300--directory-deprovisioning-groundwork-switches-ticket-import-limits-snapshot-cleanup-worker-metrics-route), and the retention ones in [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs). Nothing in the retention set deletes rows until you set its `_ENFORCE=true`; [Reclaiming disk after retention](/deploy/reclaiming-disk-after-retention/) covers `pg_repack` once you do.
+
+#### Migrations
+
+25 idempotent migrations apply on boot when upgrading from v0.129.0 (`[auto-migrate] Applied 25 migration(s)`). No shipped migration was modified, renamed or removed, and none needs superuser or extra privileges.
+
+- **Concurrent index builds** (see the caution above): `2027-01-25-110000-observation-retention-indexes`, `2027-01-27-140000-export-dataset-reliability-indexes` and `2027-01-27-150000-export-dataset-alert-index`.
+- **A plain index build:** `2027-01-27-130000-ai-analysis-run-lineage` builds two partial indexes on `ai_agent_runs` without `CONCURRENTLY` and holds an exclusive lock on that table for the whole file. On a large `ai_agent_runs` table, upgrade at a quiet time.
+- **Rows rewritten:** `2027-01-24-230000-vulnerabilities-severity-lowercase` lowercases `severity` on the CVE catalog in one `UPDATE` and logs the row count. `2027-01-24-200000-portal-directory-deprovisioning` marks already-disabled portal users as disabled by the MSP.
+- **Constraint validation scans** (writes continue): the `remote_sessions` end-reason CHECK and four CHECKs on `device_hardware`.
+- **Short locks under a 5-second lock timeout** on `device_disks` and `partners`. If a long transaction holds a conflicting lock, the migration fails, the API exits, and the file runs cleanly on the next start.
+- **New tables** `portal_scim_tokens`, `portal_directory_runs`, `portal_directory_actions` and `partner_billing_fraud_flags` enable and force row-level security in the file that creates them.
+- **Other additions** are nullable columns, columns with a constant default, CHECK changes and one enum value (`config_feature_type` gains `wake_on_lan`, which a rollback cannot remove). `partners.document_page_size` becomes nullable with no default.
+- **Rolling back.** Not tested. A v0.129.0 API on the upgraded database fails MSP portal-user disable and reactivate. Rolling forward is the supported path; restore the pre-upgrade backup if you must go back.
+
+#### Known gaps
+
+Not verified on real hardware or accounts before this release:
+
+- **macOS:** the Apple Silicon upgrade-in-place leg (Intel passed with no permission prompt); remote desktop double-click; Breeze Assist labels in Portuguese; the HiDPI half of mid-session resolution changes; the helper's self-restart on a stale Screen Recording grant. The Local Network prompt on update is still open.
+- **Windows:** agent self-uninstall, sign-in screen capture, the YARA rule-cache exclusion, OneDrive placeholder files with a Microsoft account, and the agent half of several remote desktop and Breeze Viewer fixes. Viewer clipboard passed most cases; one case is intermittent.
+- **Hardware vendors:** the HP, Lenovo and Surface observe steps.
+- **Linux:** Wayland capture (still unsupported) and read-only root filesystems.
+- **Built-in H.264 encoder fallback** ([#11639](https://github.com/LanternOps/breeze/issues/11639)): a fix landed; picture quality after a burst on a static screen is unconfirmed.
+- **External accounts:** Entra SCIM, directory deprovisioning against live Entra or Google directories, Zammad import against a live instance, TD SYNNEX price-file staleness and Microsoft 365 Admin actions. Start with a dry run and a test user.
+- **Portal Sign in with Google** ships switched off.
+- **The [PostgreSQL 16 to 18](#postgresql-16-to-18) runbook** was not run on a real self-hosted volume. Rehearse it on a copy first.
+
+See the [v0.130.0 release notes](https://github.com/LanternOps/breeze/releases/tag/v0.130.0) for the full list of changes.
 
 ### v0.128.0 — customer portal sign-up options, remote access tool alerts, Wisp check-ins, partner-wide installers
 

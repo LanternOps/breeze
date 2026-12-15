@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -1683,3 +1684,131 @@ describe('manifestToCommandResult originalPath (D12 reconcile path)', () => {
   });
 });
 
+describe('manifestToCommandResult — Hyper-V kinds (#13125 W05a)', () => {
+  const FIXTURE_TEXT = readFileSync(
+    new URL('../../../../packages/shared/src/validators/__fixtures__/hyperv-checkpoint-manifest.v1.json', import.meta.url),
+    'utf8',
+  );
+
+  it('adopts a hyperv_checkpoint manifest with its kind, VM identity and vtpm', async () => {
+    const { manifestToCommandResult } = await import('./backupSnapshotReconcile');
+    const fixture = JSON.parse(FIXTURE_TEXT) as { id: string; files: unknown[]; vtpm: boolean };
+    expect(fixture.vtpm).toBe(true);
+    const result = await manifestToCommandResult({
+      snapshotId: fixture.id,
+      manifest: FIXTURE_TEXT,
+      matchedBy: 'job-snapshot-id',
+    });
+    expect(result.backupType).toBe('application');
+    expect(result.metadata).toMatchObject({
+      backupKind: 'hyperv_checkpoint',
+      vmName: 'APP01',
+      vmId: '9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59',
+      checkpointSchemaVersion: 1,
+      vtpm: true,
+      reconciledFromStorage: true,
+    });
+    // Every file of the graph is carried for the index, the extra keys aside.
+    expect(result.snapshot?.files).toHaveLength(fixture.files.length);
+  });
+
+  it('keeps the fields through the projection', async () => {
+    const { reconcileManifestFieldsSchema } = await import('./backupSnapshotReconcile');
+    const all = {
+      backupKind: 'hyperv_checkpoint',
+      vmId: '9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59',
+      vmName: 'APP01',
+      exportRoot: 'APP01',
+      checkpointSchemaVersion: 1,
+      vtpm: false,
+    };
+    const parsed = reconcileManifestFieldsSchema.safeParse(all);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toMatchObject(all);
+
+    const malformed = reconcileManifestFieldsSchema.safeParse({ ...all, vtpm: 'yes', checkpointSchemaVersion: '1', vmId: 7 });
+    expect(malformed.success).toBe(true);
+    expect(malformed.data?.vtpm).toBeUndefined();
+    expect(malformed.data?.checkpointSchemaVersion).toBeUndefined();
+    expect(malformed.data?.vmId).toBeUndefined();
+    expect(malformed.data).toMatchObject({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' });
+  });
+
+  it('drops a malformed vtpm in a stored manifest instead of failing the adoption', async () => {
+    const { manifestToCommandResult } = await import('./backupSnapshotReconcile');
+    const fixture = JSON.parse(FIXTURE_TEXT) as Record<string, unknown>;
+    const result = await manifestToCommandResult({
+      snapshotId: fixture.id as string,
+      manifest: JSON.stringify({ ...fixture, vtpm: 'yes' }),
+      matchedBy: 'job-snapshot-id',
+    });
+    expect(result.metadata).toMatchObject({ backupKind: 'hyperv_checkpoint', vmName: 'APP01' });
+    expect(result.metadata).not.toHaveProperty('vtpm');
+  });
+
+  it('infers hyperv_export from an export manifest', async () => {
+    const { manifestToCommandResult } = await import('./backupSnapshotReconcile');
+    const id = 'snapshot-20260909T191735Z-aaaaaaaa';
+    const manifest = {
+      id,
+      vmName: 'APP02',
+      timestamp: '2026-09-09T19:17:35Z',
+      consistencyType: 'application',
+      exportRoot: 'APP02',
+      size: 10,
+      files: [{
+        sourcePath: 'APP02/Virtual Hard Disks/APP02.vhdx',
+        backupPath: `snapshots/${id}/files/APP02/Virtual Hard Disks/APP02.vhdx`,
+        size: 10,
+        modTime: '2026-09-09T19:17:35Z',
+      }],
+    };
+    const result = await manifestToCommandResult({ snapshotId: id, manifest: JSON.stringify(manifest), matchedBy: 'job-snapshot-id' });
+    expect(result.backupType).toBe('application');
+    expect(result.metadata).toMatchObject({ backupKind: 'hyperv_export', vmName: 'APP02' });
+    expect(result.metadata).not.toHaveProperty('vtpm');
+    expect(result.metadata).not.toHaveProperty('vmId');
+  });
+
+  it("leaves a file-backup manifest's metadata as before", async () => {
+    const { manifestToCommandResult } = await import('./backupSnapshotReconcile');
+    const id = 'snapshot-20260909T191735Z-bbbbbbbb';
+    const manifest = {
+      id,
+      timestamp: '2026-09-09T19:17:35Z',
+      size: 10,
+      files: [{ sourcePath: 'C:\\x', backupPath: `snapshots/${id}/files/path_0/x.gz`, size: 10, modTime: '2026-09-09T19:17:35Z' }],
+    };
+    const result = await manifestToCommandResult({ snapshotId: id, manifest: JSON.stringify(manifest), matchedBy: 'job-snapshot-id' });
+    expect(result.backupType).toBeUndefined();
+    expect(Object.keys(result.metadata ?? {}).sort()).toEqual(
+      ['reconcileMatchedBy', 'reconciledAt', 'reconciledFromStorage', 'storagePrefix'].sort(),
+    );
+  });
+
+  it('never reads a manifest with a malformed backupKind as an export', async () => {
+    const { manifestToCommandResult } = await import('./backupSnapshotReconcile');
+    const id = 'snapshot-20260909T191735Z-cccccccc';
+    const manifest = {
+      id,
+      backupKind: 7,
+      vmName: 'APP02',
+      exportRoot: 'APP02',
+      timestamp: '2026-09-09T19:17:35Z',
+      size: 10,
+      files: [{ sourcePath: 'APP02/a.vhdx', backupPath: `snapshots/${id}/files/APP02/a.vhdx`, size: 10, modTime: '2026-09-09T19:17:35Z' }],
+    };
+    const result = await manifestToCommandResult({ snapshotId: id, manifest: JSON.stringify(manifest), matchedBy: 'job-snapshot-id' });
+    expect(result.backupType).toBeUndefined();
+    expect(result.metadata).not.toHaveProperty('backupKind');
+    expect(result.metadata).not.toHaveProperty('vmName');
+  });
+
+  it('does not take a vmName alone for a Hyper-V kind', async () => {
+    const { reconciledHypervIdentity } = await import('./backupSnapshotReconcile');
+    expect(reconciledHypervIdentity({ vmName: 'APP01' })).toBeNull();
+    expect(reconciledHypervIdentity({ backupKind: 'hyperv_checkpoint' })).toBeNull();
+    expect(reconciledHypervIdentity({ backupKind: 'mssql_database', vmName: 'APP01', exportRoot: 'x' })).toBeNull();
+    expect(reconciledHypervIdentity({ exportRoot: 'APP01', vmName: 'APP01' })).toEqual({ backupKind: 'hyperv_export', vmName: 'APP01' });
+  });
+});

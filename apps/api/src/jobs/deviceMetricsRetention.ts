@@ -13,30 +13,33 @@
  * Pruning relies on `device_metrics_timestamp_brin_idx`
  * (migration 2026-07-29-timeseries-retention-brin); without it the predicate
  * plans a Seq Scan per batch.
+ *
+ * Every device adds one row a minute at the default heartbeat (1,440 a day), so
+ * a fleet past about 7,000 devices adds more than one capped run removes. When
+ * a run stops at the batch cap with rows left, it queues one follow-up of itself
+ * after FOLLOW_UP_DELAY_MS, up to MAX_FOLLOW_UPS a chain; past that the
+ * remainder waits for the next scheduled run and the backlog warning fires.
  */
 
 import { Job, Queue, Worker } from 'bullmq';
 import { sql } from 'drizzle-orm';
 
-import * as dbModule from '../db';
-import { extractRowCount } from '../db/rowCount';
 import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
-
-const { db } = dbModule;
-const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
-  if (typeof dbModule.withSystemDbAccessContext !== 'function') {
-    throw new Error('[DeviceMetricsRetention] withSystemDbAccessContext is not available — DB module may not have loaded correctly');
-  }
-  return dbModule.withSystemDbAccessContext(fn);
-};
+import { jobRetentionDays, nextRetentionFollowUp, pruneInCtidBatches, warnOnRetentionBacklog } from './retentionBatch';
 
 const QUEUE_NAME = 'device-metrics-retention';
 const BATCH_SIZE = 10000;
+/** Batches per run (10,000,000 rows); a larger backlog drains over later runs. */
+const MAX_BATCHES = 1000;
 const MAX_RETENTION_DAYS = 365;
+/** Follow-up runs a scheduled run may chain (24 runs a day, 240,000,000 rows). */
+const MAX_FOLLOW_UPS = 23;
+const FOLLOW_UP_DELAY_MS = 5 * 60 * 1000;
+const FOLLOW_UP_JOB_NAME = 'cleanup-follow-up';
 
 export function clampRetentionDays(value: number): number {
   return Math.min(MAX_RETENTION_DAYS, Math.max(1, value));
@@ -64,7 +67,11 @@ export function resolveRetentionDays(raw: string | undefined, fallback: number):
 
 const DEFAULT_RETENTION_DAYS = resolveRetentionDays(process.env.DEVICE_METRICS_RETENTION_DAYS, 30);
 
-type RetentionJobData = { retentionDays?: number };
+type RetentionJobData = {
+  retentionDays?: number;
+  /** Position in a follow-up chain; absent on the scheduled run. */
+  followUp?: number;
+};
 
 let retentionQueue: Queue<RetentionJobData> | null = null;
 let retentionWorker: Worker<RetentionJobData> | null = null;
@@ -76,36 +83,74 @@ export function getDeviceMetricsRetentionQueue(): Queue<RetentionJobData> {
   return retentionQueue;
 }
 
+/**
+ * Queue the next run of a chain. One chain at a time: a run that finds a
+ * follow-up already waiting queues nothing, and each follow-up's job id is its
+ * chain position, so two runs racing to queue the same position queue it once.
+ * The id is freed when the follow-up finishes. A failure to queue is reported,
+ * not thrown: the rows this run deleted are already gone, and the next
+ * scheduled run picks up the remainder.
+ */
+async function queueFollowUp(position: number, retentionDays: number): Promise<boolean> {
+  try {
+    const queue = getDeviceMetricsRetentionQueue();
+    const pending = await queue.getJobs(['waiting', 'delayed', 'prioritized']);
+    if (pending.some((job) => job?.name === FOLLOW_UP_JOB_NAME)) {
+      console.log('[DeviceMetricsRetention] A follow-up run is already waiting; not starting another chain');
+      return false;
+    }
+    await queue.add(
+      FOLLOW_UP_JOB_NAME,
+      // The window this chain started with travels on: a follow-up consumed by
+      // a process configured differently keeps the requested window.
+      { followUp: position, retentionDays },
+      {
+        jobId: `${QUEUE_NAME}-follow-up-${position}`,
+        delay: FOLLOW_UP_DELAY_MS,
+        removeOnComplete: true,
+        removeOnFail: true,
+      },
+    );
+    return true;
+  } catch (err) {
+    console.error(`[DeviceMetricsRetention] Failed to queue follow-up run ${position}:`, err);
+    captureException(err);
+    return false;
+  }
+}
+
 export function createDeviceMetricsRetentionWorker(): Worker<RetentionJobData> {
   return new Worker<RetentionJobData>(
     QUEUE_NAME,
     async (job: Job<RetentionJobData>) => {
-      return runWithSystemDbAccess(async () => {
-        const retentionDays = clampRetentionDays(job.data.retentionDays ?? DEFAULT_RETENTION_DAYS);
-        // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
-        const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
-        const startedAt = Date.now();
+      // No context wrapper: pruneInCtidBatches commits each batch in its own
+      // short system transaction (see retentionBatch.ts), and a run stops
+      // after MAX_BATCHES, leaving the rest for a follow-up run.
+      const retentionDays = jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
+      // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
+      const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+      const startedAt = Date.now();
 
-        let deleted = 0;
-        for (;;) {
-          const result = await db.execute(sql`
-            DELETE FROM device_metrics
-            WHERE ctid IN (
-              SELECT ctid FROM device_metrics
-              WHERE "timestamp" < ${cutoff}
-              LIMIT ${BATCH_SIZE}
-            )
-          `);
-          const n = extractRowCount(result);
-          deleted += n;
-          if (n < BATCH_SIZE) break;
-        }
-
-        const durationMs = Date.now() - startedAt;
-        console.log(`[DeviceMetricsRetention] Pruned ${deleted} device metrics older than ${retentionDays} days in ${durationMs}ms`);
-        recordRetentionRun('device_metrics_retention', { rowsDeleted: deleted });
-        return { retentionDays, deleted, durationMs };
+      const result = await pruneInCtidBatches({
+        table: 'device_metrics',
+        where: sql`"timestamp" < ${cutoff}`,
+        batchSize: BATCH_SIZE,
+        maxBatches: MAX_BATCHES,
+        label: 'deviceMetricsRetention.prune',
       });
+      const deleted = result.deleted;
+
+      const durationMs = Date.now() - startedAt;
+      console.log(`[DeviceMetricsRetention] Pruned ${deleted} device metrics older than ${retentionDays} days in ${durationMs}ms`);
+      warnOnRetentionBacklog('[DeviceMetricsRetention]', 'device_metrics', result);
+      recordRetentionRun('device_metrics_retention', { rowsDeleted: deleted, incomplete: result.hasMore });
+
+      const nextPosition = result.hasMore ? nextRetentionFollowUp(job.data.followUp, MAX_FOLLOW_UPS) : null;
+      const followUpQueued = nextPosition !== null ? await queueFollowUp(nextPosition, retentionDays) : false;
+      if (followUpQueued) {
+        console.log(`[DeviceMetricsRetention] Rows remain; queued follow-up run ${nextPosition} of at most ${MAX_FOLLOW_UPS}`);
+      }
+      return { retentionDays, deleted, durationMs, batches: result.batches, hasMore: result.hasMore, followUpQueued };
     },
     { connection: getBullMQConnection(), concurrency: 1 }
   );
@@ -154,3 +199,5 @@ export async function shutdownDeviceMetricsRetention(): Promise<void> {
   if (retentionWorker) { await retentionWorker.close(); retentionWorker = null; }
   if (retentionQueue) { await retentionQueue.close(); retentionQueue = null; }
 }
+
+export const __testOnly = { BATCH_SIZE, MAX_BATCHES, MAX_FOLLOW_UPS, FOLLOW_UP_DELAY_MS };

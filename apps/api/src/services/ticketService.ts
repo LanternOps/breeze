@@ -2,7 +2,7 @@ import { and, asc, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne
 import { nanoid } from 'nanoid';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { matchContactByEmail } from './contacts/crud';
-import { auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
+import { assistRequests, auditLogs, tickets, ticketComments, ticketAlertLinks, organizations, alerts, devices, users, ticketCategories, portalUsers, contacts, ticketStatusEnum, ticketSourceEnum, ticketOutbox, ticketDrafts, actionIntents, aiAgentRuns, deviceVulnerabilities, type TicketOutboxEvent } from '../db/schema';
 import { serviceDeliverableOccurrences } from '../db/schema/serviceDeliverables';
 import { allocateInternalTicketNumber } from './ticketNumbers';
 import { emitTicketEvent } from './ticketEvents';
@@ -26,7 +26,9 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, TicketType } from '@breeze/shared';
+import { noteAssistStaffActivity } from './assistRequests/activity';
+import { touchTicketForPublicReply } from './ticketReplyActivity';
+import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -42,6 +44,8 @@ import {
 import { resolveBusinessCalendar } from './businessCalendars/resolve';
 import { evaluateRoutingRules, type RoutingOutcome } from './ticketRouting/evaluate';
 import { calendarPatchForOrgMove } from './businessCalendars/reresolve';
+import { classifyDraftSend } from './ticketDraftOutcome';
+import { deviceLinkStampFor, derivedRequesterVerification } from './ticketLinkProvenance';
 
 export type { OpenWindow, TicketWriteMode } from './ticketWriteMode';
 
@@ -74,11 +78,17 @@ export type TicketServiceErrorCode =
   // portal LOGIN codes above so a caller can tell which of the two it fumbled.
   | 'REQUESTER_CONTACT_NOT_FOUND'
   | 'REQUESTER_CONTACT_WRONG_ORG'
+  // AI-run helpdesk loop W03: a device confirm whose device changed since the
+  // technician saw it (confirmTicketDevice's compare-and-set).
+  | 'TICKET_DEVICE_CHANGED'
   | 'CATEGORY_NOT_FOUND'
   | 'CATEGORY_WRONG_PARTNER'
   | 'TICKET_PARTNER_UNRESOLVABLE'
   | 'INVALID_TRANSITION'
   | 'CONCURRENT_MODIFICATION'
+  // A portal customer's edit or delete of their own reply after support (or
+  // anyone other than the customer) has answered it.
+  | 'STAFF_REPLIED'
   | 'STATUS_NOT_FOUND'
   | 'STATUS_INACTIVE'
   | 'INVALID_INPUT'
@@ -105,6 +115,12 @@ export type TicketServiceErrorCode =
   // #8313 W1: an imported file claimed with a stored type outside the
   // allowlist and application/octet-stream (spec 2026-10-19 §4.4).
   | 'IMPORT_ATTACHMENT_TYPE_INVALID'
+  // AI-run helpdesk loop W06 (#4176): a reply intent on anything but a public
+  // AI reply by its run; a public AI comment without one; an edit of a sent
+  // AI reply.
+  | 'REPLY_INTENT_NOT_ALLOWED'
+  | 'REPLY_INTENT_REQUIRED'
+  | 'AI_REPLY_IMMUTABLE'
   // Partner API alert-origin create errors, thrown inside the create transaction.
   | 'partner_alert_not_found'
   | 'partner_ticket_alert_org_mismatch';
@@ -122,7 +138,7 @@ export class TicketServiceError extends Error {
 }
 
 /** Where a `'system'` ticket write comes from — a pipeline, never a person. */
-export type TicketSystemSource = 'inbound_email' | 'caller_verification' | 'planned_work' | 'ai_operator' | 'scheduler' | 'trust_center';
+export type TicketSystemSource = 'inbound_email' | 'caller_verification' | 'planned_work' | 'ai_operator' | 'scheduler' | 'trust_center' | 'assist';
 
 /**
  * Who is behind a ticket write — a discriminated union, so every consumer
@@ -251,10 +267,13 @@ export function actorEventIdentity(actor: TicketActor): { actorUserId: string | 
  *
  * A `'system'` actor keeps the `'user'` origin default on purpose: the inbound
  * reopen writes its status-change feed row in the same transaction (same
- * `created_at`) as the customer's comment, and a non-'user' row would count as
- * agent activity in the helpdesk loop guard
- * (`humanCommentIsNewerThanAgentActivity`, strict `>`) and suppress the
- * helpdesk agent's reply to that customer comment. A service principal has no
+ * `created_at`) as the customer's comment, and before #13952 any non-'user'
+ * row counted as agent activity in the helpdesk loop guard
+ * (`humanCommentIsNewerThanAgentActivity`, strict `>`) and would have
+ * suppressed the helpdesk agent's reply to that customer comment. Since
+ * #13952 the guard also ignores a run-less 'system' row, so that coupling no
+ * longer forces the choice; the 'user' origin is kept so this change stays
+ * scoped to the guard. A service principal has no
  * such coupling and IS tagged — suppressing the helpdesk agent after an
  * external system's write is the intended fail-closed default.
  */
@@ -278,6 +297,16 @@ export function actorAuthorFields(actor: TicketActor): {
       return { userId: null, authorName: actor.name ?? null, authorType: 'internal', originPrincipalKind: 'user', originPrincipalId: null };
     case 'service_principal':
       return { userId: null, authorName: actor.name, authorType: 'internal', originPrincipalKind: 'service_principal', originPrincipalId: actor.principalId };
+  }
+}
+
+function actorCommentRole(actor: TicketActor) {
+  switch (actor.kind) {
+    case 'ai_agent': return 'ai_assistant';
+    case 'system': return 'system';
+    case 'portal_user': return 'participant';
+    case 'user':
+    case 'service_principal': return 'technician';
   }
 }
 
@@ -445,8 +474,9 @@ export function importRowStamp(mode: TicketWriteMode): { createdAt?: Date; migra
 }
 
 /**
- * The `ticket.commented` outbox row for a comment inserted outside this file —
- * the email-authored writer (`inboundEmail/emailComments.ts`, #8326). Same
+ * The `ticket.commented` outbox row for a customer's reply inserted outside
+ * this file. Assist replies write this row before scheduling their inbound
+ * event. Email and portal replies use `announceCustomerComment` below. Same
  * payload as every comment writer here: ids only, with the origin read off the
  * stored row so the webhook says what the Partner API feed says. Same
  * transaction rule as `writeTicketOutbox`: call it on the ambient `db`, inside
@@ -463,6 +493,62 @@ export async function writeTicketCommentedOutbox(input: {
   await writeTicketOutbox(input.orgId, input.ticketId, 'ticket.commented', {
     commentId: input.commentId,
     isPublic: input.isPublic,
+    originPrincipalKind: input.originPrincipalKind,
+    originPrincipalId: input.originPrincipalId,
+  });
+}
+
+/** Internal reply signal. Write on the ambient transaction with the message, using only ids and the channel. */
+export async function writeRequesterRepliedOutbox(input: {
+  orgId: string;
+  ticketId: string;
+  commentId: string | null;
+  previousTicketId: string | null;
+  channel: 'assist' | 'email' | 'portal';
+  liveUserId: string | null;
+}): Promise<void> {
+  const { orgId, ticketId, commentId, previousTicketId, channel, liveUserId } = input;
+  await writeTicketOutbox(orgId, ticketId, 'ticket.requester_replied', {
+    commentId, previousTicketId, channel, liveUserId,
+  });
+}
+
+/**
+ * The two signals a customer-authored public comment raises (#4176 W02): the
+ * queue event marked inbound, which the notify worker never echoes back to the
+ * requester, and the `ticket.commented` outbox row, which reaches AI triage,
+ * webhooks, automations and flows. Used by the email-authored writer and the
+ * portal comment route.
+ *
+ * The outbox row is written on the ambient `db`, so call this inside the
+ * transaction that inserted the comment: the row commits or rolls back with it.
+ * The queue event is enqueued at once, is not transactional, and swallows its
+ * own errors (`emitTicketEvent`); the notify worker does nothing for an inbound
+ * `ticket.commented` beyond skipping the echo. `orgId` is the ticket row's org.
+ * Callers pass the origin the stored row carries (for a portal insert, the
+ * column defaults).
+ */
+export async function announceCustomerComment(input: {
+  ticketId: string;
+  orgId: string;
+  partnerId: string | null;
+  commentId: string;
+  originPrincipalKind: string;
+  originPrincipalId: string | null;
+}): Promise<void> {
+  await emitTicketEvent({
+    type: 'ticket.commented',
+    ticketId: input.ticketId,
+    orgId: input.orgId,
+    partnerId: input.partnerId,
+    actorUserId: null,
+    payload: { commentId: input.commentId, isPublic: true, inbound: true },
+  });
+  await writeTicketCommentedOutbox({
+    orgId: input.orgId,
+    ticketId: input.ticketId,
+    commentId: input.commentId,
+    isPublic: true,
     originPrincipalKind: input.originPrincipalKind,
     originPrincipalId: input.originPrincipalId,
   });
@@ -542,6 +628,7 @@ export async function addCallerVerificationSystemComment(input: {
     return;
   }
   const [comment] = await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId: ticket.id,
     userId: null,
     portalUserId: null,
@@ -697,6 +784,7 @@ export async function revalidateTicketAssignee(
   if (!updated) throw new TicketServiceError('Ticket was modified concurrently', 409, 'CONCURRENT_MODIFICATION');
   const audit = actorAuditIdentity(actor);
   await connection.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'assignment',
@@ -1006,6 +1094,8 @@ export async function assertCategoryInPartner(categoryId: string, partnerId: str
 
 interface BaseCreateTicketInput {
   orgId: string;
+  /** Service-only. A technician starting an Assist request owes no first response. */
+  responseTarget?: 'none';
   /**
    * The canonical requester PERSON (#3258 W03). Independent of `submittedBy`,
    * which names the optional portal LOGIN: an inbound email has a contact and
@@ -1046,6 +1136,19 @@ interface BaseCreateTicketInput {
    * (today's behaviour). Service-internal: not on any HTTP schema.
    */
   continuationOfTicketId?: string;
+  /**
+   * AI-run helpdesk loop W03 (W00 C5): how `deviceId` was chosen. Absent with a
+   * deviceId stamps 'unknown' (fail closed); import mode always stamps
+   * 'import'. Never derived from the actor kind: an attended Wisp chat runs as
+   * a 'user' actor but passes 'ai'. Service-internal: not on any HTTP schema.
+   */
+  deviceLinkSource?: DeviceLinkSource;
+  /**
+   * W03: only the portal create route ('portal_user') and inbound email pass
+   * this. Absent -> derivedRequesterVerification (staff_selected or none).
+   * Service-internal: not on any HTTP schema.
+   */
+  requesterVerification?: RequesterVerification;
 }
 
 export type TicketWorkKind = 'support' | 'deliverable' | 'project_task';
@@ -1059,13 +1162,16 @@ export type TicketWorkKind = 'support' | 'deliverable' | 'project_task';
  */
 export function resolveSlaTargetsForWorkKind(
   workKind: TicketWorkKind,
-  targets: { responseMinutes: number | null; resolutionMinutes: number | null }
+  targets: { responseMinutes: number | null; resolutionMinutes: number | null },
+  responseTarget?: 'none',
 ): { responseMinutes: number | null; resolutionMinutes: number | null } {
-  return workKind === 'support' ? targets : { responseMinutes: null, resolutionMinutes: null };
+  if (workKind !== 'support') return { responseMinutes: null, resolutionMinutes: null };
+  return responseTarget === 'none' ? { ...targets, responseMinutes: null } : targets;
 }
 
 export interface ResolveEffectiveSlaTargetsInput {
   orgId: string;
+  responseTarget?: 'none';
   /** Null only for broken legacy data; the partner link of the chain is then skipped. */
   partnerId: string | null;
   priority: TicketSlaPriority;
@@ -1098,7 +1204,7 @@ export async function resolveEffectiveSlaTargetsForTicket(
     partnerResolutionMinutes: partnerSla.resolutionMinutes,
     priority: input.priority
   });
-  return resolveSlaTargetsForWorkKind(input.workKind, slaTargets);
+  return resolveSlaTargetsForWorkKind(input.workKind, slaTargets, input.responseTarget);
 }
 
 type SlaTargetField = 'responseSlaMinutes' | 'resolutionSlaMinutes';
@@ -1154,18 +1260,25 @@ export type CreateTicketInput =
   | (BaseCreateTicketInput & { source: 'email'; submitterEmail: string; submitterName?: string; submittedBy?: string })
   | (BaseCreateTicketInput & { source: Exclude<TicketSource, 'portal' | 'email'>; submittedBy?: string; submitterEmail?: string; submitterName?: string });
 
+/** Assist publishes this audit after the ticket, request and fold have committed together. */
+export interface PendingTicketCreateAudit {
+  publish?: () => Promise<void>;
+}
+
 // NOTE: createAuditLogAsync below is called while the surrounding request
 // transaction is still open. If the transaction later rolls back, a phantom
 // audit row survives — this is an accepted codebase pattern (see
 // auditService.ts). The `ticket.created` job is NOT queued here any more: it is
 // queued from the committed outbox row (see the note at writeTicketOutbox).
+// A caller that passes `pendingAudit` publishes the audit itself, after commit.
 //
 // Import mode (#8313 §4.2): created_at = updated_at = the source's time; null
 // SLA targets with both SLA fields' provenance 'service_principal', so the
 // restamp never gives them a clock (§4.3); the number takes the UTC year of
 // that time; the assignee check is the relaxed import one; the window id is
 // stamped; no outbox or audit row.
-export async function createTicket(input: CreateTicketInput, actor: TicketActor, mode: TicketWriteMode = LIVE_TICKET_WRITE) {
+export async function createTicket(input: CreateTicketInput, actor: TicketActor, mode: TicketWriteMode = LIVE_TICKET_WRITE,
+  pendingAudit?: PendingTicketCreateAudit) {
   const fx = ticketSideEffects(mode);
   const importMode = isImportWrite(mode) ? mode : null;
   const orgRows = await db
@@ -1273,7 +1386,8 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
   // Non-null only on the branch that already loaded it, so the contact
   // derivation below never issues a second read for the same row.
   let validatedPortalUser: Awaited<ReturnType<typeof assertRequesterInOrg>> | null = null;
-  if (isPortalOrEmail) {
+  // Assist carries the requester's own display copy. Its system actor identifies the pipeline.
+  if (isPortalOrEmail || (input.source === 'assist' && actor.kind === 'system' && actor.source === 'assist')) {
     resolvedSubmittedBy = input.submittedBy ?? null;
     resolvedSubmitterName = input.submitterName ?? null;
     resolvedSubmitterEmail = input.submitterEmail ?? null;
@@ -1379,7 +1493,9 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     // SLA report counts as no_target.
     importMode
       ? Promise.resolve({ responseMinutes: null, resolutionMinutes: null })
-      : resolveEffectiveSlaTargetsForTicket({ orgId: input.orgId, partnerId: org.partnerId, priority, category, workKind }),
+      : resolveEffectiveSlaTargetsForTicket({
+          orgId: input.orgId, partnerId: org.partnerId, priority, category, workKind, responseTarget: input.responseTarget,
+        }),
     routed?.applied.statusId ? Promise.resolve(routed.applied.statusId) : getSystemStatusId(org.partnerId, initialCoreStatus),
   ]);
 
@@ -1416,6 +1532,19 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     await loadTicketCalendar(db, slaCalendarRevisionId),
   );
 
+  // Provenance keys follow the update path's field names (camelCase).
+  const fieldProvenance: NonNullable<typeof tickets.$inferSelect['fieldProvenance']> = {};
+  if (input.ticketType !== undefined) fieldProvenance.ticketType = actorProvenance(actor);
+  if (importMode) {
+    // Import: both SLA fields are stamped human-authoritative so the
+    // pre-first-response restamp skips them (§4.3).
+    fieldProvenance.responseSlaMinutes = 'service_principal';
+    fieldProvenance.resolutionSlaMinutes = 'service_principal';
+  } else if (input.responseTarget === 'none') {
+    // Keep the response target off through later category and priority changes.
+    fieldProvenance.responseSlaMinutes = 'user';
+  }
+
   const insertValues = {
     orgId: input.orgId,
     partnerId: org.partnerId,
@@ -1443,16 +1572,16 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     slaCalendarRevisionId,
     workKind,
     ticketType,
-    // Provenance keys follow the update path's field names (camelCase).
-    // Import: both SLA fields are stamped human-authoritative so the
-    // pre-first-response restamp skips them (§4.3).
-    fieldProvenance: importMode
-      ? {
-          ...(input.ticketType !== undefined ? { ticketType: actorProvenance(actor) } : {}),
-          responseSlaMinutes: 'service_principal' as const,
-          resolutionSlaMinutes: 'service_principal' as const,
-        }
-      : input.ticketType !== undefined ? { ticketType: actorProvenance(actor) } : undefined,
+    // W03: how the device and the requester were chosen. Separate from
+    // fieldProvenance, which records who has authority over a value.
+    ...(input.deviceId
+      ? deviceLinkStampFor(importMode ? 'import' : input.deviceLinkSource ?? 'unknown', actorUserFk(actor), createdAt)
+      : {}),
+    // An imported ticket is never a verified requester (its person was not
+    // authenticated by Breeze).
+    requesterVerification: importMode ? 'none' : input.requesterVerification
+      ?? derivedRequesterVerification(actor.kind, { submittedBy: resolvedSubmittedBy, requesterContactId: resolvedRequesterContactId }),
+    fieldProvenance: Object.keys(fieldProvenance).length ? fieldProvenance : undefined,
     tags: importMode && input.tags?.length
       ? input.tags
       : mergeRoutedTags(intake?.defaultTags ?? [], routed?.applied.tags ?? []),
@@ -1495,7 +1624,7 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     ...actorEventIdentity(actor),
     partnerId: org.partnerId ?? null,
   });
-  await fx.createAuditLogAsync({
+  const publishAudit = () => fx.createAuditLogAsync({
     orgId: input.orgId,
     ...actorAuditIdentity(actor),
     action: 'ticket.create',
@@ -1509,6 +1638,8 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     },
     result: 'success'
   });
+  if (pendingAudit) pendingAudit.publish = publishAudit;
+  else await publishAudit();
   return ticket;
 }
 
@@ -1558,6 +1689,7 @@ export function routingNoteContent(outcome: Pick<RoutingOutcome, 'ruleName' | 'a
  */
 async function writeRoutingNote(ticketId: string, outcome: RoutingOutcome): Promise<void> {
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     userId: null,
     portalUserId: null,
@@ -1632,10 +1764,23 @@ async function lockAndValidateResolutionDraft(
 /** Companion to `lockAndValidateResolutionDraft` — CAS `active -> consumed` in the
  *  SAME transaction as the caller's ticket update, so a failure here rolls back
  *  that update too (defense-in-depth: unreachable while the lock above holds). */
-async function consumeResolutionDraft(draftId: string, consumedBy: string): Promise<void> {
+async function consumeResolutionDraft(
+  draftId: string,
+  consumedBy: string,
+  draftContent: string,
+  appliedNote: string,
+): Promise<void> {
+  // W01 (#4176): the outcome is stamped in the same statement as the state
+  // change, measured against the note this resolve actually writes.
+  // reply_class stays NULL on a resolution note, so it never enters rates.
+  const now = new Date();
+  const { outcome, editSimilarity } = classifyDraftSend(draftContent, appliedNote);
   const consumed = await db
     .update(ticketDrafts)
-    .set({ state: 'consumed', consumedBy, consumedAt: new Date() })
+    .set({
+      state: 'consumed', consumedBy, consumedAt: now,
+      outcome, outcomeBy: consumedBy, outcomeAt: now, editSimilarity,
+    })
     .where(and(eq(ticketDrafts.id, draftId), eq(ticketDrafts.state, 'active')))
     .returning({ id: ticketDrafts.id });
   if (consumed.length === 0) {
@@ -1782,7 +1927,12 @@ export async function changeTicketStatus(
     // Consume in the SAME transaction as the ticket update above — a failure
     // here rolls the whole thing back (mirrors the full-transition path).
     if (sameStatusDraft) {
-      await consumeResolutionDraft(sameStatusDraft.id, humanUserId(actor, 'Applying an AI draft'));
+      await consumeResolutionDraft(
+        sameStatusDraft.id,
+        humanUserId(actor, 'Applying an AI draft'),
+        sameStatusDraft.content,
+        appliedResolutionNote ?? sameStatusDraft.content,
+      );
     }
 
     // Only write a feed entry when there is meaningful content — i.e. the
@@ -1794,6 +1944,7 @@ export async function changeTicketStatus(
     const feedContent = sameStatusDraft ? appliedResolutionNote : customStatusName;
     if (feedContent) {
       await db.insert(ticketComments).values({
+        channel: 'console', authorRole: 'system',
         ticketId,
         ...actorAuthorFields(actor),
         commentType: 'status_change',
@@ -1837,14 +1988,14 @@ export async function changeTicketStatus(
   // update below: a missing/wrong-kind/inactive draft must fail the whole
   // resolve, not silently resolve without it.
   let resolutionNote = opts.resolutionNote;
-  let draftToConsume: { id: string; runId: string | null } | null = null;
+  let draftToConsume: { id: string; runId: string | null; content: string } | null = null;
   if (toStatus === 'resolved' && opts.aiDraftId) {
     const draft = await lockAndValidateResolutionDraft(ticketId, opts.aiDraftId);
     // C1 (#4191 final review): a non-empty caller-supplied resolutionNote
     // (e.g. the technician edited the prefilled AI draft before submitting)
     // wins over the draft's content — the draft is still consumed below.
     resolutionNote = opts.resolutionNote?.trim() ? opts.resolutionNote : draft.content;
-    draftToConsume = { id: draft.id, runId: draft.runId };
+    draftToConsume = { id: draft.id, runId: draft.runId, content: draft.content };
   }
 
   // #8972 W0: ticket row lock first (after any draft lock), then the CAS.
@@ -1933,10 +2084,16 @@ export async function changeTicketStatus(
   // above — a failure here throws and rolls back the whole request
   // transaction, including the status change just written.
   if (draftToConsume) {
-    await consumeResolutionDraft(draftToConsume.id, humanUserId(actor, 'Applying an AI draft'));
+    await consumeResolutionDraft(
+      draftToConsume.id,
+      humanUserId(actor, 'Applying an AI draft'),
+      draftToConsume.content,
+      resolutionNote ?? draftToConsume.content,
+    );
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'status_change',
@@ -1946,6 +2103,10 @@ export async function changeTicketStatus(
     newValue: toStatus,
     ...importRowStamp(mode)
   });
+
+  if (!importMode && !(actor.kind === 'system' && actor.source === 'assist')) {
+    await noteAssistStaffActivity(db, ticketId);
+  }
 
   await fx.emitTicketEvent({
     type: 'ticket.status_changed',
@@ -2177,7 +2338,12 @@ export async function updateTicketFields(
   ticketId: string,
   fields: UpdateTicketFieldsInput,
   actor: TicketActor,
-  mode: TicketWriteMode = LIVE_TICKET_WRITE
+  mode: TicketWriteMode = LIVE_TICKET_WRITE,
+  /**
+   * W03 (W00 C5): how a new deviceId was chosen. Absent stamps 'unknown'.
+   * Never derived from the actor kind.
+   */
+  opts: { deviceLinkSource?: DeviceLinkSource } = {},
 ) {
   const fx = ticketSideEffects(mode);
   const importMode = isImportWrite(mode) ? mode : null;
@@ -2333,6 +2499,13 @@ export async function updateTicketFields(
     // without this the coherence rule above would compute the right value and
     // then discard it as a no-op edit.
     ('requesterContactId' in requesterPatch && (requesterPatch.requesterContactId ?? null) !== (tRow.requesterContactId ?? null));
+  // W03: the PERSON changed (the three columns the provenance trigger watches).
+  // A name-only edit is not one: verified values are INSERT-only, so treating
+  // a typo fix as a new person would unverify the ticket for good.
+  const requesterPersonChanged =
+    ('submittedBy' in requesterPatch && (requesterPatch.submittedBy ?? null) !== (tRow.submittedBy ?? null)) ||
+    ('submitterEmail' in requesterPatch && (requesterPatch.submitterEmail ?? null) !== (tRow.submitterEmail ?? null)) ||
+    ('requesterContactId' in requesterPatch && (requesterPatch.requesterContactId ?? null) !== (tRow.requesterContactId ?? null));
 
   // Compute the actually-changed fields; ignore no-op keys so the feed and
   // event stream don't accumulate noise from idempotent saves.
@@ -2359,7 +2532,11 @@ export async function updateTicketFields(
   await lockTicketOrThrow(ticketId);
   const slaTouched = !importMode && changed.some((k) =>
     k === 'categoryId' || k === 'priority' || (SLA_TARGET_FIELDS as readonly string[]).includes(k));
-  const current = slaTouched ? await getTicketOrThrow(ticketId) : ticket;
+  // W03: a device change also re-reads under the lock, so the device-link
+  // stamp below is written only when the device really moves from the locked
+  // row (the provenance trigger refuses a source change on an unchanged device).
+  const settingDevice = changed.includes('deviceId') && typeof fields.deviceId === 'string';
+  const current = slaTouched || settingDevice ? await getTicketOrThrow(ticketId) : ticket;
 
   // #6691 — amends SLA-engine plan D2 (originally "category changes after
   // create do not restamp"). When categoryId or priority ACTUALLY changes
@@ -2427,6 +2604,21 @@ export async function updateTicketFields(
   }
   if (requesterChanged) Object.assign(patch, requesterPatch);
   if (budgetChanged) Object.assign(patch, budgetPatch);
+  // W03 (W00 C5): a new device carries how it was chosen, in this statement. A
+  // cleared device needs nothing: the trigger clears the stamps.
+  if (settingDevice && fields.deviceId !== current.deviceId) {
+    Object.assign(patch, deviceLinkStampFor(opts.deviceLinkSource ?? 'unknown', actorUserFk(actor), new Date()));
+  }
+  // A staff user naming a different person selected them; clearing the
+  // requester names nobody (none). Any other actor leaves the value alone and
+  // the trigger demotes a verified one to none.
+  if (requesterPersonChanged && actor.kind === 'user') {
+    const after = { ...tRow, ...requesterPatch } as Record<string, unknown>;
+    const namesSomeone = (after.submittedBy ?? null) !== null
+      || (after.requesterContactId ?? null) !== null
+      || (after.submitterEmail ?? null) !== null;
+    patch.requesterVerification = namesSomeone ? 'staff_selected' : 'none';
+  }
 
   // P2-4 (#4191): stamp field_provenance, in the SAME transaction/statement
   // as the field write itself — the human-set-field authority the release-
@@ -2465,6 +2657,7 @@ export async function updateTicketFields(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -2579,6 +2772,7 @@ export async function assignTicket(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'assignment',
@@ -2651,6 +2845,48 @@ export interface AddCommentInput {
    * live write.
    */
   imported?: ImportedCommentAuthorship;
+  /**
+   * AI-run helpdesk loop W06 (#4176, W00 C8): the approved `ticket_ai_reply`
+   * intent this AI reply consumes. Accepted only for an `ai_agent` actor with
+   * a runId, a public live comment and no attachments; the database guard
+   * `ticket_comments_ai_reply_guard` validates the intent itself. A public AI
+   * comment without one is refused here before the CHECK would refuse it.
+   */
+  replyIntentId?: string;
+  /**
+   * W07 (#4176, W00 C4/C7): the reply draft an AI reply was released from,
+   * and its note purpose (`reply`, so it never takes its run's triage slot).
+   * Accepted only together with `replyIntentId`.
+   */
+  sourceDraftId?: string;
+  aiNotePurpose?: 'reply';
+}
+
+/**
+ * The one rule every first-response writer uses (AI-run helpdesk spec §4.4,
+ * §9 call 6): a public comment counts unless an AI agent wrote it. The
+ * response clock measures when a person first answered. Import mode
+ * additionally requires a staff author.
+ */
+export function countsAsFirstResponse(comment: { isPublic: boolean; originPrincipalKind: string }): boolean {
+  return comment.isPublic && comment.originPrincipalKind !== 'ai_agent';
+}
+
+export async function isTechnicianStartedTicket(tx: Pick<typeof db, 'select'>, ticketId: string): Promise<boolean> {
+  const [request] = await tx.select({ entryPoint: assistRequests.entryPoint })
+    .from(assistRequests)
+    .where(eq(assistRequests.ticketId, ticketId))
+    .limit(1);
+  return request?.entryPoint === 'technician';
+}
+
+async function shouldStampLiveFirstResponse(
+  tx: Pick<typeof db, 'select'>,
+  ticket: Pick<typeof tickets.$inferSelect, 'id' | 'source' | 'firstResponseAt'>,
+  comment: { isPublic: boolean; originPrincipalKind: string },
+): Promise<boolean> {
+  if (ticket.firstResponseAt || !countsAsFirstResponse(comment)) return false;
+  return ticket.source !== 'assist' || !(await isTechnicianStartedTicket(tx, ticket.id));
 }
 
 export interface ImportedCommentAuthorship {
@@ -2718,6 +2954,32 @@ export async function addTicketComment(
   if (importMode && attachmentIds.length > 0) {
     throw new TicketServiceError('An imported comment claims its imported attachments only', 400, 'INVALID_INPUT');
   }
+  // W06 (#4176): an AI-origin public comment is a reply, and a reply consumes
+  // exactly one approved ticket_ai_reply intent. Refused before any write.
+  const replyIntentId = input.replyIntentId ?? null;
+  // The TicketActor discriminant (who authors the comment), not an
+  // AuthContext principal branch.
+  const aiAuthor = actor.kind === 'ai_agent' ? actor : null;
+  const sourceDraftId = input.sourceDraftId ?? null;
+  const aiNotePurpose = input.aiNotePurpose ?? null;
+  if (replyIntentId === null && (sourceDraftId !== null || aiNotePurpose !== null)) {
+    throw new TicketServiceError(
+      'A source draft or note purpose is accepted only on an AI reply with its reply intent',
+      400,
+      'REPLY_INTENT_NOT_ALLOWED'
+    );
+  }
+  if (replyIntentId !== null) {
+    if (!(aiAuthor?.runId && input.isPublic && !importMode && attachmentIds.length === 0)) {
+      throw new TicketServiceError(
+        'A reply intent is accepted only on a public AI reply written by its run, with no attachments',
+        400,
+        'REPLY_INTENT_NOT_ALLOWED'
+      );
+    }
+  } else if (aiAuthor && input.isPublic) {
+    throw new TicketServiceError('A public AI comment needs an approved reply intent', 400, 'REPLY_INTENT_REQUIRED');
+  }
   const importedAttachments = importMode ? imported?.attachments ?? [] : [];
   // §4.4: an imported file is stored as one of the sniffed allowlisted types
   // or application/octet-stream, nothing else (the routes serve the stored
@@ -2753,12 +3015,29 @@ export async function addTicketComment(
     // no uploads to claim. Rejected up front rather than failing the claim.
     const uploaderId = attachmentIds.length > 0 ? humanUserId(actor, 'Attaching uploads') : null;
 
+    const channel = imported?.author.kind === 'requester' ? 'email' : 'console';
+    const authorRole = imported
+      ? (imported.author.kind === 'requester' ? 'requester' : 'technician')
+      : actorCommentRole(actor);
     const inserted = await tx.insert(ticketComments).values({
+      channel, authorRole,
       ticketId,
       ...actorAuthorFields(actor),
       commentType: input.isPublic ? 'comment' : 'internal',
       content: input.content,
       isPublic: input.isPublic,
+      // W06: the guard binds this row to the intent's ticket, run and text.
+      // agent_run_id falls under ticket_comments_one_ai_note_per_run_purpose_uq;
+      // W07's releaseTicketReply passes ai_note_purpose = 'reply' (W00 C7).
+      ...(replyIntentId !== null && aiAuthor
+        ? {
+            replyIntentId,
+            agentRunId: aiAuthor.runId,
+            // W07: the per-purpose index gives a reply its own slot on its run.
+            ...(sourceDraftId !== null ? { sourceDraftId } : {}),
+            ...(aiNotePurpose !== null ? { aiNotePurpose } : {}),
+          }
+        : {}),
       ...(importMode && imported
         ? {
             authorName: imported.author.name.slice(0, 255),
@@ -2774,14 +3053,16 @@ export async function addTicketComment(
     if (!row) throw new TicketServiceError('Failed to add comment', 500);
 
     // First PUBLIC technician response stamps firstResponseAt (spec §2).
-    // Internal notes do NOT stamp it.
+    // Internal notes do NOT stamp it, and neither does an AI reply (W06,
+    // countsAsFirstResponse): read off the stored row.
     let stamped = false;
     if (importMode && imported) {
       // Only a STAFF reply is a first response; a requester's own public
       // message is not. LEAST keeps the earliest one when a resume inserts a
-      // comment older than the stamp. As on a live comment, updated_at moves
-      // only with that stamp (never backwards); other comments leave it.
-      if (input.isPublic && imported.author.kind === 'staff') {
+      // comment older than the stamp. An import moves updated_at only with
+      // that stamp (never backwards); other imported comments leave it, unlike
+      // a live public reply (#14083).
+      if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && imported.author.kind === 'staff') {
         const at = importMode.at.toISOString();
         await tx.update(tickets)
           .set({
@@ -2793,7 +3074,7 @@ export async function addTicketComment(
           .where(eq(tickets.id, ticketId));
         stamped = !ticket.firstResponseAt;
       }
-    } else if (input.isPublic && !ticket.firstResponseAt) {
+    } else if (await shouldStampLiveFirstResponse(tx, ticket, { isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind })) {
       const respondedAt = new Date();
       await tx.update(tickets)
         .set({
@@ -2804,7 +3085,13 @@ export async function addTicketComment(
         })
         .where(eq(tickets.id, ticketId));
       stamped = true;
+    } else if (input.isPublic && !importMode) {
+      // #14083: every later public reply moves updated_at too (the stamp
+      // above already did). Internal notes and imports leave it as it was.
+      await touchTicketForPublicReply(tx, ticketId);
     }
+
+    if (input.isPublic && !importMode) await noteAssistStaffActivity(tx, ticketId);
 
     // The claim. Every predicate is load-bearing:
     //   ticket_id           — cannot attach another ticket's file
@@ -2898,7 +3185,10 @@ export async function addTicketComment(
     orgId: ticket.orgId,
     partnerId: ticket.partnerId ?? null,
     ...actorEventIdentity(actor),
-    payload: { commentId: comment.id, isPublic: input.isPublic }
+    // W07 (#4176, W00 C8): the notify worker recognises an AI reply by its
+    // intent and mails the intent's pinned recipient, without reading the
+    // comment.
+    payload: { commentId: comment.id, isPublic: input.isPublic, ...(replyIntentId !== null ? { aiReplyIntentId: replyIntentId } : {}) }
   });
   // originPrincipalKind + originPrincipalId let a mirroring consumer skip
   // exactly the comments it authored itself (loop guard for PSA/ITSM syncs,
@@ -2946,15 +3236,12 @@ function isUniqueViolation(err: unknown): boolean {
  *
  * Emits the SAME `ticket.commented` event/outbox row `addTicketComment`
  * does — this does NOT re-trigger the 6.3 helpdesk subscriber's admission
- * loop: the subscriber's own loop guard filters on
- * `originPrincipalKind !== 'user'` (`ticketHelpdeskSubscriber.ts`), which
- * this row satisfies by construction.
+ * loop: the subscriber's loop guard counts a comment as agent activity when
+ * its origin is neither 'user' nor 'system' OR its `agent_run_id` is set
+ * (`ticketHelpdeskSubscriber.ts`, #13952), and this row satisfies both arms
+ * by construction ('ai_agent' plus the run id).
  *
- * Idempotent per run via `ticket_comments_one_ai_note_per_run_uq` (partial
- * unique on `agent_run_id` WHERE `agent_run_id IS NOT NULL AND
- * origin_principal_kind = 'ai_agent'`): a retry after a partial failure (the
- * caller observed an error but the insert actually committed) returns the
- * EXISTING row rather than erroring or duplicating the note.
+ * A delegate of `addAiTicketNote` with purpose `triage` (#4176 W04).
  */
 export async function addAiTriageNote(
   ticketId: string,
@@ -2966,6 +3253,38 @@ export async function addAiTriageNote(
   // the RUN is `agent_run_id`. Null when the caller only knows the run.
   agentId: string | null = null
 ): Promise<{ comment: { id: string } }> {
+  const { comment } = await addAiTicketNote({ ticketId, runId, orgId, content, purpose: 'triage', agentName, agentId });
+  return { comment };
+}
+
+/**
+ * The one writer of AI-authored internal ticket notes (#4176 W04, W00 C7),
+ * keyed per (run, purpose): a ticket_work run's `findings` and `result`
+ * notes sit beside its ticket's `triage` note.
+ *
+ * Idempotent per (run, purpose) via
+ * `ticket_comments_one_ai_note_per_run_purpose_uq` (partial unique on
+ * `(agent_run_id, COALESCE(ai_note_purpose, 'triage'))` WHERE `agent_run_id IS
+ * NOT NULL AND origin_principal_kind = 'ai_agent'`): a retry after a partial
+ * failure (the caller observed an error but the insert actually committed)
+ * returns the EXISTING row for the same purpose, with `created: false`. A
+ * legacy AI note with no purpose counts as `triage`.
+ *
+ * Must run inside a transaction (request or system context): the ticket row
+ * lock below needs one.
+ */
+export async function addAiTicketNote(input: {
+  ticketId: string;
+  runId: string;
+  orgId: string;
+  content: string;
+  purpose: AiPrivateNotePurpose;
+  agentName?: string;
+  agentId?: string | null;
+}): Promise<{ comment: { id: string }; created: boolean }> {
+  const { ticketId, runId, orgId, content, purpose } = input;
+  const agentName = input.agentName ?? 'AI Agent';
+  const agentId = input.agentId ?? null;
   const ticket = await getTicketOrThrow(ticketId);
   if (ticket.orgId !== orgId) {
     throw new TicketServiceError('Ticket not found', 404);
@@ -2989,6 +3308,7 @@ export async function addAiTriageNote(
     // the same discovery postProposalNote's header records, which flagged this
     // function as sharing the unguarded shape.
     const inserted = await db.transaction((tx) => tx.insert(ticketComments).values({
+      channel: 'console', authorRole: 'ai_assistant',
       ticketId,
       userId: null,
       portalUserId: null,
@@ -2999,10 +3319,11 @@ export async function addAiTriageNote(
       isPublic: false,
       originPrincipalKind: 'ai_agent',
       originPrincipalId: agentId,
-      agentRunId: runId
+      agentRunId: runId,
+      aiNotePurpose: purpose
     }).returning({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId }));
     const comment = inserted[0];
-    if (!comment) throw new TicketServiceError('Failed to add AI triage note', 500);
+    if (!comment) throw new TicketServiceError('Failed to add AI note', 500);
 
     // #4209 (W03) review: the audit write is FIRST among the post-insert side
     // effects, deliberately. Once the savepoint above commits, the comment row
@@ -3031,7 +3352,7 @@ export async function addAiTriageNote(
       action: 'ticket.comment',
       resourceType: 'ticket',
       resourceId: ticketId,
-      details: { commentId: comment.id, agentRunId: runId, isInternal: true, isPublic: false },
+      details: { commentId: comment.id, agentRunId: runId, aiNotePurpose: purpose, isInternal: true, isPublic: false },
       result: 'success',
       initiatedBy: 'ai'
     });
@@ -3044,18 +3365,24 @@ export async function addAiTriageNote(
       actorUserId: null,
       payload: { commentId: comment.id, isPublic: false }
     });
-    await writeTicketOutbox(ticket.orgId, ticketId, 'ticket.commented', { commentId: comment.id, isPublic: false, originPrincipalKind: comment.originPrincipalKind, originPrincipalId: comment.originPrincipalId });
+    await writeTicketOutbox(ticket.orgId, ticketId, 'ticket.commented', { commentId: comment.id, isPublic: false, originPrincipalKind: comment.originPrincipalKind, originPrincipalId: comment.originPrincipalId, aiNotePurpose: purpose });
 
-    return { comment };
+    return { comment, created: true };
   } catch (err) {
     if (isUniqueViolation(err)) {
+      // The same (run, purpose) key the unique index is on: a retried
+      // findings write must get the findings row back, never the triage row.
       const existing = await db
         .select({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId })
         .from(ticketComments)
-        .where(and(eq(ticketComments.agentRunId, runId), eq(ticketComments.originPrincipalKind, 'ai_agent')))
+        .where(and(
+          eq(ticketComments.agentRunId, runId),
+          eq(ticketComments.originPrincipalKind, 'ai_agent'),
+          sql`coalesce(${ticketComments.aiNotePurpose}, 'triage') = ${purpose}`,
+        ))
         .limit(1);
       const row = existing[0];
-      if (row) return { comment: row };
+      if (row) return { comment: row, created: false };
     }
     throw err;
   }
@@ -3121,6 +3448,7 @@ export async function postProposalNote(
   try {
     const inserted = await db.transaction((tx) =>
       tx.insert(ticketComments).values({
+        channel: 'console', authorRole: 'technician',
         ticketId,
         userId: humanUserId(actor, 'Posting a proposal note'),
         authorName: actor.name ?? null,
@@ -3412,8 +3740,15 @@ export interface ActiveTicketDraftRow {
   id: string;
   kind: 'reply' | 'resolution_note';
   content: string;
+  /**
+   * W07 (#4176): the technician's saved edit, NULL when there is none. A
+   * pending AI reply offer pins `editedBody ?? content`, so a card shows that.
+   */
+  editedBody: string | null;
   createdAt: Date;
   runId: string | null;
+  /** W01 (#4176): reply drafts written after W01; NULL otherwise. */
+  replyClass: TicketReplyClass | null;
 }
 
 /**
@@ -3427,8 +3762,10 @@ export async function listActiveTicketDrafts(ticketId: string): Promise<ActiveTi
       id: ticketDrafts.id,
       kind: ticketDrafts.kind,
       content: ticketDrafts.content,
+      editedBody: ticketDrafts.editedBody,
       createdAt: ticketDrafts.createdAt,
       runId: ticketDrafts.runId,
+      replyClass: ticketDrafts.replyClass,
     })
     .from(ticketDrafts)
     .where(and(eq(ticketDrafts.ticketId, ticketId), eq(ticketDrafts.state, 'active')))
@@ -3486,6 +3823,7 @@ export async function sendTicketDraft(
   const body = content && content.trim().length > 0 ? content : draft.content;
 
   const inserted = await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'technician',
     ticketId,
     userId: humanUserId(actor, 'Sending an AI draft'),
     authorName: actor.name ?? null,
@@ -3493,23 +3831,35 @@ export async function sendTicketDraft(
     commentType: 'comment',
     content: body,
     isPublic: true,
-    originPrincipalKind: 'user'
+    originPrincipalKind: 'user',
+    // W01 (#4176): which draft this comment was sent from.
+    sourceDraftId: draft.id,
   }).returning({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId });
   const comment = inserted[0];
   if (!comment) throw new TicketServiceError('Failed to send draft', 500);
 
+  // W01 (#4176): the outcome is stamped in the same statement as the state
+  // change. `body` is what was posted, so a trimmed or CRLF round-trip of an
+  // untouched draft is still sent_unedited.
+  const consumedBy = humanUserId(actor, 'Sending an AI draft');
+  const consumedAt = new Date();
+  const { outcome, editSimilarity } = classifyDraftSend(draft.content, body);
   const consumed = await db
     .update(ticketDrafts)
-    .set({ state: 'consumed', consumedBy: humanUserId(actor, 'Sending an AI draft'), consumedAt: new Date() })
+    .set({
+      state: 'consumed', consumedBy, consumedAt,
+      outcome, outcomeBy: consumedBy, outcomeAt: consumedAt, editSimilarity,
+    })
     .where(and(eq(ticketDrafts.id, draftId), eq(ticketDrafts.state, 'active')))
     .returning({ id: ticketDrafts.id });
   if (consumed.length === 0) {
     throw new TicketServiceError('Draft was already consumed', 409);
   }
 
-  // Same first-PUBLIC-response stamping rule as addTicketComment.
+  // Same first-PUBLIC-response stamping rule as addTicketComment (W06:
+  // countsAsFirstResponse; this row is the technician's own send, so it counts).
   let firstResponseStamped = false;
-  if (!ticket.firstResponseAt) {
+  if (await shouldStampLiveFirstResponse(db, ticket, { isPublic: true, originPrincipalKind: comment.originPrincipalKind })) {
     const respondedAt = new Date();
     await db.update(tickets)
       .set({
@@ -3520,6 +3870,8 @@ export async function sendTicketDraft(
       })
       .where(eq(tickets.id, ticketId));
     firstResponseStamped = true;
+  } else {
+    await touchTicketForPublicReply(db, ticketId);
   }
 
   await emitTicketEvent({
@@ -3557,7 +3909,11 @@ export async function sendTicketDraft(
  * CAS write — the write's own `WHERE state='active'` is what actually
  * enforces the transition against a concurrent racer.
  */
-export async function discardTicketDraft(ticketId: string, draftId: string): Promise<{ id: string }> {
+export async function discardTicketDraft(
+  ticketId: string,
+  draftId: string,
+  actor: TicketActor,
+): Promise<{ id: string }> {
   // #8972 W1: the draft is locked FIRST (a pre-ticket child, #3778 order),
   // then the ticket row for the tombstone guard, then the CAS below.
   const [draft] = await db
@@ -3572,9 +3928,16 @@ export async function discardTicketDraft(ticketId: string, draftId: string): Pro
   }
   await lockTicketOrThrow(ticketId);
 
+  // W01 (#4176): a non-user actor is recorded with no person, not refused,
+  // so no caller that discards today starts failing.
   const updated = await db
     .update(ticketDrafts)
-    .set({ state: 'discarded' })
+    .set({
+      state: 'discarded',
+      outcome: 'discarded',
+      outcomeBy: actor.kind === 'user' ? actor.userId : null,
+      outcomeAt: new Date(),
+    })
     .where(and(eq(ticketDrafts.id, draftId), eq(ticketDrafts.state, 'active')))
     .returning({ id: ticketDrafts.id });
   const row = updated[0];
@@ -3627,6 +3990,7 @@ export async function linkAlertToTicket(
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -3663,6 +4027,7 @@ export async function unlinkAlertFromTicket(ticketId: string, alertId: string, a
   }
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',
@@ -3699,6 +4064,8 @@ export async function createTicketFromAlert(
     subject: overrides.subject ?? scrubAlertText(alert.title, alert.context) ?? `Alert ${alertId}`,
     description: overrides.description ?? scrubAlertText(alert.message, alert.context) ?? undefined,
     deviceId: alert.deviceId ?? undefined,
+    // W03: the alert chose the device; a trusted link (W00 C5).
+    deviceLinkSource: 'alert',
     categoryId: overrides.categoryId,
     priority: overrides.priority ?? SEVERITY_TO_PRIORITY[alert.severity ?? ''] ?? 'normal',
     assigneeId: overrides.assigneeId,
@@ -3754,13 +4121,20 @@ async function loadCommentWithTicket(commentId: string) {
 function assertCommentEditable(
   comment: typeof ticketComments.$inferSelect,
   actor: TicketActor,
-  canManageAny: boolean
+  canManageAny: boolean,
+  mode: 'edit' | 'delete'
 ) {
   if (isSystemAuthoredComment(comment)) {
     throw new TicketServiceError('System-generated entries cannot be edited or deleted', 409, 'SYSTEM_COMMENT_READ_ONLY');
   }
   if (comment.deletedAt) {
     throw new TicketServiceError('Comment already deleted', 409);
+  }
+  // W06 (#4176): a sent AI reply is exactly the text a person approved; the
+  // database guard freezes it too. A soft delete changes only deleted_at and
+  // stays allowed.
+  if (mode === 'edit' && comment.replyIntentId !== null && comment.replyIntentId !== undefined) {
+    throw new TicketServiceError('A sent AI reply cannot be edited', 409, 'AI_REPLY_IMMUTABLE');
   }
   const isAuthor = actorOwnsComment(actor, comment);
   if (!isAuthor && !canManageAny) {
@@ -3786,7 +4160,8 @@ async function lockCommentForWrite(
   commentId: string,
   ticketId: string,
   actor: TicketActor,
-  canManageAny: boolean
+  canManageAny: boolean,
+  mode: 'edit' | 'delete'
 ) {
   const lockedTicket = await lockTicketForWrite(tx, ticketId);
   if (!lockedTicket) throw new TicketServiceError('Ticket not found', 404);
@@ -3799,7 +4174,17 @@ async function lockCommentForWrite(
     .limit(1)
     .for('update');
   if (!locked || locked.ticketId !== ticketId) throw new TicketServiceError('Comment not found', 404);
-  assertCommentEditable(locked, actor, canManageAny);
+  assertCommentEditable(locked, actor, canManageAny, mode);
+  if (actor.kind === 'portal_user') {
+    // The portal customer's own-reply window, checked again on the locked
+    // rows. Every comment insert takes this ticket row (its feed trigger
+    // updates it), so a reply either committed before this point and is seen
+    // here, or waits until this write commits.
+    if (locked.portalUserId !== actor.portalUserId) throw new TicketServiceError('Comment not found', 404);
+    if (await hasLaterNonCustomerComment(tx, ticketId, locked.createdAt)) {
+      throw new TicketServiceError('Support has already responded to this reply', 409, 'STAFF_REPLIED');
+    }
+  }
   return locked;
 }
 
@@ -3815,10 +4200,10 @@ export async function editTicketComment(
   if (opts.expectedTicketId !== undefined && comment.ticketId !== opts.expectedTicketId) {
     throw new TicketServiceError('Comment not found', 404);
   }
-  assertCommentEditable(comment, actor, opts.canManageAny);
+  assertCommentEditable(comment, actor, opts.canManageAny, 'edit');
 
   const { previousContent, row } = await db.transaction(async (tx) => {
-    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny);
+    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny, 'edit');
     const updated = await tx
       .update(ticketComments)
       .set({ content: input.content, editedAt: new Date() })
@@ -3856,10 +4241,10 @@ export async function deleteTicketComment(
   if (opts.expectedTicketId !== undefined && comment.ticketId !== opts.expectedTicketId) {
     throw new TicketServiceError('Comment not found', 404);
   }
-  assertCommentEditable(comment, actor, opts.canManageAny);
+  assertCommentEditable(comment, actor, opts.canManageAny, 'delete');
 
   const { previousContent, deleted } = await db.transaction(async (tx) => {
-    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny);
+    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny, 'delete');
     const rows = await tx
       .update(ticketComments)
       .set({ deletedAt: new Date() })
@@ -4141,7 +4526,7 @@ export async function moveTicketOrg(
     // Safe to precede the org lock below: SET CONSTRAINTS takes no table locks,
     // so it does not participate in the lock order this transaction documents.
     await tx.execute(
-      sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED`
+      sql`SET CONSTRAINTS time_entries_ticket_org_fk, ticket_parts_ticket_org_fk, assist_requests_ticket_org_fk, ticket_checklist_items_ticket_org_fk, ticket_external_refs_ticket_org_fk, partner_api_idempotency_keys_ticket_org_fk, ticket_approval_requests_ticket_org_fk, ticket_links_source_org_fk, ticket_links_target_org_fk, tickets_merged_into_org_fk DEFERRED`
     );
     // #7900 W02: the per-org ticket_links lock, SHARED, before any row lock —
     // so this move and a link add/remove of the same org never interleave
@@ -4419,11 +4804,16 @@ export async function moveTicketOrg(
     // lock-order concern either way: the device axis never touches
     // ticket_comments.
     //
-    // Only the cross-org link is dropped: origin_principal_kind is untouched,
-    // and that (not agent_run_id) is what the helpdesk loop guard keys on when
-    // it refuses to re-admit non-user content, so severing here cannot open a
-    // feedback loop. Nulling also drops the row out of the partial unique index
-    // ticket_comments_one_ai_note_per_run_uq, whose predicate requires
+    // Only the cross-org link is dropped: origin_principal_kind is untouched.
+    // The helpdesk loop guard counts a comment as agent activity when its
+    // origin is neither 'user' nor 'system', OR when agent_run_id is set
+    // (#13952). An ai_agent row therefore keeps counting after this nulls its
+    // run id, so severing here cannot open a feedback loop for agent notes. A
+    // 'system' row counts ONLY through agent_run_id, so one that lost its run
+    // id here would stop counting; no writer pairs 'system' with a run id
+    // today (every system-origin insert is run-less), so none is affected.
+    // Nulling also drops the row out of the partial unique index
+    // ticket_comments_one_ai_note_per_run_purpose_uq, whose predicate requires
     // agent_run_id IS NOT NULL, so it can never collide.
     //
     // Scope note: the DEVICE axis has this same reverse-pointer gap — a device
@@ -4492,6 +4882,7 @@ export async function moveTicketOrg(
     const strandedCount = guard?.accepted ? guard.unbilledTimeEntries + guard.unbilledParts : 0;
     // System feed entry on the moved ticket.
     await tx.insert(ticketComments).values({
+      channel: 'console', authorRole: 'system',
       ticketId,
       ...actorAuthorFields(actor),
       // Runs remain in the source org; never link this destination comment
@@ -4533,8 +4924,7 @@ export async function moveTicketOrg(
 
 /**
  * Checks whether a portal customer may still edit or delete their own comment.
- * The window closes once any later comment on the ticket has authorType !== 'portal'
- * (i.e. a staff member or system event has acted on the ticket after this comment).
+ * Portal and Assist replies keep the requester edit window open. A later staff action closes it.
  */
 export async function portalCommentMutable(
   commentId: string,
@@ -4549,19 +4939,32 @@ export async function portalCommentMutable(
   if (!comment || comment.deletedAt) return { ok: false, reason: 'not_found' };
   if (comment.portalUserId !== portalUserId) return { ok: false, reason: 'not_author' };
 
-  // Single query: select authorType for all later comments on this ticket.
-  // If any has authorType !== 'portal' the edit window is closed.
-  // Deleted later comments still close the window — staff acted, then withdrew.
-  const laterRows = await db
-    .select({ authorType: ticketComments.authorType })
-    .from(ticketComments)
-    .where(and(
-      eq(ticketComments.ticketId, comment.ticketId),
-      gt(ticketComments.createdAt, comment.createdAt)
-    ))
-    .limit(50);
-  if (laterRows.some((r) => r.authorType !== 'portal')) {
+  if (await hasLaterNonCustomerComment(db, comment.ticketId, comment.createdAt)) {
     return { ok: false, reason: 'staff_replied' };
   }
   return { ok: true };
+}
+
+/**
+ * Whether any comment written after `after` on the ticket came from someone
+ * other than the customer (a portal or Assist reply). One existence query, so
+ * the answer does not depend on how many customer replies came in between.
+ * Deleted later comments still count: staff acted, then withdrew. A comment
+ * with no author type counts as not the customer's.
+ */
+async function hasLaterNonCustomerComment(
+  executor: Pick<typeof db, 'select'>,
+  ticketId: string,
+  after: Date,
+): Promise<boolean> {
+  const [row] = await executor
+    .select({ id: ticketComments.id })
+    .from(ticketComments)
+    .where(and(
+      eq(ticketComments.ticketId, ticketId),
+      gt(ticketComments.createdAt, after),
+      or(isNull(ticketComments.authorType), notInArray(ticketComments.authorType, ['portal', 'assist'])),
+    ))
+    .limit(1);
+  return row !== undefined;
 }

@@ -18,6 +18,9 @@ import {
 } from 'lucide-react';
 import { NOTIFICATION_TYPES, type NotificationType } from '@breeze/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { showToast } from '../shared/Toast';
+import { replyHref, replyToastsFor, type ReplyFields } from './replyToast';
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
@@ -44,7 +47,7 @@ const readSoundEnabled = (): boolean => {
 
 type NotificationDisplayType = NotificationType | 'unknown';
 
-type NotificationItem = {
+type NotificationItem = ReplyFields & {
   id: string;
   type: NotificationDisplayType;
   title: string;
@@ -178,7 +181,7 @@ const getMetadata = (raw: RawNotification): Record<string, unknown> => {
     : {};
 };
 
-const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
+const buildHref = (type: NotificationDisplayType, raw: RawNotification, fields: ReplyFields) => {
   const targetId = getTargetId(raw);
   const metadata = getMetadata(raw);
   const runId = getString(metadata.runId) || getString(metadata.agentRunId);
@@ -203,7 +206,7 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
     case 'security':
       return '/security';
     case 'ticket':
-      return '/tickets';
+      return replyHref({ type, ...fields }) ?? '/tickets';
     case 'approval':
       if (intentId) return `/approvals#intent-${intentId}`;
       if (proposalId) return `/approvals#proposal-${proposalId}`;
@@ -231,7 +234,7 @@ const buildHref = (type: NotificationDisplayType, raw: RawNotification) => {
 // Fixed reference date for SSR hydration consistency
 const REFERENCE_DATE_ISO = '2024-01-15T12:00:00.000Z';
 
-const normalizeNotification = (raw: RawNotification, index: number): NotificationItem => {
+export const normalizeNotification = (raw: RawNotification, index: number): NotificationItem => {
   const type = getNotificationType(raw.type);
   const rawCreatedAt =
     getString(raw.createdAt) ||
@@ -251,15 +254,20 @@ const normalizeNotification = (raw: RawNotification, index: number): Notificatio
     getString(raw.details) ||
     '';
   const read = getBoolean(raw.read) ?? getBoolean(raw.isRead) ?? false;
+  const metadata = getMetadata(raw);
+  const fields = {
+    reason: getString(metadata.reason),
+    ticketId: getString(metadata.ticketId),
+    commentId: getString(metadata.commentId),
+  };
   const href =
+    replyHref({ type, ...fields, link: getString(raw.link) }) ||
     getString(raw.href) ||
     getString(raw.link) ||
     getString(raw.url) ||
     getString(raw.targetUrl) ||
-    buildHref(type, raw);
-  const metadata = raw.metadata;
-  const isOutcome =
-    !!metadata && typeof metadata === 'object' && typeof (metadata as Record<string, unknown>).outcome === 'string';
+    buildHref(type, raw, fields);
+  const isOutcome = typeof metadata.outcome === 'string';
 
   return {
     id,
@@ -269,6 +277,7 @@ const normalizeNotification = (raw: RawNotification, index: number): Notificatio
     createdAt,
     read,
     href,
+    ...fields,
     ...(isOutcome ? { isOutcome } : {}),
     timeUnknown
   };
@@ -291,6 +300,7 @@ export default function NotificationCenter() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
   const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastToastAt = useRef(new Map<string, number>());
   // Ids seen so far. Null until the first successful load, so the backlog that
   // was already waiting never rings. Only ever grows: a row that scrolls out of
   // the list and back must not ring twice.
@@ -332,7 +342,26 @@ export default function NotificationCenter() {
     // person. An outcome notice shares the type but asks for nothing.
     const approval = arrivals.find((item) => item.type === 'approval' && !item.isOutcome);
     if (approval && soundEnabledRef.current) playNotificationChime(approval.id);
-  }, []);
+
+    // A reply toasts unless its thread is already in front of the user (the
+    // ticket on the page, or the reply carried in the dock). The session store
+    // is loaded on demand: ordinary bell updates do not need it. A failure here
+    // costs a toast, never the bell's own state.
+    if (!arrivals.some(replyHref)) return;
+    void import('../../stores/ticketSessionStore').then(({ useTicketSessionStore }) => {
+      const { carried, pageTicketId } = useTicketSessionStore.getState();
+      for (const { title, href } of replyToastsFor(arrivals, {
+        carriedTicketId: carried?.ticketId ?? null, pageTicketId, lastToastAt: lastToastAt.current, now: Date.now(),
+      })) {
+        showToast({
+          type: 'info', message: title,
+          action: { label: t('layout.notifications.replyToast.open'), onClick: () => void navigateTo(href) },
+        });
+      }
+    }).catch((err: unknown) => {
+      console.warn('[NotificationCenter] reply toast skipped', err);
+    });
+  }, [t]);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -379,6 +408,13 @@ export default function NotificationCenter() {
       }, LIVE_REFETCH_DEBOUNCE_MS);
     }
   });
+
+  // Another surface read some of these rows (a thread marking its replies read).
+  useEffect(() => {
+    const refetch = () => { void fetchNotifications(); };
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refetch);
+  }, [fetchNotifications]);
 
   useEffect(() => {
     fetchNotifications();
@@ -521,6 +557,9 @@ export default function NotificationCenter() {
 
   const handleNavigate = async (notification: NotificationItem) => {
     if (!notification.href) return;
+    // The header persists across page changes, so the panel would stay open
+    // over the page it just opened.
+    setIsOpen(false);
     if (!notification.read) {
       await markNotificationRead(notification.id, true);
     }
@@ -548,7 +587,13 @@ export default function NotificationCenter() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-md border bg-popover shadow-lg">
+        // Below sm the bell is not the rightmost header control, so a panel
+        // anchored to it ran off the left edge: span the viewport under the
+        // header instead (h-16).
+        <div
+          data-testid="notification-panel"
+          className="fixed inset-x-3 top-16 z-50 mt-2 rounded-md border bg-popover shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-[380px] sm:max-w-[calc(100vw-1.5rem)]"
+        >
           <div className="flex items-start justify-between gap-4 border-b px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-foreground">{t('layout.notifications.title')}</p>

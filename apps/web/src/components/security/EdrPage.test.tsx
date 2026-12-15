@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -30,6 +30,14 @@ describe('EdrPage', () => {
     const link = screen.getByTestId('edr-ioc-scans-link');
     expect(link.getAttribute('href')).toBe('/security/scans');
     expect(link.textContent).toContain('IOC scans');
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+  });
+
+  it('labels the page heading with the edr_framework Beta badge', async () => {
+    fetchWithAuth.mockResolvedValue(statusResponse([]));
+    render(<EdrPage />);
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(within(heading).getByTestId('maturity-badge-edr_framework')).toBeInTheDocument();
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
   });
 

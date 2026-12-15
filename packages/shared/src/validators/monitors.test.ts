@@ -38,6 +38,7 @@ describe('monitor definition validators (#5289)', () => {
       'hardware_health',
       'time_sync',
       'container_image_currency',
+      'disk_runway',
     ]);
   });
 

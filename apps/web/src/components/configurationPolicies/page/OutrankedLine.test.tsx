@@ -62,4 +62,73 @@ describe('OutrankedLine (#12472)', () => {
       unmount();
     }
   });
+
+  describe('a policy that applies as a restriction', () => {
+    const restricting = (count: number, outranked = 0): PolicyPrecedence => ({
+      capped: false,
+      features: {
+        remote_access: {
+          reached: 10,
+          outranked,
+          restricting: count,
+          restrictingGroups: [{ id: 'g-1', name: 'Kiosks' }],
+        },
+      },
+    });
+
+    it('says on how many devices it only restricts, and through which group', () => {
+      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(4)} />);
+      const line = screen.getByTestId('config-policy-restricting');
+      expect(line).toHaveTextContent('Applies as a restriction on 4 devices');
+      expect(line).toHaveTextContent('Kiosks');
+      expect(screen.queryByTestId('config-policy-outranked')).toBeNull();
+    });
+
+    it('shows both lines when it is outranked on some devices and restricts on others', () => {
+      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(1, 2)} />);
+      expect(screen.getByTestId('config-policy-restricting')).toHaveTextContent('Applies as a restriction on 1 device');
+      expect(screen.getByTestId('config-policy-outranked')).toHaveTextContent('Outranked on 2 devices');
+    });
+
+    it('shows nothing about restriction when it restricts nowhere', () => {
+      render(<OutrankedLine featureType="remote_access" state="set_here" precedence={restricting(0)} />);
+      expect(screen.queryByTestId('config-policy-restricting')).toBeNull();
+    });
+  });
+
+  describe('peripheral control through a group the devices do not run in (#14069)', () => {
+    const peripheral = (count: number, awaitingAdmission: number): PolicyPrecedence => ({
+      capped: false,
+      features: {
+        peripheral_control: {
+          reached: 10,
+          outranked: 0,
+          restricting: count,
+          restrictingGroups: [{ id: 'g-1', name: 'Front desk' }],
+          awaitingAdmission,
+        },
+      },
+    });
+
+    it('says it applies only per device class where it is at least as strict, and how many are waiting for admission', () => {
+      render(<OutrankedLine featureType="peripheral_control" state="set_here" precedence={peripheral(3, 2)} />);
+      const line = screen.getByTestId('config-policy-restricting');
+      expect(line).toHaveTextContent('Applies as a restriction on 3 devices');
+      expect(line).toHaveTextContent('Front desk');
+      expect(line).toHaveTextContent('device classes where it is at least as strict');
+      expect(line).not.toHaveTextContent('details the device reports');
+      expect(screen.getByTestId('config-policy-restricting-awaiting-admission')).toHaveTextContent('2 of them are not admitted to the group yet');
+    });
+
+    it('one device waiting reads in the singular', () => {
+      render(<OutrankedLine featureType="peripheral_control" state="set_here" precedence={peripheral(1, 1)} />);
+      expect(screen.getByTestId('config-policy-restricting-awaiting-admission')).toHaveTextContent('1 of them is not admitted to the group yet');
+    });
+
+    it('says nothing about admission when none of them waits (a refused group)', () => {
+      render(<OutrankedLine featureType="peripheral_control" state="set_here" precedence={peripheral(3, 0)} />);
+      expect(screen.getByTestId('config-policy-restricting')).toBeInTheDocument();
+      expect(screen.queryByTestId('config-policy-restricting-awaiting-admission')).toBeNull();
+    });
+  });
 });

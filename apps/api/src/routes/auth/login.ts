@@ -8,11 +8,12 @@ import {
   verifyToken,
   verifyPassword,
   rateLimiter,
+  refundRateLimitEntries,
   loginLimiter,
   getRefreshRateLimit,
   getRefreshRateWindowSeconds,
   getRedis,
-  isRefreshTokenJtiRevoked,
+  lookupRefreshTokenJti,
   revokeAllUserTokens,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
@@ -46,7 +47,7 @@ import { advanceUserEpochs } from '../../services/authLifecycle';
 import { resolveNoFactorSessionMfa } from '../../services/mfaAssuranceSource';
 import { performOrdinaryTerminalLogout } from '../../services/terminalLogout';
 import { getEmailService } from '../../services/email';
-import { createHash } from 'crypto';
+import { issuePasswordResetGrant } from '../../services/passwordResetGrant';
 import { authMiddleware } from '../../middleware/auth';
 import { createAuditLogAsync } from '../../services/auditService';
 import { recordFailedLogin } from '../../services/anomalyMetrics';
@@ -66,7 +67,9 @@ import {
   isTokenRevokedForUser,
   revokeCurrentRefreshTokenJti,
   resolveCurrentUserTokenContext,
+  resolveSessionTokenContextForRefresh,
   NoTenantMembershipError,
+  SessionTenantAxisError,
   auditUserLoginFailure,
   auditLogin,
   userRequiresSetup,
@@ -193,21 +196,22 @@ export async function notifyAccountLocked(
     // SR2-08: same generation+email envelope as /forgot-password. Pre-auth
     // path (no ambient DB context) — wrap the epoch advance in the system
     // context, same reasoning as /forgot-password.
-    const resetToken = nanoid(48);
-    const tokenHash = createHash('sha256').update(resetToken).digest('hex');
+    // The grant is sealed by the API (services/passwordResetGrant.ts), the
+    // same writer the forgot-password worker uses. Without Redis the link
+    // carries a token that names no grant, exactly as before.
+    let resetToken = nanoid(48);
     const redis = getRedis();
     if (redis) {
       const gen = await withSystemDbAccessContext(() =>
         db.transaction(async (tx) => advanceUserEpochs(tx, user.id, { passwordReset: true }))
       );
-      const envelope = {
+      resetToken = await issuePasswordResetGrant(redis, {
         userId: user.id,
         passwordResetEpoch: gen.passwordResetEpoch,
         // The lockout path only has the user's live email (not a
         // request-supplied address) — this is always the current one.
         email: user.email.toLowerCase(),
-      };
-      await redis.setex(`reset:${tokenHash}`, 3600, JSON.stringify(envelope));
+      });
     }
     const appBaseUrl = (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/$/, '');
     const resetUrl = `${appBaseUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
@@ -842,13 +846,49 @@ loginRoutes.post('/logout', authMiddleware, async (c) => {
   return c.json({ success: true });
 });
 
+class RefreshRateLimitStoreUnavailable extends Error {}
+
+// #13023: every non-200 from /refresh names its exit on the request log line
+// (`reason=`), since most of them answer the same generic 401. Low-cardinality
+// on purpose: never token material, user ids or addresses.
+type RefreshRejectReason =
+  | 'no_cookie' | 'csrf' | 'invalid_token' | 'legacy_token' | 'mobile_device_blocked'
+  | 'store_unavailable' | 'rate_limited' | 'refresh_raced' | 'reuse_detected'
+  | 'family_revoked' | 'family_expired' | 'user_tokens_revoked' | 'user_inactive'
+  | 'password_changed' | 'epoch_mismatch' | 'tenant_inactive' | 'tenant_axis_lost'
+  | 'ip_check_failed' | 'ip_not_allowed' | 'auth_binding_rotation_required'
+  | 'issuance_unavailable' | 'predecessor_revocation_failed';
+
+function refreshRejected(c: Context, reason: RefreshRejectReason, response: Response): Response {
+  c.set('rejectReason', reason);
+  return response;
+}
+
+function refreshStoreUnavailable(c: Context) {
+  recordFailedLogin('refresh_store_unavailable');
+  c.header('Retry-After', '1');
+  return refreshRejected(c, 'store_unavailable', c.json({ error: 'Service temporarily unavailable' }, 503));
+}
+
+function refreshIssuanceRejected(c: Context, error: unknown): Response | null {
+  const response = refreshIssuanceAdmissionError(c, error);
+  if (!response) return null;
+  return refreshRejected(
+    c,
+    error instanceof AuthIssuanceConflictError ? 'refresh_raced'
+      : error instanceof AuthBindingRotationRequiredError ? 'auth_binding_rotation_required'
+        : 'issuance_unavailable',
+    response,
+  );
+}
+
 // Refresh token
 loginRoutes.post('/refresh', async (c) => {
   const refreshToken = resolveRefreshToken(c);
 
   if (!refreshToken) {
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'no_cookie', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   const csrfError = validateCookieCsrfRequest(c);
@@ -857,19 +897,19 @@ loginRoutes.post('/refresh', async (c) => {
     // `code` lets the web client tell an origin misconfiguration (operator
     // opened Breeze at an address outside CORS_ALLOWED_ORIGINS) apart from a
     // dead session, instead of showing "session expired" for both.
-    return c.json(
+    return refreshRejected(c, 'csrf', c.json(
       csrfError === 'Invalid request origin'
         ? { error: csrfError, code: 'invalid_request_origin' }
         : { error: csrfError },
       403,
-    );
+    ));
   }
 
   const payload = await verifyToken(refreshToken);
 
   if (!payload || payload.type !== 'refresh' || !payload.jti) {
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'invalid_token', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   // #917 L-1: hard-reject refresh tokens minted before the family/reuse-detection
@@ -889,7 +929,7 @@ loginRoutes.post('/refresh', async (c) => {
   if (!payload.fam) {
     recordFailedLogin('refresh_fam_missing');
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'legacy_token', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   // Refresh is pre-auth and therefore does not pass through authMiddleware.
@@ -910,7 +950,7 @@ loginRoutes.post('/refresh', async (c) => {
         });
       }
       clearRefreshTokenCookie(c);
-      return mobileDeviceBlockedResponse(c, block);
+      return refreshRejected(c, 'mobile_device_blocked', mobileDeviceBlockedResponse(c, block));
     }
   }
 
@@ -921,12 +961,11 @@ loginRoutes.post('/refresh', async (c) => {
   // an operator at ten page views per minute AND let one wedged tab starve the
   // same person's other devices (#3696).
   const e2eMode = process.env.E2E_MODE === '1' || process.env.E2E_MODE === 'true';
+  const redis = e2eMode ? null : getRedis();
+  const refreshRateKey = `refresh:fam:${payload.fam}`;
+  let admittedEntries: string[] | undefined;
   if (!e2eMode) {
-    const redis = getRedis();
-    if (!redis) {
-      return c.json({ error: 'Service temporarily unavailable' }, 503);
-    }
-    const refreshRateKey = `refresh:fam:${payload.fam}`;
+    if (!redis) return refreshStoreUnavailable(c);
     const refreshRateCheck = await rateLimiter(
       redis,
       refreshRateKey,
@@ -937,8 +976,15 @@ loginRoutes.post('/refresh', async (c) => {
       // advertise below is unhonourable: it is derived from the OLDEST entry,
       // so a client that waits exactly that long can still be rejected by its
       // own queued-up rejections and be pushed further out each time (#3696).
-      { refundOnReject: true }
-    );
+      {
+        refundOnReject: true,
+        onStoreUnavailable: cause => { throw new RefreshRateLimitStoreUnavailable('Refresh limiter unavailable', { cause }); },
+      }
+    ).catch(error => {
+      if (error instanceof RefreshRateLimitStoreUnavailable) return null;
+      throw error;
+    });
+    if (!refreshRateCheck) return refreshStoreUnavailable(c);
     if (!refreshRateCheck.allowed) {
       // Clamp to >=1: `resetAt` can round to 0 when the oldest entry in the
       // sliding window is about to age out, and a `Retry-After: 0` reads as
@@ -951,12 +997,13 @@ loginRoutes.post('/refresh', async (c) => {
       // header so it can honour the throttle without parsing the body, and
       // proxies/monitoring understand it (#3696).
       c.header('Retry-After', String(retryAfter));
-      return c.json({
+      return refreshRejected(c, 'rate_limited', c.json({
         error: 'Too many refresh attempts. Please try again later.',
         code: ERROR_CODES.RATE_LIMITED,
         retryAfter
-      }, 429);
+      }, 429));
     }
+    admittedEntries = refreshRateCheck.entries;
   }
 
   // Task 7: the family id comes from the verified JWT claim (`fam`) — it's
@@ -965,12 +1012,15 @@ loginRoutes.post('/refresh', async (c) => {
   // carries a family and the Redis jti→family fallback is no longer needed.
   const familyId: string = payload.fam;
 
-  // Reuse detection also fails closed when the JTI lookup is unavailable.
-  // Outside rotation grace, attempt family revocation, audit the per-store
-  // acknowledgements, and deny this refresh. Do not equate denial of this
-  // request with durable family containment after failed writes.
-  const jtiAlreadyRevoked = await isRefreshTokenJtiRevoked(payload.jti);
-  if (jtiAlreadyRevoked) {
+  const jtiStatus = await lookupRefreshTokenJti(payload.jti);
+  if (jtiStatus === 'unavailable') {
+    if (admittedEntries?.length) {
+      // Start the refund before responding and keep the retry deadline independent of Redis.
+      void refundRateLimitEntries(redis, refreshRateKey, admittedEntries).catch(() => {});
+    }
+    return refreshStoreUnavailable(c);
+  }
+  if (jtiStatus === 'revoked') {
     // Distinguish a benign concurrent/double-fired refresh from a true
     // token-reuse attack. The same cookie replayed within seconds of its own
     // legitimate rotation (multiple tabs sharing the cookie jar, the periodic
@@ -982,7 +1032,7 @@ loginRoutes.post('/refresh', async (c) => {
     // winner's new token. Only a replay OUTSIDE the grace window (an old,
     // long-rotated jti) is treated as reuse and attempts family revocation.
     if (await wasRefreshTokenJtiRecentlyRotated(payload.jti)) {
-      return c.json({ error: 'Refresh already in progress', reason: 'refresh_raced' }, 401);
+      return refreshRejected(c, 'refresh_raced', c.json({ error: 'Refresh already in progress', reason: 'refresh_raced' }, 401));
     }
     const familyRevocation = await revokeFamily(familyId, 'reuse-detected');
     createAuditLogAsync({
@@ -994,9 +1044,7 @@ loginRoutes.post('/refresh', async (c) => {
       resourceId: familyId,
       details: {
         replayedJti: payload.jti,
-        // Preserve the established action/JTI fields for audit consumers, but
-        // the fail-closed JTI lookup also returns true on an unavailable store.
-        detection: 'revoked_or_unavailable',
+        detection: jtiStatus,
         familyRevocation,
         reason: familyRevocation.database === 'confirmed'
           ? 'Refresh token rejected outside rotation grace; durable family revocation confirmed'
@@ -1007,7 +1055,7 @@ loginRoutes.post('/refresh', async (c) => {
       result: 'denied',
     });
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'reuse_detected', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   // Family-revoked sentinel check: covers the descendant case. If a sibling
@@ -1015,7 +1063,7 @@ loginRoutes.post('/refresh', async (c) => {
   // although its own jti hasn't been revoked — must also fail.
   if (await isFamilyRevoked(familyId)) {
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'family_revoked', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   // Belt-and-braces: isFamilyRevoked above may be answered from its Redis
@@ -1026,12 +1074,16 @@ loginRoutes.post('/refresh', async (c) => {
   const familyRow = await getRefreshFamily(familyId);
   if (!familyRow || familyRow.revokedAt !== null || familyRow.absoluteExpiresAt.getTime() <= Date.now()) {
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(
+      c,
+      familyRow?.revokedAt ? 'family_revoked' : 'family_expired',
+      c.json({ error: 'Invalid refresh token' }, 401),
+    );
   }
 
   if (await isTokenRevokedForUser(payload.sub, payload.iat)) {
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'user_tokens_revoked', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   // Check if user still exists and is active — pre-auth, wrap in system scope.
@@ -1053,12 +1105,12 @@ loginRoutes.post('/refresh', async (c) => {
 
   if (!user || user.status !== 'active') {
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'user_inactive', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   if (isTokenIssuedBeforePasswordChange(payload.iat, user.passwordChangedAt)) {
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'password_changed', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   // Epoch gate: a refresh token minted before an auth/mfa state change must not
@@ -1068,18 +1120,61 @@ loginRoutes.post('/refresh', async (c) => {
   if (payload.aep !== user.authEpoch || payload.mep !== user.mfaEpoch) {
     recordFailedLogin('refresh_epoch_mismatch');
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'epoch_mismatch', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
+  // A refresh re-issues the session's own tenant scope: the scope and tenant
+  // come from the signed refresh token, and the membership on that exact axis
+  // is re-validated. It never re-picks an axis the way a fresh sign-in does,
+  // so an organization session stays on its org even when the user also holds
+  // a partner (or another org's) membership.
   let context;
   try {
-    context = await resolveCurrentUserTokenContext(user.id);
+    context = await resolveSessionTokenContextForRefresh(user.id, {
+      scope: payload.scope,
+      orgId: payload.orgId,
+      partnerId: payload.partnerId,
+    });
   } catch (err) {
-    // A membership-less / non-admin user (membership revoked mid-session) must
-    // not be able to refresh into a system-scope token. Fail closed. (sec review #2)
-    if (!(err instanceof TenantInactiveError) && !(err instanceof NoTenantMembershipError)) throw err;
+    if (err instanceof TenantInactiveError) {
+      recordFailedLogin('refresh_tenant_inactive');
+      clearRefreshTokenCookie(c);
+      return refreshRejected(c, 'tenant_inactive', c.json({ error: 'Invalid refresh token' }, 401));
+    }
+    // The session's own tenant axis no longer holds: the membership it was
+    // minted on is gone, or a system session's user is no longer a
+    // membership-less platform admin. End the session: falling back to another
+    // membership would hand out a scope this sign-in never established.
+    // (sec review #2 covers the membership-less case.)
+    if (!(err instanceof SessionTenantAxisError) && !(err instanceof NoTenantMembershipError)) throw err;
+    const familyRevocation = await revokeFamily(familyId, 'tenant-axis-lost');
+    if (familyRevocation.database !== 'confirmed') {
+      console.error('[auth] Refresh refused for a lost tenant axis; durable family revocation unconfirmed', {
+        familyId,
+        ...familyRevocation,
+      });
+    }
+    recordFailedLogin('refresh_tenant_axis_lost');
+    createAuditLogAsync({
+      actorType: 'user',
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'auth.refresh.tenant_axis_lost',
+      resourceType: 'refresh_token_family',
+      resourceId: familyId,
+      details: {
+        mintedScope: typeof payload.scope === 'string' ? payload.scope : null,
+        reason: err instanceof SessionTenantAxisError
+          ? err.message
+          : 'System session user is no longer a platform admin',
+        familyRevocation,
+      },
+      ipAddress: getClientIP(c),
+      userAgent: c.req.header('user-agent'),
+      result: 'denied',
+    });
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'tenant_axis_lost', c.json({ error: 'Invalid refresh token' }, 401));
   }
 
   let ipDecision;
@@ -1093,10 +1188,10 @@ loginRoutes.post('/refresh', async (c) => {
   } catch (err) {
     console.error('[auth] IP allowlist check failed during refresh:', err);
     captureException(err, c);
-    return c.json({ code: 'ip_check_failed', error: 'Access temporarily unavailable' }, 503);
+    return refreshRejected(c, 'ip_check_failed', c.json({ code: 'ip_check_failed', error: 'Access temporarily unavailable' }, 503));
   }
   if (isBlocked(ipDecision)) {
-    return c.json(IP_NOT_ALLOWED_BODY, 403);
+    return refreshRejected(c, 'ip_not_allowed', c.json(IP_NOT_ALLOWED_BODY, 403));
   }
 
   let capability: AuthIssuanceCapability;
@@ -1104,7 +1199,7 @@ loginRoutes.post('/refresh', async (c) => {
     capability = await beginAuthIssuance(requestAuthBinding(c));
     await waitForAuthTransitionFinalizationTestBarrier(c);
   } catch (error) {
-    const response = refreshIssuanceAdmissionError(c, error);
+    const response = refreshIssuanceRejected(c, error);
     if (!response) throw error;
     return response;
   }
@@ -1150,9 +1245,9 @@ loginRoutes.post('/refresh', async (c) => {
   } catch (error) {
     await cancelAuthIssuance(guardedCapability).catch(() => undefined);
     if (error instanceof RefreshTokenCurrentnessError) {
-      return c.json({ error: 'Refresh already in progress', reason: 'refresh_raced' }, 401);
+      return refreshRejected(c, 'refresh_raced', c.json({ error: 'Refresh already in progress', reason: 'refresh_raced' }, 401));
     }
-    const response = refreshIssuanceAdmissionError(c, error);
+    const response = refreshIssuanceRejected(c, error);
     if (!response) throw error;
     return response;
   }
@@ -1172,7 +1267,7 @@ loginRoutes.post('/refresh', async (c) => {
     // because it no longer matches current_refresh_jti_digest.
     console.error('[auth] Refusing to return refresh successor — old jti revocation failed:', error);
     clearRefreshTokenCookie(c);
-    return c.json({ error: 'Invalid refresh token' }, 401);
+    return refreshRejected(c, 'predecessor_revocation_failed', c.json({ error: 'Invalid refresh token' }, 401));
   }
   tokens = toPublicTokens(issued);
   installSessionCookies = () => installAuthorizedUserSessionCookies(c, issued);

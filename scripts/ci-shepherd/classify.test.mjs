@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { CLASSES, DETERMINISTIC_JOBS, classifyJob, classifyRun } from './classify.mjs';
 import { History, ingestRun } from './evidence.mjs';
-import { jobIdentity, requiredJobIds } from './facts.mjs';
+import { jobIdentity, processLog, requiredJobIds } from './facts.mjs';
 import { REPO_ROOT } from './shepherd.mjs';
 
 // Classification of merge-queue failures (W06a, #10750). Expected classes live
@@ -236,6 +236,26 @@ const vitestJob = (over = {}) => ({
 });
 const attempt = (failures, extra = {}) => ({ failures, truncated: false, unattributed: false, buildFailed: false, raceDetected: false, timedOut: false, ...extra });
 const jobCtx = { prFiles: new Set(), history: empty, repoRoot: REPO_ROOT, pr: 1, now: Date.parse('2026-11-08T11:00:00Z') };
+
+test('shared schema drift always blocks and never teaches the shepherd a flake', () => {
+  const first = attempt(['src/first.test.ts > a']);
+  const second = attempt(['src/second.test.ts > b']);
+  const log = processLog('Error: This file left 2 shared schema object(s) different from how it found them (#12773).', 'vitest');
+  const report = { schema: 2, first, second, flaky: [] };
+  for (const evidence of [
+    { report: { ...report, first: { ...first, schemaDrift: true }, second: null, noRetry: 'schema_drift' } },
+    { report: { ...report, second: { ...second, schemaDrift: true } } },
+    { ...log, report }, // legacy report would otherwise suggest disjoint failures
+    { ...log, annotations: ['System.IO.IOException: No space left on device'] },
+  ]) {
+    const job = vitestJob({ label: 'integration-3-b', ...evidence });
+    const verdict = classifyJob(job, jobCtx);
+    assert.equal(verdict.class, 'real');
+    assert.match(verdict.evidence[0], /shared schema drift/);
+    const facts = { run: { headRepo: REPO }, jobs: [job] };
+    assert.deepEqual(ingestRun(facts, { repo: REPO, repoRoot: REPO_ROOT, changed: new Set() }), []);
+  }
+});
 
 test('a log-text signature never hides parsed test failures', () => {
   const ids = ['src/routes/rateLimit.test.ts > limits > returns 429 after the burst'];

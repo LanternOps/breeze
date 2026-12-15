@@ -440,6 +440,64 @@ func TestBackupProtocols_TimeoutIsUnknown(t *testing.T) {
 	}
 }
 
+// The Hyper-V checkpoint capability (#13125 W06) follows the other fields'
+// rules: absent (a helper that predates it) is 0, a present value must be a
+// non-negative integer, null or negative makes the whole output unknown.
+func TestParseBackupProtocols_CheckpointField(t *testing.T) {
+	cases := []struct {
+		name   string
+		out    string
+		want   backupipc.ProtocolInfo
+		wantOK bool
+	}{
+		{"absent is 0", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":2}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 2}, true},
+		{"one", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":2,"backupHypervCheckpointProtocolVersion":1}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 2, BackupHypervCheckpointProtocolVersion: 1}, true},
+		{"null is unknown", `{"backupReadProtocolVersion":1,"backupHypervCheckpointProtocolVersion":null}`, backupipc.ProtocolInfo{}, false},
+		{"negative is unknown", `{"backupReadProtocolVersion":1,"backupHypervCheckpointProtocolVersion":-1}`, backupipc.ProtocolInfo{}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parseBackupProtocols(tc.out)
+			if got != tc.want || ok != tc.wantOK {
+				t.Fatalf("parseBackupProtocols(%q) = (%+v, %v), want (%+v, %v)", tc.out, got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
+// The checkpoint capability is sent with the other helper protocols: a
+// number when the helper answered (0 included), JSON null when it did not.
+func TestSetBackupProtocols_CheckpointNullWhenUnknown(t *testing.T) {
+	field := func(p HeartbeatPayload) (any, bool) {
+		t.Helper()
+		raw, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		v, ok := m["backupHypervCheckpointProtocolVersion"]
+		return v, ok
+	}
+	p := HeartbeatPayload{}
+	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupHypervCheckpointProtocolVersion: 1}, true)
+	if v, ok := field(p); !ok || v != float64(1) {
+		t.Fatalf("known capability = %v (present %v), want 1", v, ok)
+	}
+	p = HeartbeatPayload{}
+	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1}, true)
+	if v, ok := field(p); !ok || v != float64(0) {
+		t.Fatalf("helper without the capability = %v (present %v), want an explicit 0", v, ok)
+	}
+	p = HeartbeatPayload{}
+	p.setBackupProtocols(backupipc.ProtocolInfo{BackupHypervCheckpointProtocolVersion: 1}, false)
+	if v, ok := field(p); !ok || v != nil {
+		t.Fatalf("unknown capability = %v (present %v), want an explicit null (never a positive value)", v, ok)
+	}
+}
+
 func TestHeartbeatPayloadBackupProtocolVersionsJSON(t *testing.T) {
 	topLevel := func(p HeartbeatPayload) map[string]any {
 		t.Helper()
@@ -488,5 +546,42 @@ func TestHeartbeatPayloadBackupProtocolVersionsJSON(t *testing.T) {
 		if v, ok := m[key]; !ok || v != nil {
 			t.Fatalf("%s = %v (present %v), want an explicit null when the helper did not answer", key, v, ok)
 		}
+	}
+}
+
+func TestManifestProtocolHeartbeat(t *testing.T) {
+	for _, tc := range []struct {
+		name, output         string
+		known                bool
+		checkpoint, manifest string
+	}{
+		{"legacy", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":2,"backupHypervCheckpointProtocolVersion":1}`, true, "1", "0"},
+		{"current", `{"backupReadProtocolVersion":1,"backupHypervCheckpointProtocolVersion":1,"backupManifestProtocolVersion":1}`, true, "1", "1"},
+		{"null", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":null}`, false, "null", "null"},
+		{"negative", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":-1}`, false, "null", "null"},
+		{"wrong type", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":"1"}`, false, "null", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info, known := parseBackupProtocols(tc.output)
+			if known != tc.known {
+				t.Fatalf("known = %v, want %v", known, tc.known)
+			}
+			var payload HeartbeatPayload
+			payload.setBackupProtocols(info, known)
+			encoded, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(fields["backupHypervCheckpointProtocolVersion"]); got != tc.checkpoint {
+				t.Fatalf("checkpoint = %s, want %s", got, tc.checkpoint)
+			}
+			if got := string(fields["backupManifestProtocolVersion"]); got != tc.manifest {
+				t.Fatalf("manifest = %s, want %s", got, tc.manifest)
+			}
+		})
 	}
 }

@@ -29,6 +29,7 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { replaceUrl } from '../../lib/replaceUrl';
+import { DeviceCell } from '../shared/list';
 type Threat = {
   id: string;
   deviceId: string;
@@ -469,7 +470,7 @@ export default function VulnerabilitiesPage() {
                       />
                     </td>
                     <td className="px-4 py-3 text-sm font-medium">
-                      {threat.deviceName}
+                      <DeviceCell device={{ id: threat.deviceId, name: threat.deviceName }} showOrg={false} />
                     </td>
                     <td className="px-4 py-3 text-sm">{threat.name}</td>
                     <td className="px-4 py-3 text-sm capitalize text-muted-foreground">
@@ -520,9 +521,11 @@ export default function VulnerabilitiesPage() {
                       </span>
                       {renderSeverity(threat)}
                     </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {threat.deviceName}
-                    </div>
+                    <DeviceCell
+                      device={{ id: threat.deviceId, name: threat.deviceName }}
+                      showOrg={false}
+                      className="mt-0.5 [&_span]:text-xs [&_span]:font-normal"
+                    />
                   </div>
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">

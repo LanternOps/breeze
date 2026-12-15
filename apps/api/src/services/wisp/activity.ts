@@ -26,7 +26,16 @@
  * `limit + 1` past the cursor; the union is merged, sorted and sliced.
  */
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
-import { WISP_ACTIVITY_KINDS, memoryBlockSubjectText, type ActivityItem, type CurrentActivity, type WispActivityKind } from '@breeze/shared';
+import {
+  WISP_ACTIVITY_KINDS,
+  deriveConcernProposalState,
+  parseWispClosedErrorCode,
+  memoryBlockSubjectText,
+  type ActivityItem,
+  type ConcernProposalState,
+  type CurrentActivity,
+  type WispActivityKind,
+} from '@breeze/shared';
 import { db } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
@@ -36,6 +45,18 @@ import { userNotifications } from '../../db/schema/notifications';
 import { organizations } from '../../db/schema/orgs';
 import { wispConcernRecipients, wispConcerns } from '../../db/schema/wispConcerns';
 import { assertReadWithinCeiling, CeilingViolationError, inSystemContext, type GrantCeiling } from './grantAuthority';
+import {
+  WISP_EXPIRED_SENTENCE,
+  WISP_NO_APPROVER_SENTENCE,
+  isNoEligibleApproverCode,
+  isPolicyAuthorizedWispAttempt,
+  wispAttemptOutcome,
+  wispAttemptSentence,
+  wispRestartLabel,
+  wispRestartNames,
+  type WispAttemptCopyRow,
+} from './actionReportCopy';
+import { effectiveIntentStatusSql, intentReviewOpenSql } from './approvalReview';
 import { webDeepLink } from './nudgeLinks';
 import { SPECIALIST_KIND_LABELS, type SpecialistKind } from './specialistPolicy';
 
@@ -333,14 +354,76 @@ async function concernRows({ ceiling, readable, cursor, take, threadId }: Source
   }));
 }
 
-async function approvalRows({ ceiling, readable, cursor, take }: SourceArgs): Promise<Row[]> {
+/** `wispAssessmentTriggerKey(concernId)` read back; only a canonical uuid is accepted. */
+const WISP_CONCERN_TRIGGER_KEY_RE = /^wisp_assessment:concern:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+function concernIdFromTriggerKey(key: string | null | undefined): string | null {
+  return key ? (WISP_CONCERN_TRIGGER_KEY_RE.exec(key)?.[1] ?? null) : null;
+}
+
+/** #12945 (wave map C8): an intent row is titled by its proposal state, server-built English. */
+function approvalTitle(state: ConcernProposalState, target: string): string {
+  switch (state) {
+    case 'would_do': return `Wisp would do: ${target}`;
+    case 'refused': return `Not sent: ${target}`;
+    case 'awaiting_approval': return `Approval requested: ${target}`;
+    default: return `Wisp proposal ${humanize(state)}: ${target}`;
+  }
+}
+
+/**
+ * Only a row a person can still review links to the approvals inbox (W03b,
+ * D11: a pending intent inside its deadline with a live request; database
+ * time, `intentReviewOpenSql`). Any other row links to its concern when its
+ * trigger key names one and the caller gave a thread, and has no link
+ * otherwise.
+ */
+function approvalHref(r: { id: string; reviewOpen: boolean; triggerKey: string | null | undefined }, threadId: string | null): string | null {
+  if (r.reviewOpen) return `/approvals#intent-${r.id}`;
+  const concernId = concernIdFromTriggerKey(r.triggerKey);
+  return concernId && threadId ? webDeepLink(threadId, concernId) : null;
+}
+
+/**
+ * An intent row's detail. A closed Wisp proposal says why it was not sent,
+ * never "cancelled": Record only, a refusal, nobody able to approve it, or
+ * nobody deciding it in time (W03b, D11). A row a person or a policy decided
+ * keeps its humanized status here; a policy-authorised Wisp attempt is
+ * described by `wispAttemptSentence` instead (see `approvalRows`).
+ */
+function approvalDetail(status: string, errorCode: string | null, decidedVia: string | null): string {
+  if (status === 'pending_approval') return 'Waiting for approval';
+  const closed = status === 'cancelled' ? parseWispClosedErrorCode(errorCode) : null;
+  if (closed?.kind === 'record_only') return 'Not sent for approval (Record only)';
+  if (closed?.kind === 'refused') return `Not sent: ${humanize(closed.code)}`;
+  if (status === 'cancelled' && isNoEligibleApproverCode(errorCode)) return WISP_NO_APPROVER_SENTENCE;
+  if (status === 'expired' && decidedVia === null) return WISP_EXPIRED_SENTENCE;
+  return humanize(status);
+}
+
+/** The Wisp operation whose proposals are named in words (service and device), not by the audit signature. */
+const WISP_RESTART_OP_KEY = 'manage_services:restart';
+
+async function approvalRows({ ceiling, readable, cursor, take, threadId }: SourceArgs): Promise<Row[]> {
   // action_intents.org_id is NOT NULL: there is no partner-level branch.
   if (readable.length === 0) return [];
   const at = ms(actionIntents.createdAt);
   const rows = await db
-    .select({ id: actionIntents.id, orgId: actionIntents.orgId, status: actionIntents.status, targetSummary: actionIntents.targetSummary, createdAt: actionIntents.createdAt })
+    .select({
+      // W03b (D11): past its decide-by deadline a pending row reads as the expiry the reaper will write.
+      id: actionIntents.id, orgId: actionIntents.orgId, status: effectiveIntentStatusSql, errorCode: actionIntents.errorCode,
+      reviewOpen: intentReviewOpenSql,
+      triggerKey: actionIntents.triggerKey, targetSummary: actionIntents.targetSummary, createdAt: actionIntents.createdAt,
+      // W03b (D11): what names a Wisp restart in words and says how an unattended attempt went.
+      decidedVia: actionIntents.decidedVia, triggerKind: actionIntents.triggerKind, wispOpKey: actionIntents.wispOpKey,
+      wispUnattendedReason: actionIntents.wispUnattendedReason, wispDispatch: actionIntents.wispDispatch,
+      wispCommandId: actionIntents.wispCommandId, wispVerification: actionIntents.wispVerification,
+      serviceName: sql<string | null>`${actionIntents.arguments} ->> 'serviceName'`,
+      deviceDisplayName: devices.displayName, deviceHostname: devices.hostname,
+    })
     .from(actionIntents)
     .innerJoin(aiAgentRuns, and(eq(aiAgentRuns.id, actionIntents.requestingAgentRunId), eq(aiAgentRuns.orgId, actionIntents.orgId)))
+    .leftJoin(devices, and(eq(devices.id, actionIntents.scopeDeviceId), eq(devices.orgId, actionIntents.orgId)))
     .where(and(
       eq(aiAgentRuns.grantId, ceiling.grantId),
       inArray(actionIntents.orgId, readable),
@@ -348,13 +431,44 @@ async function approvalRows({ ceiling, readable, cursor, take }: SourceArgs): Pr
     ))
     .orderBy(desc(at), desc(actionIntents.id))
     .limit(take);
-  return rows.map((r) => row('approval', r.id, r.createdAt, {
-    orgId: r.orgId,
-    title: `Approval requested: ${truncate(r.targetSummary, 120)}`,
-    detail: r.status === 'pending_approval' ? 'Waiting for approval' : humanize(r.status),
-    href: `/approvals#intent-${r.id}`,
-    costCents: null,
-  }));
+  const attemptOf = (r: (typeof rows)[number]): WispAttemptCopyRow => ({
+    status: r.status,
+    errorCode: r.errorCode ?? null,
+    decidedVia: r.decidedVia ?? null,
+    triggerKind: r.triggerKind ?? null,
+    wispUnattendedReason: r.wispUnattendedReason ?? null,
+    wispDispatch: r.wispDispatch ?? null,
+    wispCommandId: r.wispCommandId ?? null,
+    wispVerification: r.wispVerification ?? null,
+  });
+  // Session A's reason-in-words, loaded only when a withdrawn attempt needs it
+  // (its module pulls in the delivery graph).
+  const needsReason = rows.some((r) => {
+    const a = attemptOf(r);
+    return isPolicyAuthorizedWispAttempt(a) && wispAttemptOutcome(a) === 'withdrawn';
+  });
+  const reasonInWords = needsReason ? (await import('./unattendedDelivery')).wispWithdrawalReasonInWords : null;
+  return rows.map((r) => {
+    const a = attemptOf(r);
+    const names = wispRestartNames({ serviceName: r.serviceName }, { displayName: r.deviceDisplayName, hostname: r.deviceHostname });
+    const isRestart = a.triggerKind === 'wisp_assessment' && r.wispOpKey === WISP_RESTART_OP_KEY;
+    const target = truncate(isRestart ? wispRestartLabel(names) : r.targetSummary, 120);
+    const policy = isPolicyAuthorizedWispAttempt(a);
+    return row('approval', r.id, r.createdAt, {
+      orgId: r.orgId,
+      title: policy
+        ? `Handled by Wisp: ${target}`
+        : r.status === 'cancelled' && isNoEligibleApproverCode(r.errorCode ?? null)
+          ? `Not sent: ${target}`
+          : approvalTitle(deriveConcernProposalState({ status: r.status, errorCode: r.errorCode ?? null }), target),
+      // `reasonInWords` is loaded whenever a withdrawn attempt is on the page; the fallback is never read.
+      detail: policy
+        ? wispAttemptSentence(a, names, reasonInWords ?? (() => 'a check before sending did not pass'))
+        : approvalDetail(r.status, r.errorCode ?? null, a.decidedVia),
+      href: approvalHref(r, threadId),
+      costCents: null,
+    });
+  });
 }
 
 async function memoryRows({ ceiling, readable, cursor, take }: SourceArgs): Promise<Row[]> {

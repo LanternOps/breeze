@@ -18,7 +18,9 @@ import {
   type VerifyConsentIdentityResult,
 } from '@breeze/shared/m365';
 import { db, withSystemDbAccessContext } from '../../db';
-import { m365Connections, m365ConsentSessions, organizations } from '../../db/schema';
+import {
+  m365Connections, m365ConsentSessions, organizations, organizationUsers, partnerUsers, rolePermissions,
+} from '../../db/schema';
 import {
   buildM365ActionsConsentBindingCookie,
   buildM365ConsentBindingCookie,
@@ -39,7 +41,9 @@ import {
   readPendingCustomerGraphActionsTenantConfirmation,
 } from '../../services/m365ControlPlane/writeActionConnectionService';
 import { createM365ConsentCallbackRoutes } from '../../routes/m365ConsentCallback';
-import { createOrganization, createPartner, createUser } from './db-utils';
+import {
+  assignUserToOrganization, assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions,
+} from './db-utils';
 
 type Profile = 'customer-graph-read' | 'customer-graph-actions';
 
@@ -152,8 +156,62 @@ async function ownerFixture() {
       orgId: org.id,
       email: `m365-identity-first-${randomUUID()}@example.com`,
     });
-    return { orgId: org.id, actorId: user.id };
+    // The consent start routes require organizations:write with no site
+    // restriction; the callback re-checks the same authority.
+    const role = await createRole({ scope: 'organization', orgId: org.id, partnerId: partner.id });
+    await grantRolePermissions(role.id, [{ resource: 'organizations', action: 'write' }]);
+    await assignUserToOrganization(user.id, org.id, role.id);
+    return { orgId: org.id, actorId: user.id, roleId: role.id };
   });
+}
+
+/**
+ * The usual MSP case: a partner technician with access to every customer
+ * organization starts consent for one of them. No organization membership.
+ */
+async function partnerTechnicianFixture() {
+  return withSystemDbAccessContext(async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const otherOrg = await createOrganization({ partnerId: partner.id });
+    const user = await createUser({
+      partnerId: partner.id,
+      email: `m365-partner-technician-${randomUUID()}@example.com`,
+    });
+    const role = await createRole({ scope: 'partner', partnerId: partner.id });
+    await grantRolePermissions(role.id, [{ resource: 'organizations', action: 'write' }]);
+    await assignUserToPartner(user.id, partner.id, role.id, 'all');
+    return { orgId: org.id, otherOrgId: otherOrg.id, partnerId: partner.id, actorId: user.id, roleId: role.id };
+  });
+}
+
+/** The partner technician is removed from the partner after starting consent. */
+async function removePartnerMembership(owner: { partnerId: string; actorId: string }) {
+  await withSystemDbAccessContext(() => db.delete(partnerUsers).where(and(
+    eq(partnerUsers.partnerId, owner.partnerId),
+    eq(partnerUsers.userId, owner.actorId),
+  )));
+}
+
+/** The partner technician keeps the partner but loses access to this organization. */
+async function narrowPartnerAccessTo(owner: { partnerId: string; actorId: string }, orgIds: string[]) {
+  await withSystemDbAccessContext(() => db.update(partnerUsers).set({ orgAccess: 'selected', orgIds }).where(and(
+    eq(partnerUsers.partnerId, owner.partnerId),
+    eq(partnerUsers.userId, owner.actorId),
+  )));
+}
+
+/** The initiating user leaves the organization after starting consent. */
+async function removeMembership(owner: { orgId: string; actorId: string }) {
+  await withSystemDbAccessContext(() => db.delete(organizationUsers).where(and(
+    eq(organizationUsers.orgId, owner.orgId),
+    eq(organizationUsers.userId, owner.actorId),
+  )));
+}
+
+/** The initiating user's role stops granting anything after they started consent. */
+async function revokeRolePermissions(owner: { roleId: string }) {
+  await withSystemDbAccessContext(() => db.delete(rolePermissions).where(eq(rolePermissions.roleId, owner.roleId)));
 }
 
 function authFor(owner: { orgId: string; actorId: string }) {
@@ -297,6 +355,117 @@ describe.each(['customer-graph-read', 'customer-graph-actions'] as const)('%s id
     expect(executor.retest).toHaveBeenCalledTimes(1);
     expect(executor.retest).toHaveBeenCalledWith({ correlationId: expect.any(String), tenantId: TENANT_A });
     expect(JSON.stringify(executor.retest.mock.calls)).not.toContain('DISCARDED-CONSENT-CODE');
+  });
+
+  runDb('a user removed from the organization after starting lands on the start-again page at the identity callback, before any executor call', async () => {
+    const owner = await ownerFixture();
+    const TENANT_A = randomUUID();
+    const { cookie, url } = await initiate(profile, owner);
+    await removeMembership(owner);
+    executor.verifyConsentIdentity.mockResolvedValue(identityOk(TENANT_A));
+
+    const res = await callback(profile, cookie, { state: stateOf(url), code: 'id-code' });
+
+    expect(res.status).toBe(302);
+    expect(res.location).toBe(`/integrations#m365/${profile}/consent_state_mismatch`);
+    expect(res.cookie).toMatch(/=$/);
+    expect(executor.verifyConsentIdentity).not.toHaveBeenCalled();
+    expect(await sessionRows(owner.orgId, profile)).toEqual([]);
+    expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'pending-consent', tenantId: null });
+  });
+
+  runDb('a user whose role lost its permission before consent returned lands on the start-again page and nothing binds', async () => {
+    const owner = await ownerFixture();
+    const TENANT_A = randomUUID();
+    const { cookie, url } = await initiate(profile, owner);
+    executor.verifyConsentIdentity.mockResolvedValue(identityOk(TENANT_A));
+    const step1 = await throughConfirm(profile, owner, await callback(profile, cookie, { state: stateOf(url), code: 'id-code' }));
+    await revokeRolePermissions(owner);
+    executor.retest.mockResolvedValue(retestOk(TENANT_A, profile));
+
+    const res = await callback(profile, step1.cookie, { state: stateOf(step1.location), code: 'discarded' });
+
+    expect(res.status).toBe(302);
+    expect(res.location).toBe(`/integrations#m365/${profile}/consent_state_mismatch`);
+    expect(executor.retest).not.toHaveBeenCalled();
+    expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'pending-consent', tenantId: null });
+  });
+
+  describe('partner technician', () => {
+    runDb('with access to every organization finishes consent for a customer organization', async () => {
+      const owner = await partnerTechnicianFixture();
+      const TENANT_A = randomUUID();
+
+      const done = await runToFinalize(profile, owner, TENANT_A);
+
+      expect(done.location).toMatch(/\/active$/);
+      expect(executor.verifyConsentIdentity).toHaveBeenCalledTimes(1);
+      expect(executor.retest).toHaveBeenCalledTimes(1);
+      expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'active', tenantId: TENANT_A });
+    });
+
+    runDb('removed from the partner after starting lands on the start-again page before any executor call', async () => {
+      const owner = await partnerTechnicianFixture();
+      const TENANT_A = randomUUID();
+      const { cookie, url } = await initiate(profile, owner);
+      await removePartnerMembership(owner);
+      executor.verifyConsentIdentity.mockResolvedValue(identityOk(TENANT_A));
+
+      const res = await callback(profile, cookie, { state: stateOf(url), code: 'id-code' });
+
+      expect(res.location).toBe(`/integrations#m365/${profile}/consent_state_mismatch`);
+      expect(executor.verifyConsentIdentity).not.toHaveBeenCalled();
+      expect(await sessionRows(owner.orgId, profile)).toEqual([]);
+      expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'pending-consent', tenantId: null });
+    });
+
+    runDb('whose access to this organization was removed before consent returned lands on the start-again page and nothing binds', async () => {
+      const owner = await partnerTechnicianFixture();
+      const TENANT_A = randomUUID();
+      const { cookie, url } = await initiate(profile, owner);
+      executor.verifyConsentIdentity.mockResolvedValue(identityOk(TENANT_A));
+      const step1 = await throughConfirm(profile, owner, await callback(profile, cookie, { state: stateOf(url), code: 'id-code' }));
+      await narrowPartnerAccessTo(owner, [owner.otherOrgId]);
+      executor.retest.mockResolvedValue(retestOk(TENANT_A, profile));
+
+      const res = await callback(profile, step1.cookie, { state: stateOf(step1.location), code: 'discarded' });
+
+      expect(res.location).toBe(`/integrations#m365/${profile}/consent_state_mismatch`);
+      expect(executor.retest).not.toHaveBeenCalled();
+      expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'pending-consent', tenantId: null });
+    });
+
+    runDb('limited to selected organizations, even one that includes this organization, cannot finish', async () => {
+      const owner = await partnerTechnicianFixture();
+      const TENANT_A = randomUUID();
+      const { cookie, url } = await initiate(profile, owner);
+      executor.verifyConsentIdentity.mockResolvedValue(identityOk(TENANT_A));
+      const step1 = await throughConfirm(profile, owner, await callback(profile, cookie, { state: stateOf(url), code: 'id-code' }));
+      await narrowPartnerAccessTo(owner, [owner.orgId]);
+      executor.retest.mockResolvedValue(retestOk(TENANT_A, profile));
+
+      const res = await callback(profile, step1.cookie, { state: stateOf(step1.location), code: 'discarded' });
+
+      expect(res.location).toBe(`/integrations#m365/${profile}/consent_state_mismatch`);
+      expect(executor.retest).not.toHaveBeenCalled();
+      expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'pending-consent', tenantId: null });
+    });
+
+    runDb('whose role lost its permission before consent returned lands on the start-again page and nothing binds', async () => {
+      const owner = await partnerTechnicianFixture();
+      const TENANT_A = randomUUID();
+      const { cookie, url } = await initiate(profile, owner);
+      executor.verifyConsentIdentity.mockResolvedValue(identityOk(TENANT_A));
+      const step1 = await throughConfirm(profile, owner, await callback(profile, cookie, { state: stateOf(url), code: 'id-code' }));
+      await revokeRolePermissions(owner);
+      executor.retest.mockResolvedValue(retestOk(TENANT_A, profile));
+
+      const res = await callback(profile, step1.cookie, { state: stateOf(step1.location), code: 'discarded' });
+
+      expect(res.location).toBe(`/integrations#m365/${profile}/consent_state_mismatch`);
+      expect(executor.retest).not.toHaveBeenCalled();
+      expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'pending-consent', tenantId: null });
+    });
   });
 
   runDb('replaying either phase after success changes nothing and calls no executor', async () => {
@@ -626,6 +795,22 @@ describe('customer-graph-read upgrade (manifest bump), identity-first (real DB)'
 
     expect(step2.location).toMatch(/\/active$/);
     expect(await connectionRow(owner.orgId, profile)).toMatchObject({ status: 'active', permissionManifestVersion: CURRENT, tenantId: TENANT_A });
+  });
+
+  runDb('upgrade finalization refuses a user removed from the organization and leaves the row byte-identical', async () => {
+    const { owner, TENANT_A } = await staleBound();
+    const { cookie, url } = await initiateUpgrade(owner);
+    executor.verifyConsentIdentity.mockResolvedValue(identityOk(TENANT_A));
+    const step1 = await callback(profile, cookie, { state: stateOf(url), code: 'c' });
+    const before = await connectionRow(owner.orgId, profile);
+    await removeMembership(owner);
+    executor.retest.mockResolvedValue(retestOk(TENANT_A, profile));
+
+    const step2 = await callback(profile, step1.cookie, { state: stateOf(step1.location), code: 'x' });
+
+    expect(step2.location).toBe(`/integrations#m365/${profile}/consent_state_mismatch`);
+    expect(executor.retest).not.toHaveBeenCalled();
+    expect(await connectionRow(owner.orgId, profile)).toEqual(before);
   });
 
   runDb('upgrade failure at finalize leaves the row byte-identical', async () => {

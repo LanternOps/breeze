@@ -24,7 +24,7 @@ import {
 } from '../../services/clusterCacheBus';
 import { metricsRegistry } from '../../services/metricsRegistry';
 
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6380';
+const REDIS_URL = process.env.REDIS_URL || 'redis://:breeze_test@localhost:6380';
 
 async function waitUntil(pred: () => boolean, timeoutMs: number): Promise<number> {
   const started = Date.now();

@@ -174,3 +174,33 @@ export const EXECUTION_GATED_FEATURE_TYPES: ReadonlySet<ConfigFeatureType> = new
 export function isExecutionGatedFeatureType(featureType: ConfigFeatureType): boolean {
   return CONFIG_POLICY_FEATURE_TRUST_TIER[featureType] === 'execution_gated';
 }
+
+/**
+ * Execution-gated feature types whose ABSENCE widens what the device allows.
+ * With no resolved `remote_access` row a device falls back to the next
+ * assignment, or to a baseline that allows every remote capability, so simply
+ * dropping a row from a group keyed on fields the device reports about itself
+ * could only ever loosen it. For these types the resolver keeps such a row as
+ * a restriction: the device gets, setting by setting, the stricter of that row
+ * and what it otherwise resolves to. Membership decided by the device's own
+ * report may restrict a device but never grant it anything.
+ *
+ * `containment` follows the same rule: a dropped row could fall back to a
+ * winner with more permits while isolated, or to one that does not require a
+ * signed release token. Its own resolver (`resolveContainmentPolicy`) applies
+ * the stricter settings; the shared resolver returns the row so the views can
+ * show it.
+ *
+ * The other execution-gated types keep the plain drop in the shared resolver.
+ * One exception lives in its own resolver: the `helper` permission level
+ * (`helperPermissions.ts`) is applied as a ceiling the same way, because its
+ * levels are ordered and a dropped lower level would raise the device.
+ */
+export const SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES: ReadonlySet<ConfigFeatureType> = new Set<ConfigFeatureType>([
+  'remote_access',
+  'containment',
+]);
+
+export function isRestrictOnlyFromSelfReportedGroup(featureType: ConfigFeatureType): boolean {
+  return SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES.has(featureType);
+}

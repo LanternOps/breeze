@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { drRoutes } from './dr';
 
@@ -64,6 +64,7 @@ vi.mock('../db/schema', () => ({
     orgId: 'dr_plan_groups.org_id',
     sequence: 'dr_plan_groups.sequence',
     devices: 'dr_plan_groups.devices',
+    restoreConfig: 'dr_plan_groups.restore_config',
   },
   drExecutions: {
     id: 'dr_executions.id',
@@ -1034,6 +1035,113 @@ describe('dr routes', () => {
       expect(res.status).toBeLessThan(300);
       expect(lockChain.for).toHaveBeenCalledWith('update');
       expect(planSets.some((values) => values.updatedAt instanceof Date)).toBe(true);
+    });
+  });
+
+  // Two DR step types belong to features the feature maturity registry hides by
+  // default. A group write that would leave a group on one of them while it is
+  // not previewed answers what execution start answers (400 step_type_unavailable);
+  // a group that already stores one stays editable.
+  describe('recovery group step types of features hidden by default', () => {
+    const planRow = { id: PLAN_ID, orgId: ORG_ID, name: 'Primary Site Failover', status: 'active' };
+    const storedGroup = (commandType: string) => ({
+      id: GROUP_ID, planId: PLAN_ID, orgId: ORG_ID, name: 'Tier 1 Apps', sequence: 1, devices: [],
+      restoreConfig: { commandType },
+    });
+
+    beforeEach(() => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    function send(method: string, path: string, body: unknown) {
+      return app.request(path, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    /** POST: the route's plan read, then drPlanWrites' lock and execution check. */
+    function queuePost() {
+      selectMock.mockReturnValueOnce(chainMock([planRow]));
+      queuePlanWriteReads();
+      insertMock.mockReturnValueOnce(chainMock([{ id: GROUP_ID }]));
+      queueRevisionMove();
+    }
+
+    /** PATCH: the route's group read, the write path's lock and execution check, then the stored step type. */
+    function queuePatch(stored: string) {
+      selectMock.mockReturnValueOnce(chainMock([storedGroup(stored)]));
+      queuePlanWriteReads();
+      selectMock.mockReturnValueOnce(chainMock([{ restoreConfig: { commandType: stored } }]));
+      updateMock.mockReturnValueOnce(chainMock([storedGroup(stored)]));
+      queueRevisionMove();
+    }
+
+    it.each(['vm_instant_boot', 'VM_RESTORE_FROM_BACKUP'])('POST refuses a group with step type %s while not previewed', async (commandType) => {
+      queuePost();
+      const res = await send('POST', `/dr/plans/${PLAN_ID}/groups`, { name: 'Tier 2', restoreConfig: { commandType } });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe('step_type_unavailable');
+      expect(body.code).toBe('step_type_unavailable');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('POST adds the group when its feature is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_instant_boot');
+      queuePost();
+      const res = await send('POST', `/dr/plans/${PLAN_ID}/groups`, { name: 'Tier 2', restoreConfig: { commandType: 'vm_instant_boot' } });
+      expect(res.status).toBe(201);
+      expect(insertMock).toHaveBeenCalled();
+    });
+
+    it('PATCH refuses changing a group to a hidden step type', async () => {
+      queuePatch('hyperv_restore');
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, { restoreConfig: { commandType: 'vm_restore_from_backup' } });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('step_type_unavailable');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('PATCH changing a group to a hidden step type succeeds when previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+      queuePatch('hyperv_restore');
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, { restoreConfig: { commandType: 'vm_restore_from_backup' } });
+      expect(res.status).toBe(200);
+    });
+
+    it('PATCH of other config on a group that already stores the hidden step type is allowed', async () => {
+      queuePatch('vm_instant_boot');
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, {
+        restoreConfig: { commandType: 'vm_instant_boot', payload: { note: 'edited' } },
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it.each([
+      ['name', { name: 'Renamed' }],
+      ['order', { sequence: 3 }],
+      ['devices', { devices: [] }],
+    ] as const)('PATCH of %s on a group that already stores the hidden step type is allowed', async (_field, body) => {
+      selectMock.mockReturnValueOnce(chainMock([storedGroup('vm_instant_boot')]));
+      queuePlanWriteReads();
+      updateMock.mockReturnValueOnce(chainMock([storedGroup('vm_instant_boot')]));
+      queueRevisionMove();
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, body);
+      expect(res.status).toBe(200);
+    });
+
+    it('PATCH moving a group from a hidden step type to a visible one is allowed', async () => {
+      selectMock.mockReturnValueOnce(chainMock([storedGroup('vm_instant_boot')]));
+      queuePlanWriteReads();
+      updateMock.mockReturnValueOnce(chainMock([storedGroup('hyperv_restore')]));
+      queueRevisionMove();
+      const res = await send('PATCH', `/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, { restoreConfig: { commandType: 'hyperv_restore' } });
+      expect(res.status).toBe(200);
     });
   });
 

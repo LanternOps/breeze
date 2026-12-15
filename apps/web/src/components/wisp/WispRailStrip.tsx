@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide-react';
 import type { CurrentActivity } from '@breeze/shared';
 import { Drawer } from '@/components/shared/Drawer';
-import type { WispState } from '@/stores/aiStore';
+import { useAiStore, type WispState } from '@/stores/aiStore';
 
 /** Same dots as the identity card's state line. */
 const STATUS_DOT: Record<string, string> = {
@@ -12,11 +12,12 @@ const STATUS_DOT: Record<string, string> = {
 };
 
 /**
- * Hashes that point into the rail: a nudge's `#concern=<id>` and the section
- * links. Below `lg` the rail exists only inside the drawer, so the drawer
- * opens for them or the link would land on nothing.
+ * Hashes that point into the rail: a nudge's `#concern=<id>`, a digest's
+ * `#review=<ids>` (#12956) and the section links. Below `lg` the rail exists
+ * only inside the drawer, so the drawer opens for them or the link would land
+ * on nothing.
  */
-const RAIL_HASH = /^#(concern=|needs-you$|links$|activity$)/;
+const RAIL_HASH = /^#(concern=|review=|needs-you$|links$|activity$)/;
 const railHash = () => typeof window !== 'undefined' && RAIL_HASH.test(window.location.hash);
 
 /**
@@ -51,6 +52,18 @@ export default function WispRailStrip({
   // Mounted at a wide width (the docked pane just opened), the aside already
   // showed the rail for the hash: only a later hash change opens the drawer.
   const adoptHashOnMount = useRef(!visibleWhenWide);
+  // The drawer covers the composer (edge to edge on a phone), and the cards
+  // that ask for the composer live inside it (a concern's Discuss). A request
+  // for either composer closes it. Adjusted during render, not in an effect,
+  // so the close commits together with the composer's own focus: the drawer
+  // hands focus back to Details in its cleanup, cleanups run before effects,
+  // and the composer keeps the focus it was asked to take.
+  const composerRequests = useAiStore((s) => s.composerFocusRequest + s.wispPageComposerFocusRequest);
+  const [seenComposerRequests, setSeenComposerRequests] = useState(composerRequests);
+  if (!Object.is(composerRequests, seenComposerRequests)) {
+    setSeenComposerRequests(composerRequests);
+    if (open) setOpen(false);
+  }
 
   useEffect(() => {
     const onHash = () => { if (railHash()) setOpen(true); };

@@ -5,6 +5,9 @@ import DeviceBackupTab from './DeviceBackupTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
@@ -458,6 +461,58 @@ describe('DeviceBackupTab', () => {
       expect(within(row).getByTestId('backup-job-error-summary').textContent).toBe('VSS shadow copy could not be created');
       expect(within(row).queryByTestId('backup-failure-category')).toBeNull();
       expect(within(row).queryByText('0')).toBeNull();
+    });
+
+    it('shows a skipped scheduled backup as Skipped with a formatted timestamp', async () => {
+      mockTab({
+        jobs: [{
+          ...baseJob,
+          status: 'cancelled',
+          errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)',
+          failureCategory: 'cancelled',
+        }],
+      });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Skipped');
+      const summary = within(row).getByTestId('backup-job-error-summary');
+      expect(summary.getAttribute('title')).not.toContain('2026-12-08T06:02:50.069Z');
+      expect(summary.getAttribute('title')).toContain('Skipped: previous run still running (started ');
+      expect(summary.className).not.toContain('text-destructive');
+    });
+
+    it('keeps a plain cancelled job as Cancelled', async () => {
+      mockTab({ jobs: [{ ...baseJob, status: 'cancelled', errorLog: 'backup stopped', failureCategory: 'cancelled' }] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Cancelled');
+    });
+
+    it('shows warning text on a completed job in the warning style', async () => {
+      mockTab({
+        jobs: [{ ...baseJob, status: 'completed', errorLog: 'VSS shadow copy could not be created', failureCategory: null }],
+      });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      const summary = within(row).getByTestId('backup-job-error-summary');
+      expect(summary.getAttribute('data-severity')).toBe('warning');
+      expect(summary.className).toContain('text-warning');
+      expect(summary.className).not.toContain('text-destructive');
+    });
+
+    it('keeps failed job text out of the warning style', async () => {
+      mockTab({ jobs: [{ ...baseJob, status: 'failed', errorLog: 'backup helper exited unexpectedly', failureCategory: 'agent' }] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('backup-job-error-summary').getAttribute('data-severity')).toBe('error');
     });
 
     it('still shows 0 for a job whose only note is skipped reparse points', async () => {
@@ -1092,58 +1147,52 @@ describe('DeviceBackupTab', () => {
     it('keeps the error banner steady across failing polls, so the page does not scroll every tick', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-11-05T12:00:00.000Z'));
-      const scrollIntoView = vi.fn();
-      const original = Element.prototype.scrollIntoView;
-      Element.prototype.scrollIntoView = scrollIntoView;
-      try {
-        let statusCalls = 0;
-        let releasePoll: (res: Response) => void = () => {};
-        const failed = () => makeJsonResponse({ error: 'boom' }, false, 500);
-        fetchMock.mockImplementation(async (input) => {
-          const url = String(input);
-          if (url === '/backup/status/device-1') {
-            statusCalls += 1;
-            if (statusCalls === 1) {
-              return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: [activeJob()] } });
-            }
-            if (statusCalls === 2) return failed();
-            // Held open across a commit, as a real network gap is. act() would
-            // otherwise batch a clear and a re-set into one render.
-            return new Promise<Response>((resolve) => { releasePoll = resolve; });
+      let statusCalls = 0;
+      let releasePoll: (res: Response) => void = () => {};
+      const failed = () => makeJsonResponse({ error: 'boom' }, false, 500);
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/status/device-1') {
+          statusCalls += 1;
+          if (statusCalls === 1) {
+            return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: [activeJob()] } });
           }
-          if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
-          if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
-          return makeJsonResponse({}, false, 404);
-        });
+          if (statusCalls === 2) return failed();
+          // Held open across a commit, as a real network gap is. act() would
+          // otherwise batch a clear and a re-set into one render.
+          return new Promise<Response>((resolve) => { releasePoll = resolve; });
+        }
+        if (url === '/backup/jobs?deviceId=device-1') return makeJsonResponse({ data: [] });
+        if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
+        return makeJsonResponse({}, false, 404);
+      });
 
-        render(<DeviceBackupTab deviceId="device-1" />);
-        await act(async () => {
-          await flush();
-        });
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(5000);
-          await flush();
-        });
-        expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
-        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await act(async () => {
+        await flush();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+        await flush();
+      });
+      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Failed to load some data (500)').parentElement, { block: 'center', behavior: 'smooth' });
 
-        // The next poll is in flight: the banner must not blink off.
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(5000);
-          await flush();
-        });
-        expect(statusCalls).toBe(3);
-        expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      // The next poll is in flight: the banner must not blink off.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+        await flush();
+      });
+      expect(statusCalls).toBe(3);
+      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
 
-        await act(async () => {
-          releasePoll(failed());
-          await flush();
-          await flush();
-        });
-        expect(scrollIntoView).toHaveBeenCalledTimes(1);
-      } finally {
-        Element.prototype.scrollIntoView = original;
-      }
+      await act(async () => {
+        releasePoll(failed());
+        await flush();
+        await flush();
+      });
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
     });
 
     it('clears the error banner once a later poll succeeds', async () => {

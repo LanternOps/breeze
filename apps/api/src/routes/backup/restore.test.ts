@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -34,6 +36,8 @@ const transactionMock = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => f
 
 vi.mock('../../db', () => ({
   db: {
+    // disableJitForIndexReads before an index read (#12741).
+    execute: async () => [],
     select: (...args: unknown[]) => selectMock(...(args as [])),
     insert: (...args: unknown[]) => insertMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
@@ -213,6 +217,9 @@ import { restoreRoutes } from './restore';
 import { ResilienceAuthorizationError } from '../../services/resilienceSiteAuthorization';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupReadHelperGate';
 import { RESTORE_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupRestoreGate';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
+import { writeRouteAudit } from '../../services/auditEvents';
+import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 
 describe('restore routes', () => {
   let app: Hono;
@@ -405,6 +412,24 @@ describe('restore routes', () => {
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['full', new Date(), 'complete', null, 'checkpoint_selective_only'],
+    ['selective', null, 'complete', null, 'checkpoint_not_ready'],
+    ['selective', new Date(), 'pending', null, 'checkpoint_not_ready'],
+    ['selective', new Date(), 'complete', new Date(), 'checkpoint_not_ready'],
+  ] as const)('guards %s checkpoint restore with promotion %s and index %s', async (restoreType, seedPromotedAt, fileIndexStatus, seedDroppedAt, code) => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: 'snap-db-1', orgId: 'org-1', coverageKind: 'seed_checkpoint', seedPromotedAt, fileIndexStatus, seedDroppedAt,
+    }]));
+    const res = await app.request('/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType, selectedPaths: restoreType === 'selective' ? ['C:/a.txt'] : [] }),
+    });
+    expect(await res.json()).toMatchObject({ code });
+    expect(res.status).toBe(409);
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
   it('creates a restore job and persists the queued command id', async () => {
     selectMock
       .mockReturnValueOnce(
@@ -481,6 +506,132 @@ describe('restore routes', () => {
     );
   });
 
+  describe('#12638 a volume-root target needs allowOverwriteOriginals', () => {
+    function primeRestore(targetPath: string) {
+      selectMock
+        .mockReturnValueOnce(
+          chainMock([{ id: 'snap-db-1', orgId: 'org-1', deviceId: 'device-1', snapshotId: 'provider-snap-1', configId: 'cfg-1' }])
+        )
+        .mockReturnValueOnce(chainMock([{ id: 'device-1', status: 'online' }]))
+        .mockReturnValueOnce(chainMock([{ provider: 's3', providerConfig: { bucket: 'breeze-backups', region: 'us-east-1' } }]));
+      const row = {
+        id: 'restore-1', snapshotId: 'snap-db-1', deviceId: 'device-1', restoreType: 'full', selectedPaths: [],
+        status: 'pending', targetPath, startedAt: null, completedAt: null, restoredSize: null, restoredFiles: null,
+        targetConfig: null, commandId: null,
+        createdAt: new Date('2026-04-01T00:00:00Z'), updatedAt: new Date('2026-04-01T00:00:00Z'),
+      };
+      insertMock.mockReturnValueOnce(chainMock([row]));
+      queueCommandForExecutionMock.mockResolvedValueOnce({ command: { id: 'command-1', status: 'sent' } });
+      updateMock.mockReturnValueOnce(chainMock([{ ...row, status: 'running', commandId: 'command-1' }]));
+    }
+    const post = (body: Record<string, unknown>) =>
+      app.request('/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType: 'full', ...body }),
+      });
+
+    it.each(['C:\\', 'c:/', '/', '\\\\?\\D:\\', '\\\\nas\\share\\'])(
+      'refuses %j without the flag, before reading anything or creating a job',
+      async (targetPath) => {
+        const res = await post({ targetPath });
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.code).toBe('restore_would_overwrite_originals');
+        expect(body.error).toMatch(/original/i);
+        expect(selectMock).not.toHaveBeenCalled();
+        expect(insertMock).not.toHaveBeenCalled();
+        expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+      }
+    );
+
+    it('sends allowOverwriteOriginals to the helper when the request sets it', async () => {
+      primeRestore('C:\\');
+      const res = await post({ targetPath: 'C:\\', allowOverwriteOriginals: true });
+      expect(res.status).toBe(201);
+      expect(queueCommandForExecutionMock).toHaveBeenCalledWith(
+        'device-1',
+        'backup_restore',
+        expect.objectContaining({ targetPath: 'C:\\', allowOverwriteOriginals: true }),
+        { userId: 'user-1' }
+      );
+    });
+
+    // #12671: the cases shared with the backup helper's tests. Every target
+    // any kind of device would need confirmation for is refused without the
+    // flag; every ordinary folder still goes through without it.
+    const restoreTargetVectors: Array<{ target: string; expect: Record<string, string> }> = JSON.parse(
+      readFileSync(join(__dirname, '../../../../../packages/shared/src/fixtures/restore-target-root-vectors.json'), 'utf8'),
+    ).cases;
+    const needsFlag = restoreTargetVectors.filter((v) => Object.values(v.expect).some((c) => c !== 'not-root')).map((v) => v.target);
+    const folders = restoreTargetVectors
+      .filter((v) => v.target.trim() !== '' && Object.values(v.expect).every((c) => c === 'not-root'))
+      .map((v) => v.target);
+
+    it('reads the shared restore-target cases', () => {
+      expect(needsFlag.length).toBeGreaterThan(50);
+      expect(folders.length).toBeGreaterThan(20);
+    });
+
+    it.each(needsFlag)('refuses shared case %j without the flag', async (targetPath) => {
+      const res = await post({ targetPath });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('restore_would_overwrite_originals');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it.each(folders)('accepts shared folder case %j without the flag', async (targetPath) => {
+      primeRestore(targetPath);
+      const res = await post({ targetPath });
+      expect(res.status).toBe(201);
+      const payload = queueCommandForExecutionMock.mock.calls[0]![2] as Record<string, unknown>;
+      expect(payload).not.toHaveProperty('allowOverwriteOriginals');
+    });
+
+    // The helper receives the target exactly as sent, so that exact string is
+    // what is classified: surrounding whitespace is neither trimmed off the
+    // forwarded target nor allowed to hide a root from the check.
+    it('classifies and forwards the same, untrimmed target', async () => {
+      const refused = await post({ targetPath: ' :\\' });
+      expect(refused.status).toBe(400);
+      expect((await refused.json()).code).toBe('restore_would_overwrite_originals');
+
+      primeRestore('D:\\Restore ');
+      const res = await post({ targetPath: 'D:\\Restore ' });
+      expect(res.status).toBe(201);
+      const payload = queueCommandForExecutionMock.mock.calls[0]![2] as Record<string, unknown>;
+      expect(payload.targetPath).toBe('D:\\Restore ');
+      expect(payload).not.toHaveProperty('allowOverwriteOriginals');
+    });
+
+    it('leaves a folder target unchanged: no flag needed, none sent', async () => {
+      primeRestore('D:\\Restored');
+      const res = await post({ targetPath: 'D:\\Restored' });
+      expect(res.status).toBe(201);
+      const payload = queueCommandForExecutionMock.mock.calls[0]![2] as Record<string, unknown>;
+      expect(payload.targetPath).toBe('D:\\Restored');
+      expect(payload).not.toHaveProperty('allowOverwriteOriginals');
+    });
+
+    it('rejects an over-long targetPath with a 400 before the guard or any lookup (#12654)', async () => {
+      const ok = await post({ targetPath: `D:\\${'a'.repeat(32_767 - 3)}`, allowOverwriteOriginals: false });
+      // exactly at the limit passes validation (it then proceeds past the guard)
+      expect(ok.status).not.toBe(400);
+      vi.clearAllMocks();
+      const res = await post({ targetPath: `C:\\${' '.repeat(32_767)}x` });
+      expect(res.status).toBe(400);
+      expect(selectMock).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses the flag without a target: the staging folder never overwrites anything', async () => {
+      const res = await post({ allowOverwriteOriginals: true });
+      expect(res.status).toBe(400);
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+  });
+
   // D12: once backupResultPersistence.ts indexes the agent's stable
   // originalPath (e.g. C:\assure\src\content\prefix\pick.txt) instead of the
   // transient VSS shadow-copy device path, a selective restore's selectedPaths
@@ -539,6 +690,26 @@ describe('restore routes', () => {
       expect(enqueueHydrationMock).not.toHaveBeenCalled();
       expect(insertMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('dispatches only the indexed path for a promoted checkpoint without a live series', async () => {
+    selectMock
+      .mockReturnValueOnce(chainMock([{
+        id: 'snap-db-1', orgId: 'org-1', deviceId: 'device-1', snapshotId: 'provider-snap-1', configId: 'cfg-1',
+        coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
+      }]))
+      .mockReturnValueOnce(chainMock([{ sourcePath: '/listed' }, { sourcePath: '/other' }]))
+      .mockReturnValueOnce(chainMock([{ id: 'device-1', status: 'online' }]))
+      .mockReturnValueOnce(chainMock([{ provider: 's3', providerConfig: { bucket: 'example' } }]));
+    insertMock.mockReturnValueOnce(chainMock([makeRestoreJob({ id: 'restore-1', restoreType: 'selective', selectedPaths: ['/listed'] })]));
+    queueCommandForExecutionMock.mockResolvedValueOnce({ command: { id: 'command-1', status: 'sent' } });
+    const res = await app.request('/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType: 'selective', selectedPaths: ['/listed'] }),
+    });
+    expect(res.status).toBe(201);
+    expect(queueCommandForExecutionMock).toHaveBeenCalledWith('device-1', 'backup_restore',
+      expect.objectContaining({ selectedPaths: ['/listed'] }), expect.anything());
   });
 
   it('accepts a selective restore selection matching the indexed originalPath', async () => {
@@ -910,6 +1081,43 @@ describe('restore routes', () => {
     });
   });
 
+  // #12736: a restore with no target path lands in the helper's staging
+  // folder; the response names it rather than leaving `targetPath: null`.
+  it('reports the folder the device wrote the files under', async () => {
+    const row = (result: Record<string, unknown>) => ({
+      id: 'restore-4',
+      snapshotId: 'snap-1',
+      deviceId: 'device-1',
+      restoreType: 'full',
+      selectedPaths: [],
+      status: 'completed',
+      targetPath: null,
+      startedAt: new Date('2026-04-01T00:00:00Z'),
+      completedAt: new Date('2026-04-01T00:05:00Z'),
+      restoredSize: 10,
+      restoredFiles: 1,
+      targetConfig: { result: { commandType: 'backup_restore', status: 'completed', ...result } },
+      commandId: 'cmd-4',
+      createdAt: new Date('2026-04-01T00:00:00Z'),
+      updatedAt: new Date('2026-04-01T00:05:00Z'),
+    });
+    const staging = '/var/lib/breeze/backup/restore-work/restored/snap-1';
+
+    selectMock.mockReturnValueOnce(chainMock([row({ restoredTo: staging })]));
+    const reported = await (await app.request('/restore/restore-4', { method: 'GET' })).json();
+    expect(reported.data.targetPath).toBeNull();
+    expect(reported.data.restoredTo).toBe(staging);
+
+    // An older helper does not report it.
+    selectMock.mockReturnValueOnce(chainMock([row({})]));
+    const older = await (await app.request('/restore/restore-4', { method: 'GET' })).json();
+    expect(older.data.restoredTo).toBeNull();
+
+    selectMock.mockReturnValueOnce(chainMock([row({ restoredTo: 7 })]));
+    const malformed = await (await app.request('/restore/restore-4', { method: 'GET' })).json();
+    expect(malformed.data.restoredTo).toBeNull();
+  });
+
   it('does not present warnings on a completed restore as an error summary', async () => {
     const row = (status: string) => ({
       id: 'restore-3',
@@ -1131,6 +1339,60 @@ describe('restore routes', () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe(BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE);
     expect(updateMock).toHaveBeenCalled();
+  });
+
+  it("marks the restore failed and answers 409 TENANT_INACTIVE when the device's organization or partner is not active", async () => {
+    selectMock
+      .mockReturnValueOnce(
+        chainMock([{ id: 'snap-db-1', orgId: 'org-1', deviceId: 'device-1', snapshotId: 'provider-snap-1', configId: 'cfg-1' }])
+      )
+      .mockReturnValueOnce(chainMock([{ id: 'device-1', status: 'online' }]))
+      .mockReturnValueOnce(chainMock([{ provider: 's3', providerConfig: { bucket: 'breeze-backups', region: 'us-east-1' } }]));
+    insertMock.mockReturnValueOnce(
+      chainMock([{
+        id: 'restore-1',
+        snapshotId: 'snap-db-1',
+        deviceId: 'device-1',
+        restoreType: 'full',
+        selectedPaths: [],
+        status: 'pending',
+        targetPath: null,
+        startedAt: null,
+        completedAt: null,
+        restoredSize: null,
+        restoredFiles: null,
+        targetConfig: null,
+        commandId: null,
+        createdAt: new Date('2026-04-01T00:00:00Z'),
+        updatedAt: new Date('2026-04-01T00:00:00Z'),
+      }])
+    );
+    queueCommandForExecutionMock.mockResolvedValueOnce({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+    updateMock.mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([]),
+        returning: vi.fn().mockResolvedValue([]),
+      }),
+    } as any);
+
+    const res = await app.request('/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType: 'full' }),
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(updateMock).toHaveBeenCalled();
+    expect(vi.mocked(recordBackupDispatchFailure)).toHaveBeenCalledWith('manual_restore', 'enqueue_failed');
+    expect(vi.mocked(writeRouteAudit)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'backup.restore.create',
+      result: 'failure',
+      details: expect.objectContaining({ error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE }),
+    }));
   });
 
   describe('restore integrity', () => {

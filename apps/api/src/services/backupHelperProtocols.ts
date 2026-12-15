@@ -26,11 +26,17 @@ import { compareAgentVersions, parseComparableVersion } from './agentEditionComp
 /** Snapshot integrity protocol: 1 = produces snapshot attestations, 2 = also checks them at every restore. */
 export const BACKUP_INTEGRITY_PROTOCOL = { PRODUCES_ATTESTATION: 1, ENFORCES_ON_RESTORE: 2 } as const;
 
-/** Storage write protocol: 1 = writes through brokered storage sessions. */
-export const BACKUP_WRITE_PROTOCOL = { BROKERED_WRITES: 1 } as const;
+/**
+ * Storage write protocol: 1 = writes through brokered storage sessions; 2 =
+ * also honours a policy Hyper-V staging location (`stagingDir` on
+ * hyperv_backup and hyperv_restore, #13125 W03). Release order: an API that
+ * predates 2 normalises it to 0 and refuses every S3 backup from that helper,
+ * so the server must ship 2 no later than the agent does.
+ */
+export const BACKUP_WRITE_PROTOCOL = { BROKERED_WRITES: 1, HYPERV_STAGING_DIR: 2 } as const;
 
 export type BackupIntegrityProtocolVersion = 0 | 1 | 2;
-export type BackupWriteProtocolVersion = 0 | 1;
+export type BackupWriteProtocolVersion = 0 | 1 | 2;
 
 export function normalizeBackupIntegrityProtocolVersion(value: unknown): BackupIntegrityProtocolVersion {
   return value === BACKUP_INTEGRITY_PROTOCOL.PRODUCES_ATTESTATION || value === BACKUP_INTEGRITY_PROTOCOL.ENFORCES_ON_RESTORE
@@ -39,7 +45,37 @@ export function normalizeBackupIntegrityProtocolVersion(value: unknown): BackupI
 }
 
 export function normalizeBackupWriteProtocolVersion(value: unknown): BackupWriteProtocolVersion {
-  return value === BACKUP_WRITE_PROTOCOL.BROKERED_WRITES ? 1 : 0;
+  return value === BACKUP_WRITE_PROTOCOL.BROKERED_WRITES || value === BACKUP_WRITE_PROTOCOL.HYPERV_STAGING_DIR
+    ? value
+    : 0;
+}
+
+/**
+ * Hyper-V checkpoint backup capability (#13125 W05a): 1 = the helper backs up
+ * with `backupMethod: "checkpoint"` and restores `hyperv_checkpoint`
+ * snapshots. It is its own heartbeat field and device column, NOT write
+ * protocol 3: an API that predates a write protocol reads it as 0 and refuses
+ * every S3 backup from that helper, so `BACKUP_WRITE_PROTOCOL` stays at 2.
+ * Only 1 is recorded; anything else reads as 0.
+ */
+export function normalizeHypervCheckpointProtocolVersion(value: unknown): 0 | 1 {
+  return value === 1 ? 1 : 0;
+}
+
+/**
+ * The column value one heartbeat writes for the checkpoint capability. Always
+ * written (never `undefined`):
+ *   - a number: normalized (1, else 0);
+ *   - an explicit null (the agent's probe got no answer): NULL. Unlike the
+ *     other helper protocols (backupHelperProtocolColumnWrite) a stored
+ *     positive value is NEVER kept across a null beat: a helper downgraded
+ *     after reporting 1 whose probe then fails must not keep the capability.
+ *     Delivery defers on NULL until a real report arrives;
+ *   - absent (an agent or helper that predates the field): 0.
+ */
+export function hypervCheckpointProtocolColumnWrite(reported: unknown): 0 | 1 | null {
+  if (reported === null) return null;
+  return normalizeHypervCheckpointProtocolVersion(reported);
 }
 
 /**

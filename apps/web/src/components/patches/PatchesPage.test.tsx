@@ -17,6 +17,8 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  // No /users/me answer: canManagePartnerWide is absent, so writes stay enabled (#14047).
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }),
 }));
 
 // Mutable org-shell state so individual tests can model an org-scoped user
@@ -71,6 +73,44 @@ describe('PatchesPage', () => {
     orgState.currentOrgId = null;
     jwtScope.scope = 'partner';
     window.history.replaceState({}, '', '/#patches');
+  });
+
+  it('shows the API 403 reason when a partner user without full org access bulk-approves', async () => {
+    orgState.currentOrgId = null;
+    jwtScope.scope = 'partner';
+    const deniedMessage = 'Managing partner-wide state requires full partner org access (orgAccess must be "all")';
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') {
+        return makeJsonResponse({
+          data: [
+            {
+              id: 'patch-1',
+              title: 'Critical Security Update',
+              severity: 'critical',
+              source: 'microsoft',
+              os: 'windows',
+              releaseDate: '2026-04-01T00:00:00.000Z',
+              approvalStatus: 'pending',
+            },
+          ],
+        });
+      }
+      if (url === '/patches/bulk-approve') {
+        return makeJsonResponse({ error: deniedMessage }, false, 403);
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<PatchesPage />);
+
+    await screen.findAllByText('Critical Security Update');
+    fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+
+    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
+    expect(screen.queryByText('Failed to approve patches')).toBeNull();
   });
 
   it('keeps failed bulk approvals pending when the API only approves some patches', async () => {
@@ -268,6 +308,44 @@ describe('PatchesPage', () => {
       '/patches/patch-pending/decline',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ ringId: undefined }) })
     );
+  });
+
+  it('shows the API 403 reason when a partner user without full org access bulk-declines', async () => {
+    orgState.currentOrgId = null;
+    jwtScope.scope = 'partner';
+    const deniedMessage = 'Managing partner-wide state requires full partner org access (orgAccess must be "all")';
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') {
+        return makeJsonResponse({
+          data: [
+            {
+              id: 'patch-1',
+              title: 'Critical Security Update',
+              severity: 'critical',
+              source: 'microsoft',
+              os: 'windows',
+              releaseDate: '2026-04-01T00:00:00.000Z',
+              approvalStatus: 'pending',
+            },
+          ],
+        });
+      }
+      if (url === '/patches/patch-1/decline') {
+        return makeJsonResponse({ error: deniedMessage }, false, 403);
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<PatchesPage />);
+
+    await screen.findAllByText('Critical Security Update');
+    fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline 1' }));
+
+    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
+    expect(screen.queryByText('Failed to decline 1 patches')).toBeNull();
   });
 
   it('fetches the ring-scoped patches with ?limit=200 when a ring is selected', async () => {

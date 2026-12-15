@@ -76,7 +76,12 @@ describe('list_incidents', () => {
     const condition = page.where.mock.calls[0]![0];
     const compiled = new PgDialect().sqlToQuery(condition!);
     expect(compiled.sql).toContain('exists');
-    expect(compiled.sql).toContain('"affected_devices" @> jsonb_build_array');
+    expect(compiled.sql).toContain('lower("incidents"."affected_devices"::text)::jsonb @> jsonb_build_array');
+    // Device-less incidents are org-wide for a site-restricted member, never for a device-bound run.
+    // The assistant lists only incidents naming a device in reach: no
+    // device-less branch for a site-restricted session or a device-bound run.
+    expect(compiled.sql).not.toContain(`= '[]'::jsonb`);
+    expect(compiled.sql).not.toMatch(/not exists/i);
     expect(compiled.sql).toContain('"devices"."org_id" = "incidents"."org_id"');
     if (over.allowedSiteIds) {
       expect(compiled.sql).toContain('"devices"."site_id" in');

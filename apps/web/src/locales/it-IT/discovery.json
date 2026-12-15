@@ -193,7 +193,7 @@
     "tabs": {
       "assets": "Asset",
       "baselines": "Baseline",
-      "changes": "Modifiche",
+      "changes": "Modifiche di rete",
       "jobs": "Processi",
       "profiles": "Profili",
       "topology": "Topologia"
@@ -299,6 +299,7 @@
     "subnetsHelp": "Inserisci intervalli CIDR separati da virgole o su righe distinte.",
     "validation": {
       "invalidCidr": "\"{{value}}\": intervallo CIDR o indirizzo IP non valido",
+      "nameRequired": "Inserisci un nome profilo.",
       "octet": "\"{{value}}\": il valore dell'ottetto supera 255",
       "prefix": "\"{{value}}\": la lunghezza del prefisso deve essere compresa tra 0 e 32",
       "subnetRequired": "È necessaria almeno una subnet o un indirizzo IP.",

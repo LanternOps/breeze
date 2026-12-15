@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -31,6 +32,8 @@ interface IncidentFeedRow {
   detectedAt: string;
   trackedIncidentId: string | null;
   linkOut: string | null;
+  /** A Huntress/S1 finding synced from an integration that is now disconnected (#12726). */
+  integrationDisconnected?: boolean;
 }
 
 interface Pagination {
@@ -168,7 +171,9 @@ export default function IncidentsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('longTail.incidents.IncidentsPage.title')}</h1>
+          <h1 className="text-xl font-semibold tracking-tight">
+            {t('longTail.incidents.IncidentsPage.title')} <MaturityBadge feature="security_incidents" />
+          </h1>
           <p className="text-muted-foreground">
             {t('longTail.incidents.IncidentsPage.description')}
           </p>
@@ -236,6 +241,15 @@ export default function IncidentsPage() {
                         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${sourceBadgeClass(row.source)}`}>
                           {sourceLabel(row.source)}
                         </span>
+                        {row.integrationDisconnected ? (
+                          <span
+                            data-testid="incident-feed-disconnected-badge"
+                            title={t('longTail.incidents.IncidentsPage.disconnectedIntegrationTooltip')}
+                            className="ml-2 inline-flex rounded-full border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                          >
+                            {t('longTail.incidents.IncidentsPage.disconnectedIntegration')}
+                          </span>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${severityColors[row.severity]}`}>

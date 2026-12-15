@@ -19,6 +19,10 @@ export type WispRailProps = {
   current: CurrentActivity;
   /** Null hides the section (the thread page has no home payload). */
   needsYou: Concern[] | null;
+  /** #12946: the server's needs-you count to show before the list loads; null when none is known yet. */
+  needsYouCount?: number | null;
+  /** Each count the list's reloads bring, for the host's strip (#12979). */
+  onNeedsYouCountChange?: (total: number) => void;
   /** Null hides the section. */
   links: WispThreadLink[] | null;
   onLinksChange: Dispatch<SetStateAction<WispThreadLink[]>>;
@@ -55,6 +59,8 @@ export default function WispRail({
   orgName,
   current,
   needsYou,
+  needsYouCount = null,
+  onNeedsYouCountChange,
   links,
   onLinksChange,
   onWispChange,
@@ -99,7 +105,15 @@ export default function WispRail({
         <>
           {needsYou !== null && (
             <div className={NEEDS_YOU_BODY}>
-              <WispNeedsYou key={wisp.grantId} grantId={wisp.grantId} threadId={wisp.threadId} initial={needsYou} refreshKey={activityKey} />
+              <WispNeedsYou
+                key={wisp.grantId}
+                grantId={wisp.grantId}
+                threadId={wisp.threadId}
+                initial={needsYou}
+                initialCount={needsYouCount}
+                onCountChange={onNeedsYouCountChange}
+                refreshKey={activityKey}
+              />
             </div>
           )}
 

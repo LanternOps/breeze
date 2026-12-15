@@ -37,6 +37,8 @@ export const CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
   'Mcp-Session-Id',
   'Mcp-Method',
   'Mcp-Name',
+  // #12427: per-request tool list mode.
+  'Mcp-Tool-List',
 ]);
 
 export const CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
@@ -46,6 +48,10 @@ export const CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
   // step-up challenge.
   'Mcp-Session-Id',
   'WWW-Authenticate',
+  // Retirement notices on deprecated endpoints (RFC 9745, RFC 8594).
+  'Deprecation',
+  'Sunset',
+  'Link',
 ]);
 
 export const CORS_MIDDLEWARE_OPTIONS: Parameters<typeof cors>[0] = {

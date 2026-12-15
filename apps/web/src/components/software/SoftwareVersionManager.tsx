@@ -22,6 +22,7 @@ import {
 } from "@breeze/shared";
 import { applySilentArgsPrefill } from "@/lib/installerArgsPrefill";
 import { cn } from "@/lib/utils";
+import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePackageUploadsGate } from "../../stores/featuresStore";
 import { findUnknownTokens } from "@/lib/installerVariables";
@@ -224,6 +225,9 @@ export default function SoftwareVersionManager({
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // Submit failure (#12777): shown beside the submit button, not in the
+  // banner above the long form where it scrolls out of view.
+  const [formError, setFormError] = useState<string>();
   const [latestId, setLatestId] = useState<string>("");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -486,6 +490,7 @@ export default function SoftwareVersionManager({
   const resetForm = () => {
     setFormState(EMPTY_FORM);
     setFieldErrors({});
+    setFormError(undefined);
     setEditingVersionId("");
     if (fileInputRef.current) fileInputRef.current.value = "";
     setIsFormOpen(false);
@@ -538,6 +543,7 @@ export default function SoftwareVersionManager({
     );
     if (fileInputRef.current) fileInputRef.current.value = "";
     setFieldErrors({});
+    setFormError(undefined);
     setIsFormOpen(true);
   };
   const openEditForm = (entry: VersionEntry) => {
@@ -567,6 +573,7 @@ export default function SoftwareVersionManager({
     );
     if (fileInputRef.current) fileInputRef.current.value = "";
     setFieldErrors({});
+    setFormError(undefined);
     setIsFormOpen(true);
   };
 
@@ -613,6 +620,10 @@ export default function SoftwareVersionManager({
    *  real failures, which is what we want: a timeout is not a cancel. */
   const wasUserCancelled = (controller: AbortController | null) =>
     controller !== null && controller.signal.aborted;
+  const reportSubmitError = (message: string) => {
+    setFormError(message);
+    showToast({ message, type: "error" });
+  };
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     // Required-field / format feedback (#11606): never a silent no-op.
@@ -639,6 +650,7 @@ export default function SoftwareVersionManager({
     if (!catalogId) return;
     if (!successExitCodesResult.ok) return;
     if (installSpecIssues.length > 0) return;
+    setFormError(undefined);
     // Edit mode: metadata PATCH — no file handling, empty string clears.
     if (editingVersionId) {
       try {
@@ -690,8 +702,10 @@ export default function SoftwareVersionManager({
         resetForm();
       } catch (err) {
         console.error("Failed to update version:", err);
-        setError(
-          err instanceof Error ? err.message : "Failed to update version",
+        reportSubmitError(
+          err instanceof Error
+            ? err.message
+            : i18n.t("policies:software.softwareVersionManager.failedToUpdateVersion"),
         );
       } finally {
         setSaving(false);
@@ -764,7 +778,13 @@ export default function SoftwareVersionManager({
               : typeof errData.message === "string"
                 ? errData.message
                 : "Failed to upload version";
-          throw new Error(`${detail} (HTTP ${response.status})`);
+          // The uploader already names the HTTP status when the body had no
+          // reason of its own; don't print it twice.
+          throw new Error(
+            detail.includes(`HTTP ${response.status}`)
+              ? detail
+              : `${detail} (HTTP ${response.status})`,
+          );
         }
         const newVersionData = await response.json();
         const newVersion = normalizeVersion(
@@ -833,7 +853,11 @@ export default function SoftwareVersionManager({
       // scary red banner behind.
       if (wasUserCancelled(controller)) return;
       console.error("Failed to create version:", err);
-      setError(err instanceof Error ? err.message : "Failed to create version");
+      reportSubmitError(
+        err instanceof Error
+            ? err.message
+            : i18n.t("policies:software.softwareVersionManager.failedToCreateVersion"),
+      );
     } finally {
       if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
       setSaving(false);
@@ -1407,6 +1431,15 @@ export default function SoftwareVersionManager({
             </div>
           )}
 
+          {formError && (
+            <div
+              role="alert"
+              data-testid="version-form-error"
+              className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {formError}
+            </div>
+          )}
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
               type="button"

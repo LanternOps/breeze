@@ -23,6 +23,7 @@ import {
 } from './capabilityTokens';
 import { portalInviteTokens, portalResetTokens, portalSelfRegisterTokens, sweepPortalState } from './helpers';
 import { PORTAL_REDIS_KEYS, PORTAL_SELF_REGISTER_TOKEN_CAP, SELF_REGISTER_TTL_MS, SELF_REGISTER_TTL_SECONDS } from './schemas';
+import { openServerSealedGrant, sealServerSealedGrant } from '../../services/serverSealedGrant';
 
 const ORG = '7c0a1f7e-1111-4222-8333-444455556666';
 const USER = '11111111-2222-4333-8444-555566667777';
@@ -37,6 +38,9 @@ const stored = (over: Record<string, unknown> = {}) => JSON.stringify({
 const plant = (raw: string, payload: string, ttlMs = 60_000) => {
   portalSelfRegisterTokens.set(sha(raw), { payload, expiresAt: new Date(Date.now() + ttlMs), createdAt: new Date() });
 };
+/** A value the API sealed for `raw`'s link key, carrying `claims` (an issued link, or a test-only shape). */
+const sealedFor = (raw: string, claims: Record<string, unknown>) =>
+  sealServerSealedGrant('portal-self-register', `portal:self-register:sealed:${sha(raw)}`, claims, { ttlSeconds: 60 });
 
 beforeEach(() => {
   portalInviteTokens.clear();
@@ -46,8 +50,8 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('self_register token (W6 D8)', () => {
-  it('the Redis key is portal:self-register:<hash> and the TTL is 1800 s', () => {
-    expect(PORTAL_REDIS_KEYS.selfRegisterToken('abc')).toBe('portal:self-register:abc');
+  it('the Redis key is portal:self-register:sealed:<hash> and the TTL is 1800 s', () => {
+    expect(PORTAL_REDIS_KEYS.selfRegisterToken('abc')).toBe('portal:self-register:sealed:abc');
     expect(SELF_REGISTER_TTL_SECONDS).toBe(1800);
     expect(SELF_REGISTER_TTL_MS).toBe(1_800_000);
     expect(PORTAL_SELF_REGISTER_TOKEN_CAP).toBe(10_000);
@@ -63,7 +67,23 @@ describe('self_register token (W6 D8)', () => {
     expect(entry.payload).not.toContain(raw!);
     expect(entry.expiresAt.getTime()).toBeGreaterThanOrEqual(before + SELF_REGISTER_TTL_MS);
     expect(entry.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + SELF_REGISTER_TTL_MS);
-    expect(JSON.parse(entry.payload)).toEqual(JSON.parse(stored()));
+    expect(openServerSealedGrant('portal-self-register', `portal:self-register:sealed:${sha(raw!)}`, entry.payload))
+      .toEqual({ ok: true, claims: JSON.parse(stored()) });
+  });
+
+  it('refuses a well-formed payload placed in the store without the API seal, and burns it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    plant('unsealed', stored());
+    expect(await consumePortalSelfRegistrationToken('unsealed')).toBeNull();
+    expect(portalSelfRegisterTokens.has(sha('unsealed'))).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a sealed link moved under another token', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const raw = await issuePortalSelfRegistrationToken(input());
+    plant('moved', portalSelfRegisterTokens.get(sha(raw!))!.payload);
+    expect(await consumePortalSelfRegistrationToken('moved')).toBeNull();
   });
 
   it('consume returns the payload once; a second consume returns null', async () => {
@@ -102,15 +122,17 @@ describe('self_register token (W6 D8)', () => {
 
   it('rejects a stored payload with a wrong purpose, version or shape (logged, never the token)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Sealed by the API for the right key but of the wrong shape, plus values that are not sealed at all.
+    const claims = (over: Record<string, unknown> = {}) => JSON.parse(stored(over)) as Record<string, unknown>;
     const cases: Array<[string, string]> = [
-      ['wrong-purpose', stored({ purpose: 'invite' })],
-      ['wrong-version', stored({ v: 3 })],
-      ['legacy-shape', JSON.stringify({ portalUserId: USER })],
+      ['wrong-purpose', sealedFor('wrong-purpose', claims({ purpose: 'invite' }))],
+      ['wrong-version', sealedFor('wrong-version', claims({ v: 3 }))],
+      ['legacy-shape', sealedFor('legacy-shape', { portalUserId: USER })],
       ['not-json', 'not json'],
-      ['missing-fp', stored({ policyFingerprint: undefined })],
-      ['empty-org', stored({ orgId: '' })],
-      ['numeric-email', stored({ email: 5 })],
-      ['empty-name', stored({ name: '' })],
+      ['missing-fp', sealedFor('missing-fp', claims({ policyFingerprint: undefined }))],
+      ['empty-org', sealedFor('empty-org', claims({ orgId: '' }))],
+      ['numeric-email', sealedFor('numeric-email', claims({ email: 5 }))],
+      ['empty-name', sealedFor('empty-name', claims({ name: '' }))],
       ['array', '[]'],
     ];
     for (const [raw, payload] of cases) {

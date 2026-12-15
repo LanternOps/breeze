@@ -44,6 +44,8 @@ import { jobSchedule } from './scheduleRegistry';
 import { metricAnomalyIncidents } from '../db/schema/metricAnomalyIncidents';
 import { MAX_PUBLISH_ATTEMPTS } from './metricAnomalyIncidentPublisher';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -104,9 +106,9 @@ export interface PruneMetricAnomalyIncidentsResult {
  */
 export async function pruneMetricAnomalyIncidents(data: RetentionJobData = {}): Promise<PruneMetricAnomalyIncidentsResult> {
   const startTime = Date.now();
-  const retentionDays = resolveRetentionDays(data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
-  const batchSize = Math.max(1, data.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, data.maxBatches ?? MAX_BATCHES);
+  const retentionDays = jobRetentionDays(data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
+  const batchSize = jobBatchBound(data.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(data.maxBatches, MAX_BATCHES);
   // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
 

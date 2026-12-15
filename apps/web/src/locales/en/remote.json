@@ -53,6 +53,7 @@
       "providerUnavailable": "That remote tool is no longer available for this device. Refresh and try again."
     },
     "fallback": {
+      "linuxLimitation": "The Linux viewer cannot yet open a remote desktop on a device whose agent runs as a service, which includes every Windows device.",
       "linuxFirstRun": "On Linux, make the download executable (chmod +x) and run it once. That registers the viewer, so sessions open automatically from then on.",
       "linuxFuse": "If it exits without opening a window, it needs FUSE 2: install libfuse2t64 (Debian 13 / Ubuntu 24.04+) or libfuse2 on older releases, or run it with --appimage-extract-and-run.",
       "title": "Viewer didn't open?",
@@ -62,7 +63,7 @@
     "launcherSkip": {
       "configError": "Could not resolve the partner-configured remote tool (config error). Falling back to built-in remote desktop.",
       "emptyUrlTemplate": "The partner-configured remote tool has no URL template set. Falling back to built-in remote desktop.",
-      "missingIdentifier": "This device is missing the per-device identifier the partner-configured remote tool needs (e.g. the RustDesk peer ID). Falling back to built-in remote desktop. Set the identifier in Device Settings → Custom Fields.",
+      "missingIdentifier": "This device is missing the per-device identifier the partner-configured remote tool needs (e.g. the RustDesk peer ID). Falling back to built-in remote desktop. Set the identifier in the device’s Details tab → Custom Fields.",
       "providerDisabled": "The partner-configured remote tool for this device is currently disabled. Falling back to built-in remote desktop."
     },
     "launching": "Launching...",
@@ -104,11 +105,11 @@
       "manualInstall": "Login-window desktop is only supported for managed installs",
       "missingEntitlement": "Login-window desktop is blocked until the required Apple entitlement is approved",
       "missingPermission": "macOS permissions required for unattended desktop access are still missing",
-      "noDisplaySession": "No active graphical session — log in via RDP or the console first",
+      "noDisplaySession": "No active graphical session — sign in to a desktop session at the device's console first",
       "remoteAccessPermission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
       "unsupportedOs": "macOS blocks remote keyboard and mouse input at the login window, so Remote Desktop can't control this Mac there. Enable VNC Relay in the device's configuration policy to connect at the login screen.",
       "virtualDisplay": "No capturable display is available for this Mac. Enable VNC Relay to connect via macOS Screen Sharing.",
-      "waylandUnsupported": "This is a Wayland desktop — remote desktop needs a newer agent",
+      "waylandUnsupported": "Remote desktop isn't supported on Wayland sessions yet",
       "x11AuthFailed": "Couldn't authenticate to the display server (X authority)",
       "x11ConnectFailed": "Couldn't connect to the display server on this device"
     },
@@ -642,7 +643,9 @@
     "agentRestartConfirm": "Restarting the Breeze agent will briefly disconnect this device from Breeze. Continue?",
     "agentStopBlocked": "The Breeze agent can't be stopped from here — stopping it would cut off remote management of this device.",
     "allStatus": "All Status",
+    "cannotStartMasked": "Masked units cannot be started. Unmask the unit on the device first.",
     "cannotStopAgent": "Cannot Stop Agent",
+    "cannotStopWatchdog": "The Breeze watchdog cannot be stopped. Use Restart instead.",
     "changeStartupType": "Change Startup Type",
     "confirmAction": "Confirm Action",
     "dependencies": "Dependencies",
@@ -669,8 +672,6 @@
     "stopService": "Stop Service",
     "summary": "{{shown}} of {{total}} services on {{device}}",
     "title": "Services",
-    "windowsOnlyDescription": "The Services Manager is only available for Windows devices. {{device}} is running {{os}}.",
-    "windowsOnlyTitle": "Windows only",
     "monitorThis": "Monitor this"
   },
   "sessionHistory": {

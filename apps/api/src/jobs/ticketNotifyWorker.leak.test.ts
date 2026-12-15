@@ -45,7 +45,7 @@ const { selectMock, selectFromTablesMock, insertValuesMock, updateSetMock, sendE
 });
 
 vi.mock('bullmq', () => ({ Queue: vi.fn(() => ({ add: vi.fn() })), Worker: vi.fn() }));
-vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
+vi.mock('../services/redis', () => ({ getRedis: () => null, getBullMQConnection: vi.fn(() => ({})) }));
 vi.mock('../services/email', () => ({ getEmailService: getEmailServiceMock }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 // collectRequesterEmail resolves the partner's connected M365 mailbox before
@@ -106,9 +106,9 @@ vi.mock('../db/schema', () => ({
   userNotifications: { __t: 'user_notifications' },
   users: { __t: 'users', id: 'id' },
   // Present so a regression that DOES query it would be caught by the table assertion.
-  ticketComments: { __t: 'ticket_comments', id: 'id', ticketId: 'ticketId', content: 'content' },
+  ticketComments: { __t: 'ticket_comments', id: 'id', ticketId: 'ticketId', authorName: 'authorName', content: 'content' },
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 
 import { handleTicketEvent } from './ticketNotifyWorker';
@@ -477,4 +477,37 @@ describe('fullMessageReply: public comment body reaches the requester email; pri
     expect(sendThreadedMock).not.toHaveBeenCalled();
     expect(sendNewMock).not.toHaveBeenCalled();
   });
+});
+
+const reply = vi.hoisted(() => ({ dispatch: vi.fn(), notify: vi.fn() }));
+vi.mock('../services/userNotifications', () => ({ createNotification: reply.notify }));
+vi.mock('../services/expoPush', async orig => ({
+  ...await orig<typeof import('../services/expoPush')>(), dispatchPushToTokens: reply.dispatch,
+}));
+vi.mock('../services/ticketPush', async orig => ({
+  ...await orig<typeof import('../services/ticketPush')>(),
+  loadUserCandidate: async () => ({ userId: 'tech', partnerId: 'p-1' }),
+  isEligibleTicketRecipient: async () => true,
+  loadTicketPushPrefs: async () => ({ repliesEnabled: true }),
+  admitPush: async (pending: unknown[]) => pending,
+  resolvePushJobs: async (pending: { spec: unknown }[]) => pending.map(({ spec }) => ({ tokens: [], spec })),
+}));
+
+it('keeps comment content out of the requester reply push and bell', async () => {
+  reply.dispatch.mockResolvedValue({ errors: 0 });
+  reply.notify.mockResolvedValue('row');
+  selectMock.mockReset()
+    .mockResolvedValueOnce([{ ...TICKET_ROW, assignedTo: 'tech' }])
+    .mockResolvedValueOnce([{ ...PRIVATE_COMMENT_ROW, authorName: 'Sam', isPublic: true }])
+    .mockResolvedValueOnce([{ name: 'Org' }]);
+  await handleTicketEvent({
+    type: 'ticket.requester_replied', ticketId: 't-1', orgId: 'o-1', partnerId: null, eventId: 'e',
+    payload: { commentId: 'c-secret', channel: 'email', liveUserId: null, previousTicketId: null },
+  });
+  expect(reply.dispatch).toHaveBeenCalledWith([], expect.objectContaining({
+    title: 'Sam replied', body: 'T-2026-0001 · Org', collapseId: 'ticket:t-1:reply', ttl: 86_400,
+    data: { type: 'ticket', reason: 'requester_reply', ticketId: 't-1', commentId: 'c-secret', internalNumber: 'T-2026-0001' },
+  }), 'ticket');
+  expect(reply.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sam replied on T-2026-0001', message: null }));
+  expect(JSON.stringify([reply.dispatch.mock.calls, reply.notify.mock.calls])).not.toContain(SECRET);
 });

@@ -28,6 +28,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/wingpt"
 	"github.com/breeze-rmm/agent/internal/backup/winhive"
 	"github.com/breeze-rmm/agent/internal/procspawn"
+	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
 // virtdisk.h constants — used only by the calls below (the struct layouts
@@ -636,27 +637,13 @@ func (w *winSystemWindows) SetPartitionAttributes(diskNumber, number int, attrs 
 	return wingpt.SetPartitionAttributes(diskNumber, number, attrs)
 }
 
-// WaitForVolumes polls VolumesOnDisk until at least want volumes exist
-// (each carrying its partition number) or partitionDeviceWaitTimeout.
-func (w *winSystemWindows) WaitForVolumes(ctx context.Context, diskNumber int, want int) ([]WinVolume, error) {
-	deadline := time.Now().Add(partitionDeviceWaitTimeout)
-	for {
-		vols, err := w.VolumesOnDisk(diskNumber)
-		if err != nil {
-			return nil, err
-		}
-		if len(vols) >= want {
-			return vols, nil
-		}
-		if time.Now().After(deadline) {
-			return vols, fmt.Errorf("only %d of %d expected volumes appeared on disk %d within %s", len(vols), want, diskNumber, partitionDeviceWaitTimeout)
-		}
-		select {
-		case <-ctx.Done():
-			return vols, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
+// WaitForVolumes polls VolumesOnDisk every 100 ms until every partition in
+// partitions has a volume (each volume carries its partition number) or
+// partitionDeviceWaitTimeout passes; the loop is waitForPartitionVolumes
+// (win_volume_wait.go).
+func (w *winSystemWindows) WaitForVolumes(ctx context.Context, diskNumber int, partitions []int) ([]WinVolume, error) {
+	list := func() ([]WinVolume, error) { return w.VolumesOnDisk(diskNumber) }
+	return waitForPartitionVolumes(ctx, list, diskNumber, partitions, partitionDeviceWaitTimeout, 100*time.Millisecond)
 }
 
 // Format runs format.com (the host's own System32 binary, ruling C4 — see
@@ -752,22 +739,11 @@ func (w *winSystemWindows) FlushVolume(volumeGUIDPath string) error {
 // FreeSpace answers for the nearest existing ancestor of dir (the output
 // directory of a vhdx: target may not exist yet).
 func (w *winSystemWindows) FreeSpace(dir string) (int64, error) {
-	for d := dir; ; d = filepath.Dir(d) {
-		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
-			p, err := windows.UTF16PtrFromString(d)
-			if err != nil {
-				return 0, err
-			}
-			var free, total, totalFree uint64
-			if err := windows.GetDiskFreeSpaceEx(p, &free, &total, &totalFree); err != nil {
-				return 0, fmt.Errorf("GetDiskFreeSpaceExW %s: %w", d, err)
-			}
-			return int64(free), nil
-		}
-		if filepath.Dir(d) == d {
-			return 0, fmt.Errorf("no existing directory above %s", dir)
-		}
+	info, err := volinfo.Space(dir)
+	if err != nil {
+		return 0, err
 	}
+	return info.Free, nil
 }
 
 // LoadHive holds SeBackup+SeRestore (backup.AcquireHivePrivileges) from

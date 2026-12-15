@@ -41,7 +41,7 @@ services:
       - breeze
 
   grafana:
-    image: ${GRAFANA_IMAGE_REF:-grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf}
+    image: ${GRAFANA_IMAGE_REF:-grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101}
     container_name: breeze-grafana
     restart: unless-stopped
     environment:
@@ -70,7 +70,7 @@ services:
       - breeze
 
   alertmanager:
-    image: ${ALERTMANAGER_IMAGE_REF:-prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c}
+    image: ${ALERTMANAGER_IMAGE_REF:-prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36}
     container_name: breeze-alertmanager
     restart: unless-stopped
     command:
@@ -91,7 +91,7 @@ services:
       - breeze
 
   loki:
-    image: ${LOKI_IMAGE_REF:-grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7}
+    image: ${LOKI_IMAGE_REF:-grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e}
     container_name: breeze-loki
     restart: unless-stopped
     command: -config.file=/etc/loki/config.yml
@@ -100,12 +100,8 @@ services:
     volumes:
       - ./monitoring/loki-config.yml:/etc/loki/config.yml:ro
       - loki_data:/loki
-    healthcheck:
-      test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://localhost:3100/ready']
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
+    # No healthcheck: the Loki image ships only the loki binary (no shell or
+    # HTTP client). scripts/ops/verify-monitoring.sh probes /ready from the host.
     networks:
       - breeze
 
@@ -120,21 +116,36 @@ services:
       - promtail_positions:/var/lib/promtail
     depends_on:
       loki:
-        condition: service_healthy
+        condition: service_started
     networks:
       - breeze
 
   redis-exporter:
-    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.97.0@sha256:f5f903fbe77571d455ede0453b084d6840bc62fc105efac001034421cab83b99}
+    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad}
     container_name: breeze-redis-exporter
     restart: unless-stopped
+    # Reads metrics only as the read-only `breeze-metrics` Redis user, whose
+    # password is REDIS_METRICS_PASSWORD (the base Compose file creates that
+    # user). CONFIG is not granted to it (CONFIG GET returns the main password),
+    # so the config scrape is off. The full Redis password is not mounted here.
+    # Without REDIS_METRICS_PASSWORD the exporter stops with a message; Redis and
+    # the rest of the stack are unaffected. To keep the old full-password
+    # fallback instead, add -f docker-compose.monitoring.legacy-redis.yml.
+    # Passed as an environment variable with an empty default, not a Compose
+    # secret, so an .env without it still starts (see the base redis service).
     command: >
-      sh -ec 'export REDIS_PASSWORD="$$(cat /run/secrets/redis_password)";
+      sh -ec 'metrics_password="$${REDIS_METRICS_PASSWORD:-}"; unset REDIS_METRICS_PASSWORD;
+      if [ -z "$$metrics_password" ]; then
+        echo "[redis-exporter] ERROR: REDIS_METRICS_PASSWORD is not set, so the exporter has no Redis user to read metrics with. Set REDIS_METRICS_PASSWORD (openssl rand -hex 32) and recreate redis and redis-exporter, or add -f docker-compose.monitoring.legacy-redis.yml to use the full Redis password." >&2;
+        exit 1;
+      fi;
+      export REDIS_USER=breeze-metrics;
+      export REDIS_PASSWORD="$$metrics_password";
+      export REDIS_EXPORTER_CONFIG_COMMAND=-;
       exec /redis_exporter'
     environment:
       REDIS_ADDR: redis://redis:6379
-    secrets:
-      - redis_password
+      REDIS_METRICS_PASSWORD: ${REDIS_METRICS_PASSWORD:-}
     depends_on:
       redis:
         condition: service_healthy

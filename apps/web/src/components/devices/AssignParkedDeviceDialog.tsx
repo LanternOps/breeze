@@ -21,6 +21,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import ReattachDeviceForm from './ReattachDeviceForm';
 import { useReinstallCandidates } from './useReinstallCandidates';
 import { useCanReattachDevice } from '../../lib/reattachCapability';
+import { preAssignmentPath } from '../../lib/preAssignmentPath';
 
 /** The device-reported identity the dialog shows (all unverified). */
 export interface ParkedDeviceSummary {
@@ -44,6 +45,8 @@ export interface AssignParkedDeviceDialogProps {
   open: boolean;
   /** One device = single assignment; more = one batch under one step-up grant. */
   devices: ParkedDeviceSummary[];
+  /** The partner a system-scope caller acts on (`?partnerId=`); null or absent for partner scope. */
+  partnerId?: string | null;
   passkeyCount?: number;
   mfaMethod?: string | null;
   /** Whether an authenticator app is enrolled (`GET /users/me`), as primary or backup. */
@@ -73,6 +76,7 @@ const HIDDEN_TARGET_TYPES = new Set(['quick_support', 'unassigned_pool']);
 export default function AssignParkedDeviceDialog({
   open,
   devices,
+  partnerId,
   passkeyCount,
   mfaMethod,
   totpEnrolled,
@@ -201,7 +205,7 @@ export default function AssignParkedDeviceDialog({
     try {
       if (bulk) {
         const data = await runAction<{ results: BulkItemResult[] }>({
-          request: () => fetchWithAuth('/pre-assignment/devices/assign-bulk', {
+          request: () => fetchWithAuth(preAssignmentPath('/pre-assignment/devices/assign-bulk', partnerId), {
             method: 'POST',
             body: JSON.stringify(parkedBulkAssignRequestBody(resources, stepUpGrant)),
           }),
@@ -218,7 +222,7 @@ export default function AssignParkedDeviceDialog({
         return;
       }
       await runAction({
-        request: () => fetchWithAuth(`/pre-assignment/devices/${resources[0]!.deviceId}/assign`, {
+        request: () => fetchWithAuth(preAssignmentPath(`/pre-assignment/devices/${resources[0]!.deviceId}/assign`, partnerId), {
           method: 'POST',
           body: JSON.stringify(parkedAssignRequestBody(resources[0]!, { stepUpGrant, acceptIdentityCollision: acceptCollision })),
         }),
@@ -260,7 +264,7 @@ export default function AssignParkedDeviceDialog({
       }
       setError(err.message);
     }
-  }, [devices, targetOrgId, targetSiteId, phase, heldGrant, bulk, tier, code, targets, acceptCollision, single, onCompleted, onClose, discoverTier, t]);
+  }, [devices, targetOrgId, targetSiteId, phase, heldGrant, bulk, tier, code, targets, acceptCollision, single, partnerId, onCompleted, onClose, discoverTier, t]);
 
   const handleSubmit = useCallback(() => {
     if (submitting) return;

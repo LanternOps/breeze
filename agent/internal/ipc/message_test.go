@@ -154,3 +154,22 @@ func TestPamDismissConsentMessagesRoundTrip(t *testing.T) {
 		t.Fatalf("omitempty failed: %s", withoutDetail)
 	}
 }
+
+func TestHelperPrincipalToken_ClearWireFormat(t *testing.T) {
+	raw, err := json.Marshal(HelperPrincipalToken{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]string
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"token", "expiresAt", "displayName"} {
+		if value, present := fields[key]; !present || value != "" {
+			t.Errorf("clear frame must carry an empty %s", key)
+		}
+	}
+	if TypeHelperPrincipalToken != "helper_principal_token" {
+		t.Fatal("incorrect IPC message type")
+	}
+}

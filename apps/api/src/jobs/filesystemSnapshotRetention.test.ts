@@ -62,7 +62,7 @@ describe('device_filesystem_snapshots retention (#4342 W1)', () => {
     expect(q.params).toEqual([CUTOFF]);
   });
 
-  it('defaults to 7 days (cap 365), 100 x 50 batches, report-only', async () => {
+  it('defaults to 7 days (cap 365), 100 x 50 batches, enforcing', async () => {
     const { __testOnly } = await load();
     expect(__testOnly).toEqual({
       QUEUE_NAME: 'filesystem-snapshot-retention',
@@ -70,7 +70,7 @@ describe('device_filesystem_snapshots retention (#4342 W1)', () => {
       MAX_RETENTION_DAYS: 365,
       BATCH_SIZE: 100,
       MAX_BATCHES: 50,
-      ENFORCE: false,
+      ENFORCE: true,
     });
   });
 
@@ -79,22 +79,22 @@ describe('device_filesystem_snapshots retention (#4342 W1)', () => {
     await runFilesystemSnapshotRetention({ retentionDays: 99_999, batchSize: 7, maxBatches: 3 });
     const [target, knobs, opts] = runTargetMock.mock.calls[0]!;
     expect(target).toBe(FILESYSTEM_SNAPSHOT_RETENTION_TARGET);
-    expect(knobs).toEqual({ retentionDays: 365, batchSize: 7, maxBatches: 3, enforce: false });
+    expect(knobs).toEqual({ retentionDays: 365, batchSize: 7, maxBatches: 3, enforce: true });
     expect(opts).toMatchObject({ enforceVar: 'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE' });
   });
 
-  it('reports with the enforce flag unset, enforces only with it set, and forceReport turns it back off', async () => {
+  it('enforces with the flag unset, an explicit false opts out, and forceReport turns it off', async () => {
     let mod = await load();
     await mod.runFilesystemSnapshotRetention();
-    expect(runTargetMock.mock.calls[0]![1].enforce).toBe(false);
+    expect(runTargetMock.mock.calls[0]![1].enforce).toBe(true);
+    await mod.runFilesystemSnapshotRetention({ forceReport: true });
+    expect(runTargetMock.mock.calls[1]![1].enforce).toBe(false);
 
     vi.resetModules();
-    vi.stubEnv('FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE', 'true');
+    vi.stubEnv('FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE', 'false');
     mod = await load();
-    expect(mod.__testOnly.ENFORCE).toBe(true);
+    expect(mod.__testOnly.ENFORCE).toBe(false);
     await mod.runFilesystemSnapshotRetention();
-    expect(runTargetMock.mock.calls[1]![1].enforce).toBe(true);
-    await mod.runFilesystemSnapshotRetention({ forceReport: true });
     expect(runTargetMock.mock.calls[2]![1].enforce).toBe(false);
   });
 

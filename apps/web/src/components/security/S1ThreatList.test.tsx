@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 
@@ -23,6 +25,7 @@ type ThreatFixture = {
   severity?: string | null;
   status: string;
   detectedAt?: string | null;
+  integrationDisconnected?: boolean;
 };
 
 function routeFetch(rows: ThreatFixture[] = [], total = rows.length) {
@@ -253,5 +256,69 @@ describe('S1ThreatList', () => {
 
     render(<S1ThreatList />);
     expect(await screen.findByTestId('s1-error')).toHaveTextContent('Server error');
+  });
+  it('badges rows from a disconnected integration and hides threat actions but keeps promote', async () => {
+    routeFetch([
+      {
+        id: 'td',
+        orgId: 'org-1',
+        deviceId: 'dev-1',
+        threatName: 'Old threat',
+        severity: 'high',
+        status: 'active',
+        integrationDisconnected: true,
+      },
+      {
+        id: 'tc',
+        orgId: 'org-1',
+        deviceId: 'dev-2',
+        threatName: 'Live threat',
+        severity: 'high',
+        status: 'active',
+        integrationDisconnected: false,
+      },
+    ]);
+
+    render(<S1ThreatList />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      await waitFor(() => expect(view.getAllByText('Old threat')).toHaveLength(1));
+      const badges = view.getAllByTestId('s1-threat-disconnected-badge');
+      expect(badges).toHaveLength(1);
+      expect(badges[0]).toHaveTextContent('Disconnected integration');
+      expect(badges[0]).toHaveAttribute(
+        'title',
+        'Synced from an integration that is no longer connected',
+      );
+      expect(view.queryByTestId('s1-threat-kill-td')).toBeNull();
+      expect(view.queryByTestId('s1-threat-quarantine-td')).toBeNull();
+      expect(view.queryByTestId('s1-threat-rollback-td')).toBeNull();
+      expect(view.getByTestId('s1-promote-td')).toBeInTheDocument();
+      expect(view.getByTestId('s1-threat-quarantine-tc')).toBeInTheDocument();
+    }
+  });
+});
+
+describe('S1ThreatList device cell', () => {
+  it('links the device, without the click reaching the row, and keeps plain text with no device id', async () => {
+    routeFetch([
+      { id: 't1', orgId: 'org-1', deviceId: 'dev-1', deviceName: 'Workstation 1', threatName: 'Emotet', status: 'active' },
+      { id: 't2', orgId: 'org-1', deviceId: null, deviceName: 'UNLINKED-1', threatName: 'Other', status: 'active' },
+    ]);
+
+    render(<S1ThreatList />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      const link = await view.findByRole('link', { name: 'Workstation 1' });
+      expect(link).toHaveAttribute('href', '/devices/dev-1');
+      expect(view.getByText('UNLINKED-1')).toBeInTheDocument();
+      expect(view.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
+      navigateTo.mockClear();
+      fireEvent.click(link);
+      expect(navigateTo).toHaveBeenCalledTimes(1);
+      expect(navigateTo).toHaveBeenCalledWith('/devices/dev-1');
+    }
   });
 });

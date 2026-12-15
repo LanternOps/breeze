@@ -264,6 +264,14 @@ describe('patch_attempts', () => {
     expect(params).toContainEqual([D1]);
   });
 
+  it('patchTitle is the curated title or this device\'s own reported title, never another tenant\'s first report', async () => {
+    const { sql, params } = await firstQuery(patchAttemptsAdapter, req({}));
+    expect(sql).toMatch(/left join "device_patches" on \("device_patches"\."device_id" = "patch_job_results"\."device_id" and "device_patches"\."patch_id" = "patch_job_results"\."patch_id" and "device_patches"\."org_id" = \$\d+\)/i);
+    expect(sql).toContain('"device_patches"."reported_title"');
+    expect(sql).toContain('"patches"."curated_catalog_id"');
+    expect(params.filter((p) => p === 'org-1').length).toBeGreaterThanOrEqual(2);
+  });
+
   it('order, default window and keyset on created_at', async () => {
     const { sql, params } = await firstQuery(patchAttemptsAdapter, req({}));
     expect(sql).toMatch(/order by "patch_job_results"\."created_at" desc, "patch_job_results"\."id" desc/i);

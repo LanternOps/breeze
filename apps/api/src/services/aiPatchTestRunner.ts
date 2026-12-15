@@ -10,6 +10,29 @@ const VALID_VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 const SSH_TIMEOUT_MS = 10 * 60 * 1000;
 
+// The verdict call (analyzeWithClaude) passes no timeout or retry options, so
+// it runs on the Anthropic SDK defaults: 10 minutes per request, 2 retries,
+// and a retry wait capped at 8 s unless the server sends `retry-after` (which
+// the SDK honours; a wait long enough to matter here is not realistic).
+// createMessage may send a second request when a catalog connection refuses
+// (its refusal fallback), so the call is at most 2 requests × 3 attempts.
+// Keep these in step with the SDK if its defaults move.
+const SDK_DEFAULT_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
+const SDK_DEFAULT_ATTEMPTS = 3;
+const SDK_MAX_RETRY_BACKOFF_MS = 8 * 1000;
+const VERDICT_MAX_REQUESTS = 2;
+const VERDICT_MAX_DURATION_MS =
+  VERDICT_MAX_REQUESTS * SDK_DEFAULT_ATTEMPTS * SDK_DEFAULT_REQUEST_TIMEOUT_MS
+  + VERDICT_MAX_REQUESTS * (SDK_DEFAULT_ATTEMPTS - 1) * SDK_MAX_RETRY_BACKOFF_MS;
+
+/**
+ * The longest one release test can run: the SSH step's timeout plus the
+ * verdict call's worst case (about 70 minutes). A `running` row older than
+ * this cannot belong to a run that is still going — the process that owned it
+ * ended without recording a result (#12962).
+ */
+export const RELEASE_TEST_MAX_DURATION_MS = SSH_TIMEOUT_MS + VERDICT_MAX_DURATION_MS;
+
 export interface RunArgs {
   packageId: string;
   version: string;

@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
@@ -18,6 +19,7 @@ import { PageHeader } from '../shared/PageHeader';
 import AiAgentForm, { type AiAgentDto } from './AiAgentForm';
 import AgentCreateFlow from './aiAgents/AgentCreateFlow';
 import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
+import AgentSpendToday from './aiAgents/AgentSpendToday';
 import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
 
@@ -660,7 +662,14 @@ export default function AiAgentsPage() {
                   wherever their own term happened to end. */}
               {AI_AGENT_KINDS.map((kind) => (
                 <Fragment key={kind}>
-                  <dt className="font-medium text-foreground">{KIND_LABEL[kind]}</dt>
+                  <dt className="font-medium text-foreground">
+                    {KIND_LABEL[kind]}{' '}
+                    {kind === 'helpdesk' && (
+                      <span className="ml-2 align-middle">
+                        <MaturityBadge feature="ai_helpdesk" />
+                      </span>
+                    )}
+                  </dt>
                   <dd className="text-muted-foreground">
                     {KIND_HINT[kind]}
                     {kindReportLink(kind) && <> {kindReportLink(kind)}</>}
@@ -835,6 +844,17 @@ export default function AiAgentsPage() {
                       {t('aiAgentsPage.inertBadge.label')}
                     </span>
                   )}
+                  {/* #13236 W2: a capability chosen in full has operations
+                      this agent does not hold (counted by the API; null = not
+                      computed). Amber: waiting on a person to review it. */}
+                  {typeof agent.ungrantedOperationCount === 'number' && agent.ungrantedOperationCount > 0 && (
+                    <span
+                      className={badgeClass('warning', { size: 'sm' })}
+                      data-testid={`ai-agent-ungranted-ops-badge-${agent.id}`}
+                    >
+                      {t('aiAgentsPage.ungrantedOperationsBadge', { count: agent.ungrantedOperationCount })}
+                    </span>
+                  )}
                   {lastRunCell(agent)}
                   {nextOccurrenceCell(agent)}
                 </p>
@@ -847,6 +867,12 @@ export default function AiAgentsPage() {
                   selectedOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
                   onUnauthorized={UNAUTHORIZED}
                   onReset={() => void load()}
+                />
+                {/* #12950: which run type used today's budget, per org. */}
+                <AgentSpendToday
+                  agentId={agent.id}
+                  spendToday={agent.spendToday}
+                  selectedOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
                 />
                 {justReenabledId === agent.id && (
                   <p

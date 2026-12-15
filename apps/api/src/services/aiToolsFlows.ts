@@ -145,7 +145,12 @@ export function registerFlowTools(aiTools: Map<string, AiTool>): void {
       const resolved = await resolveFlowOwnerForCaller(auth, { ownerScope: ownerScopeOf(input.ownerScope), orgId: str(input.orgId) }, 'read');
       if ('error' in resolved) return { error: resolved.error };
       const { validateFlowDocument } = await import('./flowValidator');
-      const { document: _document, ...validation } = await validateFlowDocument(recordOf(input.document), { owner: resolved.owner });
+      const { restrictedReferenceReach } = await import('./flows/ownedReferences');
+      const callerReach = restrictedReferenceReach(auth);
+      const { document: _document, ...validation } = await validateFlowDocument(
+        recordOf(input.document),
+        callerReach ? { owner: resolved.owner, callerReach } : { owner: resolved.owner },
+      );
       return validation;
     }),
   });

@@ -54,7 +54,7 @@ describe('ModelsCard', () => {
     const dialog = await screen.findByTestId('ai-offering-disable-confirm');
     const surfaces = within(dialog).getByTestId('ai-offering-disable-confirm-surfaces').textContent ?? '';
     expect(surfaces).toMatch(/Chat/);
-    expect(surfaces).toMatch(/Helper/);
+    expect(surfaces).toMatch(/Breeze Assist/);
     expect(fetchWithAuth).not.toHaveBeenCalled();
     fetchWithAuth.mockResolvedValueOnce(jsonRes({ id: OFF, enabled: false, inUse: [] }));
     fireEvent.click(screen.getByTestId('ai-offering-disable-confirm-submit'));
@@ -78,7 +78,7 @@ describe('ModelsCard', () => {
     render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, defaultFor: [] })])} onChanged={vi.fn()} />);
     fireEvent.click(screen.getByTestId(`ai-offering-enable-${OFF}`));
     const dialog = await screen.findByTestId('ai-offering-disable-confirm');
-    expect(within(dialog).getByTestId('ai-offering-disable-confirm-surfaces').textContent).toMatch(/Helper/);
+    expect(within(dialog).getByTestId('ai-offering-disable-confirm-surfaces').textContent).toMatch(/Breeze Assist/);
   });
 
   it('shows price, fast rate, no-price, unverified and lifecycle badges', () => {

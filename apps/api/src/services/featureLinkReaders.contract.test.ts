@@ -57,6 +57,12 @@ const DIRECT_READ_ALLOWLIST = new Set([
   // read that authored row; an inherited projection would write a parent's
   // settings back onto the child.
   'services/monitors/monitorAttachments.ts',
+  // #13261 — the v7 upgrade finds every policy that ALREADY authors a backup
+  // link so the built-in backup monitors attach to that policy's own monitors
+  // link. An inherited backup link is not this policy's backup (the parent
+  // gets the attachment, and the child inherits it cumulatively), so the
+  // effective view would attach to the wrong rows.
+  'services/monitors/builtInBackupMonitorAttach.ts',
 
   // Auto-quarantine stored authority: reads the execution_authority_* columns
   // of ONE link by id — the link the effective view already chose as winner
@@ -174,6 +180,16 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'routes/backup/profiles.ts',
   // W12 (#6782): moved verbatim from routes/softwareInventory.ts (shared with the manage_software_inventory AI tool).
   'services/softwareInventoryPolicy.ts',
+  // Arming gate for executable rules: reads a policy's OWN software_policy link
+  // and, when it has none, its parent's OWN link, so an unreadable parent fails
+  // closed (the view would read it as "no link"). Same reading as the arming
+  // helpers in services/configurationPolicy.ts; it resolves nothing per device.
+  'services/configPolicyExecutableRules.ts',
+  // PAM link gate: the same reading as the file above, for the `pam` link (a
+  // policy's OWN link, else its parent's OWN link, so an unreadable parent
+  // fails closed). It decides who may write or assign; it resolves nothing per
+  // device.
+  'services/configPolicyPamLink.ts',
   // Partner API exports the AUTHORED form; consumers derive the effective set.
   'routes/partnerApi/configuration.ts',
 ]);

@@ -8,12 +8,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import '../aiTools';
-import { aiTools, compactDescriptionFor, getAllRegisteredToolNames, getToolCompactDescription } from '../aiTools';
+import { aiTools, compactDescriptionFor, getAllRegisteredToolNamesIncludingHidden, getToolCompactDescription } from '../aiTools';
 import { buildScriptBuilderTools, scriptBuilderServerTools } from '../scriptBuilderTools';
 import { CURATED_PROFILES, PROFILED_SURFACES } from './toolProfiles';
 import { COMPACT_TOOL_DESCRIPTIONS } from '../aiToolCompactDescriptions';
 
-const registry = new Set(getAllRegisteredToolNames());
+const registry = new Set(getAllRegisteredToolNamesIncludingHidden());
 const curatedRegistryTools = [...new Set(PROFILED_SURFACES
   .filter((s) => s !== 'office_chat')
   .flatMap((s) => [...CURATED_PROFILES[s].minimal, ...CURATED_PROFILES[s].standard]))]

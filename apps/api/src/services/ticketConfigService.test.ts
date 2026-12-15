@@ -178,10 +178,11 @@ vi.mock('./ticketMailbox/connectionService', () => ({ countConnectedMailboxes: c
 
 // createTicket lives in ./ticketService — mock it so convert doesn't hit the
 // real ticket-creation service (DB inserts, event emission, SLA resolution).
+const replyMock = vi.hoisted(() => vi.fn());
 const { createTicketMock } = vi.hoisted(() => ({ createTicketMock: vi.fn() }));
 vi.mock('./ticketService', async () => {
   const actual = await vi.importActual<typeof import('./ticketService')>('./ticketService');
-  return { ...actual, createTicket: createTicketMock };
+  return { ...actual, createTicket: createTicketMock, writeRequesterRepliedOutbox: replyMock };
 });
 
 // The domain views are built by the verification service (its own suite covers
@@ -260,6 +261,15 @@ describe('getTicketConfig', () => {
     expect(cfg.priorities.low).toEqual({ label: null, responseSlaMinutes: null, resolutionSlaMinutes: null });
     expect(cfg.priorities.normal).toEqual({ label: null, responseSlaMinutes: null, resolutionSlaMinutes: null });
     expect(cfg.priorities.urgent).toEqual({ label: null, responseSlaMinutes: null, resolutionSlaMinutes: null });
+  });
+});
+
+describe('getTicketConfig aiReplies block (W07 #4176)', () => {
+  it('returns the stored disclosure line, or null for the default', async () => {
+    dbMocks.selectResults.push([], [], [{ slug: 'acme', settings: { ticketing: { aiReplies: { line: 'Thanks for writing in to the team!', revision: 4 } } } }]);
+    expect((await getTicketConfig('p-1')).aiReplies).toEqual({ line: 'Thanks for writing in to the team!' });
+    dbMocks.selectResults.push([], [], [{ slug: 'acme', settings: {} }]);
+    expect((await getTicketConfig('p-1')).aiReplies).toEqual({ line: null });
   });
 });
 
@@ -699,6 +709,7 @@ describe('convertEmailInbound', () => {
       expect.objectContaining({ orgId: 'o-1', source: 'email', submitterEmail: 'jane@x.com', description: 'help me', submitterName: 'Jane Doe' }),
       ACTOR,
     );
+    expect(replyMock).not.toHaveBeenCalled();
     expect(row.ticketId).toBe('t-9');
     expect(row.parseStatus).toBe('created');
   });
@@ -902,6 +913,14 @@ describe('createCustomerEmailDomain', () => {
     ).rejects.toMatchObject({ status: 400, code: 'ORG_NOT_ACCESSIBLE' });
   });
 
+  it('refuses a Breeze-managed org (the partner\'s Quick Support org) with 409 ORG_PROTECTED, before any write', async () => {
+    dbMocks.selectResults.push([{ id: 'o-qs', type: 'quick_support' }]); // org guard
+    dbMocks.insertResult = [{ id: 'dom-qs', domain: 'acme.com', orgId: 'o-qs' }];
+    await expect(
+      createCustomerEmailDomain(PARTNER, { orgId: 'o-qs', domain: 'acme.com', autoCreateContact: true }, DOMAIN_ACTOR),
+    ).rejects.toMatchObject({ status: 409, code: 'ORG_PROTECTED' });
+  });
+
   it('maps a suppressed conflict (onConflictDoNothing returns zero rows) to DOMAIN_ALREADY_MAPPED 409', async () => {
     // The insert uses .onConflictDoNothing().returning() so a domain collision
     // never raises at the statement level (see the comment on
@@ -933,6 +952,13 @@ describe('updateCustomerEmailDomain', () => {
     dbMocks.updateResult = [{ id: 'd-1', domain: 'acme.com', orgId: 'o-2' }];
     await updateCustomerEmailDomain(PARTNER, 'd-1', { orgId: 'o-2', autoCreateContact: false });
     expect(Object.keys(dbMocks.updateSetArgs[0]!).sort()).toEqual(['autoCreateContact', 'orgId', 'updatedAt']);
+  });
+
+  it('refuses to repoint a mapping at a Breeze-managed org', async () => {
+    dbMocks.selectResults.push([{ id: 'o-qs', type: 'quick_support' }]); // org guard
+    dbMocks.updateResult = [{ id: 'dom-qs', domain: 'acme.com', orgId: 'o-qs' }];
+    await expect(updateCustomerEmailDomain(PARTNER, 'dom-qs', { orgId: 'o-qs' })).rejects.toMatchObject({ status: 409, code: 'ORG_PROTECTED' });
+    expect(dbMocks.updateSetArgs).toEqual([]);
   });
 
   it('still throws DOMAIN_MAPPING_NOT_FOUND 404 when no row matches', async () => {

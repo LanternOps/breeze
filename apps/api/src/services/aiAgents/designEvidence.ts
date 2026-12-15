@@ -1002,7 +1002,7 @@ async function loadPrecursors(orgId: string, siteId: string | null | undefined, 
     JOIN patches p ON p.id = dp.patch_id
     JOIN devices d ON d.id = dp.device_id AND d.org_id = ${orgId}
     WHERE dp.org_id = ${orgId} AND dp.status = 'pending'
-      AND p.release_date < (now() - interval '30 days')::date ${deviceSiteFilter}
+      AND COALESCE(dp.reported_release_date, CASE WHEN p.source = 'microsoft' THEN p.release_date END) < (now() - interval '30 days')::date ${deviceSiteFilter}
   `);
   const [backupRow] = await query<{ total: number | string | null }>(sql`
     SELECT COUNT(DISTINCT bse.device_id)::int AS total

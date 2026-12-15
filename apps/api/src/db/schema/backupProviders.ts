@@ -100,6 +100,9 @@ export const backupProviderConnections = pgTable('backup_provider_connections', 
   partnerIdx: index('backup_provider_connections_partner_idx').on(table.partnerId),
 }));
 
+/** How a customer's mapping was decided. NULL in the column = never mapped. */
+export type BackupProviderCustomerMappingSource = 'manual' | 'auto_name' | 'auto_external_code' | 'manual_unmapped';
+
 /**
  * A customer discovered in the vendor console, and the Breeze organization it
  * maps to (RLS shape 3 — partner axis). `orgId` is the mapping TARGET and may
@@ -120,7 +123,7 @@ export const backupProviderCustomers = pgTable('backup_provider_customers', {
   orgId: uuid('org_id').references(() => organizations.id, { onDelete: 'set null' }),
   /** NULL = never mapped. `manual`/`manual_unmapped` are never touched by auto-mapping. */
   mappingSource: varchar('mapping_source', { length: 20 })
-    .$type<'manual' | 'auto_name' | 'auto_external_code' | 'manual_unmapped'>(),
+    .$type<BackupProviderCustomerMappingSource>(),
   deviceCount: integer('device_count').notNull().default(0),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

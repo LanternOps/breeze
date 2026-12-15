@@ -13,7 +13,7 @@ The system supports SNMP v1, v2c, and v3 (including SNMPv3 authentication and pr
 
 ## In the console
 
-SNMP is managed from **Fleet Management → Network Monitor** in the sidebar (`/monitoring`; called **Monitoring** before v0.114.0) and from the Network Discovery page:
+SNMP is managed from **Network** in the sidebar (`/monitoring`; called **Monitoring** before v0.114.0) and from the Network Discovery page. Printers monitored this way also get their own supplies and page-count view; see [Printer Supplies and Usage](/features/printer-supplies/):
 
 - **Monitoring > SNMP Templates tab** lists built-in and custom OID templates. **Add template** lets you name a template and add the OIDs to poll (name, OID, data type). Custom templates can be edited or deleted; built-in templates cannot.
 - **Monitoring > Assets tab** lists every asset with SNMP configured, showing its version, polling interval, last-polled time, and status (online/warning/offline). Each row can pause or resume polling.
@@ -275,15 +275,23 @@ The SNMP polling system is built on BullMQ with Redis as the message broker. It 
 
 1. **Scheduler** -- A repeatable BullMQ job runs every 60 seconds, scanning the `snmp_devices` table for active devices whose `pollingInterval` has elapsed since the last poll **attempt** (or that have never been polled). Because the due-check runs off the last attempt rather than the last success, a device whose polls keep failing is not retried harder than its configured interval -- instead, consecutive failures back the device off: the effective interval doubles per failure (capped at 1 hour) and resets to the configured interval on the first successful poll.
 
-2. **Poll dispatch** -- For each due device, the scheduler enqueues a `poll-device` job. The worker loads the device's template OIDs, finds an online Breeze agent in the same organization, and sends an `snmp_poll` command over the agent's WebSocket connection.
+2. **Poll dispatch** -- For each due device, the scheduler enqueues a `poll-device` job. The worker loads the device's template OIDs, picks an online Breeze agent in the site of the device's discovered asset (or anywhere in the organization for older devices not linked to an asset; see below), and sends an `snmp_poll` command over the agent's WebSocket connection.
 
 3. **Result processing** -- When the agent returns SNMP metric results, a `process-poll-results` job writes each metric row to the `snmp_metrics` table and updates the device's `lastPolled` timestamp and `lastStatus`.
 
 </Steps>
 
 <Aside>
-  The SNMP poll command is dispatched to any online agent within the same organization -- not necessarily an agent running on the target device itself. The agent uses the `gosnmp` library to reach the target over the network via the configured IP address and port.
+  The SNMP poll command is dispatched to an online agent in the same site as the SNMP device's discovered asset -- not necessarily an agent running on the target device itself. Older SNMP devices that are not linked to a discovered asset use any online agent in the organization. The agent uses the `gosnmp` library to reach the target over the network via the configured IP address and port.
 </Aside>
+
+When several agents qualify, the worker picks one in this order:
+
+1. An agent with a network interface in the same /24 as the target. This step applies only to private IPv4 targets (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16). Breeze does not store each interface's subnet mask, so the same /24 is used as an approximation: on a wider LAN, an agent outside the target's /24 does not get this preference.
+2. A device with the **server** role before workstations, laptops and other roles.
+3. The agent that enrolled first, then the device ID, so the same agent is chosen from poll to poll.
+
+Public, IPv6 and hostname targets skip step 1. Quick Support devices and devices parked in the unassigned pool are never chosen.
 
 The worker runs with a concurrency of 10 to allow multiple device polls to be processed in parallel.
 
@@ -452,8 +460,8 @@ This means the SNMP poll command was sent to the agent but no results were retur
 **Metric gaps widen while a device is failing.**
 Expected. A device whose polls keep failing is automatically backed off -- each consecutive failure doubles the effective polling interval (up to a 1-hour cap), so a persistently unreachable device is polled progressively less often rather than hammered on every scheduler tick. The first successful poll resets the device to its configured interval. Fix the underlying reachability or credential problem and normal cadence resumes on its own.
 
-**"No online agent for org" in worker logs.**
-The SNMP worker dispatches poll commands to any online agent in the same organization as the SNMP device. If no agents are connected via WebSocket, polls cannot be dispatched. Ensure at least one agent in the organization is running and connected.
+**"No online agent for org … in site …" (or "No online agent for org …") in worker logs.**
+The SNMP worker dispatches poll commands only to an online agent in the SNMP device's site (or, for an older SNMP device not linked to a discovered asset, its organization). If no such agent is connected via WebSocket, polls cannot be dispatched. Ensure at least one agent in that site is running and connected.
 
 **Template OIDs not being polled.**
 Verify the template is assigned to the SNMP device by checking the `templateId` field. If `templateId` is null, no OIDs will be loaded and the poll will be skipped. Create or assign a template, then wait for the next poll cycle.

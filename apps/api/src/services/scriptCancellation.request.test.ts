@@ -297,6 +297,29 @@ describe('cancel branch matrix', () => {
     expect(applyAutomationActionTerminalMock).not.toHaveBeenCalled();
   });
 
+  // #13159 — the execution row stays `queued` after the heartbeat/poll path
+  // delivers the command (nothing flips it to `running`). A stop on that row is
+  // a stop of a delivered script, so the recorded previous status must say
+  // `running`; otherwise the UI would call the eventual ack-confirmed cancel
+  // "cancelled before it reached the device".
+  it.each(['queued', 'pending'])('command sent while execution is %s -> prev status recorded as running (delivered)', async (executionStatus) => {
+    const { cancelScriptExecution } = await import('./scriptCancellation');
+    withFixture({ commandStatus: 'sent', executionStatus });
+    const out = await cancelScriptExecution({ executionId: 'exec-uuid', actorId: 'user-uuid', actorLabel: 'tech' });
+
+    expect(out.kind).toBe('cancelling');
+    expect(lastExecutionUpdate()).toMatchObject({ status: 'cancelling', cancelPrevStatus: 'running' });
+  });
+
+  it('command still pending while execution is queued -> retracted, prev status stays queued (never delivered)', async () => {
+    const { cancelScriptExecution } = await import('./scriptCancellation');
+    withFixture({ commandStatus: 'pending', executionStatus: 'queued' });
+    const out = await cancelScriptExecution({ executionId: 'exec-uuid', actorId: 'user-uuid', actorLabel: 'tech' });
+
+    expect(out.kind).toBe('retracted');
+    expect(lastExecutionUpdate()).toMatchObject({ status: 'cancelled', cancelPrevStatus: 'queued' });
+  });
+
   it('command row ABSENT -> fail closed, never a confirmed cancel', async () => {
     const { cancelScriptExecution } = await import('./scriptCancellation');
     withFixture({ commandStatus: null, executionStatus: 'running' });

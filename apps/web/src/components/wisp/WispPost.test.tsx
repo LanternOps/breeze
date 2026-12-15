@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { WispTimelinePost } from '@breeze/shared';
 import WispPost from './WispPost';
+import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 const base: WispTimelinePost = {
   source: 'post',
@@ -68,6 +69,143 @@ describe('WispPost', () => {
     expect(screen.getByTestId('wisp-post-body')).toBeTruthy();
     expect(screen.getByTestId('wisp-post-open')).toBeTruthy();
   });
+
+  // The server links a digest to its own bare thread (`webDeepLink(threadId, null)`):
+  // followed as is, "Open" reloads the thread the user is already reading.
+  it("a digest's Open goes to the waiting concerns (#needs-you), not to this same thread", () => {
+    render(<WispPost post={post({ kind: 'digest', title: 'Wisp: 5 concerns waiting', link: '/ai/wisp/thread/th-1', concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#needs-you');
+  });
+
+  it('a digest with no usable link still opens the waiting concerns', () => {
+    render(<WispPost post={post({ kind: 'digest', link: null, concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#needs-you');
+  });
+
+  // #12956: the server's digest link names the concerns behind it.
+  it("a digest whose link names its concerns opens a review of them on this page", () => {
+    render(<WispPost post={post({ kind: 'digest', link: '/ai/wisp/thread/th-1#review=c-1,c-2', concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#review=c-1,c-2');
+  });
+
+  it("only ids that pass the id rule reach the digest's link", () => {
+    render(<WispPost post={post({ kind: 'digest', link: '/ai/wisp/thread/th-1#review=c-1,<script>,c-2,..%2Fx', concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#review=c-1,c-2');
+  });
+
+  it.each([
+    '/ai/wisp/thread/th-1#review=',
+    '/ai/wisp/thread/th-1#review=%3Cimg%3E',
+    '/ai/wisp/thread/th-1#reviewx=c-1',
+    '/ai/wisp/thread/th-1#needs-you',
+  ])("a digest link into its thread that names no valid concern (%s) opens the waiting concerns", (link) => {
+    render(<WispPost post={post({ kind: 'digest', link, concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#needs-you');
+  });
+
+  // Astro's ClientRouter turns a same-page fragment click into a bare
+  // history.pushState: no hashchange, so the rail drawer, the section scroll
+  // and the concern row never hear about it (HashLink.tsx has the mechanism).
+  describe('Open under the Astro ClientRouter', () => {
+    const digest = post({ kind: 'digest', link: '/ai/wisp/thread/th-1', concernId: null });
+
+    function setup(url: string) {
+      window.history.replaceState(null, '', url);
+      const router = installAstroClientRouterStandIn();
+      const urls: string[] = [];
+      const listener = (e: Event) => urls.push((e as HashChangeEvent).newURL ?? '');
+      window.addEventListener('hashchange', listener);
+      return {
+        router,
+        urls,
+        done: () => {
+          router.uninstall();
+          window.removeEventListener('hashchange', listener);
+          window.history.replaceState(null, '', '/');
+        },
+      };
+    }
+
+    it("a digest's Open fires a real hashchange to #needs-you instead of a silent pushState", async () => {
+      const ctx = setup('/wisp');
+      try {
+        render(<WispPost post={digest} />);
+        fireEvent.click(screen.getByTestId('wisp-post-open'));
+        await waitFor(() => expect(ctx.urls.some((u) => u.endsWith('/wisp#needs-you'))).toBe(true));
+        expect(window.location.hash).toBe('#needs-you');
+        expect(ctx.router.intercepted).toHaveLength(0);
+      } finally {
+        ctx.done();
+      }
+    });
+
+    it("a digest's review Open fires a real hashchange to #review= on its thread page", async () => {
+      const ctx = setup('/ai/wisp/thread/th-1');
+      try {
+        render(<WispPost post={post({ kind: 'digest', link: '/ai/wisp/thread/th-1#review=c-1,c-2', concernId: null })} />);
+        fireEvent.click(screen.getByTestId('wisp-post-open'));
+        await waitFor(() => expect(ctx.urls.some((u) => u.endsWith('/ai/wisp/thread/th-1#review=c-1,c-2'))).toBe(true));
+        expect(ctx.router.intercepted).toHaveLength(0);
+      } finally {
+        ctx.done();
+      }
+    });
+
+    it("a nudge's Open on its own thread page fires a real hashchange to the concern", async () => {
+      const ctx = setup('/ai/wisp/thread/th-1');
+      try {
+        render(<WispPost post={post({})} />);
+        fireEvent.click(screen.getByTestId('wisp-post-open'));
+        await waitFor(() => expect(ctx.urls.some((u) => u.endsWith('#concern=c-1'))).toBe(true));
+        expect(ctx.router.intercepted).toHaveLength(0);
+      } finally {
+        ctx.done();
+      }
+    });
+
+    it("a nudge's Open from another page is a real navigation and stays the router's", () => {
+      const ctx = setup('/wisp');
+      try {
+        render(<WispPost post={post({})} />);
+        fireEvent.click(screen.getByTestId('wisp-post-open'));
+        expect(ctx.router.intercepted).toHaveLength(1);
+      } finally {
+        ctx.done();
+      }
+    });
+
+    it('clicking Open again while its hash is already current announces it again (assigning the same hash fires nothing)', () => {
+      const ctx = setup('/wisp#needs-you');
+      try {
+        render(<WispPost post={digest} />);
+        fireEvent.click(screen.getByTestId('wisp-post-open'));
+        expect(ctx.urls).toHaveLength(1);
+        expect(ctx.router.intercepted).toHaveLength(0);
+      } finally {
+        ctx.done();
+      }
+    });
+
+    it('a modified click is left alone, so it can open in a new tab', () => {
+      const ctx = setup('/wisp#needs-you');
+      try {
+        render(<WispPost post={digest} />);
+        fireEvent.click(screen.getByTestId('wisp-post-open'), { metaKey: true });
+        expect(ctx.urls).toHaveLength(0);
+        expect(ctx.router.observed[0]?.defaultPrevented).toBe(false);
+      } finally {
+        ctx.done();
+      }
+    });
+  });
+
+  it.each(['/ai/wisp/thread/th-1', '/ai/wisp/thread/th-1#'])(
+    'a plain brief linking to its own bare thread (%s) shows no Open link',
+    (link) => {
+      render(<WispPost post={post({ kind: 'brief', sections: null, title: 'Brief T', body: 'Brief B', link, concernId: null })} />);
+      expect(screen.queryByTestId('wisp-post-open')).toBeNull();
+    },
+  );
 
   it('renders a check_in post with the Check-in eyebrow and no Open link', () => {
     render(

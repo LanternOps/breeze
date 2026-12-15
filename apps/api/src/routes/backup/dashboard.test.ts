@@ -1142,6 +1142,15 @@ describe('backup dashboard routes', () => {
       };
     }
 
+    it('labels a terminal checkpoint without advancing last success', async () => {
+      mockStatusQueries(makeJob({ status: 'checkpointed' }));
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data).toMatchObject({
+        lastJob: { status: 'checkpointed', coverageKind: 'seed_checkpoint' },
+        lastFinishedJob: { status: 'checkpointed' }, lastSuccessAt: null, activeJobs: [],
+      });
+    });
+
     it('includes vssMetadata in the lastJob projection', async () => {
       // Regression: the projection returned only {id,status,createdAt,completedAt},
       // so the device tab's VSS panel could never render — showVssStatus was
@@ -1448,6 +1457,34 @@ describe('backup dashboard routes', () => {
       expect(sessionsChain.groupBy).toHaveBeenCalledWith('backup_storage_sessions.job_id');
     });
 
+    it('status reports when a running job is held back by an interrupted writer (#12693)', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      const horizon = new Date(Date.now() + 3 * 60_000);
+      const mine = (id: string, jobId: string, reservation: string) => ({
+        id, jobId, reservationSnapshotId: reservation, revokedAt: null, createdAt: new Date(), urlHorizonAt: null, deletingSince: null,
+      });
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([
+          inFlight({ id: 'job-waiting', transferredSize: 0 }),
+          inFlight({ id: 'job-moving', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
+        ]))
+        .mockReturnValueOnce(chainMock([])) // resumedAt
+        .mockReturnValueOnce(chainMock([mine('s-new', 'job-waiting', 'snap-1'), mine('s-mv', 'job-moving', 'snap-2')]))
+        .mockReturnValueOnce(chainMock([
+          mine('s-new', 'job-waiting', 'snap-1'),
+          { ...mine('s-old', 'job-old', 'snap-1'), revokedAt: new Date(), createdAt: new Date(Date.now() - 600_000), urlHorizonAt: horizon },
+          mine('s-mv', 'job-moving', 'snap-2'),
+        ]));
+
+      const res = await app.request(`/backup/status/${DEVICE_ID}`);
+
+      const { data } = await res.json();
+      const byId = Object.fromEntries(data.activeJobs.map((j: { id: string }) => [j.id, j]));
+      expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
+      expect(byId['job-moving'].writerWaitUntil).toBeNull();
+    });
+
     it('orders same-status jobs by startedAt then createdAt ascending', async () => {
       resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
       selectMock
@@ -1464,6 +1501,122 @@ describe('backup dashboard routes', () => {
 
       const { data } = await res.json();
       expect(data.activeJobs.map((j: { id: string }) => j.id)).toEqual(['r-early', 'r-late', 'p-early', 'p-late']);
+    });
+
+    it('status returns the verified counts of a running job in its check pass (#13805)', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([
+          inFlight({ id: 'job-checking', transferredSize: 0, verifiedSize: 128_849_018_880, verifiedFiles: 48_210 }),
+          inFlight({ id: 'job-queued', status: 'pending', startedAt: null, transferredSize: null }),
+        ]))
+        .mockReturnValueOnce(chainMock([]));
+
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+
+      expect(data.activeJobs[0]).toMatchObject({
+        id: 'job-checking',
+        transferredSize: 0,
+        verifiedSize: 128_849_018_880,
+        verifiedFiles: 48_210,
+      });
+      // Explicit null, not a dropped key, for a job that has checked nothing.
+      expect(data.activeJobs[1]).toHaveProperty('verifiedSize', null);
+      expect(data.activeJobs[1]).toHaveProperty('verifiedFiles', null);
+    });
+
+    it('status returns the newest finished job while the newest job is running, and keeps lastJob as it was (#13805)', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      const errorLog = 'walk error for C:\\Data\\locked: Access is denied.\nfile upload failed: storage session: renew rejected with status 410';
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([
+          inFlight({ id: 'job-running', transferredSize: 0, startedAt: new Date('2026-11-05T10:01:00.000Z') }),
+          inFlight({
+            id: 'job-failed',
+            status: 'failed',
+            createdAt: new Date('2026-11-04T10:00:00.000Z'),
+            startedAt: new Date('2026-11-04T10:01:00.000Z'),
+            completedAt: new Date('2026-11-04T16:00:00.000Z'),
+            errorLog,
+          }),
+          inFlight({
+            id: 'job-old-ok',
+            status: 'completed',
+            createdAt: new Date('2026-11-01T10:00:00.000Z'),
+            startedAt: new Date('2026-11-01T10:01:00.000Z'),
+            completedAt: new Date('2026-11-01T11:00:00.000Z'),
+          }),
+        ]))
+        .mockReturnValueOnce(chainMock([]));
+
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+
+      // lastJob keeps its meaning (newest job of any status) for its other callers.
+      expect(data.lastJob).toMatchObject({ id: 'job-running', status: 'running' });
+      expect(data.lastFinishedJob).toMatchObject({
+        id: 'job-failed',
+        status: 'failed',
+        startedAt: '2026-11-04T10:01:00.000Z',
+        completedAt: '2026-11-04T16:00:00.000Z',
+        failureCategory: 'storage',
+        failureCause: 'storage_session_expired',
+        failureSummary: 'file upload failed: storage session: renew rejected with status 410',
+      });
+    });
+
+    it('lastFinishedJob passes over a skipped scheduled occurrence, but keeps a run a user cancelled (#13805)', async () => {
+      const skipReason = 'Skipped: the previous backup of this selection was still running (started 2026-11-05T10:01:00.000Z) when this one was scheduled. It keeps running, and the next scheduled backup runs as usual.';
+      const finished = (id: string, status: string, day: number, errorLog: string | null) => inFlight({
+        id,
+        status,
+        createdAt: new Date(`2026-11-0${day}T10:00:00.000Z`),
+        startedAt: status === 'cancelled' && errorLog?.startsWith('Skipped:') ? null : new Date(`2026-11-0${day}T10:01:00.000Z`),
+        completedAt: new Date(`2026-11-0${day}T16:00:00.000Z`),
+        errorLog,
+      });
+      const pick = async (rows: unknown[]) => {
+        resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+        selectMock
+          .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+          .mockReturnValueOnce(chainMock(rows))
+          .mockReturnValueOnce(chainMock([]));
+        const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+        return data;
+      };
+
+      const running = inFlight({ id: 'job-running', transferredSize: 0, startedAt: new Date('2026-11-05T10:01:00.000Z') });
+      const skipped = finished('job-skipped', 'cancelled', 5, skipReason);
+      const failed = finished('job-failed', 'failed', 4, 'file upload failed: storage session: renew rejected with status 410');
+
+      const data = await pick([running, skipped, failed]);
+      expect(data.lastFinishedJob).toMatchObject({ id: 'job-failed', status: 'failed' });
+      // Skipped rows are cancelled, so they never counted as a success or a failure.
+      expect(data.lastFailureAt).toBe('2026-11-04T16:00:00.000Z');
+      expect(data.lastSuccessAt).toBeNull();
+
+      // A real skipped row has no started_at, so the run-recency sort already
+      // puts it after every started run. It only surfaced when no started run
+      // had ended yet: a first backup still running past its next schedule.
+      const firstRunOnly = await pick([running, skipped]);
+      expect(firstRunOnly).toHaveProperty('lastFinishedJob', null);
+
+      const userCancelled = finished('job-user-cancelled', 'cancelled', 5, 'Cancelled by user');
+      const data2 = await pick([running, userCancelled, failed]);
+      expect(data2.lastFinishedJob).toMatchObject({ id: 'job-user-cancelled', status: 'cancelled' });
+    });
+
+    it('status returns a null lastFinishedJob when no run has finished (#13805)', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
+        .mockReturnValueOnce(chainMock([inFlight({ id: 'job-running' })]))
+        .mockReturnValueOnce(chainMock([]));
+
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+
+      expect(data).toHaveProperty('lastFinishedJob', null);
     });
 
     it('status returns empty activeJobs and skips the session query when nothing is in flight', async () => {
@@ -1485,6 +1638,15 @@ describe('backup dashboard routes', () => {
   });
 
   describe('provider-aware coverage', () => {
+    it('marks an uncovered seeding device on the dashboard', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, configId: 'config-1' }]);
+      getFirstPartyCoverageMock.mockResolvedValueOnce(new Map([[DEVICE_ID, {
+        seeding: true, covered: false, health: 'warning', status: 'in_progress', lastSuccessAt: null,
+      }]]));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.overdueDevices).toMatchObject([{ id: DEVICE_ID, lastBackup: null, seeding: true }]);
+    });
+
     it('lists an assigned device with no fresh backup under overdueDevices', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([
         { deviceId: DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },

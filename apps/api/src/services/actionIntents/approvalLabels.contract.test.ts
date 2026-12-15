@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { TIER3_ACTIONS, buildApprovalDescription } from '../aiGuardrails';
-import { getAllRegisteredToolNames, getToolTier } from '../aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolTier } from '../aiTools';
 
 // #9657: an approval card must never headline the raw tool identifier.
 describe('approval card labels (#9657)', () => {
-  const tier3Tools = getAllRegisteredToolNames().filter((n) => getToolTier(n) === 3);
+  const tier3Tools = getAllRegisteredToolNamesIncludingHidden().filter((n) => getToolTier(n) === 3);
 
   it('has tier-3 tools to check', () => {
     expect(tier3Tools.length).toBeGreaterThan(10);
@@ -110,5 +110,35 @@ describe('comment edit and delete headlines (#11674)', () => {
   it('never names a stray ticketId when expectedTicketId is missing', () => {
     expect(buildApprovalDescription('manage_tickets', 'delete_comment', { action: 'delete_comment', ticketId: STRAY }))
       .toBe('Delete a comment on ticket #unknown');
+  });
+});
+
+// A supervised patch install headlined "Install 1 patch(es) on 1 device(s)":
+// it now counts in plain English, and one device is named by the
+// `on device <id>...` stub the approval surfaces swap for its name
+// (approvalDeviceName.ts `argumentDeviceId`), as run_script does (#11979).
+describe('manage_patches install headline', () => {
+  const DEVICE = '6eae0f70-1111-4222-8333-444455556666';
+  const OTHER_DEVICE = '7eae0f70-1111-4222-8333-444455556666';
+  const PATCH = 'aaaaaaaa-1111-4222-8333-444455556666';
+  const PATCH_2 = 'bbbbbbbb-1111-4222-8333-444455556666';
+
+  it('one patch on one device names the device by its stub', () => {
+    expect(buildApprovalDescription('manage_patches', 'install', { action: 'install', patchIds: [PATCH], deviceIds: [DEVICE] }))
+      .toBe('Install 1 patch on device 6eae0f70...');
+  });
+
+  it('counts several patches and devices without "(es)" or "(s)"', () => {
+    expect(buildApprovalDescription('manage_patches', 'install', {
+      action: 'install', patchIds: [PATCH, PATCH_2], deviceIds: [DEVICE, OTHER_DEVICE],
+    })).toBe('Install 2 patches on 2 devices');
+    expect(buildApprovalDescription('manage_patches', 'install', { action: 'install', patchIds: [PATCH, PATCH_2], deviceIds: [DEVICE] }))
+      .toBe('Install 2 patches on device 6eae0f70...');
+  });
+
+  it('counts a device it cannot stub', () => {
+    expect(buildApprovalDescription('manage_patches', 'install', { action: 'install', patchIds: [PATCH], deviceIds: [42] }))
+      .toBe('Install 1 patch on 1 device');
+    expect(buildApprovalDescription('manage_patches', 'install', {})).toBe('Install 0 patches on 0 devices');
   });
 });

@@ -17,10 +17,8 @@
  *    nested system context keeps the ambient one. It knows nothing of the other axes.
  *  - No input maps to `refresh`: `GET /backup/health?refresh` calls
  *    `recalculateReadinessScores`, which writes, and these are tier-1 reads.
- *
- * Outputs are allow-listed. A verification row's `details` is agent-controlled
- * (restore paths, failed-file names, raw result internals) and never reaches the
- * model: only the list projection's `reason` and `simulated` are lifted out of it.
+ * The list exposes only reason, simulated and validated checkpoint coverage
+ * from agent-controlled details. Raw restore paths and failed-file names stay private.
  */
 import type { AiTool } from './aiTools';
 import type { AuthContext } from '../middleware/auth';
@@ -120,6 +118,8 @@ function projectVerification(row: BackupVerification & { deviceName?: string | n
     filesVerified: row.filesVerified,
     filesFailed: row.filesFailed,
     sizeBytes: row.sizeBytes ?? null,
+    ...(row.details?.coverageKind === 'seed_checkpoint' && row.details.scope === 'listed files only'
+      ? { coverageKind: row.details.coverageKind, scope: row.details.scope } : {}),
     simulated: row.details?.simulated === true,
     reason: typeof row.details?.reason === 'string' ? row.details.reason : null,
     createdAt: row.createdAt,

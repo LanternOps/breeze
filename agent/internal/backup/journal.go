@@ -104,6 +104,7 @@ const journalFormatVersion = 2
 // for concurrent use — createSnapshotWithProgress calls it serially from the
 // single-goroutine upload loop.
 type snapshotJournal struct {
+	appendOnly bool
 	file       *os.File
 	writer     *bufio.Writer
 	path       string
@@ -229,9 +230,29 @@ func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJ
 	return j, resumed, nil
 }
 
+type journalMode int
+
+// H2: Production callers must not pass appendOnly until journal_verification.go
+// is reworked. The key is never in j.verifications, so clearVerification
+// returns early, no retraction line is written and retractsTrust is false.
+// recordVerification and recordDigestUpload still grow the maps, and
+// resumedBytesTotal reads 0.
+const appendOnly journalMode = 1
+
 // openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
 // holds the lock of.
-func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapshotJournal, bool, error) {
+func openSnapshotJournalAt(path, identity string, maxAge time.Duration, mode ...journalMode) (*snapshotJournal, bool, error) {
+	only := len(mode) > 0 && mode[0] == appendOnly
+	j, resumed, err := openJournalFile(path, identity, maxAge, only)
+	if only && j != nil {
+		j.appendOnly = true
+		j.entries = nil
+		j.verifications = nil
+	}
+	return j, resumed, err
+}
+
+func openJournalFile(path, identity string, maxAge time.Duration, only bool) (*snapshotJournal, bool, error) {
 
 	// Refuse to trust anything at the journal path that isn't a regular file
 	// (symlink, directory, device node, ...). The helper runs as root/SYSTEM:
@@ -247,7 +268,11 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 		}
 	}
 
-	read, readErr := readJournal(path)
+	var consume journalConsumer
+	if only {
+		consume = func(journalEntryLine, []byte, uint64) error { return nil }
+	}
+	read, readErr := scanJournal(path, consume)
 	if readErr == nil {
 		header := read.header
 		identityMatches := header.Identity == identity
@@ -352,7 +377,10 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 
 // journalRead is what readJournal found in a journal file.
 type journalRead struct {
-	header journalHeader
+	epoch    uint64
+	consume  journalConsumer
+	writeErr error
+	header   journalHeader
 	// entries holds the resumed entries, last-entry-wins across repeated
 	// sourcePaths.
 	entries map[string]SnapshotFile
@@ -370,7 +398,11 @@ type journalRead struct {
 // Any other malformed line, and any malformed header, is reported as an error so
 // the caller discards the whole file rather than resuming from a state it cannot
 // account for.
-func readJournal(path string) (*journalRead, error) {
+func readJournal(path string) (*journalRead, error) { return scanJournal(path, nil) }
+
+type journalConsumer func(journalEntryLine, []byte, uint64) error
+
+func scanJournal(path string, consume journalConsumer) (*journalRead, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -392,7 +424,10 @@ func readJournal(path string) (*journalRead, error) {
 	if !lines.terminated {
 		return nil, errors.New("backup journal header is unterminated")
 	}
-	r := &journalRead{entries: make(map[string]SnapshotFile), tornAt: noTornTail}
+	r := &journalRead{consume: consume, tornAt: noTornTail}
+	if consume == nil {
+		r.entries = make(map[string]SnapshotFile)
+	}
 	if err := json.Unmarshal(scanner.Bytes(), &r.header); err != nil {
 		return nil, fmt.Errorf("backup journal header: %w", err)
 	}
@@ -410,6 +445,10 @@ func readJournal(path string) (*journalRead, error) {
 			continue
 		}
 		if err := r.applyLine(line); err != nil {
+			// A spool failure is never a torn journal tail.
+			if r.writeErr != nil {
+				return nil, r.writeErr
+			}
 			start := lines.start
 			for scanner.Scan() {
 				if len(scanner.Bytes()) > 0 {
@@ -457,12 +496,17 @@ func (r *journalRead) applyLine(line []byte) error {
 			// have overwritten objects these records vouch for without retracting
 			// them, or this is a repaired tear (see repairJournalTail).
 			r.verifications = nil
+			r.epoch++
 		}
 		return nil
 	}
 	var entry journalEntryLine
 	if err := json.Unmarshal(line, &entry); err != nil {
 		return fmt.Errorf("backup journal entry: %w", err)
+	}
+	if r.consume != nil {
+		r.writeErr = r.consume(entry, line, r.epoch)
+		return r.writeErr
 	}
 	// Keyed by journalEntryKey (OriginalPath when VSS rewrote SourcePath,
 	// else SourcePath itself), matching Record's keying below — a reload
@@ -826,6 +870,9 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 	}
 	if err := j.appendLine(f); err != nil {
 		return err
+	}
+	if j.appendOnly {
+		return nil
 	}
 	if j.entries == nil {
 		j.entries = make(map[string]SnapshotFile)

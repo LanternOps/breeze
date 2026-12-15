@@ -352,6 +352,10 @@
     "title": "Yama Yönetimi",
     "description": "Güncelleme halkalarını, onayları, uyumluluğu ve yama dağıtımlarını yönetin.",
     "ringScopeHint": "Güncelleme halkaları iş ortağı düzeyinde yönetilir",
+    "partnerWideAccess": {
+      "approvals": "Yamaları onaylamak, reddetmek veya ertelemek için tüm kuruluşlara erişim gerekir.",
+      "rings": "Güncelleme halkalarını oluşturmak, düzenlemek veya silmek için tüm kuruluşlara erişim gerekir."
+    },
     "loadingRings": "Güncelleme halkaları yükleniyor...",
     "tabs": {
       "compliance": "Uyumluluk",
@@ -493,7 +497,8 @@
       "ring_unavailable": "Atlandı: güncelleme halkası bu cihaza gönderilmeden önce silindi veya devre dışı bırakıldı.",
       "all_managed_by_vendor_updates": "Atlandı: bu cihazdaki bekleyen tüm güncellemeler Üretici güncellemeleri tarafından yönetiliyor, onay gerekmiyor.",
       "requested_patches_not_eligible": "Atlandı: bu iş için seçilen güncellemelerin hiçbiri, geçerli güncelleme ilkesine göre bu cihaza yüklenemez.",
-      "invalid_patch_ids": "Atlandı: bu iş için seçilen güncellemelerin listesi geçerli değildi, bu nedenle hiçbir şey yüklenmedi."
+      "invalid_patch_ids": "Atlandı: bu iş için seçilen güncellemelerin listesi geçerli değildi, bu nedenle hiçbir şey yüklenmedi.",
+      "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın."
     },
     "errors": {
       "load": "Yama işi yüklenemedi"
@@ -569,6 +574,7 @@
     "featureUpdates": {
       "title": "Windows özellik güncellemeleri",
       "description": "Bu halkadaki cihazların Windows özellik sürümlerini (örneğin 25H2) alıp almayacağı. Breeze bunları yalnızca aşağıdaki onay kurallarıyla yükler; otomatik onaylamak için bir Özellik Güncellemeleri geçersiz kılması ekleyin.",
+      "windowsOnly": "Bunlar Windows için geçerlidir. macOS ana sürüm yükseltmeleri her zaman elle onay gerektirir.",
       "modeBlock": "Engelle",
       "modeAllow": "En yeni sürüme izin ver",
       "modePin": "Bir sürüme sabitle",

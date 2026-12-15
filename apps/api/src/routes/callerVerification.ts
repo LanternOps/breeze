@@ -25,7 +25,7 @@ import {
 } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { authMiddleware, requireScope, requirePermission, requireMfa, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
 import { canReachContactSite } from './orgContacts';
 import { db } from '../db';
@@ -192,7 +192,9 @@ callerVerificationRoutes.get(`${orgPath}/caller-verification-directory-users`, .
     c.json({ data: await directoryUsers(c.get('auth') as AuthContext, oid(c), c.req.valid('query').search) }));
 callerVerificationRoutes.post(`${orgPath}/caller-verification-directory-sync`, ...base, write, requireMfa(),
   zValidator('json', z.object({ mappings: z.array(z.object({ contactId: z.string().uuid(), entraOid: z.string().uuid() }).strict()).max(200) }).strict()), async (c) =>
-    c.json({ data: await syncDirectory(c.get('auth') as AuthContext, oid(c), c.req.valid('json').mappings) }));
+    c.json({ data: await syncDirectory(
+      c.get('auth') as AuthContext, oid(c), c.req.valid('json').mappings, c.get('permissions') as UserPermissions | undefined,
+    ) }));
 
 // --- Policy (org override + partner baseline) --------------------------------
 

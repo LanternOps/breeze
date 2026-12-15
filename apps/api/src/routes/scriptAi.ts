@@ -25,7 +25,7 @@ import {
 import { runPreFlightChecks, settleBlockedTurnForNewMessage } from '../services/aiAgentSdk';
 import { turnBindingFrom } from '../services/aiModels/turnBinding';
 import { streamingSessionManager } from '../services/streamingSessionManager';
-import { handleApproval } from '../services/aiAgent';
+import { decideChatToolExecution } from '../services/approvals/chatToolApproval';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
   createScriptBuilderSessionSchema,
@@ -503,8 +503,15 @@ scriptAiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
-    const success = await handleApproval(executionId, approved, auth, sessionId);
-    if (!success) {
+    // An approve is decided by the decide core and meets the approval-security
+    // policy the Approvals page applies; a refusal carries the core's own
+    // status and error code, plus the approval request id to finish it on the
+    // Approvals page. A deny is never gated.
+    const decision = await decideChatToolExecution({ executionId, approved, auth, sessionId });
+    if (decision.outcome === 'refused') {
+      return c.json(decision.body, decision.httpStatus as 403);
+    }
+    if (decision.outcome === 'not_decidable') {
       return c.json({ error: 'Execution not found or already processed' }, 404);
     }
 

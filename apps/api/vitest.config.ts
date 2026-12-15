@@ -16,6 +16,8 @@ export default defineConfig({
     maxWorkers: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
     exclude: [
+      // Real object-store smoke test (#8350): vitest.config.storage.ts.
+      'src/**/*.storage.test.ts',
       'src/services/accounting/accountingFeePush.integration.test.ts',
       'src/index.autopay.integration.test.ts',
       'src/db/schema/autopaySetupAttempts.integration.test.ts',
@@ -26,6 +28,7 @@ export default defineConfig({
       'src/services/autopay/**/*.integration.test.ts',
       'src/jobs/scriptVerifyReconciliation.integration.test.ts',
       'src/services/scriptProposals/reviewConcurrency.integration.test.ts',
+      'src/services/scriptProposals/mcpUnattendedCeilingLock.integration.test.ts',
       'src/__tests__/integration/**',
       // Real bearer + PostgreSQL integration connection authority checks.
       'src/routes/integrationConnectionScope.integration.test.ts',
@@ -88,6 +91,10 @@ export default defineConfig({
       // beforeAll), so the unit runner's no-DB environment fails the suite on
       // connect. Belongs to vitest.integration.config.ts.
       'src/routes/agents/changes.integration.test.ts',
+      // Reported registry/config state real-DB test: the per-device lock and
+      // merges past the row limit need real Postgres. Belongs to
+      // vitest.integration.config.ts.
+      'src/routes/agents/state.integration.test.ts',
       // Fleet posture report real-DB test (#3244): the mixed
       // never-scanned/stale/clean/detected fixture needs real Postgres (the
       // shared integration setup + system DB context), so the no-DB unit
@@ -192,12 +199,16 @@ export default defineConfig({
       // list). NOT the same file as the co-located mocked unit suite
       // `mfaStepUpGrant.test.ts`, which stays on this runner.
       'src/services/mfaStepUpGrant.integration.test.ts',
+      // Real-Redis second-factor grant spend race; owned by
+      // vitest.integration.config.ts.
+      'src/middleware/provenSecondFactor.integration.test.ts',
       // Track D real-PostgreSQL suites. These import the shared integration
       // setup and are owned by vitest.integration.config.ts.
       'src/services/peripheralEffectivePolicy.integration.test.ts',
       'src/services/peripheralPolicyState.integration.test.ts',
       'src/services/agentRollback.integration.test.ts',
       'src/services/agentRollbackResult.integration.test.ts',
+      'src/services/patchRollback.integration.test.ts',
       // Enrollment-key cleanup sweep real-DB test (#2775 live-bootstrap-token
       // exemption): imports `__tests__/integration/setup` (real postgres pool
       // + autoMigrate) and lives in src/jobs/ outside the

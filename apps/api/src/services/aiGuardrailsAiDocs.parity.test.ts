@@ -156,13 +156,13 @@ const W01_DOCUMENTED_TOOLS = [
 ];
 
 /**
- * Spec 2026-09-23 W02 (#6756): the seven PSA/billing write tools reach chat
+ * Spec 2026-09-23 W02 (#6756): the PSA/billing write tools reach chat
  * and agents, so every action-enum member must carry a documented tier (and
  * test_webhook, which has no actions, its bare row). Customers read this page
  * to learn what the AI may do without approval.
  */
 const W02_DOCUMENTED_TOOLS = [
-  'manage_tickets', 'manage_quotes', 'manage_billing_catalog', 'manage_saved_filters',
+  'manage_tickets', 'manage_quotes', 'manage_billing_catalog',
   'manage_tags', 'manage_notification_channels', 'test_webhook',
 ] as const;
 

@@ -5,10 +5,25 @@
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
-import { act } from 'react';
+import { act, useEffect, useRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { WispState } from '@/stores/aiStore';
+import { useAiStore, type WispState } from '@/stores/aiStore';
 import WispRailStrip from './WispRailStrip';
+
+type FocusField = 'wispPageComposerFocusRequest' | 'composerFocusRequest';
+
+/** Focuses the way AiChatInput does: in an effect, once per new request. */
+function ComposerStandIn({ field }: { field: FocusField }) {
+  const request = useAiStore((s) => s[field]);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const focused = useRef(request);
+  useEffect(() => {
+    if (focused.current === request) return;
+    ref.current?.focus();
+    focused.current = request;
+  }, [request]);
+  return <textarea data-testid="composer" ref={ref} />;
+}
 
 const mkWisp = (extra: Partial<NonNullable<WispState>> = {}): NonNullable<WispState> => ({
   grantId: 'g1', threadId: 't1', scopeOrgId: 'o1', focusOrgId: null, focusOrgName: null,
@@ -79,10 +94,45 @@ describe('WispRailStrip', () => {
     expect(screen.getByTestId('wisp-rail-strip-state').textContent).toContain('Checking a customer');
   });
 
+  // Below `lg` the concern cards live only in the drawer, which covers a phone
+  // edge to edge. Discuss fills the composer and asks it for focus: the drawer
+  // must get out of the way, and its close must not pull focus back to Details.
+  describe('a request for the composer closes the drawer over it', () => {
+    const cases: Array<[string, FocusField, 'before' | 'after']> = [
+      ["the page's composer, mounted before the strip", 'wispPageComposerFocusRequest', 'before'],
+      ["the page's composer, mounted after the strip", 'wispPageComposerFocusRequest', 'after'],
+      ["the docked pane's composer", 'composerFocusRequest', 'after'],
+    ];
+    it.each(cases)('%s', (_name, field, order) => {
+      const strip = <WispRailStrip wisp={mkWisp()} current={null} needsYouCount={0} rail={rail} />;
+      render(order === 'before' ? <><ComposerStandIn field={field} />{strip}</> : <>{strip}<ComposerStandIn field={field} /></>);
+      const details = screen.getByTestId('wisp-rail-details');
+      details.focus();
+      fireEvent.click(details);
+      expect(screen.getByTestId('wisp-rail-drawer')).toBeInTheDocument();
+
+      act(() => { useAiStore.setState((s) => ({ [field]: s[field] + 1 })); });
+
+      expect(screen.queryByTestId('wisp-rail-drawer')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByTestId('composer'));
+
+      // The request is spent: Details opens the drawer again.
+      fireEvent.click(details);
+      expect(screen.getByTestId('wisp-rail-drawer')).toBeInTheDocument();
+    });
+
+    it('a request made while the drawer was closed does not shut the next open', () => {
+      render(<WispRailStrip wisp={mkWisp()} current={null} needsYouCount={0} rail={rail} />);
+      act(() => { useAiStore.setState((s) => ({ wispPageComposerFocusRequest: s.wispPageComposerFocusRequest + 1 })); });
+      fireEvent.click(screen.getByTestId('wisp-rail-details'));
+      expect(screen.getByTestId('wisp-rail-drawer')).toBeInTheDocument();
+    });
+  });
+
   describe('a deep link into the rail opens the drawer (the rail lives only in it below lg)', () => {
     afterEach(() => { window.history.replaceState(null, '', '/'); });
 
-    it.each(['#concern=c-1', '#needs-you', '#links', '#activity'])('%s opens it on load', (hash) => {
+    it.each(['#concern=c-1', '#needs-you', '#links', '#activity', '#review=c-1,c-2'])('%s opens it on load', (hash) => {
       window.history.replaceState(null, '', `/ai/wisp/thread/t1${hash}`);
       render(<WispRailStrip wisp={mkWisp()} current={null} needsYouCount={0} rail={rail} />);
       expect(screen.getByTestId('wisp-rail-drawer')).toBeInTheDocument();

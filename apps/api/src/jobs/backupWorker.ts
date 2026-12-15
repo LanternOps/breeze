@@ -9,10 +9,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
-import type { BackupFullRunReason } from '@breeze/shared';
+import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
 import * as dbModule from '../db';
 import {
   backupJobs,
+  backupSeedSeries,
   backupSnapshots,
   backupSnapshotRetirements,
   backupConfigs,
@@ -28,6 +29,7 @@ import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { eq, ne, and, or, desc, gt, gte, sql, isNotNull, isNull, lt, inArray } from 'drizzle-orm';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../services/featureConfigResolver';
+import { hypervMethodFromTargets, hypervMethodPayload } from '../services/hypervBackupMethod';
 import { getBullMQConnection } from '../services/redis';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
@@ -48,7 +50,11 @@ import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../service
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
 import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
-import { backupWriteHelperRefusal } from '../services/backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from '../services/backupWriteHelperGate';
 import { captureException } from '../services/sentry';
 import { insertQueuedCommandInTransaction } from '../services/commandQueueInsert';
 import { CommandTypes } from '../services/commandTypes';
@@ -324,7 +330,10 @@ async function createDueScheduledBackupJobs(
     const catchUpUntil = isBackupCatchUpEnabled(schedule)
       ? computeBackupCatchUpUntil(schedule, now, entry.resolvedTimezone)
       : undefined;
-    let createdAny = false;
+    // A created OR skipped occurrence supersedes catch-ups of earlier ones: a
+    // waiting catch-up left alive beside a skip would queue behind the running
+    // job when its device reconnects, the overlap the skip exists to stop.
+    let decidedAny = false;
     for (const spec of specs) {
       const result = await createScheduledBackupJobIfAbsent({
         orgId,
@@ -340,8 +349,21 @@ async function createDueScheduledBackupJobs(
           : {}),
       });
 
-      if (result?.created) {
-        createdAny = true;
+      if (!result) {
+        console.warn(
+          `[BackupWorker] Scheduled backup for device ${entry.deviceId} (org ${orgId}, link ${entry.featureLinkId}, occurrence ${occurrenceKey}) not decided this tick; the next tick inside the lookback window tries again`
+        );
+        continue;
+      }
+      if (result.skippedFor) {
+        // #13538: recorded on the skipped occurrence's row; logged here too.
+        decidedAny = true;
+        console.warn(
+          `[BackupWorker] Scheduled backup for device ${entry.deviceId} (org ${orgId}, link ${entry.featureLinkId}) skipped: job ${result.skippedFor.id} of the same selection is still ${result.skippedFor.status}`
+        );
+      }
+      if (result.created) {
+        decidedAny = true;
         due.push({
           jobId: result.job.id,
           configId: result.job.configId,
@@ -350,7 +372,7 @@ async function createDueScheduledBackupJobs(
         });
       }
     }
-    if (createdAny && entry.featureLinkId) {
+    if (decidedAny && entry.featureLinkId) {
       // Matches the dedupe window createScheduledBackupJobIfAbsent uses, floored
       // to the minute like it, so a job of this same occurrence is never counted
       // as an earlier one.
@@ -514,7 +536,13 @@ function normalizeBackupPaths(paths: unknown): string[] {
 export async function resolveBackupTargets(
   backupMode: string,
   targets: Record<string, unknown>,
-  deviceId: string
+  deviceId: string,
+  /**
+   * The device's organization, for the Hyper-V checkpoint rollout flag
+   * (#13125 W07a). Without one the checkpoint method is dispatched only when
+   * the flag is `on` for every organization.
+   */
+  orgId: string | null = null
 ): Promise<BackupTarget[]> {
   switch (backupMode) {
     case 'file': {
@@ -610,11 +638,24 @@ export async function resolveBackupTargets(
       const t = targets as {
         consistencyType?: string;
         excludeVms?: string[];
+        stagingDir?: unknown;
       };
       const vms = await db
         .select({ vmName: hypervVms.vmName })
         .from(hypervVms)
         .where(eq(hypervVms.deviceId, deviceId));
+
+      // Policy staging location (#13125 W03): legacy links carry it in the
+      // settings row's targets, profile links on the hyperv spec. Re-checked
+      // here; an invalid stored value is dropped and the agent falls back to
+      // agent.yaml or its default.
+      const staging = hypervStagingDirSchema.safeParse(t.stagingDir ?? '');
+      const stagingDir = staging.success ? staging.data : undefined;
+
+      // Backup method (#13125 W07a): `{}` (today's export payload) unless the
+      // policy asks for checkpoint and the rollout flag allows the org. The
+      // helper capability gate below then sees `backupMethod`.
+      const methodPayload = hypervMethodPayload(hypervMethodFromTargets(targets), orgId);
 
       const excludeSet = new Set(t.excludeVms ?? []);
       return vms
@@ -624,6 +665,8 @@ export async function resolveBackupTargets(
           payload: {
             vmName: vm.vmName,
             consistencyType: t.consistencyType ?? 'application',
+            ...(stagingDir ? { stagingDir } : {}),
+            ...methodPayload,
           },
         }));
     }
@@ -720,6 +763,10 @@ type BackupDispatchPrecheck =
     agentId: string;
     /** The device has not reported its backup helper protocols yet. */
     helperProtocolsUnreported: boolean;
+    /** The device's stored write protocol (gates a Hyper-V staging location, #13128). */
+    backupWriteProtocolVersion: number | null;
+    /** The device's stored Hyper-V checkpoint capability (gates the checkpoint method, #13125 W05a). */
+    backupHypervCheckpointProtocolVersion: number | null;
   };
 
 /**
@@ -745,7 +792,7 @@ async function loadBackupDispatchPrecheck(
 
   // A job that waited for its device runs only if it is still waiting and the
   // reason it was scheduled still holds: the wait can outlast the policy.
-  if (data.catchUpDispatch && !(await catchUpStillApplies(data.jobId))) {
+  if (data.catchUpDispatch && !(await catchUpStillApplies(data))) {
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -757,7 +804,7 @@ async function loadBackupDispatchPrecheck(
     .limit(1);
 
   if (!config) {
-    await markJobFailed(data.jobId, 'Backup config not found');
+    await markDispatchJobFailed(data, 'Backup config not found');
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -777,7 +824,7 @@ async function loadBackupDispatchPrecheck(
   // destination/schedule. The scheduler's next check-schedules tick creates a
   // fresh job and re-enqueues against the current generation.
   if (data.configGeneration !== undefined && config.approvalGeneration !== data.configGeneration) {
-    await markJobFailed(data.jobId, 'backup_config_changed');
+    await markDispatchJobFailed(data, 'backup_config_changed');
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -788,7 +835,7 @@ async function loadBackupDispatchPrecheck(
   // A device parked in its partner's holding org is never backed up: fail the
   // job before any destination credential is loaded into a payload.
   if (await isParkedDevice(db, data.deviceId)) {
-    await markJobFailed(data.jobId, PARKED_DEVICE_CANCEL_REASON);
+    await markDispatchJobFailed(data, PARKED_DEVICE_CANCEL_REASON);
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -799,6 +846,7 @@ async function loadBackupDispatchPrecheck(
       agentId: devices.agentId,
       backupWriteProtocolVersion: devices.backupWriteProtocolVersion,
       backupIntegrityProtocolVersion: devices.backupIntegrityProtocolVersion,
+      backupHypervCheckpointProtocolVersion: devices.backupHypervCheckpointProtocolVersion,
     })
     .from(devices)
     .where(eq(devices.id, data.deviceId))
@@ -821,11 +869,18 @@ async function loadBackupDispatchPrecheck(
     device!.backupWriteProtocolVersion,
   );
   if (writeRefusal) {
-    await markJobFailed(data.jobId, writeRefusal);
+    await markDispatchJobFailed(data, writeRefusal);
     return { status: 'done', result: { dispatched: false } };
   }
 
-  return { status: 'ok', config, agentId, helperProtocolsUnreported: backupHelperProtocolsUnreported(device!) };
+  return {
+    status: 'ok',
+    config,
+    agentId,
+    helperProtocolsUnreported: backupHelperProtocolsUnreported(device!),
+    backupWriteProtocolVersion: device!.backupWriteProtocolVersion,
+    backupHypervCheckpointProtocolVersion: device!.backupHypervCheckpointProtocolVersion,
+  };
 }
 
 /**
@@ -836,12 +891,12 @@ async function loadBackupDispatchPrecheck(
  */
 async function deferUntilAgentConnectsOrFail(data: DispatchBackupJobData): Promise<boolean> {
   if (!data.catchUpUntil) {
-    await markJobFailed(data.jobId, 'Agent not connected');
+    await markDispatchJobFailed(data, 'Agent not connected');
     return false;
   }
   const catchUpUntil = new Date(data.catchUpUntil);
   if (catchUpUntil.getTime() <= Date.now()) {
-    await markJobFailed(data.jobId, BACKUP_MISSED_ERROR);
+    await markDispatchJobFailed(data, BACKUP_MISSED_ERROR);
     return false;
   }
   const waiting = await db
@@ -854,7 +909,7 @@ async function deferUntilAgentConnectsOrFail(data: DispatchBackupJobData): Promi
       catchUpConfigGeneration: data.configGeneration ?? null,
       updatedAt: new Date(),
     })
-    .where(and(eq(backupJobs.id, data.jobId), eq(backupJobs.status, 'pending')))
+    .where(and(dispatchJobRow(data), eq(backupJobs.status, 'pending')))
     .returning({ id: backupJobs.id });
   return waiting.length > 0;
 }
@@ -864,7 +919,9 @@ async function deferUntilAgentConnectsOrFail(data: DispatchBackupJobData): Promi
  * have nothing to run, and a job whose policy link is gone or that turned the
  * toggle off fails here rather than back up a device nobody asked it to.
  */
-async function catchUpStillApplies(jobId: string): Promise<boolean> {
+async function catchUpStillApplies(
+  data: Pick<DispatchBackupJobData, 'jobId' | 'orgId' | 'deviceId' | 'configId'>,
+): Promise<boolean> {
   const [job] = await db
     .select({
       status: backupJobs.status,
@@ -874,7 +931,7 @@ async function catchUpStillApplies(jobId: string): Promise<boolean> {
       deviceId: backupJobs.deviceId,
     })
     .from(backupJobs)
-    .where(eq(backupJobs.id, jobId))
+    .where(dispatchJobRow(data))
     .limit(1);
 
   if (!job || job.status !== 'pending' || !job.catchUpUntil) return false;
@@ -884,11 +941,11 @@ async function catchUpStillApplies(jobId: string): Promise<boolean> {
   // scheduler chose may still run.
   const current = job.featureLinkId ? await resolveBackupConfigForDevice(job.deviceId) : null;
   if (!current?.settings || current.featureLinkId !== job.featureLinkId || current.configId !== job.configId) {
-    await markJobFailed(jobId, 'Catch-up cancelled: the backup policy no longer applies to this device.');
+    await markDispatchJobFailed(data, 'Catch-up cancelled: the backup policy no longer applies to this device.');
     return false;
   }
   if (!isBackupCatchUpEnabled(current.settings.schedule)) {
-    await markJobFailed(jobId, 'Catch-up cancelled: running missed backups was turned off on the backup policy.');
+    await markDispatchJobFailed(data, 'Catch-up cancelled: running missed backups was turned off on the backup policy.');
     return false;
   }
   return true;
@@ -931,7 +988,7 @@ async function holdForHelperReport(
     || now - sinceMs >= BACKUP_CAPABILITY_WAIT_MAX_MS;
   if (exhausted) {
     console.warn(`[BackupWorker] Device ${data.deviceId} ${onExhausted.log}; failing job ${data.jobId}`);
-    await runWithSystemDbAccess(() => markJobFailed(data.jobId, onExhausted.message));
+    await runWithSystemDbAccess(() => markDispatchJobFailed(data, onExhausted.message));
     return { dispatched: false };
   }
   try {
@@ -939,8 +996,8 @@ async function holdForHelperReport(
   } catch (err) {
     // Rethrown so the worker's `failed` listener reports it; the job row is
     // settled now rather than left for the pending reaper.
-    await runWithSystemDbAccess(() => markJobFailed(
-      data.jobId,
+    await runWithSystemDbAccess(() => markDispatchJobFailed(
+      data,
       'The backup was not started: it could not be queued again while waiting for the device to report its backup features. Run the backup again.',
     ));
     throw err;
@@ -1005,6 +1062,7 @@ export interface BaseCandidateProbe {
   keyPrefix: string | null;
   backupType: string | null;
   jobStatus: string | null;
+  coverageKind?: string | null;
   retired: boolean;
 }
 
@@ -1038,7 +1096,7 @@ export function classifyMissingBaseReason(
       : probe.backupType === 'file' || probe.backupType === null;
   if (!typeMatches) return 'backup_type_mismatch';
   if (probe.expiresAt !== null && probe.expiresAt <= ctx.now) return 'base_expired';
-  if (!(INCREMENTAL_BASE_JOB_STATUSES as readonly (string | null)[]).includes(probe.jobStatus)) {
+  if (probe.coverageKind === 'seed_checkpoint' || !(INCREMENTAL_BASE_JOB_STATUSES as readonly (string | null)[]).includes(probe.jobStatus)) {
     return 'base_job_not_completed';
   }
   if (probe.retired) return 'base_retired';
@@ -1073,6 +1131,7 @@ async function readBaseCandidateProbe(
       keyPrefix: backupSnapshots.keyPrefix,
       backupType: backupSnapshots.backupType,
       jobStatus: backupJobs.status,
+      coverageKind: backupSnapshots.coverageKind,
       retirementId: backupSnapshotRetirements.id,
     })
     .from(backupSnapshots)
@@ -1096,6 +1155,7 @@ async function readBaseCandidateProbe(
     keyPrefix: row.keyPrefix ?? null,
     backupType: row.backupType ?? null,
     jobStatus: row.jobStatus ?? null,
+    coverageKind: row.coverageKind,
     retired: row.retirementId != null,
   };
 }
@@ -1203,14 +1263,30 @@ async function stampDispatchPinAndIdentity(params: {
       .from(devices)
       .where(eq(devices.id, params.deviceId))
       .limit(1);
+    const [job] = await tx.select({ seedSeriesId: backupJobs.seedSeriesId })
+      .from(backupJobs).where(eq(backupJobs.id, params.jobId)).limit(1);
+    if (job?.seedSeriesId === undefined) throw new Error('base_unavailable');
+    const seriesId = job.seedSeriesId;
+    const [series] = seriesId ? await tx.select({
+      base: backupSeedSeries.baseSnapshotDbId,
+      ordinal: backupSeedSeries.nextOrdinal,
+    }).from(backupSeedSeries).where(and(
+      eq(backupSeedSeries.id, seriesId),
+      eq(backupSeedSeries.deviceId, params.deviceId),
+      eq(backupSeedSeries.configId, params.configId),
+      eq(backupSeedSeries.storageIdentity, storageIdentity),
+      isNull(backupSeedSeries.closedAt),
+    )).for('share') : [];
+    if (seriesId && (!series || (!series.base && series.ordinal !== 1))) throw new Error('base_unavailable');
     // Not reported yet (NULL) is not "older helper": the dispatch waits for
     // the report, and should this read still see NULL (a re-enrollment in
     // between), only an attested base is pinned — safe for either helper.
-    const requireAttestedBase = deviceRow !== undefined
+    const requireAttestedBase = !!seriesId || deviceRow !== undefined
       && (deviceRow.integrityVersion === null || deviceRow.integrityVersion >= 1);
     const baseStatusIsLocal = storageIdentity.startsWith('local::');
 
     if (!mintRoot.ok) {
+      if (seriesId) throw new Error('base_unavailable');
       // No root to match: no base. Mint refuses the write itself.
       await tx
         .update(backupJobs)
@@ -1254,7 +1330,19 @@ async function stampDispatchPinAndIdentity(params: {
       // child's own manifest in the mark-and-sweep root set, so letting
       // the parent ROW expire on schedule is safe.
       or(isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt)),
-      inArray(backupJobs.status, INCREMENTAL_BASE_JOB_STATUSES),
+      seriesId
+        ? and(
+            series?.base ? eq(backupSnapshots.id, series.base) : sql`false`,
+            eq(backupSnapshots.seedSeriesId, seriesId),
+            eq(backupSnapshots.coverageKind, 'seed_checkpoint'),
+            eq(backupJobs.status, 'checkpointed'),
+            isNotNull(backupSnapshots.seedPromotedAt),
+            isNull(backupSnapshots.seedDroppedAt),
+          )
+        : and(
+            inArray(backupJobs.status, INCREMENTAL_BASE_JOB_STATUSES),
+            sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
+          ),
       isNull(backupSnapshotRetirements.id),
       // #8318 §5.4: a snapshot taken before the device's current install
       // incarnation began was produced by an earlier install, so the chain
@@ -1289,7 +1377,7 @@ async function stampDispatchPinAndIdentity(params: {
             // cannot read — the same device's own producer_only statement
             // (the device, config and identity filters below bind it to this
             // device and destination).
-            baseStatusIsLocal
+            baseStatusIsLocal && !seriesId
               ? inArray(backupSnapshotAttestations.status, ['verified', 'producer_only'])
               : eq(backupSnapshotAttestations.status, 'verified'),
             // The attestation describes the run the snapshot row names.
@@ -1322,6 +1410,9 @@ async function stampDispatchPinAndIdentity(params: {
       candidate = row ? { ...row, baseAttestation: null } : undefined;
     }
 
+    // A continuation must never turn into an unbased full upload.
+    if (series?.base && !candidate) throw new Error('base_unavailable');
+
     // Lock order: JOB row first (this UPDATE stamps identity/lease/tentative
     // pin unconditionally — every dispatched backup_run job gets these).
     await tx
@@ -1332,11 +1423,12 @@ async function stampDispatchPinAndIdentity(params: {
         baseSnapshotId: candidate?.snapshotId ?? null,
         // #11027: NULL when a base was found. A diagnosed fallback fills this
         // in after commit, and a redispatch must not keep an earlier reason.
-        fullBackupReason: !candidate && requireAttestedBase ? 'no_verified_base' : null,
+        fullBackupReason: !seriesId && !candidate && requireAttestedBase ? 'no_verified_base' : null,
       })
       .where(eq(backupJobs.id, params.jobId));
 
     if (!candidate) {
+      if (seriesId) return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
       pendingFallback = requireAttestedBase ? 'diagnose_attested' : 'diagnose';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
     }
@@ -1350,6 +1442,7 @@ async function stampDispatchPinAndIdentity(params: {
       .for('share');
 
     if (!locked) {
+      if (seriesId) throw new Error('base_unavailable');
       // Row already gone — a concurrent retention delete won the race.
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_deleted_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_deleted_race';
@@ -1368,6 +1461,7 @@ async function stampDispatchPinAndIdentity(params: {
       .limit(1);
 
     if (retirement) {
+      if (seriesId) throw new Error('base_unavailable');
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_retired_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_retired_race';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
@@ -1426,6 +1520,23 @@ async function stampDispatchPinAndIdentity(params: {
 }
 
 /**
+ * The per-target helper refusal for a Hyper-V target, with its metric reason,
+ * or null. A stored NULL (not reported yet) is never refused here: delivery
+ * decides from the beat that carries the command.
+ */
+function hypervTargetHelperRefusal(
+  commandType: string,
+  payload: unknown,
+  protocols: { backupWriteProtocolVersion: number | null; backupHypervCheckpointProtocolVersion: number | null },
+): { message: string; reason: 'helper_staging_unsupported' | 'helper_checkpoint_unsupported' } | null {
+  const staging = hypervStagingHelperRefusal(commandType, payload, protocols.backupWriteProtocolVersion);
+  if (staging) return { message: staging, reason: 'helper_staging_unsupported' };
+  const checkpoint = hypervCheckpointHelperRefusal(commandType, payload, protocols.backupHypervCheckpointProtocolVersion);
+  if (checkpoint) return { message: checkpoint, reason: 'helper_checkpoint_unsupported' };
+  return null;
+}
+
+/**
  * Phase 3: resolve the backup mode/targets, build every target's command
  * payload and record its dispatch expectation — all inside ONE short system
  * DB context (#1105). Nothing here calls `dispatchCommandToAgent`; that send
@@ -1434,6 +1545,8 @@ async function stampDispatchPinAndIdentity(params: {
 async function prepareBackupDispatchTargets(
   data: DispatchBackupJobData,
   config: typeof backupConfigs.$inferSelect,
+  backupWriteProtocolVersion: number | null = null,
+  backupHypervCheckpointProtocolVersion: number | null = null,
 ): Promise<BackupDispatchPrepare> {
   if (await isBackupJobCancelled(data.jobId)) {
     return { status: 'done', result: { dispatched: false } };
@@ -1449,7 +1562,7 @@ async function prepareBackupDispatchTargets(
       .update(backupJobs)
       .set({ catchUpUntil: null, startedAt: now, updatedAt: now })
       .where(and(
-        eq(backupJobs.id, data.jobId),
+        dispatchJobRow(data),
         eq(backupJobs.status, 'pending'),
         isNotNull(backupJobs.catchUpUntil),
         // Past the window the row is the reaper's to settle; a claim then could
@@ -1471,7 +1584,7 @@ async function prepareBackupDispatchTargets(
       modeTargets: backupJobs.modeTargets,
     })
     .from(backupJobs)
-    .where(eq(backupJobs.id, data.jobId))
+    .where(dispatchJobRow(data))
     .limit(1);
 
   // #6597: the row is invisible — almost certainly because its dispatch was
@@ -1537,11 +1650,11 @@ async function prepareBackupDispatchTargets(
   // "no targets resolved" message below.
   let targets: BackupTarget[];
   try {
-    targets = await resolveBackupTargets(backupMode, modeTargets, data.deviceId);
+    targets = await resolveBackupTargets(backupMode, modeTargets, data.deviceId, data.orgId);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[BackupWorker] Backup target resolution refused for job ${data.jobId} (mode=${backupMode}, device=${data.deviceId}): ${message}`);
-    await markJobFailed(data.jobId, message);
+    await markDispatchJobFailed(data, message);
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -1559,7 +1672,7 @@ async function prepareBackupDispatchTargets(
         updatedAt: new Date(),
         errorLog: `No backup targets resolved (mode=${backupMode}). Ensure discovery has been run for this device.`,
       })
-      .where(eq(backupJobs.id, data.jobId));
+      .where(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running'])));
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -1571,7 +1684,7 @@ async function prepareBackupDispatchTargets(
   // the same fields a profile-scheduled one does.
   const destinationResult = buildBackupWriteCommandDestination(config);
   if (!destinationResult.ok) {
-    await markJobFailed(data.jobId, destinationResult.message);
+    await markDispatchJobFailed(data, destinationResult.message);
     return { status: 'done', result: { dispatched: false } };
   }
   const { destination } = destinationResult;
@@ -1629,6 +1742,29 @@ async function prepareBackupDispatchTargets(
         await cancelCreatedChildren();
         return { status: 'done', result: { dispatched: false } };
       }
+    }
+
+    // A policy Hyper-V staging location needs a helper that honours it
+    // (#13125 W03): otherwise it would stage on the system drive. The
+    // checkpoint method needs a helper reporting the checkpoint capability
+    // (#13125 W05a). Refused like a target that cannot be brokered: its row
+    // fails, nothing is sent.
+    const helperRefusal = hypervTargetHelperRefusal(target.commandType, target.payload, {
+      backupWriteProtocolVersion,
+      backupHypervCheckpointProtocolVersion,
+    });
+    if (helperRefusal) {
+      if (commandJobId === data.jobId) {
+        parentFailureDetail = helperRefusal.message;
+      } else {
+        await db
+          .update(backupJobs)
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: helperRefusal.message })
+          .where(eq(backupJobs.id, commandJobId));
+      }
+      recordBackupWriteDispatch(target.commandType, 'refused', helperRefusal.reason);
+      preFailedTargets.push(`${target.commandType} (${helperRefusal.reason})`);
+      continue;
     }
 
     const dispatchPin = await stampDispatchPinAndIdentity({
@@ -1865,7 +2001,13 @@ async function processDispatchBackup(
   // before any target is actually sent.
   let prepare: BackupDispatchPrepare;
   try {
-    prepare = await runWithSystemDbAccess(() => prepareBackupDispatchTargets(data, config));
+    prepare = await runWithSystemDbAccess(() =>
+      prepareBackupDispatchTargets(
+        data,
+        config,
+        precheck.backupWriteProtocolVersion,
+        precheck.backupHypervCheckpointProtocolVersion,
+      ));
   } catch (err) {
     if (!(err instanceof TransientWriteSessionError)) throw err;
     // Nothing was committed and nothing was sent: try the dispatch again.
@@ -2024,8 +2166,8 @@ async function processDispatchBackup(
       }
 
       if (sentCount === 0 || sentWorkRevoked) {
-        await markJobFailed(
-          data.jobId,
+        await markDispatchJobFailed(
+          data,
           dispatchRefusal
             ?? preparedParentFailure
             ?? (lastNonOfflineOutcomeStatus
@@ -2044,8 +2186,8 @@ async function processDispatchBackup(
         console.warn(
           `[BackupWorker] Parent target of job ${data.jobId} was not sent (${sentCount}/${targetCount} other target(s) dispatched) — failing the parent row`
         );
-        await markJobFailed(
-          data.jobId,
+        await markDispatchJobFailed(
+          data,
           parentFailureDetail ?? 'Failed to send command to agent',
         );
         return { dispatched: true };
@@ -2058,7 +2200,7 @@ async function processDispatchBackup(
         await db
           .update(backupJobs)
           .set({ errorLog: `Partial dispatch: ${failedTargets.length} target(s) failed to send (${failedTargets.join(', ')})`, updatedAt: new Date() })
-          .where(eq(backupJobs.id, data.jobId));
+          .where(dispatchJobRow(data));
       }
 
       await db
@@ -2069,7 +2211,7 @@ async function processDispatchBackup(
           updatedAt: new Date(),
         })
         .where(and(
-          eq(backupJobs.id, data.jobId),
+          dispatchJobRow(data),
           inArray(backupJobs.status, ['pending', 'running']),
           // Helper admission/start can race this post-send write. Its lifecycle
           // signal wins; never promote queued work or reset execution start.
@@ -2171,7 +2313,7 @@ async function readBackupDispatchRefusal(
 /** Fail the job and record why its dispatch was refused. */
 async function refuseBackupDispatch(data: DispatchBackupJobData, reason: string): Promise<void> {
   logBackupDispatchRefusal(data, reason);
-  await markJobFailed(data.jobId, reason);
+  await markDispatchJobFailed(data, reason);
 }
 
 function logBackupDispatchRefusal(data: DispatchBackupJobData, reason: string): void {
@@ -2198,6 +2340,32 @@ async function markJobFailed(jobId: string, error: string): Promise<void> {
       eq(backupJobs.id, jobId),
       inArray(backupJobs.status, ['pending', 'running'])
     ));
+}
+
+/**
+ * The backup_jobs row a dispatch job describes: its id AND the organization,
+ * device and configuration the queued job names. Writes made on behalf of a
+ * dispatch job address the row this way, so a job naming another tenant's or
+ * another device's row by id changes nothing.
+ */
+function dispatchJobRow(data: Pick<DispatchBackupJobData, 'jobId' | 'orgId' | 'deviceId' | 'configId'>) {
+  return and(
+    eq(backupJobs.id, data.jobId),
+    eq(backupJobs.orgId, data.orgId),
+    eq(backupJobs.deviceId, data.deviceId),
+    eq(backupJobs.configId, data.configId),
+  )!;
+}
+
+/** `markJobFailed` for a dispatch job: only the row the job describes, only while pending or running. */
+async function markDispatchJobFailed(
+  data: Pick<DispatchBackupJobData, 'jobId' | 'orgId' | 'deviceId' | 'configId'>,
+  error: string,
+): Promise<void> {
+  await db
+    .update(backupJobs)
+    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date() })
+    .where(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running'])));
 }
 
 async function markBackupJobCancelled(jobId: string, error: string): Promise<void> {
@@ -2317,6 +2485,7 @@ export async function shutdownBackupWorker(): Promise<void> {
 // Exported for unit tests of the schedule fan-out (profile expansion + loud
 // skips). Internal helper, not part of the worker's public surface.
 export const __testOnly = {
+  hypervTargetHelperRefusal,
   // #12061: the shared backup queue's processor, so tests can prove which job
   // types it still runs.
   processBackupQueueJob,

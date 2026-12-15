@@ -39,7 +39,8 @@ export const AGENT_TUNNEL_RESULT_DEVICE_RATE_LIMIT = TUNNEL_HTTP_RATE_LIMITS.age
 export const AGENT_TUNNEL_RESULT_ORG_RATE_LIMIT = 20_000;
 
 export type AgentTunnelResultRateDecision =
-  | { allowed: true }
+  /** `charged`: what this call added to each window, for a caller that refuses the request later to give back. */
+  | { allowed: true; charged?: ReadonlyArray<{ key: string; entries: readonly string[] }> }
   | { allowed: false; retryAfterSeconds: number };
 
 /**
@@ -56,6 +57,7 @@ export async function checkAgentTunnelResultRateLimit(
     { key: `agent_tunnel_result_rate:device:${input.deviceId}`, limit: AGENT_TUNNEL_RESULT_DEVICE_RATE_LIMIT },
     { key: `agent_tunnel_result_rate:org:${input.orgId}`, limit: AGENT_TUNNEL_RESULT_ORG_RATE_LIMIT },
   ];
+  const charged: Array<{ key: string; entries: readonly string[] }> = [];
   for (const bucket of buckets) {
     const check = await rateLimiter(
       redis,
@@ -71,6 +73,7 @@ export async function checkAgentTunnelResultRateLimit(
         retryAfterSeconds: Math.max(1, Math.ceil((check.resetAt.getTime() - Date.now()) / 1000)),
       };
     }
+    if (check.entries && check.entries.length > 0) charged.push({ key: bucket.key, entries: check.entries });
   }
-  return { allowed: true };
+  return { allowed: true, charged };
 }

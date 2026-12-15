@@ -113,7 +113,16 @@ describe('markPlanApproved refusals leave the plan pending and write no wake', (
     expect(outboxBefore).toHaveLength(1);
 
     // Replay the release with a DIFFERENT decider on the same executing intent.
-    await forceExecuting(plan.intentId, t.aId);
+    // The real release already finished the intent, and a terminal status is
+    // final in the database (action_intents_terminal_status_final), so this
+    // forged rewind to `executing` bypasses triggers on the owner connection.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.update(actionIntents).set({
+        status: 'executing', decidedByUserId: t.aId, decidedAt: new Date(),
+        decidedVia: 'session_tap', decidedAssuranceLevel: 1, executionStartedAt: new Date(),
+      }).where(eq(actionIntents.id, plan.intentId));
+    });
     const res = await markPlanApproved({ orgId: t.orgId, intentId: plan.intentId });
     expect(res).toMatchObject({ ok: false, reason: 'not_pending' });
     const after = await planAt(t);

@@ -1,6 +1,6 @@
 {
-  "title": "Approvals",
-  "description": "Review high-impact actions waiting for your decision.",
+  "title": "Action approvals",
+  "description": "Review AI actions and other high-impact requests waiting for your decision.",
   "loading": "Loading approvals…",
   "loadError": "Approvals could not be loaded. Try again.",
   "retry": "Retry",
@@ -17,7 +17,21 @@
     "declineAll": "Deny all ({{count}})",
     "groupTitle": "{{count}} similar requests · {{tool}}",
     "moreHostnames": "+{{count}} more",
-    "denyConfirmSummary": "This denies {{count}} requests for {{org}}."
+    "denyConfirmSummary": "This denies {{count}} requests for {{org}}.",
+    "crossOrg": {
+      "summary_one": "{{count}} {{tool}} request across {{orgCount}} organizations",
+      "summary_other": "{{count}} {{tool}} requests across {{orgCount}} organizations",
+      "reviewHint": "One verification decides every request listed below. Check each organization before you decide.",
+      "review": "Review",
+      "hideReview": "Hide",
+      "orgRequestCount_one": "{{count}} request",
+      "orgRequestCount_other": "{{count}} requests",
+      "unknownDevice": "Unknown device",
+      "changed": "This list changed — review it again",
+      "reReview": "Review again",
+      "denyConfirmSummary_one": "This denies {{count}} request across {{orgCount}} organizations.",
+      "denyConfirmSummary_other": "This denies {{count}} requests across {{orgCount}} organizations."
+    }
   },
   "filters": {
     "orgLabel": "Organization",
@@ -69,15 +83,45 @@
     "noApproverDevice": "Register an approver device in your profile, then try again.",
     "notSoleApprover": "Another eligible approver must decide this request.",
     "siteCeiling": "This approval grants organization-wide authority. Your access is limited to specific sites, so another approver needs to decide it.",
+    "siteAccessDenied": "Your access does not include this request's site, so another approver needs to decide it.",
+    "selfApprovalForbidden": "You raised this request, so another approver needs to approve it.",
+    "mfaRequired": "Approving this request needs a second factor: a session signed in with multi-factor authentication, or a code from your authenticator app. Enter the code below and approve again, or sign out and sign in again with your second factor.",
+    "mfaNoAuthenticator": "Approving this request needs a session signed in with multi-factor authentication. Sign out and sign in again with your second factor, or set up an authenticator app in your profile and approve again with a code from it.",
+    "codeRejected": "That code was not accepted. Each code works once, so wait for the next code from your authenticator app and try again.",
+    "codeThrottled": "Too many codes were tried. Wait a few minutes and try again.",
+    "codeUnavailable": "Codes can't be checked right now. Try again in a moment.",
+    "codeNotPermitted": "Your organization doesn't allow authenticator codes for this. Sign out and sign in again with your second factor, then approve.",
+    "reauthRequired": "This is a critical request. Confirm it's you with your password or a code from your authenticator app, then approve again.",
+    "reauthElsewhere": "This is a critical request. Approve it from the Approvals page, where you can confirm your password or a code from your authenticator app.",
+    "passwordRejected": "That password was not accepted. Check it and try again.",
+    "passwordThrottled": "Too many password attempts. Wait a few minutes and try again.",
+    "passwordUnavailable": "Your password can't be checked right now. Try again in a moment.",
+    "batchMfaRequired": "Approving these requests together needs a session signed in with multi-factor authentication. Approve each request on its own with a code from your authenticator app, or sign out and sign in again with your second factor.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "verificationFailed": "Verification was canceled or failed. Try again.",
     "alreadyDecided": "This request was already decided.",
     "expired": "This request expired before it could be decided.",
+    "targetRemoved": "The device, session or request this approval was for has been removed.",
     "decisionFailed": "The decision could not be submitted. Try again.",
     "batchStepUp": "This batch needs a stronger sign-in. Approve the requests one at a time.",
     "batchNotHomogeneous": "These requests can no longer be decided together.",
     "batchTooLarge": "This batch has too many requests to decide together. Approve them in smaller groups.",
+    "batchScopeNotPermitted": "Only a partner-level approver can decide requests from several organizations together. Decide each organization's requests separately.",
     "driftedFromBatch": "This request changed and must be decided on its own."
+  },
+  "mfaCode": {
+    "label": "Code from your authenticator app",
+    "hint": "Each code works once and is checked for this approval only.",
+    "spent": "The code you entered has been used. To approve again, enter the next code from your authenticator app."
+  },
+  "reauth": {
+    "passwordLabel": "Your password, to approve a critical request",
+    "codeLabel": "Code from your authenticator app, to approve a critical request",
+    "usePassword": "Use your password instead",
+    "useCode": "Use an authenticator code instead",
+    "hint": "Checked for this approval only and not saved.",
+    "unavailable": "Critical requests need your password or a code from an authenticator app, and this account has neither. Set up an authenticator app in your profile, then approve again.",
+    "openProfile": "Open profile"
   },
   "registerDevice": "Register device",
   "alwaysAllow": {
@@ -177,5 +221,6 @@
       "expired": "Expired",
       "cancelled": "Cancelled"
     }
-  }
+  },
+  "ticketLink": "Ticket {{number}}"
 }

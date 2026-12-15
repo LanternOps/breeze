@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
 )
@@ -29,7 +30,13 @@ import (
 // checksum logic — see sha256File, the unexported alias every call site in
 // this package already uses.
 func SHA256File(path string) (string, error) {
-	f, err := os.Open(path)
+	return sha256WithOpener(path, openSourceFile)
+}
+
+func openSourceFile(path string) (io.ReadCloser, error) { return os.Open(path) }
+
+func sha256WithOpener(path string, open func(string) (io.ReadCloser, error)) (string, error) {
+	f, err := open(path)
 	if err != nil {
 		return "", err
 	}
@@ -46,9 +53,6 @@ func SHA256File(path string) (string, error) {
 // no change.
 func sha256File(path string) (string, error) { return SHA256File(path) }
 
-// checksumMatches reports whether the file at path hashes to want. A hashing
-// error counts as a mismatch (fail-closed) so verification never passes a file
-// it could not read.
 // plannedDecision is a dedupe decision made while planning uploads.
 type plannedDecision struct {
 	decided  bool
@@ -64,16 +68,6 @@ func plannedOrDecide(planned []plannedDecision, i int, file backupFile, prevInde
 		return planned[i].decision, planned[i].ref, false
 	}
 	return decideFileHashed(file, prevIndex)
-}
-
-// checksumMatches reports whether the file at path hashes to want. err is set
-// when the file could not be read, in which case match is false.
-func checksumMatches(path, want string) (match bool, err error) {
-	got, err := sha256File(path)
-	if err != nil {
-		return false, err
-	}
-	return got == want, nil
 }
 
 const (
@@ -358,10 +352,10 @@ type SnapshotFile struct {
 	// (see uploadWithDigest), never a separate read of the source. Size is
 	// the length of those same bytes. Verify/restore compare it against the bytes returned by
 	// provider.Download(), which yields the original source bytes for every
-	// provider: the cloud providers (S3/B2/Azure/GCS) store the object verbatim,
+	// provider: the S3 provider stores the object verbatim,
 	// and LocalProvider stores it gzip-compressed (the .gz suffix) but
 	// decompresses on download. Do NOT assume the *stored* object equals the
-	// source bytes — that holds only for the cloud providers, not LocalProvider.
+	// source bytes — that holds only for the S3 provider, not LocalProvider.
 	Checksum string `json:"checksum,omitempty"`
 	// Mode is the file's Unix permission bits (os.FileMode.Perm(), low 9 bits
 	// only — setuid/setgid/sticky are intentionally NOT captured or restored),
@@ -1459,7 +1453,14 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				markDedupeHashed(file, hashed)
 				naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))
 				backupPath := keyClaims.assign(prefix, file.snapshotPath, naturalKey)
-				if backupPath != naturalKey {
+				if backupPath != naturalKey && !objectKeyFitsStore(naturalKey) {
+					log.Info("object key exceeds a store's name limits; storing under a bounded key",
+						"path", file.sourcePath,
+						"naturalKeyBytes", len(naturalKey),
+						"backupPath", backupPath,
+						"snapshotId", snapshot.ID,
+					)
+				} else if backupPath != naturalKey {
 					log.Info("object key folds onto a case twin's; storing under a disambiguated key",
 						"path", file.sourcePath,
 						"naturalKey", naturalKey,
@@ -1787,32 +1788,23 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 		}
 	}
 	manifestKey := path.Join(prefix, snapshotManifestKey)
-	tempFile, err := os.CreateTemp("", "resume-manifest-*.json")
+	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), manifestsource.Options{Key: manifestKey})
 	if err != nil {
-		return nil, providers.UploadDigest{}, fmt.Errorf("failed to create temp file for resume manifest check: %w", err)
-	}
-	tempPath := tempFile.Name()
-	_ = tempFile.Close()
-	// Best-effort: tempPath is an OS temp file already read (or about to
-	// fail trying) — a leftover on Remove failure is harmless temp-dir
-	// clutter, not a correctness issue worth surfacing.
-	defer func() { _ = os.Remove(tempPath) }()
-
-	if err := provider.Download(manifestKey, tempPath); err != nil {
-		if errors.Is(err, providers.ErrObjectNotFound) {
+		if manifestsource.Kind(err) == "not_found" {
 			return nil, providers.UploadDigest{}, nil
 		}
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to check for an already-published manifest at %s: %w", manifestKey, err)
 	}
-	data, err := os.ReadFile(tempPath)
-	if err != nil {
-		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read downloaded resume manifest: %w", err)
-	}
+	defer src.Close()
 	var snapshot Snapshot
-	if err := json.Unmarshal(data, &snapshot); err != nil {
+	if err := manifestsource.Decode(src, &snapshot, &snapshot.Files); err != nil {
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to decode resume manifest %s: %w", manifestKey, err)
 	}
-	return &snapshot, digestBytes(data), nil
+	root, err := src.RootDigest()
+	if err != nil {
+		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read resume manifest %s: %w", manifestKey, err)
+	}
+	return &snapshot, root, nil
 }
 
 // refreshUploadLease best-effort writes the current UTC time (RFC3339) to
@@ -2221,48 +2213,32 @@ func ListSnapshots(provider providers.BackupProvider) ([]Snapshot, error) {
 			continue
 		}
 
-		tempFile, err := os.CreateTemp("", "snapshot-manifest-*.json")
+		src, err := manifestsource.OpenManifest(provider, path.Base(path.Dir(item)), manifestsource.Options{Key: item})
 		if err != nil {
-			err = fmt.Errorf("failed to create temp manifest: %w", err)
-			errs = append(errs, err)
-			log.Warn("snapshot manifest temp file failed", "error", err.Error())
-			continue
-		}
-		tempPath := tempFile.Name()
-		_ = tempFile.Close()
-
-		if err := provider.Download(item, tempPath); err != nil {
-			os.Remove(tempPath)
 			err = fmt.Errorf("failed to download manifest %s: %w", item, err)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest download failed", "item", item, "error", err.Error())
 			continue
 		}
-
-		manifestFile, err := os.Open(tempPath)
-		if err != nil {
-			os.Remove(tempPath)
-			err = fmt.Errorf("failed to open manifest %s: %w", tempPath, err)
-			errs = append(errs, err)
-			log.Warn("snapshot manifest open failed", "item", item, "error", err.Error())
-			continue
-		}
 		var snapshot Snapshot
-		if err := json.NewDecoder(manifestFile).Decode(&snapshot); err != nil {
-			_ = manifestFile.Close()
-			os.Remove(tempPath)
+		if src.Format == "single" {
+			// Preserve this reader's historical first-value decoding.
+			err = json.NewDecoder(src).Decode(&snapshot)
+		} else {
+			err = manifestsource.Decode(src, &snapshot, &snapshot.Files)
+		}
+		closeErr := src.CloseChecked()
+		if err != nil {
 			err = fmt.Errorf("failed to decode manifest %s: %w", item, err)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest decode failed", "item", item, "error", err.Error())
 			continue
 		}
-		if err := manifestFile.Close(); err != nil {
-			err = fmt.Errorf("failed to close manifest %s: %w", item, err)
+		if closeErr != nil {
+			err = fmt.Errorf("failed to close manifest %s: %w", item, closeErr)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest close failed", "item", item, "error", err.Error())
 		}
-		os.Remove(tempPath)
-
 		snapshots = append(snapshots, snapshot)
 	}
 
@@ -2295,8 +2271,8 @@ func listSnapshotPrefixItems(provider providers.BackupProvider, snapshotID strin
 
 // ensureGzipExtension derives the stored object key for an uploaded file.
 // The ".gz" suffix is a key-namespace convention, NOT a promise that the
-// stored bytes are gzip: the cloud providers (S3/B2/Azure/GCS, legacy and
-// brokered write paths alike) store the original bytes verbatim under the
+// stored bytes are gzip: the S3 provider (legacy and
+// brokered write paths alike) stores the original bytes verbatim under the
 // ".gz" key, and only LocalProvider gzips on it (and gunzips on Download).
 // That layout is a cross-module contract — the BMR recovery client, API
 // presigned downloads, older agents and the stored-digest checks

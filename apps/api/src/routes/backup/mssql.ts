@@ -1,3 +1,4 @@
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
@@ -16,6 +17,7 @@ import { PERMISSIONS } from '../../services/permissions';
 import { dispatchTrackedDbRestore } from './dbRestoreJob';
 import { gateRestoreCommand, restoreIntegrityResponse } from './restoreIntegrityGate';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 
 import { restoreIntegrityConfirmationFields } from './schemas';
 import { resolveScopedOrgId } from './helpers';
@@ -219,6 +221,9 @@ mssqlRoutes.post(
       { userId: auth?.user?.id, timeoutMs: 60000 }
     );
 
+    if (isTenantInactiveRefusal(result)) {
+      return tenantInactiveRefusalResponse(c);
+    }
     if (result.status === 'failed') {
       return c.json(
         { error: result.error || 'MSSQL discovery failed' },
@@ -410,6 +415,12 @@ mssqlRoutes.post(
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return c.json({ error: result.error, reason: 'helper_update_required' }, 409);
     }
+    // Refused because the device's organization or partner is not active: the
+    // job fails with the refusal message, as the helper-update branch does.
+    if (isTenantInactiveRefusal(result)) {
+      await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
+      return tenantInactiveRefusalResponse(c);
+    }
 
     // Phase 3 — record the reply, each write in a short context of its own.
     let parsedData: unknown = null;
@@ -547,6 +558,7 @@ mssqlRoutes.post(
     const [snapshot] = await db
       .select({
         id: backupSnapshots.id,
+        coverageKind: backupSnapshots.coverageKind,
         providerSnapshotId: backupSnapshots.snapshotId,
         metadata: backupSnapshots.metadata,
         configId: backupSnapshots.configId,
@@ -562,6 +574,9 @@ mssqlRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
     }
 
     const metadata =
@@ -652,6 +667,7 @@ mssqlRoutes.post(
     });
 
     if (!queued.ok) {
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: queued.error }, mapDispatchErrorStatus(queued.error) as any);
     }
 
@@ -758,6 +774,9 @@ mssqlRoutes.post(
       { userId: auth?.user?.id, timeoutMs: 120000 }
     );
 
+    if (isTenantInactiveRefusal(result)) {
+      return tenantInactiveRefusalResponse(c);
+    }
     if (result.status === 'failed') {
       return c.json(
         { error: result.error || 'MSSQL verify failed' },

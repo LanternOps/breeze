@@ -50,7 +50,7 @@ import {
   resetShadowIfChanged,
   shadowPlaceholderAllowance,
 } from './conversion/ledger';
-import type { ScriptReadExecutor } from './ownedReferences';
+import { restrictedReferenceReach, type ScriptReadExecutor } from './ownedReferences';
 import { ownerForFlowRow, takenFlowSlugs } from './repository';
 
 const FLOW_SLUG_MAX = 48;
@@ -275,7 +275,8 @@ async function createDraft(auth: AuthContext, input: SaveDraftFlowInput): Promis
   if (baseSlug !== null && !isValidFlowSlug(baseSlug)) return { saved: false, error: 'invalid_slug' };
 
   // W06: a converted Job's draft names the scripts its switch will generate (save time only).
-  const checked = await validateFlowDocument(input.document, { owner });
+  const callerReach = restrictedReferenceReach(auth);
+  const checked = await validateFlowDocument(input.document, callerReach ? { owner, callerReach } : { owner });
   const validation = input.convertedFrom && hasScriptOwnershipRefusal(checked)
     ? allowGeneratedScriptPlaceholders(checked, generatedScriptPlaceholderIdsFor(input.convertedFrom.automationId, input.convertedFrom.actions))
     : checked;
@@ -335,10 +336,12 @@ async function updateDraft(auth: AuthContext, flowId: string, input: SaveDraftFl
 
   const owner = await ownerForFlowRow(existing);
   if (!owner) return { saved: false, error: 'flow_not_found' };
-  const checked = await validateFlowDocument(
-    input.document,
-    input.scriptReadExecutor ? { owner, scriptReadExecutor: input.scriptReadExecutor } : { owner },
-  );
+  const callerReach = restrictedReferenceReach(auth);
+  const checked = await validateFlowDocument(input.document, {
+    owner,
+    ...(input.scriptReadExecutor ? { scriptReadExecutor: input.scriptReadExecutor } : {}),
+    ...(callerReach ? { callerReach } : {}),
+  });
   // W06: while the flow's conversion is in shadow, its own generated-script
   // placeholders are excused at save (never at enable).
   const validation = hasScriptOwnershipRefusal(checked)

@@ -959,6 +959,11 @@ describe('patch installs for offline devices — real PostgreSQL (#5128 W3)', ()
       patchId,
       orgId: env.organization.id,
       status: 'pending',
+      // What an agent's scan always sends for a Windows update: its title and
+      // a category. Without them the ring's feature-update policy holds the
+      // row until the device reports.
+      reportedTitle: 'W3 offline queue patch',
+      reportedCategory: 'security',
     });
     await getTestDb().insert(patchApprovals).values({
       partnerId: env.partner.id,

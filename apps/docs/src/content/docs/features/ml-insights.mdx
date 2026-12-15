@@ -4,6 +4,7 @@ description: Machine-learning features that surface metric anomalies, group corr
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
 
 Breeze includes a suite of machine-learning features that turn raw fleet telemetry into actionable insight: it spots unusual metric behavior before it becomes an outage, groups noisy related alerts into a single incident, explains the likely root cause, suggests fixes, and projects when you'll run out of capacity.
 
@@ -139,6 +140,8 @@ A high share of episodes closing as `cleared` with a low hands-on share means mo
 
 ## Alert Correlation and Root Cause Analysis
 
+<BetaNote feature="alert_correlations" />
+
 When many related alerts fire at once — a network outage taking devices offline, a failing service triggering a cascade — Alert Correlation groups them into a single **incident** so your inbox shows one item to triage instead of dozens.
 
 ### The Correlations view
@@ -183,6 +186,8 @@ Remediation Suggestions (shown as **Suggested Fixes**) recommends concrete actio
 3. For a script suggestion on a selected device, **Execute** runs it directly. High- and critical-risk actions route through [PAM approval](/features/pam/) first and show **Request approval** / **Approval pending** until an approver signs off.
 </Steps>
 
+An approval covers the suggestion as it was when approval was requested: its device, its risk tier, its parameters, and its script (body, language, run-as account, timeout, parameter definitions and the version of each tenant variable it reads) or built-in action. The approver sees these on the request in [PAM](/features/pam/) (variable values are never shown). It also covers the value of every parameter the script receives, whatever its source: the suggestion's own values, defaults, device custom fields and built-in device facts are shown to the approver; a value that comes from a tenant variable is covered but shown only as set by its variable. Approval cannot be requested while a parameter has no value for the device. If any of them changes afterwards (for example the parameters are edited, the risk tier is raised, the script is updated, a variable it reads gets a new value, or a device custom field it reads changes, including one a script writes back from the device), **Execute** is refused with "request approval again", the old request is cancelled so it can no longer be approved, and the suggestion shows **Request approval** again. The check runs on the exact script, variables and device values that are sent to the device, and PAM marks a pending request that no longer matches. A request that was denied or has expired does not block a new one. An edit that would cancel an approval needs the same second factor as requesting one (and permission to execute on devices for a built-in action), and the cancellation names the user who made the edit.
+
 <Aside type="caution">
   Remediation Suggestions never act on their own. Nothing runs until you accept and explicitly execute it, and elevated-risk actions still require approval.
 </Aside>
@@ -193,7 +198,7 @@ Remediation Suggestions (shown as **Suggested Fixes**) recommends concrete actio
 
 Capacity Forecasting projects future resource utilization from recent usage so you can plan upgrades before you hit a wall.
 
-Open **Analytics** and switch the dashboard to **Capacity Planning**. The **Capacity Forecast** panel charts current utilization alongside a projected trend line, with optional warning and critical threshold markers so you can see when usage is expected to cross them.
+Open **Analytics** and switch the dashboard to **Capacity Planning**. The **Storage runway** list shows the drives projected to fill, one row per drive, soonest first. **Fills within** chooses the window: 30, 90 or 180 days, or all growing drives. Each row shows the device, the organization and site, the drive, space used, growth per month and the projected full date, and links to the device's Storage card. The list is built from each drive's own daily history; the fleet-average capacity chart that used to be here is gone. See [Disk Space Over Time](/features/disk-space-over-time/).
 
 ---
 

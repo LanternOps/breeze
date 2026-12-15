@@ -1,23 +1,29 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { configure, fireEvent, getConfig, render, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketDetail } from './ticketConfig';
+import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 
 // Mutable grant set read by usePermissions() (via the selector form). Delete is
 // tickets:manage-gated; most tests run without it, delete tests opt in.
 type Perm = { resource: string; action: string };
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[], accessToken: null as string | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   // Selector hook stub — the composer reads the signed-in agent's name for the
-  // {{agent_name}} canned-response variable; usePermissions reads user.permissions.
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: authState.permissions } })
+  // {{agent_name}} canned-response variable; usePermissions reads user.permissions;
+  // useJwtClaims reads tokens.accessToken (null = unresolved, as on a cold load).
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
+    selector({
+      user: { name: 'Test Agent', permissions: authState.permissions },
+      tokens: authState.accessToken ? { accessToken: authState.accessToken } : null,
+    }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 
 // Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.
@@ -134,7 +140,7 @@ function openMoreMenu() {
 }
 
 // Reset the grant set before every test (some opt into tickets:manage).
-beforeEach(() => { authState.permissions = []; });
+beforeEach(() => { authState.permissions = []; authState.accessToken = null; });
 
 describe('TicketWorkbench — organization record link', () => {
   beforeEach(() => {
@@ -151,6 +157,55 @@ describe('TicketWorkbench — organization record link', () => {
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', '/organizations/org-9');
     expect(link).toHaveTextContent('Globex Inc');
+  });
+
+  // #12865: customers see the same number the header shows (T-number, else the
+  // 10-character code), so the header shows one number and no second chip. An
+  // older ticket's code is still found by staff search.
+  it.each([
+    ['a ticket with a T-number', { ticketNumber: 'PYNN5Y1GLB' }, 'T-2026-0001'],
+    ['a ticket without one', { internalNumber: null, ticketNumber: 'PYNN5Y1GLB' }, 'PYNN5Y1GLB'],
+  ])('shows one number, the one the customer sees, for %s (#12865)', async (_label, over, shown) => {
+    mockTicketApi({ 'tk-1': makeTicket(over) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    expect(screen.getByTestId('ticket-workbench-number')).toHaveTextContent(shown);
+    expect(screen.queryByTestId('ticket-workbench-customer-number')).toBeNull();
+    expect(screen.getByTestId('ticket-focus-header').textContent).not.toContain('#PYNN5Y1GLB');
+  });
+
+  it.each([
+    ['a ticket with a T-number', {}, 'Ref T-2026-0001'],
+    ['a ticket without one', { internalNumber: null, ticketNumber: 'PYNN5Y1GLB' }, 'Ref PYNN5Y1GLB'],
+  ])('a canned response\'s {{ticket_number}} is the number the customer sees, for %s (#12865)', async (_label, over, expected) => {
+    // The composer keeps a per-ticket draft in memory; start each case from an empty one.
+    clearTicketComposerDrafts();
+    const detail = makeTicket(over);
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/ticket-response-templates') {
+        return makeJsonResponse({ data: [{ id: 'cr-1', name: 'Ack', body: 'Ref {{ticket_number}}', category: null, sortOrder: 0, isActive: true }] });
+      }
+      if (url === '/tickets/tk-1') return makeJsonResponse({ data: detail });
+      return makeJsonResponse({ success: true });
+    });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('canned-picker-button'));
+    fireEvent.click(screen.getByTestId('canned-picker-option-cr-1'));
+    expect(screen.getByTestId('ticket-composer-input')).toHaveValue(expected);
+  });
+
+  it.each([
+    ['organization', false],
+    ['partner', true],
+  ])('%s scope: canned-response templates and ticket config requested = %s (#13578)', async (scope, expected) => {
+    authState.accessToken = `h.${btoa(JSON.stringify({ scope }))}.s`;
+    mockTicketApi({ 'tk-1': makeTicket() });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === '/tickets/tk-1')).toBe(true));
+    expect(fetchMock.mock.calls.some(([u]) => String(u) === '/ticket-response-templates')).toBe(expected);
+    expect(fetchConfigMock.mock.calls.length > 0).toBe(expected);
   });
 
   it('omits trailing whitespace from a ticket context with an empty subject', async () => {
@@ -739,6 +794,26 @@ describe('TicketWorkbench AI drafts (#4191, Task 11)', () => {
     expect(textarea.value).toBe(replyDraft.content);
     expect(screen.getByTestId('ticket-ai-draft-reply-send')).toBeInTheDocument();
     expect(screen.getByTestId('ticket-ai-draft-reply-discard')).toBeInTheDocument();
+  });
+
+  it('labels a reply draft with its reply class (W01, #12384)', async () => {
+    mockDraftsApi([{ ...replyDraft, replyClass: 'fix_confirmation' }, { ...resolutionDraft, replyClass: null }]);
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+
+    const card = await screen.findByTestId('ticket-ai-draft-reply');
+    expect(within(card).getByTestId('ticket-ai-draft-reply-class')).toHaveTextContent('Asks whether the fix worked');
+    const note = await screen.findByTestId('ticket-ai-draft-resolution_note');
+    expect(within(note).queryByTestId('ticket-ai-draft-reply-class')).toBeNull();
+  });
+
+  it('both AI draft card headers carry the ai_helpdesk Beta badge', async () => {
+    mockDraftsApi([replyDraft, resolutionDraft]);
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+
+    for (const kind of ['reply', 'resolution_note']) {
+      const card = await screen.findByTestId(`ticket-ai-draft-${kind}`);
+      expect(within(card).getByTestId('maturity-badge-ai_helpdesk')).toBeInTheDocument();
+    }
   });
 
   it('renders a reply and a resolution_note draft simultaneously with per-kind testids', async () => {
@@ -2669,13 +2744,25 @@ describe('TicketWorkbench requester editing + device link', () => {
 
   function mockApiWithRequesters(
     ticket: TicketDetail,
-    requesters: Array<{ id: string; name: string | null; email: string }>
+    requesters: Array<{ id: string; name: string | null; email: string }>,
+    options: {
+      contacts?: Array<{ id: string; name: string; email: string }>;
+      saved?: Partial<TicketDetail>;
+      linked?: boolean;
+    } = {},
   ) {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
+      if (init?.method === 'PATCH' && options.saved) {
+        ticket = { ...ticket, ...options.saved };
+        return makeJsonResponse({ data: ticket, requesterContactLinked: options.linked });
+      }
       if (!init?.method || init.method === 'GET') {
         if (url.startsWith('/tickets/requesters?orgId=')) {
           return makeJsonResponse({ data: requesters });
+        }
+        if (/^\/orgs\/organizations\/[^/]+\/contacts\?/.test(url)) {
+          return makeJsonResponse({ data: options.contacts ?? [], pagination: { total: options.contacts?.length ?? 0 } });
         }
         const m = url.match(/^\/tickets\/([^/?]+)$/);
         if (m && m[1] === ticket.id) return makeJsonResponse({ data: ticket });
@@ -2722,6 +2809,38 @@ describe('TicketWorkbench requester editing + device link', () => {
     });
   });
 
+  it('uses the server contact snapshots after selecting a contact, and preserves the resulting identity on a no-op save', async () => {
+    mockApiWithRequesters(makeTicket(), [], {
+      contacts: [{ id: 'contact-1', name: 'Customer Contact', email: 'contact@example.com' }],
+      saved: { submittedBy: null, requesterContactId: 'contact-1', submitterName: 'Customer Contact', submitterEmail: 'contact@example.com' },
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: 'contact:contact-1' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-requester')).toHaveTextContent('Customer Contact'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    expect(mutationCalls()).toHaveLength(1);
+  });
+
+  it('warns when the ticket saved without a unique accessible contact', async () => {
+    mockApiWithRequesters(makeTicket(), [], {
+      saved: { requesterContactId: null, submitterEmail: 'shared@example.com' }, linked: false,
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    fireEvent.change(screen.getByTestId('ticket-workbench-requester-email'), { target: { value: 'shared@example.com' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-save-requester-contact'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: expect.stringContaining('unique accessible contact'),
+    }));
+  });
+
   it('edits the requester to free text (PATCHes submittedBy:null + name)', async () => {
     mockTicketApi({ 'tk-1': makeTicket({ submittedBy: null, submitterName: 'Pat', submitterEmail: null }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
@@ -2735,7 +2854,7 @@ describe('TicketWorkbench requester editing + device link', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1', expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ submittedBy: null, submitterName: 'Walk-in User', submitterEmail: null })
+        body: JSON.stringify({ submittedBy: null, submitterName: 'Walk-in User', submitterEmail: null, requesterContactId: null })
       }));
     });
   });

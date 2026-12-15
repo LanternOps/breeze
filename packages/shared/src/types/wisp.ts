@@ -11,7 +11,7 @@
  */
 import type { WispBriefSchedule } from '../validators/wispNudgePreferences';
 import type { ActivityItem, BriefSection, CurrentActivity } from './wispActivity';
-import type { Concern, ConcernSubjectKind } from './wispConcerns';
+import type { Concern, ConcernSubjectKind, WispNeedsYouCount } from './wispConcerns';
 
 export const WISP_ENTITY_KINDS = [
   'ticket',
@@ -172,6 +172,8 @@ export interface WispHomePayload {
   brief: { sentAt: string; sections: BriefSection[] } | null;
   /** Open + snoozed concerns, approvals first then severity, capped at 50. */
   needsYou: Concern[];
+  /** #12946: the server's count of what needs you (uncapped, rollups folded); the rail shows this, not `needsYou.length`. */
+  needsYouCount: WispNeedsYouCount;
   activity: { items: ActivityItem[]; nextCursor: string | null };
   current: CurrentActivity;
   links: WispThreadLink[];

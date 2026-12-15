@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Save, ShieldAlert } from 'lucide-react';
 import type {
@@ -27,6 +28,7 @@ import { discoverReauthTier } from '../../lib/reauthTier';
 import { listField, numberField } from './aiAgents/agentFields';
 import { useStableT } from '@/lib/i18n/useStableT';
 import ModelDefaultsLink from './aiModels/ModelDefaultsLink';
+import McpProposalCeilingCard from './McpProposalCeilingCard';
 
 /**
  * Classes the unattended lane only executes on Windows (a restore checkpoint
@@ -149,7 +151,7 @@ interface PartnerGetResponse {
   partnerId?: string | null;
 }
 
-type LaneGrantOperation = 'ai_script_lane_grant' | 'ai_partner_script_ceiling_grant';
+type LaneGrantOperation = 'ai_script_lane_grant' | 'ai_partner_script_ceiling_grant' | 'ai_partner_mcp_proposal_ceiling';
 
 /** A save the server refused because it needs a step-up grant the request did
  *  not carry. The web never reads ENABLE_2FA, so this 403 — not a client-side
@@ -194,6 +196,9 @@ export default function ScriptAuthoringPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Step-up and save errors sit beside the Save that caused them: the page banner is off screen on a long page.
+  const [orgError, setOrgError] = useState<string | null>(null);
+  const [partnerError, setPartnerError] = useState<string | null>(null);
 
   const [orgPolicy, setOrgPolicy] = useState<ScriptPolicyDto | null>(null);
   const [effective, setEffective] = useState<EffectiveScriptPolicyDto | null>(null);
@@ -319,13 +324,22 @@ export default function ScriptAuthoringPage() {
 
   /** Opens a save's step-up prompt after the server asked for one. Resolves
    *  the factor first so the code box (TOTP) or passkey note is what shows;
-   *  an account with neither gets told so instead of an unusable prompt. */
-  const revealStepUp = useCallback(async (open: () => void) => {
+   *  an account with neither gets told so instead of an unusable prompt.
+   *  The message goes to the page banner unless the caller passes `onBlocked`
+   *  to show it beside its own Save button (#12776). */
+  const revealStepUp = useCallback(async (
+    open: () => void,
+    onBlocked: (message: string, reason: 'noFactor' | 'discoveryFailed') => void = setError,
+  ) => {
     const tier = await ensureReauthTier();
-    if (!tier || tier === 'password') {
-      // null = factor discovery itself failed (network, /users/me error), which
-      // must not read as "your account has no factor".
-      setError(tier ? t('scriptAuthoringPage.stepUp.noFactor') : t('scriptAuthoringPage.saveFailed'));
+    // null = factor discovery itself failed (network, /users/me error), which
+    // must not read as "your account has no factor".
+    if (!tier) {
+      onBlocked(t('scriptAuthoringPage.saveFailed'), 'discoveryFailed');
+      return;
+    }
+    if (tier === 'password') {
+      onBlocked(t('scriptAuthoringPage.stepUp.noFactor'), 'noFactor');
       return;
     }
     open();
@@ -346,14 +360,17 @@ export default function ScriptAuthoringPage() {
         : null;
     if (resource && !isEnabling && reauthTier === 'totp' && reauthCode.length === 0) return;
     setOrgSaving(true);
-    setError(null);
+    setOrgError(null);
     let stepUpGrant: string | undefined;
     try {
       if (resource) {
         try {
           stepUpGrant = await mintLaneGrant(resource, reauthCode);
         } catch (err) {
-          setError(err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed'));
+          const message = err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed');
+          setOrgError(message);
+          showToast({ message, type: 'error' });
+          setReauthCode('');
           return;
         }
       }
@@ -383,12 +400,13 @@ export default function ScriptAuthoringPage() {
       // page could not build a grant the server accepts (e.g. its copy of the
       // saved row is stale) — re-opening the same prompt would loop silently.
       if (!stepUpGrant && !isEnabling && !orgWideningStepUpOpen && isStepUpRequired(err)) {
-        await revealStepUp(() => setOrgWideningStepUpOpen(true));
+        await revealStepUp(() => setOrgWideningStepUpOpen(true), setOrgError);
         return;
       }
       if (isStepUpRequired(err) && !stepUpGrant) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
       if (!(err instanceof ActionError)) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
-      setError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
+      if (stepUpGrant) setReauthCode(''); // a spent code must not be retried
+      setOrgError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
     } finally {
       setOrgSaving(false);
     }
@@ -410,14 +428,17 @@ export default function ScriptAuthoringPage() {
       : null;
     if (resource && reauthTier === 'totp' && partnerCode.length === 0) return;
     setPartnerSaving(true);
-    setError(null);
+    setPartnerError(null);
     let stepUpGrant: string | undefined;
     try {
       if (resource) {
         try {
           stepUpGrant = await mintLaneGrant(resource, partnerCode, 'ai_partner_script_ceiling_grant');
         } catch (err) {
-          setError(err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed'));
+          const message = err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed');
+          setPartnerError(message);
+          showToast({ message, type: 'error' });
+          setPartnerCode('');
           return;
         }
       }
@@ -442,12 +463,13 @@ export default function ScriptAuthoringPage() {
       if (err instanceof ActionError && err.status === 401) return;
       // Only the FIRST grant-less 403 opens the prompt; see handleOrgSave.
       if (!stepUpGrant && !partnerStepUpOpen && isStepUpRequired(err)) {
-        await revealStepUp(() => setPartnerStepUpOpen(true));
+        await revealStepUp(() => setPartnerStepUpOpen(true), setPartnerError);
         return;
       }
       if (isStepUpRequired(err) && !stepUpGrant) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
       if (!(err instanceof ActionError)) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
-      setError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
+      if (stepUpGrant) setPartnerCode(''); // a spent code must not be retried
+      setPartnerError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
     } finally {
       setPartnerSaving(false);
     }
@@ -508,12 +530,17 @@ export default function ScriptAuthoringPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('scriptAuthoringPage.title')}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          {t('scriptAuthoringPage.title')}{' '}
+          <span className="ml-2 align-middle">
+            <MaturityBadge feature="script_ai" />
+          </span>
+        </h1>
         <p className="text-muted-foreground">{t('scriptAuthoringPage.subtitle')}</p>
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="script-authoring-error">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-authoring-error">
           {error}
         </div>
       )}
@@ -594,6 +621,9 @@ export default function ScriptAuthoringPage() {
           </div>
         )}
 
+        {partnerError && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-partner-error">{partnerError}</div>
+        )}
         {partnerCanManage && partnerDraft && (
           <div className="flex items-center gap-3">
             <button
@@ -609,6 +639,18 @@ export default function ScriptAuthoringPage() {
           </div>
         )}
       </div>
+
+      {!partnerFetchFailed && partnerDraft && (
+        <McpProposalCeilingCard
+          value={partnerPolicy?.mcpUnattendedProposalMaxRisk ?? 'none'}
+          canManage={partnerCanManage}
+          partnerId={partnerId}
+          reauthTier={reauthTier}
+          mintGrant={(resource, code) => mintLaneGrant(resource, code, 'ai_partner_mcp_proposal_ceiling')}
+          revealStepUp={revealStepUp}
+          onSaved={load}
+        />
+      )}
 
       <div className="rounded-lg border bg-card p-6 space-y-4" data-testid="script-authoring-org-card">
         <div>
@@ -755,6 +797,9 @@ export default function ScriptAuthoringPage() {
               </div>
             </fieldset>
 
+            {orgError && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-org-error">{orgError}</div>
+            )}
             <div className="flex items-center gap-3">
               <button
                 type="button"

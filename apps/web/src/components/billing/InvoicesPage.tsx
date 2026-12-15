@@ -487,7 +487,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
 
   // ---- outstanding summary (open balance + overdue count) -----------------
   const summary = useMemo(() => {
-    const open = invoices.filter((i) => i.status !== 'void' && i.status !== 'draft' && num(i.balance) > 0);
+    const open = invoices.filter((i) => i.status !== 'void' && i.status !== 'refunded' && i.status !== 'draft' && num(i.balance) > 0);
     const outstanding = open.reduce((sum, i) => sum + num(i.balance), 0);
     const overdue = invoices.filter((i) => i.status === 'overdue').length;
     const draftCount = invoices.filter((i) => i.status === 'draft').length;
@@ -725,7 +725,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                 <tbody>
                   {rows.map((inv) => {
                     const overdue = inv.status === 'overdue';
-                    const hasBalance = num(inv.balance) > 0 && inv.status !== 'void';
+                    const hasBalance = num(inv.balance) > 0 && inv.status !== 'void' && inv.status !== 'refunded';
                     return (
                       <tr
                         key={inv.id}
@@ -803,7 +803,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             <div className="space-y-2 sm:hidden" data-testid="invoices-table-cards">
               {rows.map((inv) => {
                 const overdue = inv.status === 'overdue';
-                const hasBalance = num(inv.balance) > 0 && inv.status !== 'void';
+                const hasBalance = num(inv.balance) > 0 && inv.status !== 'void' && inv.status !== 'refunded';
                 return (
                   <DataCard
                     key={inv.id}

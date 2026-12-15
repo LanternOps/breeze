@@ -39,6 +39,44 @@ function mockFetchOnce(response: { status: number; ok?: boolean }): ReturnType<t
   return fetchMock;
 }
 
+describe('CloudflareMtlsService.issueCertificate timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  // Deploy-key enrollment issues while it holds the holding-area lock and the
+  // key row (#8318 wave D-1), so a hung provider must not hold them open.
+  it('aborts a request that hangs past the issue timeout with a retryable, body-free error', async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => {
+        aborted = true;
+        reject(new Error('AbortError: The operation was aborted'));
+      });
+    })));
+    const service = new CloudflareMtlsService('test-api-token', 'test-zone-id');
+    const issued = service.issueCertificate(30);
+    const settled = expect(issued).rejects.toMatchObject({ operation: 'issue', status: undefined, retryable: true });
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(aborted).toBe(true);
+    await settled;
+  });
+
+  it('turns a body cut off by the timeout into the same bounded error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      status: 200,
+      ok: true,
+      json: async () => { throw new Error('AbortError: body read aborted'); },
+    })));
+    const service = new CloudflareMtlsService('test-api-token', 'test-zone-id');
+    await expect(service.issueCertificate(30)).rejects.toMatchObject({ operation: 'issue', status: undefined, retryable: true });
+  });
+});
+
 describe('CloudflareMtlsService.revokeCertificate', () => {
   let service: CloudflareMtlsService;
 

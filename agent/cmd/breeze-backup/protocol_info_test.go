@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/storagesession"
 )
 
@@ -21,13 +23,16 @@ func TestPrintProtocolInfoReportsAllProtocols(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 		t.Fatalf("output %q is not a JSON object of integers: %v", buf.String(), err)
 	}
-	for _, k := range []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion"} {
+	for _, k := range []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupHypervCheckpointProtocolVersion", "backupManifestProtocolVersion"} {
 		if _, ok := got[k]; !ok {
 			t.Fatalf("missing %s in %s", k, buf.String())
 		}
 	}
-	if len(got) != 3 {
+	if len(got) != 5 {
 		t.Fatalf("unexpected keys in %s", buf.String())
+	}
+	if got["backupManifestProtocolVersion"] != 1 {
+		t.Fatalf("manifest = %d, want 1", got["backupManifestProtocolVersion"])
 	}
 	if got["backupReadProtocolVersion"] != storagesession.ProtocolVersion {
 		t.Fatalf("read = %d, want %d", got["backupReadProtocolVersion"], storagesession.ProtocolVersion)
@@ -51,7 +56,41 @@ func TestProtocolVersionsThisBuildImplements(t *testing.T) {
 	if backup.IntegrityProtocolVersion != 2 {
 		t.Fatalf("IntegrityProtocolVersion = %d, want 2", backup.IntegrityProtocolVersion)
 	}
-	if storagesession.WriteProtocolVersion != 1 {
-		t.Fatalf("WriteProtocolVersion = %d, want 1", storagesession.WriteProtocolVersion)
+	if storagesession.WriteProtocolVersion != 2 {
+		t.Fatalf("WriteProtocolVersion = %d, want 2", storagesession.WriteProtocolVersion)
+	}
+	// The Hyper-V checkpoint capability is its own field (#13125 W06): 1 =
+	// backs up with backupMethod "checkpoint" and restores
+	// hyperv_checkpoint snapshots. The write protocol stays 2.
+	if hypervCheckpointProtocolVersion != 1 {
+		t.Fatalf("hypervCheckpointProtocolVersion = %d, want 1", hypervCheckpointProtocolVersion)
+	}
+	var buf bytes.Buffer
+	if err := printProtocolInfo(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatalf("decode --protocol-info output %q: %v", buf.String(), err)
+	}
+	if got["backupHypervCheckpointProtocolVersion"] != float64(1) || got["backupWriteProtocolVersion"] != float64(2) {
+		t.Fatalf("--protocol-info = %s, want backupHypervCheckpointProtocolVersion 1 and backupWriteProtocolVersion 2", buf.String())
+	}
+}
+
+func TestHelperManifestStaging(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	old := helperStagingDir
+	helperStagingDir = t.TempDir()
+	defer func() { helperStagingDir = old }()
+	slot, release, err := providers.ManifestSpool("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if filepath.Dir(slot) != filepath.Join(helperStagingDir, "manifest-reads") {
+		t.Fatalf("spool %s outside staging %s", slot, helperStagingDir)
 	}
 }

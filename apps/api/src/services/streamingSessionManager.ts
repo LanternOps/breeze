@@ -16,6 +16,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { unknownToolArgsHooks } from './aiSdkToolArgGuard';
 import type { Query, SDKResultMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { db, withDbAccessContext, withSystemDbAccessContext, runOutsideDbContext } from '../db';
+import { runDetachedFromRequest } from '../db/requestStatementBudget';
 import { dbWriteExpectingRows } from '../db/dbWriteExpectingRows';
 import { aiSessions, aiMessages } from '../db/schema';
 import { eq, and, inArray } from 'drizzle-orm';
@@ -59,6 +60,7 @@ import { captureException, captureMessage } from './sentry';
 import { clearSdkSessionPointer, storeSdkSessionPointer } from './aiSdkSessionPointer';
 import { createBreezeMcpServer, BREEZE_MCP_TOOL_NAMES, chatToolDomain, listChatSurfaceToolNames } from './aiAgentSdkTools';
 import type { TopologyTurnRuntime } from './topology/aiInvestigation';
+import type { PlanApprovalState } from './approvals/chatPlanApproval';
 import { createSessionPreToolUse, createSessionPostToolUse, settleApprovalWaits } from './aiAgentSdk';
 import {
   flagSessionNow,
@@ -92,7 +94,13 @@ import {
   sdkMaxTurns,
   workTurns,
   type RoundTripTally,
+  type ToolSearchReason,
 } from './aiToolSearchPolicy';
+import { createToolDiscoveryObserver, type ToolDiscoveryObserver } from './aiToolDiscoveryObserver';
+import { persistTurnDiscovery } from './aiToolDiscoveryLedger';
+import { toolSurfaceFingerprint } from './aiToolSurfaceFingerprint';
+import { advertisedToolsOf } from './aiSdkToolArgGuard';
+import { isAlwaysLoadedToolName } from './aiToolNames';
 import { noteStreamedToolUse, resetToolUseCorrelationMarkers, takeDroppedToolUse } from './aiToolUseCorrelation';
 import { finalizeWispSummaries, sessionExpiryReason } from './aiSessionExpiry';
 
@@ -683,8 +691,19 @@ export interface ActiveSession {
   approvedPlanSteps: Map<number, { toolName: string; input: Record<string, unknown> }>;
   /** Current step index in the active plan */
   currentPlanStepIndex: number;
-  /** Resolver for the plan approval promise (in-memory, no DB polling) */
+  /**
+   * Settles the wait for the active plan's approval. `false` ends the wait
+   * as not approved (a reject, an abort, a pause). `true` only asks the wait
+   * to check now: a plan starts only once its approval request is approved
+   * through the decide core (`waitForPlanApproval`).
+   */
   planApprovalResolver: ((approved: boolean) => void) | null;
+  /**
+   * The approval request the active plan is decided on, rated at its
+   * highest-risk step (services/approvals/chatPlanApproval.ts). Kept while
+   * the plan runs: a step riskier than this takes its own approval.
+   */
+  planApproval?: PlanApprovalState | null;
   /**
    * #9427: cards this turn is blocked on and not yet decided, keyed
    * `approval:<executionId>` / `plan:<planId>`. Maintained only through
@@ -707,6 +726,11 @@ export interface ActiveSession {
   /** Client org policy writeMode, refreshed on every client message; the
    *  client tool handler rejects mutating tools when 'readonly'. */
   clientWriteMode?: 'readonly' | 'readwrite';
+  /** Client org policy writeApproval, refreshed on every client message and
+   *  tool result, and re-read just before each mutating tool_request
+   *  (clientAiTools.ts); carried on each tool_request so an open pane learns
+   *  of a change to 'ask'. The approval itself is a control in the pane. */
+  clientWriteApproval?: 'ask' | 'allow_auto';
   /** client_ai_org_policies.dlp_config (jsonb, unknown — the DLP engine parses
    *  it itself), refreshed on every client message. */
   clientDlpConfig?: unknown;
@@ -738,6 +762,47 @@ export interface ActiveSession {
    * the gated tier instead of the core classifier's "unknown tool" answer.
    */
   flowToolGatedTiers?: Map<string, 1 | 2 | 3>;
+  /**
+   * #12421 W01: the tool-discovery observer (aiToolDiscoveryObserver.ts), fed
+   * every assistant and user message of the stream. Set at creation only for
+   * a `discoveryEligible` session (web chat and Wisp); null for every other
+   * surface, whose ledger rows then stamp `discovery = 'unknown'`. Optional
+   * so fixtures that build ActiveSession literals compile unchanged.
+   */
+  discovery?: ToolDiscoveryObserver | null;
+  /**
+   * #12421 W01: the tool-search policy this live query was created with
+   * (`resolveToolSearchPolicy`). Unset for a session that never resolved one.
+   */
+  toolSearch?: { enabled: boolean; reason: ToolSearchReason } | null;
+  /**
+   * #12421 W01 (plan Decision 3): hash of what this session's tool server
+   * advertises (aiToolSurfaceFingerprint.ts), stored on every discovery row.
+   * Computed only for a discovery-eligible session.
+   */
+  toolSurfaceFingerprint?: string | null;
+}
+
+/** Assist delivers this card on the live stream; only the person can submit it. */
+function isLiveRequestProposal(session: ActiveSession, toolName: string): boolean {
+  return session.turnBinding.surface === 'helper'
+    && (toolName === 'propose_request' || toolName === `${session.mcpPrefix}propose_request`);
+}
+
+/**
+ * #12421 W01: whether a session records tool-discovery telemetry. Only a
+ * chat-surface session that registered the full chat registry behind tool
+ * search (`getOrCreate`'s `toolSearch` option: web chat and Wisp) observes.
+ * A topology investigation is on the chat surface too but builds its own
+ * narrowed server and never opts in; helper, Office, script builder and agent
+ * runs bind other surfaces. Fixed at session creation: a session's surface
+ * and server do not change across turns.
+ */
+export function discoveryEligible(
+  session: Pick<ActiveSession, 'turnBinding'>,
+  opts: { fullChatRegistry: boolean },
+): boolean {
+  return session.turnBinding.surface === 'chat' && opts.fullChatRegistry;
 }
 
 /**
@@ -877,7 +942,10 @@ export class StreamingSessionManager {
     // the sweep starts clean. `markSessionsExpired` still re-enters the escape
     // per statement — that is what actually guarantees the write's context,
     // and it does not depend on this construction-order accident holding.
-    this.evictionTimer = setInterval(() => this.evictStaleSessions(), EVICTION_INTERVAL_MS);
+    // Created detached from any request statement budget for the same reason:
+    // eviction is background work, whoever constructs the manager.
+    this.evictionTimer = runDetachedFromRequest(() =>
+      setInterval(() => this.evictStaleSessions(), EVICTION_INTERVAL_MS));
   }
 
   /**
@@ -1323,11 +1391,19 @@ export class StreamingSessionManager {
       approvedPlanSteps: new Map(),
       currentPlanStepIndex: 0,
       planApprovalResolver: null,
+      planApproval: null,
       pendingCards: new Map(),
       pendingRunResults: [],
       tenantTools: tenantToolsByName,
       flowTools: flowToolsByName,
     };
+
+    // #12421 W01: only a full-registry chat session observes tool discovery.
+    // `toolSearch` is the caller's opt-in (web chat and Wisp); a caller with
+    // its own server factory never sets it.
+    session.discovery = discoveryEligible(session, { fullChatRegistry: options?.toolSearch === true && !mcpServerFactory })
+      ? createToolDiscoveryObserver({ isAlwaysLoaded: isAlwaysLoadedToolName })
+      : null;
 
     // Create session-scoped callbacks (close over session object)
     const preToolUse = createSessionPreToolUse(session);
@@ -1477,8 +1553,11 @@ export class StreamingSessionManager {
     try {
       // #11004: query() spawns the CLI subprocess synchronously on the main
       // thread. Detached from the request's timer so the long-lived
-      // background processor never retains it.
-      timePreStreamPhase('spawn', () => exitPreStreamTiming(() => runOutsideDbContextSafe(() => {
+      // background processor never retains it. Detached from the request's
+      // statement budget too: the processor is reused by later turns from
+      // other callers, so the tool calls it runs carry no request limit
+      // (requestStatementBudget.ts).
+      timePreStreamPhase('spawn', () => exitPreStreamTiming(() => runOutsideDbContextSafe(() => runDetachedFromRequest(() => {
         const childEnv = child.env;
         const toolSearchPolicy = resolveToolSearchPolicy({
           surfaceSearch: options?.toolSearch === true,
@@ -1487,6 +1566,11 @@ export class StreamingSessionManager {
           remainingTurns: maxTurns,
         });
         session.workTurnLimit = toolSearchPolicy.enabled ? maxTurns : undefined;
+        session.toolSearch = { enabled: toolSearchPolicy.enabled, reason: toolSearchPolicy.reason };
+        // #12421 W01: examples land in W03; until then examplesApplied is false.
+        session.toolSurfaceFingerprint = session.discovery
+          ? toolSurfaceFingerprint({ tools: advertisedToolsOf(mcpServer) ?? [], examplesApplied: false, searchEnabled: toolSearchPolicy.enabled })
+          : null;
         const sdkQuery = query({
           prompt: inputController.getInputStream(),
           options: {
@@ -1530,7 +1614,7 @@ export class StreamingSessionManager {
           captureException(err);
           console.error('[StreamingSessionManager] Background processor error:', err);
         }).finally(() => stderrLog.flush());
-      })));
+      }))));
     } catch (err) {
       // The subprocess never started (a rejected child env, a query() throw).
       // Release the egress grant here — the session was never registered in
@@ -1958,6 +2042,7 @@ export class StreamingSessionManager {
                 // would misattribute the next postToolUse and turn its result
                 // into a #3094 "rejected before execution" drop.
                 && !isSdkBuiltinToolUse(event.content_block.name)
+                && !isLiveRequestProposal(session, event.content_block.name)
               ) {
                 const block = event.content_block;
 
@@ -1997,6 +2082,8 @@ export class StreamingSessionManager {
           }
 
           case 'assistant': {
+            // #12421 W01: the discovery observer reads the message first (pure, in-memory).
+            session.discovery?.onMessage(message);
             // Accumulate per-API-call usage as the fallback token source for
             // this turn's cost recording (#3095). Each SDK assistant message
             // wraps one model API response whose `usage` is authoritative for
@@ -2076,7 +2163,10 @@ export class StreamingSessionManager {
             // W04 (#11397): persisted exactly as streamed, a constrained
             // profile's refused-batch note included.
             const promptMode = session.toolExposure?.promptMode;
-            const assistantContent = syntheticErrorText ?? message.message.content
+            const transcriptBlocks = message.message.content.filter(block =>
+              block.type !== 'tool_use' || !isLiveRequestProposal(session, block.name));
+            if (transcriptBlocks.length === 0 && message.message.content.length > 0 && syntheticErrorText === null) break;
+            const assistantContent = syntheticErrorText ?? transcriptBlocks
               .filter((b: { type: string }) => b.type === 'text')
               .map((b: { type: string; text?: string }) => presentRefusedToolCallNote(b.text ?? '', promptMode))
               .join('\n\n');
@@ -2095,7 +2185,7 @@ export class StreamingSessionManager {
                     // land here in cleartext.
                     contentBlocks: (syntheticErrorText !== null
                       ? [{ type: 'text', text: syntheticErrorText }]
-                      : message.message.content.map((b) =>
+                      : transcriptBlocks.map((b) =>
                         b.type === 'tool_use'
                           ? { ...b, input: redactSensitiveToolInput(b.input as Record<string, unknown>) }
                           : b.type === 'text'
@@ -2111,7 +2201,7 @@ export class StreamingSessionManager {
               console.error('[StreamingSessionManager] Failed to save assistant message:', err);
             }
 
-            for (const block of message.message.content) {
+            for (const block of transcriptBlocks) {
               // ToolSearch stays in the assistant row's contentBlocks above but
               // gets no tool row or tool card (A-W04).
               if (block.type === 'tool_use' && !isSdkBuiltinToolUse(block.name)) {
@@ -2158,6 +2248,9 @@ export class StreamingSessionManager {
           }
 
           case 'user': {
+            // #12421 W01: before the dropped-result check below, so a drop's
+            // discovery sees this message's search results.
+            session.discovery?.onMessage(message);
             // Ordinary user content is skipped (the SDK replays user messages
             // during resume; they are already in DB). BUT this is also the only
             // place a tool_result the model received WITHOUT our MCP handler
@@ -2439,6 +2532,15 @@ export class StreamingSessionManager {
         || session.pendingTurnToolExecutionCount > 0
       ) {
         await this.settleSdkTurn(session, null);
+      } else if (session.discovery) {
+        // #12421 W01: a turn with nothing to bill (e.g. it only searched, no
+        // reservation) skips settlement, but its discovery state must still be
+        // flushed — otherwise this turn's searches leak into the next one.
+        const roundTrips = session.pendingTurnRoundTrips ?? newRoundTripTally();
+        if (roundTrips.builtinCalls.size > 0 || roundTrips.workCalls.size > 0 || roundTrips.anonymous > 0) {
+          session.pendingTurnRoundTrips = newRoundTripTally();
+          await this.flushTurnDiscovery(session, { aborted: true, tally: roundTrips });
+        }
       }
       // #11968: a turn that ended without a `result` still flags the session
       // for an input refusal it never corrected (no-op when nothing is held).
@@ -2599,7 +2701,57 @@ export class StreamingSessionManager {
       console.error('[StreamingSessionManager] Failed to settle SDK turn usage:', { reservationId: reservationId ?? null, error: message });
       if (reservationId) await this.retainUnsettled(session, reservationId);
     }
+    // #12421 W01: after settlement, awaited and alone (never in a Promise.all).
+    await this.flushTurnDiscovery(session, { aborted: result === null, tally: roundTrips });
     return { ...tokens, costCents, outcome: turn.outcome };
+  }
+
+  /**
+   * #12421 W01: write this turn's tool-discovery telemetry (one `turn` row,
+   * one `search` row per ToolSearch) and reconcile the turn's
+   * ai_tool_executions.discovery stamps. Telemetry never fails the turn:
+   * persistTurnDiscovery returns its failures, and anything thrown here is
+   * caught and logged.
+   *
+   * `turnUserMessageId` is read, not reset: the Wisp turn-end hooks and the
+   * attach route read it after settlement, and every eligible turn sets it
+   * before it is pushed (routes/ai.ts).
+   */
+  private async flushTurnDiscovery(
+    session: ActiveSession,
+    input: { aborted: boolean; tally: RoundTripTally },
+  ): Promise<void> {
+    const observer = session.discovery;
+    if (!observer) return;
+    try {
+      const { events, turn, discoveryByToolUseId } = observer.endTurn(input);
+      const outcome = await persistTurnDiscovery({
+        sessionId: session.breezeSessionId,
+        orgId: session.orgId,
+        turnMessageId: session.turnUserMessageId ?? null,
+        surface: session.turnBinding.surface,
+        surfaceFingerprint: session.toolSurfaceFingerprint ?? '',
+        events,
+        turn,
+        reconcile: discoveryByToolUseId,
+      });
+      if (!outcome.ok) {
+        console.error('[StreamingSessionManager] tool discovery write failed:', outcome.error);
+        captureException(new Error(`ai_tool_discovery_write_failed: ${outcome.error}`), undefined, {
+          org_id: session.orgId,
+          cas_label: 'streamingSessionManager.flushTurnDiscovery',
+        });
+      }
+    } catch (err) {
+      const message = safeErrorMessage(err);
+      console.error('[StreamingSessionManager] tool discovery flush threw:', message);
+      try {
+        captureException(new Error(`ai_tool_discovery_flush_threw: ${message}`), undefined, {
+          org_id: session.orgId,
+          cas_label: 'streamingSessionManager.flushTurnDiscovery',
+        });
+      } catch { /* the console line above stands */ }
+    }
   }
 
   /**
@@ -2792,7 +2944,9 @@ export class StreamingSessionManager {
             sessionId: session.breezeSessionId,
             role: 'tool_result',
             toolName,
-            toolOutput: output,
+            // #12421 W01: final at persist time — this runs in the consumer,
+            // in stream order, after the observer read this message.
+            toolOutput: { ...output, discovery: session.discovery?.discoveryOf(toolName) ?? 'unknown' },
             toolUseId,
           })
       );
@@ -2863,7 +3017,8 @@ export class StreamingSessionManager {
    */
   private markSessionsExpired(sessionIdsByOrg: Map<string, string[]>): void {
     if (sessionIdsByOrg.size === 0) return;
-    void (async () => {
+    // Background work: never bounded by a request's statement budget.
+    void runDetachedFromRequest(() => (async () => {
       // One org per statement, one statement at a time. A single tick can
       // retire a whole cohort that idled out together, and a transaction per
       // session would put up to MAX_ACTIVE_SESSIONS (200) of them against a
@@ -2914,7 +3069,7 @@ export class StreamingSessionManager {
           );
         }
       }
-    })().catch((err) => {
+    })()).catch((err) => {
       // The loop body is fully guarded, so arriving here means the guard itself
       // threw. Terminate the promise regardless: this helper's whole purpose is
       // that an eviction never silently leaves a row 'active'.

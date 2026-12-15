@@ -10,9 +10,9 @@ import type { CustomFieldDefinition } from '../../stores/customFieldDefinitions'
 
 export const V2_FILTER_FIELDS: FilterFieldDefinition[] = FILTER_FIELDS;
 
-// The backend's filterEngine.getFieldDefinition() synthesizes every
+// The backend's getFieldDefinition() (filterFieldCatalog.ts) synthesizes every
 // `custom.<key>` field as { type: 'string', operators: <string operator set> }
-// regardless of the custom field's own declared type (filterEngine.ts:141-152)
+// regardless of the custom field's own declared type
 // — validateFilter enforces exactly that operator set server-side. Mirroring
 // it here (rather than mapping the definition's real type) keeps every
 // operator the picker offers backend-valid; widening this would let the UI

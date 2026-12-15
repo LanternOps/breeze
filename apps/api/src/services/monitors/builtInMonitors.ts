@@ -1,12 +1,17 @@
 /**
  * Built-in default monitors — CPU, memory, disk usage, patch compliance,
- * hardware/RAID health, time sync and container image currency.
+ * hardware/RAID health, time sync, container image currency and backup
+ * continuity.
  *
  * Every partner is provisioned PARTNER-WIDE monitor_definitions rows (one per
  * entry in `BUILT_IN_MONITOR_DEFAULTS`)
  * (tagged `builtin_key`). They are NOT attached to any policy: nothing is
  * evaluated until the MSP attaches them to a configuration policy (owner
- * decision 2026-09-13 — no monitoring assigned by default).
+ * decision 2026-09-13 — no monitoring assigned by default). The one exception
+ * is backup continuity (owner decision 2026-12-04, #13261): those defaults are
+ * attached to a policy automatically when it gains a backup link, and to every
+ * policy that already has one when the defaults are first provisioned (see
+ * builtInBackupMonitorAttach.ts).
  *
  * The rows are ordinary partner-owned monitors: the MSP can retune, disable,
  * or delete them. Provisioning is recorded per-partner in
@@ -31,6 +36,7 @@ import { compileMonitorInTx } from './monitorCompiler';
 import { getMonitorKindSpec } from './kinds';
 import type { MonitorKind } from '@breeze/shared';
 import type {
+  BackupContinuityCondition,
   ContainerImageCurrencyCondition,
   HardwareHealthCondition,
   TimeSyncCondition,
@@ -42,7 +48,7 @@ import type {
  * lazily — the next `ensureBuiltInMonitorsForPartner` call (route, boot
  * backfill) inserts only the defaults newer than their stored marker.
  */
-export const BUILT_IN_MONITORS_VERSION = 6;
+export const BUILT_IN_MONITORS_VERSION = 7;
 
 export interface ThresholdDefaultCondition {
   operator: 'gt' | 'gte' | 'lt' | 'lte';
@@ -53,6 +59,7 @@ export interface ThresholdDefaultCondition {
 export type HardwareHealthDefaultCondition = Omit<HardwareHealthCondition, 'type'>;
 export type TimeSyncDefaultCondition = Omit<TimeSyncCondition, 'type'>;
 export type ContainerImageCurrencyDefaultCondition = Omit<ContainerImageCurrencyCondition, 'type'>;
+export type BackupContinuityDefaultCondition = Omit<BackupContinuityCondition, 'type'>;
 
 export interface BuiltInMonitorDefault {
   key:
@@ -68,7 +75,9 @@ export interface BuiltInMonitorDefault {
     | 'time_sync_stale'
     | 'timezone_mismatch'
     | 'time_policy_not_applied'
-    | 'container_image_out_of_date';
+    | 'container_image_out_of_date'
+    | 'backup_missed'
+    | 'backup_failing';
   name: string;
   description: string;
   kind: MonitorKind;
@@ -76,7 +85,8 @@ export interface BuiltInMonitorDefault {
     | ThresholdDefaultCondition
     | HardwareHealthDefaultCondition
     | TimeSyncDefaultCondition
-    | ContainerImageCurrencyDefaultCondition;
+    | ContainerImageCurrencyDefaultCondition
+    | BackupContinuityDefaultCondition;
   severity: 'critical' | 'high' | 'medium' | 'low';
   cooldownMinutes: number;
   /** The `BUILT_IN_MONITORS_VERSION` that introduced this default. */
@@ -262,6 +272,30 @@ export const BUILT_IN_MONITOR_DEFAULTS: readonly BuiltInMonitorDefault[] = [
     cooldownMinutes: 1440,
     sinceVersion: 6,
   },
+  {
+    // #13261. Attached automatically wherever a policy has a backup link (the
+    // one exception to "built-ins start unattached"). A device with no backup
+    // jobs at all never fires (handler: "no backup configured" is not a breach).
+    key: 'backup_missed',
+    name: 'No successful backup in 48 hours',
+    description:
+      'Alerts when a device that runs backups has had no successful backup in 48 hours.',
+    kind: 'backup_continuity',
+    condition: { check: 'no_successful_backup', maxAgeHours: 48 },
+    severity: 'high',
+    cooldownMinutes: 240,
+    sinceVersion: 7,
+  },
+  {
+    key: 'backup_failing',
+    name: 'Backups failing repeatedly',
+    description: 'Alerts when two backups in a row fail on a device.',
+    kind: 'backup_continuity',
+    condition: { check: 'consecutive_failures', failureCount: 2 },
+    severity: 'high',
+    cooldownMinutes: 240,
+    sinceVersion: 7,
+  },
 ];
 
 /**
@@ -318,6 +352,7 @@ export async function ensureBuiltInMonitorsForPartner(
 
     const toProvision = defaultsToProvision(storedVersion);
     const monitorIds: string[] = [];
+    const backupMonitorIds: string[] = [];
     for (const def of toProvision) {
       // Fail loudly at provisioning time if a default ever drifts from its kind.
       const parsed = getMonitorKindSpec(def.kind).conditionSchema.safeParse(def.condition);
@@ -356,6 +391,16 @@ export async function ensureBuiltInMonitorsForPartner(
       if (!created) continue;
       await compileMonitorInTx(tx, created);
       monitorIds.push(created.id);
+      if (def.kind === 'backup_continuity') backupMonitorIds.push(created.id);
+    }
+
+    // #13261: an existing partner receiving the backup defaults gets them on
+    // every policy that already backs up. Only monitors created in THIS call
+    // are attached, so a later run (marker current) never re-attaches one the
+    // MSP detached. Lazy import: the attach helper pulls in the policy service.
+    if (backupMonitorIds.length > 0) {
+      const { attachBuiltInBackupMonitorsToExistingBackupPolicies } = await import('./builtInBackupMonitorAttach');
+      await attachBuiltInBackupMonitorsToExistingBackupPolicies(tx, partnerId, backupMonitorIds);
     }
 
     // Preserve `provisionedAt` across an upgrade: only set it when the marker

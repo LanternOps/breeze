@@ -7,11 +7,13 @@ import { formatNumber } from '@/lib/i18n/format';
 import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { formatBytes } from './backupDashboardHelpers';
 import {
+  checkPassBytes,
   deriveActivePhase,
   estimateRemainingMs,
   formatEta,
   nextSpeedSample,
   stallState,
+  writerWaitRemainingMs,
   type ProgressSample,
 } from './backupJobProgress';
 import '../../lib/i18n';
@@ -63,14 +65,20 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
       <h3 className="mb-4 font-semibold">{t('deviceBackupTab.activeJobs.title')}</h3>
       <ul className="space-y-3">
         {jobs.map((job) => {
-          const phase = deriveActivePhase(job);
+          const phase = deriveActivePhase(job, progress.now);
+          const waitMs = writerWaitRemainingMs(job, progress.now);
           const { stalled, minutes } = stallState(job, progress.now);
           const bps = stalled ? undefined : progress.speeds.get(job.id);
           // No speed means no ETA: stalled above, and a resuming run has moved no bytes.
           const etaMs = estimateRemainingMs(job, bps);
           const total = job.totalSize ?? 0;
           const done = job.transferredSize ?? 0;
-          const percent = job.status === 'running' && total > 0 ? Math.min(100, (done / total) * 100) : null;
+          // #13805: while the run checks data it already uploaded, no total
+          // for that pass exists, so the bar is indeterminate and the card
+          // shows the checked amount instead of "0% · 0 B of N processed".
+          const checked = checkPassBytes(job);
+          const percent =
+            checked == null && job.status === 'running' && total > 0 ? Math.min(100, (done / total) * 100) : null;
           const heardAt = job.lastKeepaliveAt ?? job.lastProgressAt;
           const mode = job.backupMode ?? job.backupType;
           return (
@@ -99,6 +107,15 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       </span>
                     )}
                   </div>
+                  {waitMs != null && (
+                    <p
+                      data-testid="device-backup-active-job-wait"
+                      title={t('backupJobList.writerWaitExplain')}
+                      className="text-xs text-muted-foreground"
+                    >
+                      {t('backupJobList.writerWaitRemaining', { value: formatEta(waitMs) })}
+                    </p>
+                  )}
                   {isKnownMode(mode) && (
                     <p className="text-xs text-muted-foreground">
                       {t(/* i18n-dynamic */ `deviceBackupTab.activeJobs.mode.${mode}`)}
@@ -140,7 +157,18 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
 
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {percent != null && <span>{`${formatNumber(percent, { maximumFractionDigits: 0 })}%`}</span>}
-                {job.transferredSize != null && job.status === 'running' && (
+                {checked != null && (
+                  <span data-testid="device-backup-active-job-checked">
+                    {job.verifiedFiles != null && job.verifiedFiles > 0
+                      ? t('deviceBackupTab.activeJobs.checkedWithFiles', {
+                          done: formatBytes(checked),
+                          files: formatNumber(job.verifiedFiles),
+                          count: job.verifiedFiles,
+                        })
+                      : t('deviceBackupTab.activeJobs.checked', { done: formatBytes(checked) })}
+                  </span>
+                )}
+                {checked == null && job.transferredSize != null && job.status === 'running' && (
                   <span>
                     {total > 0
                       ? t('deviceBackupTab.activeJobs.processedOfTotal', {
@@ -150,7 +178,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       : t('deviceBackupTab.activeJobs.processed', { done: formatBytes(done) })}
                   </span>
                 )}
-                {job.fileCount != null && job.totalFiles != null && (
+                {checked == null && job.fileCount != null && job.totalFiles != null && (
                   <span>{t('backupJobList.filesProgress', { done: job.fileCount, total: job.totalFiles })}</span>
                 )}
                 {bps != null && <span>{t('backupJobList.speedValue', { value: formatBytes(bps) })}</span>}

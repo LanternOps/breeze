@@ -74,6 +74,26 @@ describe('DeviceBackupActiveJobs', () => {
     expect(within(cards[1]!).queryByTestId('device-backup-active-job-eta')).toBeNull();
   });
 
+  it('says why a run sits at 0 bytes while an interrupted run is released, with the time left (#12693)', () => {
+    render(
+      <DeviceBackupActiveJobs
+        jobs={[job({ totalSize: null, totalFiles: null, transferredSize: 0, writerWaitUntil: '2026-11-05T12:03:10.000Z' })]}
+      />,
+    );
+    const card = screen.getByTestId('device-backup-active-job');
+    expect(card.getAttribute('data-phase')).toBe('waiting_for_previous_run');
+    expect(within(card).getByText('Waiting for an interrupted run to be released')).toBeTruthy();
+    expect(within(card).getByTestId('device-backup-active-job-wait').textContent).toBe('starts in about 3m');
+    expect(within(card).queryByTestId('device-backup-active-job-eta')).toBeNull();
+  });
+
+  it('shows no wait message once the wait time has passed', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ writerWaitUntil: '2026-11-05T11:59:00.000Z' })]} />);
+    const card = screen.getByTestId('device-backup-active-job');
+    expect(card.getAttribute('data-phase')).toBe('backing_up');
+    expect(within(card).queryByTestId('device-backup-active-job-wait')).toBeNull();
+  });
+
   it('labels a pending job the device has not picked up yet', () => {
     render(<DeviceBackupActiveJobs jobs={[job({ status: 'pending', startedAt: null, lastKeepaliveAt: null, lastProgressAt: null })]} />);
     const card = screen.getByTestId('device-backup-active-job');
@@ -160,5 +180,48 @@ describe('DeviceBackupActiveJobs', () => {
     vi.setSystemTime(new Date(NOW.getTime() + 15_000));
     rerender(<DeviceBackupActiveJobs jobs={[job({ transferredSize: 1_100_000 })]} />);
     expect(screen.queryByTestId('device-backup-active-job-eta')).toBeNull();
+  });
+  describe('check pass (#13805)', () => {
+    const GIB = 1024 ** 3;
+    const checking = (overrides: Partial<ActiveBackupJob> = {}) =>
+      job({
+        startedAt: '2026-11-04T19:00:00.000Z',
+        totalSize: 1.78 * 1024 * 1024 * GIB,
+        transferredSize: 0,
+        verifiedSize: 120 * GIB,
+        verifiedFiles: 48_210,
+        fileCount: 0,
+        totalFiles: 900_000,
+        resumedAt: '2026-11-04T19:00:10.000Z',
+        ...overrides,
+      });
+
+    it('says the run is checking uploaded data and shows the checked amount, with no 0% or 0 B processed', () => {
+      render(<DeviceBackupActiveJobs jobs={[checking()]} />);
+
+      const card = screen.getByTestId('device-backup-active-job');
+      expect(card.getAttribute('data-phase')).toBe('checking');
+      expect(within(card).getByText('Checking data already uploaded')).toBeTruthy();
+      expect(within(card).getByTestId('device-backup-active-job-checked').textContent).toBe('120 GB checked · 48,210 files');
+      expect(card.textContent).not.toContain('0%');
+      expect(card.textContent).not.toContain('0 B');
+      expect(card.textContent).not.toContain('processed');
+      expect(card.textContent).not.toMatch(/0 of 900,000 files/);
+      // No total for the check pass exists, so the bar must not claim one.
+      const bar = within(card).getByTestId('device-backup-active-job-progress');
+      expect(bar.getAttribute('data-indeterminate')).toBe('true');
+      expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    });
+
+    it('omits the file count when the agent sent none', () => {
+      render(<DeviceBackupActiveJobs jobs={[checking({ verifiedFiles: null })]} />);
+      expect(screen.getByTestId('device-backup-active-job-checked').textContent).toBe('120 GB checked');
+    });
+
+    it('goes back to bytes processed once the upload starts', () => {
+      render(<DeviceBackupActiveJobs jobs={[checking({ transferredSize: 2 * GIB })]} />);
+      expect(screen.queryByTestId('device-backup-active-job-checked')).toBeNull();
+      expect(screen.getByTestId('device-backup-active-job').textContent).toContain('2.00 GB of');
+    });
   });
 });

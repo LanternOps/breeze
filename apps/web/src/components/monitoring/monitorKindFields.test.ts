@@ -156,6 +156,21 @@ describe('monitorKindFields locale coverage (sweep pass-3 G1-2)', () => {
     expect(missing).toEqual([]);
   });
 
+  it('every field hintKey resolves to a string in the en monitoring catalog', () => {
+    const missing: string[] = [];
+    let hinted = 0;
+    for (const kind of MONITOR_KINDS) {
+      for (const field of MONITOR_KIND_FIELDS[kind as MonitorKind]) {
+        if (field.hintKey === undefined) continue;
+        hinted += 1;
+        const key = field.hintKey.replace(/^monitoring:/, '');
+        if (typeof resolve(key) !== 'string') missing.push(`${kind}.${field.key} → ${field.hintKey}`);
+      }
+    }
+    expect(hinted).toBeGreaterThan(0);
+    expect(missing).toEqual([]);
+  });
+
   it('every select option has a label in its option namespace', () => {
     const missing: string[] = [];
     for (const kind of MONITOR_KINDS) {

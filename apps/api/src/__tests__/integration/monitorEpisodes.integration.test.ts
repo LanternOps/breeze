@@ -10,9 +10,10 @@
  * real rather than mocked.
  */
 import './setup';
+import { randomUUID } from 'node:crypto';
 import { getTestDb } from './setup';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   devices,
@@ -23,8 +24,10 @@ import {
 import { pgErrorCode } from '../../utils/pgErrors';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import {
+  UNCHANGED_EVALUATION_REFRESH_MS,
   recordMonitorEvaluation,
   detachMonitorFromDevice,
+  type MonitorObservation,
 } from '../../services/monitors/episodeService';
 import { resetMonitorEscalation } from '../../services/monitors/episodeReset';
 import type { AuthContext } from '../../middleware/auth';
@@ -476,6 +479,291 @@ describe('recurrence latch and pause (#5290)', () => {
     expect(rows[0]!.endReason).toBe('monitor_detached');
     expect(rows[0]!.endedAt).not.toBeNull();
     expect((await stateFor(monitorId, f.deviceA))?.currentEpisodeId).toBeNull();
+  });
+});
+
+/**
+ * #13815 — an evaluation that changes nothing must not write the state row on
+ * every sweep. `xmin` is the transaction that wrote the row's current version,
+ * so an unchanged `xmin` proves no UPDATE (and no INSERT … ON CONFLICT lock
+ * upgrade) touched it. Each evaluation runs in its OWN context, as each rule
+ * does in production, so every write would show up as a new `xmin`.
+ */
+describe('unchanged evaluations do not rewrite monitor_device_state (#13815)', () => {
+  async function evaluateAt(
+    monitorId: string,
+    deviceId: string,
+    orgId: string,
+    observation: MonitorObservation,
+    now: Date,
+  ) {
+    return withDbAccessContext(SYSTEM_CTX, () =>
+      recordMonitorEvaluation({ monitor: monitorArg(monitorId), deviceId, orgId, observation, now }),
+    );
+  }
+
+  async function rowVersion(monitorId: string, deviceId: string): Promise<string> {
+    const rows = await getTestDb().execute<{ v: string }>(sql`
+      SELECT xmin::text AS v FROM monitor_device_state
+      WHERE monitor_id = ${monitorId} AND device_id = ${deviceId}`);
+    const v = (rows as unknown as Array<{ v: string }>)[0]?.v;
+    expect(v, 'state row exists').toBeDefined();
+    return v!;
+  }
+
+  const minutes = (base: Date, n: number) => new Date(base.getTime() + n * 60 * 1000);
+
+  it('repeated ok evaluations write the row once, then refresh it once after the interval', async () => {
+    const f = await fixture();
+    const monitorId = await seedMonitor({ orgId: f.orgA });
+    createdMonitorIds.push(monitorId);
+    const t0 = new Date(Date.now() - 60 * 60 * 1000);
+
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', t0);
+    const first = await rowVersion(monitorId, f.deviceA);
+    expect((await stateFor(monitorId, f.deviceA))?.lastEvaluatedAt?.getTime()).toBe(t0.getTime());
+
+    for (let n = 1; n <= 5; n += 1) {
+      const result = await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, n));
+      expect(result).toEqual({
+        episodeId: null, episodeOpened: false, episodeClosed: false, episodesInWindow: 0,
+        latched: false, needsEscalationAlert: false, responsesPaused: false,
+      });
+    }
+    expect(await rowVersion(monitorId, f.deviceA)).toBe(first);
+    expect((await stateFor(monitorId, f.deviceA))?.lastEvaluatedAt?.getTime()).toBe(t0.getTime());
+
+    // Past the interval: exactly one refresh of the evaluation time.
+    const refreshAt = new Date(t0.getTime() + UNCHANGED_EVALUATION_REFRESH_MS + 60 * 1000);
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', refreshAt);
+    const refreshed = await rowVersion(monitorId, f.deviceA);
+    expect(refreshed).not.toBe(first);
+    const after = await stateFor(monitorId, f.deviceA);
+    expect(after?.lastEvaluatedAt?.getTime()).toBe(refreshAt.getTime());
+    expect(after?.updatedAt?.getTime()).toBe(refreshAt.getTime());
+    expect(after?.lastState).toBe('ok');
+    expect(after?.currentEpisodeId).toBeNull();
+
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(refreshAt, 1));
+    expect(await rowVersion(monitorId, f.deviceA)).toBe(refreshed);
+  });
+
+  it('ok → breach → breach → ok behaves as before; every breach still writes under the lock', async () => {
+    const f = await fixture();
+    const monitorId = await seedMonitor({ orgId: f.orgA });
+    createdMonitorIds.push(monitorId);
+    const t0 = new Date(Date.now() - 60 * 60 * 1000);
+
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', t0);
+
+    const opened = await evaluateAt(monitorId, f.deviceA, f.orgA, 'breach', minutes(t0, 1));
+    expect(opened.episodeOpened).toBe(true);
+    expect(opened.episodeId).toBeTruthy();
+    const breachVersion = await rowVersion(monitorId, f.deviceA);
+
+    const continuing = await evaluateAt(monitorId, f.deviceA, f.orgA, 'breach', minutes(t0, 2));
+    expect(continuing).toEqual({
+      episodeId: opened.episodeId, episodeOpened: false, episodeClosed: false, episodesInWindow: 0,
+      latched: false, needsEscalationAlert: false, responsesPaused: false,
+    });
+    // A continuing breach is NOT on the fast path: it locks and writes, as before.
+    expect(await rowVersion(monitorId, f.deviceA)).not.toBe(breachVersion);
+    expect((await stateFor(monitorId, f.deviceA))?.lastEvaluatedAt?.getTime()).toBe(minutes(t0, 2).getTime());
+    expect(await openEpisodesFor(monitorId, f.deviceA)).toHaveLength(1);
+
+    const recovered = await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 3));
+    expect(recovered.episodeClosed).toBe(true);
+    expect(recovered.episodeId).toBeNull();
+    const state = await stateFor(monitorId, f.deviceA);
+    expect(state?.lastState).toBe('ok');
+    expect(state?.currentEpisodeId).toBeNull();
+    expect(state?.lastEvaluatedAt?.getTime()).toBe(minutes(t0, 3).getTime());
+    const [episode] = await openEpisodesFor(monitorId, f.deviceA);
+    expect(episode?.endReason).toBe('recovered');
+
+    // Back to healthy: the next ok is unchanged again.
+    const okVersion = await rowVersion(monitorId, f.deviceA);
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 4));
+    expect(await rowVersion(monitorId, f.deviceA)).toBe(okVersion);
+  });
+
+  it('unknown transitions are recorded, and a repeated unknown writes nothing', async () => {
+    const f = await fixture();
+    const monitorId = await seedMonitor({ orgId: f.orgA });
+    createdMonitorIds.push(monitorId);
+    const t0 = new Date(Date.now() - 60 * 60 * 1000);
+
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', t0);
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'unknown', minutes(t0, 1));
+    expect((await stateFor(monitorId, f.deviceA))?.lastState).toBe('unknown');
+    const unknownVersion = await rowVersion(monitorId, f.deviceA);
+
+    await evaluateAt(monitorId, f.deviceA, f.orgA, 'unknown', minutes(t0, 2));
+    expect(await rowVersion(monitorId, f.deviceA)).toBe(unknownVersion);
+
+    // unknown → breach opens an episode; breach → unknown keeps it open and
+    // records the state; a repeated unknown WITH an open episode stays on the
+    // locked path too.
+    const opened = await evaluateAt(monitorId, f.deviceA, f.orgA, 'breach', minutes(t0, 3));
+    expect(opened.episodeOpened).toBe(true);
+    const stale = await evaluateAt(monitorId, f.deviceA, f.orgA, 'unknown', minutes(t0, 4));
+    expect(stale.episodeId).toBe(opened.episodeId);
+    expect(stale.episodeClosed).toBe(false);
+    const openUnknownVersion = await rowVersion(monitorId, f.deviceA);
+    const again = await evaluateAt(monitorId, f.deviceA, f.orgA, 'unknown', minutes(t0, 5));
+    expect(again.episodeId).toBe(opened.episodeId);
+    expect(await rowVersion(monitorId, f.deviceA)).not.toBe(openUnknownVersion);
+    const state = await stateFor(monitorId, f.deviceA);
+    expect(state?.lastState).toBe('unknown');
+    expect(state?.currentEpisodeId).toBe(opened.episodeId);
+  });
+
+  it('a continuing breach whose escalation alert is owed still asks for it', async () => {
+    const f = await fixture();
+    const monitorId = await seedMonitor({ orgId: f.orgA });
+    createdMonitorIds.push(monitorId);
+    const t0 = new Date(Date.now() - 60 * 60 * 1000);
+
+    const opened = await evaluateAt(monitorId, f.deviceA, f.orgA, 'breach', t0);
+    // A latch whose requires-human alert was never raised.
+    await getTestDb().update(monitorDeviceState)
+      .set({ escalatedAt: t0, escalationAlertId: null, responsesPaused: true })
+      .where(and(eq(monitorDeviceState.monitorId, monitorId), eq(monitorDeviceState.deviceId, f.deviceA)));
+
+    const retry = await evaluateAt(monitorId, f.deviceA, f.orgA, 'breach', minutes(t0, 1));
+    expect(retry.episodeId).toBe(opened.episodeId);
+    expect(retry.needsEscalationAlert).toBe(true);
+    expect(retry.responsesPaused).toBe(true);
+    expect((await stateFor(monitorId, f.deviceA))?.lastEvaluatedAt?.getTime()).toBe(minutes(t0, 1).getTime());
+  });
+
+  it('a breach after a detach (last_state breach, no open episode) opens a fresh episode', async () => {
+    const f = await fixture();
+    const monitorId = await seedMonitor({ orgId: f.orgA });
+    createdMonitorIds.push(monitorId);
+    const t0 = new Date(Date.now() - 60 * 60 * 1000);
+
+    const first = await evaluateAt(monitorId, f.deviceA, f.orgA, 'breach', t0);
+    await withDbAccessContext(SYSTEM_CTX, () => detachMonitorFromDevice(monitorId, f.deviceA, minutes(t0, 1)));
+    const detached = await stateFor(monitorId, f.deviceA);
+    expect(detached?.lastState).toBe('breach');
+    expect(detached?.currentEpisodeId).toBeNull();
+
+    const reopened = await evaluateAt(monitorId, f.deviceA, f.orgA, 'breach', minutes(t0, 2));
+    expect(reopened.episodeOpened).toBe(true);
+    expect(reopened.episodeId).not.toBe(first.episodeId);
+  });
+
+  describe('a concurrent evaluation of the same pair', () => {
+    /**
+     * Runs a breach evaluation in its own context and holds that transaction
+     * open (row lock held, episode inserted, nothing committed) until
+     * `release` is called — the interleaving a sweep job and an on-demand
+     * evaluate-device job of the same device can produce.
+     */
+    function heldBreach(monitorId: string, deviceId: string, orgId: string, now: Date) {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let evaluated!: () => void;
+      let failed!: (error: unknown) => void;
+      const ready = new Promise<void>((resolve, reject) => { evaluated = resolve; failed = reject; });
+      const done = withDbAccessContext(SYSTEM_CTX, async () => {
+        try {
+          const result = await recordMonitorEvaluation({ monitor: monitorArg(monitorId), deviceId, orgId, observation: 'breach', now });
+          evaluated();
+          await gate;
+          return result;
+        } catch (error) {
+          failed(error);
+          throw error;
+        }
+      });
+      return { ready, release, done };
+    }
+
+    /** Resolves once some session of this database is waiting on a lock. */
+    async function someoneWaitsOnALock(timeoutMs = 10_000): Promise<void> {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const rows = await getTestDb().execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if (((rows as unknown as Array<{ n: number }>)[0]?.n ?? 0) > 0) return;
+        if (Date.now() > deadline) throw new Error('no session reached a lock wait');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+
+    function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+      return Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what} did not finish within ${ms}ms`)), ms)),
+      ]);
+    }
+
+    it('an unchanged ok does not wait for a breach that is opening an episode; the next ok closes it', async () => {
+      const f = await fixture();
+      const monitorId = await seedMonitor({ orgId: f.orgA });
+      createdMonitorIds.push(monitorId);
+      const t0 = new Date(Date.now() - 2 * 60 * 1000);
+      await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', t0);
+
+      const breach = heldBreach(monitorId, f.deviceA, f.orgA, minutes(t0, 1));
+      let ok;
+      try {
+        await breach.ready;
+        // The locked path's FOR UPDATE would block here until the breach
+        // committed. The fast path answers from the committed (still healthy)
+        // row instead, so it must finish while the breach is still held.
+        ok = await within(evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 1)), 5_000, 'the unchanged ok');
+      } finally {
+        breach.release();
+      }
+      expect(ok).toEqual({
+        episodeId: null, episodeOpened: false, episodeClosed: false, episodesInWindow: 0,
+        latched: false, needsEscalationAlert: false, responsesPaused: false,
+      });
+      const opened = await breach.done;
+      expect(opened.episodeOpened).toBe(true);
+      expect((await stateFor(monitorId, f.deviceA))?.currentEpisodeId).toBe(opened.episodeId);
+
+      // The next ok sees a changed state, takes the lock and closes it.
+      const next = await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 2));
+      expect(next.episodeClosed).toBe(true);
+      expect((await stateFor(monitorId, f.deviceA))?.currentEpisodeId).toBeNull();
+    });
+
+    it('a stale-time refresh never stamps a row the concurrent breach changed', async () => {
+      const f = await fixture();
+      const monitorId = await seedMonitor({ orgId: f.orgA });
+      createdMonitorIds.push(monitorId);
+      const t0 = new Date(Date.now() - 60 * 60 * 1000);
+      await evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', t0);
+
+      // The breach stamps t0+1, which is STILL older than the ok's cutoff
+      // (t0+31 − 10 min), so the time guard alone would let the refresh
+      // through: only the last_state / current_episode_id guards stop it.
+      const breachAt = minutes(t0, 1);
+      const breach = heldBreach(monitorId, f.deviceA, f.orgA, breachAt);
+      let ok;
+      try {
+        await breach.ready;
+        // last_evaluated_at (t0) is stale, so this ok tries its guarded
+        // refresh. That UPDATE waits on the breach's row lock, then re-checks
+        // its guard against the committed breach row and matches nothing.
+        ok = evaluateAt(monitorId, f.deviceA, f.orgA, 'ok', minutes(t0, 31));
+        await someoneWaitsOnALock();
+      } finally {
+        breach.release();
+      }
+      await breach.done;
+      expect((await ok)?.episodeId).toBeNull();
+
+      const state = await stateFor(monitorId, f.deviceA);
+      expect(state?.lastState).toBe('breach');
+      expect(state?.currentEpisodeId).not.toBeNull();
+      expect(state?.lastEvaluatedAt?.getTime()).toBe(breachAt.getTime());
+    });
   });
 });
 

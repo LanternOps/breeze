@@ -702,6 +702,45 @@ describe('notifyUser', () => {
     expect(h.deliverInApp).toHaveBeenCalledWith(expect.objectContaining({ orgId: null, priority: 'normal', link: '/ai/wisp/thread/t1', dedupeKey: expect.stringMatching(/^wisp\.digest:t1:/) }));
   });
 
+  describe('digest link override (#12956)', () => {
+    const digest: NudgePayload = { ...payload, kind: 'digest', concernId: null, approvalIntentId: null, deepLink: 'breeze://wisp/thread/t1' };
+    const review = '/ai/wisp/thread/t1#review=c2,c1';
+
+    it('a relative link override is the in-app row link and the post link; the mobile deepLink is untouched', async () => {
+      queue([threadRow], deviceRows);
+      await notifyUser({ ...digest, link: review });
+      expect(h.deliverInApp).toHaveBeenCalledWith(expect.objectContaining({
+        link: review,
+        deepLink: 'breeze://wisp/thread/t1',
+        post: expect.objectContaining({ kind: 'digest', link: review }),
+      }));
+    });
+
+    it('with the in-app channel off the post still carries the override', async () => {
+      queue([threadRow], deviceRows);
+      h.loadNudgePrefs.mockResolvedValue(P({ channels: { inApp: false, push: false } }));
+      h.recordThreadPost.mockResolvedValue({ created: true, id: 'post1' });
+      await notifyUser({ ...digest, link: review });
+      expect(h.recordThreadPost).toHaveBeenCalledWith(expect.objectContaining({ kind: 'digest', link: review }));
+    });
+
+    it.each(['https://evil.example/x', '//evil.example', 'javascript:alert(1)', '/ai/wisp/thread/t1 x', '', `/${'a'.repeat(500)}`])(
+      'an absolute, protocol-relative or malformed override %j is refused before anything is written',
+      async (bad) => {
+        queue([threadRow], deviceRows);
+        await expect(notifyUser({ ...digest, link: bad })).rejects.toThrow(/link/);
+        expect(h.deliverInApp).not.toHaveBeenCalled();
+        expect(h.recordThreadPost).not.toHaveBeenCalled();
+        expect(h.dispatchPushToTokens).not.toHaveBeenCalled();
+      },
+    );
+
+    it('a link override on any kind other than digest is refused', async () => {
+      await expect(notifyUser({ ...payload, link: review })).rejects.toThrow(/carries no link/);
+      expect(h.deliverInApp).not.toHaveBeenCalled();
+    });
+  });
+
   it('brief payload carries its sections into the in-app row and keys on the local date', async () => {
     queue([threadRow], deviceRows);
     const sections = [{ heading: 'Needs you', lines: ['Approve the patch'] }];

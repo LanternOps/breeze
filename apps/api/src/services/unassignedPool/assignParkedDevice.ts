@@ -13,7 +13,8 @@
  *   5. an unlocked licensed-capacity preview (refuse before spending a grant);
  *   6. the step-up grant (single: consumed here; bulk: consumed once for the
  *      batch before the first transaction, actor assurance re-locked here);
- *   7. the shared org-move engine, via 'pool_assignment';
+ *   7. the shared org-move engine, via 'pool_assignment', then the request
+ *      for the device's real mTLS certificate (#8318 spec §10.4);
  *   8. licensed-capacity admission under the partner row lock (assignment is
  *      when capacity is consumed; last, so that lock is held only to commit);
  *   9. the `assigned` ledger row.
@@ -66,6 +67,7 @@ import { isParkedDeviceExpired } from './limits';
 import {
   findIdentityCollisions,
   lockDeviceForAssignment,
+  requestCertificateRenewalAfterAssignment,
   lockLiveUserSession,
   lockPartnerHoldingArea,
   lockTargetOrg,
@@ -75,6 +77,7 @@ import {
 } from './assignParkedDeviceSteps';
 import { devicePoolAssignmentEvents } from '../../db/schema';
 import { scheduleTicketLinkRemovalNotes } from '../ticketLinkMoveNotes';
+import { auditEndedAdmissions } from '../deviceGroupAdmissionEnd';
 import type { DevicePoolAssignmentMethod } from '../../db/schema/devicePoolAssignmentEvents';
 
 export type ParkedAssignRefusalCode =
@@ -307,6 +310,9 @@ async function assignInTransaction(
     via: 'pool_assignment',
   });
 
+  // #8318 spec §10.4: the parked certificate gives way to the target org's.
+  await requestCertificateRenewalAfterAssignment(tx, device.id);
+
   // Assignment is the moment the device starts consuming licensed capacity.
   // Admitted LAST, after the move: the partner row lock this takes (FOR
   // UPDATE, shared with every enrollment and provisioning path of the
@@ -441,6 +447,8 @@ function afterCommit(
   // left the holding org. Committed already; scheduled through the commit-only
   // queue so a context still held by the caller is respected.
   safely(item.deviceId, 'ticket link notes', () => scheduleTicketLinkRemovalNotes(committed.move.removedTicketLinks));
+  // #13824: the group admissions the move ended.
+  safely(item.deviceId, 'admission end audit', () => auditEndedAdmissions(committed.move.endedAdmissions, 'device_org_move'));
 
   safely(item.deviceId, 'audit', () => {
     const { customFieldRehome, removedConfigPolicyAssignments } = committed.move;

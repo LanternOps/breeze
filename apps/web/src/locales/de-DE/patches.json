@@ -352,6 +352,10 @@
     "title": "Patch-Management",
     "description": "Updateringe, Freigaben, Compliance und Patch-Bereitstellungen verwalten.",
     "ringScopeHint": "Updateringe werden auf Partnerebene verwaltet",
+    "partnerWideAccess": {
+      "approvals": "Zum Genehmigen, Ablehnen oder Zurückstellen von Patches ist Zugriff auf alle Organisationen erforderlich.",
+      "rings": "Zum Erstellen, Bearbeiten oder Löschen von Updateringen ist Zugriff auf alle Organisationen erforderlich."
+    },
     "loadingRings": "Updateringe werden geladen...",
     "tabs": {
       "compliance": "Compliance",
@@ -493,7 +497,8 @@
       "ring_unavailable": "Übersprungen: Der Update-Ring wurde gelöscht oder deaktiviert, bevor dieses Gerät an der Reihe war.",
       "all_managed_by_vendor_updates": "Übersprungen: Alle ausstehenden Updates dieses Geräts werden von Hersteller-Updates verwaltet, eine Freigabe ist nicht nötig.",
       "requested_patches_not_eligible": "Übersprungen: Keines der für diesen Job ausgewählten Updates kann nach der aktuellen Update-Richtlinie auf diesem Gerät installiert werden.",
-      "invalid_patch_ids": "Übersprungen: Die Liste der für diesen Job ausgewählten Updates war ungültig, daher wurde nichts installiert."
+      "invalid_patch_ids": "Übersprungen: Die Liste der für diesen Job ausgewählten Updates war ungültig, daher wurde nichts installiert.",
+      "requested_patches_no_longer_eligible": "Vor der Zustellung abgebrochen: Mindestens eines der für diesen Job ausgewählten Updates ist auf diesem Gerät nicht mehr zulässig. Führen Sie die Installation erneut aus, um die weiterhin zulässigen Updates zu installieren."
     },
     "errors": {
       "load": "Patch-Job konnte nicht geladen werden"
@@ -569,6 +574,7 @@
     "featureUpdates": {
       "title": "Windows-Funktionsupdates",
       "description": "Ob Geräte in diesem Ring Windows-Funktionsversionen erhalten (zum Beispiel 25H2). Breeze installiert sie nur über die Freigaberegeln unten; fügen Sie eine Überschreibung für Funktionsupdates hinzu, um sie automatisch freizugeben.",
+      "windowsOnly": "Diese Einstellungen gelten für Windows. macOS-Hauptversions-Upgrades erfordern immer eine manuelle Freigabe.",
       "modeBlock": "Blockieren",
       "modeAllow": "Neueste Version zulassen",
       "modePin": "An eine Version anheften",

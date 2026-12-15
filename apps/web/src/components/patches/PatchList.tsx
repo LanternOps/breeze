@@ -67,6 +67,14 @@ export type Patch = {
   packageId?: string | null;
   /** When the catalog first imported the patch (patches.created_at). */
   firstSeenAt?: string;
+  /**
+   * Patch category ('security', 'feature', ...). Both list endpoints send
+   * the effective category: the shared value, else a device report. The
+   * catalog list reads the caller's devices and returns 'feature' if any of
+   * them reported it (#13576); the ring patches list reads the ring's devices
+   * and returns the most recent report.
+   */
+  category?: string | null;
 };
 
 type PatchListProps = {
@@ -80,6 +88,10 @@ type PatchListProps = {
   onUnapprove?: (patch: Patch) => void;
   onBulkApprove?: (patchIds: string[]) => Promise<void>;
   onBulkDecline?: (patchIds: string[]) => Promise<void>;
+  /** Set when the viewer may read patches but not approve, decline or defer
+   *  them (#14047): bulk approve/decline and row Unapprove render disabled,
+   *  with this as the reason in their title. */
+  approvalDisabledReason?: string;
   /** Initial rows-per-page; user can change it via the page-size selector. */
   initialPageSize?: number;
   loading?: boolean;
@@ -171,6 +183,7 @@ export default function PatchList({
   onUnapprove,
   onBulkApprove,
   onBulkDecline,
+  approvalDisabledReason,
   initialPageSize = DEFAULT_PAGE_SIZE,
   loading,
   error,
@@ -495,8 +508,10 @@ export default function PatchList({
             <button
               type="button"
               onClick={() => onUnapprove(patch)}
+              disabled={approvalDisabledReason !== undefined}
+              title={approvalDisabledReason}
               data-testid={`patch-row-${patch.id}-unapprove`}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <XCircle className="h-3.5 w-3.5" />
               {t('patchList.actions.unapprove')}
@@ -660,9 +675,10 @@ export default function PatchList({
             <button
               type="button"
               onClick={handleBulkApprove}
-              disabled={bulkLoading}
+              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.approveCount', { count: selectedApprovableIds.length })}
@@ -672,9 +688,10 @@ export default function PatchList({
             <button
               type="button"
               onClick={handleBulkDecline}
-              disabled={bulkLoading}
+              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.declineCount', { count: selectedDeclinableIds.length })}

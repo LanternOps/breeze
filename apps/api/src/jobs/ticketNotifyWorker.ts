@@ -4,6 +4,7 @@
  * Consumes the `ticket-events` BullMQ queue and fans out in-app and email
  * notifications according to Phase 1 rules (spec §3):
  *   - ticket.assigned / ticket.created (with assignee) → in-app + email to assignee
+ *   - ticket.requester_replied → in-app + eligible mobile devices, no email
  *   - ticket.commented (isPublic) → email to requester
  *   - ticket.status_changed → resolved → email to requester
  *   - ticket.sla_breached → in-app + email to assignee
@@ -27,19 +28,26 @@
  * after the context exits.
  */
 
-import { Worker, type Job } from 'bullmq';
+import { createHash } from 'node:crypto';
+import { DelayedError, Worker, type Job } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
+import { customerTicketNumber } from '@breeze/shared';
 import * as dbModule from '../db';
-import { organizations, partners, tickets, ticketComments, devices, ticketStatuses } from '../db/schema';
+import { getTicket, getOrgName, resolveCurrentTicketPartner } from './ticketNotificationLookups';
+import { partners, tickets, ticketComments, devices, ticketStatuses } from '../db/schema';
 import { getEmailService } from '../services/email';
 import { escapeHtml, renderButton, renderLayout, renderParagraph } from '../services/emailLayout';
 import { renderPartnerEmail, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
 import { resolveCommentNotificationPortalHref } from '../services/inboundEmail/commentNotificationPortalHref';
 import { buildThreadingHeaders, partnerInboundAddress, ticketThreadAnchor } from '../services/inboundEmail/outboundThreading';
+import { customerReplyRecipient, GRAPH_REPLY_RECIPIENTS_PINNED } from '../services/ticketMailbox/customerReplyRecipient';
+import { collectAiReplyEmail } from './ticketAiReplyMail';
 import { resolveOutboundMailbox } from '../services/ticketMailbox/resolveOutboundMailbox';
 import { sendThreadedReply, sendNewMail } from '../services/ticketMailbox/graphReplySender';
 import { requesterReplyAddress } from '../services/inboundEmail/requesterReplyAddress';
 import { replyBodyHtml } from './ticketReplyBody';
+import { collectRequesterReplyNotifications } from './ticketRequesterReplyNotify';
+import { readAssistPresenceHolder } from '../services/assistRequests/presence';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { TICKET_EVENTS_QUEUE, type TicketEvent } from '../services/ticketEvents';
@@ -57,7 +65,8 @@ import { buildTicketPush, dispatchPushToTokens } from '../services/expoPush';
 import { sendPushoverNotification, validatePushoverConfig, type PushoverConfig, type PushoverNotificationPayload } from '../services/notificationSenders';
 import { applyPartnerPushoverDefaults, readPartnerPushoverDefaults } from '../services/partnerPushoverDefaults';
 import { loadUserPushoverKey } from '../services/ticketPushover';
-import type { AlertSeverity } from '../services/email';
+import type { AlertSeverity, EmailSendHeldError, SendTrigger } from '../services/email';
+import { heldSendDecision, isEmailSendHeldError, logHeldSendDropped } from '../services/emailDomains/heldSend';
 import {
   admitPush,
   assertSamePartner,
@@ -103,6 +112,8 @@ interface EmailPayloadBase {
   // autoresponse sets it: its template subject carries the ticket token (#12200).
   // Technician replies deliberately keep `RE:`.
   threadedReplyUsesSubject?: boolean;
+  /** W07 (#4176): a published AI reply; it may never use an unpinned Graph lane. */
+  aiReply?: boolean;
 }
 
 /**
@@ -114,19 +125,15 @@ interface EmailPayloadBase {
  */
 type EmailPayloadSender =
   | { purpose: 'ticket.staff_notification' }
-  | { purpose: 'ticket.customer_notification'; partnerId: string | null; partnerName: string | null };
+  | {
+      purpose: 'ticket.customer_notification';
+      /** Who caused this mail (#12249). Only the inbound autoresponse is external. */
+      trigger: SendTrigger;
+      partnerId: string | null;
+      partnerName: string | null;
+    };
 
 type EmailPayload = EmailPayloadBase & EmailPayloadSender;
-
-async function getTicket(ticketId: string) {
-  const rows = await db.select().from(tickets).where(eq(tickets.id, ticketId)).limit(1);
-  return rows[0] ?? null;
-}
-
-async function getOrgName(orgId: string): Promise<string> {
-  const rows = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId)).limit(1);
-  return rows?.[0]?.name ?? '';
-}
 
 function dashboardBaseUrl(): string {
   return (process.env.DASHBOARD_URL || process.env.PUBLIC_APP_URL || 'http://localhost:4321').replace(/\/+$/, '');
@@ -310,8 +317,8 @@ async function loadRequesterMailContext(ticket: TicketRow): Promise<RequesterMai
 async function composeLaidOutRequesterMail(
   ticket: TicketRow,
   id: 'ticket_comment_notification' | 'ticket_resolved',
-  opts?: { replyHtml?: string; context?: RequesterMailContext },
-): Promise<{ html: string; subject: string; replyTo: string | undefined; partnerName: string | null }> {
+  opts?: { replyHtml?: string; context?: RequesterMailContext; bodyBeforeCta?: string },
+): Promise<{ html: string; subject: string; replyTo: string | undefined; fullMessageReply: boolean; partnerName: string | null }> {
   const { href, hasPortalUser, partner, orgName } = opts?.context ?? await loadRequesterMailContext(ticket);
   const replyHtml = id === 'ticket_comment_notification' ? opts?.replyHtml : undefined;
   const rendered = renderPartnerEmail({
@@ -319,7 +326,7 @@ async function composeLaidOutRequesterMail(
     ...(replyHtml ? { variant: 'with_reply', bodyBeforeCta: replyHtml } : {}),
     custom: asPartnerEmailCustom(partner.emailTemplates?.[id]),
     vars: {
-      ticket_number: ticket.ticketNumber ?? '',
+      ticket_number: customerTicketNumber(ticket),
       ticket_subject: ticket.subject ?? '',
       requester_name: ticket.submitterName ?? '',
       requester_email: ticket.submitterEmail ?? '',
@@ -331,27 +338,19 @@ async function composeLaidOutRequesterMail(
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     ticketSubject: ticket.subject,
+    // W07 (#4176): the locked AI reply disclosure block (notice mode). Never
+    // set together with replyHtml: an AI reply's text already ends with it.
+    ...(!replyHtml && opts?.bodyBeforeCta ? { bodyBeforeCta: opts.bodyBeforeCta } : {}),
   });
   return {
     html: rendered.html,
     subject: rendered.subject,
     replyTo: partner.replyTo,
+    fullMessageReply: partner.inbound?.fullMessageReply === true,
     partnerName: partner.name.trim() || null,
   };
-}
-
-async function resolveCurrentTicketPartner(
-  ticket: { partnerId?: string | null; orgId: string },
-  testFixtureFallback?: string | null
-): Promise<string | null> {
-  if (ticket.partnerId) return ticket.partnerId;
-  // Production full-row selects always include partnerId. This fallback keeps
-  // older narrow unit fixtures compatible without weakening runtime behavior.
-  if (ticket.partnerId === undefined) return testFixtureFallback ?? null;
-  const rows = await db.select({ partnerId: organizations.partnerId }).from(organizations).where(eq(organizations.id, ticket.orgId)).limit(1);
-  return rows[0]?.partnerId ?? null;
 }
 
 /** Resolved once per event; collected results are sent after the context exits. */
@@ -560,11 +559,11 @@ async function collectRequesterEmail(
   // Run the guard first so the resolved freshness check retries even when we
   // later skip send (missing submitterEmail).
   beforeSend?.(ticket);
-  if (!ticket.submitterEmail) return [];
-  // The requester's reply address: the Reply-To stored on the ticket's creating
-  // inbound row, else submitterEmail (email-first replies W1). submitterEmail
-  // stays the identity used for the portal link and the template variables.
-  const to = await requesterReplyAddress(ticket);
+  // The one recipient seam the AI reply gate also reads (#4176 W07): the
+  // Reply-To stored on the ticket's creating inbound row, else submitterEmail
+  // (email-first replies W1). submitterEmail stays the identity used for the
+  // portal link and the template variables.
+  const to = await customerReplyRecipient(ticket);
   if (!to) return [];
 
   // Customer-facing reply routing: if this partner has a connected M365 mailbox, send
@@ -580,6 +579,7 @@ async function collectRequesterEmail(
       html: composed.html,
       graphMailbox,
       purpose: 'ticket.customer_notification',
+      trigger: 'internal',
       partnerId: ticket.partnerId ?? null,
       partnerName: composed.partnerName,
     }];
@@ -659,6 +659,7 @@ async function collectRequesterEmail(
     headers,
     graphMailbox,
     purpose: 'ticket.customer_notification',
+    trigger: 'internal',
     partnerId: ticket.partnerId ?? null,
     partnerName: composed.partnerName,
   }];
@@ -738,7 +739,7 @@ async function collectMergeNotifications(
     id: 'ticket_merged',
     custom: asPartnerEmailCustom(partner.emailTemplates?.ticket_merged),
     vars: {
-      ticket_number: String(sourceLabel),
+      ticket_number: customerTicketNumber(source),
       ticket_subject: source.subject ?? '',
       requester_name: source.submitterName ?? '',
       requester_email: source.submitterEmail,
@@ -746,13 +747,13 @@ async function collectMergeNotifications(
       partner_name: partner.name,
       portal_url: href,
       email_only_hint: hasPortalUser ? '' : EMAIL_ONLY_HINT,
-      merged_into_number: String(label),
+      merged_into_number: customerTicketNumber(survivor),
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
     // The SOURCE's number and subject: the requester knows that ticket, and a
     // reply's subject token resolves through the merge to the survivor (§3.8).
-    ticketNumber: String(sourceLabel),
+    ticketNumber: customerTicketNumber(source),
     ticketSubject: source.subject,
   });
   // A unique Message-ID under the survivor; In-Reply-To/References = the
@@ -769,6 +770,7 @@ async function collectMergeNotifications(
     replyTo: partner.replyTo,
     headers: Object.keys(built).length > 0 ? built : undefined,
     purpose: 'ticket.customer_notification',
+    trigger: 'internal',
     partnerId: partnerId ?? null,
     partnerName: partner.name.trim() || null,
   }];
@@ -802,7 +804,7 @@ async function collectAutoresponse(
       body: partner.inbound?.autoresponseBody ?? null,
     },
     vars: {
-      ticket_number: ticket.ticketNumber ?? '',
+      ticket_number: customerTicketNumber(ticket),
       ticket_subject: ticket.subject ?? event.payload.subject,
       requester_name: ticket.submitterName ?? '',
       requester_email: event.payload.to,
@@ -810,7 +812,7 @@ async function collectAutoresponse(
       partner_name: partner.name,
     },
     brandName: partner.name,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     ticketSubject: event.payload.subject,
   });
 
@@ -833,6 +835,8 @@ async function collectAutoresponse(
     graphMailbox,
     threadedReplyUsesSubject: true,
     purpose: 'ticket.customer_notification',
+    // External (#12249): an inbound email from anyone caused this acknowledgement.
+    trigger: 'external',
     partnerId: ticket.partnerId ?? null,
     partnerName: partner.name.trim() || null,
   }];
@@ -938,7 +942,23 @@ async function collectSlaBreachNotification(
  * Core handler: runs DB work inside the system context, collects email payloads,
  * then sends emails after the context exits.
  */
-export async function handleTicketEvent(event: TicketEvent, jobId?: string): Promise<void> {
+/**
+ * A customer mail in this event was HELD (#12249). Carries the keys of the
+ * payloads that did go out, so the rescheduled re-run sends only the rest.
+ */
+export class TicketMailHeldError extends Error {
+  constructor(readonly held: EmailSendHeldError, readonly deliveredKeys: string[]) {
+    super('ticket mail held');
+    this.name = 'TicketMailHeldError';
+  }
+}
+
+export interface HandleTicketEventOptions {
+  /** Payload keys delivered by an earlier run of this job before a hold (#12249). */
+  alreadyDelivered?: ReadonlySet<string>;
+}
+
+export async function handleTicketEvent(event: TicketEvent, jobId?: string, opts: HandleTicketEventOptions = {}): Promise<void> {
   // W07 (#3901): the dedupe anchor. Jobs queued before eventId shipped lack it,
   // so fall back to the BullMQ job id (stable across that job's retries).
   const eventId = event.eventId ?? jobId ?? `legacy:${event.ticketId}:${event.type}`;
@@ -947,8 +967,15 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string): Pro
   let pushover: Collected['pushover'];
   let approvalThrottle: ApprovalCollected['throttle'] = null;
 
+  // Snapshot Redis presence before acquiring the collection transaction.
+  const holder = event.type === 'ticket.requester_replied' ? await readAssistPresenceHolder(event.ticketId) : null;
   await runWithSystemDbAccess(async () => {
     switch (event.type) {
+      case 'ticket.requester_replied': {
+        const collected = await collectRequesterReplyNotifications(event, eventId, { presenceHolderUserId: holder?.userId });
+        pending = collected.pushes;
+        return;
+      }
       case 'ticket.created':
       case 'ticket.assigned': {
         const assigneeId = event.payload.assigneeId;
@@ -981,6 +1008,24 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string): Pro
         // body/subject stays content-free (see ticketNotifyWorker.leak.test.ts).
         // Skip requester email for inbound comments — the comment originated FROM the
         // requester's email, so echoing it back would create a mail loop.
+        // W07 (#4176): a published AI reply goes to the intent's pinned
+        // recipient with the disclosure, never through the lane default.
+        if (event.payload.aiReplyIntentId) {
+          if (event.payload.isPublic && !event.payload.inbound) {
+            emailPayloads = await collectAiReplyEmail(event, {
+              getTicket,
+              compose: (ticket, opts) => composeLaidOutRequesterMail(ticket, 'ticket_comment_notification', {
+                ...(opts.bodyBeforeCta ? { bodyBeforeCta: opts.bodyBeforeCta } : {}),
+                ...(opts.replyText ? { replyHtml: replyBodyHtml(opts.replyText) } : {}),
+              }),
+              threadingHeaders: (ticketId, commentId) => {
+                const built = buildThreadingHeaders({ ticketId, commentId });
+                return Object.keys(built).length > 0 ? built : undefined;
+              },
+            });
+          }
+          return;
+        }
         if (event.payload.isPublic && !event.payload.inbound) {
           emailPayloads = await collectRequesterEmail(event, event.payload.commentId);
         }
@@ -1051,7 +1096,7 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string): Pro
         return;
       }
       default: {
-        const _exhaustive: never = event as never;
+        const _exhaustive: never = event;
         console.warn('[TicketNotify] Unhandled event type:', (_exhaustive as TicketEvent).type);
       }
     }
@@ -1083,7 +1128,15 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string): Pro
   }
 
   // Send emails OUTSIDE the DB context to avoid idle-in-transaction pool poison (#1105).
-  const delivery = await sendEmailPayloads(emailPayloads);
+  const delivery = await sendEmailPayloads(emailPayloads, opts.alreadyDelivered);
+
+  // #12249: a held mail is rescheduled by processTicketEventJob, not retried
+  // here. Release an approval claim first: the re-run must be able to claim it
+  // again, and the delivered keys stop it re-sending what already went out.
+  if (delivery.held) {
+    if (approvalThrottle) await releaseApprovalMail(approvalThrottle, eventId);
+    throw new TicketMailHeldError(delivery.held, delivery.deliveredKeys);
+  }
 
   // Approval mail is best-effort per recipient, so a failure would otherwise
   // be swallowed while the throttle claim stays held — and the approver would
@@ -1128,14 +1181,37 @@ function approvalMailPayload(m: ApprovalMail): EmailPayload {
     html: m.html,
     bestEffort: true,
     purpose: 'ticket.customer_notification',
+    trigger: 'internal',
     partnerId: m.partnerId,
     partnerName: m.partnerName,
   };
 }
 
+/**
+ * Identifies a payload across a rescheduled re-run of the same job (#12249).
+ * Hashed: the key is stored in the job's Redis data, which outlives the job,
+ * and must not carry the recipient address or the ticket subject.
+ */
+export function ticketPayloadKey(p: { purpose: string; to: string; subject: string }): string {
+  return createHash('sha256').update([p.purpose, p.to, p.subject].join('\n')).digest('hex');
+}
+
+interface EmailDelivery {
+  attempted: number;
+  delivered: number;
+  deliveredKeys: string[];
+  /** The first held send (#12249). A held payload never throws out of the loop. */
+  held: EmailSendHeldError | null;
+}
+
 /** `delivered` counts payloads handed to a transport; a missing transport or a swallowed best-effort error is not delivered. */
-async function sendEmailPayloads(emailPayloads: EmailPayload[]): Promise<{ attempted: number; delivered: number }> {
-  if (emailPayloads.length === 0) return { attempted: 0, delivered: 0 };
+async function sendEmailPayloads(
+  emailPayloads: EmailPayload[],
+  alreadyDelivered: ReadonlySet<string> = new Set(),
+): Promise<EmailDelivery> {
+  const deliveredKeys: string[] = [];
+  let held: EmailSendHeldError | null = null;
+  if (emailPayloads.length === 0) return { attempted: 0, delivered: 0, deliveredKeys, held };
   let delivered = 0;
   // getEmailService() may be null (no platform transport configured). Graph payloads
   // must still send in that case, so the null-guard moved inside the loop's EmailService
@@ -1144,6 +1220,11 @@ async function sendEmailPayloads(emailPayloads: EmailPayload[]): Promise<{ attem
 
   for (const payload of emailPayloads) {
     const send = async (): Promise<boolean> => {
+      // W07 (#4176): last line of defence. collectAiReplyEmail withholds an AI
+      // reply on an unpinned Graph lane, so this never fires in practice.
+      if (payload.aiReply && payload.graphMailbox && !GRAPH_REPLY_RECIPIENTS_PINNED) {
+        throw new Error('AI reply refused on a Graph lane whose recipients are not pinned');
+      }
       // Customer-facing reply via the partner's connected M365 mailbox (Graph).
       if (payload.graphMailbox) {
         const { tenantId, mailbox, originalMessageId } = payload.graphMailbox;
@@ -1173,6 +1254,7 @@ async function sendEmailPayloads(emailPayloads: EmailPayload[]): Promise<{ attem
           replyTo: payload.replyTo,
           headers: payload.headers,
           purpose: 'ticket.customer_notification',
+          trigger: payload.trigger,
           partnerId: payload.partnerId,
           partnerName: payload.partnerName,
         });
@@ -1189,28 +1271,84 @@ async function sendEmailPayloads(emailPayloads: EmailPayload[]): Promise<{ attem
       return true;
     };
 
-    if (payload.bestEffort) {
-      try {
-        if (await send()) delivered += 1;
-      } catch (err) {
-        console.error('[TicketNotify] email send failed', err instanceof Error ? err.message : err);
+    const key = ticketPayloadKey(payload);
+    if (alreadyDelivered.has(key)) {
+      // Sent by an earlier run of this job, before a hold rescheduled it.
+      delivered += 1;
+      deliveredKeys.push(key);
+      continue;
+    }
+    try {
+      if (payload.bestEffort) {
+        try {
+          if (await send()) { delivered += 1; deliveredKeys.push(key); }
+        } catch (err) {
+          if (isEmailSendHeldError(err)) throw err;
+          console.error('[TicketNotify] email send failed', err instanceof Error ? err.message : err);
+        }
+      } else {
+        // Non-best-effort: let throw bubble up so BullMQ can retry.
+        if (await send()) { delivered += 1; deliveredKeys.push(key); }
       }
-    } else {
-      // Non-best-effort: let throw bubble up so BullMQ can retry.
-      if (await send()) delivered += 1;
+    } catch (err) {
+      // A held send is not a failure to retry in seconds: note it, carry on
+      // with the other payloads, and let the job reschedule (#12249).
+      if (!isEmailSendHeldError(err)) throw err;
+      held ??= err;
     }
   }
-  return { attempted: emailPayloads.length, delivered };
+  return { attempted: emailPayloads.length, delivered, deliveredKeys, held };
 }
 
-let worker: Worker<TicketEvent> | null = null;
+/**
+ * The longest a held customer mail waits (#12249): one full UTC day plus the
+ * retry spread, so a mail held just after midnight still gets the next window.
+ * Past it the mail is dropped with a logged reason; ticket mail older than
+ * that would be noise, not news.
+ */
+export const TICKET_HELD_MAX_AGE_MS = 26 * 60 * 60 * 1000;
+
+type TicketEventJobData = TicketEvent & { heldDeliveredKeys?: string[] };
+
+/**
+ * The worker's processor. A held mail moves the job to the held error's
+ * retryAt (moveToDelayed + DelayedError: no attempt is spent) while the job is
+ * younger than TICKET_HELD_MAX_AGE_MS, recording what already went out; past
+ * that it completes with a logged drop. Every other error keeps BullMQ's
+ * normal retry.
+ */
+export async function processTicketEventJob(job: Job<TicketEventJobData>, token: string | undefined): Promise<void> {
+  const alreadyDelivered = new Set(job.data.heldDeliveredKeys ?? []);
+  try {
+    await handleTicketEvent(job.data, job.id, { alreadyDelivered });
+  } catch (err) {
+    if (!(err instanceof TicketMailHeldError)) throw err;
+    const decision = heldSendDecision(err.held, { firstAttemptAt: job.timestamp, maxAgeMs: TICKET_HELD_MAX_AGE_MS });
+    if (decision.action === 'drop') {
+      logHeldSendDropped('ticketNotifyWorker', err.held, {
+        jobId: job.id, ticketId: job.data.ticketId, eventType: job.data.type, dropReason: decision.reason,
+      });
+      return;
+    }
+    // Without the lock token the job cannot be moved; the normal retry applies.
+    if (!token) throw err.held;
+    await job.updateData({ ...job.data, heldDeliveredKeys: [...new Set([...alreadyDelivered, ...err.deliveredKeys])] });
+    await job.moveToDelayed(decision.at.getTime(), token);
+    console.warn('[TicketNotify] held customer mail rescheduled', {
+      jobId: job.id, ticketId: job.data.ticketId, reason: err.held.reason, at: decision.at.toISOString(),
+    });
+    throw new DelayedError();
+  }
+}
+
+let worker: Worker<TicketEventJobData> | null = null;
 
 export function initializeTicketNotifyWorker(): Promise<void> {
   if (worker) return Promise.resolve();
 
-  worker = new Worker<TicketEvent>(
+  worker = new Worker<TicketEventJobData>(
     TICKET_EVENTS_QUEUE,
-    async (job: Job<TicketEvent>) => handleTicketEvent(job.data, job.id),
+    (job: Job<TicketEventJobData>, token?: string) => processTicketEventJob(job, token),
     { connection: getBullMQConnection(), concurrency: 5 }
   );
   attachWorkerObservability(worker, 'ticketNotifyWorker');

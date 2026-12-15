@@ -6,6 +6,7 @@ import {
   SERVICES_DIR,
   aiToolsSources,
   argCount,
+  axisReachingFunctions,
   blankComments,
   blankGuardedBlocks,
   delegatesToGuardedHelper,
@@ -230,6 +231,63 @@ function verifiedCrossFileDelegates(siteBlanked = false): string[] {
   return verified;
 }
 
+/**
+ * True when `body` CALLS the exact-device helper on a device id column:
+ * `deviceScopeCondition(<auth>, devices.id)` or `deviceScopeCondition(<auth>,
+ * <table>.deviceId)`. Stricter than `namesDeviceAxis`, which accepts a mention
+ * of any marker (an `auth.allowedDeviceIds` test names the list without
+ * narrowing anything by it). Used only for `SHARED_REACH_PREDICATES`, where
+ * the chain must end in that call.
+ */
+const DEVICE_HELPER_ON_DEVICE_ID = /\bdeviceScopeCondition\s*\(\s*[^,()]+,\s*(?:devices\.id|\w+\.deviceId)\s*\)/;
+
+function appliesDeviceHelperToDeviceId(body: string): boolean {
+  return DEVICE_HELPER_ON_DEVICE_ID.test(body);
+}
+
+/**
+ * Shared reach predicates: `[exported function, module path relative to this
+ * dir]`. A predicate of a shared access module that a tool's query applies in
+ * the same statement, so the REST routes and the tools keep ONE rule rather
+ * than a tool-local copy that can drift from it.
+ *
+ * Verified like `CROSS_FILE_GUARDED_DELEGATES`, never trusted on its word, but
+ * through the module's own chain (`axisReachingFunctions`): the predicate
+ * counts while it reaches, through same-file functions of its module, a CALL
+ * of the exact-device helper on a device id column
+ * (`appliesDeviceHelperToDeviceId`), not a mere mention of a device marker.
+ * Take that call out of the module and the predicate stops counting; take the
+ * predicate out of the tool's query and the call site is reported. Both are
+ * pinned by the tests below. Exact parity with the site suite's list.
+ */
+const SHARED_REACH_PREDICATES: ReadonlyArray<readonly [string, string]> = [
+  // The incident tools' admission (`findIncidentWithAccess`, `list_incidents`):
+  // `incidentAccessConditions` → `incidentDeviceReachCondition` →
+  // `deviceInReach` → `deviceScopeCondition` + `siteScopeCondition`, the same
+  // rule GET /incidents and GET /incidents/:id apply.
+  ['incidentAccessConditions', 'incidentAccess.ts'],
+  ['incidentDeviceReachCondition', 'incidentAccess.ts'],
+];
+
+/**
+ * @param siteBlanked as for `verifiedCrossFileDelegates`.
+ * @param mutate applied to each module source first (mutation controls only).
+ */
+function verifiedSharedReachPredicates(siteBlanked = false, mutate: (src: string) => string = (src) => src): string[] {
+  const verified: string[] = [];
+  for (const [fn, rel] of SHARED_REACH_PREDICATES) {
+    let src = mutate(blankComments(readFileSync(join(SERVICES_DIR, rel), 'utf8')));
+    if (siteBlanked) src = blankSiteGuarded(src);
+    if (axisReachingFunctions(src, appliesDeviceHelperToDeviceId).includes(fn)) verified.push(fn);
+  }
+  return verified;
+}
+
+/** The verified out-of-file helpers a table-scan call site may delegate to. */
+function tableScanHelpers(siteBlanked = false): string[] {
+  return [...verifiedCrossFileDelegates(siteBlanked), ...verifiedSharedReachPredicates(siteBlanked)];
+}
+
 const AI_TOOLS_SOURCES = aiToolsSources();
 
 /**
@@ -310,35 +368,53 @@ const DEVICE_TABLE_BASELINE: readonly string[] = [
   'aiToolsPerformance.ts:metricRollups#0',
 ];
 
+/**
+ * Scan ONE source string (comments already blanked), so a mutation control
+ * can drive the same pipeline as the live walk.
+ */
+function scanDeviceTableSource(
+  file: string,
+  src: string,
+  reachable: boolean,
+  crossFile: readonly string[],
+): { hits: string[]; total: number } {
+  const hits: string[] = [];
+  let total = 0;
+  // Ordinals and call-site discovery always come from the UN-blanked source so
+  // the two scans address the same sites by the same id.
+  const scanned = reachable ? blankSiteGuarded(src) : src;
+  const starts = windowStarts(scanned);
+  const helpers = [...guardedLocalHelpers(scanned), ...crossFile];
+  const ordinals = new Map<string, number>();
+  const re = /\.(?:from|update|delete|insert)\(\s*(\w+)\s*\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src)) !== null) {
+    const table = m[1]!;
+    const columns = DEVICE_TABLES.get(table);
+    if (!columns) continue;
+    total++;
+    const ordinal = ordinals.get(table) ?? 0;
+    ordinals.set(table, ordinal + 1);
+    // The call site itself sits inside a site-guarded block: a device-LESS run
+    // never executes it, so it is not a device-LESS exposure.
+    if (reachable && scanned[m.index] === ' ') continue;
+    const window = enclosingWindow(scanned, starts, m.index);
+    if (namesDeviceAxisForTable(window, columns) || delegatesToGuardedHelper(window, helpers)) continue;
+    hits.push(`${file}:${table}#${ordinal}`);
+  }
+  return { hits, total };
+}
+
 function unguardedDeviceTableCalls(opts: { reachable?: boolean } = {}): { all: string[]; total: number } {
   const reachable = opts.reachable === true;
   const all: string[] = [];
   let total = 0;
-  const crossFile = verifiedCrossFileDelegates(reachable);
+  const crossFile = tableScanHelpers(reachable);
   for (const file of AI_TOOLS_SOURCES) {
-    // Ordinals and call-site discovery always come from the UN-blanked source so
-    // the two scans address the same sites by the same id.
     const src = blankComments(readFileSync(join(SERVICES_DIR, file), 'utf8'));
-    const scanned = reachable ? blankSiteGuarded(src) : src;
-    const starts = windowStarts(scanned);
-    const helpers = [...guardedLocalHelpers(scanned), ...crossFile];
-    const ordinals = new Map<string, number>();
-    const re = /\.(?:from|update|delete|insert)\(\s*(\w+)\s*\)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(src)) !== null) {
-      const table = m[1]!;
-      const columns = DEVICE_TABLES.get(table);
-      if (!columns) continue;
-      total++;
-      const ordinal = ordinals.get(table) ?? 0;
-      ordinals.set(table, ordinal + 1);
-      // The call site itself sits inside a site-guarded block: a device-LESS run
-      // never executes it, so it is not a device-LESS exposure.
-      if (reachable && scanned[m.index] === ' ') continue;
-      const window = enclosingWindow(scanned, starts, m.index);
-      if (namesDeviceAxisForTable(window, columns) || delegatesToGuardedHelper(window, helpers)) continue;
-      all.push(`${file}:${table}#${ordinal}`);
-    }
+    const { hits, total: n } = scanDeviceTableSource(file, src, reachable, crossFile);
+    all.push(...hits);
+    total += n;
   }
   return { all, total };
 }
@@ -517,6 +593,80 @@ describe('contract: tools with an OPTIONAL deviceId argument still bound the dev
 });
 
 // ------------------------------------------- cross-file delegate integrity
+
+describe('contract: every shared reach predicate reaches the device axis in its own module', () => {
+  it('each SHARED_REACH_PREDICATES entry resolves to a device-axis chain', () => {
+    expect(verifiedSharedReachPredicates()).toHaveLength(SHARED_REACH_PREDICATES.length);
+  });
+
+  it('each entry still narrows on the device-LESS path', () => {
+    expect(verifiedSharedReachPredicates(true)).toHaveLength(SHARED_REACH_PREDICATES.length);
+  });
+
+  it('an entry stops counting once its module no longer applies the device axis', () => {
+    const noDeviceAxis = (src: string) => src
+      .replace(/\bdeviceScopeCondition\b/g, 'unscopedCondition')
+      .replace(/\ballowedDeviceIds\b/g, 'unscopedIds');
+    expect(verifiedSharedReachPredicates(false, noDeviceAxis)).toEqual([]);
+  });
+
+  it('an entry stops counting once its module no longer applies the exact-device helper, though it still names the device list', () => {
+    // The module keeps `auth.allowedDeviceIds` (its "is this caller bound to
+    // devices" test) but no longer narrows a device row to the list: a caller
+    // bound to devices would be held to its sites only.
+    const noDeviceHelper = (src: string) => src
+      .replace(/^\s*deviceScopeCondition\(auth as AuthContext, devices\.id\),\n/m, '')
+      .replace(/^\s*deviceScopeCondition\(auth, devices\.id\),\n/m, '');
+    const mutated = noDeviceHelper(blankComments(readFileSync(join(SERVICES_DIR, 'incidentAccess.ts'), 'utf8')));
+    expect(mutated).toContain('allowedDeviceIds');
+    // The mutation must land in the predicate chain's device helper
+    // (`deviceInReach`); the module's alert reach applies the helper too, on
+    // its own path that the predicates do not call.
+    const deviceInReachAt = mutated.indexOf('function deviceInReach(');
+    expect(deviceInReachAt).toBeGreaterThanOrEqual(0);
+    const deviceInReachBody = mutated.slice(deviceInReachAt, mutated.indexOf('\n}\n', deviceInReachAt));
+    expect(deviceInReachBody).toContain('siteScopeCondition');
+    expect(deviceInReachBody).not.toMatch(/deviceScopeCondition\(auth(?: as AuthContext)?, devices\.id\)/);
+    expect(verifiedSharedReachPredicates(false, noDeviceHelper)).toEqual([]);
+
+    const file = 'aiToolsIncident.ts';
+    const src = blankComments(readFileSync(join(SERVICES_DIR, file), 'utf8'));
+    for (const reachable of [false, true]) {
+      const crossFile = [...verifiedCrossFileDelegates(reachable), ...verifiedSharedReachPredicates(reachable, noDeviceHelper)];
+      expect(scanDeviceTableSource(file, src, reachable, crossFile).hits).toContain(`${file}:incidents#0`);
+    }
+  });
+
+  it('an entry stops counting when the helper is applied to a column other than a device id', () => {
+    const onSite = (src: string) => src.replace(/deviceScopeCondition\((auth(?: as AuthContext)?), devices\.id\)/g, 'deviceScopeCondition($1, devices.siteId)');
+    expect(verifiedSharedReachPredicates(false, onSite)).toEqual([]);
+  });
+
+  it('the incident by-id read is covered only while its query applies the shared predicate', () => {
+    const file = 'aiToolsIncident.ts';
+    const src = blankComments(readFileSync(join(SERVICES_DIR, file), 'utf8'));
+    const withoutPredicate = src.replace(/\bincidentAccessConditions\(/g, 'unscopedConditions(');
+    for (const reachable of [false, true]) {
+      const crossFile = tableScanHelpers(reachable);
+      expect(scanDeviceTableSource(file, src, reachable, crossFile).hits).not.toContain(`${file}:incidents#0`);
+      expect(scanDeviceTableSource(file, withoutPredicate, reachable, crossFile).hits).toContain(`${file}:incidents#0`);
+    }
+  });
+});
+
+describe('scanner: a shared predicate counts for the device axis only through a call of the helper on a device id', () => {
+  it('accepts the helper applied to `devices.id` or a `deviceId` column', () => {
+    expect(appliesDeviceHelperToDeviceId('return and(siteScopeCondition(auth, devices.siteId), deviceScopeCondition(auth as AuthContext, devices.id));')).toBe(true);
+    expect(appliesDeviceHelperToDeviceId('const c = deviceScopeCondition(auth, t.deviceId);')).toBe(true);
+  });
+
+  it('does not accept a mention of a marker, nor the helper on another column', () => {
+    expect(appliesDeviceHelperToDeviceId('if (auth.allowedDeviceIds) return x;')).toBe(false);
+    expect(appliesDeviceHelperToDeviceId('const helper = deviceScopeCondition;')).toBe(false);
+    expect(appliesDeviceHelperToDeviceId('deviceScopeCondition(auth, devices.siteId)')).toBe(false);
+    expect(appliesDeviceHelperToDeviceId('const ids = runFrozenDeviceIds(auth);')).toBe(false);
+  });
+});
 
 describe('contract: every cross-file delegate is actually verified', () => {
   it('each CROSS_FILE_GUARDED_DELEGATES entry resolves to a guarded body', () => {
