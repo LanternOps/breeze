@@ -1797,12 +1797,17 @@
     "profiles": "profilleri",
     "unlinkThisDevice": "Bu cihazın bağlantısını kaldır",
     "removeLink": "Bağlantıyı kaldır",
+    "vmHostTitle": "VM ana bilgisayarı + konuklar",
+    "multibootTitle": "Bağlı önyükleme profilleri",
     "confirmDissolve": {
       "title": "Bu bağlantı kaldırılsın mı?",
       "message": "Bu, tüm {{count}} bağlantılı cihazların grubunu çözer. Her biri kendi envanterine ve geçmişine sahip, tam olarak yönetilen bir uç nokta olarak kalır; yalnızca gruplandırma kaldırılır. Bunları daha sonra cihaz listesinden yeniden bağlayabilirsiniz.",
       "confirm": "Bağlantıyı kaldır"
     },
     "profile": "Profil",
+    "role": "Rol",
+    "roleHost": "Ana bilgisayar",
+    "roleGuest": "Konuk",
     "os": "İşletim Sistemi",
     "status": "Durum",
     "agent": "Temsilci",

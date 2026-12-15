@@ -1214,6 +1214,14 @@ optional `loading`, `error` and `onRetry` (the page fetches the rows), a tick on
 a static source is dropped, and `ListToolbarApi.selection` lists ticked rows also when the list gives
 no row facts. With `device_list_v2` off the page keeps its table, as the other W5 pages do.
 
+As built for `DeviceLinkedProfilesTab` (#13866): `DeviceListView` takes `staticRows` (spec §3.2
+`staticSource`), an additive prop. The tab keeps its `GET /devices/:id/link-group` read and maps
+each member to a row; the list sorts and pages them in the browser, offers only `defaultColumns` and
+`extraColumns`, and leaves out the filter toolbar, class segment, Open in Devices, export and "select
+all matching". Advisor quorum (own position and one independent `codex exec` read): both chose the
+static source over a link-group scope on `POST /devices/query`, which would grow the shared query,
+validator, targets and export contracts for a list of at most ten rows.
+
 ### Execution split and parallelism (W5)
 
 Every page is file-disjoint: all five in parallel, one agent each. **Sonnet** for

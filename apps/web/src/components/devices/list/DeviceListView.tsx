@@ -11,6 +11,13 @@
  *   as a chip, with an "Open in Devices" link that carries both.
  * - Actions are W2b's registry; `run` hands the page's handler the ticked rows.
  *   `pageActions` are added after the standard ones and cannot replace one.
+ * - `staticRows` (spec §3.2 `staticSource`): a list bounded by construction and
+ *   below one page (a device's linked profiles) passes its rows instead of
+ *   reading the server. The list sorts and pages them in the browser, and
+ *   leaves out what only a server read can do: the filter toolbar, the class
+ *   segment, Open in Devices, CSV export and "select all matching". The column
+ *   chooser offers only `defaultColumns` and `extraColumns`, the fields such
+ *   rows carry.
  * - Links and settings from the current Devices page carry over: the old hash
  *   keys are adopted before the first request and the new keys are written to
  *   the old ones too (C8); the old local column and page-size settings seed this
@@ -129,6 +136,13 @@ export interface DeviceListViewProps {
      */
     openInDevicesFilter?: FilterConditionGroup;
   };
+  /**
+   * The rows themselves, for a list bounded by construction and below one page
+   * (a device's linked profiles): no server read, and no filter toolbar, class
+   * segment, Open in Devices or export. Columns are limited to `defaultColumns`
+   * and `extraColumns`.
+   */
+  staticRows?: DeviceRow[];
   /** Projections read with each page (`software`); the preset's and the extra columns' fields need them. */
   include?: DeviceListQuery['include'];
   /** Columns the page adds to the standard set, after the standard ones. */
@@ -271,6 +285,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     includeDecommissioned = false,
     include,
     extraColumns,
+    staticRows,
     toolbarOptions,
     toolbarEnd,
     effectiveAgentVersionByOrgId,
@@ -354,8 +369,15 @@ export function DeviceListView(props: DeviceListViewProps) {
   // Stable across renders while the ids are the same, so the source is not rebuilt.
   const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
   const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
+
+  // Static rows are every row the list holds: the page's handlers and actions read them as loaded.
+  useEffect(() => {
+    if (!staticRows) return;
+    for (const row of staticRows) seenRows.current.set(row.rowId, row);
+    onRowsLoadedRef.current?.(staticRows);
+  }, [staticRows]);
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
-    () => ({
+    () => staticRows ? { kind: 'static', rows: staticRows } : ({
       kind: 'server',
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
@@ -385,7 +407,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned, include, fixedGroupIds],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -399,13 +421,18 @@ export function DeviceListView(props: DeviceListViewProps) {
   const orgScoped = context.scope === 'org';
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
-    const forClass = columnsForClass(extraColumns ? [...deviceColumns, ...extraColumns] : deviceColumns, listClass, sortNotForClass);
+    const all = extraColumns ? [...deviceColumns, ...extraColumns] : deviceColumns;
+    // Static rows carry only the page's fields: offer only its columns.
+    const offered = staticRows
+      ? all.filter((col) => defaultColumns.includes(col.id) || extraColumns?.some((extra) => extra.id === col.id))
+      : all;
+    const forClass = columnsForClass(offered, listClass, sortNotForClass);
     // Every row of an org-scoped list is one org's: the column is off whatever the switcher says.
     if (!orgScoped) return forClass;
     return forClass.map((col) =>
       col.id === 'organization' ? { ...col, available: () => ({ reason: organizationHidden }) } : col,
     );
-  }, [deviceColumns, extraColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
+  }, [deviceColumns, extraColumns, staticRows, defaultColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
   const startChat = useStartChat();
@@ -658,7 +685,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
-  const toolbar = (api: ListToolbarApi) => (
+  const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
       {showClassSegment && classCounts && (
         <DeviceClassSegment
