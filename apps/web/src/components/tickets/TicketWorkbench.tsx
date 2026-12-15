@@ -8,6 +8,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import { runAction, ActionError } from '../../lib/runAction';
+import { showToast } from '../shared/Toast';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useTicketOnScreen } from './useTicketOnScreen';
 import { navigateTo } from '@/lib/navigation';
@@ -27,6 +28,7 @@ import { useTicketEndpoint } from './useTicketEndpoint';
 import { useTicketAiAssist } from './useTicketAiAssist';
 import { useAssistLive } from './useAssistLive';
 import { useMergedTicketRefs } from './useMergedTicketRefs';
+import { useStickyScrollPadding } from './useStickyScrollPadding';
 import type { TicketType } from './ticketType';
 import type { TicketDetail, TicketStatus, TicketPriority } from './ticketConfig';
 import type { OrgOption, UserOption } from './ticketWorkbenchTypes';
@@ -133,6 +135,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     if (anchor) setFocusTab('conversation');
   }, [anchor]);
   const tabRefs = useRef<Record<FocusTab, HTMLButtonElement | null>>({ conversation: null, details: null });
+  // Phone width: the pinned tab bar and composer zone, kept out of where a
+  // linked message lands (#14081).
+  const workbenchRef = useRef<HTMLDivElement>(null);
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const composerZoneRef = useRef<HTMLDivElement>(null);
+  useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { can } = usePermissions();
   const canManage = can('tickets', 'manage');
@@ -489,12 +497,19 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // afterMutation with the optimistic patch paints the change locally and
   // reconciles in the background.
   const patchTicket = useCallback((patch: Record<string, unknown>, errorFallback: string) => {
-    void runAction({
+    void runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
       request: () => fetchWithAuth(`/tickets/${ticketId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
       errorFallback,
       onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-    }).then(() => afterMutation(patch as Partial<TicketDetail>)).catch((err) => { if (!(err instanceof ActionError)) throw err; });
-  }, [ticketId, afterMutation]);
+    }).then((result) => {
+      const optimistic = { ...patch };
+      delete optimistic.saveRequesterContact;
+      afterMutation({ ...optimistic, ...result.data });
+      if (result.requesterContactLinked === false) {
+        showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
+      }
+    }).catch((err) => { if (!(err instanceof ActionError)) throw err; });
+  }, [ticketId, afterMutation, t]);
   const handleFieldSave = useCallback((patch: Record<string, unknown>) => patchTicket(patch, t('ticketWorkbench.toast.updateFailed')), [patchTicket, t]);
   const onPriorityChange = useCallback((priority: TicketPriority) => patchTicket({ priority }, t('ticketWorkbench.toast.priorityUpdateFailed')), [patchTicket, t]);
   const onTypeChange = useCallback((ticketType: TicketType) => patchTicket({ ticketType }, t('ticketWorkbench.toast.typeUpdateFailed')), [patchTicket, t]);
@@ -756,7 +771,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   return (
     // Below 640px the whole view scrolls: the header goes away with the thread,
     // while the tab bar (sticky top) and the composer (sticky bottom) stay.
-    <div className="flex h-full min-h-0 flex-col max-sm:overflow-y-auto" data-testid="ticket-workbench" aria-busy={loading || undefined}>
+    <div ref={workbenchRef} className="flex h-full min-h-0 flex-col max-sm:overflow-y-auto" data-testid="ticket-workbench" aria-busy={loading || undefined}>
       {merged && ticket.mergedIntoTicketId && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-primary/30 bg-primary/10 px-4 py-2 text-sm" role="status" data-testid="ticket-merged-banner">
           <span>
@@ -813,7 +828,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         </div>
       )}
       {showTabs && (
-        <div role="tablist" aria-label={t('ticketFocus.sections')} className="flex shrink-0 gap-1 border-b bg-background px-4 max-sm:sticky max-sm:top-0 max-sm:z-20" data-testid="ticket-workbench-tabs">
+        <div ref={tabBarRef} role="tablist" aria-label={t('ticketFocus.sections')} className="flex shrink-0 gap-1 border-b bg-background px-4 max-sm:sticky max-sm:top-0 max-sm:z-20" data-testid="ticket-workbench-tabs">
           {(['conversation', 'details'] as const).map((id) => (
             <button
               key={id}
@@ -860,6 +875,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             />
           </div>
           <TicketComposerZone
+            zoneRef={composerZoneRef}
             ticket={ticket}
             merged={merged}
             config={config}

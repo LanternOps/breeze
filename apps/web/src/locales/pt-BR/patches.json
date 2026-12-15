@@ -352,6 +352,10 @@
     "title": "Gerenciamento de patches",
     "description": "Gerencie anéis de atualização, aprovações, conformidade e implantações de patches.",
     "ringScopeHint": "Os anéis de atualização são gerenciados no nível do parceiro",
+    "partnerWideAccess": {
+      "approvals": "Aprovar, recusar ou adiar patches requer acesso a todas as organizações.",
+      "rings": "Criar, editar ou excluir anéis de atualização requer acesso a todas as organizações."
+    },
     "loadingRings": "Carregando anéis de atualização...",
     "tabs": {
       "compliance": "Conformidade",

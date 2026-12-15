@@ -1001,7 +1001,7 @@ export default function DeviceGroupsPage() {
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           {reviewSummary ? (
-                            <GroupReviewCounts groupId={group.id} orgId={group.orgId} execution={group.execution} />
+                            <GroupReviewCounts groupId={group.id} execution={group.execution} />
                           ) : (
                             <span className="rounded-full border bg-muted px-2 py-0.5">
                               {t("deviceGroupsPage.deviceCount", { count: deviceCount })}

@@ -8,6 +8,9 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { topologyGraphFixture, topologySettingsFixture, SITE, NODE } from '../topology/topologyFixtures';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 // Keep legacy discovery/action queues separate from the new parallel reads.
 const { fetchWithAuthMock, monitoringFetchMock, placementFetchMock, circuitsFetchMock } = vi.hoisted(() => ({
   fetchWithAuthMock: vi.fn(), monitoringFetchMock: vi.fn(), placementFetchMock: vi.fn(), circuitsFetchMock: vi.fn(),
@@ -1506,25 +1509,16 @@ describe('NetworkDeviceDetailPage', () => {
 
     it('clicking the open-ports stat switches to the overview tab and scrolls the ports section into view', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: baseAsset }));
-      const realScrollIntoView = Element.prototype.scrollIntoView;
-      const scrollSpy = vi.fn();
-      // jsdom has no layout and so no scrollIntoView implementation.
-      Element.prototype.scrollIntoView = scrollSpy;
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await screen.findByTestId('network-device-detail');
 
-      try {
-        render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
-        await screen.findByTestId('network-device-detail');
+      openMonitoringTab();
+      await screen.findByTestId('network-detail-monitoring');
 
-        openMonitoringTab();
-        await screen.findByTestId('network-detail-monitoring');
+      fireEvent.click(screen.getByTestId('network-detail-stat-ports'));
 
-        fireEvent.click(screen.getByTestId('network-detail-stat-ports'));
-
-        await screen.findByTestId('network-detail-overview');
-        await waitFor(() => expect(scrollSpy).toHaveBeenCalledWith({ block: 'start' }));
-      } finally {
-        Element.prototype.scrollIntoView = realScrollIntoView;
-      }
+      await screen.findByTestId('network-detail-overview');
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('network-detail-ports'), { block: 'start' }));
     });
 
     it('omits the linked-device stat when the asset is unlinked', async () => {

@@ -39,6 +39,7 @@ import {
   type CoverageState,
   type CoverageVendorSummary,
 } from "../../lib/securityAgentCoverage";
+import { DeviceCell } from "../shared/list";
 type Policy = {
   id: string;
   name: string;
@@ -776,8 +777,15 @@ export default function ComplianceDashboard({
                       data-testid="coverage-row"
                     >
                       <td className="px-4 py-2">
-                        {row.deviceName ??
-                          i18n.t("policies:software.complianceDashboard.vendorOnlyAgent")}
+                        {row.deviceId && row.deviceName ? (
+                          <DeviceCell
+                            device={{ id: row.deviceId, name: row.deviceName }}
+                            showOrg={false}
+                          />
+                        ) : (
+                          row.deviceName ??
+                          i18n.t("policies:software.complianceDashboard.vendorOnlyAgent")
+                        )}
                       </td>
                       <td className="px-4 py-2">{vendorLabel(row.vendor)}</td>
                       <td className="px-4 py-2">
@@ -976,7 +984,10 @@ export default function ComplianceDashboard({
               className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
             >
               <div>
-                <p className="font-medium">{row.device.hostname}</p>
+                <DeviceCell
+                  device={{ id: row.device.id, name: row.device.hostname }}
+                  showOrg={false}
+                />
                 <p className="text-xs text-muted-foreground">
                   {i18n.t("policies:software.complianceDashboard.violationCount", {
                     count: Array.isArray(row.compliance.violations)

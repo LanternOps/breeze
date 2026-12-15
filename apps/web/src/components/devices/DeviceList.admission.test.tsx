@@ -77,14 +77,14 @@ function stubFetch() {
 }
 const admissionCalls = () => h.fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/admissions'));
 
-const listElement = (advancedFilter: FilterConditionGroup | null, scope: 'organization' | 'partner' | 'missing' = 'organization') => (
+const listElement = (advancedFilter: FilterConditionGroup | null, scope: 'organization' | 'missing' = 'organization') => (
   <DeviceList
     devices={devices}
     pageSize={50}
     advancedFilter={advancedFilter}
     serverFilterIds={advancedFilter ? new Set([id(1)]) : null}
     groups={scope === 'missing' ? [] : [{
-      id: GROUP, orgId: scope === 'partner' ? null : 'org-1', name: 'Finance laptops', type: 'dynamic', deviceCount: 1,
+      id: GROUP, orgId: 'org-1', name: 'Finance laptops', type: 'dynamic', deviceCount: 1,
     }]}
   />
 );
@@ -189,31 +189,6 @@ describe('DeviceList review list of a reviewed group', () => {
     expect(h.fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/groups'))).toHaveLength(0);
     expect(screen.queryByTestId('admission-filter-all')).toBeNull();
   });
-  it('supports the read-only response from an older API', async () => {
-    admissionsAnswer = async () => json(400, { error: 'read-only', code: 'PARTNER_GROUP_READ_ONLY' });
-    renderList();
-    await waitFor(() => expect(admissionCalls()).toHaveLength(1));
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
-    expect(screen.getByText('admitted-box')).toBeTruthy();
-  });
-
-  it.each(['partner', 'missing'] as const)('shows only members for a partner group (list owner: %s)', async scope => {
-    h.granted.add('devices:write');
-    h.granted.add('devices:execute');
-    window.history.replaceState(null, '', '/devices#admission=proposed');
-    render(listElement(groupReference(GROUP), scope));
-    await waitFor(() => expect(window.location.hash).not.toContain('admission='));
-    const details = h.fetchWithAuth.mock.calls.filter(([url]) => url === `/device-groups/${GROUP}`);
-    expect(details).toHaveLength(scope === 'partner' ? 0 : 1);
-    expect(admissionCalls()).toHaveLength(0);
-    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
-    expect(screen.getByText('admitted-box')).toBeTruthy();
-    expect(screen.queryByText('proposed-box')).toBeNull();
-  });
-
   it('does not start a review if the selected group changes while its owner loads', async () => {
     let answer!: (response: Response) => void;
     groupAnswer = () => new Promise<Response>(resolve => { answer = resolve; });

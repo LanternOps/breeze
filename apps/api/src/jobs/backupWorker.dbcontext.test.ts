@@ -57,6 +57,7 @@ vi.mock('../services/unassignedPool/deliveryEligibility', async (importOriginal)
 }));
 
 vi.mock('../db', () => ({
+  withDbTransactionIfHeld: async (fn: () => Promise<unknown>) => fn(),
   db: mockDb,
   // Real-ish context wrapper: tracks depth around fn so the tests can assert
   // what runs inside the context vs after it closes. Unlike
@@ -189,7 +190,7 @@ describe('processDispatchBackup DB-context scoping (final-review fix, #4084/#110
         rows = []; label = 'baseLockOrRetirementSelect';
       } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
         rows = [{ seedSeriesId: null }]; label = 'jobSeriesSelect';
-      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
+      } else if (keys.length === 3 && keys[0] === 'integrityVersion' && keys[1] === 'manifestVersion' && keys[2] === 'incarnationStartedAt') {
         // stampDispatchPinAndIdentity's helper-capability read: an older
         // helper, so the legacy base selection runs.
         rows = []; label = 'deviceIntegritySelect';

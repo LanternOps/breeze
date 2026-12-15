@@ -29,8 +29,9 @@
  */
 import { sql } from 'drizzle-orm';
 import {
-  flowDocumentV1Schema,
-  type FlowDocumentV1,
+  flowDocumentSchema,
+  flowTriggersOf,
+  type FlowDocument,
   type ShadowDivergenceKind,
 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../../db';
@@ -100,8 +101,12 @@ export async function recordShadow(conversionId: string, outcome: ShadowOutcome)
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** Whether the flow engine would start this flow for the event (its event trigger and strict filter). */
+/**
+ * Whether the flow engine would start this flow for the event (its event
+ * trigger and strict filter). Takes a v1 `trigger` or a v2 `triggers` list, as stored.
+ */
 export function flowEventTriggerMatches(trigger: unknown, eventType: string, payload: unknown): boolean {
+  if (Array.isArray(trigger)) return trigger.some((t) => isRecord(t) && t.kind === 'event' && flowEventTriggerMatches({ ...t, type: 'event', event: t.eventType }, eventType, payload));
   if (!isRecord(trigger) || trigger.type !== 'event' || trigger.event !== eventType) return false;
   const filter = trigger.filter === undefined ? {} : trigger.filter;
   if (!isRecord(filter)) return false;
@@ -118,7 +123,7 @@ export function shadowTriggerVerdict(o: { flowTrigger: unknown; eventType: strin
   const flowMatched = flowEventTriggerMatches(o.flowTrigger, o.eventType, o.payload);
   if (flowMatched === o.legacyMatched) return null;
   return evaluateShadow({
-    document: { version: 1, name: '', trigger: { type: 'manual' }, inputs: [], steps: [] } as unknown as FlowDocumentV1,
+    document: { version: 1, name: '', trigger: { type: 'manual' }, inputs: [], steps: [] } as unknown as FlowDocument,
     legacyMatched: o.legacyMatched,
     flowMatched,
     legacyTargetIds: [],
@@ -151,7 +156,7 @@ const TRIGGER_DEVICE = '{{trigger.device.id}}';
  * the step the converter seeds with the Job's selector (later fleet steps
  * chain on it) — or null when the draft has none (nothing to compare).
  */
-async function flowTargetIds(document: FlowDocumentV1, run: FleetRunOrg, trigger: ShadowRunTrigger): Promise<string[] | null> {
+async function flowTargetIds(document: FlowDocument, run: FleetRunOrg, trigger: ShadowRunTrigger): Promise<string[] | null> {
   const step = document.steps.find((s) => FLEET_TOOLS.has(s.tool) && !s.forEach);
   if (!step) return null;
   const input = step.input as Record<string, unknown>;
@@ -174,12 +179,13 @@ async function flowTargetIds(document: FlowDocumentV1, run: FleetRunOrg, trigger
   return null;
 }
 
-function flowTriggerFires(document: FlowDocumentV1, trigger: ShadowRunTrigger): boolean {
-  if (trigger.kind === 'event') return flowEventTriggerMatches(document.trigger, trigger.eventType, trigger.payload);
-  const t = document.trigger;
-  if (t.type !== 'schedule') return false;
+function flowTriggerFires(document: FlowDocument, trigger: ShadowRunTrigger): boolean {
+  if (trigger.kind === 'event') return flowEventTriggerMatches(flowTriggersOf(document), trigger.eventType, trigger.payload);
+  const schedules = flowTriggersOf(document).filter((t) => t.kind === 'schedule');
+  if (schedules.length === 0) return false;
+  const at = trigger.at;
   // No slot instant (a malformed slot): the converter proved cron parity; nothing to compare.
-  return trigger.at ? isCronDue(t.cron, t.timezone, trigger.at) : true;
+  return at ? schedules.some((t) => isCronDue(t.cron, t.timezone, at)) : true;
 }
 
 /**
@@ -198,7 +204,7 @@ export async function observeShadowRun(o: ShadowRunObservation): Promise<void> {
       LEFT JOIN organizations o ON o.id = fac.org_id
       WHERE fac.id = ${o.conversionId} AND fac.state = 'shadow'`), 'flows.conversion.shadowSubject')) as unknown as Raw[];
     if (!subject) return;
-    const parsed = flowDocumentV1Schema.safeParse(subject.definition);
+    const parsed = flowDocumentSchema.safeParse(subject.definition);
     if (!parsed.success) {
       console.warn(`${LOG} conversion ${o.conversionId}: the draft does not parse; occurrence not observed`);
       return;

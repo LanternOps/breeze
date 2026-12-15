@@ -26,6 +26,8 @@ import { sanitizeDate } from './helpers';
 import { detectReinstallCandidates, shouldDetectAfterHardwareReport } from '../../services/reinstallCandidates';
 import { upsertAgentWarranty } from '../../services/warrantySync';
 import { queueWarrantySyncForDevice } from '../../services/warrantyWorker';
+import { requestDeviceGroupReevaluationAfterCommit } from '../../jobs/deviceGroupJobs';
+import { changedHardwareFilterFields, type HardwareGroupFilterColumn } from '../../services/hardwareGroupFilterFields';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import {
@@ -58,11 +60,21 @@ inventoryRoutes.put('/:id/hardware', bodyLimit({ maxSize: 5 * 1024 * 1024, onErr
   // "no serial/manufacturer" early-return and skips; nothing re-fires it once
   // hardware arrives, leaving the device with no warranty row until the next
   // 6-hour batch sweep or a manual refresh (issue #1732).
+  //
+  // #13916: the same read also returns every column a dynamic group rule can
+  // use (HARDWARE_GROUP_FILTER_COLUMNS), so the report can tell which of them
+  // it changes without a statement of its own.
   const [priorHw] = await db
     .select({
-      serialNumber: deviceHardware.serialNumber,
       manufacturer: deviceHardware.manufacturer,
-    })
+      model: deviceHardware.model,
+      serialNumber: deviceHardware.serialNumber,
+      cpuModel: deviceHardware.cpuModel,
+      cpuCores: deviceHardware.cpuCores,
+      ramTotalMb: deviceHardware.ramTotalMb,
+      diskTotalGb: deviceHardware.diskTotalGb,
+      gpuModel: deviceHardware.gpuModel,
+    } satisfies Record<HardwareGroupFilterColumn, unknown>)
     .from(deviceHardware)
     .where(eq(deviceHardware.deviceId, device.id))
     .limit(1);
@@ -88,6 +100,25 @@ inventoryRoutes.put('/:id/hardware', bodyLimit({ maxSize: 5 * 1024 * 1024, onErr
   // One short transaction: the hardware upsert, the memory_* summary columns
   // and the per-slot rows commit together (services/inventoryChildSync.ts).
   await db.transaction((tx) => writeHardwareReport(tx, device, hardware, memory, new Date()));
+
+  // #13916: dynamic groups on hardware.* fields. Only the fields whose value
+  // this report changed, and nothing at all for an unchanged report (the
+  // usual case). The request goes to Redis only after the request's
+  // transaction commits; a failed enqueue is logged and reported there and
+  // never fails the report. As for the other inventory writers, a request
+  // lost that way is not retried by later identical reports: the device's
+  // groups catch up on the next value change or a full evaluation of the
+  // group (a save or a refresh).
+  const changedHardwareFields = changedHardwareFilterFields(priorHw, hardware);
+  if (changedHardwareFields.length > 0) {
+    requestDeviceGroupReevaluationAfterCommit({
+      deviceId: device.id,
+      orgId: device.orgId,
+      eventType: 'device.updated',
+      changedFields: changedHardwareFields,
+      reason: 'hardware_inventory_change',
+    });
+  }
 
   // #8318 §7.3: a report that carries hardware evidence may reveal (or
   // upgrade) a probable reinstall. Registered to run only once the request's

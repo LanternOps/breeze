@@ -14,7 +14,7 @@ vi.mock('./flows/ownedReferences', () => ({
 import { resolveTenantToolsForOwner, type TenantToolDescriptor } from './toolSources/resolver';
 import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedNotificationChannel, findOwnedScriptIds } from './flows/ownedReferences';
 import { revalidateRenderedStep, stepPinsFor, validateFlowDocument, type FlowStepPin } from './flowValidator';
-import { FLOW_LIMITS, type FlowIssue } from '@breeze/shared';
+import { FLOW_LIMITS, flowDocumentV1Schema, type FlowIssue } from '@breeze/shared';
 import { toolInputSchemas } from './aiToolSchemas';
 import { m365ToolTiers } from './aiToolsM365';
 
@@ -583,5 +583,60 @@ describe('revalidateRenderedStep', () => {
     expect(await revalidateRenderedStep(alert, { deviceId: OTHER_DEVICE, severity: 'low', message: 'm' }, ctx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
     expect(await revalidateRenderedStep(resolve, { target: { type: 'groups', groupIds: [OTHER_DEVICE] } }, ctx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
     expect(await revalidateRenderedStep(resolve, { conditions: [{ type: 'group', value: GROUP }] }, ctx)).toMatchObject({ ok: true });
+  });
+});
+
+describe('validateFlowDocument — document v2 (#13824)', () => {
+  const T1 = '11111111-1111-4111-8111-000000000001';
+  const T2 = '11111111-1111-4111-8111-000000000002';
+  const steps = [{ id: 'a', tool: 'wait', input: { minutes: 1 } }];
+  const v2 = (triggers: unknown[], extra: Record<string, unknown> = {}) => ({ version: 2, name: 'Two triggers', triggers, steps, ...extra });
+  const at = (issues: FlowIssue[]) => issues.map((i) => [i.code, i.severity, i.pointer]);
+  beforeEach(() => { vi.mocked(resolveTenantToolsForOwner).mockReset().mockResolvedValue([]); });
+
+  it('a valid document keeps its ids and gets the default quiet period', async () => {
+    const r = await validateFlowDocument(v2([{ id: T1, kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' }, { id: T2, kind: 'webhook' }]), ORG_OWNER);
+    expect(r.issues).toEqual([]);
+    expect(r.document).toMatchObject({ version: 2, quietPeriodMinutes: 60, triggers: [{ id: T1 }, { id: T2, auth: 'hmac' }] });
+  });
+
+  it('a trigger without an id is valid and gets one', async () => {
+    const r = await validateFlowDocument(v2([{ kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' }]), ORG_OWNER);
+    expect(r.valid).toBe(true);
+    expect((r.document as { triggers: Array<{ id: string }> }).triggers[0]!.id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('checks every trigger and points at it', async () => {
+    const r = await validateFlowDocument(v2([
+      { id: T1, kind: 'event', eventType: 'device.offline' },
+      { id: T2, kind: 'event', eventType: 'no.such.event' },
+      { id: '11111111-1111-4111-8111-000000000003', kind: 'schedule', cron: '0 6 * * *', timezone: 'Mars/Olympus' },
+    ]), ORG_OWNER);
+    expect(at(r.issues)).toEqual([
+      ['event_dispatch_not_durable', 'warning', '/triggers/0/eventType'],
+      ['event_unknown', 'error', '/triggers/1/eventType'],
+      ['schema', 'error', '/triggers/2/timezone'],
+    ]);
+  });
+
+  it('a webhook among other triggers follows the organization resolver rule', async () => {
+    const schedule = { id: T1, kind: 'schedule', cron: '0 6 * * *', timezone: 'UTC' };
+    const partner = await validateFlowDocument(v2([schedule, { id: T2, kind: 'webhook' }]), PARTNER_OWNER);
+    expect(at(partner.issues)).toEqual([['webhook_org_resolver_required', 'error', '/triggers/1/orgResolver']]);
+    const org = await validateFlowDocument(v2([schedule, { id: T2, kind: 'webhook', orgResolver: { path: 'body.org', kind: 'breeze_org_id' } }]), ORG_OWNER);
+    expect(at(org.issues)).toEqual([['webhook_org_resolver_not_allowed', 'error', '/triggers/1/orgResolver']]);
+  });
+
+  it('too many triggers is a schema issue on the list', async () => {
+    const r = await validateFlowDocument(v2([1, 2, 3, 4].map((n) => ({ kind: 'schedule', cron: `${n} 6 * * *`, timezone: 'UTC' }))), ORG_OWNER);
+    expect(r.valid).toBe(false);
+    expect(r.issues[0]).toMatchObject({ code: 'schema', pointer: '/triggers/3' });
+  });
+
+  it('a v1 document comes back exactly as the v1 schema parses it', async () => {
+    const raw = { version: 1, name: 'One', trigger: { type: 'schedule', cron: '0 6 * * *', timezone: 'UTC' }, steps };
+    const r = await validateFlowDocument(raw, ORG_OWNER);
+    expect(r.valid).toBe(true);
+    expect(r.document).toEqual(flowDocumentV1Schema.parse(raw));
   });
 });

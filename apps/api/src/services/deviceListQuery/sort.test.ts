@@ -153,6 +153,16 @@ describe('buildDeviceListOrder', () => {
       }
     });
 
+    it('sorts by a key read over the matching devices from list_keys, ties by its id in the sort\'s direction', () => {
+      const keys = { 'patch.pending': { candidateKeys: sql`SELECT c.id, 1 AS sort_value FROM list_candidates c`, type: 'integer' } };
+      for (const [dir, word] of [['asc', 'ASC'], ['desc', 'DESC']] as const) {
+        const order = buildDeviceListOrder({ key: 'patch.pending', dir }, undefined, keys);
+        expect(render(order.orderBy)).toEqual([`list_keys.sort_value ${word} NULLS LAST`, `list_keys.id ${word}`]);
+        expect(order.lateralJoin).toBeUndefined();
+        expect(dialect.sqlToQuery(order.candidateKeys!).sql).toContain('list_candidates');
+      }
+    });
+
     it('refuses a projection key when the request does not include its projection', () => {
       for (const keys of [undefined, {}]) {
         expect(() => buildDeviceListOrder({ key: 'software.app.version', dir: 'asc' }, undefined, keys)).toThrow(

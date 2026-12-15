@@ -33,9 +33,18 @@ export const patchIdParamSchema = z.object({
   id: z.string().guid()
 });
 
+/** Most devices one `POST /patches/scan` takes (`DEVICE_BULK_ACTIONS['patch-scan']`). */
+export const PATCH_SCAN_MAX_DEVICES = 500;
+/** Most devices one `POST /patches/install` takes (`DEVICE_BULK_ACTIONS['patch-install']`). */
+export const PATCH_INSTALL_MAX_DEVICES = 500;
+
 export const scanSchema = z.object({
-  deviceIds: z.array(z.string().guid()).min(1),
+  deviceIds: z.array(z.string().guid()).min(1).max(PATCH_SCAN_MAX_DEVICES),
   source: z.string().min(1).max(100).optional()
+});
+
+export const bulkInstallSchema = z.object({
+  deviceIds: z.array(z.string().guid()).min(1).max(PATCH_INSTALL_MAX_DEVICES)
 });
 
 export const listSourcesSchema = z.object({

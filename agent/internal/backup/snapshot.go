@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,8 +19,10 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 // SHA256File streams a file through SHA-256 and returns the lowercase-hex
@@ -1787,32 +1790,23 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 		}
 	}
 	manifestKey := path.Join(prefix, snapshotManifestKey)
-	tempFile, err := os.CreateTemp("", "resume-manifest-*.json")
+	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), manifestsource.Options{Key: manifestKey})
 	if err != nil {
-		return nil, providers.UploadDigest{}, fmt.Errorf("failed to create temp file for resume manifest check: %w", err)
-	}
-	tempPath := tempFile.Name()
-	_ = tempFile.Close()
-	// Best-effort: tempPath is an OS temp file already read (or about to
-	// fail trying) — a leftover on Remove failure is harmless temp-dir
-	// clutter, not a correctness issue worth surfacing.
-	defer func() { _ = os.Remove(tempPath) }()
-
-	if err := provider.Download(manifestKey, tempPath); err != nil {
-		if errors.Is(err, providers.ErrObjectNotFound) {
+		if manifestsource.Kind(err) == "not_found" {
 			return nil, providers.UploadDigest{}, nil
 		}
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to check for an already-published manifest at %s: %w", manifestKey, err)
 	}
-	data, err := os.ReadFile(tempPath)
-	if err != nil {
-		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read downloaded resume manifest: %w", err)
-	}
+	defer src.Close()
 	var snapshot Snapshot
-	if err := json.Unmarshal(data, &snapshot); err != nil {
+	if err := manifestsource.Decode(src, &snapshot, &snapshot.Files); err != nil {
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to decode resume manifest %s: %w", manifestKey, err)
 	}
-	return &snapshot, digestBytes(data), nil
+	root, err := src.RootDigest()
+	if err != nil {
+		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read resume manifest %s: %w", manifestKey, err)
+	}
+	return &snapshot, root, nil
 }
 
 // refreshUploadLease best-effort writes the current UTC time (RFC3339) to
@@ -1851,12 +1845,18 @@ func refreshUploadLease(ctx context.Context, provider providers.BackupProvider, 
 // normal completion — a second, subtly different manifest writer is how the two
 // would drift apart. errBackupStopped is returned unwrapped so callers can tell
 // a job cancel from a genuine manifest failure.
-func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvider, stagingDir string, rec *controlRecorder, snapshot *Snapshot) (PublishedObject, error) {
-	manifestPath, manifestErr := writeSnapshotManifest(snapshot)
-	if manifestErr != nil {
-		return PublishedObject{}, manifestErr
+func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvider, stagingDir string, rec *controlRecorder, snapshot *Snapshot, prepared ...string) (PublishedObject, error) {
+	var manifestPath string
+	if len(prepared) > 0 {
+		manifestPath = prepared[0]
+	} else {
+		var manifestErr error
+		manifestPath, manifestErr = writeSnapshotManifest(snapshot)
+		if manifestErr != nil {
+			return PublishedObject{}, manifestErr
+		}
+		defer func() { _ = os.Remove(manifestPath) }()
 	}
-	defer os.Remove(manifestPath)
 
 	obj, err := publishControlObject(ctx, provider, stagingDir, rec, AttestationRoleManifest, snapshot.ID, manifestPath)
 	if err != nil {
@@ -2221,48 +2221,32 @@ func ListSnapshots(provider providers.BackupProvider) ([]Snapshot, error) {
 			continue
 		}
 
-		tempFile, err := os.CreateTemp("", "snapshot-manifest-*.json")
+		src, err := manifestsource.OpenManifest(provider, path.Base(path.Dir(item)), manifestsource.Options{Key: item})
 		if err != nil {
-			err = fmt.Errorf("failed to create temp manifest: %w", err)
-			errs = append(errs, err)
-			log.Warn("snapshot manifest temp file failed", "error", err.Error())
-			continue
-		}
-		tempPath := tempFile.Name()
-		_ = tempFile.Close()
-
-		if err := provider.Download(item, tempPath); err != nil {
-			os.Remove(tempPath)
 			err = fmt.Errorf("failed to download manifest %s: %w", item, err)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest download failed", "item", item, "error", err.Error())
 			continue
 		}
-
-		manifestFile, err := os.Open(tempPath)
-		if err != nil {
-			os.Remove(tempPath)
-			err = fmt.Errorf("failed to open manifest %s: %w", tempPath, err)
-			errs = append(errs, err)
-			log.Warn("snapshot manifest open failed", "item", item, "error", err.Error())
-			continue
-		}
 		var snapshot Snapshot
-		if err := json.NewDecoder(manifestFile).Decode(&snapshot); err != nil {
-			_ = manifestFile.Close()
-			os.Remove(tempPath)
+		if src.Format == "single" {
+			// Preserve this reader's historical first-value decoding.
+			err = json.NewDecoder(src).Decode(&snapshot)
+		} else {
+			err = manifestsource.Decode(src, &snapshot, &snapshot.Files)
+		}
+		closeErr := src.CloseChecked()
+		if err != nil {
 			err = fmt.Errorf("failed to decode manifest %s: %w", item, err)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest decode failed", "item", item, "error", err.Error())
 			continue
 		}
-		if err := manifestFile.Close(); err != nil {
-			err = fmt.Errorf("failed to close manifest %s: %w", item, err)
+		if closeErr != nil {
+			err = fmt.Errorf("failed to close manifest %s: %w", item, closeErr)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest close failed", "item", item, "error", err.Error())
 		}
-		os.Remove(tempPath)
-
 		snapshots = append(snapshots, snapshot)
 	}
 
@@ -2460,4 +2444,619 @@ func recordIncompleteFilesOfTotal(snapshot *Snapshot, failures []error, failedSo
 	if len(failedSources) > 0 {
 		snapshot.IncompleteFilePaths = append([]string(nil), failedSources...)
 	}
+}
+
+// streamResult owns the read handle until the command builder finishes.
+// No file slice escapes the pass. The caller closes reader before workspace.
+type streamResult struct {
+	reader                      *os.File
+	index                       manifestIndex
+	total, failures, references int
+	scanned, referencedBytes    int64
+	observe                     func(SnapshotFile)             // parity tests capture raw names before JSON replaces invalid UTF-8
+	checkpoint                  func(bool, SnapshotFile) error // crash injection around the journal append
+}
+
+// createStreamingSnapshot is deliberately unreachable from runBackup. The
+// caller supplies a walked selection and a base, and owns their sorters.
+// As in createSnapshotWithProgress, this call takes ownership of the journal.
+// The run-level adoption check must precede this pass.
+func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass streamPass, walk *walkSink, base *baseSpool, onProgress ProgressFn, sourceLiveness sourceLivenessFn, result *streamResult, opts ...createSnapshotOption) (_ *Snapshot, runErr error) {
+	provider, journal := pass.provider, pass.journal
+	pass.dir, pass.workspace = workspace.Dir, workspace
+	defer func() { runErr = workspace.spoolError(runErr) }()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if sourceLiveness == nil {
+		sourceLiveness = func(string) error { return nil }
+	}
+	var options createSnapshotOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+	identity := options.runIdentity
+
+	completed := false
+	if journal != nil {
+		defer func() {
+			if !completed {
+				journal.Abandon()
+			}
+		}()
+	}
+
+	if provider == nil {
+		return nil, errors.New("backup provider is required")
+	}
+
+	if journal != nil && !journal.appendOnly {
+		return nil, errors.New("streaming requires an append-only journal")
+	}
+	if err := walk.drain(func(f backupFile) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		result.scanned += f.size
+		result.total++
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	filesTotal, bytesTotal := result.total, result.scanned
+	if filesTotal == 0 {
+		return nil, errors.New("no files provided for snapshot")
+	}
+	snapshotID := runSnapshotID(provider)
+	if journal != nil {
+		if issuer, brokered := snapshotIDIssuerOf(provider); brokered && journal.snapshotID != issuer.SnapshotID() {
+			return nil, fmt.Errorf("checkpoint journal names snapshot %s but the storage session writes %s", journal.snapshotID, issuer.SnapshotID())
+		}
+		snapshotID = journal.snapshotID
+	}
+	snapshot := &Snapshot{
+		ID:             snapshotID,
+		Timestamp:      time.Now().UTC(),
+		BackupIdentity: identity,
+	}
+	stagingDir := options.uploadStagingDir
+	rec := newControlRecorder(journal)
+	snapshot.PublishedObjects = rec.objects
+	if base != nil {
+		snapshot.FormatVersion = 2
+		snapshot.BaseSnapshotID = base.id
+	}
+
+	prefix := path.Join(snapshotRootDir, snapshot.ID)
+	sdTbl := newSDTable()
+	var errs []error
+	var failedSources []string
+	var volatileCount int
+	var progressMu sync.Mutex
+	var filesDone int
+	var bytesDone int64
+	var verifiedFiles int
+	var verifiedBytes int64
+	lastProgressAt := time.Now()
+	inFlight := newInFlightProgress(onProgress != nil)
+	var reportedBytes int64
+	emitProgress := func(force bool) {
+		if onProgress == nil {
+			return
+		}
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		if !force && time.Since(lastProgressAt) < progressThrottle {
+			return
+		}
+		lastProgressAt = time.Now()
+		reportedBytes = max(reportedBytes, bytesDone+inFlight.load())
+		onProgress(RunProgress{
+			FilesDone: filesDone, FilesTotal: filesTotal,
+			BytesDone: reportedBytes, BytesTotal: bytesTotal,
+			VerifiedFiles: verifiedFiles, VerifiedBytes: verifiedBytes,
+			SnapshotID: snapshot.ID,
+		})
+	}
+	markDone := func(fileCount int, byteCount int64) {
+		progressMu.Lock()
+		filesDone += fileCount
+		bytesDone += byteCount
+		progressMu.Unlock()
+	}
+	markVerified := func(byteCount int64) {
+		progressMu.Lock()
+		verifiedFiles++
+		verifiedBytes += max(byteCount, 0)
+		progressMu.Unlock()
+		emitProgress(false)
+	}
+	markUploaded := func(byteCount int64, slot inFlightSlot) {
+		progressMu.Lock()
+		filesDone++
+		bytesDone += byteCount
+		inFlight.release(slot)
+		progressMu.Unlock()
+	}
+
+	if onProgress != nil {
+		keepaliveTicker := time.NewTicker(progressKeepaliveInterval)
+		keepaliveStop := make(chan struct{})
+		keepaliveDone := make(chan struct{})
+		go func() {
+			defer close(keepaliveDone)
+			for {
+				select {
+				case <-keepaliveStop:
+					return
+				case <-keepaliveTicker.C:
+					emitProgress(false)
+				case <-inFlight.kicks():
+					emitProgress(false)
+				}
+			}
+		}()
+		defer func() {
+			keepaliveTicker.Stop()
+			close(keepaliveStop)
+			<-keepaliveDone
+		}()
+	}
+
+	leaseKey := path.Join(prefix, "upload.lease")
+	leaseCtx, leaseCancel := context.WithCancel(ctx)
+	leaseDone := make(chan struct{})
+	var leaseStopOnce sync.Once
+	stopLeaseRefresh := func() {
+		leaseStopOnce.Do(func() {
+			leaseCancel()
+			<-leaseDone
+		})
+	}
+	go func() {
+		defer close(leaseDone)
+		ticks, stopTicker := newUploadLeaseTicker(uploadLeaseInterval)
+		defer stopTicker()
+		for {
+			select {
+			case <-leaseCtx.Done():
+				return
+			case <-ticks:
+				refreshCtx, cancel := context.WithTimeout(leaseCtx, 60*time.Second)
+				refreshUploadLease(refreshCtx, provider, leaseKey)
+				cancel()
+			}
+		}
+	}()
+	defer stopLeaseRefresh()
+
+	// Recheck with the actual walk count before opening the join sorts.
+	var baseCount, journalBytes uint64
+	if base != nil {
+		baseCount = base.count
+	}
+	if journal != nil && journal.file != nil {
+		info, err := journal.file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		journalBytes = uint64(info.Size())
+	}
+	if err := workspace.checkSpace(projectStreamSpool(walk.seq, baseCount, journalBytes)); err != nil {
+		return nil, err
+	}
+	pass.id, pass.markVerified = snapshot.ID, markVerified
+	decisions, err := pass.join(ctx, walk, base)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err := decisions.Close(); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
+	markDone(decisions.resumedCount, decisions.resumedBytes)
+	emitProgress(true)
+	if ctx.Err() != nil {
+		return nil, errBackupStopped
+	}
+	forecast := newWindowForecast(provider, journal != nil)
+	forecast.begin(decisions.plannedBytes)
+	var uploadedBytes, failedBytes int64
+
+	manifest, err := workspace.createManifestSpool()
+	if err != nil {
+		return nil, err
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			if err := manifest.Close(); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+		}
+	}()
+	buffer := bufio.NewWriterSize(manifest, 64<<10)
+	sink, err := newManifestSink(buffer, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	finish := func() error {
+		snapshot.SecurityDescriptors = sdTbl.encoded()
+		snapshot.Junctions = options.junctions
+		snapshot.UploadFailures = errs
+		snapshot.IncompleteFiles = filesTotal - sink.count
+		snapshot.IncompleteFilePaths = failedSources
+		if err := sink.Finish(snapshot); err != nil {
+			return err
+		}
+		if err := buffer.Flush(); err != nil {
+			return err
+		}
+		closed = true
+		if err := manifest.Close(); err != nil {
+			return err
+		}
+		reader, err := workspace.run.Open("manifest")
+		if err != nil {
+			return err
+		}
+		result.reader = reader
+		spilled := walk.sorted.Spilled() || base != nil && base.spilled || journal != nil && journal.replay != nil && journal.replay.sorted.Spilled() || decisions.repeatSpilled || decisions.joinSpilled || decisions.resumeSpilled || decisions.claimSpilled || decisions.sorted.Spilled()
+		result.index = sink.index(reader, spilled)
+		// Providers require a local path. Refuse a shared staging parent
+		// where another account could substitute the private workspace.
+		if err := securefs.CheckPrivateDir(filepath.Dir(filepath.Dir(workspace.path))); err != nil {
+			return err
+		}
+		held, err := reader.Stat()
+		if err != nil {
+			return err
+		}
+		named, err := os.Lstat(reader.Name())
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(held, named) {
+			return errors.New("manifest staging file replaced")
+		}
+		return nil
+	}
+	publish := func() error {
+		_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, result.reader.Name())
+		return err
+	}
+	workers := max(uploadConcurrency, 1)
+	window := workers * uploadWindowPerWorker
+	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(ctx, provider))
+	uploader := &fileUploader{provider: provider, stagingDir: stagingDir, sourceLiveness: sourceLiveness, snapshotID: snapshot.ID}
+	doneCh := make(chan uploadDone, workers)
+	slots := make(map[int]*uploadSlot, window)
+	uploadsInFlight := 0
+	var stagedBytes int64
+	next, head := 0, 0
+	runEnding := false
+	var runEndedBy error
+	drainUploads := func() {
+		cancelWorkers()
+		for uploadsInFlight > 0 {
+			<-doneCh
+			uploadsInFlight--
+		}
+		for _, s := range slots {
+			inFlight.release(s.progress)
+		}
+	}
+	defer drainUploads()
+	receiveUpload := func(d uploadDone) {
+		uploadsInFlight--
+		done := slots[d.index]
+		done.done, done.outcome = true, d.outcome
+		stagedBytes -= done.charged
+		done.charged = 0
+		if o := d.outcome; o.writerStillActive != nil || o.sourceGone != nil || o.endRun != nil || o.stopped {
+			runEnding = true
+		}
+		if d.outcome.endRun != nil && runEndedBy == nil {
+			runEndedBy = d.outcome.endRun
+		}
+	}
+
+	// Workers only know their immutable task. The head of this bounded
+	// window is the sole writer of journal evidence and manifest entries.
+	pending := make(map[int]backupFile, window)
+	var gone error
+	commit := func() error {
+		s := slots[head]
+		for s.kind == slotUpload && !s.done {
+			if runEndedBy != nil && ctx.Err() == nil {
+				return runEndedBy
+			}
+			select {
+			case d := <-doneCh:
+				receiveUpload(d)
+			case <-ctx.Done():
+				for collected := true; collected; {
+					select {
+					case d := <-doneCh:
+						receiveUpload(d)
+					default:
+						collected = false
+					}
+				}
+				if !s.done {
+					return errBackupStopped
+				}
+			}
+		}
+		out := s.outcome
+		if ctx.Err() != nil && (s.kind != slotUpload || out.writerStillActive != nil || out.endRun != nil || out.sourceGone != nil || out.stopped || out.err != nil) {
+			return errBackupStopped
+		}
+		file := pending[head]
+		delete(pending, head)
+		delete(slots, head)
+		head++
+		entry := s.entry
+		if s.kind == slotUpload {
+			if out.writerStillActive != nil || out.sourceGone != nil || out.endRun != nil || out.stopped || out.err != nil {
+				inFlight.release(s.progress)
+			}
+			switch {
+			case out.writerStillActive != nil:
+				return out.writerStillActive
+			case out.endRun != nil:
+				return out.endRun
+			case out.sourceGone != nil:
+				gone = out.sourceGone
+				return gone
+			case out.stopped:
+				return errBackupStopped
+			case out.err != nil:
+				result.failures++
+				if len(errs) < maxUploadFailureDetails {
+					errs = append(errs, fmt.Errorf("failed to upload %s: %w", file.sourcePath, out.err))
+				}
+				if len(failedSources) < maxManifestIncompletePaths {
+					failedSources = append(failedSources, file.sourcePath)
+				}
+				failedBytes += max(file.size, 0)
+				return nil
+			}
+			if out.volatile {
+				volatileCount++
+			}
+			entry = SnapshotFile{
+				SourcePath:   file.sourcePath,
+				OriginalPath: file.originalPath,
+				BackupPath:   s.backupPath,
+				Size:         out.stored.Size,
+				ModTime:      file.modTime,
+				Checksum:     out.stored.SHA256,
+				Mode:         uint32(file.mode.Perm()),
+				ModeBits:     file.modeBits,
+				Owner:        file.owner,
+				Volatile:     out.volatile,
+				WinAttrs:     file.winAttrs,
+			}
+
+			entry.SDIndex = sdTbl.index(file.sd)
+			if result.checkpoint != nil {
+				if err := result.checkpoint(false, entry); err != nil {
+					return err
+				}
+			}
+			if journal != nil {
+				_ = journal.Record(entry)
+			}
+			if result.checkpoint != nil {
+				if err := result.checkpoint(true, entry); err != nil {
+					return err
+				}
+			}
+		} else {
+			entry.SDIndex = sdTbl.index(file.sd)
+		}
+		if result.observe != nil {
+			result.observe(entry)
+		}
+		if err := sink.Append(entry); err != nil {
+			return err
+		}
+		snapshot.Size += entry.Size
+		if snapshotNeedsFidelityFormat([]SnapshotFile{entry}) {
+			snapshot.FormatVersion = manifestFormatFidelity
+		}
+		switch s.kind {
+		case slotResumed:
+			return nil
+		case slotReference:
+			result.references++
+			result.referencedBytes += entry.Size
+			markDone(1, entry.Size)
+		case slotContentless:
+			markDone(1, 0)
+		case slotUpload:
+			markUploaded(file.size, s.progress)
+			emitProgress(false)
+			uploadedBytes += max(file.size, 0)
+			if warning := forecast.check(uploadedBytes+inFlight.load(), failedBytes); warning != "" {
+				log.Warn("backup selection is unlikely to finish within its storage session",
+					"snapshotId", snapshot.ID,
+					"warning", warning,
+				)
+				if options.onWarning != nil {
+					options.onWarning(warning)
+				}
+			}
+
+			return nil
+		}
+		emitProgress(false)
+		return nil
+	}
+	flush := func() error {
+		for head < next {
+			if err := commit(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	decisions.beforePlan = flush
+	err = decisions.emit(ctx, func(d fileDecision) error {
+		file := d.file
+		charge := max(file.size, 0)
+		for next-head >= window || uploadsInFlight >= workers || runEnding || d.kind == slotUpload && stagedBytes > 0 && charge > uploadStagedBytesBudget-stagedBytes {
+			if head == next {
+				return errBackupStopped
+			}
+			if uploadsInFlight >= workers && !runEnding && ctx.Err() == nil && next-head < window {
+				select {
+				case done := <-doneCh:
+					receiveUpload(done)
+				case <-ctx.Done():
+					return errBackupStopped
+				}
+				continue
+			}
+			if err := commit(); err != nil {
+				return err
+			}
+		}
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		if d.hashed && !d.examined {
+			markVerified(file.size)
+		}
+		slot := &uploadSlot{kind: d.kind, entry: d.entry, backupPath: d.key}
+		pending[next], slots[next] = file, slot
+		if d.kind == slotUpload {
+			uploadCtx, progressSlot := inFlight.track(workerCtx, file.size)
+			slot.charged, slot.progress = charge, progressSlot
+			stagedBytes += charge
+			uploadsInFlight++
+			go func(index int, task fileUploadTask) {
+				doneCh <- uploadDone{index: index, outcome: uploader.upload(uploadCtx, task)}
+			}(next, fileUploadTask{file: file, backupPath: d.key})
+		}
+		next++
+		return nil
+	})
+	if err == nil {
+		err = flush()
+	}
+	abortStopped := func() (*Snapshot, error) {
+		drainUploads()
+		if journal == nil {
+			stopLeaseRefresh()
+			cleanupSnapshotPrefix(provider, snapshot.ID)
+		}
+		return nil, errBackupStopped
+	}
+
+	if gone != nil {
+		drainUploads()
+		detail := fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)", gone, sink.count, filesTotal, result.failures)
+		if journal != nil {
+			return nil, detail
+		}
+		if sink.count == 0 {
+			stopLeaseRefresh()
+			cleanupSnapshotPrefix(provider, snapshot.ID)
+			return nil, detail
+		}
+		if err := finish(); err != nil {
+			return snapshot, errors.Join(err, detail)
+		}
+		if err := publish(); err != nil {
+			return snapshot, errors.Join(detail, err)
+		}
+		stopLeaseRefresh()
+		if err := provider.Delete(leaseKey); err != nil {
+			log.Warn("failed to remove upload.lease after partial publish", "error", err)
+		}
+		return snapshot, detail
+	}
+	if errors.Is(err, errBackupStopped) {
+		return abortStopped()
+	}
+	if err != nil {
+		return nil, err
+	}
+	emitProgress(true)
+	if sink.count == 0 {
+		return nil, errors.Join(errs...)
+	}
+	snapshot.VolatileFiles = volatileCount
+	if ctx.Err() != nil {
+		return abortStopped()
+	}
+	if err := finish(); err != nil {
+		return nil, err
+	}
+	if err := decisions.verifier.confirmManifestIndex(provider, snapshot.ID, result.index); err != nil {
+		return nil, err
+	}
+	if journal != nil && journal.resumed {
+		publishing := map[string]bool{
+			AttestationRoleLayout:              options.layoutManifest != nil,
+			AttestationRoleSystemStateManifest: options.systemStateManifest != nil && len(options.systemStateManifest.Artifacts) > 0,
+		}
+		for _, role := range []string{AttestationRoleLayout, AttestationRoleSystemStateManifest} {
+			if publishing[role] {
+				continue
+			}
+			key, _ := ControlObjectKey(snapshot.ID, role)
+			if err := provider.Delete(key); err != nil && !errors.Is(err, providers.ErrObjectNotFound) {
+				log.Warn("could not clear a control object left by an earlier attempt", "key", key, "error", err.Error())
+				snapshot.attestationWithheld = "a control object from an earlier attempt could not be cleared: " + key
+			}
+		}
+	}
+
+	if options.systemStateManifest != nil && len(options.systemStateManifest.Artifacts) > 0 {
+		if _, err := publishSystemState(ctx, provider, stagingDir, rec, snapshot.ID, options.systemStateStagingDir, options.systemStateManifest); err != nil {
+			log.Error("system state publish failed; the snapshot's ordinary files were still stored, "+
+				"but the restore point is missing bare-metal recovery state",
+				"snapshotId", snapshot.ID,
+				"error", err.Error(),
+			)
+			if errors.Is(err, errBackupStopped) {
+				return abortStopped()
+			}
+			return snapshot, fmt.Errorf("system state publish failed: %w", err)
+		}
+	}
+
+	if options.layoutManifest != nil {
+		if _, err := publishLayoutManifest(ctx, provider, stagingDir, rec, snapshot.ID, options.layoutManifest); err != nil {
+			if errors.Is(err, errBackupStopped) {
+				return abortStopped()
+			}
+			return snapshot, fmt.Errorf("layout manifest publish failed: %w", err)
+		}
+	}
+
+	if err := publish(); err != nil {
+		if errors.Is(err, errBackupStopped) {
+			return abortStopped()
+		}
+		return snapshot, err
+	}
+
+	if journal != nil {
+		if err := journal.Complete(); err != nil {
+			log.Warn("failed to remove completed checkpoint journal", "error", err.Error())
+		}
+		completed = true
+	}
+
+	stopLeaseRefresh()
+	if delErr := provider.Delete(leaseKey); delErr != nil {
+		log.Warn("failed to remove upload.lease after publish", "key", leaseKey, "error", delErr.Error())
+	}
+
+	return snapshot, nil
 }

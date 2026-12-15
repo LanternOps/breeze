@@ -51,6 +51,12 @@ describe('toDeviceListQuery', () => {
     expect(toDeviceListQuery(state({ groupIds: [] }), ALL, { siteIds: [] }).scope).toEqual({});
   });
 
+  it('a list fixed to groups reads those groups whatever group the state names', () => {
+    expect(toDeviceListQuery(state({ groupIds: ['g2'] }), ALL, { groupIds: ['g1'] }).scope).toEqual({ groupIds: ['g1'] });
+    expect(toDeviceListQuery(state(), ALL, { groupIds: ['g1'] }).scope).toEqual({ groupIds: ['g1'] });
+    expect(toDeviceListQuery(state({ groupIds: ['g2'] }), ALL, { groupIds: [] }).scope).toEqual({ groupIds: ['g2'] });
+  });
+
   it('search is trimmed, dropped under 2 chars and capped at 100', () => {
     expect(toDeviceListQuery(state({ search: '  ab ' }), ALL).search).toBe('ab');
     expect('search' in toDeviceListQuery(state({ search: ' a ' }), ALL)).toBe(false);

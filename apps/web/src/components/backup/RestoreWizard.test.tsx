@@ -5,6 +5,9 @@ import RestoreWizard from './RestoreWizard';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const authState = vi.hoisted(() => ({ user: { mfaEnabled: true } as { mfaEnabled?: boolean } | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -121,11 +124,10 @@ describe('RestoreWizard', () => {
     expect(screen.getByText(/pending/i)).toBeTruthy();
 
     // "View progress" takes the operator to the Latest restore job panel.
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
     fireEvent.click(screen.getByRole('button', { name: /View progress/i }));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByTestId('restore-latest-job'));
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest.mock.calls[0][0]).toBe(screen.getByTestId('restore-latest-job'));
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('restore-latest-job'), { block: 'start', behavior: 'smooth' });
   });
 
   it('asks for confirmation before restoring a backup without an integrity attestation, then resubmits', async () => {

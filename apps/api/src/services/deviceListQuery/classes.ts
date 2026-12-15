@@ -55,6 +55,7 @@ import {
   sites,
 } from '../../db/schema';
 import { applyOperator, escapeLikePattern } from '../filterEngine';
+import { candidateKeysCtes, LIST_KEYS, listKeyId, listKeyValue } from './candidates';
 import { invalidListQuery } from './errors';
 import { projectionColumns, type CompiledDeviceListProjections, type CompiledProjectionSortKey } from './projections/compile';
 import {
@@ -268,6 +269,11 @@ export interface ClassUnionOrder {
   dir: DeviceListSortDir;
   /** The agent branch's extra join its sort value reads (a projection's lateral). */
   agentLateralJoin?: SQL;
+  /**
+   * The statement that reads the agent branch's sort value over its matching
+   * devices (`candidates.ts`); that branch then selects from `list_keys`.
+   */
+  agentCandidateKeys?: SQL;
 }
 
 /**
@@ -306,9 +312,10 @@ export function buildClassUnionOrder(
 }
 
 /**
- * A projection's sort key: the agent branch orders by the projection's value
- * through its lateral; a network or manual branch has no value, so it carries
- * a NULL of the key's type and sorts last in both directions.
+ * A projection's sort key: the agent branch orders by the projection's value,
+ * through its lateral or read over its matching devices at once; a network or
+ * manual branch has no value, so it carries a NULL of the key's type and sorts
+ * last in both directions.
  */
 function projectionUnionOrder(
   key: string,
@@ -322,8 +329,12 @@ function projectionUnionOrder(
   }
   const blank = projectionKey.type ? sql`NULL::${sql.raw(projectionKey.type)}` : sql`NULL`;
   const value: Partial<Record<DeviceRowClass, SQL>> = {};
-  for (const cls of classes) value[cls] = cls === 'agent' ? projectionKey.expr : blank;
-  return classes.includes('agent') ? { value, dir, agentLateralJoin: projectionKey.lateralJoin } : { value, dir };
+  const agentValue = projectionKey.candidateKeys ? listKeyValue() : projectionKey.expr;
+  for (const cls of classes) value[cls] = cls === 'agent' ? agentValue : blank;
+  if (!classes.includes('agent')) return { value, dir };
+  return projectionKey.candidateKeys
+    ? { value, dir, agentCandidateKeys: projectionKey.candidateKeys }
+    : { value, dir, agentLateralJoin: projectionKey.lateralJoin };
 }
 
 // ---------------------------------------------------------------------------
@@ -386,17 +397,25 @@ export function classUnionPageStatement(page: ClassUnionPage): SQL {
   const d = sortDirection(page.order.dir);
   const tie = sql.raw(page.order.dir === 'desc' ? 'DESC' : 'ASC');
   const orderBy = sql`list_rows.sort_value ${d}, list_rows.cls ${tie}, list_rows.id ${tie}`;
-  const branches = page.classes.map((cls) => sql`
-      SELECT ${cls}::text AS cls, ${idColumn(cls)} AS id, ${page.order.value[cls] ?? sql`NULL`} AS sort_value
+  const { agentCandidateKeys } = page.order;
+  const branches = page.classes.map((cls) => {
+    const value = page.order.value[cls] ?? sql`NULL`;
+    return cls === 'agent' && agentCandidateKeys
+      ? sql`
+      SELECT ${cls}::text AS cls, ${listKeyId()} AS id, ${value} AS sort_value FROM ${sql.raw(LIST_KEYS)}`
+      : sql`
+      SELECT ${cls}::text AS cls, ${idColumn(cls)} AS id, ${value} AS sort_value
         FROM ${branchFrom(cls, page.order)}
-       WHERE ${page.where[cls]}`);
+       WHERE ${page.where[cls]}`;
+  });
   const rows = page.classes.map((cls) => sql`
     SELECT list_page.rn AS rn, list_page.cls AS cls, to_jsonb(list_row) AS row
       FROM list_page
       CROSS JOIN LATERAL (${rowSubquery(cls, page.fields, page.projections ?? { columns: [], joins: [] })}) list_row
      WHERE list_page.cls = ${cls}`);
   return sql`
-    WITH list_page AS (
+    WITH ${agentCandidateKeys ? sql`${candidateKeysCtes(page.where.agent, agentCandidateKeys)},
+    ` : sql``}list_page AS (
       SELECT list_rows.cls, list_rows.id, row_number() OVER (ORDER BY ${orderBy}) AS rn
         FROM (${sql.join(branches, sql` UNION ALL `)}) list_rows
        ORDER BY ${orderBy}

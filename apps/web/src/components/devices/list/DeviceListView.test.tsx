@@ -203,7 +203,7 @@ describe('DeviceListView: the shared list with the device preset', () => {
     const onAccessDenied = vi.fn();
     renderView({ onAccessDenied });
     expect(await screen.findByTestId(`${LIST}-state-forbidden`)).toBeInTheDocument();
-    expect(onAccessDenied).toHaveBeenLastCalledWith(true);
+    await waitFor(() => expect(onAccessDenied).toHaveBeenLastCalledWith(true));
     expect(screen.queryByTestId('toolbar-stub')).toBeNull();
   });
 
@@ -381,6 +381,26 @@ describe('DeviceListView: links and settings from the current Devices page', () 
     fireEvent.click(screen.getByTestId('toolbar-online'));
     await waitFor(() => expect(window.location.hash).toContain(encodeFilterToHash(ONLINE)));
     expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
+  });
+
+  it('a list other than the two Devices lists neither adopts nor writes the old keys', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.history.replaceState(null, '', `/devices/groups#${encodeFilterToHash(ONLINE)}`);
+    renderView({ listId: 'groups.partner-members', hashPrefix: 'members-g1' });
+    await findRow('host-1');
+    expect(queries[0]!.filter).toBeUndefined();
+    fireEvent.click(screen.getByTestId('toolbar-online'));
+    await waitFor(() => expect(window.location.hash).toContain(`members-g1.filters=${encodeListFilter(ONLINE)}`));
+    // The page's own old key is left as it was; none is written for this list.
+    expect(window.location.hash.split('&').filter((p) => p.includes('filtersV2'))).toHaveLength(1);
+    expect(window.location.hash).not.toContain('deviceClass');
+  });
+
+  it('a list fixed to groups sends them as its scope', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ scopeGroupIds: ['g1'] });
+    await findRow('host-1');
+    expect(queries[0]!.scope).toEqual({ groupIds: ['g1'] });
   });
 
   it('starts from the old page size when this account has no list settings yet', async () => {

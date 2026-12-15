@@ -1,3 +1,4 @@
+import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, utimes, writeFile } from 'node:fs/promises';
@@ -8,6 +9,7 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { Readable } from 'node:stream';
 import { backupSnapshots } from '../db/schema';
+import { ExactLiveKeySet } from './backupGcLiveSet';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // ── Chainable Drizzle mock ────────────────────────────────────────────────
@@ -252,7 +254,6 @@ const {
   orphanManifestSnapshotIds,
   backupGcResumeCursorFor,
   BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP,
-  fingerprintLiveKeysBySnapshotId,
   listedKeysProvablyAllLive,
   retentionKeeperId,
   snapshotsKeptPastExpiry,
@@ -856,6 +857,64 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     id: 'next', fileIndexStatus: 'complete', seedPromotedAt: new Date(),
     seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 1 },
   };
+  // backupGcReclamation.integration.test.ts exercises real rows in
+  // "an older %s checkpoint and a releasable second slice" (incomplete, mismatch, held).
+  it('checks all pin sources before releasing a slice with no older pinned checkpoint', async () => {
+    const row = checkpoint({ seedOrdinal: 2 });
+    const select = mockDb.select.getMockImplementation()!;
+    const olderRead: unknown[] = [];
+    const predicates: string[] = [];
+    mockDb.select.mockImplementation(() => {
+      const isOlder = selectQueue[0] === olderRead;
+      const query = select();
+      if (isOlder) query.where = (condition: Parameters<PgDialect['sqlToQuery']>[0]) => {
+        const predicate = new PgDialect().sqlToQuery(condition).sql;
+        predicates.push(predicate);
+        return query;
+      };
+      return query;
+    });
+    selectQueue.push([row], [], [row], [{ base: 'third' }], olderRead, [{ ...successor, seedOrdinal: 3 }]);
+    mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: '2' }]);
+    try {
+      const result = await cleanupExpiredSnapshots('org-1');
+      expect(result.deleted).toBe(1);
+      expect(result.seedRetained?.olderCheckpoint ?? 0).toBe(0);
+      for (const column of ['legal_hold', 'restore_jobs', 'recovery_tokens', 'backup_chains', 'publish_lease_expires_at']) {
+        expect(predicates[0]).toContain(column);
+      }
+    } finally {
+      mockDb.select.mockImplementation(select);
+      mockDb.execute.mockReset();
+    }
+  });
+
+  it.each(['superseded', 'protected'])('releases a stranded predecessor after the %s base left', async phase => {
+    const row = checkpoint({ captureEndedAt: new Date(0), fileIndexStatus: 'none' });
+    selectQueue.push([row], [], [row], [{ base: null, phase, closedAt: new Date() }]);
+    if (phase === 'superseded') selectQueue.push(RESTORABLE_READ);
+    else selectQueue.push([], [{ policyId: 'p' }], [{ gfsConfig: { retentionDays: 1 } }]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 1, failed: 0 });
+  });
+
+  it.each(['match', 'gap', 'ambiguous', 'malformed', 'mismatch'])('sums only the promoted path across retired ordinals (%s)', async state => {
+    const row = checkpoint();
+    const middle = {
+      seedOrdinal: 2, snapshotId: 'middle', baseSnapshotId: 'first',
+      seedResult: state === 'malformed' ? {} : { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0 },
+    };
+    selectQueue.push([row], [], [row], [{ base: 'third' }], [{ ...successor, seedOrdinal: 3, baseSnapshotId: 'middle' }], [
+      { id: 'job', seedOrdinal: 1, snapshotId: 'first' },
+      { ...middle, snapshotId: 'dropped-retry' },
+      ...(state === 'gap' ? [] : [middle]),
+      ...(state === 'ambiguous' ? [middle] : []),
+    ]);
+    mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: state === 'mismatch' ? '2' : '3' }]);
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: Number(state === 'match'), failed: 0 });
+    } finally { mockDb.execute.mockReset(); }
+  });
+
   it('releases in order across passes even when ordinal two is enumerated first', async () => {
     const first = checkpoint();
     const second = checkpoint({ ...successor, seedOrdinal: 2, snapshotId: 'second' });
@@ -1172,6 +1231,48 @@ describe('sweepUnreferencedBackupObjects', () => {
     selectQueue.push(opts.retirements ?? []);
     selectQueue.push(opts.capability ?? []);
   }
+
+  describe.each(['exact', 'hashed'])('seed checkpoint roots (%s)', mode => {
+    beforeEach(() => { vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each(['pending', 'dropped'])('marks a %s checkpoint until its row is retired', async state => {
+      const root = 'snapshots/C/manifest.json';
+      const live = 'snapshots/C/files/live';
+      const dead = 'snapshots/C/files/dead';
+      pushRunLevel([destination]);
+      const retained = [{
+        snapshotId: 'C', coverageKind: 'seed_checkpoint', seedPromotedAt: null,
+        seedDroppedAt: state === 'dropped' ? new Date() : null,
+      }];
+      pushIdentity({ retained });
+      // The queued rows bypass SQL. Pin the actual root predicate as well.
+      const select = mockDb.select.getMockImplementation()!;
+      const predicates: string[] = [];
+      mockDb.select.mockImplementation(() => {
+        const isRootRead = selectQueue[0] === retained;
+        const query = select();
+        if (isRootRead) query.where = (condition: Parameters<PgDialect['sqlToQuery']>[0]) => {
+          predicates.push(new PgDialect().sqlToQuery(condition).sql);
+          return query;
+        };
+        return query;
+      });
+      try {
+        rootListingMock.mockResolvedValueOnce([root, live, dead].map(key => ({ key, lastModified: new Date(0) })));
+        fetchBackupObjectTextMock.mockResolvedValueOnce(JSON.stringify({
+          coverageKind: 'seed_checkpoint', files: [{ backupPath: live }],
+        }));
+        deleteBackupObjectKeysMock.mockImplementation(async ({ keys }) => ({ deletedKeys: keys, failedKeys: [] }));
+        expect(await sweepUnreferencedBackupObjects()).toMatchObject({ blockedIdentities: 0, deleted: 1 });
+        expect(predicates).toHaveLength(1);
+        expect(predicates[0]).not.toMatch(/coverage_kind|seed_dropped_at|seed_promoted_at/);
+        expect(deleteBackupObjectKeysMock.mock.calls.flatMap(([input]) => input.keys)).toEqual([dead]);
+      } finally {
+        mockDb.select.mockImplementation(select);
+      }
+    });
+  });
 
   // #12061: a sweep over large manifests ran past the next scheduled tick.
   // A run now stops between storage identities once its time budget is spent,
@@ -2729,7 +2830,28 @@ describe('sweepUnreferencedBackupObjects', () => {
   // group holds no non-live key at all (listed key set == live key set for
   // that group). Anything short of proof falls back to the re-list, so the
   // skip can only ever mean "delete nothing", never "delete something else".
-  describe('rooted re-list skip when every listed key is provably live (#6843 gap 4)', () => {
+  describe.each(['exact', 'hashed'])('rooted re-list skip when every listed key is provably live (#6843 gap 4) %s', mode => {
+    beforeEach(() => { vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.runIf(mode === 'hashed')('re-lists when two live hashes collide and the counts differ', async () => {
+      const live = await import('./backupGcLiveSet');
+      const hash = vi.spyOn(live, 'createGcRunHasher').mockReturnValue(() => 1n);
+      try {
+        pushRunLevel([destination]);
+        pushIdentity({ retained: [{ snapshotId: 'R' }] });
+        const keys = ['snapshots/R/files/a', 'snapshots/R/files/b'];
+        manifestsByKey({ 'snapshots/R/manifest.json': manifestJson(keys.map(backupPath => ({ backupPath }))) });
+        rootListingMock.mockResolvedValueOnce([...keys, 'snapshots/R/manifest.json'].map(key => ({ key, lastModified: old() })));
+        const result = await sweepUnreferencedBackupObjects();
+        expect(relistPrefixes()).toEqual(['snapshots/R']);
+        expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
+        expect(result.blockedIdentities).toBe(0);
+        expect(hash).toHaveBeenCalledOnce();
+      } finally {
+        hash.mockRestore();
+      }
+    });
     const old = () => new Date(Date.now() - 30 * DAY_MS);
 
     function relistPrefixes(): string[] {
@@ -3615,7 +3737,8 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(result.blockedIdentities).toBe(1);
     });
 
-    it('deletes nothing when the live keys pass BACKUP_GC_LIVE_SET_MAX_BYTES, and sweeps once they fit', async () => {
+    it.each(['exact', 'hashed'])('deletes nothing when the live keys pass BACKUP_GC_LIVE_SET_MAX_BYTES, and sweeps once they fit (%s)', async mode => {
+      vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode);
       const files = Array.from({ length: 50 }, (_, i) => ({ backupPath: `snapshots/A/files/${'k'.repeat(100)}-${i}.dat` }));
       const run = async () => {
         pushRunLevel([destination]);
@@ -3626,17 +3749,18 @@ describe('sweepUnreferencedBackupObjects', () => {
       };
       try {
         // 50 keys of about 120 characters plus the per-key charge: well past 4,000 bytes.
-        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = '4000';
+        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = mode === 'exact' ? '4000' : '700';
         const over = await run();
         expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
         expect(over.blockedIdentities).toBe(1);
 
-        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(1024 * 1024);
+        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(mode === 'exact' ? 1024 * 1024 : 52 * 72);
         deleteBackupObjectKeysMock.mockResolvedValueOnce({ deletedKeys: [], failedKeys: [] });
         const fits = await run();
         expect(fits.blockedIdentities).toBe(0);
         expect(deleteBackupObjectKeysMock).toHaveBeenCalledTimes(1);
       } finally {
+        vi.unstubAllEnvs();
         delete process.env.BACKUP_GC_LIVE_SET_MAX_BYTES;
       }
     });
@@ -3951,6 +4075,26 @@ describe('sweepUnreferencedBackupObjects', () => {
   });
 
   describe('swept_at is set only once a FRESH listing confirms the prefix is gone (two-pass, §3.4 v3)', () => {
+    it('reclaims v4 data then root, parts on run two, and confirms retirement on run three', async () => {
+      const data = 'snapshots/OLD/files/a';
+      const root = 'snapshots/OLD/manifest.json';
+      const { segments } = v4Fixture('OLD', Buffer.from(JSON.stringify({ files: [{ backupPath: data }] })), 1);
+      const parts = [...segments.keys()];
+      const run = async (keys: string[]) => {
+        pushRunLevel([destination]);
+        pushIdentity({ retirements: [{ id: 'ret-v4', snapshotId: 'OLD' }] });
+        rootListingMock.mockResolvedValueOnce(keys.map(key => ({ key, lastModified: new Date(0) })));
+        deleteBackupObjectKeysMock.mockClear();
+        deleteBackupObjectKeysMock.mockImplementation(async ({ keys }) => ({ deletedKeys: keys, failedKeys: [] }));
+        return sweepUnreferencedBackupObjects();
+      };
+      expect(await run([data, root, ...parts])).toMatchObject({ deleted: 2, retiredSwept: 0 });
+      expect(deleteBackupObjectKeysMock.mock.calls.map(([input]) => input.keys)).toEqual([[data], [root]]);
+      expect(await run(parts)).toMatchObject({ deleted: 1, retiredSwept: 0 });
+      expect(deleteBackupObjectKeysMock.mock.calls.map(([input]) => input.keys)).toEqual([parts]);
+      expect(await run([])).toMatchObject({ deleted: 0, retiredSwept: 1 });
+    });
+
     it('does not set swept_at in the same pass as the deletes, but does on a later run once the listing shows it gone', async () => {
       pushRunLevel([destination]);
       pushIdentity({ retirements: [{ id: 'retirement-1', snapshotId: 'RETIRED1' }] });
@@ -4443,6 +4587,12 @@ describe('sweepUnreferencedBackupObjects', () => {
 // describing the SAME physical bucket, or two configs on one bucket split into
 // two identities and cross-config deletion comes back via the back door.
 describe('listedKeysProvablyAllLive layout-key guard (#6843 gap 4)', () => {
+  function fingerprintLiveKeysBySnapshotId(keys: Set<string>) {
+    const live = new ExactLiveKeySet(4096);
+    for (const key of keys) live.add(key, key.endsWith('/layout.json') ? null : 'R');
+    live.seal();
+    return live.fingerprints;
+  }
   // Unreachable through sweepUnreferencedBackupObjects today (every root's
   // layout key is marked live), so pinned directly: a LISTED layout.json that
   // is not live must defeat the skip even when the digests match.

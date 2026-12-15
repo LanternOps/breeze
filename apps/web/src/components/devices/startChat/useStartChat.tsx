@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
-import { MessageSquarePlus } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AssistStartRefusal } from '@breeze/shared';
 import { getAssistRecipients } from '@/lib/assistRecipients';
@@ -82,20 +82,24 @@ export function useStartChat(): {
       if (!entry || entry.loading) return { loading: true };
       const { reason } = entry;
       if (!reason || reason === 'no_recipient' || reason === 'recipient_changed') return { loading: false };
-      return { loading: false, disabledReason: t(/* i18n-dynamic */ `devices:startChat.reasons.${reason}`) };
+      return { loading: false, disabledReason: t(/* i18n-dynamic */ `devices:startChat.reasons.${reason}`, {
+        defaultValue: t('devices:startChat.unavailable'),
+      }) };
     },
   };
 }
 
-export function StartChatMenuItem({ gate, onSelect, menuRole = false }: {
+export function StartChatMenuItem({ entry, gate, onSelect, menuRole = false }: {
+  entry: { id: string; label: string; icon: LucideIcon };
   gate: Gate;
   onSelect: () => void;
   menuRole?: boolean;
 }) {
-  const { t } = useTranslation('devices');
+  const { icon: Icon } = entry;
   return (
     <button
       type="button"
+      data-device-action={entry.id}
       data-testid="device-action-start-chat"
       role={menuRole ? 'menuitem' : undefined}
       tabIndex={menuRole ? -1 : undefined}
@@ -108,8 +112,8 @@ export function StartChatMenuItem({ gate, onSelect, menuRole = false }: {
       }}
       className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <MessageSquarePlus className="h-4 w-4" />
-      {t('devices:startChat.menuLabel')}
+      <Icon className="h-4 w-4" />
+      {entry.label}
     </button>
   );
 }

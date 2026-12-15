@@ -585,6 +585,29 @@ shared barrel already exports an `automationTriggerSchema` (`validators/automati
 standalone automation's trigger) and the API has its own `AutomationTrigger` type. Later waves use
 these names.
 
+As built (B2a, #13840), for host `flow`, in `packages/shared/src/validators/flows.ts`:
+
+- `flowDocumentV2Schema` (stored) and `flowDocumentV2InputSchema` (as sent, trigger `id` optional) hold
+  `triggers` and `quietPeriodMinutes` (default 60); `flowDocumentSchema` reads either version. Nothing
+  rewrites a v1 document. `flowTriggersOf(doc)` gives either version's triggers as a list,
+  `flowQuietPeriodMinutes(doc)` is 0 for v1, and `flowTriggerViews(doc)` gives the v1 display shape.
+- A flow's trigger items are the shared shape plus flow fields, so `jobTriggerListSchema('flow')` is not
+  the stored schema: `event.filter` is the flow event filter, and `webhook` carries `auth`, `orgResolver`
+  and the optional `devicePath` (where the body names devices). The list rules are shared
+  (`refineJobTriggerList`).
+- Ids: `services/flows/triggerIds.ts`, the C9 key rules. A new flow keeps no sent id.
+- Cursor: no migration. `flows.schedule_last_occurrence_key` holds the plain key for v1 and a JSON object
+  (trigger id → key) for v2 (`services/flows/scheduleCursor.ts`).
+- Dedupe keys: `schedule:<trigger id>:<key>` (a converted flow keeps the claim key verbatim) and
+  `event:<event id>` (at most one trigger per event type, so the trigger adds nothing). The run's
+  trigger payload records the trigger as `id`; `flow_runs` has no trigger column.
+- Quiet period: `services/flows/quietPeriod.ts`, Redis `flow-quiet:<flowId>:<orgId>:<deviceId>` =
+  `<claimed at>|<run dedupe key>`, kept past the period to ask whether that run is still active. It is
+  claimed at event admission for the event's device, and per step for the devices the step acts on
+  (`services/flows/deviceGate.ts`). On-demand runs are not held back but hold their devices. Event limit:
+  `flow-event-rate:<flowId>:<orgId>:<epoch minute>`, 60. Covered and dropped events are Prometheus
+  counters; the per-trigger Redis counters of C10 are config-policy only.
+
 Refinements: unique `id`s; at most `MAX_SCHEDULE_TRIGGERS` schedules; one event per `eventType`; `webhook`
 only for host `flow`, at most one; for `config_policy`, `eventType` in `POLICY_AUTOMATION_EVENT_TYPES`
 (`packages/shared/src/constants/policyAutomationEventTypes.ts`). Cron validated by the same five-field

@@ -319,7 +319,9 @@ describe.each(FORMATS)('file index acceptance at 1.1M entries, %s format', (form
 const runSeedRows = it.runIf(acceptance && seedScale && FORMATS.includes('rows'));
 runSeedRows('W00b hydrates a seed checkpoint and successor as rows', async () => {
   const { hydrateSeedPair } = await import('./helpers/backupSeedScale');
-  const pair = await hydrateSeedPair('rows');
-  expect(pair.base.rows).toBe(pair.base.entries);
-  expect(pair.successor.rows).toBe(pair.successor.entries);
+  for (const manifestFormat of ['single', 'v4'] as const) {
+    const pair = await hydrateSeedPair('rows', manifestFormat);
+    expect(pair.base.rows).toBe(pair.base.entries);
+    expect(pair.successor.rows).toBe(pair.successor.entries);
+  }
 }, 7_200_000);

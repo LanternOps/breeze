@@ -134,7 +134,8 @@ async function applyContext(tx: TransactionSql, g: Gucs): Promise<void> {
 // Targets
 // ---------------------------------------------------------------------------
 
-interface Step { name: string; kind: Kind; sql: string }
+// allowed: SQLSTATEs other than 42501 the step may end with in both forms.
+interface Step { name: string; kind: Kind; sql: string; allowed?: string[] }
 
 interface Target {
   table: string;
@@ -150,6 +151,8 @@ interface Target {
   moveSet(t: Tenants, to: Tenant): string;
   inPlaceSet: string;
   extra?(t: Tenants): Step[];
+  // Replaces the generic script for a table whose tenant column is its key.
+  steps?(t: Tenants): Step[];
 }
 
 const ORG_TENANT = (row: Row, t: Tenants): Tenant | 'other' =>
@@ -276,7 +279,123 @@ const DEVICES: Target = {
   inPlaceSet: `display_name = 'updated'`,
 };
 
-const TARGETS: Target[] = [PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES];
+// The real device custom field values table. Each value needs a definition of
+// its own organization whose key it repeats, on a device of that organization
+// (a row trigger refuses anything else), so every role has its own
+// definition per tenant, and a moved row takes the destination's "moved"
+// definition and device.
+type ValueRole = Role | 'moved' | 'multi';
+const VALUE_ROLES: ValueRole[] = ['keep', 'move', 'update', 'delete', 'insert', 'moved', 'multi'];
+const valueDef = (k: Tenant, r: ValueRole) => fixedId(8, TENANT_OFFSET[k] + VALUE_ROLES.indexOf(r) + 1);
+const valueKey = (r: ValueRole) => `ppd_${r}`;
+const valueRow = (t: Tenants, id: string, k: Tenant, r: ValueRole, text: string) =>
+  `(${u(id)}, ${u(t.device[k])}, ${u(t.org[k])}, ${u(valueDef(k, r))}, '${valueKey(r)}', '${text}')`;
+const VALUE_COLS = '(id, device_id, org_id, definition_id, field_key, value_text)';
+const CUSTOM_FIELD_VALUES: Target = {
+  table: 'public.device_custom_field_values',
+  no: 7,
+  cols: 'id, device_id, org_id, definition_id, field_key, value_text',
+  policies: 4,
+  id: (tenant, role) => rowId(7, tenant, role),
+  tenantOf: ORG_TENANT,
+  seed: (t) => [
+    'INSERT INTO public.custom_field_definitions (id, org_id, name, field_key, type) VALUES '
+    + (['A', 'B', 'C'] as Tenant[]).flatMap((k) => VALUE_ROLES.map((r) =>
+      `(${u(valueDef(k, r))}, ${u(t.org[k])}, 'ppd ${k} ${r}', '${valueKey(r)}', 'text')`)).join(', '),
+    `INSERT INTO public.device_custom_field_values ${VALUE_COLS} VALUES `
+    + SEEDED.map(([k, r]) => valueRow(t, rowId(7, k, r), k, r, `${k} ${r}`)).join(', '),
+  ],
+  insert: (t, id, k) => `INSERT INTO public.device_custom_field_values ${VALUE_COLS} VALUES ${valueRow(t, id, k, 'insert', `inserted ${k}`)}`,
+  moveSet: (t, to) =>
+    `org_id = ${u(t.org[to])}, device_id = ${u(t.device[to])}, definition_id = ${u(valueDef(to, 'moved'))}, field_key = '${valueKey('moved')}'`,
+  inPlaceSet: `value_text = 'updated'`,
+  // Statements over several rows: each row's checks run after the earlier
+  // rows' triggers, which elect system scope and restore the caller's.
+  extra: (t) => [
+    {
+      name: 'multi-row insert into A and B', kind: 'insert',
+      sql: `INSERT INTO public.device_custom_field_values ${VALUE_COLS} VALUES `
+        + `${valueRow(t, fixedId(7, 31), 'A', 'multi', 'multi A')}, ${valueRow(t, fixedId(7, 32), 'B', 'multi', 'multi B')} `
+        + 'RETURNING id, device_id, org_id, definition_id, field_key, value_text',
+    },
+    {
+      name: 'multi-row update of every visible row', kind: 'update',
+      sql: `WITH u AS (UPDATE public.device_custom_field_values SET value_text = value_text || ' again' `
+        + 'RETURNING id, device_id, org_id, definition_id, field_key, value_text) SELECT * FROM u ORDER BY id',
+    },
+  ],
+};
+
+// The real organizations table: its tenant column is its own id, so each
+// tenant has exactly one row, the committed organization itself. An insert
+// of an existing organization (ON CONFLICT DO NOTHING) is checked against the
+// insert policy before the conflict is found; a new organization belongs to
+// no caller's list. A key change and a delete pass the policies only to be
+// refused by the rows that reference the organization (23503), so 42501 or
+// no matched row is the policies' refusal and 23503 their admission.
+const NEW_ORG = fixedId(9, 1);
+const MOVED_ORG = (k: Tenant) => fixedId(9, 2 + TENANT_OFFSET[k]);
+const ORG_COLS = 'id, partner_id, name';
+const partnerOf = (t: Tenants, k: Tenant) => (k === 'A' ? t.partner1 : t.partner2);
+const orgInsert = (t: Tenants, id: string, k: Tenant, tag: string) =>
+  `INSERT INTO public.organizations (id, partner_id, name, slug, currency_code) VALUES `
+  + `(${u(id)}, ${u(partnerOf(t, k))}, 'ppd ${tag}', 'ppd-${tag.toLowerCase().replaceAll(' ', '-')}', 'USD')`;
+const ORGANIZATIONS: Target = {
+  table: 'public.organizations',
+  no: 9,
+  cols: ORG_COLS,
+  policies: 4,
+  id: (tenant) => `org ${tenant}`,
+  tenantOf: (row, t) => (row.id === t.org.A ? 'A' : row.id === t.org.B ? 'B' : row.id === t.org.C ? 'C' : 'other'),
+  seed: () => [],
+  insert: () => { throw new Error('organizations uses its own steps'); },
+  moveSet: () => { throw new Error('organizations uses its own steps'); },
+  inPlaceSet: `name = name || ' updated'`,
+  steps: (t) => {
+    const read = (name: string): Step => ({ name, kind: 'read', sql: `SELECT ${ORG_COLS} FROM public.organizations ORDER BY id` });
+    const tenants3: Tenant[] = ['A', 'B', 'C'];
+    return [
+      read('read before'),
+      ...tenants3.map((k): Step => ({
+        name: `insert ${k}`, kind: 'insert',
+        sql: `${orgInsert(t, t.org[k], k, `again ${k}`)} ON CONFLICT (id) DO NOTHING RETURNING ${ORG_COLS}`,
+      })),
+      { name: 'insert a new organization', kind: 'insert', sql: `${orgInsert(t, NEW_ORG, 'A', 'new')} RETURNING ${ORG_COLS}` },
+      {
+        name: 'multi-row insert of A and B', kind: 'insert',
+        sql: `INSERT INTO public.organizations (id, partner_id, name, slug, currency_code) VALUES `
+          + `(${u(t.org.A)}, ${u(t.partner1)}, 'ppd multi A', 'ppd-multi-a', 'USD'), `
+          + `(${u(t.org.B)}, ${u(t.partner2)}, 'ppd multi B', 'ppd-multi-b', 'USD') `
+          + `ON CONFLICT (id) DO NOTHING RETURNING ${ORG_COLS}`,
+      },
+      {
+        name: 'multi-row update of every visible row', kind: 'update',
+        sql: `WITH u AS (UPDATE public.organizations SET name = name || ' again' RETURNING ${ORG_COLS}) SELECT * FROM u ORDER BY id`,
+      },
+      ...tenants3.map((k): Step => ({
+        name: `update ${k} row in place`, kind: 'update',
+        sql: `UPDATE public.organizations SET name = name || ' updated' WHERE id = ${u(t.org[k])} RETURNING ${ORG_COLS}`,
+      })),
+      ...(['A', 'B'] as Tenant[]).map((k): Step => ({
+        name: `move ${k} row to a new id`, kind: 'update', allowed: ['23503'],
+        sql: `UPDATE public.organizations SET id = ${u(MOVED_ORG(k))} WHERE id = ${u(t.org[k])} RETURNING ${ORG_COLS}`,
+      })),
+      { name: 'move A row to B', kind: 'update', allowed: ['23505'],
+        sql: `UPDATE public.organizations SET id = ${u(t.org.B)} WHERE id = ${u(t.org.A)} RETURNING ${ORG_COLS}` },
+      ...(['A', 'B'] as Tenant[]).map((k): Step => ({
+        name: `delete ${k} row`, kind: 'delete', allowed: ['23503'],
+        sql: `DELETE FROM public.organizations WHERE id = ${u(t.org[k])} RETURNING id`,
+      })),
+      read('read after'),
+    ];
+  },
+};
+
+const TARGETS: Target[] = [
+  PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES, CUSTOM_FIELD_VALUES, ORGANIZATIONS,
+];
+// The targets the generic script runs on.
+const GENERIC_TARGETS = TARGETS.filter((x) => x.steps === undefined);
 const FIXTURE_NAMES = ['ppd_direct', 'ppd_restrictive', 'ppd_all_using_only', 'ppd_upsert', 'ppd_child'];
 
 function idOf(target: Target, t: Tenants, tenant: Tenant, role: Role): string {
@@ -285,6 +404,7 @@ function idOf(target: Target, t: Tenants, tenant: Tenant, role: Role): string {
 }
 
 function script(target: Target, t: Tenants): Step[] {
+  if (target.steps) return target.steps(t);
   const { table, cols } = target;
   const id = (k: Tenant, r: Role) => idOf(target, t, k, r);
   const read = (name: string): Step => ({ name, kind: 'read', sql: `SELECT ${cols} FROM ${table} ORDER BY id` });
@@ -346,15 +466,22 @@ const CREATE_FIXTURES = `
   GRANT SELECT, INSERT, UPDATE, DELETE ON ${FIXTURE_NAMES.map((n) => `public.${n}`).join(', ')} TO ${APP_ROLE};
 `;
 
-// The deliberate control: ppd_direct calls the three-argument helper with a
-// literal system scope instead of the two lookups.
-const WRONG_POLICY = `public.breeze_has_org_access(org_id, 'system'::text, NULL::uuid[])`;
-const INSTALL_WRONG_POLICY = `
-  ALTER POLICY ppd_direct_select ON public.ppd_direct USING (${WRONG_POLICY});
-  ALTER POLICY ppd_direct_insert ON public.ppd_direct WITH CHECK (${WRONG_POLICY});
-  ALTER POLICY ppd_direct_update ON public.ppd_direct USING (${WRONG_POLICY}) WITH CHECK (${WRONG_POLICY});
-  ALTER POLICY ppd_direct_delete ON public.ppd_direct USING (${WRONG_POLICY});
+// The deliberate controls: a table's four policies call the three-argument
+// helper with a literal system scope instead of the two lookups.
+const wrongPolicy = (col: string) => `public.breeze_has_org_access(${col}, 'system'::text, NULL::uuid[])`;
+const installWrong = (table: string, prefix: string, col: string) => `
+  ALTER POLICY ${prefix}_select ON ${table} USING (${wrongPolicy(col)});
+  ALTER POLICY ${prefix}_insert ON ${table} WITH CHECK (${wrongPolicy(col)});
+  ALTER POLICY ${prefix}_update ON ${table} USING (${wrongPolicy(col)}) WITH CHECK (${wrongPolicy(col)});
+  ALTER POLICY ${prefix}_delete ON ${table} USING (${wrongPolicy(col)});
 `;
+const CONTROLS = {
+  'wrong ppd_direct policy': installWrong('public.ppd_direct', 'ppd_direct', 'org_id'),
+  'wrong device_custom_field_values policy':
+    installWrong('public.device_custom_field_values', 'breeze_org_isolation', 'org_id'),
+  'wrong organizations policy': installWrong('public.organizations', 'breeze_org_isolation', 'id'),
+} as const;
+type Control = keyof typeof CONTROLS;
 
 // ---------------------------------------------------------------------------
 // The runner
@@ -422,16 +549,18 @@ async function readState(tx: TransactionSql): Promise<Record<string, Row[]>> {
 // Only a row-security refusal is an expected error. Any other SQLSTATE means
 // the step failed for a reason that has nothing to do with the policies, and
 // an identical failure in both runs would otherwise compare as equal.
-function unexpectedErrors(name: ContextName, opts: RunOptions, steps: StepOutcome[]): string[] {
+function unexpectedErrors(
+  name: ContextName, opts: RunOptions, steps: StepOutcome[], allowedStates: Map<string, string[]>,
+): string[] {
   const run = `${name}, ${opts.convert ? 'statement-context form' : 'one-argument form'}${opts.control ? `, ${opts.control}` : ''}`;
   return steps
-    .filter((s) => s.sqlstate !== null && s.sqlstate !== '42501')
+    .filter((s) => s.sqlstate !== null && s.sqlstate !== '42501' && !(allowedStates.get(`${s.target} ${s.step}`) ?? []).includes(s.sqlstate))
     .map((s) => `${run}: ${s.target} "${s.step}" ${s.sqlstate} ${s.message}`
       + (s.sqlstate === '25P02' ? ' (25P02 means a step ran in an aborted transaction: step isolation was lost)' : ''));
 }
 
 type Form = 'per_row' | 'per_statement';
-interface RunOptions { convert: boolean; control?: 'wrong ppd_direct policy' }
+interface RunOptions { convert: boolean; control?: Control }
 
 const ROLLED_BACK = new Error('rolled back');
 
@@ -439,6 +568,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
   const t = tenants;
   const form: Form = opts.convert ? 'per_statement' : 'per_row';
   let result: RunResult | undefined;
+  const allowedStates = new Map<string, string[]>();
   try {
     await owner.begin('isolation level read committed', async (tx) => {
       await tx`SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '60s', true)`;
@@ -457,17 +587,20 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
       if (opts.convert) {
         expect(changed).toEqual(Object.fromEntries(TARGETS.map((x) => [x.table, x.policies])));
       }
-      if (opts.control) await tx.unsafe(INSTALL_WRONG_POLICY);
+      if (opts.control) await tx.unsafe(CONTROLS[opts.control]);
 
       const all = Object.fromEntries(TARGETS.map((x) => [x.table, x.policies]));
       expect({ one: await dependents(tx, ONE_ARG), three: await dependents(tx, THREE_ARG) })
         .toEqual(opts.convert ? { one: {}, three: all } : { one: all, three: {} });
 
-      // A device write takes its organization's partner-export lock, and
-      // within one transaction those locks must be taken in ascending id
-      // order. Taking all three up front makes every device write's outcome
-      // independent of the generated organization ids.
-      await tx`SELECT public.breeze_partner_export_lock_orgs_exclusive(${[t.org.A, t.org.B, t.org.C]}::uuid[])`;
+      // A device write takes its organization's partner-export lock and an
+      // organization write its partner's, and within one transaction those
+      // locks must be taken partners first, each in ascending id order.
+      // Taking them all up front makes every write's outcome independent of
+      // the generated ids.
+      await tx`SELECT public.breeze_partner_export_lock_partners_exclusive(${[t.partner1, t.partner2].sort()}::uuid[])`;
+      await tx`SELECT public.breeze_partner_export_lock_orgs_under_exclusive_partners(
+        ${[t.org.A, t.org.B, t.org.C].sort()}::uuid[], ${[t.partner1, t.partner2].sort()}::uuid[])`;
       for (const target of TARGETS) for (const s of target.seed(t)) await tx.unsafe(s);
       const initial = await readState(tx);
 
@@ -481,7 +614,10 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
 
       const steps: StepOutcome[] = [];
       for (const target of TARGETS) {
-        for (const step of script(target, t)) steps.push(await runStep(tx, target, step));
+        for (const step of script(target, t)) {
+          if (step.allowed) allowedStates.set(`${target.table} ${step.name}`, step.allowed);
+          steps.push(await runStep(tx, target, step));
+        }
       }
 
       const [still] = await tx<{ role: string }[]>`SELECT current_user::text AS role`;
@@ -496,9 +632,9 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
     if (err !== ROLLED_BACK) throw err;
   }
   if (!result) throw new Error('the run produced no result');
-  const unexpected = unexpectedErrors(name, opts, result.steps);
+  const unexpected = unexpectedErrors(name, opts, result.steps, allowedStates);
   if (unexpected.length > 0) {
-    throw new Error(`steps failed with a SQLSTATE other than 42501 (25P02 must never appear):\n${unexpected.join('\n')}`);
+    throw new Error(`steps failed with a SQLSTATE other than 42501 or the step's allowed ones (25P02 must never appear):\n${unexpected.join('\n')}`);
   }
   return result;
 }
@@ -646,6 +782,65 @@ describe('org-access policy forms on two tenants', () => {
     expect(stepOf(wrongRun, PPD_DIRECT, 'insert B')).toMatchObject({ sqlstate: null, rowCount: 1 });
   });
 
+  it.each([
+    ['device_custom_field_values', CUSTOM_FIELD_VALUES],
+    ['organizations', ORGANIZATIONS],
+  ] as const)('the comparison detects a wrong %s policy', async (name, target) => {
+    const oldRun = await runScript('org A', { convert: false });
+    const wrongRun = await runScript('org A', { convert: true, control: `wrong ${name} policy` });
+    expect(wrongRun).not.toEqual(oldRun);
+    // The wrong policy shows the other organizations' rows to org A and lets it insert into org B.
+    expect(tenantsSeen(oldRun, target)).toEqual(['A']);
+    expect(tenantsSeen(wrongRun, target)).toEqual(target === ORGANIZATIONS ? ['A', 'B', 'C'] : ['A', 'B']);
+    expect(stepOf(oldRun, target, 'insert B').sqlstate).toBe('42501');
+    expect(stepOf(wrongRun, target, 'insert B').sqlstate).toBeNull();
+  });
+
+  it('organizations: each caller reads, inserts, updates, re-keys and deletes exactly its own rows', async () => {
+    const outcomes = async (ctx: ContextName) => {
+      const run = await runScript(ctx, { convert: false });
+      // Every 42501 here is row security's refusal, not a trigger's.
+      for (const x of run.steps.filter((y) => y.target === ORGANIZATIONS.table && y.sqlstate === '42501')) {
+        expect(x.message, x.step).toMatch(/row-level security policy/);
+      }
+      return {
+        seen: tenantsSeen(run, ORGANIZATIONS),
+        steps: Object.fromEntries(run.steps.filter((x) => x.target === ORGANIZATIONS.table && isWrite(x))
+          .map((x) => [x.step, x.sqlstate ?? x.rowCount])),
+      };
+    };
+    expect(await outcomes('org A')).toEqual({
+      seen: ['A'],
+      steps: {
+        'insert A': 0, 'insert B': '42501', 'insert C': '42501', 'insert a new organization': '42501',
+        'multi-row insert of A and B': '42501', 'multi-row update of every visible row': 1,
+        'update A row in place': 1, 'update B row in place': 0, 'update C row in place': 0,
+        'move A row to a new id': '42501', 'move B row to a new id': 0, 'move A row to B': '42501',
+        'delete A row': '23503', 'delete B row': 0,
+      },
+    });
+    expect(await outcomes('partner list {A,B}')).toEqual({
+      seen: ['A', 'B'],
+      steps: {
+        'insert A': 0, 'insert B': 0, 'insert C': '42501', 'insert a new organization': '42501',
+        'multi-row insert of A and B': 0, 'multi-row update of every visible row': 2,
+        'update A row in place': 1, 'update B row in place': 1, 'update C row in place': 0,
+        'move A row to a new id': '42501', 'move B row to a new id': '42501', 'move A row to B': '23505',
+        'delete A row': '23503', 'delete B row': '23503',
+      },
+    });
+    expect(await outcomes('system')).toEqual({
+      seen: ['A', 'B', 'C'],
+      steps: {
+        'insert A': 0, 'insert B': 0, 'insert C': 0, 'insert a new organization': 1,
+        'multi-row insert of A and B': 0, 'multi-row update of every visible row': 4,
+        'update A row in place': 1, 'update B row in place': 1, 'update C row in place': 1,
+        'move A row to a new id': '23503', 'move B row to a new id': '23503', 'move A row to B': '23505',
+        'delete A row': '23503', 'delete B row': '23503',
+      },
+    });
+  });
+
   it.each(PARTIAL)('the script both refuses and allows for %s', async (ctx) => {
     const run = await runScript(ctx, { convert: false });
     expect(run.steps.some((s) => isWrite(s) && s.sqlstate === '42501')).toBe(true);
@@ -676,7 +871,7 @@ describe('org-access policy forms on two tenants', () => {
   it('the one-argument form isolates org A from org B on every target', async () => {
     const run = await runScript('org A', { convert: false });
     expect(run.caller).toEqual({ role: APP_ROLE, scope: 'organization', orgIds: [tenants.org.A] });
-    for (const target of TARGETS) {
+    for (const target of GENERIC_TARGETS) {
       const at = (step: string) => stepOf(run, target, step);
       expect(tenantsSeen(run, target), target.table).toEqual(['A']);
       expect(tenantsSeen(run, target, 'read after'), target.table).toEqual(['A']);
@@ -696,18 +891,24 @@ describe('org-access policy forms on two tenants', () => {
 
   it('system scope sees every row and every write succeeds on every target', async () => {
     const run = await runScript('system', { convert: false });
-    for (const target of TARGETS) {
+    for (const target of GENERIC_TARGETS) {
       // Org C's only row is its factory device.
       expect(tenantsSeen(run, target), target.table).toEqual(target === DEVICES ? ['A', 'B', 'C'] : ['A', 'B']);
     }
-    for (const s of run.steps.filter(isWrite)) {
+    const generic = new Set(GENERIC_TARGETS.map((x) => x.table));
+    const multi = (x: StepOutcome) => x.step.startsWith('multi-row ');
+    for (const s of run.steps.filter((x) => isWrite(x) && multi(x) && generic.has(x.target))) {
+      expect(s.sqlstate, `${s.target} ${s.step}`).toBeNull();
+      expect(s.rowCount, `${s.target} ${s.step}`).toBeGreaterThan(1);
+    }
+    for (const s of run.steps.filter((x) => isWrite(x) && !multi(x) && generic.has(x.target))) {
       expect({ sqlstate: s.sqlstate, rowCount: s.rowCount }, `${s.target} ${s.step}`).toEqual({ sqlstate: null, rowCount: 1 });
     }
   });
 
   it('a caller holding both organizations sees and writes both on every target', async () => {
     const run = await runScript('partner list {A,B}', { convert: false });
-    for (const target of TARGETS) {
+    for (const target of GENERIC_TARGETS) {
       expect(tenantsSeen(run, target), target.table).toEqual(['A', 'B']);
       expect(stepOf(run, target, 'insert B'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });
       expect(stepOf(run, target, 'update B row in place'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });

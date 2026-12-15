@@ -129,6 +129,20 @@ describe('shadowTriggerVerdict (the fan-out, both directions)', () => {
     expect(shadowTriggerVerdict({ flowTrigger, eventType: 'device.online', payload: { device: { siteId: 'site-1' } }, legacyMatched: false })).toBeNull();
   });
 
+  it('a draft with several triggers matches through the trigger of that event type (#13824)', () => {
+    const triggers = [
+      { id: 'a', kind: 'schedule', cron: '0 6 * * *', timezone: 'UTC' },
+      { id: 'b', kind: 'event', eventType: 'device.offline', filter: { 'device.siteId': 'site-1' } },
+      { id: 'c', kind: 'event', eventType: 'device.online', filter: {} },
+    ];
+    const at = (eventType: string, siteId: string) =>
+      shadowTriggerVerdict({ flowTrigger: triggers, eventType, payload: { device: { siteId } }, legacyMatched: true });
+    expect(at('device.offline', 'site-1')).toBeNull();
+    expect(at('device.online', 'site-2')).toBeNull();
+    expect(at('device.offline', 'site-2')).toMatchObject({ kind: 'trigger_mismatch' });
+    expect(at('alert.triggered', 'site-1')).toMatchObject({ kind: 'trigger_mismatch' });
+  });
+
   it('flows compare strictly: a string expectation never matches a number', () => {
     const t = { type: 'event', event: 'alert.triggered', filter: { severity: '3' } };
     expect(shadowTriggerVerdict({ flowTrigger: t, eventType: 'alert.triggered', payload: { severity: 3 }, legacyMatched: true }))

@@ -18,6 +18,7 @@
     "maybeSent": "Your earlier send may already have created a ticket. Check the open requests above before you send again.",
     "accountsChanged": "The OS accounts on this device changed. Choose again. Your message is still here.",
     "loadFailed": "Could not load the accounts on this device.",
+    "unavailable": "Start chat is not available on this device.",
     "retry": "Retry",
     "retryJoin": "Retry join",
     "created": "{{number}} created",
@@ -27,7 +28,8 @@
       "agent_unsupported": "This device’s agent is too old to support requests.",
       "no_recipient": "Nobody has used Breeze Assist on this device in the last 30 days.",
       "no_permission": "You do not have permission to start a chat.",
-      "rate_limited": "Too many chats started. Try again in a minute."
+      "rate_limited": "Too many chats started. Try again in a minute.",
+      "device_unreachable": "This device can’t be reached right now, so nobody on it would see a request. Try again when it is back in service."
     }
   },
   "timeSync": {
@@ -1797,12 +1799,17 @@
     "profiles": "profiles",
     "unlinkThisDevice": "Unlink this device",
     "removeLink": "Remove link",
+    "vmHostTitle": "VM host + guests",
+    "multibootTitle": "Linked boot profiles",
     "confirmDissolve": {
       "title": "Remove this link?",
       "message": "This ungroups all {{count}} linked devices. Each stays a fully managed endpoint with its own inventory and history — only the grouping is removed. You can re-link them later from the device list.",
       "confirm": "Remove link"
     },
     "profile": "Profile",
+    "role": "Role",
+    "roleHost": "Host",
+    "roleGuest": "Guest",
     "os": "OS",
     "status": "Status",
     "agent": "Agent",
@@ -5188,6 +5195,7 @@
     "retryHint": "Breeze retries these organizations automatically. Saving the group's filter starts a new evaluation.",
     "showMembers": "Show members",
     "hideMembers": "Hide members",
+    "membersLabel": "Group members",
     "device": "Device",
     "organizationColumn": "Organization",
     "status": "Status",
@@ -5887,7 +5895,8 @@
       "truncated": "Only the first devices of the review list are listed here. The counts above cover all of them.",
       "loading": "Loading the review list…",
       "error": "Could not load the review list: {{message}}",
-      "retry": "Retry"
+      "retry": "Retry",
+      "selectAllOrgs": "Select all organizations to review this group's devices."
     }
   }
 }

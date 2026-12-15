@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"sort"
 	"sync"
@@ -99,7 +98,7 @@ func NewClipboardSync(dc *webrtc.DataChannel, provider Provider, policy Policy) 
 	if dc != nil {
 		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
 			if err := syncer.Receive(msg); err != nil {
-				log.Printf("[clipboard] receive error: %v", err)
+				clipboardLog.Warn("receive failed", "error", err.Error())
 			}
 		})
 	}

@@ -18,6 +18,7 @@
     "maybeSent": "Seu envio anterior pode já ter criado um chamado. Confira as solicitações abertas acima antes de enviar a mensagem novamente.",
     "accountsChanged": "As contas do sistema operacional deste dispositivo mudaram. Escolha uma conta novamente. Sua mensagem foi mantida.",
     "loadFailed": "Não foi possível carregar as contas deste dispositivo.",
+    "unavailable": "Iniciar chat não está disponível neste dispositivo.",
     "retry": "Tentar novamente",
     "retryJoin": "Tentar entrar novamente",
     "created": "Chamado {{number}} criado",
@@ -27,7 +28,8 @@
       "agent_unsupported": "O agente deste dispositivo é antigo demais para aceitar solicitações.",
       "no_recipient": "Ninguém usou o Breeze Assist neste dispositivo nos últimos 30 dias.",
       "no_permission": "Você não tem permissão para iniciar um chat.",
-      "rate_limited": "Muitos chats foram iniciados. Tente novamente em um minuto."
+      "rate_limited": "Muitos chats foram iniciados. Tente novamente em um minuto.",
+      "device_unreachable": "Não é possível alcançar este dispositivo agora, então ninguém nele veria uma solicitação. Tente novamente quando ele voltar a funcionar."
     }
   },
   "timeSync": {
@@ -1797,12 +1799,17 @@
     "profiles": "perfis",
     "unlinkThisDevice": "Desvincular este dispositivo",
     "removeLink": "Remover vínculo",
+    "vmHostTitle": "Host de VM + convidados",
+    "multibootTitle": "Perfis de inicialização vinculados",
     "confirmDissolve": {
       "title": "Remover este vínculo?",
       "message": "Isso desagrupa todos os {{count}} dispositivos vinculados. Cada um continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios — apenas o agrupamento é removido. Você pode vinculá-los novamente mais tarde na lista de dispositivos.",
       "confirm": "Remover vínculo"
     },
     "profile": "Perfil",
+    "role": "Função",
+    "roleHost": "Host",
+    "roleGuest": "Convidado",
     "os": "OS",
     "status": "Status",
     "agent": "Agente",
@@ -5188,6 +5195,7 @@
     "retryHint": "O Breeze tenta novamente essas organizações automaticamente. Salvar o filtro do grupo inicia uma nova avaliação.",
     "showMembers": "Mostrar membros",
     "hideMembers": "Ocultar membros",
+    "membersLabel": "Membros do grupo",
     "device": "Dispositivo",
     "organizationColumn": "Organização",
     "status": "Situação",
@@ -5887,7 +5895,8 @@
       "truncated": "Somente os primeiros dispositivos da lista de revisão aparecem aqui. As contagens acima incluem todos eles.",
       "loading": "Carregando a lista de revisão…",
       "error": "Não foi possível carregar a lista de revisão: {{message}}",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "selectAllOrgs": "Selecione todas as organizações para revisar os dispositivos deste grupo."
     }
   }
 }

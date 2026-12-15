@@ -20,6 +20,7 @@ import {
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
+import { DeviceCell } from "../shared/list";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
 type Threat = {
@@ -214,6 +215,9 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           onClick: () => handleRowActivate(threat),
         }
       : {};
+  const renderDevice = (threat: Threat) => (
+    <DeviceCell device={{ id: threat.deviceId, name: threat.deviceName }} showOrg={false} />
+  );
   const renderThreatName = (threat: Threat) =>
     onSelectThreat ? (
       <button
@@ -452,7 +456,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                       {renderSelectCheckbox(threat)}
                     </td>
                     <td className="px-4 py-3 font-medium">
-                      {threat.deviceName}
+                      {renderDevice(threat)}
                     </td>
                     <td className="px-4 py-3">{renderThreatName(threat)}</td>
                     <td className="px-4 py-3 capitalize text-muted-foreground">
@@ -511,7 +515,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">
                   <CardField label={t("securityThreatList.device")}>
-                    <span className="font-medium">{threat.deviceName}</span>
+                    {renderDevice(threat)}
                   </CardField>
                   <CardField label={t("securityThreatList.status")}>
                     {renderStatusBadge(threat)}

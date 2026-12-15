@@ -3,7 +3,7 @@ import {
   canSend, chatAvailability, createStartChatDraft, editDraft, initialRecipient, orderRecipients,
   planOutcome, prepareSend, reconcileRecipients, afterFailure, subjectFromMessage,
 } from './startChatForm';
-import { explanationSentence, loadErrorCopy, messageLimitCopy, refusalCopy, startErrorCopy } from './startChatCopy';
+import { accountLabel, explanationSentence, loadErrorCopy, messageLimitCopy, refusalCopy, startErrorCopy } from './startChatCopy';
 
 const dana = { ref: 'd', displayName: 'Dana', openRequests: [] };
 const sam = { ref: 's', displayName: 'Sam', signedInNow: true, openRequests: [] };
@@ -61,11 +61,28 @@ it('explains delivery and distinguishes all refusals', () => {
   expect(explanationSentence({ ...args, offline: false })).toBe(
     'Dana gets a notification on DESK-014 and this opens as a request in Breeze Assist. A ticket is created and assigned to you.');
   const reasons = ['requests_off', 'messaging_off', 'agent_unsupported', 'no_recipient',
-    'recipient_changed', 'no_permission', 'rate_limited'] as const;
+    'recipient_changed', 'no_permission', 'rate_limited', 'device_unreachable'] as const;
   const extra = ['nonce_conflict', 'human_session_required', 'not_found', 'network', 'error'] as const;
   const sentences = [...reasons.map(refusalCopy), ...extra.map(reason => startErrorCopy({ ok: false, reason }))];
-  expect(new Set(sentences).size).toBe(12);
+  expect(new Set(sentences).size).toBe(13);
   for (const sentence of sentences) expect(sentence).toMatch(/^[^—]+\.$/);
+});
+
+it('says a device that cannot be reached is not the same as nobody to write to', () => {
+  expect(refusalCopy('device_unreachable')).toBe(
+    'This device can’t be reached right now, so nobody on it would see a request. Try again when it is back in service.');
+  expect(chatAvailability({ available: false, recipients: [], reason: 'device_unreachable' }))
+    .toEqual({ enabled: false, reason: 'device_unreachable' });
+});
+
+it('explains a refusal this build does not know instead of showing nothing', () => {
+  expect(refusalCopy('future_reason' as never)).toBe('Start chat is not available on this device.');
+});
+
+it('says signed in now only while the device is online', () => {
+  expect(accountLabel(sam, false)).toBe('Sam · Signed in now');
+  expect(accountLabel(sam, true)).toBe('Sam');
+  expect(accountLabel(dana, false)).toBe('Dana');
 });
 
 it('keeps the action disabled until accounts arrive and exposes the no-account fallback', () => {

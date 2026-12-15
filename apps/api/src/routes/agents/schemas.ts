@@ -339,6 +339,8 @@ export const heartbeatSchema = z.object({
   // number / absent contract; an explicit null differs: it clears the stored
   // value instead of keeping it (hypervCheckpointProtocolColumnWrite).
   backupHypervCheckpointProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  backupSeedProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  backupManifestProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   // partialRecord: zod 4's z.record with enum keys requires every key, and the
   // agent leaves out components that are not installed.
   rollbackComponentVersions: z.partialRecord(

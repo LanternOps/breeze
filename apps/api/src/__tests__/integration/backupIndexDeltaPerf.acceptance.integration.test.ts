@@ -797,13 +797,15 @@ it.runIf(!!process.env.DATABASE_URL && process.env.BREEZE_BACKUP_ACCEPTANCE === 
   && (process.env.BREEZE_BACKUP_ACCEPTANCE_FORMATS ?? 'rows,delta').split(',').some(f => f.trim() === 'delta'))(
   'W00b hydrates a seed checkpoint and its additive successor through delta publish', async () => {
     const { hydrateSeedPair } = await import('./helpers/backupSeedScale');
-    const pair = await hydrateSeedPair('delta');
-    expect(pair.base.kind).toBe('checkpoint');
-    expect(pair.base.rows).toBe(0);
-    const added = pair.successor.entries - pair.base.entries;
-    // A custom ADDED above 5% intentionally exercises a rebase.
-    const rebase = added > Math.ceil(pair.base.entries / 20);
-    expect(pair.successor.kind).toBe(rebase ? 'checkpoint' : 'delta');
-    expect(pair.successor.rows).toBe(rebase ? 0 : added);
+    for (const manifestFormat of ['single', 'v4'] as const) {
+      const pair = await hydrateSeedPair('delta', manifestFormat);
+      expect(pair.base.kind).toBe('checkpoint');
+      expect(pair.base.rows).toBe(0);
+      const added = pair.successor.entries - pair.base.entries;
+      // A custom ADDED above 5% intentionally exercises a rebase.
+      const rebase = added > Math.ceil(pair.base.entries / 20);
+      expect(pair.successor.kind).toBe(rebase ? 'checkpoint' : 'delta');
+      expect(pair.successor.rows).toBe(rebase ? 0 : added);
+    }
   }, 2 * HOUR_MS,
 );

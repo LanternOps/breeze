@@ -18,6 +18,7 @@
     "maybeSent": "Es posible que tu envío anterior ya haya creado un ticket. Revisa las solicitudes abiertas de arriba antes de volver a enviar el mensaje.",
     "accountsChanged": "Las cuentas del sistema operativo de este dispositivo cambiaron. Vuelve a elegir una cuenta. Tu mensaje se conserva.",
     "loadFailed": "No se pudieron cargar las cuentas de este dispositivo.",
+    "unavailable": "Iniciar chat no está disponible en este dispositivo.",
     "retry": "Reintentar",
     "retryJoin": "Volver a intentar unirse",
     "created": "Se creó {{number}}",
@@ -27,7 +28,8 @@
       "agent_unsupported": "El agente de este dispositivo es demasiado antiguo para admitir solicitudes.",
       "no_recipient": "Nadie ha usado Breeze Assist en este dispositivo en los últimos 30 días.",
       "no_permission": "No tienes permiso para iniciar un chat.",
-      "rate_limited": "Se iniciaron demasiados chats. Vuelve a intentarlo en un minuto."
+      "rate_limited": "Se iniciaron demasiados chats. Vuelve a intentarlo en un minuto.",
+      "device_unreachable": "No se puede contactar con este dispositivo en este momento, así que nadie en él vería una solicitud. Vuelve a intentarlo cuando vuelva a estar en servicio."
     }
   },
   "timeSync": {
@@ -1797,7 +1799,12 @@
     "profiles": "perfiles",
     "unlinkThisDevice": "Desvincular este dispositivo",
     "removeLink": "Quitar enlace",
+    "vmHostTitle": "Host de VM + invitados",
+    "multibootTitle": "Perfiles de arranque vinculados",
     "profile": "Perfil",
+    "role": "Rol",
+    "roleHost": "Anfitrión",
+    "roleGuest": "Invitado",
     "os": "OS",
     "status": "Estado",
     "agent": "Agente",
@@ -5188,6 +5195,7 @@
     "retryHint": "Breeze reintenta estas organizaciones automáticamente. Guardar el filtro del grupo inicia una nueva evaluación.",
     "showMembers": "Mostrar miembros",
     "hideMembers": "Ocultar miembros",
+    "membersLabel": "Miembros del grupo",
     "device": "Dispositivo",
     "organizationColumn": "Organización",
     "status": "Estado",
@@ -5887,7 +5895,8 @@
       "truncated": "Aquí solo se muestran los primeros dispositivos de la lista de revisión. Los totales de arriba los incluyen a todos.",
       "loading": "Cargando la lista de revisión…",
       "error": "No se pudo cargar la lista de revisión: {{message}}",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "selectAllOrgs": "Seleccione todas las organizaciones para revisar los dispositivos de este grupo."
     }
   }
 }

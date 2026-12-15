@@ -18,6 +18,7 @@
     "maybeSent": "Beim vorherigen Senden wurde möglicherweise bereits ein Ticket erstellt. Prüfen Sie die offenen Anfragen oben, bevor Sie die Nachricht erneut senden.",
     "accountsChanged": "Die Betriebssystemkonten auf diesem Gerät haben sich geändert. Wählen Sie erneut ein Konto aus. Ihre Nachricht bleibt erhalten.",
     "loadFailed": "Die Konten auf diesem Gerät konnten nicht geladen werden.",
+    "unavailable": "Chat starten ist auf diesem Gerät nicht verfügbar.",
     "retry": "Erneut versuchen",
     "retryJoin": "Erneut beitreten",
     "created": "{{number}} erstellt",
@@ -27,7 +28,8 @@
       "agent_unsupported": "Der Agent auf diesem Gerät ist zu alt, um Anfragen zu unterstützen.",
       "no_recipient": "In den letzten 30 Tagen hat niemand Breeze Assist auf diesem Gerät verwendet.",
       "no_permission": "Sie dürfen keinen Chat starten.",
-      "rate_limited": "Zu viele Chats wurden gestartet. Versuchen Sie es in einer Minute erneut."
+      "rate_limited": "Zu viele Chats wurden gestartet. Versuchen Sie es in einer Minute erneut.",
+      "device_unreachable": "Dieses Gerät ist gerade nicht erreichbar, daher würde niemand darauf eine Anfrage sehen. Versuchen Sie es erneut, wenn es wieder in Betrieb ist."
     }
   },
   "timeSync": {
@@ -1797,7 +1799,12 @@
     "profiles": "Profile",
     "unlinkThisDevice": "Heben Sie die Verknüpfung dieses Geräts auf",
     "removeLink": "Link entfernen",
+    "vmHostTitle": "VM-Host + Gäste",
+    "multibootTitle": "Verknüpfte Boot-Profile",
     "profile": "Profil",
+    "role": "Rolle",
+    "roleHost": "Hostsystem",
+    "roleGuest": "Gast",
     "os": "Betriebssystem",
     "status": "Status",
     "agent": "Agent",
@@ -5188,6 +5195,7 @@
     "retryHint": "Breeze versucht es für diese Organisationen automatisch erneut. Das Speichern des Gruppenfilters startet eine neue Auswertung.",
     "showMembers": "Mitglieder anzeigen",
     "hideMembers": "Mitglieder ausblenden",
+    "membersLabel": "Gruppenmitglieder",
     "device": "Gerät",
     "organizationColumn": "Organisation",
     "status": "Zustand",
@@ -5887,7 +5895,8 @@
       "truncated": "Hier sind nur die ersten Geräte der Prüfliste aufgeführt. Die Zahlen oben umfassen alle.",
       "loading": "Prüfliste wird geladen…",
       "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "selectAllOrgs": "Wählen Sie alle Organisationen aus, um die Geräte dieser Gruppe zu prüfen."
     }
   }
 }

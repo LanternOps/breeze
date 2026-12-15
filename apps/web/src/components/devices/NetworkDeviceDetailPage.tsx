@@ -3,6 +3,7 @@
 // modules in `./networkDevice/` — kept thin so each concern stays reviewable
 // on its own.
 
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TopologyEntry from '../topology/TopologyEntry';
 import { ActionError } from '@/lib/runAction';
@@ -104,7 +105,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
   }, [switchTab]);
   useEffect(() => {
     if (!pendingPortsScroll || activeTab !== 'overview') return;
-    portsSectionRef.current?.scrollIntoView?.({ block: 'start' });
+    if (portsSectionRef.current) scrollWithinNearest(portsSectionRef.current, { block: 'start' });
     portsSectionRef.current?.focus();
     setPendingPortsScroll(false);
   }, [pendingPortsScroll, activeTab]);

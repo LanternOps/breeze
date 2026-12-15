@@ -7,7 +7,7 @@ import { List, Grid, Plus, AlertCircle, ChevronDown, RefreshCw, Upload } from 'l
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
-import { DEVICE_BULK_ACTIONS, type DeviceBulkActionId, type FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, DEVICE_STANDARD_BULK_ACTION_IDS, type FilterConditionGroup } from '@breeze/shared';
 import { readColumnVisibility } from './columnVisibility';
 import DeviceList, { type Device, type DeviceClass, type DeviceStatus, type OSType } from './DeviceList';
 import type { DeviceRole } from '@/lib/deviceRoles';
@@ -2578,13 +2578,16 @@ export default function DevicesPage() {
   // (which also serves a single row), under the id that handler uses.
   // Compare only while it is previewed.
   const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
-    (Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[])
+    DEVICE_STANDARD_BULK_ACTION_IDS
       .filter((id) => id !== 'compare' || compareAvailable)
       .map((id) => [
         id,
         (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
+  for (const id of ['terminal', 'edit-details'] as const) {
+    listV2Handlers[id] = ([row]) => handleDeviceAction(id, deviceRowToLegacyDevice(row));
+  }
   // "All matching" on the new list: the server resolved and the user confirmed
   // the ids, so they go to this page's handlers as rows. A device on a page the
   // list never showed is described only by what the resolution guarantees: its

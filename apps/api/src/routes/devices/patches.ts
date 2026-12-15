@@ -5,7 +5,7 @@ import { zValidator } from '../../lib/validation';
 import { db, withDbTransaction } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { patches, devicePatches, deviceCommands, users } from '../../db/schema';
-import { resolveLatestManualDecisions, selectManualDecisionRows } from '../../services/patchManualDecisions';
+import { readManualInstallApprovedPatchIds } from '../../services/patchManualDecisions';
 import { authMiddleware, requireMfa, requireScope, requirePermission } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
@@ -246,19 +246,6 @@ function normalizePatchHistoryResult(
  * endpoint through the full evaluator (`resolveApprovedPatchesForDevice`) is a tracked
  * follow-up.
  */
-async function getApprovedPatchIdsForPartner(partnerId: string, patchIds: string[]): Promise<Set<string>> {
-  if (patchIds.length === 0) return new Set();
-
-  // patch_approvals is partner-axis RLS; org-scoped callers read it through
-  // the own-partner SELECT branch, in the request's own connection (#7647).
-  // partnerId is SERVER-DERIVED from the device's org (already access-checked).
-  const rows = await readOwnPartnerAxisRows(partnerId, () =>
-    selectManualDecisionRows(partnerId, patchIds)
-  );
-
-  return resolveLatestManualDecisions(rows, 'any').approved;
-}
-
 // GET /devices/:id/patches/history - Get patch operation history for a device
 patchesRoutes.get(
   '/:id/patches/history',
@@ -447,7 +434,7 @@ patchesRoutes.get(
     // found), treat the approved set as empty — all patches are unapproved (fail-safe).
     const partnerId = await resolvePartnerIdForOrg(device.orgId);
     const approvedPatchIds = partnerId
-      ? await getApprovedPatchIdsForPartner(partnerId, patchIds)
+      ? await readManualInstallApprovedPatchIds(partnerId, patchIds)
       : new Set<string>();
 
     // #7625: the ring-aware verdict — what the scheduled job would decide for
@@ -718,7 +705,7 @@ patchesRoutes.post(
     // (fail-safe: an orphaned org cannot install any patches).
     const partnerId = await resolvePartnerIdForOrg(device.orgId);
     const approvedPatchIds = partnerId
-      ? await getApprovedPatchIdsForPartner(partnerId, data.patchIds)
+      ? await readManualInstallApprovedPatchIds(partnerId, data.patchIds)
       : new Set<string>();
     const unapprovedPatchIds = data.patchIds.filter((patchId) => !approvedPatchIds.has(patchId));
     if (unapprovedPatchIds.length > 0) {

@@ -23,6 +23,7 @@ import { usePermissions } from '../../lib/permissions';
 import { useQueueKeyboard } from './useQueueKeyboard';
 import { formatRelative, NEUTRAL_CHIP_TEXT, slaState, ticketDisplayNumber, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
+import { onTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { useUiStore } from '../../stores/uiStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -405,6 +406,24 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     reconcileTimer.current = setTimeout(() => { void fetchTickets(); void fetchStats(); }, 300);
   }, [fetchTickets, fetchStats]);
   useEffect(() => () => { if (reconcileTimer.current) clearTimeout(reconcileTimer.current); }, []);
+
+  // #14032: a reply that reaches the bell raises its ticket's unread badge here
+  // at once, then the debounced reconcile takes the server's count. That count
+  // wins because a list load between the reply and the bell's fetch already
+  // includes the reply, and it brings in a ticket the view does not list yet
+  // (the Unread replies filter). The ticket open on the page or carried in the
+  // dock is left alone: its thread marks the reply read, and `repliesRead`
+  // clears the badge.
+  useEffect(() => onTicketRepliesArrived((counts) => {
+    const { carried, pageTicketId } = useTicketSessionStore.getState();
+    const arrived = new Map(Object.entries(counts).filter(([id]) => id !== pageTicketId && id !== carried?.ticketId));
+    if (arrived.size === 0) return;
+    setTickets((prev) => prev.map((t) => {
+      const added = arrived.get(t.id);
+      return added ? { ...t, unreadReplies: (t.unreadReplies ?? 0) + added } : t;
+    }));
+    scheduleReconcile();
+  }), [scheduleReconcile]);
 
   // Fetch ticket config once (module-cached). Failure leaves config null, so
   // chips and the bulk-status menu keep using the static core labels.

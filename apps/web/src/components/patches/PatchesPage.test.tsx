@@ -17,6 +17,8 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  // No /users/me answer: canManagePartnerWide is absent, so writes stay enabled (#14047).
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }),
 }));
 
 // Mutable org-shell state so individual tests can model an org-scoped user
@@ -71,6 +73,44 @@ describe('PatchesPage', () => {
     orgState.currentOrgId = null;
     jwtScope.scope = 'partner';
     window.history.replaceState({}, '', '/#patches');
+  });
+
+  it('shows the API 403 reason when a partner user without full org access bulk-approves', async () => {
+    orgState.currentOrgId = null;
+    jwtScope.scope = 'partner';
+    const deniedMessage = 'Managing partner-wide state requires full partner org access (orgAccess must be "all")';
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') {
+        return makeJsonResponse({
+          data: [
+            {
+              id: 'patch-1',
+              title: 'Critical Security Update',
+              severity: 'critical',
+              source: 'microsoft',
+              os: 'windows',
+              releaseDate: '2026-04-01T00:00:00.000Z',
+              approvalStatus: 'pending',
+            },
+          ],
+        });
+      }
+      if (url === '/patches/bulk-approve') {
+        return makeJsonResponse({ error: deniedMessage }, false, 403);
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<PatchesPage />);
+
+    await screen.findAllByText('Critical Security Update');
+    fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+
+    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
+    expect(screen.queryByText('Failed to approve patches')).toBeNull();
   });
 
   it('keeps failed bulk approvals pending when the API only approves some patches', async () => {
@@ -268,6 +308,44 @@ describe('PatchesPage', () => {
       '/patches/patch-pending/decline',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ ringId: undefined }) })
     );
+  });
+
+  it('shows the API 403 reason when a partner user without full org access bulk-declines', async () => {
+    orgState.currentOrgId = null;
+    jwtScope.scope = 'partner';
+    const deniedMessage = 'Managing partner-wide state requires full partner org access (orgAccess must be "all")';
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') {
+        return makeJsonResponse({
+          data: [
+            {
+              id: 'patch-1',
+              title: 'Critical Security Update',
+              severity: 'critical',
+              source: 'microsoft',
+              os: 'windows',
+              releaseDate: '2026-04-01T00:00:00.000Z',
+              approvalStatus: 'pending',
+            },
+          ],
+        });
+      }
+      if (url === '/patches/patch-1/decline') {
+        return makeJsonResponse({ error: deniedMessage }, false, 403);
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<PatchesPage />);
+
+    await screen.findAllByText('Critical Security Update');
+    fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline 1' }));
+
+    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
+    expect(screen.queryByText('Failed to decline 1 patches')).toBeNull();
   });
 
   it('fetches the ring-scoped patches with ?limit=200 when a ring is selected', async () => {
@@ -923,6 +1001,85 @@ describe('PatchesPage', () => {
           message: expect.stringContaining('3 devices'),
         })
       );
+    });
+  });
+
+  it('scans a fleet larger than the scan cap in batches of at most the cap and reports one total', async () => {
+    const FLEET = 1201;
+    const ids = Array.from({ length: FLEET }, (_, i) => `device-${i + 1}`);
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      const page = /^\/devices\?limit=100&page=(\d+)$/.exec(url);
+      if (page) {
+        const n = Number(page[1]);
+        return makeJsonResponse({
+          data: ids.slice((n - 1) * 100, n * 100).map((id) => ({ id, hostname: id })),
+          pagination: { page: n, limit: 100, total: FLEET },
+        });
+      }
+      if (url === '/patches/scan') {
+        const { deviceIds } = JSON.parse(String((init as RequestInit).body)) as { deviceIds: string[] };
+        return makeJsonResponse({ queuedCommandIds: deviceIds.map((id) => `cmd-${id}`), dispatchedCommandIds: [] });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<PatchesPage />);
+    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
+    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('confirm-fleet-action');
+    fireEvent.click(screen.getByTestId('confirm-fleet-action'));
+
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('1201 devices') }));
+    });
+    const batches = fetchMock.mock.calls
+      .filter(([url]) => String(url) === '/patches/scan')
+      .map(([, init]) => (JSON.parse(String((init as RequestInit).body)) as { deviceIds: string[] }).deviceIds);
+    expect(batches.map((b) => b.length)).toEqual([500, 500, 201]);
+    expect(batches.flat()).toEqual(ids);
+  });
+
+  it('a refused or unreachable batch counts its devices as not queued and the rest still go', async () => {
+    const FLEET = 1201;
+    const ids = Array.from({ length: FLEET }, (_, i) => `device-${i + 1}`);
+    let scanCall = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      const page = /^\/devices\?limit=100&page=(\d+)$/.exec(url);
+      if (page) {
+        const n = Number(page[1]);
+        return makeJsonResponse({
+          data: ids.slice((n - 1) * 100, n * 100).map((id) => ({ id, hostname: id })),
+          pagination: { page: n, limit: 100, total: FLEET },
+        });
+      }
+      if (url === '/patches/scan') {
+        scanCall += 1;
+        if (scanCall === 1) return makeJsonResponse({ error: 'Scan refused for this batch' }, false, 403);
+        if (scanCall === 2) throw new Error('Network down');
+        const { deviceIds } = JSON.parse(String((init as RequestInit).body)) as { deviceIds: string[] };
+        return makeJsonResponse({ queuedCommandIds: deviceIds.map((id) => `cmd-${id}`), dispatchedCommandIds: [] });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<PatchesPage />);
+    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
+    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('confirm-fleet-action');
+    fireEvent.click(screen.getByTestId('confirm-fleet-action'));
+
+    await waitFor(() => expect(scanCall).toBe(3));
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'error',
+        message: expect.stringMatching(/201[\s\S]*1201[\s\S]*1000[\s\S]*Scan refused for this batch/),
+      }));
     });
   });
 

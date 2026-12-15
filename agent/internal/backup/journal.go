@@ -104,11 +104,17 @@ const journalFormatVersion = 2
 // for concurrent use — createSnapshotWithProgress calls it serially from the
 // single-goroutine upload loop.
 type snapshotJournal struct {
-	file       *os.File
-	writer     *bufio.Writer
-	path       string
-	snapshotID string
-	identity   string
+	appendOnly     bool
+	evidenceSeq    uint64               // successful appends in this run, including plain replacements
+	replacementSeq uint64               // last append that could have changed metadata
+	recent         [2]*journalEntryLine // last write and the write it displaced, newest first
+	current        *journalEntryLine    // one joined key, including new evidence written during its visit
+	replay         *journalSpool
+	file           *os.File
+	writer         *bufio.Writer
+	path           string
+	snapshotID     string
+	identity       string
 
 	// entries holds the resumed state loaded at open time: sourcePath -> the
 	// last recorded SnapshotFile for it (last-entry-wins, matching how a
@@ -230,9 +236,41 @@ func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJ
 }
 
 // openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
-// holds the lock of.
-func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapshotJournal, bool, error) {
+// holds the lock of. Passing the run's workspace selects append-only mode.
+// Production callers must not pass it yet. In this mode verifications
+// and digest uploads are not held in memory: a retraction is written to the
+// journal, and resumed bytes come from the replay. Keep the production guard
+// (TestNoProductionAppendOnly) until every verifier passes the current joined
+// record. TestAppendOnlyOverwriteCrash covers the overwrite-then-crash case.
+func openSnapshotJournalAt(path, identity string, maxAge time.Duration, workspace ...*fileSpool) (*snapshotJournal, bool, error) {
+	if len(workspace) == 0 {
+		return openJournalFile(path, identity, maxAge, nil)
+	}
+	return openSpoolingJournal(path, identity, maxAge, workspace[0], 0)
+}
 
+// openSpoolingJournal borrows the run workspace. Closing or restarting the
+// journal releases only the replay runs, never sibling walk or base runs.
+func openSpoolingJournal(path, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
+	builder := newJournalReplay(workspace.Dir, budget)
+	j, resumed, err := openJournalFile(path, identity, maxAge, builder)
+	// Stale, mismatched and corrupt journals may have left partial runs.
+	if closeErr := builder.lines.Close(); closeErr != nil {
+		if j != nil {
+			j.Abandon()
+		}
+		return nil, false, errors.Join(err, closeErr)
+	}
+	if err != nil || j == nil {
+		return nil, false, err
+	}
+	j.appendOnly = true
+	j.entries = nil
+	j.verifications = nil
+	return j, resumed, nil
+}
+
+func openJournalFile(path, identity string, maxAge time.Duration, builder *journalReplay) (*snapshotJournal, bool, error) {
 	// Refuse to trust anything at the journal path that isn't a regular file
 	// (symlink, directory, device node, ...). The helper runs as root/SYSTEM:
 	// following a planted symlink would let an attacker feed us a forged
@@ -247,7 +285,15 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 		}
 	}
 
-	read, readErr := readJournal(path)
+	var consume journalConsumer
+	if builder != nil {
+		consume = builder.add
+	}
+	read, readErr := scanJournal(path, consume)
+	// Never mistake a spool write failure for a corrupt input journal.
+	if builder != nil && builder.writeErr != nil {
+		return nil, false, builder.writeErr
+	}
 	if readErr == nil {
 		header := read.header
 		identityMatches := header.Identity == identity
@@ -268,6 +314,14 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 			return j, resumed, err
 		}
 		if identityMatches && time.Since(header.CreatedAt) <= maxAge {
+			var replay *journalSpool
+			if builder != nil {
+				var err error
+				replay, err = builder.finish(read)
+				if err != nil {
+					return nil, false, err
+				}
+			}
 			writable := true
 			if read.tornAt != noTornTail {
 				if repairErr := journalTailRepairFn(path, read.tornAt, header); repairErr != nil {
@@ -288,6 +342,9 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 			}
 			if openErr == nil {
 				var resumedBytes int64
+				if replay != nil {
+					resumedBytes = replay.resumedBytes
+				}
 				for _, entry := range read.entries {
 					resumedBytes += entry.Size
 				}
@@ -299,6 +356,7 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 					entries:           read.entries,
 					verifications:     read.verifications,
 					resumedBytesTotal: resumedBytes,
+					replay:            replay,
 					resumed:           true,
 					createdAt:         header.CreatedAt,
 					header:            header,
@@ -308,6 +366,11 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 				}
 				j.tailUnrepaired = !writable
 				return j, true, nil
+			}
+			if replay != nil {
+				if err := replay.Close(); err != nil {
+					return nil, false, errors.Join(openErr, err)
+				}
 			}
 			slog.Warn("failed to reopen backup journal for append, starting fresh",
 				"path", path, "error", openErr.Error())
@@ -352,7 +415,10 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration) (*snapsh
 
 // journalRead is what readJournal found in a journal file.
 type journalRead struct {
-	header journalHeader
+	epoch    uint64
+	consume  journalConsumer
+	writeErr error
+	header   journalHeader
 	// entries holds the resumed entries, last-entry-wins across repeated
 	// sourcePaths.
 	entries map[string]SnapshotFile
@@ -370,8 +436,15 @@ type journalRead struct {
 // Any other malformed line, and any malformed header, is reported as an error so
 // the caller discards the whole file rather than resuming from a state it cannot
 // account for.
-func readJournal(path string) (*journalRead, error) {
-	f, err := os.Open(path)
+func readJournal(path string) (*journalRead, error) { return scanJournal(path, nil) }
+
+type journalConsumer func(journalEntryLine, []byte, uint64) error
+
+// Test seam for counting complete journal reads across a resume pass.
+var openJournalReader = os.Open
+
+func scanJournal(path string, consume journalConsumer) (*journalRead, error) {
+	f, err := openJournalReader(path)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +465,10 @@ func readJournal(path string) (*journalRead, error) {
 	if !lines.terminated {
 		return nil, errors.New("backup journal header is unterminated")
 	}
-	r := &journalRead{entries: make(map[string]SnapshotFile), tornAt: noTornTail}
+	r := &journalRead{consume: consume, tornAt: noTornTail}
+	if consume == nil {
+		r.entries = make(map[string]SnapshotFile)
+	}
 	if err := json.Unmarshal(scanner.Bytes(), &r.header); err != nil {
 		return nil, fmt.Errorf("backup journal header: %w", err)
 	}
@@ -410,6 +486,10 @@ func readJournal(path string) (*journalRead, error) {
 			continue
 		}
 		if err := r.applyLine(line); err != nil {
+			// A spool failure is never a torn journal tail.
+			if r.writeErr != nil {
+				return nil, r.writeErr
+			}
 			start := lines.start
 			for scanner.Scan() {
 				if len(scanner.Bytes()) > 0 {
@@ -457,12 +537,17 @@ func (r *journalRead) applyLine(line []byte) error {
 			// have overwritten objects these records vouch for without retracting
 			// them, or this is a repaired tear (see repairJournalTail).
 			r.verifications = nil
+			r.epoch++
 		}
 		return nil
 	}
 	var entry journalEntryLine
 	if err := json.Unmarshal(line, &entry); err != nil {
 		return fmt.Errorf("backup journal entry: %w", err)
+	}
+	if r.consume != nil {
+		r.writeErr = r.consume(entry, line, r.epoch)
+		return r.writeErr
 	}
 	// Keyed by journalEntryKey (OriginalPath when VSS rewrote SourcePath,
 	// else SourcePath itself), matching Record's keying below — a reload
@@ -634,6 +719,9 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 	j.createdAt = fresh.createdAt
 	j.entries = nil
 	j.verifications = nil
+	j.current = nil
+	j.recent = [2]*journalEntryLine{}
+	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
 	j.continuedFromOtherJob = false
@@ -658,6 +746,9 @@ func (j *snapshotJournal) clearResumeState(snapshotID string) {
 	j.createdAt = j.header.CreatedAt
 	j.entries = nil
 	j.verifications = nil
+	j.current = nil
+	j.recent = [2]*journalEntryLine{}
+	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
 	j.continuedFromOtherJob = false
@@ -827,6 +918,13 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 	if err := j.appendLine(f); err != nil {
 		return err
 	}
+	if j.appendOnly {
+		j.rememberAppend(journalEntryLine{SnapshotFile: f}, true)
+		if j.currentFor(journalEntryKey(f)) != nil {
+			j.current = j.recent[0]
+		}
+		return nil
+	}
 	if j.entries == nil {
 		j.entries = make(map[string]SnapshotFile)
 	}
@@ -872,7 +970,13 @@ func (j *snapshotJournal) Lookup(key string, size int64, modTime time.Time) (Sna
 	if j == nil {
 		return SnapshotFile{}, false
 	}
-	entry, ok := j.entries[key]
+	var entry SnapshotFile
+	var ok bool
+	if line := j.currentFor(key); line != nil {
+		entry, ok = line.SnapshotFile, true
+	} else {
+		entry, ok = j.entries[key]
+	}
 	if !ok || entry.Size != size || !entry.ModTime.Equal(modTime) {
 		return SnapshotFile{}, false
 	}
@@ -951,6 +1055,7 @@ func (j *snapshotJournal) Complete() error {
 		return nil
 	}
 	defer j.lock.release()
+	defer j.discardReplay()
 	var closeErr error
 	if j.file != nil {
 		closeErr = j.file.Close()
@@ -982,10 +1087,26 @@ func (j *snapshotJournal) Abandon() {
 		return
 	}
 	defer j.lock.release()
+	defer j.discardReplay()
 	if j.file == nil {
 		return
 	}
 	if err := j.file.Close(); err != nil {
 		slog.Warn("failed to close backup journal", "path", j.path, "error", err.Error())
+	}
+}
+
+func (j *snapshotJournal) closeReplay() error {
+	if j.replay == nil {
+		return nil
+	}
+	replay := j.replay
+	j.replay = nil
+	return replay.Close()
+}
+
+func (j *snapshotJournal) discardReplay() {
+	if err := j.closeReplay(); err != nil {
+		slog.Warn("failed to remove journal replay runs", "error", err.Error())
 	}
 }
