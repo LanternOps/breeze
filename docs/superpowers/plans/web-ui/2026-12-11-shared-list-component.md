@@ -1586,6 +1586,15 @@ table. Order and treatment (amended 2026-12-12, #13867):
    and the catalog's `system.rebootRequired`. The bulk Scan and Install move onto the page actions;
    "select all matching" with Install resolves through C7. The PR states two visible changes: compliant
    devices now show last scan and install times, and the final tie-breaker follows the sort direction.
+   **As built:** with `device_list_v2` off the page keeps its table, as the W5 pages do. C5 gains
+   additive props, for the pages that follow: `ObjectList` `defaultSort` and `sourceKey` (a change of the
+   projection's arguments or the preset clears the selection and returns to page 1), `DeviceListView`
+   `defaultSort`, `filterFields` (a projection's filter fields, offered and labelled in this list's filter
+   controls only; a filter that uses one is neither previewed nor saved as a device group) and
+   `quickFilters` (the page's one-click filters in place of the standard ones); an `extraColumns` entry
+   with a standard column's id takes its place. The status select becomes quick filters, and a
+   `#compliance&status=…` link becomes the list's own filter. A bulk install links to each organization's
+   patch job, whose results say what each device's update ring let it install.
 2. `patches/VendorUpdatesView`: API PR first for an `oemUpdate` projection (evaluation time and the
    trusted OEM policy side; today's population includes parked devices, the list does not; the PR
    states it).
@@ -1625,6 +1634,26 @@ table. Order and treatment (amended 2026-12-12, #13867):
    | `devices` | org axis, forced | the base row; a posture sort joins the candidate's own row for its status |
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
+   **As built (API, #13868).** `projections/managementPosture.ts`, args `{ category, product, status? }`
+   (strict; the drill-down's own bounds). `projections.managementPosture = { detected, status, version,
+   scannedAt }`: the detection shown is the drill-down's (active, then installed, then any other; among
+   equals the first the scan lists, where the drill-down's `LIMIT 1` had no tie-breaker). Sort keys
+   `managementPosture.status`, `.version` (natural order), `.scannedAt`; filter fields
+   `managementPosture.detected` and `managementPosture.scannedAt`, both `deviceReported` (the agent sends
+   the scan and its `collectedAt`). Shared types in `types/deviceListManagementPosture.ts`. Deviation from
+   the W6a table: the projection reads no other table, only the listed row's own `devices.management_posture`
+   (each value is an expression on that row, flattened into the scan of `devices`), so it needs no
+   tenancy table of its own and no `verifyArgs`; the read permission is the drill-down's, `devices:read`,
+   which `POST /devices/query` already requires. The page's preset is `managementPosture.detected equals
+   true` with `scope.orgIds` the drill-down's organization; parity with
+   `GET /devices/management-posture/devices` is pinned for partner, organization, site-restricted and
+   out-of-scope callers in `deviceListManagementPosture.integration.test.ts`, and the plan work of every
+   sort and filter in `deviceListManagementPostureQueryWork.integration.test.ts`. `scannedAt` is ISO
+   8601 UTC (the drill-down returns `collectedAt` as stored) and null unless it is an ISO date-time with a
+   zone. Entries match in strict, silent jsonpath mode: a stored shape the ingest schema refuses (nested
+   arrays, a non-array category, a non-string name) matches nothing and never fails the request. No C6 benchmark
+   case was added in this PR (the benchmark script is shared with the parallel projection PRs); whether
+   one is wanted for a value read from the row itself is open for the owner.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
    organization and the caller's site and device limits).
 7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to

@@ -10,6 +10,9 @@ vi.mock('./filterEngine', async () => {
     extractFieldsFromFilter: () => ['hostname'] };
 });
 vi.mock('../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: mocks.peripheral }));
+// Groups added by reference (#13918) are proved against Postgres in
+// referencingGroupReevaluation.integration.test.ts; here the plan passes through.
+vi.mock('./deviceMembershipReferences', () => ({ deferReferencingGroups: async (plan: unknown) => plan }));
 vi.mock('./deviceGroupOwnership', async importOriginal => ({
   ...await importOriginal<typeof import('./deviceGroupOwnership')>(),
   acquirePartnerGroupRowLocks: mocks.rowLocks, acquireGroupOrgMembershipLocks: mocks.advisory,

@@ -5,6 +5,8 @@
  *    per-device writer, its org-owned candidates' keys too; see below).
  * 3. Read/evaluate the diff. Only for a nonempty diff, acquire the org export
  *    lock BEFORE any membership/log/device row write, then recheck insert orgs.
+ *    (The per-device job first tries the shared keys of the org groups that
+ *    reference a changing group; see below, #13918.)
  * 4. Write memberships/logs. No group/advisory lock follows a membership write.
  *
  * The per-device writer (evaluateDeviceGroupMemberships) first takes its
@@ -22,8 +24,10 @@
  *   save:  (group, org) keys X, sorted -> group rows FOR NO KEY UPDATE, id order
  *          -> org export lock -> membership rows -> stamp of its own group rows
  *   job:   device key (1000401) -> partner group rows KEY SHARE -> (group, org)
- *          keys S, sorted -> read phase -> org export lock -> membership rows
- *          -> device row (touch trigger)
+ *          keys S, sorted -> read phase -> keys S of the org groups that
+ *          reference a changing group, TRIED (a miss rolls the job back for a
+ *          retry; #13918) -> org export lock
+ *          -> membership rows -> device row (touch trigger)
  *   sweep: group row FOR NO KEY UPDATE -> org export lock -> membership rows
  *          (no key: it evaluates the stored rule, which only a save changes,
  *          and the group row already orders it against saves)
@@ -36,8 +40,9 @@
  * Per-device writers hold shared advisory keys; a whole-group writer holds the
  * keys of its groups exclusively (ONE for a partner-wide group's evaluation).
  * Every multi-key holder takes its keys in one statement in ascending signed
- * bigint order and never takes another key after them, so advisory waits are
- * acyclic. KEY SHARE protects deletion/key changes without conflicting with
+ * bigint order and never WAITS for another key after them (the job's later
+ * keys are only tried), so advisory waits are acyclic.
+ * KEY SHARE protects deletion/key changes without conflicting with
  * non-key filter revision updates.
  *
  * Export locks precede membership row locks, matching executeOrgMerge's Phase B (orgMerge.ts) and

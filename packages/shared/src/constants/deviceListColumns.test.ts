@@ -39,6 +39,9 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'managementPosture.status',
+      'managementPosture.version',
+      'managementPosture.scannedAt',
       ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
@@ -46,7 +49,7 @@ describe('DEVICE_LIST_SORT', () => {
       expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
-    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x']) {
+    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x', 'managementPosture.detected', 'managementPosture']) {
       expect(isDeviceListSortKey(unknown)).toBe(false);
     }
   });

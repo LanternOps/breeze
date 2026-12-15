@@ -59,6 +59,8 @@ export interface DeviceGroupMenuProps {
   onApply(filter: FilterConditionGroup | null): void;
   /** Save as group: opens the shared group dialog with the current filter. */
   onSaveAsGroup?(): void;
+  /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
+  ruleBlockedReason?: string;
   /** Bumped by the toolbar after it saves a group, so the menu re-reads the list. */
   reloadKey?: number;
 }
@@ -68,7 +70,7 @@ function hasEditableRule(group: MenuGroup): boolean {
   return !group.redacted && group.type === 'dynamic' && group.filterConditions !== null;
 }
 
-export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }: DeviceGroupMenuProps) {
+export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, reloadKey = 0 }: DeviceGroupMenuProps) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   // The group routes' write check (devices.write): create, update, Refresh and
@@ -279,9 +281,9 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
               <p className="truncate text-sm font-medium">{t('deviceGroupMenu.editingRule', { name: editingGroup.name })}</p>
               {ruleChanged && (
                 <>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{t('deviceGroupMenu.ruleChanged')}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{ruleBlockedReason ?? t('deviceGroupMenu.ruleChanged')}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {saveAsGroup && (
+                    {saveAsGroup && !ruleBlockedReason && (
                       <button
                         type="button"
                         data-testid="device-group-menu-save-as-new-group"
@@ -294,7 +296,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
                         {t('deviceGroupMenu.saveAsNewGroup')}
                       </button>
                     )}
-                    {canWriteGroup(editingGroup) && editing && (
+                    {canWriteGroup(editingGroup) && editing && !ruleBlockedReason && (
                       <button
                         type="button"
                         data-testid="device-group-menu-update-group"
@@ -434,13 +436,13 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, reloadKey = 0 }
               }}
               // A bare group reference would save a group whose rule is "in
               // group X", a copy of X that drifts from it.
-              disabled={!hasFilter || activeId !== null}
+              disabled={!hasFilter || activeId !== null || ruleBlockedReason !== undefined}
               title={
                 !hasFilter
                   ? t('deviceGroupMenu.buildFilterFirst')
                   : activeId !== null
                     ? t('deviceGroupMenu.listShowsGroup')
-                    : t('deviceGroupMenu.saveAsGroupTitle')
+                    : ruleBlockedReason ?? t('deviceGroupMenu.saveAsGroupTitle')
               }
               className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent"
             >

@@ -153,48 +153,91 @@ func TestNoProductionAppendOnly(t *testing.T) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("createStreamingSnapshot"))) {
+		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("runWithPass")) && !bytes.Contains(src, []byte("runStreamingBackup")) && !bytes.Contains(src, []byte("createStreamingSnapshot"))) {
 			return err
 		}
 		file, err := parser.ParseFile(files, path, src, 0)
 		if err != nil {
 			return err
 		}
-		var streamDeclaration *ast.Ident
-		var modeEntry *ast.FuncDecl
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "createStreamingSnapshot" && filepath.Base(path) == "snapshot.go" {
-				streamDeclaration = fn.Name
-			}
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "openSnapshotJournalAt" && filepath.Base(path) == "journal.go" {
-				modeEntry = fn
-			}
+		for _, pos := range forbiddenPassReferences(file, filepath.Base(path)) {
+			t.Errorf("%s: production must use the original pass", files.Position(pos))
 		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			// Also reject passing the function as a value to a live consumer.
-			if id, ok := node.(*ast.Ident); ok && id.Name == "createStreamingSnapshot" && id != streamDeclaration {
-				t.Errorf("%s: production reference to streaming snapshot forbidden until H2 switch", files.Position(id.Pos()))
-			}
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			id, ok := call.Fun.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			if id.Name == "openSpoolingJournal" && (modeEntry == nil || call.Pos() < modeEntry.Pos() || call.End() > modeEntry.End()) {
-				t.Errorf("%s: production call bypasses the append-only mode guard", files.Position(call.Pos()))
-			}
-			if id.Name == "openSnapshotJournalAt" && len(call.Args) > 3 {
-				t.Errorf("%s: production journal mode argument forbidden until H2", files.Position(call.Pos()))
-			}
-			return true
-		})
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Allow specific identifier occurrences, so taking a function or method
+// value cannot bypass the checks on direct calls.
+func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
+	allowed := make(map[*ast.Ident]bool)
+	var modeEntry *ast.FuncDecl
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		switch fn.Name.Name {
+		case "createStreamingSnapshot":
+			allowed[fn.Name] = name == "snapshot.go"
+		case "runWithPass":
+			allowed[fn.Name] = name == "backup.go"
+		case "openSpoolingJournal":
+			allowed[fn.Name] = name == "journal.go"
+		case "openSnapshotJournalAt":
+			if name == "journal.go" {
+				modeEntry = fn
+				allowed[fn.Name] = true
+			}
+		}
+	}
+	var bad []token.Pos
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.CallExpr:
+			switch f := n.Fun.(type) {
+			case *ast.SelectorExpr:
+				if f.Sel.Name == "runWithPass" && len(n.Args) == 3 {
+					mode, ok := n.Args[2].(*ast.Ident)
+					allowed[f.Sel] = ok && mode.Name == "nil"
+				}
+			case *ast.Ident:
+				switch f.Name {
+				case "openSpoolingJournal":
+					allowed[f] = modeEntry != nil && n.Pos() > modeEntry.Pos() && n.End() < modeEntry.End()
+				case "openSnapshotJournalAt":
+					allowed[f] = len(n.Args) == 3
+				}
+			}
+		case *ast.Ident:
+			switch n.Name {
+			case "runStreamingBackup", "createStreamingSnapshot", "runWithPass", "openSpoolingJournal", "openSnapshotJournalAt":
+				if !allowed[n] {
+					bad = append(bad, n.Pos())
+				}
+			}
+		}
+		return true
+	})
+	return bad
+}
+
+func TestNoProductionAppendOnlyFixtures(t *testing.T) {
+	for _, expr := range []string{
+		"streamRun{open: openSpoolingJournal}", "m.runWithPass", "(*BackupManager).runWithPass",
+		"m.runWithPass(ctx, excludes, stream)", "openSnapshotJournalAt(path, id, age, spool)",
+		"createStreamingSnapshot", "runStreamingBackup",
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "bad.go", "package backup; var x = "+expr, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(forbiddenPassReferences(file, "bad.go")) != 1 {
+			t.Errorf("guard missed %s", expr)
+		}
 	}
 }
 
@@ -449,6 +492,22 @@ func TestManifestIndexConfirmation(t *testing.T) {
 			} else if wantErr != err.Error() || !bytes.Equal(wantJournal, data) {
 				t.Fatal("manifest index changed the missing verdict or journal bytes")
 			}
+		})
+	}
+}
+
+func TestJoinNoGoroutines(t *testing.T) {
+	fset := token.NewFileSet()
+	for _, path := range []string{"stream_pass.go", "decision_spool.go"} {
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if g, ok := n.(*ast.GoStmt); ok {
+				t.Errorf("%v: join must be single threaded", fset.Position(g.Pos()))
+			}
+			return true
 		})
 	}
 }
