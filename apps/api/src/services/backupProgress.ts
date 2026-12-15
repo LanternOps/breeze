@@ -11,6 +11,25 @@ import { refreshDispatchedExpectation } from './agentWorkExpectation';
 import { findForeignSnapshotClaim } from './backupSnapshotOwnership';
 import { captureException } from './sentry';
 
+export const SEED_INVENTORY_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+
+// Malformed optional fields must not suppress a valid keepalive. Only these
+// keys may be merged into seed_result while a stamped job is running.
+const seedCount = z.number().int().nonnegative().safe().optional().catch(undefined);
+const seedLabel = z.string().max(64).regex(/^[a-z_]+$/).optional().catch(undefined);
+const seedProgressFields = {
+  seedPhase: seedLabel,
+  seedFilesInventoried: seedCount,
+  seedBytesInventoried: seedCount,
+  seedInventoryComplete: z.boolean().optional().catch(undefined),
+  seedFilesCovered: seedCount,
+  seedBytesCovered: seedCount,
+  sliceSecondsLeft: seedCount,
+  sliceCallsLeft: seedCount,
+  sliceObjectsLeft: seedCount,
+  sliceStopReason: seedLabel,
+};
+
 /**
  * Payload shape emitted by the agent's `backup_progress` WS message
  * (agent side: websocket.Client.SendBackupProgress in
@@ -25,6 +44,7 @@ import { captureException } from './sentry';
  * Postgres 22001 out of a fire-and-forget WS handler.
  */
 export const backupProgressPayloadSchema = z.object({
+  ...seedProgressFields,
   phase: z.string().optional(),
   current: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
@@ -186,6 +206,7 @@ export async function applyBackupProgress(params: {
       orgId: backupJobs.orgId,
       agentId: devices.agentId,
       status: backupJobs.status,
+      seedOrdinal: backupJobs.seedOrdinal,
     })
     .from(backupJobs)
     .innerJoin(devices, eq(backupJobs.deviceId, devices.id))
@@ -236,6 +257,24 @@ export async function applyBackupProgress(params: {
     lastKeepaliveAt: now,
     updatedAt: now,
   };
+  if (job.seedOrdinal != null) {
+    // A later run can have a stamp but no series yet. Preserve its dispatch
+    // fingerprints and the high-water mark across sparse or delayed frames.
+    const fields = Object.entries(progress).filter(([key, value]) =>
+      Object.hasOwn(seedProgressFields, key) && value !== undefined);
+    if (fields.length) {
+      const frame = JSON.stringify(Object.fromEntries(fields));
+      const merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+      updateSet.seedResult = merged;
+      const count = progress.seedFilesInventoried;
+      if (count !== undefined) {
+        const previous = sql`COALESCE((${backupJobs.seedResult}->>'seedFilesInventoried')::bigint, 0)`;
+        updateSet.seedResult = sql`${merged} || jsonb_build_object('seedFilesInventoried', GREATEST(${previous}, ${count}::bigint))`;
+        advanced.push(sql`(${count} > ${previous} AND ${nowSql} <
+          COALESCE(${backupJobs.startedAt}, ${nowSql}) + ${SEED_INVENTORY_TIMEOUT_MS} * interval '1 millisecond')`);
+      }
+    }
+  }
   if (advanced.length > 0) {
     updateSet.lastProgressAt = sql`CASE WHEN ${sql.join(advanced, sql` OR `)} THEN ${nowSql} ELSE ${backupJobs.lastProgressAt} END`;
   }

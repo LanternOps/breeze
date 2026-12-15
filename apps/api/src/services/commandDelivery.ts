@@ -1,4 +1,5 @@
 import { BACKUP_WRITE_GATED_COMMAND_TYPES } from './backupWriteHelperGate';
+import { checkSeedDelivery } from './backupProgressiveSeedingFlag';
 import { deliverBackupWriteCommand } from './backupStorageWriteDelivery';
 import { materializeBackupStorageCredentials } from './backupCommandCredentials';
 import { CommandTypes } from './commandTypes';
@@ -207,6 +208,8 @@ export type ClaimedCommand = {
   executedAt: Date | null;
 };
 
+type DeliveryProtocols = ReportedBackupHelperProtocols & { reportedBackupSeedProtocolVersion?: number | null };
+
 /** Backup helper protocol fields a heartbeat may hand to delivery refreshers. */
 const REPORTED_BACKUP_HELPER_PROTOCOL_FIELDS = [
   'reportedBackupReadProtocolVersion',
@@ -265,9 +268,9 @@ const REPORTED_BACKUP_HELPER_PROTOCOL_FIELDS = [
  */
 export async function prepareClaimedCommandsForDelivery(
   claimed: ClaimedCommand[],
-  opts?: { reportedScriptSecretEnvVersion?: number } & ReportedBackupHelperProtocols,
+  opts?: { reportedScriptSecretEnvVersion?: number } & DeliveryProtocols,
 ): Promise<DeliverableCommand[]> {
-  const helperProtocols: ReportedBackupHelperProtocols = {};
+  const helperProtocols: DeliveryProtocols = {};
   for (const field of REPORTED_BACKUP_HELPER_PROTOCOL_FIELDS) {
     const value = opts?.[field];
     if (typeof value === 'number') helperProtocols[field] = value;
@@ -278,6 +281,9 @@ export async function prepareClaimedCommandsForDelivery(
   const checkpoint = opts?.reportedBackupHypervCheckpointProtocolVersion;
   if (typeof checkpoint === 'number' || checkpoint === null) {
     helperProtocols.reportedBackupHypervCheckpointProtocolVersion = checkpoint;
+  }
+  if (opts?.reportedBackupSeedProtocolVersion !== undefined) {
+    helperProtocols.reportedBackupSeedProtocolVersion = opts.reportedBackupSeedProtocolVersion;
   }
   const refreshed = await refreshClaimedCommandPayloads(claimed, helperProtocols);
 
@@ -459,11 +465,18 @@ async function releaseDeferredClaim(
  * release/expiry writes below and the rest of the heartbeat. The refresher's
  * error propagates unchanged, so a refusal is still recognised as one.
  */
-function runRefresher(
+async function runRefresher(
   refresher: DeliveryRefresher,
   payload: Record<string, unknown>,
-  ctx: DeliveryRefreshContext,
+  ctx: DeliveryRefreshContext & DeliveryProtocols,
 ): Promise<Record<string, unknown>> {
+  if (ctx.type === 'backup_run' && payload.seed != null) {
+    // Keep a cancellation outside the refresher savepoint. Throwing a
+    // refusal from inside it would roll the job and series updates back.
+    if (typeof payload.jobId !== 'string') throw new CommandDeliveryRefusedError('seed_job_unavailable');
+    const refusal = await checkSeedDelivery(payload.jobId, ctx.deviceId, ctx.reportedBackupSeedProtocolVersion);
+    if (refusal) throw new CommandDeliveryRefusedError(refusal);
+  }
   if (!hasDbAccessContext()) return refresher(payload, ctx);
   return withDbTransaction(() => refresher(payload, ctx));
 }
@@ -480,7 +493,7 @@ function runRefresher(
  */
 async function refreshClaimedCommandPayloads(
   claimed: ClaimedCommand[],
-  extraCtx: ReportedBackupHelperProtocols = {},
+  extraCtx: DeliveryProtocols = {},
 ): Promise<ClaimedCommand[]> {
   const out: ClaimedCommand[] = [];
   for (const cmd of claimed) {

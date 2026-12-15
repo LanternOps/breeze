@@ -7,6 +7,9 @@ import { FeatureDirtyReporterContext, FeatureReadOnlyContext, useFeatureDirty } 
 import { useChangeForPolicy } from './useChangeForPolicy';
 import { i18n, loadLocale } from '../../../lib/i18n';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 // FeatureTabShell renders the footer controls for EVERY configuration-policy
 // feature tab, so the disabled-state rules below apply fleet-wide, not just to
 // the tab that surfaced the bug (#2336, OneDrive Helper).
@@ -127,16 +130,6 @@ describe('FeatureTabShell footer controls', () => {
   });
 
   describe('blocked save feedback (#11554)', () => {
-    let scrollSpy: ReturnType<typeof vi.fn>;
-    const originalScroll = Element.prototype.scrollIntoView;
-    beforeEach(() => {
-      scrollSpy = vi.fn();
-      Element.prototype.scrollIntoView = scrollSpy as unknown as typeof Element.prototype.scrollIntoView;
-    });
-    afterEach(() => {
-      Element.prototype.scrollIntoView = originalScroll;
-    });
-
     it('focuses the first invalid field, scrolls to it, and says why next to Save', async () => {
       render(
         <FeatureTabShell {...baseProps} saving={false} onSave={vi.fn()}>
@@ -150,7 +143,7 @@ describe('FeatureTabShell footer controls', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
 
       await waitFor(() => expect(screen.getByTestId('bad-input')).toHaveFocus());
-      expect(scrollSpy).toHaveBeenCalled();
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('bad-input'), { block: 'center', behavior: 'smooth' });
       expect(screen.getByTestId('save-blocked-hint')).toBeInTheDocument();
     });
 

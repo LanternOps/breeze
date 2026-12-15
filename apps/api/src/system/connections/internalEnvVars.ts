@@ -128,6 +128,8 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_HYPERV_CHECKPOINT: 'Hyper-V checkpoint backup method rollout switch: off (default) | canary | on',
   BACKUP_HYPERV_CHECKPOINT_ORG_IDS: 'comma-separated org UUIDs allowed the Hyper-V checkpoint backup method when BACKUP_HYPERV_CHECKPOINT=canary',
   BACKUP_LOCAL_ROOT: 'filesystem path (operator root for API-side local backup storage)',
+  BACKUP_PROGRESSIVE_SEEDING: 'Progressive backup seeding rollout switch: off (default) | canary | on',
+  BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: 'comma-separated org UUIDs allowed to seed backups when BACKUP_PROGRESSIVE_SEEDING=canary',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
   BACKUP_SNAPSHOT_CLEANUP_CRON: 'job schedule override',

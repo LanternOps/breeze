@@ -23,6 +23,11 @@ vi.mock('./s3Storage', () => ({
   isS3Configured: () => isS3ConfiguredMock(),
 }));
 
+const checkSeedDeliveryMock = vi.fn(async () => 'helper_downgraded');
+vi.mock('./backupProgressiveSeedingFlag', () => ({
+  checkSeedDelivery: (...args: unknown[]) => checkSeedDeliveryMock(...(args as [])),
+}));
+
 const captureExceptionMock = vi.fn();
 vi.mock('./sentry', () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...(args as [])),
@@ -562,6 +567,39 @@ describe('storage-destination delivery refreshers', () => {
     for (const type of ['backup_run', 'mssql_backup', 'hyperv_backup']) {
       expect(deliveryRefreshers[type], type).toBe(deliverBackupWriteCommand);
     }
+  });
+
+  it.each(['off', 'on'])('preserves ordinary backup delivery bytes without seed capability (%s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      deliveryRefreshers.backup_run = async (p) => ({ ...p, storageSession: { version: 1 } });
+      const delivered = await prepareClaimedCommandsForDelivery([{
+        id: 'cmd-b', deviceId: CLAIM_DEVICE, type: 'backup_run', executedAt: claimedAt,
+        payload: { provider: 's3', baseSnapshotId: null },
+      }]);
+      expect(JSON.stringify(delivered)).toBe(
+        '[{"id":"cmd-b","type":"backup_run","deviceId":"99999999-9999-4999-8999-999999999999","payload":{"provider":"s3","baseSnapshotId":null,"storageSession":{"version":1}}}]',
+      );
+      expect(deviceAgentRowsMock).not.toHaveBeenCalled();
+      expect(executionUpdateMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([0, null])('refuses a seed command after a %p beat without dropping siblings', async (reported) => {
+    const refresh = vi.fn(async (payload: Record<string, unknown>) => payload);
+    deliveryRefreshers.backup_run = refresh;
+    const jobId = '88888888-8888-4888-8888-888888888888';
+    const cmd = { id: 'cmd-seed', deviceId: CLAIM_DEVICE, type: 'backup_run', executedAt: claimedAt,
+      payload: { jobId, seed: { protocolVersion: 1 } } };
+    const result = await prepareClaimedCommandsForDelivery([
+      cmd, { ...cmd, id: 'cmd-other', payload: { provider: 'local' } },
+    ], { reportedBackupSeedProtocolVersion: reported });
+    expect(result.map((c) => c.id)).toEqual(['cmd-other']);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(checkSeedDeliveryMock).toHaveBeenCalledWith(jobId, CLAIM_DEVICE, reported);
+    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledWith('cmd-seed', claimedAt, 'helper_downgraded');
   });
 
   it('hands the helper protocol this heartbeat reported to the refresher', async () => {

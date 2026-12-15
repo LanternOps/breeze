@@ -71,6 +71,7 @@ export type AttestationUnderVerification = {
 };
 
 export type SnapshotUnderVerification = {
+  coverageKind?: string | null;
   orgId?: string;
   deviceId: string;
   jobId: string;
@@ -147,7 +148,7 @@ function fullRunReferenceProblem(file: unknown, providerSnapshotId: string): str
 type ManifestCheck =
   | { result: 'part_retry' | 'invalid'; reason: string }
   | { result: 'size_mismatch' | 'digest_mismatch' | 'over_server_limit' | 'missing' | 'fetch_failed' }
-  /** The bytes are the attested ones; `problem` is a full run's reference check. */
+  /** The bytes are the attested ones; `problem` is a coverage or full-run reference failure. */
   | { result: 'match'; problem: string | null };
 
 /**
@@ -166,16 +167,17 @@ async function checkManifestObject(
   object: { sha256: string; size: number },
   snapshotId: string,
   fullRun: boolean,
+  coverageKind?: string | null,
 ): Promise<ManifestCheck> {
   let problem: string | null = null;
   let scanError: ManifestScanError | null = null;
-  let scanner = !fullRun
-    ? null
-    : createManifestScanner({
+  let scanner = fullRun || coverageKind
+    ? createManifestScanner({
         onEntry: (entry) => {
-          problem ??= fullRunReferenceProblem(entry, snapshotId);
+          if (fullRun) problem ??= fullRunReferenceProblem(entry, snapshotId);
         },
-      });
+      }, coverageKind ? { fields: ['coverageKind'] } : {})
+    : null;
 
   try {
     // Bounded by the attested size: a larger stored object is a mismatch
@@ -199,7 +201,11 @@ async function checkManifestObject(
         scanner = null;
       }
     }
-    if (scanner) source.verifyEntries(scanner.finish().entries);
+    if (scanner) {
+      const scanned = scanner.finish();
+      source.verifyEntries(scanned.entries);
+      if (coverageKind && scanned.fields?.coverageKind !== coverageKind) problem = 'seed_coverage_mismatch';
+    }
   } catch (err) {
     if (err instanceof ManifestBindingError) {
       return { result: err.mismatch === 'size' ? 'size_mismatch' : 'digest_mismatch' };
@@ -308,6 +314,7 @@ export async function verifySnapshotAttestation(
         object,
         attestation.providerSnapshotId,
         attestation.parentProviderSnapshotId === null,
+        snapshot.coverageKind,
       );
       switch (checked.result) {
         case 'invalid':
@@ -397,6 +404,8 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       const [snapshot] = await db
         .select({
           orgId: backupSnapshots.orgId,
+          coverageKind: backupSnapshots.coverageKind,
+          seedSeriesId: backupSnapshots.seedSeriesId,
           deviceId: backupSnapshots.deviceId,
           jobId: backupSnapshots.jobId,
           snapshotId: backupSnapshots.snapshotId,
@@ -447,6 +456,8 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         .select({
           jobId: backupSnapshots.jobId,
           orgId: backupSnapshots.orgId,
+          coverageKind: backupSnapshots.coverageKind,
+          seedSeriesId: backupSnapshots.seedSeriesId,
           deviceId: backupSnapshots.deviceId,
           snapshotId: backupSnapshots.snapshotId,
           storageIdentity: backupSnapshots.storageIdentity,
@@ -522,6 +533,20 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         // Verifications waiting on the snapshot end now, with the integrity
         // reason, instead of at their timeout.
         await settleVerificationsForFailedAttestation(snapshotDbId);
+      }
+      if (snapshot.seedSeriesId && snapshot.coverageKind) {
+        try {
+          const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
+          await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
+        } catch {
+          // Settlement has its own savepoint. Commit the decision and leave the pointer for the monitor.
+          console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId});
+        }
+      } else if (snapshot.coverageKind === 'selection_complete' && written === 'verified') {
+        // A later run that finished in one slice never opened a series.
+        await db.update(backupSnapshots).set({seedPromotedAt: new Date()}).where(and(
+          eq(backupSnapshots.id, snapshotDbId), sql`${backupSnapshots.seedDroppedAt} IS NULL`,
+        ));
       }
       return written;
     }),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { verifiedNetworkSchema } from '@breeze/shared';
+import { seedResultShape } from '../services/backupSeedResultSchema';
 import { EVENT_SUBSCRIBER_IDS } from '../services/eventSubscriberIds';
 
 export const desktopSessionFinalizationJobDataSchema = z.object({
@@ -52,6 +53,7 @@ export const backupSnapshotSummarySchema = z.object({
 }).strict();
 
 export const backupProcessResultSchema = z.object({
+  ...seedResultShape,
   status: z.string().min(1),
   // The AGENT's own terminal status, as opposed to `status` above which is the
   // outer command-result status (completed/failed, derived from a success

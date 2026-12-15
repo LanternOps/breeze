@@ -1477,7 +1477,9 @@ describe('DeviceList — row-menu action gating (#2426)', () => {
   // target an offline device. Guards against a future "gate every row-menu
   // action" sweep killing the one action that's only useful when offline.
   it('leaves Wake enabled on an offline device, and renders it only when offline', () => {
-    render(<DeviceList devices={[{ ...baseDevice, status: 'offline' }]} />);
+    render(<DeviceList devices={[{ ...baseDevice, status: 'offline',
+      wakeAvailability: { show: true, mode: 'always', state: 'ready', testWakeAllowed: false, flaggedTimeouts: false },
+    }]} />);
     openRowMenu();
     expect(screen.getByRole('button', { name: /^wake$/i })).toBeEnabled();
 
@@ -1946,25 +1948,25 @@ describe('DeviceList — row-menu maintenance mode (#4936)', () => {
   const maintenanceBtn = (id: string = baseDevice.id) =>
     screen.getByTestId(`device-${id}-action-maintenance`);
 
-  it('offers Enter Maintenance on an online device and dispatches for that one device', () => {
+  it('offers Enable maintenance on an online device and dispatches for that one device', () => {
     const onAction = vi.fn();
     render(<DeviceList devices={[baseDevice]} onAction={onAction} />);
     openRowMenu();
 
     expect(maintenanceBtn()).toBeEnabled();
-    expect(maintenanceBtn()).toHaveTextContent('Enter Maintenance');
+    expect(maintenanceBtn()).toHaveTextContent('Enable maintenance');
     fireEvent.click(maintenanceBtn());
     expect(onAction).toHaveBeenCalledWith('maintenance', baseDevice);
   });
 
-  it('flips to Exit Maintenance for a device already in maintenance', () => {
+  it('flips to Disable maintenance for a device already in maintenance', () => {
     const onAction = vi.fn();
     const device: Device = { ...baseDevice, status: 'maintenance' };
     render(<DeviceList devices={[device]} onAction={onAction} />);
     openRowMenu();
 
     expect(maintenanceBtn()).toBeEnabled();
-    expect(maintenanceBtn()).toHaveTextContent('Exit Maintenance');
+    expect(maintenanceBtn()).toHaveTextContent('Disable maintenance');
     fireEvent.click(maintenanceBtn());
     expect(onAction).toHaveBeenCalledWith('maintenance', device);
   });
@@ -1992,15 +1994,14 @@ describe('DeviceList — row-menu maintenance mode (#4936)', () => {
   // The one status the API genuinely refuses: commands.ts returns 400 "Cannot
   // change maintenance mode for a decommissioned device". #3994 established the
   // principle that no surface should offer an action the API rejects.
-  it('disables maintenance for a removed device, with a tooltip saying why', () => {
+  it('hides maintenance for a removed device', () => {
     const onAction = vi.fn();
     const device: Device = { ...baseDevice, status: 'decommissioned' };
     render(<DeviceList devices={[device]} onAction={onAction} includeDecommissioned />);
     openRowMenu();
 
-    expect(maintenanceBtn()).toBeDisabled();
-    expect(maintenanceBtn()).toHaveAttribute('title', 'Device is removed');
-    fireEvent.click(maintenanceBtn());
+    expect(screen.queryByTestId(`device-${device.id}-action-maintenance`)).toBeNull();
+    expect(screen.getByTestId(`device-${device.id}-action-gate-hint`)).toHaveTextContent(/removed/i);
     expect(onAction).not.toHaveBeenCalled();
   });
 
@@ -2105,9 +2106,9 @@ describe('DeviceList — row menu wake availability (#10838)', () => {
     expect(wakeItem()).not.toBeNull();
   });
 
-  it('shows Wake when the API predates wakeAvailability', () => {
+  it('hides Wake until the row has a server availability answer', () => {
     render(<DeviceList devices={[off({})]} onAction={vi.fn()} />);
     open();
-    expect(wakeItem()).not.toBeNull();
+    expect(wakeItem()).toBeNull();
   });
 });

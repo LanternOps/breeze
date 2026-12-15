@@ -7,12 +7,18 @@
  * restart rules — never by a route, API client, AI tool or fleet-finding run.
  *
  * This module is the fence. It is applied:
- *  - at every insert lane that takes a caller's payload
- *    (`dispatchDeviceCommand`, `queueCommand`, the `executeCommand` precheck,
- *    `insertQueuedCommandInTransaction`) and when a fleet-finding run is
- *    created, and
+ *  - at every insert lane that takes a caller's payload: `dispatchDeviceCommand`,
+ *    `queueCommand`, `insertPreparedCommand` (and the `executeCommand` precheck
+ *    before it, for a clean result), `insertQueuedCommandInTransaction`, and the
+ *    filesystem-scan continuation's raw fallback insert in
+ *    `routes/agents/helpers.ts`, which copies an earlier command's payload;
+ *  - when a fleet-finding command run is created; and
  *  - again when a pending row is handed to an agent (`partitionClaimable`), so
  *    a row queued before this fence was deployed is cancelled, not delivered.
+ *
+ * Contract with the agent: it reads the key at the TOP LEVEL of the payload
+ * only. This fence checks the top level only, so an agent that looked for the
+ * key anywhere else (a nested object, a script's parameters) would bypass it.
  *
  * No server-side rule adds the key yet, so today every carrier is refused. The
  * key is named in this file only (contract test:
