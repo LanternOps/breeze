@@ -163,7 +163,9 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 	entry := j.entries[key]
 	if j.appendOnly {
 		var prior journalEntryLine
-		if len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
+		// A replay line is a snapshot at open. Once data was appended
+		// it cannot prove the absence of a newer verification.
+		if !j.replayChanged && len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
 			prior = joined[0]
 		} else {
 			var err error

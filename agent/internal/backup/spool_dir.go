@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -12,14 +13,17 @@ import (
 
 // projectFileSpool estimates peak disk use from the last available counts.
 // The design budgets 260 bytes each for walk and decisions, 600 for manifest,
-// 300 per base entry and another copy of the journal. Saturate on overflow
+// 300 per base entry and another copy of the journal. Also budget two
+// manifests for the base download and the assembled v4 staging copy
+// (conservative when staging is on another volume). Saturate on overflow
 // so a corrupt estimate cannot disable preflight.
 func projectFileSpool(previous, base, journalBytes uint64) uint64 {
 	const perFile = 260 + 260 + 600
-	if base > (math.MaxUint64-journalBytes)/300 {
+	const perBase = 300 + 2*600
+	if base > (math.MaxUint64-journalBytes)/perBase {
 		return math.MaxUint64
 	}
-	needed := journalBytes + base*300
+	needed := journalBytes + base*perBase
 	files := max(previous, base)
 	if files > (math.MaxUint64-needed)/perFile {
 		return math.MaxUint64
@@ -29,7 +33,7 @@ func projectFileSpool(previous, base, journalBytes uint64) uint64 {
 
 type fileSpool struct {
 	*extsort.Dir
-	// leaf is the verified .breeze-file-spool directory and run is leaf/run,
+	// leaf is the verified .breeze-file-spool directory and run is a locked slot below it,
 	// opened through it. Every create, open and removal in the workspace
 	// goes through these handles, never a re-resolved pathname: the folder
 	// holding the leaf may be writable by another account, which could
@@ -39,6 +43,7 @@ type fileSpool struct {
 	// measured. It is set only once the run directory is ours, so Close
 	// never removes a run directory it did not verify.
 	path    string
+	name    string
 	release func()
 	free    extsort.FreeSpace
 }
@@ -46,7 +51,7 @@ type fileSpool struct {
 // openWalkSpool is only for spill-enabled walks. The caller projects the
 // working set before scanning and must close the workspace on every exit.
 func openWalkSpool(staging string, projected uint64) (*fileSpool, error) {
-	return openFileSpool(staging, projected, nil)
+	return openFileSpool(staging, projected, fileSpoolFreeSpace)
 }
 
 // The journal subtree is already excluded by both its live and VSS paths.
@@ -70,28 +75,14 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ 
 			err = errors.Join(err, s.Close())
 		}
 	}()
-	s.release, err = acquireFileLockInRoot(leaf, "run.lock", filepath.Join(leafPath, "run.lock"))
-	if err != nil {
+	if err := s.claimRun(leafPath); err != nil {
 		return nil, extsort.WriteError(leafPath, projected, err)
 	}
-
-	path := filepath.Join(leafPath, "run")
-	if info, err := leaf.Lstat("run"); err == nil {
-		if err := checkSpoolRun(leaf, info); err != nil {
-			return nil, err
-		}
-		fileSpoolWipeHook()
-		// Root.RemoveAll removes links inside run, never their targets.
-		if err := leaf.RemoveAll("run"); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	if err := securefs.EnsurePrivateDirInRoot(leaf, "run"); err != nil {
+	path := filepath.Join(leafPath, s.name)
+	if err := securefs.EnsurePrivateDirInRoot(leaf, s.name); err != nil {
 		return nil, extsort.WriteError(path, projected, err)
 	}
-	if s.run, err = openSpoolRun(leaf); err != nil {
+	if s.run, err = openSpoolRun(leaf, s.name); err != nil {
 		return nil, err
 	}
 	// Close only removes a run directory after we have verified ownership.
@@ -104,6 +95,59 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ 
 		return nil, err
 	}
 	return s, nil
+}
+
+// claimRun keeps the first available slot and sweeps any other abandoned
+// slots. Permanent lock files form a contiguous sequence up to the peak
+// concurrent run count. Slot zero also reclaims the original "run" layout.
+// Each check and removal happens while holding that slot's lock.
+func (s *fileSpool) claimRun(leafPath string) error {
+	for i := 0; ; i++ {
+		name := "run"
+		if i > 0 {
+			name += "-" + strconv.Itoa(i)
+		}
+		lock := name + ".lock"
+		if s.release != nil {
+			if _, err := s.leaf.Lstat(lock); errors.Is(err, os.ErrNotExist) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+		}
+		release, err := acquireFileLockInRoot(s.leaf, lock, filepath.Join(leafPath, lock))
+		if errors.Is(err, ErrLockBusy) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := wipeSpoolRun(s.leaf, name); err != nil {
+			release()
+			return err
+		}
+		if s.release == nil {
+			s.name, s.release = name, release
+		} else {
+			release()
+		}
+	}
+}
+
+func wipeSpoolRun(leaf *os.Root, name string) error {
+	info, err := leaf.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkSpoolRun(leaf, name, info); err != nil {
+		return err
+	}
+	fileSpoolWipeHook()
+	// Root.RemoveAll removes links inside run, never their targets.
+	return leaf.RemoveAll(name)
 }
 
 // fileSpoolWipeHook runs between the crash-leftover check and its removal; a
@@ -134,19 +178,19 @@ func openSpoolLeaf(path string) (*os.Root, error) {
 // checkSpoolRun refuses a leftover run entry that is not a private directory
 // of ours. Only the helper can write in the private leaf, so anything else
 // there is left for an operator rather than deleted.
-func checkSpoolRun(leaf *os.Root, info os.FileInfo) error {
+func checkSpoolRun(leaf *os.Root, name string, info os.FileInfo) error {
 	if info.Mode()&os.ModeSymlink != 0 || isReparsePoint(info) || !info.IsDir() {
 		return errors.New("spool run entry is not a directory (left as is)")
 	}
-	run, err := openSpoolRun(leaf)
+	run, err := openSpoolRun(leaf, name)
 	if err != nil {
 		return err
 	}
 	return run.Close()
 }
 
-func openSpoolRun(leaf *os.Root) (*os.Root, error) {
-	run, err := leaf.OpenRoot("run")
+func openSpoolRun(leaf *os.Root, name string) (*os.Root, error) {
+	run, err := leaf.OpenRoot(name)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +250,7 @@ func (s *fileSpool) Close() error {
 		s.run = nil
 	}
 	if s.path != "" {
-		err = errors.Join(err, s.leaf.RemoveAll("run"))
+		err = errors.Join(err, s.leaf.RemoveAll(s.name))
 	}
 	if s.release != nil {
 		s.release()
@@ -222,3 +266,6 @@ func (s *fileSpool) Close() error {
 func (s *fileSpool) baseOptions(budget int) baseSpoolOptions {
 	return baseSpoolOptions{dir: s.Dir, budget: budget}
 }
+
+// fileSpoolFreeSpace is the workspace free-space test seam.
+var fileSpoolFreeSpace extsort.FreeSpace

@@ -11,7 +11,7 @@ import (
 // dedicated private workspace under the journal's parent. The returned spool
 // owns its directory lock until Close, including when Drain is stopped early.
 type journalSpool struct {
-	dir          *extsort.Dir
+	ownedDir     *extsort.Dir
 	sorted       *extsort.Sorter
 	header       journalHeader
 	tornAt       int64
@@ -41,7 +41,12 @@ func replayWithBudget(path, spoolDir string, budget int) (_ *journalSpool, err e
 	if err != nil {
 		return nil, err
 	}
-	return builder.finish(r)
+	spool, err := builder.finish(r)
+	if err != nil {
+		return nil, err
+	}
+	spool.ownedDir = dir
+	return spool, nil
 }
 
 type journalReplay struct {
@@ -71,9 +76,16 @@ func (b *journalReplay) add(entry journalEntryLine, raw []byte, epoch uint64) er
 	return b.writeErr
 }
 
-func (b *journalReplay) finish(r *journalRead) (*journalSpool, error) {
+func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 	lines := b.lines
-	spool := &journalSpool{dir: b.dir, sorted: b.dir.New(b.budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
+	spool := &journalSpool{sorted: b.dir.New(b.budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
+	// A failed collapse can leave complete runs before the first failed
+	// write. Reclaim those immediately even when the workspace survives.
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, spool.Close())
+		}
+	}()
 	var last []byte
 	emit := func() error {
 		if last == nil {
@@ -92,7 +104,7 @@ func (b *journalReplay) finish(r *journalRead) (*journalSpool, error) {
 		spool.resumedBytes += entry.Size
 		return spool.sorted.Add(last)
 	}
-	err := lines.Drain(func(b []byte) error {
+	err = lines.Drain(func(b []byte) error {
 		if last != nil && string(walkKey(last)) != string(walkKey(b)) {
 			if err := emit(); err != nil {
 				return err
@@ -113,7 +125,15 @@ func (b *journalReplay) finish(r *journalRead) (*journalSpool, error) {
 	return spool, nil
 }
 
-func (s *journalSpool) Close() error { return s.dir.Close() }
+// Only replayWithBudget creates a dedicated directory. Append-only
+// replay borrows its run workspace alongside the walk and base sorts.
+func (s *journalSpool) Close() error {
+	err := s.sorted.Close()
+	if s.ownedDir != nil {
+		err = errors.Join(err, s.ownedDir.Close())
+	}
+	return err
+}
 
 func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 	return s.sorted.Drain(func(b []byte) error {

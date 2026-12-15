@@ -104,14 +104,15 @@ const journalFormatVersion = 2
 // for concurrent use — createSnapshotWithProgress calls it serially from the
 // single-goroutine upload loop.
 type snapshotJournal struct {
-	appendOnly bool
-	workspace  *fileSpool
-	replay     *journalSpool
-	file       *os.File
-	writer     *bufio.Writer
-	path       string
-	snapshotID string
-	identity   string
+	appendOnly    bool
+	replayChanged bool // a successful data append may have superseded a replay line
+	workspace     *fileSpool
+	replay        *journalSpool
+	file          *os.File
+	writer        *bufio.Writer
+	path          string
+	snapshotID    string
+	identity      string
 
 	// entries holds the resumed state loaded at open time: sourcePath -> the
 	// last recorded SnapshotFile for it (last-entry-wins, matching how a
@@ -236,9 +237,8 @@ type journalMode int
 
 // Production callers must not pass appendOnly yet. In this mode verifications
 // and digest uploads are not held in memory: a retraction is written to the
-// journal, and resumed bytes come from the replay. Two things are still open:
-// clearVerification trusts the joined line its caller passes, and a caller
-// that passes only a key rescans the whole journal. Keep the production guard
+// journal, and resumed bytes come from the replay. A caller without a
+// current record must rescan the journal. Keep the production guard
 // (TestNoProductionAppendOnly) until every verifier passes the current joined
 // record. TestAppendOnlyOverwriteCrash covers the overwrite-then-crash case.
 const appendOnly journalMode = 1
@@ -253,11 +253,29 @@ func openSnapshotJournalAt(path, identity string, maxAge time.Duration, mode ...
 	if err != nil {
 		return nil, false, err
 	}
-	j, resumed, err := openJournalFile(path, identity, maxAge, newJournalReplay(workspace.Dir, 0))
+	j, resumed, err := openSpoolingJournal(path, identity, maxAge, workspace, 0)
 	if err != nil || j == nil {
 		return nil, false, errors.Join(err, workspace.Close())
 	}
 	j.workspace = workspace
+	return j, resumed, nil
+}
+
+// openSpoolingJournal borrows the run workspace. Closing or restarting the
+// journal releases only the replay runs, never sibling walk or base runs.
+func openSpoolingJournal(path, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
+	builder := newJournalReplay(workspace.Dir, budget)
+	j, resumed, err := openJournalFile(path, identity, maxAge, builder)
+	// Stale, mismatched and corrupt journals may have left partial runs.
+	if closeErr := builder.lines.Close(); closeErr != nil {
+		if j != nil {
+			j.Abandon()
+		}
+		return nil, false, errors.Join(err, closeErr)
+	}
+	if err != nil || j == nil {
+		return nil, false, err
+	}
 	j.appendOnly = true
 	j.entries = nil
 	j.verifications = nil
@@ -360,6 +378,11 @@ func openJournalFile(path, identity string, maxAge time.Duration, builder *journ
 				}
 				j.tailUnrepaired = !writable
 				return j, true, nil
+			}
+			if replay != nil {
+				if err := replay.Close(); err != nil {
+					return nil, false, errors.Join(openErr, err)
+				}
 			}
 			slog.Warn("failed to reopen backup journal for append, starting fresh",
 				"path", path, "error", openErr.Error())
@@ -705,7 +728,7 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 	j.createdAt = fresh.createdAt
 	j.entries = nil
 	j.verifications = nil
-	j.replay = nil
+	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
 	j.continuedFromOtherJob = false
@@ -730,7 +753,7 @@ func (j *snapshotJournal) clearResumeState(snapshotID string) {
 	j.createdAt = j.header.CreatedAt
 	j.entries = nil
 	j.verifications = nil
-	j.replay = nil
+	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
 	j.continuedFromOtherJob = false
@@ -936,6 +959,9 @@ func (j *snapshotJournal) appendLine(line any) error {
 		slog.Warn("failed to flush backup journal entry", "path", j.path, "error", err.Error())
 		return err
 	}
+	if j.appendOnly {
+		j.replayChanged = true
+	}
 	return nil
 }
 
@@ -1068,12 +1094,27 @@ func (j *snapshotJournal) Abandon() {
 	}
 }
 
+func (j *snapshotJournal) closeReplay() error {
+	if j.replay == nil {
+		return nil
+	}
+	replay := j.replay
+	j.replay = nil
+	return replay.Close()
+}
+
+func (j *snapshotJournal) discardReplay() {
+	if err := j.closeReplay(); err != nil {
+		slog.Warn("failed to remove journal replay runs", "error", err.Error())
+	}
+}
+
 func (j *snapshotJournal) closeWorkspace() {
+	j.discardReplay()
 	if j.workspace != nil {
 		if err := j.workspace.Close(); err != nil {
 			slog.Warn("failed to close backup journal spool", "error", err.Error())
 		}
 		j.workspace = nil
-		j.replay = nil
 	}
 }

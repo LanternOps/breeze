@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
@@ -63,11 +64,12 @@ const (
 // reaches them only through the caller's *os.Root handle: run names are
 // then relative to that handle.
 type Dir struct {
-	path  string
-	root  *os.Root
-	free  FreeSpace
-	lock  *os.File
-	files map[string]bool
+	path    string
+	root    *os.Root
+	free    FreeSpace
+	lock    *os.File
+	files   map[string]bool
+	readers atomic.Int64
 }
 
 func Open(path string) (*Dir, error) {
