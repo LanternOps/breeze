@@ -164,7 +164,7 @@ const TICKET: Required<AgentRunTicketPromptContext> = {
   category: 'hardware',
   tags: ['printer'],
   dueDate: '2026-12-10',
-  comments: [{ authorType: 'portal', content: 'Still broken', createdAt: '2026-12-01T10:00:00Z' }],
+  comments: [{ authorRole: 'requester', content: 'Still broken', createdAt: '2026-12-01T10:00:00Z' }],
   linkedDevice: {
     hostname: 'FRONT-DESK-01',
     displayName: 'Front desk PC',
@@ -609,7 +609,7 @@ describe('sweep, patch and ticket evidence at its assembled maximum fits its fen
         id: 't1', subject: 'S'.repeat(255), description: '"'.repeat(30_000), status: 'open', priority: 'high',
         ticketType: 'incident', category: 'C'.repeat(255), tags: ['x'.repeat(64)], dueDate: null, deviceId: null, categoryId: null,
       },
-      comments: Array.from({ length: 10 }, () => ({ authorType: 'portal', content: '"'.repeat(5000), createdAt: '2026-12-01T10:00:00Z' })),
+      comments: Array.from({ length: 10 }, () => ({ authorRole: 'requester', content: '"'.repeat(5000), createdAt: '2026-12-01T10:00:00Z' })),
       linkedDeviceUnavailable: true,
       similarResolvedTicketsUnavailable: true,
     }) as unknown as AgentRunTicketPromptContext;
