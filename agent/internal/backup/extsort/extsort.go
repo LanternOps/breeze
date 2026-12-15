@@ -7,7 +7,6 @@ import (
 	"errors"
 	"hash/crc32"
 	"io"
-	"os"
 	"slices"
 	"sort"
 	"unsafe"
@@ -233,11 +232,11 @@ func (s *Sorter) write(size uint64, produce func(func(record) error) error) (out
 		return
 	}
 	defer func() { err = WriteError(d.path, size, err) }()
-	f, err := os.CreateTemp(d.path, runPrefix+"*")
+	f, name, err := d.create()
 	if err != nil {
 		return
 	}
-	out.name = f.Name()
+	out.name = name
 	d.files[out.name] = true
 	defer func() {
 		err = errors.Join(err, f.Close())
@@ -275,12 +274,13 @@ func checksum(h, data []byte) uint32 {
 // emit. Reopen by offset on buffer refill, so no input descriptors are
 // pinned across callbacks, however deep the walk.
 type runReader struct {
+	dir    *Dir
 	name   string
 	offset int64
 }
 
 func (r *runReader) Read(b []byte) (int, error) {
-	f, err := os.Open(r.name)
+	f, err := r.dir.open(r.name)
 	if err != nil {
 		return 0, err
 	}
@@ -295,7 +295,7 @@ func (r *runReader) Read(b []byte) (int, error) {
 func (s *Sorter) merge(runs []run, emit func(record) error) error {
 	var inputs []Next[record]
 	for _, r := range runs {
-		rd := bufio.NewReaderSize(&runReader{name: r.name}, 32<<10)
+		rd := bufio.NewReaderSize(&runReader{dir: s.dir, name: r.name}, 32<<10)
 		var h [headerSize]byte
 		inputs = append(inputs, func() (record, bool, error) {
 			if r.count == 0 {
