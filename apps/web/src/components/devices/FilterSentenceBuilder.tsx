@@ -19,7 +19,8 @@ import type {
   FilterOperator,
   FilterValue
 } from '@breeze/shared';
-import { getAllFilterFields, getFieldDef, operatorLabel } from './filterFields';
+import { operatorLabel } from './filterFields';
+import { useFilterFieldLookup } from './pageFilterFields';
 import { FilterValueEditor, type NamedRef } from './FilterValueEditor';
 import { FilterPreviewFooter } from './FilterPreviewFooter';
 
@@ -46,6 +47,7 @@ function defaultConditionForField(field: FilterFieldDefinition): FilterCondition
   else if (op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll') value = [];
   else if (op === 'withinLast' || op === 'notWithinLast') value = { amount: 7, unit: 'days' };
   else if (field.type === 'number') value = 0;
+  else if (field.category === 'patches' && field.type === 'boolean') value = true;
   else if (field.type === 'enum' && field.enumValues?.length) value = field.enumValues[0];
   return { field: field.key, operator: op, value };
 }
@@ -137,9 +139,11 @@ interface GroupEditorProps {
 }
 function GroupEditor({ group, onChange, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, hiddenFields, depth }: GroupEditorProps) {
   const { t } = useTranslation('devices');
+  const fieldLookup = useFilterFieldLookup();
   const toggleOp = () => onChange({ ...group, operator: group.operator === 'AND' ? 'OR' : 'AND' });
   const addCondition = () => {
-    const def = getAllFilterFields().find((f) => !hiddenFields?.includes(f.key)) ?? getAllFilterFields()[0]; // pick a stable default; user changes it via dropdown
+    const fields = fieldLookup.all();
+    const def = fields.find((f) => !hiddenFields?.includes(f.key)) ?? fields[0]; // pick a stable default; user changes it via dropdown
     onChange({ ...group, conditions: [...group.conditions, defaultConditionForField(def)] });
   };
   const addGroup = () => {
@@ -265,12 +269,13 @@ interface ConditionRowProps {
 }
 function ConditionRow({ condition, onChange, onRemove, orgs, sites, groups, softwareOptions, softwareOptionCounts, onSoftwareSearch, hiddenFields, rowId }: ConditionRowProps) {
   const { t } = useTranslation('devices');
-  const everyField = getAllFilterFields();
-  const field = getFieldDef(condition.field) ?? everyField[0];
+  const fieldLookup = useFilterFieldLookup();
+  const everyField = fieldLookup.all();
+  const field = fieldLookup.get(condition.field) ?? everyField[0];
   // A hidden field stays listed only while a row already uses it, so the select keeps a valid value.
   const allFields = everyField.filter((f) => f.key === condition.field || !hiddenFields?.includes(f.key));
   const setField = (key: string) => {
-    const def = getFieldDef(key);
+    const def = fieldLookup.get(key);
     if (!def) return;
     onChange(defaultConditionForField(def));
   };

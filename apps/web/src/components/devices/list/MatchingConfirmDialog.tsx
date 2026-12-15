@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { formatNumber } from '../../../lib/i18n/format';
 import type { MatchingResolution, MatchingSkipReason } from '../../shared/list/types';
-import { getFieldDef } from '../filterFields';
+import { useFilterFieldLookup } from '../pageFilterFields';
 import type { DeviceAction } from './deviceActions';
 
 /** The marker the server sends for a device group whose rule the user cannot read. */
@@ -60,6 +60,7 @@ function blockedReason(
 
 export function MatchingConfirmDialog({ action, resolution, onClose, onConfirm, testId }: MatchingConfirmDialogProps): JSX.Element {
   const { t } = useTranslation('devices');
+  const fieldLookup = useFilterFieldLookup();
   const blocked = blockedReason(action, resolution, t);
   const skipped = SKIP_ORDER.filter((reason) => (resolution.skipped[reason] ?? 0) > 0);
   const groupHidden = resolution.deviceReportedFields.includes(GROUP_HIDDEN_FIELD);
@@ -67,7 +68,7 @@ export function MatchingConfirmDialog({ action, resolution, onClose, onConfirm, 
     .filter((field) => field !== GROUP_HIDDEN_FIELD)
     .map((field) => {
       const key = PROJECTION_FIELD_LABEL_KEYS[field];
-      return key ? t(/* i18n-dynamic */ key) : (getFieldDef(field)?.label ?? field);
+      return key ? t(/* i18n-dynamic */ key) : (fieldLookup.get(field)?.label ?? field);
     });
 
   const message = (

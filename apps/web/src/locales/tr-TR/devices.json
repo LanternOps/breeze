@@ -3123,7 +3123,8 @@
       "software": "Yazılım",
       "hierarchy": "Hiyerarşi",
       "computed": "Bilgisayarlı",
-      "custom": "Özel Alanlar"
+      "custom": "Özel Alanlar",
+      "patches": "Yamalar"
     },
     "fields": {
       "hostname": "Ana Bilgisayar Adı",
@@ -5746,7 +5747,8 @@
     "reload": "Yeniden yükle",
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
-    "updateFailed": "Grup güncellenemedi"
+    "updateFailed": "Grup güncellenemedi",
+    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz"
   },
   "deviceListV2": {
     "label": "Cihazlar",

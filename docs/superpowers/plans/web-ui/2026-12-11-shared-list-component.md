@@ -1584,6 +1584,15 @@ table. Order and treatment (amended 2026-12-12, #13867):
    and the catalog's `system.rebootRequired`. The bulk Scan and Install move onto the page actions;
    "select all matching" with Install resolves through C7. The PR states two visible changes: compliant
    devices now show last scan and install times, and the final tie-breaker follows the sort direction.
+   **As built:** with `device_list_v2` off the page keeps its table, as the W5 pages do. C5 gains
+   additive props, for the pages that follow: `ObjectList` `defaultSort` and `sourceKey` (a change of the
+   projection's arguments or the preset clears the selection and returns to page 1), `DeviceListView`
+   `defaultSort`, `filterFields` (a projection's filter fields, offered and labelled in this list's filter
+   controls only; a filter that uses one is neither previewed nor saved as a device group) and
+   `quickFilters` (the page's one-click filters in place of the standard ones); an `extraColumns` entry
+   with a standard column's id takes its place. The status select becomes quick filters, and a
+   `#compliance&status=…` link becomes the list's own filter. A bulk install links to each organization's
+   patch job, whose results say what each device's update ring let it install.
 2. `patches/VendorUpdatesView`: API PR first for an `oemUpdate` projection (evaluation time and the
    trusted OEM policy side; today's population includes parked devices, the list does not; the PR
    states it).
