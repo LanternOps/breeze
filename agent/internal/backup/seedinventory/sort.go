@@ -2,19 +2,18 @@ package seedinventory
 
 import (
 	"bufio"
-	"cmp"
-	"container/heap"
 	"encoding/binary"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
 
 // A run has a fixed-width table followed by its path bytes in table order.
 // Long paths neither truncate nor inflate every other record.
 const width = 44
-const maxRuns = 64
+const maxRuns = extsort.MaxRuns
 
 type run struct {
 	Offset int64
@@ -89,15 +88,7 @@ func (s *store) flush() error {
 			return err
 		}
 	}
-	slices.SortFunc(s.batch, func(a, b item) int {
-		if less(a, b) {
-			return -1
-		}
-		if less(b, a) {
-			return 1
-		}
-		return 0
-	})
+	extsort.Sort(s.batch, less)
 	buf := make([]byte, size)
 	pos := len(s.batch) * width
 	for i, r := range s.batch {
@@ -120,23 +111,6 @@ type reader struct {
 	table, paths *bufio.Reader
 	left, index  int
 	head         item
-}
-
-type mergeHeap []*reader
-
-func (h mergeHeap) Len() int { return len(h) }
-
-func (h mergeHeap) Less(i, j int) bool { return less(h[i].head, h[j].head) }
-
-func (h mergeHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
-
-func (h *mergeHeap) Push(x any) { *h = append(*h, x.(*reader)) }
-
-func (h *mergeHeap) Pop() any {
-	i := len(*h) - 1
-	x := (*h)[i]
-	*h = (*h)[:i]
-	return x
 }
 
 func (r *reader) advance(s *store) error {
@@ -227,37 +201,23 @@ func (s *store) merge(visit func(Record) error) error {
 }
 
 func (s *store) mergeRuns(runs []run, done []byte, visit func(Record) error) error {
-	var h mergeHeap
+	var inputs []extsort.Next[item]
 	index := 0
 	for _, seg := range runs {
 		r := s.reader(seg, index)
-		pending, err := r.pending(s, done)
-		if err != nil {
-			return err
-		}
-		if pending {
-			h = append(h, r)
-		}
 		index += seg.Count
+		inputs = append(inputs, func() (item, bool, error) {
+			pending, err := r.pending(s, done)
+			return r.head, pending, err
+		})
 	}
-	heap.Init(&h)
-	for len(h) > 0 {
+	if err := extsort.Merge(inputs, less, func(it item) error {
 		if err := s.ctx.Err(); err != nil {
 			return err
 		}
-		r := h[0]
-		if err := visit(r.head.Record); err != nil {
-			return err
-		}
-		pending, err := r.pending(s, done)
-		if err != nil {
-			return err
-		}
-		if pending {
-			heap.Fix(&h, 0)
-		} else {
-			heap.Pop(&h)
-		}
+		return visit(it.Record)
+	}); err != nil {
+		return err
 	}
 	return s.ctx.Err()
 }
@@ -270,13 +230,19 @@ func encode(b []byte, r Record) {
 	order.PutUint32(b[40:], uint32(len(r.Path)))
 }
 
-// Merge the smallest runs first to avoid rewriting a growing prefix on
+// Merge adjacent runs in insertion order to avoid rewriting a growing prefix on
 // every pass. Stream twice (table, then paths) to bound memory and keep
 // the old cursor's entire prefix intact until the next atomic commit.
 func (s *store) compact() error {
-	slices.SortFunc(s.Runs, func(a, b run) int { return cmp.Compare(a.Count, b.Count) })
-	const fanIn = maxRuns / 2
-	group := s.Runs[:fanIn]
+	runs, err := extsort.Compact(s.Runs, func(r run) int { return r.Count }, s.writeMerged)
+	if err != nil {
+		return err
+	}
+	s.Runs = runs
+	return nil
+}
+
+func (s *store) writeMerged(group []run) (run, error) {
 	merged := run{Offset: s.DataEnd}
 	for _, seg := range group {
 		merged.Count += seg.Count
@@ -294,18 +260,16 @@ func (s *store) compact() error {
 			return err
 		})
 		if err != nil {
-			return err
+			return run{}, err
 		}
 	}
 	if err := out.Flush(); err != nil {
-		return err
+		return run{}, err
 	}
 	end, err := s.data.Seek(0, io.SeekCurrent)
 	if err != nil {
-		return err
+		return run{}, err
 	}
 	s.DataEnd = end
-	s.Runs = append(slices.Delete(s.Runs, 0, fanIn), merged)
-	slices.SortFunc(s.Runs, func(a, b run) int { return cmp.Compare(a.Offset, b.Offset) })
-	return nil
+	return merged, nil
 }
