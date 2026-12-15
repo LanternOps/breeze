@@ -9,9 +9,10 @@
  *
  * The agent's JSON is read as the helpers read it: booleans and numbers as
  * values, numeric strings and words (`"yes"`, `"off"`), the first non-null of
- * a list of key aliases, and text trimmed as JavaScript trims it. Known gap:
- * a numeric string in hexadecimal, octal or binary (`"0x10"`) reads as a
- * number in JavaScript and as no value here. Agents do not send that form.
+ * a list of key aliases, and text trimmed as JavaScript trims it. Two known
+ * gaps, in forms agents do not send: a numeric string in hexadecimal, octal or
+ * binary (`"0x10"`), or longer than 400 characters, is a number in JavaScript
+ * and no value here.
  *
  * Every expression is a pure function of one `security_status` row (`row`)
  * and, for the posture, the device's status. It takes the row's alias, so the
@@ -26,7 +27,13 @@ const TRUE_WORDS = sql.raw("('true', '1', 'yes', 'on', 'enabled')");
 const FALSE_WORDS = sql.raw("('false', '0', 'no', 'off', 'disabled')");
 /** The largest finite double; anything above it is Infinity in JavaScript, which the helpers drop. */
 const DOUBLE_MAX = sql.raw('1.7976931348623157e308::numeric');
-const DOUBLE_TINY = sql.raw('1e-300::numeric');
+const DOUBLE_TINY = sql.raw('5e-324::numeric');
+
+/**
+ * The most volumes or checks a row carries: the first ones, in the report's
+ * order. `passwordCompliant` and `encryptionMethod` still read the whole report.
+ */
+export const MAX_LISTED = 100;
 
 /** `toBoolean`. */
 const toBool = (j: SQL): SQL => sql`(CASE jsonb_typeof(${j})
@@ -36,10 +43,14 @@ const toBool = (j: SQL): SQL => sql`(CASE jsonb_typeof(${j})
                              WHEN lower(${jsTrimSql(sql`${j} #>> '{}'`)}) IN ${FALSE_WORDS} THEN false END)
   END)`;
 
+/** A double as JavaScript prints it: digits up to 1e21, an exponent beyond that and below 1e-6. */
+const doubleText = (n: SQL): SQL => sql`(SELECT CASE WHEN x.n <> 0 AND (abs(x.n) >= 1e21 OR abs(x.n) < 1e-6) THEN replace(x.n::text, 'e-0', 'e-')
+    ELSE trim_scale(x.n::text::numeric)::text END FROM (SELECT ${n} AS n) x)`;
+
 /** `toStringValue`: trimmed text, blank as no value; a number or boolean as its JavaScript text. */
 const toText = (j: SQL): SQL => sql`(CASE jsonb_typeof(${j})
     WHEN 'string' THEN nullif(${jsTrimSql(sql`${j} #>> '{}'`)}, '')
-    WHEN 'number' THEN trim_scale((${j})::numeric)::text
+    WHEN 'number' THEN ${doubleText(toDouble(sql`(${j})::numeric`))}
     WHEN 'boolean' THEN ${j} #>> '{}'
   END)`;
 
@@ -67,7 +78,7 @@ const firstOf = (object: SQL, keys: readonly string[]): SQL =>
 /** `Math.round`. */
 const round = (n: SQL): SQL => sql`floor(${n} + 0.5)`;
 /** A rounded number as JavaScript prints it. */
-const integerText = (n: SQL): SQL => sql`(${round(n)})::numeric::text`;
+const integerText = (n: SQL): SQL => doubleText(round(n));
 
 export interface SecurityRow {
   provider: SQL;
@@ -173,8 +184,8 @@ export const encryptionVolumes = (row: SecurityRow, os: SQL, state: SQL, reporte
         'status', CASE WHEN ${bitLocker} THEN ${bitLockerName(status, BITLOCKER_STATUSES, 'Unknown')} ELSE ${status} END,
         'percentEncrypted', ${toNumber(sql`v.volume -> 'percentEncrypted'`)}
       ) ORDER BY v.n)
-      FROM jsonb_array_elements(${volumesOf(row)}) WITH ORDINALITY v(volume, n)
-     WHERE jsonb_typeof(v.volume) = 'object'
+      FROM (SELECT l.volume, l.n FROM jsonb_array_elements(${volumesOf(row)}) WITH ORDINALITY l(volume, n)
+             WHERE jsonb_typeof(l.volume) = 'object' ORDER BY l.n LIMIT ${sql.raw(String(MAX_LISTED))}) v
   ), jsonb_build_array(jsonb_build_object(
     'drive', CASE ${os}::text WHEN 'windows' THEN 'C:' WHEN 'macos' THEN 'Macintosh HD' ELSE '/dev/sda1' END,
     'encrypted', ${state} <> 'unencrypted',
@@ -242,7 +253,8 @@ export const passwordChecks = (row: SecurityRow): SQL => {
   return sql`coalesce((
     SELECT jsonb_agg(jsonb_build_object('rule', coalesce(${toText(sql`c.item -> 'rule'`)}, ${key}), 'key', ${key},
         'pass', coalesce(${toBool(sql`c.item -> 'pass'`)}, false)) || ${optional('current')} || ${optional('required')} ORDER BY c.n)
-      FROM jsonb_array_elements(${reportedChecks(row)}) WITH ORDINALITY c(item, n) WHERE jsonb_typeof(c.item) = 'object'
+      FROM (SELECT l.item, l.n FROM jsonb_array_elements(${reportedChecks(row)}) WITH ORDINALITY l(item, n)
+             WHERE jsonb_typeof(l.item) = 'object' ORDER BY l.n LIMIT ${sql.raw(String(MAX_LISTED))}) c
   ), jsonb_build_array(${fallback}))`;
 };
 
@@ -252,21 +264,24 @@ export const passwordChecks = (row: SecurityRow): SQL => {
 
 const ACCOUNT_LISTS = ['accounts', 'adminAccounts', 'members', 'users'] as const;
 
-/** `parseLocalAdminSummary(...).totalAdmins`. */
-export const adminAccounts = (row: SecurityRow): SQL => {
+/**
+ * The largest of the accounts listed and the counts reported under `counts`
+ * (`greatest` skips an unreadable one), over one walk of the list.
+ */
+const accountCount = (row: SecurityRow, counts: readonly (readonly string[])[]): SQL => {
   const summary = row.localAdminSummary;
   const list = sql`(CASE ${sql.join(ACCOUNT_LISTS.map((key) => sql`WHEN jsonb_typeof(${summary} -> ${key}::text) = 'array' THEN ${summary} -> ${key}::text`), sql` `)} END)`;
-  const listed = sql`(SELECT count(*) FROM jsonb_array_elements(${list}) a(account) WHERE jsonb_typeof(a.account) = 'object')`;
-  return sql`(SELECT greatest(l.n, coalesce(${round(toNumber(firstOf(summary, ['adminCount', 'totalAdmins', 'count'])))}, l.n))
-      FROM (SELECT ${listed}::float8 AS n) l)`;
+  const reported = sql.join(counts.map((keys) => round(toNumber(firstOf(summary, keys)))), sql`, `);
+  return sql`(SELECT greatest(count(*)::float8, ${reported}) FROM jsonb_array_elements(${list}) a(account) WHERE jsonb_typeof(a.account) = 'object')`;
 };
+const ADMIN_COUNT_KEYS = ['adminCount', 'totalAdmins', 'count'] as const;
+const LOCAL_COUNT_KEYS = ['localAccountCount', 'localAccounts', 'accountCount'] as const;
 
-/** `parseLocalAdminSummary(...).localAccounts`. */
-export const localAccounts = (row: SecurityRow): SQL => {
-  const summary = row.localAdminSummary;
-  return sql`(SELECT greatest(t.n, coalesce(${round(toNumber(firstOf(summary, ['localAccountCount', 'localAccounts', 'accountCount'])))}, t.n))
-      FROM (SELECT ${adminAccounts(row)} AS n) t)`;
-};
+/** `parseLocalAdminSummary(...).totalAdmins`. */
+export const adminAccounts = (row: SecurityRow): SQL => accountCount(row, [ADMIN_COUNT_KEYS]);
+
+/** `parseLocalAdminSummary(...).localAccounts`, never below the administrators. */
+export const localAccounts = (row: SecurityRow): SQL => accountCount(row, [ADMIN_COUNT_KEYS, LOCAL_COUNT_KEYS]);
 
 // ---------------------------------------------------------------------------
 // Antivirus posture

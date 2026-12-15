@@ -164,7 +164,7 @@ function perCandidate(value: (row: SecurityRow) => SQL, { deviceStatus = false }
 const rank = (value: SQL, order: readonly string[]): SQL =>
   sql`(CASE ${value} ${sql.join(order.map((name, i) => sql`WHEN ${name} THEN ${sql.raw(String(i))}`), sql` `)} END)`;
 
-/** Ascending is healthiest first. */
+/** Ascending order of each ranked value: the postures from the healthiest, encryption from none to whole. */
 export const SECURITY_STATE_ORDER = ['protected', 'offline', 'at_risk', 'unprotected'] as const;
 export const RISK_LEVEL_ORDER = ['low', 'medium', 'high', 'critical'] as const;
 export const ENCRYPTION_STATE_ORDER = ['unencrypted', 'partial', 'encrypted'] as const;

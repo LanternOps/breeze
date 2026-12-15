@@ -1601,8 +1601,10 @@ table. Order and treatment (amended 2026-12-12, #13867):
      parsers (`routes/security/helpers.ts`) stay the definition; an integration test compares every value
      with the endpoints' over a corpus of reports, for partner, organization, site-restricted and
      out-of-scope callers. Not repeated: the firewall page's `profiles` and `rulesCount`, which are a
-     function of the OS and `firewallEnabled`, and `tpmPresent`, which no agent reports. One known
-     difference: a numeric string in hexadecimal, octal or binary reads as no value in SQL.
+     function of the OS and `firewallEnabled`, and `tpmPresent`, which no agent reports. Two
+     stated differences: a row carries the first 100 volumes and the first 100 checks (method and
+     compliance read them all), and a numeric string in hexadecimal, octal or binary, or longer than 400
+     characters, reads as no value.
    - Read permission: `devices:read`, which the list route and all four endpoints require. Escrow is a
      yes/no, as the Encryption page shows it; no key column or id is read.
    - Sort keys, all read over the matching devices in one pass: `status` and `riskLevel` (healthiest

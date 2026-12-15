@@ -167,7 +167,7 @@ const REPORTS: Array<{ name: string; os?: 'windows' | 'macos' | 'linux'; status?
   {
     name: 'offline-reported', os: 'windows', status: 'offline', keys: ['active'],
     report: {
-      provider: 'eset', realTimeProtection: false, threatCount: 9, firewallEnabled: false, encryptionStatus: null,
+      provider: 'eset', realTimeProtection: false, threatCount: 9, firewallEnabled: false, encryptionStatus: 'encrypted',
       encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'zfs', protected: 1 }] },
       passwordPolicySummary: null, localAdminSummary: { defaultAccountCount: 2 },
     },
@@ -181,6 +181,59 @@ const REPORTS: Array<{ name: string; os?: 'windows' | 'macos' | 'linux'; status?
     },
   },
 ];
+
+/** More of the parsers' branches: what each value falls back to, the third alias of each setting, and number forms. */
+REPORTS.push(
+  {
+    name: 'lsblk-unprotected', os: 'linux',
+    report: {
+      realTimeProtection: null, threatCount: 2, firewallEnabled: true, encryptionStatus: 'encrypted', definitionsDate: new Date('2026-10-01T00:00:00.001Z'),
+      encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'luks', protected: false }, { mount: '/b', method: 'none', protected: true }] },
+      passwordPolicySummary: { passwordMinLength: '12', passwordComplexity: 'on', passwordMaxAgeDays: 1, maxFailedAttempts: '5', passwordHistory: 5.5 },
+      localAdminSummary: { accounts: [null, 'x'], totalAdmins: '7', localAccounts: 12 },
+    },
+  },
+  {
+    name: 'number-forms', os: 'linux',
+    report: {
+      realTimeProtection: true, threatCount: 3, firewallEnabled: false, encryptionStatus: 'encrypted', definitionsDate: new Date('2026-12-09T00:00:00Z'),
+      encryptionDetails: { volumes: [
+        { mount: 12.5, method: true, protected: '1', status: 'locked', percentEncrypted: '+5' },
+        { protected: 'on', percentEncrypted: '.5' }, { protected: 2, percentEncrypted: '5.' }, { protected: '0', percentEncrypted: 'Infinity' },
+        { protected: 'disabled', percentEncrypted: '1e5' }, { protected: 'maybe', percentEncrypted: true }, { percentEncrypted: '\u00a0' },
+      ] },
+      passwordPolicySummary: { minLength: 11.5, complexityEnabled: '1', maxAgeDays: 0.4, lockoutThreshold: -2.5, historyCount: '9'.repeat(500) },
+      localAdminSummary: { count: '1e2', accountCount: `${'9'.repeat(400)}x` },
+    },
+  },
+  {
+    name: 'lsblk-odd-methods', os: 'linux',
+    report: {
+      realTimeProtection: true, threatCount: 0, firewallEnabled: true, encryptionStatus: 'encrypted',
+      encryptionDetails: { source: 'LSBLK', volumes: [{ protected: true }, { protected: true, method: '  ' }, { protected: true, method: 7 }] },
+      passwordPolicySummary: { checks: [{ key: 8.25, rule: false, pass: 'maybe', required: 3 }, null, { key: 'b' }] },
+    },
+  },
+  {
+    name: 'bitlocker-codes', os: 'windows',
+    report: {
+      realTimeProtection: false, threatCount: 0, firewallEnabled: false, encryptionStatus: null,
+      encryptionDetails: { source: 'bitlocker', volumes: [
+        { mount: 'C:', method: '-1', status: '007', protected: true }, { mount: 'D:', method: '007', status: 42, protected: true },
+        { mount: 'E:', method: '9'.repeat(300), status: 'Custom', protected: true }, { mount: 'F:', method: 0, status: 0 },
+      ] },
+    },
+  },
+  {
+    name: 'number-text', os: 'linux',
+    report: {
+      realTimeProtection: true, firewallEnabled: true, encryptionStatus: 'partial',
+      encryptionDetails: { source: 'zfs', volumes: [1e21, 1.5e300, 1e-7, 0.000001, 1234567890123456, -0.25, 0].map((mount) => ({ mount })) },
+      passwordPolicySummary: { minLength: 1234567890123456, maxAgeDays: '1e-310', lockoutThreshold: 1e21, historyCount: '1.7e308' },
+    },
+  },
+  { name: 'encrypted-no-detail', os: 'linux', keys: ['active'], report: { realTimeProtection: true, firewallEnabled: true, encryptionStatus: 'encrypted', encryptionDetails: null } },
+);
 
 interface Seeded {
   f: TwoPartners;
@@ -242,6 +295,8 @@ async function endpoint<T extends { deviceId: string }>(c: Client, path: string)
   const res = await c.get(`/security/${path}?limit=100`);
   if (res.status !== 200) throw new Error(`${path}: ${res.status} ${await res.text()}`);
   const body = (await res.json()) as { data: T[]; pagination?: { total: number } };
+  // One page holds every device the caller sees, so parity skips none.
+  expect(body.pagination?.total).toBe(body.data.length);
   return new Map(body.data.map((row) => [row.deviceId, row]));
 }
 
@@ -292,7 +347,7 @@ async function expectParity(c: Client): Promise<{ list: string[]; endpoints: str
   const rows = await listRows(c);
   const expected = await endpointValues(c);
   for (const row of rows) {
-    expect({ id: row.id, value: row.projections.securityStatus }).toEqual({ id: row.id, value: expected.get(row.id) });
+    expect({ id: row.id, value: row.projections.securityStatus }).toStrictEqual({ id: row.id, value: expected.get(row.id) });
   }
   return { list: rows.map((r) => r.id).sort(), endpoints: [...expected.keys()].sort() };
 }
@@ -318,6 +373,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(new Set(values.map((v) => v.encryptionStatus))).toEqual(new Set(['encrypted', 'partial', 'unencrypted']));
     expect(new Set(values.map((v) => v.passwordPolicyCompliant))).toEqual(new Set([true, false]));
     expect(new Set(values.map((v) => v.recoveryKeyEscrowed))).toEqual(new Set([true, false]));
+    expect(new Set(values.map((v) => v.encryptionMethod))).toEqual(new Set(['none', 'bitlocker', 'filevault', 'luks', 'luks2', 'zfs', 'unknown', '7']));
   });
 
   runDb('an organization caller and a site-restricted caller see the same values as their endpoints, and only their devices', async () => {
@@ -343,11 +399,21 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(res.status).toBe(403);
   });
 
-  runDb('a caller without devices:read gets no rows or values, as the endpoints refuse it', async () => {
+  runDb('devices:read is what the list and the endpoints take: with it the values agree, without it every path refuses', async () => {
+    const reader = await expectParity(await partnerClient(s.f.p1.id, [{ resource: 'devices', action: 'read' }]));
+    expect(reader.list).toContain(s.corpus['healthy-windows']);
+
     const c = await partnerClient(s.f.p1.id, [{ resource: 'alerts', action: 'read' }]);
-    const res = await c.list();
-    expect(res.status).toBe(403);
-    expect(await res.text()).not.toContain('securityStatus');
+    const query = withProjection(where('securityStatus.recoveryKeyEscrowed', 'equals', true));
+    for (const [path, body] of [
+      ['/devices/query', query],
+      ['/devices/query/targets', { query, excluded: [], action: 'run-script' }],
+      ['/devices/query/export', { query, columns: ['hostname'] }],
+    ] as const) {
+      const res = await c.post(path, body);
+      expect(res.status, path).toBe(403);
+      expect(await res.text(), path).not.toMatch(/securityStatus|sec-/);
+    }
     for (const path of ['encryption', 'firewall', 'password-policy', 'status']) {
       expect((await c.get(`/security/${path}`)).status, path).toBe(403);
     }
@@ -357,8 +423,20 @@ describe('POST /devices/query: the securityStatus projection', () => {
     const rows = await listRows(await partnerClient(s.f.p1.id));
     const text = JSON.stringify(rows);
     expect(text).not.toContain('ciphertext');
-    const keyIds = (await getTestDb().select({ id: deviceRecoveryKeys.id }).from(deviceRecoveryKeys)).map((k) => k.id);
-    for (const id of keyIds) expect(text).not.toContain(id);
+    const keys = await getTestDb().select().from(deviceRecoveryKeys);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) for (const secret of [key.id, key.keyFingerprint, key.volumeMount!]) expect(text).not.toContain(secret);
+  });
+
+  runDb('a row carries the first 100 volumes and checks; the method and compliance read the whole report', async () => {
+    const [device] = await insertDevices([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1 }]);
+    const volumes = ['skipped', ...Array.from({ length: 150 }, (_, i) => ({ mount: `/${i}`, method: 'luks', protected: i === 149 }))];
+    const checks = ['skipped', ...Array.from({ length: 150 }, (_, i) => ({ key: `c${i}`, pass: i !== 149 }))];
+    await report(device!, s.f.p1.orgA, { encryptionStatus: 'encrypted', encryptionDetails: { source: 'lsblk', volumes }, passwordPolicySummary: { checks } });
+    const value = (await listRows(await partnerClient(s.f.p1.id))).find((r) => r.id === device)!.projections.securityStatus;
+    expect(value.encryptionVolumes.map((v) => v.drive)).toEqual(Array.from({ length: 100 }, (_, i) => `/${i}`));
+    expect(value.passwordPolicyChecks.map((c) => c.key)).toEqual(Array.from({ length: 100 }, (_, i) => `c${i}`));
+    expect({ method: value.encryptionMethod, compliant: value.passwordPolicyCompliant }).toEqual({ method: 'luks', compliant: false });
   });
 
   runDb('takes no args: anything else is a 400 at include.0.args', async () => {
@@ -380,6 +458,11 @@ describe('POST /devices/query: the securityStatus projection', () => {
         expect({ key, dir, got }).toEqual({ key, dir, got: expected });
       }
     }
+    // Ties keep their place across pages.
+    const sort = { key: 'securityStatus.recoveryKeyEscrowed', dir: 'desc' };
+    const whole = (await listRows(c, { sort })).map((r) => r.id);
+    const pages = [...(await listRows(c, { sort, pageSize: 10 })), ...(await listRows(c, { sort, pageSize: 10, page: 2 }))].map((r) => r.id);
+    expect(pages).toEqual(whole.slice(0, 20));
   });
 
   runDb('each filter field keeps exactly the rows whose projection value matches', async () => {
@@ -390,9 +473,14 @@ describe('POST /devices/query: the securityStatus projection', () => {
       const expected = rows.filter((r) => matches(r.projections.securityStatus)).map((r) => r.id);
       expect({ field, operator, value, got: sorted(got) }).toEqual({ field, operator, value, got: sorted(expected) });
     }
-    // Every case keeps some rows and drops some, except where the corpus has one value only.
-    const kept = FILTER_CASES.map(([, , , m]) => rows.filter((r) => m(r.projections.securityStatus)).length);
-    expect(kept.filter((n) => n > 0 && n < rows.length).length).toBeGreaterThan(FILTER_CASES.length - 4);
+    // Every case keeps some rows and drops some, so a constant condition fails it.
+    const constant = FILTER_CASES.filter(([, , , m]) => [0, rows.length].includes(rows.filter((r) => m(r.projections.securityStatus)).length));
+    expect(constant.map(([field, operator, value]) => ({ field, operator, value }))).toEqual([]);
+    const both = await listRows(c, { filter: { operator: 'OR', conditions: [
+      { field: 'securityStatus.status', operator: 'equals', value: 'offline' }, { field: 'osType', operator: 'equals', value: 'macos' },
+    ] } });
+    const expected = (rows as Array<Row & { os: string }>).filter((r) => r.projections.securityStatus.status === 'offline' || r.os === 'macos');
+    expect(sorted(both.map((r) => r.id))).toEqual(sorted(expected.map((r) => r.id)));
   });
 
   runDb('a filter or a sort adds no device: each caller gets only its own', async () => {
@@ -428,7 +516,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(resolution.deviceReportedFields).toEqual(['securityStatus.threatsDetected']);
     // Every matching device is eligible or counted as skipped.
     const matching = (await listRows(c, where('securityStatus.threatsDetected', 'greaterThan', 0))).map((r) => r.id);
-    expect(matching.length).toBeGreaterThan(resolution.eligibleIds.length - 1);
+    expect(resolution.eligibleIds.length).toBeGreaterThan(0);
     for (const id of resolution.eligibleIds) expect(matching).toContain(id);
     expect(resolution.eligibleIds.length + Object.values(resolution.skipped).reduce((a, b) => a + b, 0)).toBe(matching.length);
 
@@ -444,11 +532,15 @@ describe('POST /devices/query: the securityStatus projection', () => {
     const [asset] = await insertNetworkAssets([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1 }]);
     const [bare] = await insertDevices([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1, status: 'offline', osType: 'linux' }]);
     const c = await partnerClient(s.f.p1.id);
-    for (const dir of ['asc', 'desc'] as const) {
-      const rows = await listRows(c, { class: 'all', sort: { key: 'securityStatus.threatsDetected', dir } });
-      expect(rows.at(-1)!.id).toBe(asset);
-      const value = (id: string) => rows.find((r) => r.id === id)!.projections.securityStatus;
-      expect(value(asset!)).toEqual(value(bare!));
+    for (const key of DEVICE_LIST_SECURITY_STATUS_SORT_KEYS) {
+      for (const dir of ['asc', 'desc'] as const) {
+        const rows = await listRows(c, { class: 'all', sort: { key, dir } });
+        const value = (id: string) => rows.find((r) => r.id === id)!.projections.securityStatus;
+        expect(value(asset!), key).toStrictEqual(value(bare!));
+        // After every device with a value; a device without one ties with it.
+        const after = rows.slice(rows.findIndex((r) => r.id === asset) + 1).map((r) => sortValue(key, r.projections.securityStatus));
+        expect({ key, dir, after: after.filter((v) => v !== null) }).toEqual({ key, dir, after: [] });
+      }
     }
   });
 
@@ -536,4 +628,18 @@ const FILTER_CASES: FilterCase[] = [
   ['securityStatus.adminAccounts', 'equals', 0, (v) => v.adminAccounts === 0],
   ['securityStatus.localAccounts', 'greaterThan', 3, (v) => v.localAccounts > 3],
   ['securityStatus.localAccounts', 'lessThan', 1, (v) => v.localAccounts < 1],
+  ['securityStatus.status', 'equals', 'offline', (v) => v.status === 'offline'],
+  ['securityStatus.status', 'notEquals', 'offline', (v) => v.status !== 'offline'],
+  ['securityStatus.riskLevel', 'notIn', ['medium', 'low'], (v) => !['medium', 'low'].includes(v.riskLevel)],
+  ['securityStatus.provider', 'notEquals', 'windows_defender', (v) => v.provider.id !== 'windows_defender'],
+  ['securityStatus.provider', 'in', ['other', 'eset'], (v) => ['other', 'eset'].includes(v.provider.id)],
+  ['securityStatus.realTimeProtection', 'isNotNull', undefined, (v) => v.realTimeProtection !== null],
+  ['securityStatus.realTimeProtection', 'notEquals', false, (v) => v.realTimeProtection !== false],
+  ['securityStatus.firewallEnabled', 'isNull', undefined, (v) => v.firewallEnabled === null],
+  ['securityStatus.threatsDetected', 'notEquals', 0, (v) => v.threatsDetected !== 0],
+  ['securityStatus.adminAccounts', 'notEquals', 0, (v) => v.adminAccounts !== 0],
+  ['securityStatus.encryptionStatus', 'notIn', ['encrypted'], (v) => v.encryptionStatus !== 'encrypted'],
+  ['securityStatus.encryptionMethod', 'notIn', ['none', 'unknown'], (v) => !['none', 'unknown'].includes(v.encryptionMethod)],
+  ['securityStatus.recoveryKeyEscrowed', 'equals', false, (v) => !v.recoveryKeyEscrowed],
+  ['securityStatus.passwordPolicyCompliant', 'notEquals', true, (v) => !v.passwordPolicyCompliant],
 ];

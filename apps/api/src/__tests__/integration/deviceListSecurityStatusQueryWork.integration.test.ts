@@ -60,6 +60,8 @@ const ALL = DEVICES + SMALL_ORG;
 const PAGE_SIZE = 10;
 /** Organization A devices with an active escrowed key. */
 const ESCROWED = DEVICES / 2;
+/** How often a set-based read may scan a table: once, and once more where the planner splits it. */
+const PASSES = 2;
 /** The alias of the report row inside the projection's lateral. */
 const PROJECTION_ROW = 'ss';
 /** JSON lists the projection may walk per page row (volumes, checks, accounts). */
@@ -135,9 +137,9 @@ async function plansOf<T>(work: () => Promise<T>, pattern: RegExp): Promise<{ va
 }
 
 /**
- * Organization A: DEVICES online devices, each with a report (every provider,
- * state and kind of password policy and account summary), every second one
- * with an active recovery key. Organization B: SMALL_ORG of the same.
+ * Organization A: DEVICES devices, one in seven offline and one in eleven with
+ * no report, the rest covering providers, states, password policies and account
+ * summaries; every second one has an active recovery key. Organization B: SMALL_ORG of the same.
  */
 async function seed(): Promise<TwoPartners> {
   const f = await seedTwoPartners();
@@ -145,7 +147,7 @@ async function seed(): Promise<TwoPartners> {
   for (const [orgId, siteId, n] of [[f.p1.orgA, f.p1.siteA1, DEVICES], [f.p1.orgB, f.p1.siteB1, SMALL_ORG]] as const) {
     await admin.execute(sql`
       INSERT INTO devices (org_id, site_id, agent_id, hostname, status, os_type, os_version, architecture, agent_version)
-      SELECT ${orgId}::uuid, ${siteId}::uuid, gen_random_uuid()::text, 'work-' || lpad(n::text, 5, '0'), 'online', 'linux', '1', 'amd64', '1'
+      SELECT ${orgId}::uuid, ${siteId}::uuid, gen_random_uuid()::text, 'work-' || lpad(n::text, 5, '0'), (CASE WHEN n % 7 = 0 THEN 'offline' ELSE 'online' END)::device_status, 'linux', '1', 'amd64', '1'
         FROM generate_series(1, ${n}) n`);
   }
   await admin.execute(sql`
@@ -157,7 +159,8 @@ async function seed(): Promise<TwoPartners> {
       '{"source": "lsblk", "volumes": [{"mount": "/", "method": "none", "protected": false}, {"mount": "/home", "method": "luks", "protected": true}]}'::jsonb,
       '{"accounts": [{"username": "a"}, {"username": "b"}], "localAccountCount": 4}'::jsonb,
       CASE WHEN d.n % 2 = 0 THEN '{"checks": [{"key": "a", "pass": true}, {"key": "b", "pass": true}]}'::jsonb ELSE '{"minLength": 8}'::jsonb END
-    FROM (SELECT id, org_id, row_number() OVER (ORDER BY hostname) AS n FROM devices WHERE org_id IN (${f.p1.orgA}::uuid, ${f.p1.orgB}::uuid)) d`);
+    FROM (SELECT id, org_id, row_number() OVER (ORDER BY hostname) AS n FROM devices WHERE org_id IN (${f.p1.orgA}::uuid, ${f.p1.orgB}::uuid)) d
+    WHERE d.n % 11 <> 0`);
   await admin.execute(sql`
     INSERT INTO device_recovery_keys (device_id, org_id, key_type, volume_mount, encrypted_key, key_fingerprint, status)
     SELECT d.id, d.org_id, 'luks', '/', 'x', md5(d.id::text), 'active'
@@ -177,6 +180,12 @@ function partner(f: TwoPartners): { auth: DeviceListAuth; context: DbAccessConte
     context: { scope: 'partner', orgId: null, accessibleOrgIds: orgIds, accessiblePartnerIds: [f.p1.id], userId: null, currentPartnerId: f.p1.id },
   };
 }
+
+/** JSON lists a value walks over the whole organization; every other value reads columns only. */
+const LISTS: Record<string, number> = {
+  'securityStatus.encryptionMethod': ALL, 'securityStatus.passwordPolicyCompliant': ALL,
+  'securityStatus.adminAccounts': ALL, 'securityStatus.localAccounts': ALL,
+};
 
 const PAGE = /WITH list_/;
 const COUNT = /AS agent_count/;
@@ -200,6 +209,7 @@ const over = (name: string, n: number, bound: number): string[] => (n <= bound ?
 const FILTERS: ReadonlyArray<readonly [string, string, unknown]> = [
   ['securityStatus.status', 'equals', 'protected'],
   ['securityStatus.status', 'notEquals', 'protected'],
+  ['securityStatus.status', 'equals', 'offline'],
   ['securityStatus.riskLevel', 'in', ['high', 'critical']],
   ['securityStatus.provider', 'equals', 'sophos'],
   ['securityStatus.provider', 'equals', 'other'],
@@ -232,8 +242,13 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         misses.push(...over(`${name} reports`, rowsRead(page, 'security_status'), (key === 'securityStatus.recoveryKeyEscrowed' ? 0 : ALL) + PAGE_SIZE));
         misses.push(...over(`${name} keys`, rowsRead(page, 'device_recovery_keys'), (key === 'securityStatus.recoveryKeyEscrowed' ? ESCROWED : 0) + PAGE_SIZE));
         // JSON is walked once per device where the key needs it, and for the page's rows.
-        const perDevice = /encryptionMethod|passwordPolicy|Accounts/.test(key) ? 2 * ALL : 0;
+        const perDevice = LISTS[key] ?? 0;
         misses.push(...over(`${name} lists`, listWalks(page), perDevice + PAGE_SIZE * LISTS_PER_ROW));
+        // One pass over the reports (or the keys), plus the page's own rows. The posture keys also join the
+        // device for its status, and may reach its one report by the unique index: at most once per device.
+        const posture = key === 'securityStatus.status' || key === 'securityStatus.riskLevel';
+        misses.push(...over(`${name} report scans`, scansOf(page, 'security_status'), (posture ? ALL : PASSES) + PAGE_SIZE));
+        misses.push(...over(`${name} key scans`, scansOf(page, 'device_recovery_keys'), PASSES + PAGE_SIZE));
       }
     }
     expect(misses).toEqual([]);
@@ -243,19 +258,37 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
     const f = await seed();
     const misses: string[] = [];
     for (const [field, operator, value] of FILTERS) {
-      const { page, count } = await listPlans(f, { filter: { operator: 'AND', conditions: [{ field, operator, value }] } });
+      const { result, page, count } = await listPlans(f, { filter: { operator: 'AND', conditions: [{ field, operator, value }] } });
       const name = `${field} ${operator} ${JSON.stringify(value)}`;
+      // The condition decides: neither every device nor none.
+      expect(result.pagination.total, name).toBeGreaterThan(0);
+      expect(result.pagination.total, name).toBeLessThan(ALL);
       const keys = field === 'securityStatus.recoveryKeyEscrowed';
       misses.push(...over(`${name} count reports`, rowsRead(count, 'security_status'), keys ? 0 : ALL));
       misses.push(...over(`${name} page reports`, rowsRead(page, 'security_status'), (keys ? 0 : ALL) + PAGE_SIZE));
       misses.push(...over(`${name} count keys`, rowsRead(count, 'device_recovery_keys'), keys ? ESCROWED : 0));
       misses.push(...over(`${name} projections`, projectionRuns(page), PAGE_SIZE));
       expect(projectionRuns(count), name).toBe(0);
-      // A JSON value's list is walked at most once per device (a threshold's twice).
-      misses.push(...over(`${name} lists`, listWalks(count), 2 * ALL));
+      misses.push(...over(`${name} lists`, listWalks(count), LISTS[field] ?? 0));
+      misses.push(...over(`${name} count key scans`, scansOf(count, 'device_recovery_keys'), keys ? ALL : 0));
     }
     expect(misses).toEqual([]);
   }, 180_000);
+
+  runDb('a sort under a filter reads its value for the matching devices only', async () => {
+    const f = await seed();
+    const misses: string[] = [];
+    // Devices that differ by hostname, so the filter itself reads no report.
+    const filter = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'work-0000' }] };
+    for (const key of DEVICE_LIST_SECURITY_STATUS_SORT_KEYS) {
+      const { result, page } = await listPlans(f, { filter, sort: { key, dir: 'desc' } });
+      const matching = result.pagination.total!;
+      expect(matching).toBe(9 + SMALL_ORG);
+      misses.push(...over(`${key} lists`, listWalks(page), (LISTS[key] ? matching : 0) + PAGE_SIZE * LISTS_PER_ROW));
+      misses.push(...over(`${key} projections`, projectionRuns(page), PAGE_SIZE));
+    }
+    expect(misses).toEqual([]);
+  }, 120_000);
 
   runDb('a request for one small organization reads that organization\'s reports only', async () => {
     const f = await seed();
@@ -286,6 +319,8 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
     expect(plans).toHaveLength(1);
     expect(projectionRuns(plans[0]!)).toBeGreaterThanOrEqual(ALL);
     expect(listWalks(plans[0]!)).toBeGreaterThanOrEqual(ALL);
+    // The scan counter sees a probe per device that finds no row as well.
+    expect(scansOf(plans[0]!, 'security_status')).toBeGreaterThanOrEqual(ALL);
     expect(ALL).toBeGreaterThan(2 * PAGE_SIZE);
   }, 120_000);
 });
