@@ -731,7 +731,6 @@ export default function PatchesPage() {
       // generic "Patch scan failed". Handle the per-device breakdown explicitly
       // so the user always sees the true outcome. Documented runAction exception
       // — see runActionAllowlist.ts / no-silent-mutations.test.ts.
-      // runaction-exempt: aggregate/partial-success — explicit breakdown toast below
       // The server takes at most PATCH_SCAN_MAX_DEVICES ids per request, so a
       // larger fleet is sent in batches and reported as one total.
       const requested = deviceIds.length;
@@ -742,6 +741,7 @@ export default function PatchesPage() {
       let refusal: string | null = null;
       for (let start = 0; start < deviceIds.length; start += PATCH_SCAN_MAX_DEVICES) {
         const batch = deviceIds.slice(start, start + PATCH_SCAN_MAX_DEVICES);
+        // runaction-exempt: aggregate/partial-success — explicit breakdown toast below
         const scanRes = await fetchWithAuth('/patches/scan', {
           method: 'POST',
           body: JSON.stringify({ deviceIds: batch }),
