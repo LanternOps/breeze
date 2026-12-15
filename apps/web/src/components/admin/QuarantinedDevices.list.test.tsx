@@ -164,6 +164,16 @@ describe('QuarantinedDevices on the shared device list (device_list_v2 on)', () 
     expect(screen.queryAllByTestId(`${LIST}-action-deny-${rowId}`)).toHaveLength(0);
   });
 
+  it('Refresh reads the list again', async () => {
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+    expect(server.queries.length).toBe(1);
+
+    fireEvent.click(screen.getByTestId('quarantined-devices-refresh'));
+    await waitFor(() => expect(server.queries.length).toBe(2));
+  });
+
   it('with no quarantined device it says so', async () => {
     serve([]);
     render(<QuarantinedDevices />);

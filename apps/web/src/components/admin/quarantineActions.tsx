@@ -93,7 +93,8 @@ export function useQuarantineActions(onChanged: () => void | Promise<void>) {
       confirmLabel={t('admin.quarantinedDevices.denyDialog.confirm')}
       cancelLabel={t('admin.quarantinedDevices.denyDialog.cancel')}
       variant="destructive"
-      isLoading={busyId !== null && busyId === denyTarget?.id}
+      // Busy while any Approve or Deny runs: one request at a time.
+      isLoading={busyId !== null}
       confirmTestId="quarantined-deny-confirm"
     />
   );

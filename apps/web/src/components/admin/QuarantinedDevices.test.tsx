@@ -107,4 +107,14 @@ describe('QuarantinedDevices deny confirmation (#3531)', () => {
     );
     expect(listFetches()).toBe(1);
   });
+
+  it('Refresh reads the list again', async () => {
+    routeFetch({ status: 200, payload: { success: true } });
+    render(<QuarantinedDevices />);
+    await screen.findByText('ROGUE-LAPTOP');
+    expect(listFetches()).toBe(1);
+
+    fireEvent.click(screen.getByTestId('quarantined-devices-refresh'));
+    await waitFor(() => expect(listFetches()).toBe(2));
+  });
 });

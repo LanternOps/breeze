@@ -8,6 +8,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import { showToast } from '../shared/Toast';
 import type { ActionTargets, ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import { DeviceListView } from '../devices/list/DeviceListView';
@@ -138,9 +139,13 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
     const quarantined = (row: DeviceRow) => row.class === 'agent' && row.status === 'quarantined';
     /** The one ticked row as a device, or null for anything else. */
     const single = (targets: ActionTargets<DeviceListQuery>): QuarantineTarget | null => {
-      if (targets.mode !== 'ids' || targets.ids.length !== 1) return null;
-      const rowId = targets.ids[0]!;
-      if (!rowId.startsWith('agent:')) return null;
+      const rowId = targets.mode === 'ids' && targets.ids.length === 1 ? targets.ids[0]! : null;
+      if (!rowId?.startsWith('agent:')) {
+        // Row-only actions on agent rows: anything else is a fault, so say so rather than doing nothing.
+        console.error('[quarantined] Approve or Deny was run on something other than one agent row', targets);
+        showToast({ type: 'error', message: t('common:list.actionFailed') });
+        return null;
+      }
       return { id: rowId.slice('agent:'.length), hostname: hostnames.current.get(rowId) ?? '' };
     };
     return [
