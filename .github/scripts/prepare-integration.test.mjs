@@ -35,13 +35,14 @@ case "$0" in
     meet install pull
     if [[ "$FAIL" == install ]]; then exit 7; fi
     ;;
-  */sleep) record "backoff-$1" ;;
+  */sleep)
+    # End an unhealthy readiness loop at its first retry. Pull backoff uses 10/20.
+    if [[ $1 == 1 ]]; then exit 124; fi
+    record "backoff-$1"
+    ;;
   */timeout)
     [[ $1 == 60 && $2 == bash && $3 == -c ]]
-    if [[ "$FAIL" == postgres && "$4" == *pg_isready* ]] ||
-       [[ "$FAIL" == redis && "$4" == *redis-cli* ]]; then exit 124; fi
-    shift
-    exec "$@"
+    exec bash -e -c "$4"
     ;;
   */docker)
     [[ "$BREEZE_TEST_PG_IMAGE" == pgvector/pgvector:pg18 ]]
@@ -65,8 +66,14 @@ case "$0" in
         meet second first
         if [[ "$FAIL" == second ]]; then exit 9; fi
         ;;
-      'exec breeze-postgres-test pg_isready -U breeze_test -d breeze_test') record postgres ;;
-      'exec breeze-redis-test redis-cli ping') record redis; echo PONG ;;
+      'exec breeze-postgres-test pg_isready -h 127.0.0.1 -U breeze_test -d breeze_test')
+        record postgres
+        if [[ "$FAIL" == postgres ]]; then exit 2; fi
+        ;;
+      'exec breeze-redis-test redis-cli ping')
+        record redis
+        if [[ "$FAIL" == redis ]]; then echo LOADING; else echo PONG; fi
+        ;;
       *) echo "Unexpected Docker command: $*" >&2; exit 99 ;;
     esac
     ;;
@@ -120,7 +127,8 @@ test('three failed pulls stop the install before either stack starts', () => {
 
 for (const [failure, expected] of Object.entries({ install: 1, first: 8, second: 1, postgres: 124, redis: 124 })) {
   test(`a failed ${failure} blocks the integration run`, () => {
-    const { status, stdout, stderr } = prepare(failure);
+    const { status, stdout, stderr, calls } = prepare(failure);
+    if (expected === 124) assert.ok(calls.includes(failure));
     assert.equal(status, expected, stdout + stderr);
     if (failure === 'install') assert.match(stdout, /Frozen pnpm install failed/);
     if (failure === 'second') assert.match(stdout, /Second test stack failed/);
