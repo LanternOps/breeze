@@ -3,6 +3,8 @@
 // apps/web/src/components/devices/columnVisibility.ts (same order); a web test
 // keeps the two equal.
 
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
+
 export const DEVICE_LIST_COLUMN_IDS = [
   'hostname',
   'class',
@@ -200,6 +202,7 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'patch.lastActivity',
   'patch.lastInstalledAt',
   'patch.lastScannedAt',
+  ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
 ] as const;
 export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];
 

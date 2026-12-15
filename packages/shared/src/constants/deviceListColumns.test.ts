@@ -8,6 +8,7 @@ import {
   deviceListSortKeyAllowed,
   isDeviceListSortKey,
 } from './deviceListColumns';
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
 
 describe('DEVICE_LIST_SORT', () => {
   it('every DEVICE_LIST_COLUMN_IDS entry has a DEVICE_LIST_SORT entry', () => {
@@ -38,6 +39,7 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
       expect(isDeviceListSortKey(key)).toBe(true);
