@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
@@ -141,12 +142,16 @@ func (p *missingPartProvider) Download(key, dst string) error {
 type recoveryRootProbe struct {
 	nonScopedProvider
 	dst     string
+	rootErr error
 	partErr error
 	remove  bool
 }
 
 func (p *recoveryRootProbe) Download(key, dst string) error {
 	p.dst = dst
+	if p.rootErr != nil {
+		return p.rootErr
+	}
 	if p.remove {
 		return os.Remove(dst)
 	}
@@ -174,8 +179,12 @@ func TestRecoverySingleDownload(t *testing.T) {
 				continue
 			}
 			got, err := io.ReadAll(src)
+			rootDigest, digestErr := src.RootDigest()
 			src.Close()
-			if err != nil || !bytes.Equal(got, root) || src.Root.SHA256 != integrity.DigestBytes(root) || filepath.Dir(p.dst) != filepath.Clean(os.TempDir()) || p.dst != src.RootPath {
+			if digestErr != nil {
+				t.Fatal(digestErr)
+			}
+			if err != nil || !bytes.Equal(got, root) || rootDigest.SHA256 != integrity.DigestBytes(root) || filepath.Dir(p.dst) != filepath.Clean(os.TempDir()) || p.dst != src.RootPath {
 				t.Errorf("attested=%v: %q digest=%s downloaded to %q opened %q err=%v", e.Attested(), got, src.Root.SHA256, p.dst, src.RootPath, err)
 			}
 		}
@@ -210,5 +219,12 @@ func TestRecoveryManifestEnvironment(t *testing.T) {
 	home, err := providers.ManifestHomeDir()
 	if err != nil || home != providers.ManifestDataDir() || home != os.Getenv("HOME") || home != os.Getenv("USERPROFILE") || filepath.Dir(home) != filepath.Clean(os.TempDir()) {
 		t.Fatalf("manifest home %q and data %q not isolated: %v", home, providers.ManifestDataDir(), err)
+	}
+}
+
+func TestRecoveryRootDiskFull(t *testing.T) {
+	_, _, _, err := downloadManifest(t.Context(), "s1", &recoveryRootProbe{rootErr: syscall.ENOSPC}, nil)
+	if err == nil || err.Error() != "bmr: download manifest: "+syscall.ENOSPC.Error() {
+		t.Errorf("root download: %v", err)
 	}
 }

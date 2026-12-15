@@ -43,6 +43,9 @@ func Kind(err error) string {
 	if e, ok := errors.AsType[*readError](err); ok {
 		return e.kind
 	}
+	if errors.Is(err, providers.ErrObjectNotFound) {
+		return "not_found"
+	}
 	return ""
 }
 
@@ -81,7 +84,8 @@ type Options struct {
 	// Key preserves the exact spelling returned by a listing.
 	Key string
 	// FetchRoot lets integrity own attestation and vault retry. Close removes the returned file.
-	FetchRoot func(key, dir string) (string, error)
+	// A nonempty SHA-256 was already verified by the downloader.
+	FetchRoot func(key, dir string) (path, verifiedSHA256 string, err error)
 	// FetchPart preserves the caller's cancellation and stall policy.
 	FetchPart func(key, dst string, limit int64) error
 	KeepParts bool
@@ -89,8 +93,9 @@ type Options struct {
 
 type ManifestSource struct {
 	Format, RootKey, RootPath string
-	Root                      providers.UploadDigest
-	SegmentKeys               []string
+	// Root always carries the size. Use RootDigest to request the hash.
+	Root        providers.UploadDigest
+	SegmentKeys []string
 	// PartPaths contains only the original verified bytes for vault mirroring.
 	PartPaths map[string]string
 	dir       string
@@ -145,15 +150,23 @@ func Download(ctx context.Context, p providers.BackupProvider, key, dst string, 
 	return checkSize(dst, limit)
 }
 
-func checkSize(dst string, limit int64) error {
+func regularSize(dst string) (int64, error) {
 	info, err := os.Lstat(dst)
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, errors.New("manifest download is not a regular file")
+	}
+	return info.Size(), nil
+}
+
+func checkSize(dst string, limit int64) error {
+	size, err := regularSize(dst)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return errors.New("manifest download is not a regular file")
-	}
-	if limit >= 0 && info.Size() > limit {
+	if limit >= 0 && size > limit {
 		return providers.ErrDownloadLimit
 	}
 	return nil
@@ -198,49 +211,26 @@ func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSo
 		}
 	}()
 	if o.FetchRoot != nil {
-		s.RootPath, err = o.FetchRoot(key, o.RootDir)
+		s.RootPath, s.Root.SHA256, err = o.FetchRoot(key, o.RootDir)
 	} else {
 		s.RootPath, err = newFile(o.RootDir)
 		if err == nil {
 			err = p.Download(key, s.RootPath)
 		}
 	}
-	if err == nil {
-		err = checkSize(s.RootPath, -1)
-	}
 	if err != nil {
-		dir := o.RootDir
-		if dir == "" {
-			dir = os.TempDir()
-		}
-		return nil, downloadError(providers.ManifestWriteError(dir, 1, err), false)
+		return nil, err
+	}
+	s.Root.Size, err = regularSize(s.RootPath)
+	if err != nil {
+		return nil, failure("transport", err, false)
 	}
 	s.file, err = os.Open(s.RootPath)
 	if err != nil {
 		return nil, failure("transport", err, false)
 	}
-	s.Root, err = digest(s.file)
-	if err != nil {
-		return nil, failure("transport", err, false)
-	}
-	if o.Expected != nil && s.Root != *o.Expected {
-		return nil, &rootMismatch{Got: s.Root, Expected: *o.Expected, Key: key}
-	}
-	if s.Root.Size <= bound(o.Limits.RootBytes, rootBytes) {
-		data, err := io.ReadAll(io.LimitReader(s.file, s.Root.Size))
-		if err != nil {
-			return nil, failure("transport", err, false)
-		}
-		if _, err = s.file.Seek(0, io.SeekStart); err != nil {
-			return nil, failure("transport", err, false)
-		}
-		s.doc, err = parseRoot(data, id, o.Limits)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if s.doc == nil && o.Limits.SingleBytes > 0 && s.Root.Size > o.Limits.SingleBytes {
-		return nil, downloadError(providers.ErrDownloadLimit, false)
+	if err := s.inspectRoot(s.file, id); err != nil {
+		return nil, err
 	}
 	if s.doc != nil {
 		// Only the snapshot's own root can authorize reads from its parts
@@ -263,6 +253,59 @@ func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSo
 	}
 	success = true
 	return s, nil
+}
+
+// RootDigest reuses the integrity check or v4 classification hash. A late
+// request on a single object must not move the reader's current position.
+func (s *ManifestSource) RootDigest() (providers.UploadDigest, error) {
+	if s.Root.SHA256 == "" {
+		if s.file == nil {
+			return providers.UploadDigest{}, os.ErrClosed
+		}
+		h := sha256.New()
+		if _, err := io.CopyN(h, io.NewSectionReader(s.file, 0, s.Root.Size), s.Root.Size); err != nil {
+			return providers.UploadDigest{}, failure("transport", err, false)
+		}
+		s.Root.SHA256 = fmt.Sprintf("%x", h.Sum(nil))
+	}
+	return s.Root, nil
+}
+
+func (s *ManifestSource) inspectRoot(f io.ReaderAt, id string) error {
+	o := s.opts
+	var data []byte
+	if s.Root.Size <= bound(o.Limits.RootBytes, rootBytes) {
+		data = make([]byte, s.Root.Size)
+		if _, err := f.ReadAt(data, 0); err != nil {
+			return failure("transport", err, false)
+		}
+	}
+	if o.Expected != nil {
+		if s.Root.SHA256 == "" && data != nil {
+			s.Root.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+		}
+		got, err := s.RootDigest()
+		if err != nil {
+			return err
+		}
+		if got != *o.Expected {
+			return &rootMismatch{Got: got, Expected: *o.Expected, Key: s.RootKey}
+		}
+	}
+	if data != nil {
+		doc, err := parseRoot(data, id, o.Limits)
+		if err != nil {
+			return err
+		}
+		s.doc = doc
+		if doc != nil && s.Root.SHA256 == "" {
+			s.Root.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+		}
+	}
+	if s.doc == nil && o.Limits.SingleBytes > 0 && s.Root.Size > o.Limits.SingleBytes {
+		return downloadError(providers.ErrDownloadLimit, false)
+	}
+	return nil
 }
 
 func (s *ManifestSource) Read(b []byte) (int, error) {

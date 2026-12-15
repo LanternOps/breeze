@@ -1800,7 +1800,11 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 	if err := manifestsource.Decode(src, &snapshot, &snapshot.Files); err != nil {
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to decode resume manifest %s: %w", manifestKey, err)
 	}
-	return &snapshot, src.Root, nil
+	root, err := src.RootDigest()
+	if err != nil {
+		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read resume manifest %s: %w", manifestKey, err)
+	}
+	return &snapshot, root, nil
 }
 
 // refreshUploadLease best-effort writes the current UTC time (RFC3339) to

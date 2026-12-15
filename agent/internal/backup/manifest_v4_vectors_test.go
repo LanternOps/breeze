@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -122,7 +123,6 @@ func makeVectors(t *testing.T) []vector {
 	for _, tc := range []struct{ name, kind, from, to string }{
 		{"unknown", "root_invalid", `"id"`, `"x":0,"id"`},
 		{"duplicate_key", "root_invalid", `"ordinal":0`, `"ordinal":0,"ordinal":0`},
-		{"invalid_utf8", "root_invalid", "s1", "s\xff"},
 		{"ordinal", "root_invalid", `"ordinal":0`, `"ordinal":1`},
 		{"fraction", "root_invalid", `"entries":1`, `"entries":1.0`},
 		{"entries", "logical_mismatch", `"entries":1`, `"entries":2`},
@@ -132,6 +132,12 @@ func makeVectors(t *testing.T) []vector {
 		v.Root = bytes.Replace(one.Root, []byte(tc.from), []byte(tc.to), 1)
 		bad(v, tc.name, tc.kind)
 	}
+	// encoding/json repairs the bad byte to U+FFFD. Use that same ID in
+	// the object keys so only strict UTF-8 validation rejects the root.
+	v = segmentVector(t, "invalid_utf8", strings.ReplaceAll(doc, "s1", "s\uFFFD"), 1, 0, nil)
+	v.Root = bytes.Replace(v.Root, []byte("s1"), []byte("s\xff"), 1)
+	v.Parts[0].Key = strings.Replace(v.Parts[0].Key, "s1", "s\uFFFD", 1)
+	bad(v, "invalid_utf8", "root_invalid")
 	v = segmentVector(t, "size", doc, 1, 0, nil)
 	v.Parts[0].Stored = append(v.Parts[0].Stored, 0)
 	bad(v, "size", "segment_size_mismatch")
@@ -192,8 +198,16 @@ func (s vectorStore) Upload(p, k string) error { b, e := os.ReadFile(p); s[k] = 
 
 func (s vectorStore) Delete(k string) error { delete(s, k); return nil }
 
+func (v vector) snapshotID() string {
+	if len(v.Parts) > 0 {
+		return strings.Split(v.Parts[0].Key, "/")[1]
+	}
+	return "s1"
+}
+func (v vector) rootKey() string { return "snapshots/" + v.snapshotID() + "/manifest.json" }
+
 func (v vector) store() vectorStore {
-	s := vectorStore{vectorKey: v.Root}
+	s := vectorStore{v.rootKey(): v.Root}
 	for _, p := range v.Parts {
 		s[p.Key] = p.Stored
 	}
@@ -285,7 +299,7 @@ func TestManifestV4Vectors(t *testing.T) {
 				t.Fatal(err)
 			}
 			check := func(kind string) {
-				src, err := manifestsource.OpenManifest(v.store(), "s1", manifestsource.Options{Limits: limits})
+				src, err := manifestsource.OpenManifest(v.store(), v.snapshotID(), manifestsource.Options{Limits: limits})
 				var got []byte
 				if err == nil {
 					defer src.Close()
@@ -297,7 +311,11 @@ func TestManifestV4Vectors(t *testing.T) {
 					}
 					return
 				}
-				if err != nil || !bytes.Equal(got, v.Logical) || src.Root != digestBytes(v.Root) || src.RootKey != vectorKey || len(src.SegmentKeys) != len(v.Parts) || vectorHash(got) != v.Expect["decodedSha256"] {
+				if err != nil {
+					t.Fatal(err)
+				}
+				root, err := src.RootDigest()
+				if err != nil || !bytes.Equal(got, v.Logical) || root != digestBytes(v.Root) || src.RootKey != v.rootKey() || len(src.SegmentKeys) != len(v.Parts) || vectorHash(got) != v.Expect["decodedSha256"] {
 					t.Fatalf("read: %v %q", err, got)
 				}
 				if (src.Format == "single") != (v.Name == "single") {
@@ -391,11 +409,15 @@ func TestV4LegacyReadersRejectRoot(t *testing.T) {
 type manifestProbe struct {
 	vectorStore
 	paths   []string
+	rootErr error
 	partErr error
 }
 
 func (p *manifestProbe) Download(key, dst string) error {
 	p.paths = append(p.paths, dst)
+	if key == vectorKey && p.rootErr != nil {
+		return p.rootErr
+	}
 	if key != vectorKey && p.partErr != nil {
 		return p.partErr
 	}
@@ -422,8 +444,8 @@ func TestLegacyManifestLocation(t *testing.T) {
 				}
 				defer m.release()
 				got, err := os.ReadFile(m.file.Name())
-				if err != nil || len(p.paths) != 1 || !bytes.Equal(got, doc) || m.file.Name() != p.paths[0] || m.source.Root != digestBytes(doc) {
-					t.Fatal("retained bytes, file or digest changed", err)
+				if err != nil || len(p.paths) != 1 || !bytes.Equal(got, doc) || m.file.Name() != p.paths[0] || m.source.Root.SHA256 != "" {
+					t.Fatal("unexpected retained bytes, file or eager digest", err)
 				}
 			case "verify":
 				_, _, failure, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{})
@@ -529,4 +551,56 @@ func init() {
 		}
 		return filepath.Join(home, "data")
 	}
+}
+
+func TestSingleRootDiskFull(t *testing.T) {
+	p := &manifestProbe{rootErr: syscall.ENOSPC}
+	_, err := RestoreFromSnapshot(p, RestoreConfig{SnapshotID: "s1", WorkRoot: t.TempDir(), TargetPath: t.TempDir()}, nil)
+	if err == nil || err.Error() != "download manifest: download manifest: "+syscall.ENOSPC.Error() {
+		t.Errorf("restore: %v", err)
+	}
+	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
+	if err != nil || msg != "failed to download snapshot manifest: "+syscall.ENOSPC.Error() {
+		t.Errorf("verify: %q %v", msg, err)
+	}
+}
+
+func TestSegmentDiskFullMessage(t *testing.T) {
+	v := makeVectors(t)[0]
+	p := &manifestProbe{vectorStore: v.store(), partErr: syscall.ENOSPC}
+	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
+	if err != nil || !strings.HasPrefix(msg, "disk_full: ") || !strings.Contains(msg, fmt.Sprintf("needs %d bytes,", len(v.Parts[0].Stored))) || !strings.HasSuffix(msg, "bytes free") {
+		t.Errorf("verify: %q %v", msg, err)
+	}
+}
+
+func TestSegmentBaseReason(t *testing.T) {
+	v := makeVectors(t)[0]
+	p := &manifestProbe{vectorStore: v.store(), partErr: errors.New("https://storage.invalid/?secret=private")}
+	root := digestBytes(v.Root)
+	_, why := fetchServerOwnedBase(t.Context(), p, "s1", "device", &BaseAttestation{ManifestKey: vectorKey, ManifestSHA256: root.SHA256, ManifestSize: root.Size})
+	if why != "failed to decode base manifest "+vectorKey+": transport" {
+		t.Errorf("unsafe base reason %q", why)
+	}
+}
+
+func TestInvalidUTF8Vector(t *testing.T) {
+	for _, v := range makeVectors(t) {
+		if v.Name != "invalid_utf8" {
+			continue
+		}
+		// A decoder that silently repairs invalid UTF-8 must otherwise accept this root.
+		store := v.store()
+		store[v.rootKey()] = bytes.ToValidUTF8(v.Root, []byte("\uFFFD"))
+		src, err := manifestsource.OpenManifest(store, v.snapshotID(), manifestsource.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer src.Close()
+		if src.Format != "v4" {
+			t.Fatal(src.Format)
+		}
+		return
+	}
+	t.Fatal("missing invalid_utf8")
 }

@@ -121,6 +121,20 @@ shown above, followed by one `\n`. Readers do not depend on key order or whitesp
 - After the last part the reader MUST check the running SHA-256 and length of the decoded bytes
   against `files.decodedSha256` and `files.decodedBytes`, and the scanned entry count against
   `files.entries`. Any mismatch fails the whole read.
+- The Go entry counter requires one top-level JSON object with exactly one `files` key.
+  It matches decoded keys case-insensitively with Go `strings.EqualFold`, so `files` and
+  `Files` together are duplicates. `null` counts as zero. Otherwise the value must be an
+  array, and each element counts once, including repeated paths.
+- Each array element gets 1,048,576 units. Charge 8 per JSON token (including delimiters),
+  plus 16 per string (including keys) or number, plus one per decoded UTF-16 code unit
+  in strings or byte in number literals. At most 32 arrays or objects may be open within
+  an element, counting its own container and excluding the enclosing array and document.
+  The decoder reads through an 8 MiB (8,388,608-byte) input window reset before each
+  top-level key and each token scanned within an entry or metadata value. This bounds
+  new input including whitespace and lookahead, excluding bytes already buffered.
+- A non-object document, missing or duplicate `files`, invalid value, count mismatch,
+  malformed or trailing JSON, or violation of any entry, depth or token input limit
+  fails the read with `logical_mismatch`.
 - **Decompression limit**: per part, `parts[i].decodedBytes` (at most 32 MiB); per document, 16 GiB
   (512 parts). There is no separate entry-count maximum; the 16 GiB bound and today's per-entry caps
   (API `MANIFEST_ENTRY_MAX_CHARS`, `services/backupManifestScanner.ts:30`) apply.
@@ -364,7 +378,7 @@ what callers on both sides may rely on.
 | `segment_size_mismatch` | stored length differs from `parts[i].bytes` |
 | `segment_digest_mismatch` | stored SHA-256 differs |
 | `segment_decode` | gzip error, extra member, trailing bytes, or decoded length differs from `parts[i].decodedBytes` |
-| `logical_mismatch` | decoded total length, SHA-256 or entry count differs from the root |
+| `logical_mismatch` | decoded length or SHA-256 differs, or the entry counter rejects the document or count (1.4) |
 | `transport` | any other read failure |
 
 6. Reading a `single` manifest through `ManifestSource` yields byte-for-byte the stream callers read
@@ -450,6 +464,8 @@ what callers on both sides may rely on.
 - Each vector: `name`, `logicalBase64` (the logical document), `rootBase64`, `parts` (array of
   `{ key, storedBase64 }`), and `expect`: either `{ ok: true, entries, decodedSha256 }` or
   `{ ok: false, kind }` with a kind from section 5.
+- Use the snapshot ID from the part keys (or `s1` without parts). In `invalid_utf8` the
+  ID in the key contains U+FFFD so a decoder that replaces invalid bytes would match it.
 - The optional `limits` object applies only to its vector. Omitted or zero values use
   production defaults. First classify as in 1.5, using `rootBytes` to lower the 1,048,576-byte
   classification threshold. Only after classification as `single`, reject a stored object

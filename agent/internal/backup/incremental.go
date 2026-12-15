@@ -189,6 +189,14 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 		if errors.Is(err, manifestsource.ErrInvalid) {
 			return nil, fmt.Sprintf("failed to decode base manifest %s: manifest_v4_invalid (%s)", manifestKey, manifestsource.Kind(err))
 		}
+		if src.Format == "v4" {
+			// Segment transport failures can include signed URLs. Log only the kind.
+			kind := manifestsource.Kind(err)
+			if kind == "" {
+				kind = "decode"
+			}
+			return nil, fmt.Sprintf("failed to decode base manifest %s: %s", manifestKey, kind)
+		}
 		return nil, fmt.Sprintf("failed to decode base manifest %s: %v", manifestKey, err)
 	}
 	if candidate.ID != baseSnapshotID {

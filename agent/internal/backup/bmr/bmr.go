@@ -499,20 +499,20 @@ func readRecoveryManifest(ctx context.Context, snapshotID string, provider provi
 	// Download succeeds, any local open/hash failure is a read error.
 	stage := "manifest integrity check"
 	if !e.Attested() {
-		opts.FetchRoot = func(key, dir string) (string, error) {
+		opts.FetchRoot = func(key, dir string) (string, string, error) {
 			stage = "create temp file"
 			tmp, err := os.CreateTemp(dir, pattern)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 			_ = tmp.Close()
 			stage = "download manifest" + suffix
 			if err := provider.Download(key, tmp.Name()); err != nil {
 				_ = os.Remove(tmp.Name())
-				return "", err
+				return "", "", err
 			}
 			stage = "read manifest" + suffix
-			return tmp.Name(), nil
+			return tmp.Name(), "", nil
 		}
 	}
 	src, warnings, err := openRecoveryManifest(ctx, provider, snapshotID, e, opts)
@@ -535,7 +535,11 @@ func readRecoveryManifest(ctx context.Context, snapshotID string, provider provi
 		}
 		return nil, "", nil, fmt.Errorf("bmr: decode manifest%s: %w", suffix, err)
 	}
-	return &manifest, src.Root.SHA256, warnings, nil
+	root, err := src.RootDigest()
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("bmr: %s: %w", stage, err)
+	}
+	return &manifest, root.SHA256, warnings, nil
 }
 
 // OpenRecoveryManifest keeps the scope gate and rebuild preflight on the
@@ -549,10 +553,14 @@ func OpenRecoveryManifest(ctx context.Context, provider providers.BackupProvider
 func openRecoveryManifest(ctx context.Context, provider providers.BackupProvider, snapshotID string, e *integrity.Expectation, opts manifestsource.Options) (*manifestsource.ManifestSource, []string, error) {
 	var warnings []string
 	if e.Attested() {
-		opts.FetchRoot = func(key, dir string) (string, error) {
+		opts.FetchRoot = func(key, dir string) (string, string, error) {
 			file, w, err := integrity.DownloadVerifiedControlObject(ctx, provider, e, integrity.RoleManifest, key, dir)
 			warnings = w
-			return file, err
+			if err == nil {
+				obj, _ := e.Object(integrity.RoleManifest)
+				return file, strings.ToLower(obj.SHA256), nil
+			}
+			return file, "", err
 		}
 	}
 	opts.FetchPart = func(key, dst string, limit int64) error {

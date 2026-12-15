@@ -130,5 +130,8 @@ func ManifestWriteError(dir string, needed int64, err error) error {
 }
 
 func spaceError(dir string, needed int64, free uint64) error {
-	return fmt.Errorf("disk_full: %s needs %d bytes, %d bytes free. Nothing was published. The next run resumes", dir, needed, free)
+	if needed <= 0 {
+		return fmt.Errorf("disk_full: %s, %d bytes free", dir, free)
+	}
+	return fmt.Errorf("disk_full: %s needs %d bytes, %d bytes free", dir, needed, free)
 }

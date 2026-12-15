@@ -687,14 +687,18 @@ func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider
 	}
 	var warnings []string
 	src, err := manifestsource.OpenManifest(provider, id, manifestsource.Options{Key: key, RootDir: workDir,
-		FetchRoot: func(key, dir string) (string, error) {
+		FetchRoot: func(key, dir string) (string, string, error) {
 			dl := plainDownload
 			if watch {
 				dl = downloadWithStallTimeout
 			}
 			file, w, err := integrity.DownloadVerifiedControlObjectVia(ctx, dl, provider, e, integrity.RoleManifest, key, dir)
 			warnings = w
-			return file, err
+			if err == nil && e.Attested() {
+				obj, _ := e.Object(integrity.RoleManifest)
+				return file, strings.ToLower(obj.SHA256), nil
+			}
+			return file, "", err
 		},
 		FetchPart: func(key, dst string, limit int64) error { return fetch(ctx, provider, key, dst, limit) },
 	})

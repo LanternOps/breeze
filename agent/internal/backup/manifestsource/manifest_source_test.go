@@ -257,7 +257,11 @@ func TestManifestSpoolPrivacy(t *testing.T) {
 		defer src.Close()
 		b, err := io.ReadAll(src)
 		want := providers.UploadDigest{Size: int64(len(logical)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(logical)))}
-		if err != nil || string(b) != logical || src.Root != want || filepath.Dir(src.RootPath) != filepath.Clean(os.TempDir()) {
+		got, digestErr := src.RootDigest()
+		if digestErr != nil {
+			t.Fatal(digestErr)
+		}
+		if err != nil || string(b) != logical || got != want || filepath.Dir(src.RootPath) != filepath.Clean(os.TempDir()) {
 			t.Fatalf("single: %q %+v in %s: %v", b, src.Root, src.RootPath, err)
 		}
 	})
@@ -333,5 +337,61 @@ func TestManifestSpoolPrivacy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type countingRoot struct {
+	Reader *bytes.Reader
+	read   int
+}
+
+func (c *countingRoot) ReadAt(p []byte, off int64) (int, error) {
+	n, err := c.Reader.ReadAt(p, off)
+	c.read += n
+	return n, err
+}
+
+func TestSingleRootReads(t *testing.T) {
+	data := []byte(`{"files":[]}`)
+	for _, attested := range []bool{false, true} {
+		r := &countingRoot{Reader: bytes.NewReader(data)}
+		want := providers.UploadDigest{Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+		s := ManifestSource{Root: providers.UploadDigest{Size: want.Size}}
+		if attested {
+			s.opts.Expected = &want
+		}
+		if err := s.inspectRoot(r, "s1"); err != nil {
+			t.Fatal(err)
+		}
+		if r.read != len(data) || (s.Root.SHA256 != "") != attested {
+			t.Errorf("attested=%v read=%d want=%d digest=%q", attested, r.read, len(data), s.Root.SHA256)
+		}
+	}
+}
+
+func TestLazyRootDigest(t *testing.T) {
+	data := []byte(`{"files":[]}`)
+	src, err := OpenManifest(&refusingStore{root: data}, "s1", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	if src.Root.SHA256 != "" {
+		t.Fatal("unexpected eager hash")
+	}
+	if _, err := io.ReadFull(src, make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := src.RootDigest()
+	if err != nil || got.SHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) {
+		t.Fatal(got, err)
+	}
+	rest, err := io.ReadAll(src)
+	if err != nil || !bytes.Equal(rest, data[1:]) {
+		t.Fatal("digest moved the reader", err)
+	}
+	src.Close()
+	if cached, err := src.RootDigest(); err != nil || cached != got {
+		t.Fatal("digest was not cached", cached, err)
 	}
 }

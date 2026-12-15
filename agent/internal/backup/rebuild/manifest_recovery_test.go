@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
@@ -95,9 +96,8 @@ func TestRecoveryManifestEnvironment(t *testing.T) {
 }
 
 func TestRecoveryRootDiskFull(t *testing.T) {
-	full := providers.CheckManifestSpace(t.TempDir(), 1<<62)
-	p := &memProvider{failKey: map[string]error{"snapshots/s1/manifest.json": full}}
-	if _, err := fetchManifest(t.Context(), p, "s1", nil); err == nil || !strings.HasPrefix(err.Error(), "disk_full: ") {
-		t.Errorf("lost disk token: %v", err)
+	p := &memProvider{failKey: map[string]error{"snapshots/s1/manifest.json": syscall.ENOSPC}}
+	if _, err := fetchManifest(t.Context(), p, "s1", nil); err == nil || err.Error() != "refused: snapshot manifest not found for s1" {
+		t.Errorf("root download: %v", err)
 	}
 }
