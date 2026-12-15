@@ -29,8 +29,8 @@ import type { MatchedTicket } from './threadMatcher';
  * Organization scope: the address survives a move to another organization, the
  * identity behind it does not move. So an address that this partner knows only
  * in ANOTHER organization (login, contact or mapped domain, a paused mapping
- * included) is not this ticket's requester. One known nowhere is contradicted by nothing, and the
- * ticket's own record of who asked stands.
+ * included) is not this ticket's requester. One known nowhere is contradicted by
+ * nothing, and the ticket's own record of who asked stands.
  */
 export async function isSubmitterReply(
   from: string,

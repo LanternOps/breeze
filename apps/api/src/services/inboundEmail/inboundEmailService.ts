@@ -1126,9 +1126,9 @@ function warnLostClaim(
  * attribution rests on (the contact stamp, the portal-login attribution and the
  * submitter-address match), so they cannot drift. Needs a `verified` verdict
  * (the caller is already past the R4 gate; this re-checks it so attribution
- * never rides on an unauthenticated From; intake also records it as `sender_verified` on every
- * row, the AI reply release gate's requester evidence) whose provenance shows the receiving system
- * authenticated the From domain (`senderAuthNamesSender`, the same rule the
+ * never rides on an unauthenticated From; intake also records it as
+ * `sender_verified` on every row, the AI reply release gate's requester
+ * evidence) whose provenance shows the receiving system authenticated the From domain (`senderAuthNamesSender`, the same rule the
  * ticket's requester verification applies). An `exchange-internal` or
  * `mailbox-domain-stamp` verdict passes the R4 gate (it proves where the mail
  * came from, not who sent it) but names nobody; unknown provenance fails closed.

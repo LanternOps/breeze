@@ -30,7 +30,6 @@ import { moveTicketOrg } from '../../services/ticketService';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const admin = () => getTestDb() as any;
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const suffix = () => randomUUID().slice(0, 8);
