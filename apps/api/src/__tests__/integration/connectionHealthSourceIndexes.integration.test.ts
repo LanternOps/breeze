@@ -60,7 +60,7 @@ const PARTNER_AXIS_TABLES = new Set([
  * the job-side estimate, so the planner hash-joins and seq-scans
  * backup_configs.
  *
- * dns_filter / organizations: the broken query joins each broken integration
+ * dns_filter / organizations (#14077): the broken query joins each broken integration
  * to its organization only to read the partner. With the organizations
  * policies in the form that evaluates the caller's tenant context once per
  * statement, the planner hash-joins the broken rows to organizations and
