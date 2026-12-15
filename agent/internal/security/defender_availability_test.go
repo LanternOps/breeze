@@ -428,3 +428,18 @@ func TestParseDefenderStatusFields(t *testing.T) {
 		})
 	}
 }
+
+// Windows PowerShell 5.1 serializes DateTime as "\/Date(ms)\/" in ConvertTo-Json.
+func TestNormalizeTimeStringParsesPowerShell51JSONDate(t *testing.T) {
+	cases := map[string]string{
+		`\/Date(1765000000000)\/`:      "2025-12-06T05:46:40Z",
+		`/Date(1765000000000)/`:        "2025-12-06T05:46:40Z",
+		`\/Date(1765000000000+0100)\/`: "2025-12-06T05:46:40Z",
+		`not a date`:                   "not a date",
+	}
+	for in, want := range cases {
+		if got := normalizeTimeString(in); got != want {
+			t.Errorf("normalizeTimeString(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
