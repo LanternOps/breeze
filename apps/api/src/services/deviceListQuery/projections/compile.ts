@@ -15,12 +15,17 @@
  * - `deviceReportedFields`: the filter fields whose values devices report about
  *   themselves, for the targets' confirmation (contract C7);
  * - `argChecks`: the read checks the included projections' args need (a
- *   `patch` ring), run in the request's first read with the groups' check.
+ *   `patch` ring), run in the request's first read with the groups' check;
+ * - `argResolvers`: the included projections whose args must be read before
+ *   their SQL is known (`admission`); `run.ts` runs them and compiles again
+ *   with the answers (`resolved`);
+ * - `review`: the group review list an included projection reads, if any.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { DeviceListProjectionRequest } from '@breeze/shared';
 import { invalidListQuery } from '../errors';
-import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck } from './index';
+import type { DeviceListAuth, DeviceListPermissions } from '../scope';
+import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck, type DeviceListReview } from './index';
 
 export type ProjectionLeafCompiler = (operator: string, value: unknown) => SQL;
 
@@ -33,6 +38,15 @@ export type CompiledProjectionSortKey = {
   | { candidateKeys: SQL }
 );
 
+/** One projection's `resolveArgs`, bound to its parsed args. */
+export interface DeviceListArgsResolver {
+  name: string;
+  resolve(auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
+}
+
+/** Resolved args by projection name; they never come from the request body. */
+export type ResolvedProjectionArgs = ReadonlyMap<string, unknown>;
+
 export interface CompiledDeviceListProjections {
   names: string[];
   filterFields: ReadonlyMap<string, ProjectionLeafCompiler>;
@@ -42,6 +56,8 @@ export interface CompiledDeviceListProjections {
   empty: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   deviceReportedFields: ReadonlySet<string>;
   argChecks: DeviceListArgsCheck[];
+  argResolvers: DeviceListArgsResolver[];
+  review: DeviceListReview | null;
 }
 
 const columnAlias = (name: string): string => `proj_${name}`;
@@ -54,6 +70,7 @@ function selectKeyLiteral(key: string): string {
 
 export function compileDeviceListProjections(
   include: readonly DeviceListProjectionRequest[] | undefined,
+  resolved: ResolvedProjectionArgs = new Map(),
 ): CompiledDeviceListProjections {
   const compiled: CompiledDeviceListProjections & {
     filterFields: Map<string, ProjectionLeafCompiler>;
@@ -62,7 +79,7 @@ export function compileDeviceListProjections(
     deviceReportedFields: Set<string>;
   } = {
     names: [], filterFields: new Map(), sortKeys: {}, joins: [], columns: [],
-    empty: {}, deviceReportedFields: new Set(), argChecks: [],
+    empty: {}, deviceReportedFields: new Set(), argChecks: [], argResolvers: [], review: null,
   };
 
   (include ?? []).forEach((request, index) => {
@@ -80,7 +97,7 @@ export function compileDeviceListProjections(
         ['include', index, 'args'],
       );
     }
-    const args: unknown = parsedArgs.data;
+    const args: unknown = resolved.has(projection.name) ? resolved.get(projection.name) : parsedArgs.data;
     const lateralJoin = projection.lateral(args);
 
     compiled.names.push(projection.name);
@@ -104,6 +121,13 @@ export function compileDeviceListProjections(
     }
     const check = projection.verifyArgs?.(args);
     if (check) compiled.argChecks.push(check);
+    if (projection.resolveArgs) {
+      compiled.argResolvers.push({
+        name: projection.name,
+        resolve: (auth, permissions) => projection.resolveArgs!(parsedArgs.data, auth, permissions),
+      });
+    }
+    if (projection.review) compiled.review = projection.review(args);
   });
   return compiled;
 }

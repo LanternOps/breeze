@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
-import { eq, type SQL } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import { DEVICE_BULK_ACTIONS, type DeviceListQueryInput } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
@@ -35,6 +35,18 @@ describe('resolutionStatement', () => {
     expect(sql.match(/WITH matching AS/g)).toHaveLength(1);
     expect(sql).toContain('GROUP BY classified.skip');
     expect(sql).toContain('WHERE classified.skip IS NULL');
+  });
+
+  it('a group decision reads the listed devices in the statement that resolves them, and no other does', () => {
+    const review = { state: sql`'proposed'::text`, field: 'admission.state', groupId: ORG, revision: 3 };
+    const compiled = compileDeviceListQuery(auth, undefined, query('agent'));
+    const { sql: decision } = render(resolutionStatement(compiled, DEVICE_BULK_ACTIONS['group-admit'], [], review));
+    expect(decision.match(/WITH matching AS/g)).toHaveLength(1);
+    for (const column of ['AS name', 'AS org_name', 'AS site_name', 'AS enrolled_at']) expect(decision, column).toContain(column);
+    // The device's site is the one the scope matched on, not a later one.
+    expect(decision).toContain('classified.site_id');
+    const { sql: reboot } = render(resolutionStatement(compiled, DEVICE_BULK_ACTIONS.reboot, []));
+    expect(reboot).not.toContain('AS org_name');
   });
 
   it('reads only the requested classes', () => {

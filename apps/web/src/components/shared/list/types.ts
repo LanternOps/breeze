@@ -2,7 +2,14 @@
  * Types of the shared list: the generic `ObjectList` core and the presets built
  * on it. See docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, C4.
  */
-import type { DeviceRowClass, FilterConditionGroup, ListPageSize, ListPreferences } from '@breeze/shared';
+import type {
+  DeviceListReviewTarget,
+  DeviceRowClass,
+  FilterConditionGroup,
+  GroupAdmissionState,
+  ListPageSize,
+  ListPreferences,
+} from '@breeze/shared';
 import type { ReactNode } from 'react';
 
 export type { ListPreferences };
@@ -84,6 +91,8 @@ export interface RowFacts {
   orgId: string;
   siteId: string | null;
   decommissioned: boolean;
+  /** A list reviewing a device group: the row's state in the review list, and the group revision it was read at. */
+  admission?: { state: GroupAdmissionState | null; groupRevision: number | null };
 }
 
 /** `query` is the effective server query, captured when "all matching" was chosen. */
@@ -115,6 +124,8 @@ export interface ObjectAction<Row, Q> {
    * from `appliesTo` / `appliesToFacts`.
    */
   visibleFor?: (row: Row) => boolean;
+  /** Why the action cannot run at all right now (the server refused this session); shown, disabled, on every surface. */
+  blockedReason?: string;
   confirm?: 'destructive' | 'none';
   run: (targets: ActionTargets<Q>) => Promise<void>;
   surfaces: Array<'row' | 'bulk' | 'record'>;
@@ -131,7 +142,7 @@ export interface MatchingCount {
 }
 
 /** Why a matching row is not a target of the action (contract C7), in the order the server applies them. */
-export type MatchingSkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status';
+export type MatchingSkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState';
 
 /** The server's answer when an "all matching" selection is confirmed for one action. */
 export interface MatchingResolution<Id = string> {
@@ -143,4 +154,8 @@ export interface MatchingResolution<Id = string> {
   skipped: Partial<Record<MatchingSkipReason, number>>;
   moveFacts?: Array<{ id: Id; siteId: string }>; // site move: each row's current site
   deviceReportedFields: string[];
+  /** A device group decision: the group revision the set was resolved at. */
+  groupRevision?: number;
+  /** A device group decision: the devices of `eligibleIds`, which the confirmation lists. */
+  reviewDevices?: DeviceListReviewTarget[];
 }

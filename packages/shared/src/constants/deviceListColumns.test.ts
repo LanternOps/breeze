@@ -8,6 +8,7 @@ import {
   deviceListSortKeyAllowed,
   isDeviceListSortKey,
 } from './deviceListColumns';
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
 
 describe('DEVICE_LIST_SORT', () => {
   it('every DEVICE_LIST_COLUMN_IDS entry has a DEVICE_LIST_SORT entry', () => {
@@ -41,6 +42,17 @@ describe('DEVICE_LIST_SORT', () => {
       'managementPosture.status',
       'managementPosture.version',
       'managementPosture.scannedAt',
+      'onedrive.signedIn',
+      'onedrive.filesOnDemandOn',
+      'onedrive.kfmRedirected',
+      'onedrive.mountedCount',
+      'onedrive.entitledCount',
+      'onedrive.driftCount',
+      'onedrive.lastReportedAt',
+      'fleetFinding.lastSeenAt',
+      'fleetFinding.firstSeenAt',
+      'fleetFinding.sourceKind',
+      ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
       'oemUpdate.state',
       'oemUpdate.lane',
       'oemUpdate.lastAttemptAt',

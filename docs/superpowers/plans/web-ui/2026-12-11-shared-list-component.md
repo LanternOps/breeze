@@ -125,6 +125,7 @@ another. "Merges after" is a merge-order gate, not a base branch.
 | O1b | Benchmark re-run with classes and the targets case | operator | — | W3a1 | targets p95 ≤ 500 ms; class cases within C6 targets |
 | W3a2 | Devices list completion behind the flag: select all matching, classes, grid on the source, CSV, live updates, test ports | web | L | W2c, W3a1 | merged; Playwright green with the preview on |
 | W3a4 | Default on, old list reachable for one release; C8 writers switch to new keys | web + shared key | S | W3a2, W3a3, O1b | merged |
+| W3a5 | Group review in the new device list (#14079): `admission` projection and filter, server-resolved Admit and Dismiss, column, state filter, counts and decisions on the Devices page | API + shared + web | M | W3a2, W3a3, #13833, #13834, #13835 | merged before W3a4 |
 | W3a3 | Action registry drives `DeviceActions.tsx`; org Devices tab (behind the flag); the whole deploy hand-off by reference (writer and reader) | web | M | W2c, W3a1 | merged |
 | W3b | Remove the old list, the Devices page's `fetchAllDevices` call and group-membership fetch, `DeviceFilterBar` and its switch; stop writing old hash keys | web | S | W3a4 in a release | merged one release after W3a4 |
 | W4a | `software` projection | API | M | W1a | merged |
@@ -401,6 +402,17 @@ export interface DeviceListProjection {
   sort keys choose and order their rows under the list's scope, and a ring the caller cannot read is
   the same 404 `PATCH_RING_NOT_FOUND` (pinned in `deviceListPatchProjection.integration.test.ts`).
 
+  W3a5 as built (#14079): projection `admission`, args `{ groupId }`, value
+  `{ state, decidedBy, decidedAt, ruleMatches, groupRevision }` (`GroupAdmissionState` or null), filter field
+  `admission.state` (`equals`, `in`), no sort key (the old list has none). The values are those of
+  `GET /groups/:id/admissions` and so is the check of who reads them (`services/groupAdmissionAccess.ts`,
+  used by both). A caller with no review list for the group gets 200 with no state on every row and a
+  filter that matches nothing, the same answer for every reason and for an unknown id. The group's rule is
+  part of the SQL, so `DeviceListProjection` gains an optional `resolveArgs(args, auth, permissions)`: it
+  runs in one bounded read of its own after the reference read, and the request is compiled again with its
+  answer (until then the projection compiles to "no state"). `run.ts` `prepareDeviceListQuery` does the
+  whole sequence for the list, the targets and the export.
+
 ### C3. Per-list preferences (W1b)
 
 `PATCH /users/me/preferences/lists/:listId` in `apps/api/src/routes/userListPreferences.ts` (create),
@@ -498,6 +510,11 @@ keys are the server's (`MatchingSkipReason`: `excluded`, `notAgent`, `notManual`
 `status`). The three CSV exports (this page, the ticked rows, all matching) all go through
 `/devices/query/export`, the page by its row ids, so every file has the one format of the owner ruling.
 
+W3a5 as built (additive): `ObjectList` gains `narrowKey` (the page's own narrowing outside the filter: a
+change goes to page one and clears the selection) and `selectionKey` (a change clears the selection);
+`ObjectAction` gains `blockedReason` (disabled everywhere with that reason); `RowFacts` gains
+`admission`. `DeviceListView` gains `groupReview` (`components/devices/list/useDeviceListReview.tsx`).
+
 Exports from `components/shared/list/index.ts`: `ObjectList`, `ColumnChooser`, `BulkBar`, `ListPager`,
 `ListStates`, `useListHashState`, `useListSelection`, `useListPreferences`, `DeviceCell` (W7).
 
@@ -538,6 +555,8 @@ recording p50, p95, max, statement count and response bytes:
 | W6a: `patch` projection sorted by `patch.attention`, page 1, all orgs | p95 ≤ 600 ms, each statement under 500 ms |
 | W6a: filter `patch.failed greaterThan 0` with the count | p95 ≤ 600 ms |
 | W6a: site-restricted organization user, `ringId`, `patch.compliant equals false` | p95 ≤ 600 ms |
+| W6b: `securityStatus` projection sorted by `securityStatus.status desc`, page 1, all orgs | p95 ≤ 600 ms |
+| W6b: filter `securityStatus.passwordPolicyCompliant equals false` with the count | p95 ≤ 600 ms |
 
 `evaluateDeviceListBenchmark(results): { pass: boolean; misses: string[] }` pins these thresholds; the
 `.lib.test.ts` asserts each threshold fails one millisecond above.
@@ -593,6 +612,17 @@ from `DEVICE_PAGE_ACTION_PERMISSIONS` (`devices:execute`), ticked rows go to its
 matching" goes through the resolution, `MatchingConfirmDialog` and `onMatchingTargets(id, …)`. The bulk
 endpoints are `POST /patches/scan` (at most 500 `deviceIds`) and `POST /patches/install`
 (`{ deviceIds }`, one patch job per organization; see `services/patchBulkInstall.ts`).
+
+**W3a5 as built (#14079, additive).** `DeviceBulkActionId` gains the page-only `group-admit` and
+`group-dismiss` (agent class, decommissioned skipped, `matching: true`, at most
+`MAX_GROUP_ADMISSION_DEVICE_IDS`, with `admissionStates`: the review states each takes). They resolve
+against the query's `admission` projection (400 without one); a row in another state is skipped as
+`admissionState`. Their resolution adds `groupRevision` (sent back with the decision) and `reviewDevices`
+(the resolved devices with name, organization, site, enrollment time and state): the confirmation lists
+them and the decision is made on exactly those, so a device proposed after the confirmation opened is
+never admitted. A set chosen by its review state reports the group rule's device-reported fields. The
+endpoint stays `devices:read`: `POST /groups/:id/admissions` alone decides who may decide. Remove, Keep
+and Undo dismissal take ticked rows only.
 
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
@@ -1632,7 +1662,58 @@ table. Order and treatment (amended 2026-12-12, #13867):
 3. `security/{Encryption,Firewall,PasswordPolicy,Antivirus}Page`: one `securityStatus` API PR first
    (with recovery-key escrow for Encryption), then one PR per page. Today these pages filter and page
    in memory; on the list they filter and sort in SQL.
+
+   **As built (`securityStatus`, #13868).** `projections/securityStatus.ts` (the projection) and
+   `projections/securityStatusValues.ts` (its values in SQL); the shared shape is
+   `DeviceListSecurityStatusProjection`, the sort keys `DEVICE_LIST_SECURITY_STATUS_SORT_KEYS`. No args.
+   - Values: what `/security/encryption`, `/security/firewall`, `/security/password-policy` and
+     `/security/status` return for the device, the never-reported defaults included. The endpoints'
+     parsers (`routes/security/helpers.ts`) stay the definition; an integration test compares every value
+     with the endpoints' over a corpus of reports, for partner, organization, site-restricted and
+     out-of-scope callers. Not repeated: the firewall page's `profiles` and `rulesCount`, which are a
+     function of the OS and `firewallEnabled`, and `tpmPresent`, which no agent reports. Two
+     stated differences: a row carries the first 100 volumes and the first 100 checks (method and
+     compliance read them all), and a numeric string in hexadecimal, octal or binary, or longer than 400
+     characters, reads as no value.
+   - Read permission: `devices:read`, which the list route and all four endpoints require. Escrow is a
+     yes/no, as the Encryption page shows it; no key column or id is read.
+   - Sort keys, all read over the matching devices in one pass: `status` and `riskLevel` (healthiest
+     first), `provider`, `realTimeProtection`, `threatsDetected`, `lastScanAt`, `definitionsUpdatedAt`,
+     `firewallEnabled`, `encryptionStatus`, `encryptionMethod`, `recoveryKeyEscrowed`,
+     `passwordPolicyCompliant`, `localAccounts`, `adminAccounts`.
+   - Filter fields: the same less the two dates, each one `EXISTS` or `NOT EXISTS` over the device's
+     report row. All are `deviceReported: true`: the agent reports them, escrowed keys included. The OS
+     select is the catalog's `osType`; the list search matches the device, not the provider name or the
+     device id that the Antivirus page's search also matches.
+   - Population: the endpoints list Quick Support devices and the list never does. For every
+     organization and partner caller, parked devices are in neither.
+
+   | Table | RLS shape | How the projection reaches it |
+   |---|---|---|
+   | `security_status` | org axis, forced; unique per device | `device_id = devices.id AND org_id = devices.org_id` |
+   | `device_recovery_keys` | org axis, forced | the same, `status = 'active'`, existence only |
+   | `devices` | org axis, forced | the base row; a posture sort joins the candidate's own row for its status |
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
+   **As built (API, #13868).** `projections/onedrive.ts`, no args. Reads `onedrive_device_state`
+   (org axis, forced RLS; keyed by `device_id`) pinned to the listed device and its organization
+   (`ods.org_id IS NOT DISTINCT FROM devices.org_id`). `projections.onedrive`
+   (`DeviceListOneDriveProjection`): `reported`, `signedIn`, `filesOnDemandOn`, `oneDriveVersion`,
+   `kfmFolders`, `kfmRedirected`, `kfmProtected`, `mountedCount`, `entitledCount`, `driftCount`,
+   `lastReportedAt`; with no state row, `reported: false` and the rest null. Counts, not the lists:
+   the page shows counts, and the signed-in accounts are never read. Sort keys (`candidateSortKeys`,
+   one join of `list_candidates` to the state rows; blanks last): `onedrive.signedIn`,
+   `filesOnDemandOn`, `kfmRedirected`, `mountedCount`, `entitledCount`, `driftCount`,
+   `lastReportedAt`. Filter fields, each an `EXISTS` on the device's row (a blank matches no
+   comparison): `onedrive.reported`, `signedIn`, `filesOnDemandOn`, `kfmProtected` (equals,
+   notEquals), the five counts (the six comparisons), `lastReportedAt` (before, after, withinLast,
+   notWithinLast, isNull, isNotNull). `deviceReported` true for every field, `lastReportedAt` too:
+   the server stamps it, but only when the agent sends a state. Read permission: the list's own `devices:read` in organization, partner or system
+   scope, as `GET /onedrive/state`; no `verifyArgs`. The page's preset is
+   `onedrive.reported equals true`; its tiles are `signedIn equals true`, `kfmProtected equals false`
+   (the KFM gap) and `driftCount greaterThan 0`. Population differences from `GET /onedrive/state`:
+   the list leaves out Quick Support and parked devices, decommissioned devices unless requested, and
+   a device whose state row still carries a previous organization. No C6 benchmark case; plan-work
+   bounds per sort and filter in `deviceListOneDriveQueryWork.integration.test.ts`.
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
    **As built (API, #13868).** `projections/managementPosture.ts`, args `{ category, product, status? }`
    (strict; the drill-down's own bounds). `projections.managementPosture = { detected, status, version,
@@ -1656,6 +1737,50 @@ table. Order and treatment (amended 2026-12-12, #13867):
    one is wanted for a value read from the row itself is open for the owner.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
    organization and the caller's site and device limits).
+
+   **As built (API, #13868).** `services/deviceListQuery/projections/fleetFinding.ts`. Args
+   `{ findingId: uuid }`, strict. `projections.fleetFinding = { member, sourceKind, firstSeenAt,
+   lastSeenAt }` (`DeviceListFleetFindingProjection`); a non-member, network or manual row carries
+   `{ member: false, sourceKind: null, firstSeenAt: null, lastSeenAt: null }`.
+   - **Membership** is `getFleetFinding`'s rule: a `fleet_finding_devices` row of the finding whose
+     organization is the finding's (`ff.org_id = ffd.org_id`), paired with a listed device of that
+     organization. The list's `WHERE` already holds the device to the caller's organizations and
+     site allowlist; RLS (org axis, forced) holds both finding tables. Device limits: the device-axis
+     allowlist is set only for device-bound AI agent runs, which reach tools, not this route, so the
+     list's scope is the population. A finding in another organization, one whose members are all
+     outside the caller's sites, and an id that names nothing read the same: no member on any row,
+     no error, no `verifyArgs` read (pinned: the response for each equals the unknown-id response).
+   - **Filter fields** (both `deviceReported: true`; membership is decided by metrics, event logs
+     and reliability the device reports): `fleetFinding.member` (`equals`, `notEquals`, boolean) and
+     `fleetFinding.sourceKind` (`equals`, `in` up to 20, each 1–40 characters). Anything else is a 400.
+   - **Sort keys** (`DEVICE_LIST_PROJECTION_SORT_KEYS`): `fleetFinding.lastSeenAt` (the drawer's
+     order, desc), `fleetFinding.firstSeenAt` (timestamp), `fleetFinding.sourceKind` (text), all
+     `candidateSortKeys`; non-members sort last both ways.
+   - **Query shape.** Filters and sort values read the finding's member rows once per statement as
+     an uncorrelated subquery: for the filters `coalesce((devices.id, devices.org_id) IN (…), false)`,
+     which Postgres keeps a hashed SubPlan (built once, probed per device; inside `coalesce` it is
+     never pulled up into a join); for the sort values an InitPlan `jsonb` map from `device/org` key
+     to value. A correlated `EXISTS`, and a join to an `OFFSET 0` subquery, were both planned as one
+     lookup per matching device on the test stack (`deviceListFleetFindingQueryWork.integration.test.ts`
+     red on both). The lateral runs for the page's rows only, one keyed lookup each.
+   - **Population vs. `GET /fleet/findings/:id`.** The drawer's endpoint lists Quick Support and
+     decommissioned members; the list does not (decommissioned with `includeDecommissioned`).
+     Neither shows a parked device. Otherwise the members, their source and times, and their order
+     are equal for partner, organization and site-restricted callers
+     (`deviceListFleetFindingProjection.integration.test.ts`).
+   - **Tenancy: what it reads.**
+
+     | Table | RLS shape | How the projection reaches it |
+     |---|---|---|
+     | `devices` | org axis (forced) | the base statement; the projection adds no `devices` row |
+     | `fleet_findings` | org axis, `breeze_has_org_access(org_id)`, forced (`migrations/2026-08-16-fleet-hygiene-findings.sql`) | by `ff.id = findingId`, only to pin a member row to the finding's organization |
+     | `fleet_finding_devices` | org axis, forced (same migration) | rows of `findingId` with `ffd.org_id = ff.org_id`, paired with a listed device by `(device_id, org_id)` |
+
+     Every value is paired with a device the list's `WHERE` already chose; the lateral yields at
+     most one row per device (primary key `(finding_id, device_id)`), and the filter and sort
+     subqueries add no row. `memberEvidence` (jsonb) is not read.
+   - No table, column, index, policy or registration change. No C6 benchmark case in this PR (the
+     plan-work test bounds each sort and filter); the owner decides whether the O1 run needs one.
 7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to
    SQL: `monitoring/MonitorDevicesTable`, `configurationPolicies/featureTabs/WakeStatusPanel`,
    `devices/time/DomainGroupView`.
@@ -1781,6 +1906,35 @@ timeout and an `EXPLAIN` of the sorted case in the benchmark, with competing ret
   SQL builder that both the compliance page and the projection use (so they agree by construction)
   and states the one edge where it differs from the JavaScript decoder; persisting outcomes is a
   later change if that edge matters.
+
+**W3a5 round (2026-12-15, #14079).** Own position first, then one independent `codex exec` read
+(`gpt-6.3-astra`, `high`, read-only) of the built design on three questions. Verdict: agree with
+changes.
+
+- **Projection and permission shape.** Both: the `admission` projection with `{ groupId }`, read
+  through the admissions route's own check (`groupAdmissionAccess.ts`) and `isReviewableGroup`, and one
+  answer (200, no state, a state filter that matches nothing) for an unknown id and for every refusal,
+  so the device list itself stays readable. The advisor's objection: "no state" does not tell "not in
+  the review list" from "no review list"; the web reads the review list's own endpoint for that, as
+  built.
+- **Admit and Dismiss on all matching.** Both: resolve a bounded set through `/devices/query/targets`
+  (read only), show the exact devices, then send exactly those ids with the resolved revision to
+  `POST /groups/:id/admissions`, which alone decides who may decide. A one-step query-and-decide
+  endpoint was rejected by both: it could decide on devices proposed after the person looked. Folded:
+  the confirmation's devices are now read in the statement that resolves the ids (one read, the
+  organization and site the scope matched), not a second read by id.
+- **The confirmation note.** Both: name the group rule's device-reported fields and list each device
+  with organization, site and enrollment time. Folded: each row also shows the start of the device id,
+  so devices with the same name, site and enrollment time can be told apart.
+
+**Where W3a5's advisor and the build differ** (kept, for the owner): a decision made after another
+person decided the same device (same group revision) replaces it, as on the old list; a dismissed
+device that has left the members, or a pinned device outside a site group's site, is offered Admit and
+answered `not_member` per device, as on the old list; an organization named in the hash that has no
+count narrows nothing, and the bar shows the unnarrowed state (the old list's rule); the group row is
+read once per request, before the page, and not again for it: a rule saved between the two reads is
+caught by the decision's revision check, and the page's rows stay within the caller's own scope
+whatever the group row says.
 
 ## Owner rulings (2026-12-13)
 

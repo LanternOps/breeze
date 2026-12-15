@@ -7,7 +7,10 @@
  * Reads, in sequence, never concurrently:
  *   1. the references the request names, one read (only when it names a
  *      group in `scope.groupIds` or a `groupId` condition, or includes a
- *      projection whose args need a check, such as a `patch` ring);
+ *      projection whose args need a check, such as a `patch` ring). A
+ *      projection whose args must be read before its SQL is known
+ *      (`admission`: the group, its access and its rule) adds its own
+ *      bounded read here;
  *   2. the page, one statement (per-row fields come from one-to-one joins and
  *      laterals evaluated for the page's rows only);
  *   3. the reachability of the page's network rows (only when the page holds
@@ -40,6 +43,7 @@ import {
   withFilterStatementTimeout,
   type FilterQueryTx,
 } from '../filterEngine';
+import { runOnDbTransaction } from '../../db';
 import { pgErrorCode } from '../../utils/pgErrors';
 import {
   assetBranchWhere,
@@ -59,6 +63,7 @@ import {
   projectionColumns,
   readProjections,
   type CompiledDeviceListProjections,
+  type ResolvedProjectionArgs,
 } from './projections/compile';
 import {
   agentRowColumns,
@@ -106,8 +111,9 @@ export function compileDeviceListQuery(
   auth: DeviceListAuth,
   permissions: DeviceListPermissions,
   query: DeviceListQueryInput,
+  resolved?: ResolvedProjectionArgs,
 ): CompiledDeviceListQuery {
-  const projections = compileDeviceListProjections(query.include);
+  const projections = compileDeviceListProjections(query.include, resolved);
   if (query.filter) validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys()));
   const classes = classesOf(query.class);
   const order: CompiledDeviceListQuery['order'] = query.class === 'agent'
@@ -132,6 +138,33 @@ export function compileDeviceListQuery(
     groupIds: requestedGroupIds(query.scope.groupIds, query.filter),
     projections,
   };
+}
+
+/**
+ * The compiled query, ready to read: everything checked before any statement
+ * (`compileDeviceListQuery`), the references the request names checked in the
+ * first read ({@link assertCompiledGroupsReadable}), and the projections whose
+ * args must be read first (`admission`) compiled with what the caller may read.
+ * Every consumer of the list's matching set starts here (the list, the targets,
+ * the export), so each has the same set. Narrow or strip the result, never a
+ * query compiled before it.
+ */
+export async function prepareDeviceListQuery(
+  auth: DeviceListAuth,
+  permissions: DeviceListPermissions,
+  query: DeviceListQueryInput,
+  deadline: number,
+  clock: () => number,
+): Promise<CompiledDeviceListQuery> {
+  const compiled = compileDeviceListQuery(auth, permissions, query);
+  await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
+  const { argResolvers } = compiled.projections;
+  if (argResolvers.length === 0) return compiled;
+  const resolved = new Map<string, unknown>();
+  for (const { name, resolve } of argResolvers) {
+    resolved.set(name, await boundedRead(deadline, clock, (tx) => runOnDbTransaction(tx, () => resolve(auth, permissions))));
+  }
+  return compileDeviceListQuery(auth, permissions, query, resolved);
 }
 
 /** The compiled query with one more condition ANDed into each named branch (targets, export). */
@@ -205,9 +238,7 @@ export async function runDeviceListQuery(
 ): Promise<DeviceListPage> {
   const clock = options.clock ?? Date.now;
   const deadline = clock() + DEVICE_LIST_REQUEST_DEADLINE_MS;
-  const compiled = compileDeviceListQuery(auth, permissions, query);
-
-  await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
+  const compiled = await prepareDeviceListQuery(auth, permissions, query, deadline, clock);
 
   let data: DeviceSummary[] = [];
   if (!options.countOnly) {

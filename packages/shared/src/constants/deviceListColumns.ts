@@ -3,6 +3,8 @@
 // apps/web/src/components/devices/columnVisibility.ts (same order); a web test
 // keeps the two equal.
 
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
+
 export const DEVICE_LIST_COLUMN_IDS = [
   'hostname',
   'class',
@@ -203,6 +205,17 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'managementPosture.status',
   'managementPosture.version',
   'managementPosture.scannedAt',
+  'onedrive.signedIn',
+  'onedrive.filesOnDemandOn',
+  'onedrive.kfmRedirected',
+  'onedrive.mountedCount',
+  'onedrive.entitledCount',
+  'onedrive.driftCount',
+  'onedrive.lastReportedAt',
+  'fleetFinding.lastSeenAt',
+  'fleetFinding.firstSeenAt',
+  'fleetFinding.sourceKind',
+  ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
   'oemUpdate.state',
   'oemUpdate.lane',
   'oemUpdate.lastAttemptAt',
