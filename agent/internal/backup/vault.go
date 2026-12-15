@@ -288,7 +288,10 @@ func (v *VaultManager) checkVaultSegment(key, partPath string) error {
 		return err
 	}
 	if err := manifestsource.DownloadPlain(v.vault, key, dst, info.Size()); err != nil {
-		return fmt.Errorf("%w: check vault segment %s: %w", manifestsource.ErrInvalid, key, err)
+		if errors.Is(err, providers.ErrDownloadLimit) || errors.Is(err, providers.ErrObjectNotFound) {
+			return fmt.Errorf("%w: check vault segment %s: %w", manifestsource.ErrInvalid, key, err)
+		}
+		return fmt.Errorf("check vault segment %s: %w", key, err)
 	}
 	digest, err := SHA256File(dst)
 	if err != nil {

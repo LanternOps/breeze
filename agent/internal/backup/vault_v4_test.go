@@ -3,6 +3,8 @@ package backup
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -161,4 +163,16 @@ func TestVaultV4ReservedParts(t *testing.T) {
 			t.Fatalf("lost repaired segment on rollback: %v", err)
 		}
 	})
+}
+
+func TestVaultSegmentTransport(t *testing.T) {
+	p := &manifestProbe{partErr: errors.New("offline")}
+	v := VaultManager{vault: p}
+	dst := filepath.Join(t.TempDir(), "part")
+	if err := os.WriteFile(dst, []byte("a"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.checkVaultSegment("part", dst); !errors.Is(err, p.partErr) || strings.Contains(err.Error(), "manifest_v4_invalid") {
+		t.Fatal(err)
+	}
 }

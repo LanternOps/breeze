@@ -153,6 +153,10 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	}
 	manifest, manifestSHA256, manifestWarnings, err := downloadManifest(ctx, cfg.SnapshotID, provider, cfg.Integrity)
 	if err != nil {
+		if providers.IsManifestDiskFull(err) {
+			result.Error = err.Error()
+			return result, err
+		}
 		result.Error = fmt.Sprintf("failed to download manifest: %s", err.Error())
 		result.Code = integrity.FailureCode(err)
 		if errors.Is(err, manifestsource.ErrInvalid) {
@@ -480,32 +484,56 @@ func restoreSourcePath(file manifestFile) string {
 // still compares the same digest with the file index afterwards. Without an
 // attested expectation the download is exactly the one it has always been.
 func downloadManifest(ctx context.Context, snapshotID string, provider providers.BackupProvider, e *integrity.Expectation) (*snapshotManifest, string, []string, error) {
-	if !e.Attested() {
-		m, sum, err := downloadManifestUnchecked(ctx, snapshotID, provider)
-		return m, sum, nil, err
+	return readRecoveryManifest(ctx, snapshotID, provider, e, false)
+}
+
+func readRecoveryManifest(ctx context.Context, snapshotID string, provider providers.BackupProvider, e *integrity.Expectation, forScope bool) (*snapshotManifest, string, []string, error) {
+	opts := manifestsource.Options{Key: path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)}
+	pattern, suffix := "bmr-manifest-*.json", ""
+	if forScope {
+		opts.Key = "snapshots/" + snapshotID + "/manifest.json"
+		pattern, suffix = "bmr-scope-manifest-*.json", " for scope check"
 	}
-	return readRecoveryManifest(ctx, snapshotID, provider, e)
-}
 
-// downloadManifestUnchecked is the manifest download used when the server
-// sent no attested expectation.
-func downloadManifestUnchecked(ctx context.Context, snapshotID string, provider providers.BackupProvider) (*snapshotManifest, string, error) {
-	m, sum, _, err := readRecoveryManifest(ctx, snapshotID, provider, nil)
-	return m, sum, err
-}
-
-func readRecoveryManifest(ctx context.Context, snapshotID string, provider providers.BackupProvider, e *integrity.Expectation) (*snapshotManifest, string, []string, error) {
-	src, warnings, err := OpenRecoveryManifest(ctx, provider, snapshotID, e)
-	if err != nil {
-		if e.Attested() {
-			return nil, "", nil, fmt.Errorf("bmr: manifest integrity check: %w", err)
+	// Keep the unchecked download and its stage-specific diagnostics. Once
+	// Download succeeds, any local open/hash failure is a read error.
+	stage := "manifest integrity check"
+	if !e.Attested() {
+		opts.FetchRoot = func(key, dir string) (string, error) {
+			stage = "create temp file"
+			tmp, err := os.CreateTemp(dir, pattern)
+			if err != nil {
+				return "", err
+			}
+			_ = tmp.Close()
+			stage = "download manifest" + suffix
+			if err := provider.Download(key, tmp.Name()); err != nil {
+				_ = os.Remove(tmp.Name())
+				return "", err
+			}
+			stage = "read manifest" + suffix
+			return tmp.Name(), nil
 		}
-		return nil, "", nil, fmt.Errorf("bmr: download manifest: %w", err)
+	}
+	src, warnings, err := openRecoveryManifest(ctx, provider, snapshotID, e, opts)
+	if err != nil {
+		if providers.IsManifestDiskFull(err) || errors.Is(err, manifestsource.ErrInvalid) {
+			return nil, "", nil, err
+		}
+		return nil, "", nil, fmt.Errorf("bmr: %s: %w", stage, err)
 	}
 	defer src.Close()
 	var manifest snapshotManifest
 	if err := manifestsource.Decode(src, &manifest, &manifest.Files); err != nil {
-		return nil, "", nil, fmt.Errorf("bmr: decode manifest: %w", err)
+		if providers.IsManifestDiskFull(err) {
+			return nil, "", nil, err
+		}
+		if src.Format == "single" {
+			if _, ok := errors.AsType[*os.PathError](err); ok {
+				return nil, "", nil, fmt.Errorf("bmr: %s: %w", stage, err)
+			}
+		}
+		return nil, "", nil, fmt.Errorf("bmr: decode manifest%s: %w", suffix, err)
 	}
 	return &manifest, src.Root.SHA256, warnings, nil
 }
@@ -515,13 +543,14 @@ func readRecoveryManifest(ctx context.Context, snapshotID string, provider provi
 // even when the files come from segments. The caller must close the source.
 func OpenRecoveryManifest(ctx context.Context, provider providers.BackupProvider, snapshotID string, e *integrity.Expectation) (*manifestsource.ManifestSource, []string, error) {
 	opts := manifestsource.Options{Key: path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)}
+	return openRecoveryManifest(ctx, provider, snapshotID, e, opts)
+}
+
+func openRecoveryManifest(ctx context.Context, provider providers.BackupProvider, snapshotID string, e *integrity.Expectation, opts manifestsource.Options) (*manifestsource.ManifestSource, []string, error) {
 	var warnings []string
 	if e.Attested() {
 		opts.FetchRoot = func(key, dir string) (string, error) {
-			dl := func(ctx context.Context, p providers.BackupProvider, k, dst string) error {
-				return manifestsource.Download(ctx, p, k, dst, manifestsource.SingleBytes)
-			}
-			file, w, err := integrity.DownloadVerifiedControlObjectVia(ctx, dl, provider, e, integrity.RoleManifest, key, dir)
+			file, w, err := integrity.DownloadVerifiedControlObject(ctx, provider, e, integrity.RoleManifest, key, dir)
 			warnings = w
 			return file, err
 		}

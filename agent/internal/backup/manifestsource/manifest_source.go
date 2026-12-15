@@ -20,6 +20,16 @@ var (
 	ErrRootMismatch = errors.New("manifest digest or size mismatch")
 )
 
+type rootMismatch struct {
+	Got, Expected providers.UploadDigest
+	Key           string
+}
+
+func (e *rootMismatch) Error() string {
+	return fmt.Sprintf("manifest %s is %d bytes with SHA-256 %s, attested as %d bytes with %s", e.Key, e.Got.Size, e.Got.SHA256, e.Expected.Size, e.Expected.SHA256)
+}
+func (e *rootMismatch) Unwrap() error { return ErrRootMismatch }
+
 type readError struct {
 	kind  string
 	cause error
@@ -38,7 +48,7 @@ func Kind(err error) string {
 
 func failure(kind string, err error, v4 bool) error {
 	e := &readError{kind, err}
-	if v4 {
+	if v4 && kind != "transport" && kind != "not_found" {
 		return fmt.Errorf("%w: %s: %w", ErrInvalid, kind, e)
 	}
 	return e
@@ -62,12 +72,15 @@ func downloadError(err error, segment bool) error {
 }
 
 type Options struct {
-	Limits   Limits
-	Expected *providers.UploadDigest
+	// RootDir is the original download location (empty means OS temp).
+	RootDir string
+	// StagingDir overrides the configured staging parent for v4 assembly only.
+	StagingDir string
+	Limits     Limits
+	Expected   *providers.UploadDigest
 	// Key preserves the exact spelling returned by a listing.
 	Key string
-	// FetchRoot lets integrity own attestation and vault retry. It must use
-	// Download for each attempt, before the attestation check.
+	// FetchRoot lets integrity own attestation and vault retry. Close removes the returned file.
 	FetchRoot func(key, dir string) (string, error)
 	// FetchPart preserves the caller's cancellation and stall policy.
 	FetchPart func(key, dst string, limit int64) error
@@ -140,7 +153,7 @@ func checkSize(dst string, limit int64) error {
 	if !info.Mode().IsRegular() {
 		return errors.New("manifest download is not a regular file")
 	}
-	if info.Size() > limit {
+	if limit >= 0 && info.Size() > limit {
 		return providers.ErrDownloadLimit
 	}
 	return nil
@@ -166,36 +179,41 @@ func digest(f *os.File) (providers.UploadDigest, error) {
 // OpenManifest binds the root before classification. Read and File finish
 // all checks before exposing even one logical byte. The caller owns Close.
 func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSource, error) {
-	dir, cleanup, err := providers.ManifestSpool()
-	if err != nil {
-		return nil, failure("transport", err, false)
-	}
+	var err error
 	canonical := "snapshots/" + id + "/manifest.json"
 	key := o.Key
 	if key == "" {
 		key = canonical
 	}
-	s := &ManifestSource{Format: "single", RootKey: key, dir: dir, cleanup: cleanup, opts: o}
+	s := &ManifestSource{Format: "single", RootKey: key, opts: o}
+	s.cleanup = func() {
+		if s.RootPath != "" {
+			_ = os.Remove(s.RootPath)
+		}
+	}
 	success := false
 	defer func() {
 		if !success {
 			s.Close()
 		}
 	}()
-	limit := bound(o.Limits.SingleBytes, SingleBytes)
 	if o.FetchRoot != nil {
-		s.RootPath, err = o.FetchRoot(key, dir)
+		s.RootPath, err = o.FetchRoot(key, o.RootDir)
 	} else {
-		s.RootPath, err = newFile(dir)
+		s.RootPath, err = newFile(o.RootDir)
 		if err == nil {
-			err = DownloadPlain(p, key, s.RootPath, limit)
+			err = p.Download(key, s.RootPath)
 		}
 	}
 	if err == nil {
-		err = checkSize(s.RootPath, limit)
+		err = checkSize(s.RootPath, -1)
 	}
 	if err != nil {
-		return nil, downloadError(err, false)
+		dir := o.RootDir
+		if dir == "" {
+			dir = os.TempDir()
+		}
+		return nil, downloadError(providers.ManifestWriteError(dir, 1, err), false)
 	}
 	s.file, err = os.Open(s.RootPath)
 	if err != nil {
@@ -206,7 +224,7 @@ func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSo
 		return nil, failure("transport", err, false)
 	}
 	if o.Expected != nil && s.Root != *o.Expected {
-		return nil, failure("transport", fmt.Errorf("%w: %s is %d bytes with SHA-256 %s, attested as %d bytes with %s", ErrRootMismatch, key, s.Root.Size, s.Root.SHA256, o.Expected.Size, o.Expected.SHA256), false)
+		return nil, &rootMismatch{Got: s.Root, Expected: *o.Expected, Key: key}
 	}
 	if s.Root.Size <= bound(o.Limits.RootBytes, rootBytes) {
 		data, err := io.ReadAll(io.LimitReader(s.file, s.Root.Size))
@@ -220,6 +238,9 @@ func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSo
 		if err != nil {
 			return nil, err
 		}
+	}
+	if s.doc == nil && o.Limits.SingleBytes > 0 && s.Root.Size > o.Limits.SingleBytes {
+		return nil, downloadError(providers.ErrDownloadLimit, false)
 	}
 	if s.doc != nil {
 		// Only the snapshot's own root can authorize reads from its parts
@@ -268,6 +289,13 @@ func (s *ManifestSource) File() (*os.File, error) {
 }
 
 func (s *ManifestSource) assemble() (*os.File, error) {
+	dir, release, err := providers.ManifestSpool(s.opts.StagingDir)
+	if err != nil {
+		return nil, failure("transport", providers.ManifestWriteError(dir, s.doc.DecodedBytes, err), true)
+	}
+	s.dir = dir
+	removeRoot := s.cleanup
+	s.cleanup = func() { release(); removeRoot() }
 	var stored int64
 	for _, p := range s.doc.Parts {
 		if s.opts.KeepParts {
@@ -281,7 +309,7 @@ func (s *ManifestSource) assemble() (*os.File, error) {
 	}
 	f, err := os.CreateTemp(s.dir, "logical-")
 	if err != nil {
-		return nil, failure("transport", err, true)
+		return nil, failure("transport", providers.ManifestWriteError(s.dir, s.doc.DecodedBytes, err), true)
 	}
 	h := sha256.New()
 	out := io.MultiWriter(f, h)
@@ -296,7 +324,7 @@ func (s *ManifestSource) assemble() (*os.File, error) {
 		}
 	}
 	if err := f.Close(); err != nil {
-		return nil, failure("transport", err, true)
+		return nil, failure("transport", providers.ManifestWriteError(s.dir, s.doc.DecodedBytes, err), true)
 	}
 	f, err = os.Open(f.Name())
 	if err != nil {
@@ -313,6 +341,9 @@ func (s *ManifestSource) assemble() (*os.File, error) {
 	}
 	if err := countEntries(f, s.doc.Entries); err != nil {
 		_ = f.Close()
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			return nil, failure("transport", err, true)
+		}
 		return nil, failure("logical_mismatch", err, true)
 	}
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
@@ -325,7 +356,7 @@ func (s *ManifestSource) assemble() (*os.File, error) {
 func (s *ManifestSource) unpack(key string, p part, out io.Writer) error {
 	dst, err := newFile(s.dir)
 	if err != nil {
-		return failure("transport", err, true)
+		return failure("transport", providers.ManifestWriteError(s.dir, p.Bytes, err), true)
 	}
 	if !s.opts.KeepParts {
 		defer func() { _ = os.Remove(dst) }()
@@ -366,7 +397,10 @@ func (s *ManifestSource) unpack(key string, p part, out io.Writer) error {
 func decompress(src io.Reader, out io.Writer, n int64) error {
 	b := bufio.NewReader(src)
 	header, err := b.Peek(10)
-	if err != nil || header[3] != 0 || string(header[4:8]) != "\x00\x00\x00\x00" {
+	if err != nil {
+		return err
+	}
+	if header[3] != 0 || string(header[4:8]) != "\x00\x00\x00\x00" {
 		return errors.New("invalid gzip header")
 	}
 	gz, err := gzip.NewReader(b)
@@ -380,7 +414,9 @@ func decompress(src io.Reader, out io.Writer, n int64) error {
 	}
 	if err == nil {
 		var extra [1]byte
-		if more, probeErr := io.ReadFull(gz, extra[:]); more != 0 || probeErr != io.EOF {
+		if more, probeErr := io.ReadFull(gz, extra[:]); probeErr != nil && probeErr != io.EOF {
+			err = probeErr
+		} else if more != 0 || probeErr != io.EOF {
 			err = errors.New("invalid gzip trailer or excess decoded bytes")
 		}
 	}
@@ -391,7 +427,9 @@ func decompress(src io.Reader, out io.Writer, n int64) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if _, err := b.ReadByte(); err != io.EOF {
+	if _, err := b.ReadByte(); err != nil && err != io.EOF {
+		return err
+	} else if err != io.EOF {
 		return errors.New("trailing gzip data")
 	}
 	return nil

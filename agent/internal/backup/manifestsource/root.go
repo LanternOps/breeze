@@ -10,12 +10,11 @@ import (
 )
 
 const (
-	SingleBytes int64 = 2 << 30
-	rootBytes         = 1 << 20
-	maxParts          = 512
-	partBytes         = 32 << 20
-	storedBytes       = 33 << 20
-	totalBytes        = 16 << 30
+	rootBytes   = 1 << 20
+	maxParts    = 512
+	partBytes   = 32 << 20
+	storedBytes = 33 << 20
+	totalBytes  = 16 << 30
 )
 
 // Limits can only lower the production bounds. Shared test vectors use a

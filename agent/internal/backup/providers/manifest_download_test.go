@@ -53,7 +53,7 @@ func TestManifestSpoolCrash(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	a, releaseA, err := ManifestSpool()
+	a, releaseA, err := ManifestSpool("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestManifestSpoolCrash(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stale, "crashed"), []byte("private"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, releaseB, err := ManifestSpool()
+	_, releaseB, err := ManifestSpool("")
 	if err != nil {
 		t.Fatal(err)
 	}

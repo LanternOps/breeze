@@ -3,6 +3,8 @@ package backup
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -13,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -89,6 +92,14 @@ func makeVectors(t *testing.T) []vector {
 	single.Limits = map[string]int64{"singleBytes": 10}
 	bad(single, "too_large", "too_large")
 	v := one
+	v.Name = "v4_ignores_single_limit"
+	v.Limits = single.Limits
+	vs = append(vs, v)
+	// Leave all hashes, sizes and the sum correct. Only the required cut differs.
+	v = vs[1]
+	v.Limits = map[string]int64{"partDecodedBytes": v.Limits["partDecodedBytes"] + 1}
+	bad(v, "short_non_final", "root_invalid")
+	v = one
 	v.Limits = map[string]int64{"totalDecodedBytes": 10}
 	bad(v, "over_limit", "over_limit")
 	v = one
@@ -101,11 +112,17 @@ func makeVectors(t *testing.T) []vector {
 		{"second_member", "segment_decode", func(b []byte) []byte { return append(b, b...) }},
 		{"trailing", "segment_decode", func(b []byte) []byte { return append(b, 0) }},
 		{"mtime", "segment_decode", func(b []byte) []byte { b[4] = 1; return b }},
+		{"fname", "segment_decode", func(b []byte) []byte {
+			b[3] = 8
+			return append(append(b[:10:10], 'x', 0), b[10:]...)
+		}},
 	} {
 		bad(segmentVector(t, tc.name, doc, 1, 0, tc.change), tc.name, tc.kind)
 	}
 	for _, tc := range []struct{ name, kind, from, to string }{
 		{"unknown", "root_invalid", `"id"`, `"x":0,"id"`},
+		{"duplicate_key", "root_invalid", `"ordinal":0`, `"ordinal":0,"ordinal":0`},
+		{"invalid_utf8", "root_invalid", "s1", "s\xff"},
 		{"ordinal", "root_invalid", `"ordinal":0`, `"ordinal":1`},
 		{"fraction", "root_invalid", `"entries":1`, `"entries":1.0`},
 		{"entries", "logical_mismatch", `"entries":1`, `"entries":2`},
@@ -366,5 +383,150 @@ func TestV4LegacyReadersRejectRoot(t *testing.T) {
 	err := json.Unmarshal(v.Root, &snap)
 	if e, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok || e.Field != "files" {
 		t.Fatalf("legacy unmarshal returned %v", err)
+	}
+}
+
+// A provider with a reduced stand-in for the old 2 GiB ceiling. A legacy
+// root must use Download even when the provider also supports bounded reads.
+type manifestProbe struct {
+	vectorStore
+	paths   []string
+	partErr error
+}
+
+func (p *manifestProbe) Download(key, dst string) error {
+	p.paths = append(p.paths, dst)
+	if key != vectorKey && p.partErr != nil {
+		return p.partErr
+	}
+	return p.vectorStore.Download(key, dst)
+}
+func (p *manifestProbe) DownloadLimited(_ context.Context, key, dst string, limit int64) error {
+	if p.partErr == nil && key == vectorKey && limit >= 0 && len(p.vectorStore[key]) > 16 {
+		return providers.ErrDownloadLimit
+	}
+	return p.Download(key, dst)
+}
+
+func TestLegacyManifestLocation(t *testing.T) {
+	doc := []byte(`{"id":"s1","files":[]}` + strings.Repeat(" ", 1<<20))
+	for _, mode := range []string{"restore", "verify", "resume"} {
+		t.Run(mode, func(t *testing.T) {
+			p := &manifestProbe{vectorStore: vectorStore{vectorKey: doc}}
+			dir := t.TempDir()
+			switch mode {
+			case "restore":
+				_, _, m, err := downloadVerifiedManifestRetained(t.Context(), p, "s1", dir, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer m.release()
+				got, err := os.ReadFile(m.file.Name())
+				if err != nil || len(p.paths) != 1 || !bytes.Equal(got, doc) || m.file.Name() != p.paths[0] || m.source.Root != digestBytes(doc) {
+					t.Fatal("retained bytes, file or digest changed", err)
+				}
+			case "verify":
+				_, _, failure, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{})
+				if err != nil || failure != "" {
+					t.Fatal(failure, err)
+				}
+			case "resume":
+				dir = os.TempDir()
+				_, got, err := fetchPublishedManifestWithDigest(t.Context(), p, "snapshots/s1")
+				if err != nil || got != digestBytes(doc) {
+					t.Fatal(got, err)
+				}
+			}
+			if len(p.paths) != 1 || filepath.Dir(p.paths[0]) != filepath.Clean(dir) {
+				t.Fatalf("downloads %q want once under %s", p.paths, dir)
+			}
+		})
+	}
+}
+
+func TestLegacyBaseReason(t *testing.T) {
+	data := []byte(`{"files":[]}`)
+	_, why := fetchServerOwnedBase(t.Context(), vectorStore{vectorKey: data}, "s1", "device", &BaseAttestation{ManifestKey: vectorKey, ManifestSize: 1, ManifestSHA256: "bad"})
+	want := fmt.Sprintf("%s: base manifest %s is %d bytes with SHA-256 %s, attested as 1 bytes with bad", BaseFallbackAttestationMismatch, vectorKey, len(data), vectorHash(data))
+	if why != want {
+		t.Fatalf("got %q want %q", why, want)
+	}
+}
+
+func TestManifestPartFailures(t *testing.T) {
+	for _, mode := range []string{"stall", "budget", "broker", "disk"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			p := &manifestProbe{vectorStore: makeVectors(t)[0].store(), partErr: errors.New("refused")}
+			opts := VerifyOptions{TimeBudget: time.Minute}
+			switch mode {
+			case "stall":
+				p.partErr = &downloadStallError{time.Second, 42, p.partErr}
+			case "budget":
+				cancel(errVerifyTimeBudget)
+			case "disk":
+				p.partErr = providers.CheckManifestSpace(t.TempDir(), 1<<62)
+			}
+			_, _, msg, code, err := downloadVerifyManifest(t.Context(), ctx, p, "s1", t.TempDir(), opts)
+			want := manifestDownloadError(ctx, opts, p.partErr)
+			if mode == "disk" {
+				want = p.partErr.Error()
+			}
+			if code != "" || err != nil || msg != want {
+				t.Errorf("verify %q %q %v want %q", code, msg, err, want)
+			}
+			r, err := RestoreFromSnapshot(p, RestoreConfig{SnapshotID: "s1", WorkRoot: t.TempDir(), TargetPath: t.TempDir()}, nil)
+			if err == nil || r.Code == "manifest_v4_invalid" || !errors.Is(err, p.partErr) || mode == "disk" && !strings.HasPrefix(err.Error(), "disk_full: ") {
+				t.Errorf("restore %q %v", r.Code, err)
+			}
+		})
+	}
+}
+
+func TestManifestStateUsesJournalTemp(t *testing.T) {
+	home, err := providers.ManifestHomeDir()
+	want, _ := journalHomeDirFn()
+	if err != nil || home != want || filepath.Dir(os.Getenv("HOME")) != filepath.Clean(os.TempDir()) || providers.ManifestDataDir() != filepath.Join(want, "data") {
+		t.Fatal("manifest state outside temporary journal home")
+	}
+}
+
+func TestLegacyWorkDirs(t *testing.T) {
+	for _, verify := range []bool{false, true} {
+		dir := t.TempDir()
+		p := &manifestProbe{vectorStore: vectorStore{vectorKey: []byte(`{"files":[]}`)}}
+		if verify {
+			_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", dir, VerifyOptions{})
+			if err != nil || msg != "" {
+				t.Fatal(msg, err)
+			}
+		} else if _, err := downloadManifest(p, "s1", dir); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.paths) != 1 || filepath.Dir(p.paths[0]) != dir {
+			t.Errorf("verify=%t: downloads %q want under %s", verify, p.paths, dir)
+		}
+	}
+}
+
+// Reuse TestMain's temporary journal home without changing workspace mode
+// (that mode is itself under test in this package).
+func init() {
+	// Also isolate code which consults the environment directly. The actual
+	// spool lives under TestMain's auto-cleaned directory.
+	home := filepath.Join(os.TempDir(), "backup-home-"+rand.Text())
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, home); err != nil {
+			panic(err)
+		}
+	}
+	providers.ManifestHomeDir = func() (string, error) { return journalHomeDirFn() }
+	providers.ManifestDataDir = func() string {
+		home, err := journalHomeDirFn()
+		if err != nil || home == "" {
+			panic("missing temporary manifest home")
+		}
+		return filepath.Join(home, "data")
 	}
 }

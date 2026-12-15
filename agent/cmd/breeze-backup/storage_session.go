@@ -304,3 +304,9 @@ func resolveBrokeredMSSQLArtifact(instance string, provider providers.BackupProv
 	}
 	return artifact, cleanup, append(warnings, fileWarnings...), nil
 }
+
+// The helper resolves backup_staging_dir once at startup. All readers,
+// including brokered reads without a manager, share that staging volume.
+func init() {
+	providers.ManifestStagingDir = func() string { return helperStagingDir }
+}

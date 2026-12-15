@@ -310,7 +310,7 @@ func unattestedVerifyWarnings(e *integrity.Expectation) []string {
 }
 
 // downloadVerifyManifest downloads and decodes the snapshot manifest for a
-// verify or test restore in the private manifest spool. A problem that
+// verify or test restore into workDir ("" = the OS temp dir). A problem that
 // ends the run with a failed result is returned as failure (the result's
 // Error); err is set only when the caller's ctx ended.
 func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
@@ -318,7 +318,7 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 		return nil, nil, err.Error(), "", nil
 	}
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	src, warnings, dlErr := openVerifiedManifest(runCtx, provider, snapshotID, manifestKey, opts.Integrity, true)
+	src, warnings, dlErr := openVerifiedManifest(runCtx, provider, snapshotID, manifestKey, workDir, opts.Integrity, true)
 	if dlErr == nil {
 		defer src.Close()
 		_, dlErr = src.File()
@@ -326,6 +326,9 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 	if dlErr != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, nil, "", "", ctxErr
+		}
+		if providers.IsManifestDiskFull(dlErr) {
+			return nil, nil, dlErr.Error(), "", nil
 		}
 		if endsVerifyRun(dlErr) {
 			return nil, nil, fmt.Sprintf("storage session ended before the snapshot manifest finished downloading: %v", dlErr), ResultCodeStorageSessionLost, nil

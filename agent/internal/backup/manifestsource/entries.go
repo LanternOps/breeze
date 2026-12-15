@@ -18,7 +18,9 @@ func countEntries(r io.Reader, want int64) error {
 	d := json.NewDecoder(input)
 	d.UseNumber()
 	invalid := errors.New("invalid logical file list or entry count")
-	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+	if tok, err := d.Token(); err != nil {
+		return err
+	} else if tok != json.Delim('{') {
 		return invalid
 	}
 	found := false
@@ -58,10 +60,14 @@ func countEntries(r io.Reader, want int64) error {
 			return err
 		}
 	}
-	if tok, err := d.Token(); err != nil || tok != json.Delim('}') || !found || want != 0 {
+	if tok, err := d.Token(); err != nil {
+		return err
+	} else if tok != json.Delim('}') || !found || want != 0 {
 		return invalid
 	}
-	if _, err := d.Token(); err != io.EOF || input.N == 0 {
+	if _, err := d.Token(); err != nil && err != io.EOF {
+		return err
+	} else if err != io.EOF || input.N == 0 {
 		return invalid
 	}
 	return nil

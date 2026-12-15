@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/storagesession"
 )
 
@@ -73,5 +75,22 @@ func TestProtocolVersionsThisBuildImplements(t *testing.T) {
 	}
 	if got["backupHypervCheckpointProtocolVersion"] != float64(1) || got["backupWriteProtocolVersion"] != float64(2) {
 		t.Fatalf("--protocol-info = %s, want backupHypervCheckpointProtocolVersion 1 and backupWriteProtocolVersion 2", buf.String())
+	}
+}
+
+func TestHelperManifestStaging(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	old := helperStagingDir
+	helperStagingDir = t.TempDir()
+	defer func() { helperStagingDir = old }()
+	slot, release, err := providers.ManifestSpool("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if filepath.Dir(slot) != filepath.Join(helperStagingDir, "manifest-reads") {
+		t.Fatalf("spool %s outside staging %s", slot, helperStagingDir)
 	}
 }

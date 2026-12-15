@@ -219,6 +219,9 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 				"snapshotId", cfg.SnapshotID, "error", err.Error())
 			return result, nil
 		}
+		if providers.IsManifestDiskFull(err) {
+			return result, err
+		}
 		result.Code = integrityResultCode(cfg.Integrity, err)
 		if errors.Is(err, manifestsource.ErrInvalid) {
 			result.Code = manifestsource.ErrInvalid.Error()
@@ -671,8 +674,8 @@ func (m *retainedManifest) release() {
 }
 
 // openVerifiedManifest retains the integrity package's vault retry and
-// attested key checks. Each attempt is bounded before integrity hashes it.
-func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider, id, key string, e *integrity.Expectation, watch bool) (*manifestsource.ManifestSource, []string, error) {
+// attested key checks. Only segment transfers have byte limits.
+func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider, id, key, workDir string, e *integrity.Expectation, watch bool) (*manifestsource.ManifestSource, []string, error) {
 	fetch := func(ctx context.Context, p providers.BackupProvider, key, dst string, limit int64) error {
 		if watch {
 			if _, ok := p.(providers.ContextDownloader); ok {
@@ -683,10 +686,11 @@ func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider
 		return manifestsource.DownloadPlain(p, key, dst, limit)
 	}
 	var warnings []string
-	src, err := manifestsource.OpenManifest(provider, id, manifestsource.Options{Key: key,
+	src, err := manifestsource.OpenManifest(provider, id, manifestsource.Options{Key: key, RootDir: workDir,
 		FetchRoot: func(key, dir string) (string, error) {
-			dl := func(ctx context.Context, p providers.BackupProvider, key, dst string) error {
-				return fetch(ctx, p, key, dst, manifestsource.SingleBytes)
+			dl := plainDownload
+			if watch {
+				dl = downloadWithStallTimeout
 			}
 			file, w, err := integrity.DownloadVerifiedControlObjectVia(ctx, dl, provider, e, integrity.RoleManifest, key, dir)
 			warnings = w
@@ -711,9 +715,9 @@ func (m manifestDownload) DownloadContext(ctx context.Context, key, dst string) 
 // pass. The caller must release it (on success; on error nothing is kept).
 func downloadVerifiedManifestRetained(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, e *integrity.Expectation, keep func(*SnapshotFile) bool) (*Snapshot, []string, *retainedManifest, error) {
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	src, warnings, err := openVerifiedManifest(ctx, provider, snapshotID, manifestKey, e, false)
+	src, warnings, err := openVerifiedManifest(ctx, provider, snapshotID, manifestKey, workRoot, e, false)
 	if err != nil {
-		if e.Attested() {
+		if e.Attested() || providers.IsManifestDiskFull(err) {
 			return nil, nil, nil, err
 		}
 		return nil, nil, nil, fmt.Errorf("download manifest: %w", err)
@@ -721,6 +725,9 @@ func downloadVerifiedManifestRetained(ctx context.Context, provider providers.Ba
 	f, err := src.File()
 	if err != nil {
 		src.Close()
+		if providers.IsManifestDiskFull(err) {
+			return nil, nil, nil, err
+		}
 		return nil, nil, nil, fmt.Errorf("download manifest: %w", err)
 	}
 	manifest := &retainedManifest{file: f, source: src}

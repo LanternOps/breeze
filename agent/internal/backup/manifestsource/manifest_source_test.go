@@ -2,9 +2,14 @@ package manifestsource
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -69,7 +74,7 @@ func TestRefusedAndInvalid(t *testing.T) {
 	}
 	defer src.Close()
 	var buf bytes.Buffer
-	if _, err = io.Copy(&buf, src); !errors.Is(err, ErrInvalid) || Kind(err) != "transport" || p.attempts != 1 || buf.Len() != 0 {
+	if _, err = io.Copy(&buf, src); errors.Is(err, ErrInvalid) || Kind(err) != "transport" || p.attempts != 1 || buf.Len() != 0 {
 		t.Fatal(err)
 	}
 }
@@ -160,5 +165,173 @@ func TestListedRootCannotRedirectSegmentReads(t *testing.T) {
 	}
 	if Kind(err) != "root_invalid" || p.attempts != 0 {
 		t.Fatalf("key not bound: %v, attempts %d", err, p.attempts)
+	}
+}
+
+func TestRootEncodingAndNonFinalLength(t *testing.T) {
+	// encoding/json replaces invalid UTF-8 with U+FFFD. Match that replacement
+	// in the requested id so the id comparison cannot mask a missing UTF-8 check.
+	const root = `{"id":"ID","formatVersion":4,"files":{"encoding":"gzip-snapshot-json-v1","entries":0,"decodedBytes":3,"decodedSha256":"HASH","parts":[{"ordinal":0,"bytes":30,"decodedBytes":2,"sha256":"HASH"},{"ordinal":1,"bytes":30,"decodedBytes":1,"sha256":"HASH"}]}}`
+	const id = "\uFFFD"
+	valid := strings.NewReplacer("HASH", strings.Repeat("a", 64), "ID", id).Replace(root)
+	for _, tc := range []struct {
+		name, data string
+		cut        int64
+		want       string
+	}{
+		{"valid", valid, 2, ""},
+		{"invalid_utf8", strings.Replace(valid, id, "\xff", 1), 2, "root_invalid"},
+		{"short_non_final", valid, 3, "root_invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := parseRoot([]byte(tc.data), id, Limits{PartDecodedBytes: tc.cut})
+			if Kind(err) != tc.want || (doc != nil) != (tc.want == "") {
+				t.Fatalf("want %q, got document %v, error %v", tc.want, doc, err)
+			}
+		})
+	}
+}
+
+type failedDisk struct{ err error }
+
+func (d failedDisk) Read([]byte) (int, error) { return 0, d.err }
+
+func TestManifestReadFailure(t *testing.T) {
+	disk := failedDisk{&os.PathError{Op: "read", Path: "logical", Err: errors.New("disk error")}}
+	if err := countEntries(disk, 0); !errors.Is(err, disk.err) {
+		t.Errorf("count lost disk error: %v", err)
+	}
+	if err := decompress(disk, io.Discard, 1); !errors.Is(err, disk.err) {
+		t.Errorf("gzip lost disk error: %v", err)
+	}
+}
+
+// Redirect both manifest state defaults for direct and indirect readers.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "manifestsource-*")
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, home); err != nil {
+			panic(err)
+		}
+	}
+	providers.ManifestDataDir = func() string { return filepath.Join(home, "data") }
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
+}
+
+func TestManifestState(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || providers.ManifestDataDir() != filepath.Join(home, "data") {
+		t.Fatal("manifest reads must use a temporary HOME and data dir")
+	}
+}
+
+func TestManifestSpoolPrivacy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permissions and HOME fallback")
+	}
+	if providers.ManifestDataDir() != filepath.Join(os.Getenv("HOME"), "data") {
+		t.Fatal("refusing to modify a non-test data dir")
+	}
+	t.Setenv("HOME", "")
+	if err := os.Unsetenv("HOME"); err != nil {
+		t.Fatal(err)
+	}
+	data := providers.ManifestDataDir()
+	if err := os.MkdirAll(data, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(data, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("single", func(t *testing.T) {
+		const logical = "{\"files\":[]}\n"
+		src, err := OpenManifest(&refusingStore{root: []byte(logical)}, "s1", Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer src.Close()
+		b, err := io.ReadAll(src)
+		want := providers.UploadDigest{Size: int64(len(logical)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(logical)))}
+		if err != nil || string(b) != logical || src.Root != want || filepath.Dir(src.RootPath) != filepath.Clean(os.TempDir()) {
+			t.Fatalf("single: %q %+v in %s: %v", b, src.Root, src.RootPath, err)
+		}
+	})
+
+	f, err := os.Open("../testdata/manifest-v4-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var v struct {
+		RootBase64 []byte
+		Parts      []struct{ StoredBase64 []byte }
+	}
+	dec := json.NewDecoder(f)
+	if _, err := dec.Token(); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&v); err != nil || len(v.Parts) != 1 {
+		t.Fatalf("expected one-part vector: %v", err)
+	}
+	for _, tc := range []string{"data", "staging", "helper", "group", "other", "symlink"} {
+		t.Run(tc, func(t *testing.T) {
+			dir, opts := data, Options{}
+			if tc != "data" {
+				dir = t.TempDir()
+				if tc == "helper" {
+					old := providers.ManifestStagingDir
+					providers.ManifestStagingDir = func() string { return dir }
+					t.Cleanup(func() { providers.ManifestStagingDir = old })
+				} else {
+					opts.StagingDir = dir
+				}
+				if err := os.Chmod(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			leaf := filepath.Join(dir, "manifest-reads")
+			switch tc {
+			case "group", "other":
+				if err := os.Mkdir(leaf, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(leaf, map[string]os.FileMode{"group": 0750, "other": 0705}[tc]); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				if err := os.Symlink(t.TempDir(), leaf); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts.FetchPart = func(_, dst string, _ int64) error { return os.WriteFile(dst, v.Parts[0].StoredBase64, 0600) }
+			src, err := OpenManifest(&refusingStore{root: v.RootBase64}, "s1", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer src.Close()
+			logical, err := src.File()
+			if tc == "group" || tc == "other" || tc == "symlink" {
+				if err == nil || Kind(err) != "transport" {
+					t.Fatalf("unsafe leaf: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if filepath.Dir(filepath.Dir(logical.Name())) != leaf {
+				t.Fatalf("spooled at %s, want under %s", logical.Name(), leaf)
+			}
+			for path, want := range map[string]os.FileMode{dir: 0755, leaf: 0700} {
+				if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != want {
+					t.Fatalf("expected %04o on %s: %v", want, path, err)
+				}
+			}
+		})
 	}
 }

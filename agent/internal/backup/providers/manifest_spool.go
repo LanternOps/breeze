@@ -6,40 +6,54 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
-// ManifestSpool uses the same state parent as resolveJournalDir(""). A
-// process lock per numbered slot allows concurrent reads, including a
-// retained restore, without cleaning another reader's files after a crash.
-func ManifestSpool() (string, func(), error) {
-	parent := config.GetDataDir()
-	if !config.UserWorkspaceActive() {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			parent = filepath.Join(home, ".breeze")
+var (
+	// ManifestStagingDir supplies the helper's default when a reader has no manager.
+	ManifestStagingDir = func() string { return "" }
+	// Tests redirect both defaults so reads cannot leave state on the host.
+	ManifestHomeDir = os.UserHomeDir
+	ManifestDataDir = config.GetDataDir
+)
+
+// ManifestSpool uses the journal's staging, home and data fallback order.
+// Only the manifest-reads leaf must be private. Installed agents commonly
+// have a 0755 data directory shared with other state. On a filesystem
+// error return the attempted leaf so disk-full diagnostics name the volume.
+func ManifestSpool(stagingDir string) (string, func(), error) {
+	parent := stagingDir
+	if strings.TrimSpace(parent) == "" {
+		parent = ManifestStagingDir()
+	}
+	if strings.TrimSpace(parent) == "" {
+		parent = ManifestDataDir()
+		if !config.UserWorkspaceActive() {
+			if home, err := ManifestHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+				parent = filepath.Join(home, ".breeze")
+			}
 		}
 	}
 	dir := filepath.Join(parent, "manifest-reads")
-	for _, p := range []string{parent, dir} {
-		if !filepath.IsAbs(p) {
-			return "", nil, errors.New("manifest state path must be absolute")
+	if !filepath.IsAbs(dir) {
+		return "", nil, errors.New("manifest state path must be absolute")
+	}
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		if err := securefs.EnsurePrivateDir(dir); err != nil {
+			return dir, nil, err
 		}
-		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
-			if err := securefs.EnsurePrivateDir(p); err != nil {
-				return "", nil, err
-			}
-		}
-		if err := securefs.CheckPrivateDir(p); err != nil {
-			return "", nil, fmt.Errorf("manifest state: %w", err)
-		}
+	}
+	if err := securefs.CheckPrivateDir(dir); err != nil {
+		return dir, nil, fmt.Errorf("manifest state: %w", err)
 	}
 	// Sweep every abandoned slot, even after a concurrent run is followed
 	// by a long series of serial runs. Never remove a live reader's slot.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", nil, err
+		return dir, nil, err
 	}
 	for _, entry := range entries {
 		i, err := strconv.ParseUint(entry.Name(), 10, 64)
@@ -49,13 +63,13 @@ func ManifestSpool() (string, func(), error) {
 		slot := filepath.Join(dir, entry.Name())
 		lock, err := trySlot(slot)
 		if err != nil {
-			return "", nil, err
+			return dir, nil, err
 		}
 		if lock != nil {
 			err = os.RemoveAll(slot)
 			_ = lock.Close()
 			if err != nil {
-				return "", nil, err
+				return dir, nil, err
 			}
 		}
 	}
@@ -63,7 +77,7 @@ func ManifestSpool() (string, func(), error) {
 		slot := filepath.Join(dir, strconv.Itoa(i))
 		lock, err := trySlot(slot)
 		if err != nil {
-			return "", nil, err
+			return dir, nil, err
 		}
 		if lock == nil {
 			continue
@@ -71,7 +85,7 @@ func ManifestSpool() (string, func(), error) {
 		cleanup := func() { _ = os.RemoveAll(slot); _ = lock.Close() }
 		if err := securefs.EnsurePrivateDir(slot); err != nil {
 			cleanup()
-			return "", nil, err
+			return dir, nil, err
 		}
 		return slot, cleanup, nil
 	}

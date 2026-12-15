@@ -160,7 +160,7 @@ func WidenScopeFromManifestVerified(ctx context.Context, provider providers.Back
 	if err := e.CheckSnapshot(snapshotID); err != nil {
 		return err
 	}
-	manifest, sha, _, err := downloadManifest(ctx, snapshotID, provider, e)
+	manifest, sha, _, err := readRecoveryManifest(ctx, snapshotID, provider, e, true)
 	if err != nil {
 		return err
 	}

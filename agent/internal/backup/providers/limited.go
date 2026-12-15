@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 )
 
 var ErrDownloadLimit = errors.New("download exceeds byte limit")
@@ -32,4 +33,10 @@ func CopyDownload(dst io.Writer, src io.Reader, limit int64) error {
 		return err
 	}
 	return nil
+}
+
+// IsManifestDiskFull identifies the operator-facing failure produced by
+// CheckManifestSpace and ManifestWriteError.
+func IsManifestDiskFull(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), "disk_full: ")
 }

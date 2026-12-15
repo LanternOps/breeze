@@ -66,7 +66,7 @@ func fetchLayout(ctx context.Context, provider providers.BackupProvider, snapsho
 func fetchManifest(ctx context.Context, provider providers.BackupProvider, snapshotID string, e *integrity.Expectation) (*backup.Snapshot, error) {
 	src, _, err := bmr.OpenRecoveryManifest(ctx, provider, snapshotID, e)
 	if err != nil {
-		if errors.Is(err, manifestsource.ErrInvalid) {
+		if providers.IsManifestDiskFull(err) || errors.Is(err, manifestsource.ErrInvalid) {
 			return nil, err
 		}
 		if code := integrity.FailureCode(err); code != "" {
@@ -80,6 +80,9 @@ func fetchManifest(ctx context.Context, provider providers.BackupProvider, snaps
 	defer src.Close()
 	var s backup.Snapshot
 	if err := manifestsource.Decode(src, &s, &s.Files); err != nil {
+		if providers.IsManifestDiskFull(err) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("decode manifest.json: %w", err)
 	}
 	return &s, nil
