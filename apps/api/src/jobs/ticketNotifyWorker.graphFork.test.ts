@@ -146,6 +146,38 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(sendNewMock).not.toHaveBeenCalled();
   });
 
+  // The compose adapter the worker hands the AI reply collector (the collector's
+  // own suite fakes compose). Text mode: the reply text is rendered, and the
+  // locked block is not added as well (the text ends with its disclosure line).
+  // Notice mode: the locked block is rendered and no reply text is.
+  it('AI reply compose adapter renders the reply text or the disclosure block, never neither', async () => {
+    const TICKET_ROW = { id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-1', ticketNumber: 'KQ-1', subject: 'Printer', submitterEmail: 'cust@x.com' };
+    const BLOCK = '<p data-breeze-ai-disclosure="1">AI-DISCLOSURE-BLOCK</p>';
+    const out: { text?: string; notice?: string; both?: string } = {};
+    selectMock
+      .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme', settings: {} }]).mockResolvedValueOnce([{ name: 'Acme Org' }])
+      .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme', settings: {} }]).mockResolvedValueOnce([{ name: 'Acme Org' }])
+      .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme', settings: {} }]).mockResolvedValueOnce([{ name: 'Acme Org' }]);
+    collectAiReplyEmailMock.mockImplementationOnce(async (_event: unknown, deps: { compose: (t: unknown, o: { bodyBeforeCta?: string; replyText?: string }) => Promise<{ html: string }> }) => {
+      out.text = (await deps.compose(TICKET_ROW, { replyText: 'AI-REPLY-TEXT <b>&' })).html;
+      out.notice = (await deps.compose(TICKET_ROW, { bodyBeforeCta: BLOCK })).html;
+      out.both = (await deps.compose(TICKET_ROW, { replyText: 'AI-REPLY-TEXT', bodyBeforeCta: BLOCK })).html;
+      return [];
+    });
+    await handleTicketEvent({
+      type: 'ticket.commented', ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: null, eventId: 'evt-ai-compose', payload: { commentId: 'c-1', isPublic: true, aiReplyIntentId: 'intent-1' },
+    } as never);
+
+    expect(out.text!.split('AI-REPLY-TEXT').length - 1).toBe(1);
+    expect(out.text).toContain('AI-REPLY-TEXT &lt;b&gt;&amp;'); // escaped
+    expect(out.text).not.toContain('AI-DISCLOSURE-BLOCK');
+    expect(out.notice!.split('AI-DISCLOSURE-BLOCK').length - 1).toBe(1);
+    expect(out.notice).not.toContain('AI-REPLY-TEXT');
+    expect(out.both!.split('AI-REPLY-TEXT').length - 1).toBe(1);
+    expect(out.both).not.toContain('AI-DISCLOSURE-BLOCK');
+  });
+
   it('appends the comment body on the Graph path when fullMessageReply is on, to the requester only', async () => {
     // Email-first replies W1 inverted this test (it was "does NOT append ... on the
     // Graph path"). The `!graphMailbox` gate is gone because the Graph draft's
