@@ -49,8 +49,8 @@ const ALL: Grant[] = [{ resource: '*', action: '*' }];
 function callerFor(token: string): Caller {
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   return {
-    list: (body, path = '/query') => app.request(`/devices${path}`, { method: 'POST', headers, body: JSON.stringify(body) }),
-    finding: (id) => app.request(`/fleet/findings/${id}`, { headers }),
+    list: async (body, path = '/query') => app.request(`/devices${path}`, { method: 'POST', headers, body: JSON.stringify(body) }),
+    finding: async (id) => app.request(`/fleet/findings/${id}`, { headers }),
   };
 }
 
