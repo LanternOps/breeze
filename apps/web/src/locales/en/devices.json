@@ -1797,12 +1797,17 @@
     "profiles": "profiles",
     "unlinkThisDevice": "Unlink this device",
     "removeLink": "Remove link",
+    "vmHostTitle": "VM host + guests",
+    "multibootTitle": "Linked boot profiles",
     "confirmDissolve": {
       "title": "Remove this link?",
       "message": "This ungroups all {{count}} linked devices. Each stays a fully managed endpoint with its own inventory and history — only the grouping is removed. You can re-link them later from the device list.",
       "confirm": "Remove link"
     },
     "profile": "Profile",
+    "role": "Role",
+    "roleHost": "Host",
+    "roleGuest": "Guest",
     "os": "OS",
     "status": "Status",
     "agent": "Agent",

@@ -1797,12 +1797,17 @@
     "profiles": "perfis",
     "unlinkThisDevice": "Desvincular este dispositivo",
     "removeLink": "Remover vínculo",
+    "vmHostTitle": "Host de VM + convidados",
+    "multibootTitle": "Perfis de inicialização vinculados",
     "confirmDissolve": {
       "title": "Remover este vínculo?",
       "message": "Isso desagrupa todos os {{count}} dispositivos vinculados. Cada um continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios — apenas o agrupamento é removido. Você pode vinculá-los novamente mais tarde na lista de dispositivos.",
       "confirm": "Remover vínculo"
     },
     "profile": "Perfil",
+    "role": "Função",
+    "roleHost": "Host",
+    "roleGuest": "Convidado",
     "os": "OS",
     "status": "Status",
     "agent": "Agente",

@@ -1797,12 +1797,17 @@
     "profiles": "profili",
     "unlinkThisDevice": "Scollega questo dispositivo",
     "removeLink": "Rimuovi collegamento",
+    "vmHostTitle": "Host VM + guest",
+    "multibootTitle": "Profili di avvio collegati",
     "confirmDissolve": {
       "title": "Rimuovere questo collegamento?",
       "message": "Questa operazione separa tutti i {{count}} dispositivi collegati. Ognuno resta un endpoint completamente gestito, con inventario e cronologia propri: viene rimosso solo il raggruppamento. Puoi ricollegarli in seguito dall'elenco dispositivi.",
       "confirm": "Rimuovi collegamento"
     },
     "profile": "Profilo",
+    "role": "Ruolo",
+    "roleHost": "Macchina host",
+    "roleGuest": "Ospite",
     "os": "OS",
     "status": "Stato",
     "agent": "Agent",

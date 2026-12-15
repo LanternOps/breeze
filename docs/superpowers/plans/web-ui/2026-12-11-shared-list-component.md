@@ -1206,6 +1206,14 @@ Per page:
   pass against the new list or are listed in the PR with a reason.
 - [ ] Implement; shrink each baseline the page leaves (Guard baselines per wave); PR §6 statement.
 
+As built for `DeviceLinkedProfilesTab` (#13866): `DeviceListView` takes `staticRows` (spec §3.2
+`staticSource`), an additive prop. The tab keeps its `GET /devices/:id/link-group` read and maps
+each member to a row; the list sorts and pages them in the browser, offers only `defaultColumns` and
+`extraColumns`, and leaves out the filter toolbar, class segment, Open in Devices, export and "select
+all matching". Advisor quorum (own position and one independent `codex exec` read): both chose the
+static source over a link-group scope on `POST /devices/query`, which would grow the shared query,
+validator, targets and export contracts for a list of at most ten rows.
+
 ### Execution split and parallelism (W5)
 
 Every page is file-disjoint: all five in parallel, one agent each. **Sonnet** for
