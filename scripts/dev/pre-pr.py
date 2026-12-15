@@ -32,6 +32,7 @@ CONTRACTS = [
     ".github/scripts/postgres-compat.test.mjs",
     ".github/scripts/pre-pr.test.mjs",
     ".github/scripts/prepare-ci-apt-sources.test.mjs",
+    ".github/scripts/prepare-integration.test.mjs",
     ".github/scripts/queue-selection.test.mjs",
     ".github/scripts/related-tests.test.mjs",
     ".github/scripts/retry-shard.test.mjs",

@@ -34,6 +34,10 @@ For test-writing conventions (Drizzle mock patterns, table-driven Go tests, vali
   - **A flake** (passes on the whole-shard retry): note it.
   - **To reproduce locally:** `BREEZE_TEST_PG_IMAGE=pgvector/pgvector:pg18 pnpm test-stack up`, then run the suite as usual. `PGDATA` is pinned to the tmpfs, so 18's moved default data directory cannot escape it.
 
+The eight Test API shards split the unit suite. The extra checks run once each. Shard 2 owns site-scope coverage and the RustFS storage smoke test. Shard 3 owns the non-UTC auth suite. Shard 1 runs the other contracts.
+
+CI and Postgres Compatibility both use `.github/scripts/prepare-integration.sh` on each integration runner. It overlaps the frozen install with the image pull and starts the two isolated stacks together. Both stacks must be ready and the install must succeed before testing. When comparing this setup with older runs, sum the old install and both stack startup steps.
+
 Matrix job K runs shards 2K−1 and 2K concurrently, each with its own Postgres and Redis containers. Open log group `integration-K-a` for the odd shard or `integration-K-b` for the even shard. Each retries independently and uploads its own flake report if the first attempt failed. A nonzero exit from either retry wrapper fails the step. Job 1 runs its follow-up checks against the odd shard’s database after both finish.
 
 ### Integration database resets
