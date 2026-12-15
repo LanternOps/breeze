@@ -5,6 +5,7 @@ import type { DeviceListQuery, DevicePageBulkActionId } from '@breeze/shared';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { handleActionError } from '@/lib/runAction';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -13,6 +14,7 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import { DeviceListView, type DeviceMatchingHandler } from '../devices/list/DeviceListView';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { showToast } from '../shared/Toast';
 import type { ActionTargets } from '../shared/list/types';
 import { PatchComplianceSummaryBar, EMPTY_SUMMARY, parseComplianceSummary, type ComplianceSummary } from './PatchComplianceSummaryBar';
 import { queuePatchInstall, queuePatchScan, type PatchInstallOutcome } from './patchBulkRequests';
@@ -108,7 +110,8 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
       if (!response.ok) throw new Error(`patch compliance summary failed: ${response.status}`);
       const data = (await response.json())?.data;
       if (seq !== summarySeq.current) return;
-      if (!data || typeof data !== 'object') throw new Error('patch compliance summary has no data');
+      // An answer without the total must not read as an empty fleet.
+      if (typeof data?.totalDevices !== 'number') throw new Error('patch compliance summary has no data');
       setSummary(parseComplianceSummary(data));
     } catch (err) {
       if (seq !== summarySeq.current) return;
@@ -147,10 +150,20 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [running, setRunning] = useState(false);
   const [install, setInstall] = useState<PatchInstallOutcome | null>(null);
-  // Job links of another organization's view do not open in this one.
+  // Devices chosen in another organization's view, or by another ring's counts,
+  // are not confirmed in this one; nor do the other view's job links open here.
+  useEffect(() => setPending(null), [currentOrgId, ringId]);
   useEffect(() => setInstall(null), [currentOrgId]);
 
+  // One request at a time: the rows stay ticked until it answers, and a second
+  // one would queue the same devices again.
+  const runningRef = useRef(false);
   const run = useCallback(async (id: DevicePageBulkActionId, deviceIds: string[]) => {
+    if (runningRef.current) {
+      showToast({ type: 'warning', message: stableT('patchComplianceView.install.busy') });
+      return;
+    }
+    runningRef.current = true;
     setRunning(true);
     try {
       if (id === 'patch-scan') {
@@ -161,10 +174,15 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
       if (!outcome) return;
       setInstall(outcome);
       refresh();
+    } catch (err) {
+      // The requests tell their own failures; this is a fault in the page.
+      console.error(`[patches] "${id}" failed`, err);
+      handleActionError(err, stableT('common:list.actionFailed'));
     } finally {
+      runningRef.current = false;
       setRunning(false);
     }
-  }, [refresh, t]);
+  }, [refresh, t, stableT]);
 
   const handleMatching = useCallback<DeviceMatchingHandler>(
     async (id, targets) => {
@@ -240,11 +258,11 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
         onExport={() => void handleExport()}
         onRefresh={refresh}
       />
-      {(summaryError ?? exportError) && (
-        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {summaryError ?? exportError}
+      {[summaryError, exportError].filter(Boolean).map((message) => (
+        <div key={message} role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+          {message}
         </div>
-      )}
+      ))}
       {exportSuccess && (
         <div role="status" className="rounded-md border border-green-500/40 bg-green-500/10 px-4 py-2 text-sm text-green-700">
           {exportSuccess}
@@ -287,10 +305,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
         <ConfirmDialog
           open
           onClose={() => setPending(null)}
-          onConfirm={() => {
-            setPending(null);
-            void run(pending.id, pending.deviceIds);
-          }}
+          onConfirm={() => void run(pending.id, pending.deviceIds).then(() => setPending(null))}
           title={t('patchComplianceView.confirm.title')}
           variant="warning"
           confirmLabel={pendingLabel}
@@ -327,10 +342,16 @@ function InstallResult({ outcome, orgNameOf, onOpenJob, onDismiss }: {
   const { t } = useTranslation('patches');
   const { noApprovedPatches, unavailable, decommissioned } = outcome.skipped;
   const oneJob = outcome.jobs.length === 1;
+  const notStarted = outcome.jobs.filter((job) => !job.enqueued).length;
   return (
     <div role="status" data-testid="patch-install-result" className="flex items-start gap-3 rounded-md border bg-muted/40 px-4 py-3 text-sm">
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="font-medium">{t('patchComplianceView.install.queued', { count: outcome.queued })}</p>
+        {outcome.queued > 0 && <p className="font-medium">{t('patchComplianceView.install.queued', { count: outcome.queued })}</p>}
+        {notStarted > 0 && (
+          <p className="font-medium text-destructive">
+            {t('patchComplianceView.install.notStarted', { count: notStarted, total: outcome.jobs.length })}
+          </p>
+        )}
         {noApprovedPatches > 0 && <p>{t('patchComplianceView.install.skippedNoApproved', { count: noApprovedPatches })}</p>}
         {unavailable > 0 && <p>{t('patchComplianceView.install.skippedUnavailable', { count: unavailable })}</p>}
         {decommissioned > 0 && <p>{t('patchComplianceView.install.skippedRemoved', { count: decommissioned })}</p>}

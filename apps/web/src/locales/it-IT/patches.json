@@ -205,7 +205,8 @@
       "failed": "Impossibile mettere in coda l’installazione delle patch",
       "noneQueued": "Nulla è stato messo in coda: nessuna patch approvata da installare sui dispositivi selezionati",
       "notStarted": "{{count}} job patch su {{total}} sono stati creati ma non ancora avviati. Breeze riprova automaticamente.",
-      "nothingApproved": "Nessuna patch approvata da installare"
+      "nothingApproved": "Nessuna patch approvata da installare",
+      "busy": "Una scansione o un’installazione di patch è ancora in fase di invio. Attendi che termini."
     }
   },
   "patchInstallHistory": {

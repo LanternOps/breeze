@@ -205,7 +205,8 @@
       "failed": "Falha ao enfileirar a instalação de patches",
       "noneQueued": "Nada foi enfileirado: nenhum patch aprovado para instalar nos dispositivos selecionados",
       "notStarted": "{{count}} de {{total}} trabalhos de patches foram criados, mas ainda não iniciados. O Breeze tenta de novo automaticamente.",
-      "nothingApproved": "Nenhum patch aprovado para instalar"
+      "nothingApproved": "Nenhum patch aprovado para instalar",
+      "busy": "Uma verificação ou instalação de patches ainda está sendo enviada. Aguarde a conclusão."
     }
   },
   "patchInstallHistory": {

@@ -210,6 +210,12 @@ describe('PatchComplianceView on the shared device list', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch patch data');
   });
 
+  it('a summary answer without a device total is a failure, not an empty fleet', async () => {
+    serve({ other: (url) => (url.startsWith('/patches/compliance') ? json({ data: {} }) : undefined) });
+    render(<PatchComplianceView ringId={null} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch patch data');
+  });
+
   it('View opens the device on its Patches tab', async () => {
     serve();
     render(<PatchComplianceView ringId={null} />);
@@ -273,7 +279,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
     tick(2);
     tick(3);
     const install = await screen.findByTestId(`${LIST}-bulk-action-patch-install`);
-    expect(install).toHaveAttribute('title', expect.stringMatching(/2 of 3/));
+    expect(install).toHaveAttribute('title', '2 of 3 selected will be skipped.');
     fireEvent.click(install);
     expect(callsTo(server, '/patches/install')).toHaveLength(0);
     expect(await screen.findByText('Install patches on 1 device in Alpha Org?')).toBeInTheDocument();
@@ -327,6 +333,30 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
   });
 });
 
+describe('PatchComplianceView: the confirmation while it runs', () => {
+  it('stays open and cannot be confirmed twice', async () => {
+    let finish: (res: Response) => void = () => {};
+    const sent = vi.fn();
+    serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 3 }), (url) => {
+      if (url !== '/patches/install') return url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] });
+      sent();
+      return new Promise<Response>((resolve) => { finish = resolve; });
+    });
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    const button = await screen.findByTestId('confirm-fleet-action');
+    fireEvent.click(button);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('confirm-fleet-action')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('confirm-fleet-action'));
+    await act(async () => finish(json(installAnswer())));
+    await waitFor(() => expect(screen.queryByTestId('confirm-fleet-action')).toBeNull());
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('PatchComplianceView: install results', () => {
   const install = async () => {
     await table();
@@ -376,6 +406,9 @@ describe('PatchComplianceView: install results', () => {
     const result = await screen.findByTestId('patch-install-result');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/not started yet/) }));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    // The toast goes; what stays on the page says the same, and claims no queued device.
+    expect(result).toHaveTextContent('1 of 1 patch jobs were created but not started yet');
+    expect(result).not.toHaveTextContent('Patch install queued');
     fireEvent.click(within(result).getByRole('button', { name: 'View results' }));
     expect(onOpenJob).toHaveBeenCalledWith(JOB_A);
   });
@@ -449,6 +482,50 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
     expect(await screen.findByTestId('patch-install-result')).toBeInTheDocument();
   });
 
+  it('Scan on "all matching" goes to the scan endpoint, never to install', async () => {
+    const server = serve({ total: 300, other: (url, body) =>
+      url === '/patches/scan'
+        ? json({ success: true, queuedCommandIds: ['c1', 'c2'], dispatchedCommandIds: [], failedDeviceIds: [] })
+        : answer({ 'patch-scan': ok, 'patch-install': ok })(url, body) });
+    render(<PatchComplianceView ringId={null} />);
+    await selectMatching();
+    const scan = await screen.findByTestId(`${LIST}-bulk-action-patch-scan`);
+    await waitFor(() => expect(scan).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(scan);
+    await screen.findByTestId(`${LIST}-matching-confirm`);
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(callsTo(server, '/patches/scan').map((c) => c.body)).toEqual([{ deviceIds: [uuid(1), uuid(77)] }]));
+    expect(callsTo(server, '/patches/install')).toHaveLength(0);
+  });
+
+  it('does not start a second install while one is being sent', async () => {
+    let finish: (res: Response) => void = () => {};
+    const sent = vi.fn();
+    const server = serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 300 }), (url, body) => {
+      if (url === '/patches/install') {
+        sent(body);
+        return new Promise<Response>((resolve) => { finish = resolve; });
+      }
+      return answer({ 'patch-scan': ok, 'patch-install': ok })(url, body)
+        ?? (url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] }));
+    });
+    render(<PatchComplianceView ringId={null} />);
+    const install = await selectMatching();
+    const confirm = async () => {
+      await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(install);
+      fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
+    };
+    await confirm();
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    await confirm();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+    expect(sent).toHaveBeenCalledTimes(1);
+    await act(async () => finish(json(installAnswer())));
+    expect(await screen.findByTestId('patch-install-result')).toBeInTheDocument();
+    expect(server.queries.length).toBeGreaterThan(1);
+  });
+
   it('over the cap, Install is disabled with the reason', async () => {
     const server = serve({ total: 5000, other: answer({ 'patch-scan': ok, 'patch-install': { eligible: 5000, overCap: true, blockReason: null } }) });
     render(<PatchComplianceView ringId={null} />);
@@ -483,5 +560,82 @@ describe('PatchComplianceView: a viewer without devices.execute', () => {
     await screen.findByTestId(`${LIST}-bulk`);
     expect(screen.queryByTestId(`${LIST}-bulk-action-patch-install`)).toBeNull();
     expect(screen.queryByTestId(`${LIST}-bulk-action-patch-scan`)).toBeNull();
+  });
+});
+
+describe('PatchComplianceView: changing organization or ring', () => {
+  const summaryCalls = (server: ReturnType<typeof serve>) => server.calls.filter((c) => c.url.startsWith('/patches/compliance?')).length;
+
+  it('drops a confirmation and the job links of the organization being left, and reads the new one', async () => {
+    const server = serve({ other: (url) => (url === '/patches/install' ? json(installAnswer()) : undefined) });
+    render(<PatchComplianceView ringId={null} onOpenJob={vi.fn()} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+    await screen.findByTestId('patch-install-result');
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    await screen.findByTestId('confirm-fleet-action');
+    const summaries = summaryCalls(server);
+
+    act(() => useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never));
+    await waitFor(() => expect(screen.queryByTestId('confirm-fleet-action')).toBeNull());
+    expect(screen.queryByTestId('patch-install-result')).toBeNull();
+    await waitFor(() => expect(lastQuery(server).scope).toEqual({ orgIds: [ORG_B] }));
+    await waitFor(() => expect(summaryCalls(server)).toBeGreaterThan(summaries));
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+    expect(callsTo(server, '/patches/install')).toHaveLength(1);
+  });
+
+  it('drops a confirmation when the ring changes: its devices were chosen by the other ring’s counts', async () => {
+    serve();
+    const { rerender } = render(<PatchComplianceView ringId="ring-1" />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    await screen.findByTestId('confirm-fleet-action');
+    rerender(<PatchComplianceView ringId="ring-2" />);
+    await waitFor(() => expect(screen.queryByTestId('confirm-fleet-action')).toBeNull());
+  });
+
+  it('reads the list and the summary again after a queued scan, not after a refused one', async () => {
+    let refuse = true;
+    const server = serve({ other: (url) => (url !== '/patches/scan' ? undefined
+      : refuse ? json({ error: 'Scan refused' }, 400)
+      : json({ success: true, queuedCommandIds: ['c1'], dispatchedCommandIds: [], failedDeviceIds: [] })) });
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    tick(1);
+    const scan = async () => {
+      fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
+      fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+    };
+    await waitFor(() => expect(summaryCalls(server)).toBe(1));
+    const queries = server.queries.length;
+    await scan();
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect([server.queries.length, summaryCalls(server)]).toEqual([queries, 1]);
+    refuse = false;
+    await scan();
+    await waitFor(() => expect(server.queries.length).toBeGreaterThan(queries));
+    await waitFor(() => expect(summaryCalls(server)).toBe(2));
+  });
+
+  it('installs on rows ticked on two pages', async () => {
+    const pages = [[device(1, { approved: 1, pending: 1, compliant: false })], [device(2, { failed: 1, pending: 1, compliant: false })]];
+    const server = serveDeviceList(fetchMock, (q) => ({ rows: pages[q.page - 1] ?? [], total: 100 }), (url) =>
+      url === '/patches/install' ? json(installAnswer()) : url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] }));
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    tick(1);
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findAllByText('host-2');
+    tick(2);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+    // The second has only a failed install: it can be tried again.
+    await waitFor(() => expect(callsTo(server, '/patches/install')[0]?.body).toEqual({ deviceIds: [uuid(1), uuid(2)] }));
   });
 });

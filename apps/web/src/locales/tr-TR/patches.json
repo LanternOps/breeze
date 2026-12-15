@@ -205,7 +205,8 @@
       "failed": "Yama kurulumu sıraya alınamadı",
       "noneQueued": "Hiçbir şey sıraya alınmadı: seçilen cihazlarda kurulacak onaylı yama yok",
       "notStarted": "{{total}} yama işinden {{count}} tanesi oluşturuldu ancak henüz başlatılmadı. Breeze otomatik olarak yeniden dener.",
-      "nothingApproved": "Kurulacak onaylı yama yok"
+      "nothingApproved": "Kurulacak onaylı yama yok",
+      "busy": "Bir yama taraması veya kurulumu hâlâ gönderiliyor. Bitmesini bekleyin."
     }
   },
   "patchInstallHistory": {

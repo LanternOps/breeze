@@ -496,6 +496,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     resolution: MatchingResolution;
   } | null>(null);
   const matchingSeq = useRef(0);
+  // Another organization, or other projection arguments: an answer still on its
+  // way, or waiting for the user's confirm, is of the set being left.
+  const contextKey = `${context.scope}:${context.orgId ?? ''}`;
+  useEffect(() => {
+    matchingSeq.current += 1;
+    setPendingMatching(null);
+  }, [contextKey, sourceKey]);
 
   const resolveMatching = async (action: DeviceAction, query: DeviceListQuery, excluded: string[]) => {
     if (!onMatchingTargetsRef.current || !isMatchingBulkAction(action.id)) {

@@ -205,7 +205,8 @@
       "failed": "Failed to queue the patch install",
       "noneQueued": "Nothing was queued: no approved patches to install on the selected devices",
       "notStarted": "{{count}} of {{total}} patch jobs were created but not started yet. Breeze retries them automatically.",
-      "nothingApproved": "No approved patches to install"
+      "nothingApproved": "No approved patches to install",
+      "busy": "A patch scan or install is still being sent. Wait for it to finish."
     }
   },
   "patchInstallHistory": {

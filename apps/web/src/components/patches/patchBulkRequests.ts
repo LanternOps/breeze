@@ -135,7 +135,7 @@ export interface PatchInstallJob {
 }
 
 export interface PatchInstallOutcome {
-  /** Devices whose patches are in a job. The job can still skip one (its update ring decides). */
+  /** Devices whose patches are in a job that started. The job can still skip one (its update ring decides). */
   queued: number;
   skipped: { noApprovedPatches: number; unavailable: number; decommissioned: number };
   /** One per organization. */
@@ -159,7 +159,7 @@ export function parsePatchInstallOutcome(body: unknown): PatchInstallOutcome | n
   }
   for (const result of body.results) {
     if (!isRecord(result)) return null;
-    if (result.outcome === 'queued') outcome.queued += 1;
+    if (result.outcome === 'queued') outcome.queued += result.enqueued === false ? 0 : 1; // else told per job
     else if (result.reason === 'noApprovedPatches') outcome.skipped.noApprovedPatches += 1;
     else if (result.reason === 'decommissioned') outcome.skipped.decommissioned += 1;
     else outcome.skipped.unavailable += 1; // not found, or outside the caller's sites

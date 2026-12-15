@@ -205,7 +205,8 @@
       "failed": "Die Patch-Installation konnte nicht in die Warteschlange eingereiht werden",
       "noneQueued": "Nichts eingereiht: Auf den ausgewählten Geräten gibt es keine freigegebenen Patches zu installieren",
       "notStarted": "{{count}} von {{total}} Patch-Jobs wurden erstellt, aber noch nicht gestartet. Breeze versucht es automatisch erneut.",
-      "nothingApproved": "Keine freigegebenen Patches zu installieren"
+      "nothingApproved": "Keine freigegebenen Patches zu installieren",
+      "busy": "Ein Patch-Scan oder eine Patch-Installation wird noch gesendet. Warten Sie, bis der Vorgang abgeschlossen ist."
     }
   },
   "patchInstallHistory": {

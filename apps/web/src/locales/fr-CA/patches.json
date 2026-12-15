@@ -205,7 +205,8 @@
       "failed": "Impossible de mettre l’installation des correctifs en file d’attente",
       "noneQueued": "Rien n’a été mis en file d’attente : aucun correctif approuvé à installer sur les appareils sélectionnés",
       "notStarted": "{{count}} tâches de correctifs sur {{total}} ont été créées, mais pas encore démarrées. Breeze réessaie automatiquement.",
-      "nothingApproved": "Aucun correctif approuvé à installer"
+      "nothingApproved": "Aucun correctif approuvé à installer",
+      "busy": "Une analyse ou une installation de correctifs est encore en cours d’envoi. Attendez qu’elle se termine."
     }
   },
   "patchInstallHistory": {

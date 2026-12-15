@@ -205,7 +205,8 @@
       "failed": "No se pudo poner en cola la instalación de parches",
       "noneQueued": "No se puso nada en cola: no hay parches aprobados para instalar en los dispositivos seleccionados",
       "notStarted": "{{count}} de {{total}} trabajos de parches se crearon, pero aún no se iniciaron. Breeze los reintenta automáticamente.",
-      "nothingApproved": "No hay parches aprobados para instalar"
+      "nothingApproved": "No hay parches aprobados para instalar",
+      "busy": "Todavía se está enviando un escaneo o una instalación de parches. Espere a que termine."
     }
   },
   "patchInstallHistory": {
