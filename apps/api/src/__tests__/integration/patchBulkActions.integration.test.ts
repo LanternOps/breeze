@@ -72,7 +72,7 @@ async function patchCaller(opts: {
   });
   return {
     userId: user.id,
-    post: (path, body) => app.request(`/api/v1/patches${path}`, {
+    post: async (path, body) => app.request(`/api/v1/patches${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
