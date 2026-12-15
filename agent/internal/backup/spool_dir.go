@@ -35,6 +35,10 @@ type fileSpool struct {
 	// holding the leaf may be writable by another account, which could
 	// rename the leaf or plant a symlink at its name after the check.
 	leaf, run *os.Root
+	// unpin releases securefs.PinDir on the leaf: on Windows the leaf
+	// cannot be renamed or deleted while the workspace is open, so paths
+	// anchored under it (provider downloads) cannot be redirected.
+	unpin func()
 	// path names the run directory in errors and is where free space is
 	// measured. It is set only once the run directory is ours, so Close
 	// never removes a run directory it did not verify.
@@ -70,6 +74,9 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ 
 			err = errors.Join(err, s.Close())
 		}
 	}()
+	if s.unpin, err = securefs.PinDir(leaf); err != nil {
+		return nil, err
+	}
 	s.release, err = acquireFileLockInRoot(leaf, "run.lock", filepath.Join(leafPath, "run.lock"))
 	if err != nil {
 		return nil, extsort.WriteError(leafPath, projected, err)
@@ -212,7 +219,17 @@ func (s *fileSpool) Close() error {
 		s.release()
 		s.release = nil
 	}
+	if s.unpin != nil {
+		s.unpin()
+		s.unpin = nil
+	}
 	err = errors.Join(err, s.leaf.Close())
 	s.leaf = nil
 	return err
+}
+
+// baseOptions shares the workspace with base-manifest reads. Their staging
+// files go through the run directory's handle, like every other file here.
+func (s *fileSpool) baseOptions(budget int) baseSpoolOptions {
+	return baseSpoolOptions{dir: s.Dir, path: s.path, root: s.run, budget: budget}
 }

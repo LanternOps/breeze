@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -19,10 +20,15 @@ import (
 )
 
 // Both sorts share the run workspace. The directory owner closes it only
-// after every cursor in the join has finished.
+// after every cursor in the join has finished. Production options come from
+// fileSpool.baseOptions, which sets root: manifest downloads are then
+// created, read and removed through the verified run directory's handle,
+// and path only names it in messages and free-space checks. Options with a
+// path and no root stage by pathname (test fixtures only).
 type baseSpoolOptions struct {
 	dir    *extsort.Dir
 	path   string
+	root   *os.Root
 	budget int
 	hash   func(string) uint64
 }
@@ -211,7 +217,7 @@ func (b *baseBuilder) finish(candidate *Snapshot, why string, err error) (*baseS
 
 func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider, id, identity string, att *BaseAttestation) (*baseSpool, string, error) {
 	b := o.builder()
-	candidate, why, err := readServerOwnedBase(ctx, p, id, identity, att, o.path, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	candidate, why, err := readServerOwnedBase(ctx, p, id, identity, att, o.path, o.root, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		return decodeSnapshotManifest(src, b.keep)
 	})
 	var need int64
@@ -287,7 +293,7 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 }
 
 func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, expected *providers.UploadDigest, keep func(*SnapshotFile) bool) (out baseCandidate, err error) {
-	src, err := manifestsource.OpenManifest(p, path.Base(path.Dir(key)), manifestsource.Options{Key: key, RootDir: o.path, StagingDir: o.path, Expected: expected})
+	src, err := manifestsource.OpenManifest(p, path.Base(path.Dir(key)), manifestsource.Options{Key: key, RootDir: o.path, StagingDir: o.path, Root: o.root, Expected: expected})
 	if err != nil {
 		return out, err
 	}
