@@ -17,7 +17,7 @@ import UpdateRingForm, { DiscardRingChangesDialog, type UpdateRingFormValues } f
 import RingSelector, { type UpdateRing } from './RingSelector';
 import SourceFilterChips from './SourceFilterChips';
 import type { LoadPatchDevices } from './PatchDevicesPopover';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '../../lib/authScope';
@@ -137,6 +137,17 @@ export default function PatchesPage() {
   // Fail closed for everything that only HIDES or DISABLES ui.
   const canManageRings = ringAccess === 'allowed';
   const RING_SCOPE_HINT = t('patchesPage.ringScopeHint');
+  // #14047: approvals and ring writes are partner-wide, which the API allows only
+  // for system scope or partner scope with org access "all"
+  // (canManagePartnerWidePolicies). /users/me reports that same answer as
+  // canManagePartnerWide. Absent (not loaded yet, or a session persisted before
+  // the field) stays enabled, as the auth store documents: the server enforces
+  // the rule regardless. Reads stay open, matching the API: a "selected
+  // organizations" partner user still sees the patch list and the rings.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const partnerWideDenied = canManageRings && !canManagePartnerWide;
+  const APPROVALS_ACCESS_HINT = t('patchesPage.partnerWideAccess.approvals');
+  const RINGS_ACCESS_HINT = t('patchesPage.partnerWideAccess.rings');
 
   // The Update Rings tab is gated on the client-only JWT scope (canManageRings),
   // which is absent during SSR, so the server renders two tabs and the client
@@ -497,6 +508,7 @@ export default function PatchesPage() {
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
+    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: the API would 403
     // Submit in batches. The API applies approvals one awaited upsert at a time
     // (routes/patches/approvals.ts), so a single request for the whole
     // selection scales linearly with it — and "Select all N matching" can now
@@ -591,6 +603,7 @@ export default function PatchesPage() {
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
+    if (partnerWideDenied) throw new Error(APPROVALS_ACCESS_HINT); // #14047: the API would 403
     // #5585: bulk decline now includes already-approved rows (PatchList's
     // selectedDeclinableIds), which is exactly the case a scoped decline
     // silently under-delivers on — an approved patch can carry BOTH a
@@ -794,8 +807,8 @@ export default function PatchesPage() {
     // Rings are partner-scoped: only partner/system users can create/edit them.
     // The UI already hides the rings tab and disables New Ring for org users, but
     // guard here too in case the form is somehow reachable.
-    if (!canManageRings) {
-      showToast({ message: RING_SCOPE_HINT, type: 'error' });
+    if (!canManageRings || partnerWideDenied) {
+      showToast({ message: canManageRings ? RINGS_ACCESS_HINT : RING_SCOPE_HINT, type: 'error' });
       return;
     }
     setRingSubmitting(true);
@@ -862,6 +875,7 @@ export default function PatchesPage() {
   // destructive call, then always confirm by name: even an unlinked ring carries
   // its whole approval rule set and a delete has no undo.
   const handleRingDelete = async (ring: UpdateRingItem) => {
+    if (partnerWideDenied) return; // #14047: the controls are disabled; the API would 403
     let linked: LinkedPolicy[];
     try {
       const response = await fetchWithAuth(`/update-rings/${ring.id}/linked-policies`);
@@ -934,8 +948,8 @@ export default function PatchesPage() {
                 setRingsError(undefined);
                 setRingModalOpen(true);
               }}
-              disabled={!canManageRings}
-              title={!canManageRings ? RING_SCOPE_HINT : undefined}
+              disabled={!canManageRings || partnerWideDenied}
+              title={!canManageRings ? RING_SCOPE_HINT : partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               data-testid="patch-new-ring"
               className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -984,6 +998,14 @@ export default function PatchesPage() {
       {/* Update Rings tab */}
       {activeTab === 'rings' && (
         <div>
+          {partnerWideDenied && (
+            <div
+              data-testid="rings-partner-wide-notice"
+              className="mb-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
+            >
+              {RINGS_ACCESS_HINT}
+            </div>
+          )}
           {ringsLoading ? (
             <div className="flex items-center justify-center py-12">
               <div className="text-center">
@@ -1011,6 +1033,7 @@ export default function PatchesPage() {
                 setRingModalOpen(true);
               }}
               onDelete={handleRingDelete}
+              manageDisabledReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               onSelect={(ring) => {
                 setSelectedRingId(ring.id);
                 setActiveTab('patches');
@@ -1028,6 +1051,14 @@ export default function PatchesPage() {
             value={sourceFilter}
             onChange={setSourceFilter}
           />
+          {partnerWideDenied && (
+            <div
+              data-testid="patches-partner-wide-notice"
+              className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
+            >
+              {APPROVALS_ACCESS_HINT}
+            </div>
+          )}
           {patchesIncomplete !== null && (
             <div
               data-testid="patches-truncated-notice"
@@ -1075,6 +1106,7 @@ export default function PatchesPage() {
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
+            approvalDisabledReason={partnerWideDenied ? APPROVALS_ACCESS_HINT : undefined}
             // The ring list (/update-rings/:id/patches) carries no device count.
             loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}
           />
@@ -1108,6 +1140,7 @@ export default function PatchesPage() {
         ringName={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.name ?? null) : null}
         ringDeviceCount={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.deviceCount ?? null) : null}
         initialAction={modalInitialAction}
+        partnerWideDeniedReason={partnerWideDenied ? APPROVALS_ACCESS_HINT : undefined}
         onClose={() => {
           setModalOpen(false);
           setSelectedPatch(null);

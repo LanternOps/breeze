@@ -74,6 +74,9 @@ type UpdateRingListProps = {
   onEdit?: (ring: UpdateRingItem) => void;
   onDelete?: (ring: UpdateRingItem) => void;
   onSelect?: (ring: UpdateRingItem) => void;
+  /** Set when the viewer may read rings but not change them (#14047): edit and
+   *  delete render disabled, with this as the reason in their title. */
+  manageDisabledReason?: string;
   pageSize?: number;
 };
 
@@ -181,6 +184,7 @@ export default function UpdateRingList({
   onEdit,
   onDelete,
   onSelect,
+  manageDisabledReason,
   pageSize = 8,
 }: UpdateRingListProps) {
   const { t } = useTranslation('patches');
@@ -305,16 +309,20 @@ export default function UpdateRingList({
                       <button
                         type="button"
                         onClick={() => onEdit?.(ring)}
+                        disabled={manageDisabledReason !== undefined}
+                        title={manageDisabledReason}
                         aria-label={t('updateRingList.editRing', { name: ring.name })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDelete?.(ring)}
+                        disabled={manageDisabledReason !== undefined}
+                        title={manageDisabledReason}
                         aria-label={t('updateRingList.deleteRing', { name: ring.name })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
