@@ -183,6 +183,13 @@ describe('processPortalDirectoryJob — recover', () => {
       leg: 'purges', cause: 'invalid input syntax for type uuid: "<redacted>"',
     }));
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ leg: 'prune', cause: null }));
+    h.retryPendingPurges.mockRejectedValueOnce(new Error('Failed query', {
+      cause: new Error('value "row-value" is out of range for type integer'),
+    }));
+    await expect(processPortalDirectoryJob({ name: 'recover', data: {} }, NOW)).rejects.toThrow(/purges/);
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      cause: 'value "<redacted>" is out of range for type integer',
+    }));
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/row-secret|row-value/);
   });
 });

@@ -107,11 +107,12 @@ async function staleApplyingRuns(now: Date): Promise<Array<{ id: string; orgId: 
 
 /**
  * The driver's message for a failed query. Never the wrapper's: drizzle puts the
- * parameters in it. Postgres can quote an offending value, so quotes are blanked.
+ * parameters in it. Postgres quotes an offending value after `: ` or `value `,
+ * so those are blanked; other quoted names (relations, constraints) stay.
  */
 function causeMessage(err: unknown): string | null {
   const cause = err instanceof Error ? err.cause : undefined;
-  return cause instanceof Error ? cause.message.replace(/: ".*"/s, ': "<redacted>"').slice(0, 300) : null;
+  return cause instanceof Error ? cause.message.replace(/(: |\bvalue )".*"/s, '$1"<redacted>"').slice(0, 300) : null;
 }
 
 /** D10 `recover`: three independent legs; one failing never skips the others. */
