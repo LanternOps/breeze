@@ -7,7 +7,7 @@
  * The prune relies on `device_process_samples_timestamp_idx`. A btree, not the
  * BRIN index its sibling tables use: new rows refill the pages the prune frees,
  * and BRIN ranges only ever widen, so on this table a BRIN index ends up
- * matching nearly every page (#14166).
+ * matching most of the table (#14166).
  *
  * Pacing: PROCESS_SAMPLE_RETENTION_BATCH_SIZE, _MAX_BATCHES and _BATCH_PAUSE_MS.
  */

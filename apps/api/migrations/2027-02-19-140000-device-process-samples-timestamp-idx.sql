@@ -4,8 +4,8 @@
 --
 -- The prune selects `WHERE "timestamp" < cutoff LIMIT 10000` per batch. The
 -- table only had (device_id, timestamp) and (org_id, timestamp) indexes, so the
--- batch planned a Seq Scan, and the last batch of every run read the whole
--- table to find out that nothing was left.
+-- batch planned a Seq Scan, and the last batches of a run, with few expired rows
+-- left to find, read most of the table or walked all of another index.
 --
 -- WHY A BTREE, NOT BRIN (device_metrics has a BRIN index, 2026-07-29)
 -- BRIN fits a table whose rows stay in time order. This one does not stay so:
@@ -14,11 +14,11 @@
 --
 --                        rows/s   longest batch   index size
 --   no timestamp index    27,963        20.2 s            -
---   BRIN, after refill    39,866        14.0 s        ~1 MB
+--   BRIN, after refill    39,866        14.0 s   not recorded
 --   btree                342,673        0.04 s       158 MB
 --
 -- The refilled BRIN matched 878,931 heap pages to find the last 1,278 rows. A
--- btree batch reads only rows it deletes. The sample interval is 3 minutes, so
+-- btree batch seeks straight to the expired rows. The sample interval is 3 minutes, so
 -- the extra index entry is one insert per device per 3 minutes.
 --
 -- CREATE INDEX CONCURRENTLY: agents insert into this table continuously.
