@@ -1153,6 +1153,7 @@
       "partner_service_principal": "Principal de service du partenaire",
       "partner_service_principal_key": "Secret du principal de service du partenaire",
       "patch": "Correctif",
+      "patch_job": "Tâche de correctifs",
       "patch_compliance_report": "Rapport de conformité des correctifs",
       "pax8_company_mapping": "Correspondance d'entreprise Pax8",
       "pax8_integration": "Intégration Pax8",

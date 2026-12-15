@@ -1153,6 +1153,7 @@
       "partner_service_principal": "Entità servizio del partner",
       "partner_service_principal_key": "Segreto entità servizio del partner",
       "patch": "Patch",
+      "patch_job": "Processo patch",
       "patch_compliance_report": "Report di conformità delle patch",
       "pax8_company_mapping": "Mappatura azienda Pax8",
       "pax8_integration": "Integrazione Pax8",
