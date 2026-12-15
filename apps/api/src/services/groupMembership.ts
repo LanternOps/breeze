@@ -568,8 +568,9 @@ export async function pruneGroupMembershipsOutsideSite(
  * 2. ALL partner group rows FOR KEY SHARE, then the shared (group, device org)
  *    key of EVERY candidate, org-owned or partner-wide, in one statement, then
  *    a refresh of the candidates, before any write (lockCandidateGroups). A
- *    save of an org group takes its key exclusively, so a save and this job
- *    never interleave over a group this job evaluates (#13917);
+ *    save of an org group that may change members takes the key exclusively,
+ *    so such a save and this job never interleave over a group that is one of
+ *    this job's candidates (#13917);
  * 3. the read phase: every candidate's filter and one membership read, with no
  *    export lock and no write, so jobs of one organization overlap here;
  * 4. only when some group's membership changes: this device org's export lock,
@@ -619,7 +620,8 @@ export async function evaluateDeviceGroupMemberships(
  *    plan from them could re-apply a replaced rule, and a plan that changes
  *    nothing is never rechecked. A group that is gone, no longer dynamic,
  *    holds no readable rule or no longer owns the device drops out; none is added.
- * Costs one statement for the keys and one for the read, whatever the number of groups.
+ * Costs one statement for the keys and one for the read, whatever the number
+ * of groups (plus one for the partner rows, when there are any).
  */
 async function lockCandidateGroups(device: EvaluationDevice, candidates: DeviceGroupRow[]): Promise<DeviceGroupRow[]> {
   if (candidates.length === 0) return candidates;

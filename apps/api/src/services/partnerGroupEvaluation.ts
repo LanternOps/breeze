@@ -1,7 +1,8 @@
 /**
  * Partner membership lock order, shared by both evaluators:
  * 1. ALL partner group rows, ordered by id, FOR KEY SHARE.
- * 2. ALL distinct (group, org) advisory keys in signed bigint order.
+ * 2. ALL distinct (group, org) advisory keys in signed bigint order (for the
+ *    per-device writer, its org-owned candidates' keys too; see below).
  * 3. Read/evaluate the diff. Only for a nonempty diff, acquire the org export
  *    lock BEFORE any membership/log/device row write, then recheck insert orgs.
  * 4. Write memberships/logs. No group/advisory lock follows a membership write.
@@ -13,11 +14,11 @@
  * a changed group again over the already-locked set only (#13870).
  *
  * Org group lock order (#13917). The per-device writer takes the shared
- * (group, device org) key of EVERY candidate, org-owned groups included, in
- * the same statement as the partner keys (step 2), then reads the candidates
- * again. An org group save that may change members takes the exclusive keys of
- * the saved group and of every group whose rule references it, in one
- * statement, FIRST, holding nothing:
+ * (group, device org) key of EVERY candidate, org-owned and partner-wide, in
+ * one statement after the partner rows are locked (step 2), then reads the
+ * candidates again. An org group save that may change members takes the
+ * exclusive keys of the saved group and of every group whose rule references
+ * it, in one statement, as its FIRST lock, holding nothing:
  *   save:  (group, org) keys X, sorted -> group rows FOR NO KEY UPDATE, id order
  *          -> org export lock -> membership rows -> stamp of its own group rows
  *   job:   device key (1000401) -> partner group rows KEY SHARE -> (group, org)

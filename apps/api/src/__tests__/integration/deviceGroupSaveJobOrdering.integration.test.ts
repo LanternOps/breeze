@@ -100,22 +100,24 @@ async function holdDeviceRow(deviceId: string) {
 }
 
 /**
- * The backend (other than `known`) that waits on a lock `blocker` holds.
- * Rejects if `operation` settles first: it never reached the wait.
+ * The backend of this database (other than `known`) that waits on a lock one
+ * of `blockers` holds. Rejects if `operation` settles first: it never reached
+ * the wait.
  */
-async function blockedOn(blocker: number, operation: Promise<unknown>, known: readonly number[] = []): Promise<number> {
+async function blockedOn(blockers: number | readonly number[], operation: Promise<unknown>, known: readonly number[] = []): Promise<number> {
+  const holders = sql.raw(`ARRAY[${(Array.isArray(blockers) ? blockers : [blockers]).map(Number).join(',')}]::integer[]`);
   let settled = false;
   operation.then(() => { settled = true; }, () => { settled = true; });
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) {
     const rows = await getTestDb().execute<{ pid: number }>(sql`SELECT pid FROM pg_stat_activity
-      WHERE ${blocker}::integer = ANY(pg_blocking_pids(pid)) ORDER BY pid`);
+      WHERE datname = current_database() AND pg_blocking_pids(pid) && ${holders} ORDER BY pid`);
     const pid = rows.map((row) => row.pid).find((candidate) => !known.includes(candidate));
     if (pid !== undefined) return pid;
-    if (settled) throw new Error(`the operation finished without waiting on backend ${blocker}`);
+    if (settled) throw new Error(`the operation finished without waiting on backends ${String(blockers)}`);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error(`no backend waits on backend ${blocker}`);
+  throw new Error(`no backend waits on backends ${String(blockers)}`);
 }
 
 function outcome(s: PromiseSettledResult<unknown>): string {
@@ -214,11 +216,11 @@ describe('organization group save and per-device job ordering', () => {
         for (const [index, party] of order.entries()) {
           const operation = start[party]();
           running.push(operation);
-          // The first party waits on the held device row. Each later one is
-          // started once the one before it waits on something, so it arrives
+          // The first party waits on the held device row. Each later one waits
+          // on a party started before it (not on the held row), so it arrives
           // while every lock taken before it is still held.
           if (index === 0) pids.push(await blockedOn(holder.pid, operation));
-          else pids.push(await waitingBackend(operation, pids));
+          else pids.push(await blockedOn(pids.slice(1), operation, pids));
         }
       } finally {
         holder.release();
@@ -351,19 +353,3 @@ describe('what the keys cost a job', () => {
     expect(many).toHaveLength(12);
   }, 60000);
 });
-
-/** A new backend (not in `known`) that is waiting on any lock, started by `operation`. */
-async function waitingBackend(operation: Promise<unknown>, known: readonly number[]): Promise<number> {
-  let settled = false;
-  operation.then(() => { settled = true; }, () => { settled = true; });
-  const deadline = Date.now() + 10000;
-  while (Date.now() < deadline) {
-    const rows = await getTestDb().execute<{ pid: number }>(sql`SELECT pid FROM pg_stat_activity
-      WHERE cardinality(pg_blocking_pids(pid)) > 0 ORDER BY pid`);
-    const pid = rows.map((row) => row.pid).find((candidate) => !known.includes(candidate));
-    if (pid !== undefined) return pid;
-    if (settled) throw new Error('the operation finished without waiting on a lock');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('the operation never waited on a lock');
-}

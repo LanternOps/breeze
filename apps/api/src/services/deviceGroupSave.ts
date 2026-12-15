@@ -36,7 +36,8 @@
  * (`orgGroupMembershipKeys`, #13917). A per-device re-evaluation job holds
  * the key of each group it evaluates shared until it commits, so a save
  * waits for such a job and then reads the job's rows, and a job that starts
- * meanwhile waits for the save and then reads its rule and members. The save
+ * meanwhile with one of these groups among its candidates waits for the save
+ * and then reads its rule and members. The save
  * holds nothing else while it waits. Then, before the first
  * write, the saved group's row and every referencing group's row are locked
  * FOR NO KEY UPDATE in id order, and stale field lists on the referencing
@@ -532,9 +533,10 @@ async function answerSaveFailure<T>(
     return await save();
   } catch (error) {
     // A deadlock or serialization failure, here or while a referencing group
-    // was evaluated, or a group that started or stopped referencing the saved
-    // group during the save: the savepoint is rolled back and the save can be
-    // sent again.
+    // was evaluated, a group that started or stopped referencing the saved
+    // group during the save, or (saved-filter conversion only) a membership
+    // key held by a running job or save: the savepoint is rolled back and the
+    // save can be sent again.
     const lockRace = LOCK_RACE_SQLSTATES.has(pgErrorCode(error) ?? '') || error instanceof GroupMembershipKeysBusyError;
     if (lockRace || error instanceof ReferencingGroupsChangedError) {
       console.warn(lockRace

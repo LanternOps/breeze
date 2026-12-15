@@ -3,11 +3,11 @@
  *
  * Lock order (READ COMMITTED): group rows FOR NO KEY UPDATE in id order, then
  * the organization's membership export lock, then membership rows. A save
- * that may change members first takes the exclusive (group, org) membership
- * keys of the groups it evaluates, before any row (#13917); see "Org group
- * lock order" in partnerGroupEvaluation.ts. A save
- * (`deviceGroupSave.ts`) locks the saved group and the groups that reference
- * it before its first write; the org-group evaluation queue
+ * (`deviceGroupSave.ts`) that may change members first takes the exclusive
+ * (group, org) membership keys of the groups it evaluates, before any row
+ * (#13917; see "Org group lock order" in partnerGroupEvaluation.ts). It then
+ * locks the saved group and the groups that reference it before its first
+ * write; the org-group evaluation queue
  * (`orgGroupEvaluation.ts`) locks its group before it evaluates. An
  * evaluation stamps the group row after its membership writes
  * (`evaluateGroupMembership`), so the row must already be locked by then:

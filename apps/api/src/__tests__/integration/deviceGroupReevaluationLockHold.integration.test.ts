@@ -132,14 +132,14 @@ async function waitForDeviceKeyWaiter(): Promise<number> {
   throw new Error('no backend waits on a per-device re-evaluation key');
 }
 
-/** The backend, other than the paused job's, that waits on a lock; fails if `save` finishes first. */
-async function waitForSaveBackend(save: Promise<unknown>): Promise<number> {
+/** The backend of this database that waits on a lock the paused job holds; fails if `save` finishes first. */
+async function waitForSaveBackend(save: Promise<unknown>, jobPid: number): Promise<number> {
   let settled = false;
   save.then(() => { settled = true; }, () => { settled = true; });
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     const [row] = await getTestDb().execute<{ pid: number }>(sql`SELECT pid FROM pg_stat_activity
-      WHERE cardinality(pg_blocking_pids(pid)) > 0 LIMIT 1`);
+      WHERE datname = current_database() AND ${jobPid}::integer = ANY(pg_blocking_pids(pid)) ORDER BY pid LIMIT 1`);
     if (row) return row.pid;
     if (settled) throw new Error('the save finished without waiting on a lock');
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -347,7 +347,7 @@ describe('one device', () => {
       // phase (#13917): the save waits for it instead of committing between
       // the job's read and its write.
       save = withSystemDbAccessContext(() => updateOrgDeviceGroup({ ...saved!, orgId: f.orgId }, { filterConditions: notMatching }));
-      await waitForBlock(await waitForSaveBackend(save), paused.pid());
+      await waitForSaveBackend(save, paused.pid());
     } finally {
       paused.release();
     }
