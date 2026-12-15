@@ -11,7 +11,8 @@ function nearestScroller(el: HTMLElement): HTMLElement | null {
 /**
  * Brings `el` into view inside its nearest scrolling ancestor, and moves
  * nothing else. Centers it, or puts its top at the top when it is taller than
- * the visible area so its first line shows.
+ * the visible area so its first line shows. The visible area leaves out the
+ * scroller's `scroll-padding`, where sticky bars cover it.
  *
  * Use this instead of `Element.scrollIntoView` for anything inside the app
  * shell: scrollIntoView scrolls every scrollable ancestor, `overflow: hidden`
@@ -27,12 +28,17 @@ export function scrollWithinNearest(el: HTMLElement): boolean {
   if (el.getClientRects().length === 0) return false;
   const scroller = nearestScroller(el);
   if (!scroller) return false;
-  const viewport = scroller.clientHeight;
+  // The scroller's scroll-padding marks what its sticky edges cover (the
+  // narrow ticket page's tab bar and composer, #14081): aim inside the rest.
+  const style = getComputedStyle(scroller);
+  const padTop = parseFloat(style.scrollPaddingTop) || 0;
+  const padBottom = parseFloat(style.scrollPaddingBottom) || 0;
+  const band = Math.max(0, scroller.clientHeight - padTop - padBottom);
   const height = el.getBoundingClientRect().height;
   // Where the element starts inside the scroller's content, from where both are now.
   const offset = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop + scroller.scrollTop;
-  const wanted = height > viewport ? offset : offset - (viewport - height) / 2;
-  const max = scroller.scrollHeight - viewport;
+  const wanted = (height > band ? offset : offset - (band - height) / 2) - padTop;
+  const max = scroller.scrollHeight - scroller.clientHeight;
   scroller.scrollTop = Math.round(Math.min(max, Math.max(0, wanted)));
   return true;
 }

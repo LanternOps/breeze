@@ -46,6 +46,24 @@ describe('DockShell', () => {
     expect(frame).toHaveClass('translate-x-0', 'shadow-2xl');
   });
 
+  it('marks <html> while a tool is open, so toasts move clear of its composer (#14085)', () => {
+    render(<DockShell />);
+    const marked = () => document.documentElement.hasAttribute('data-toast-dock');
+    expect(marked()).toBe(false);
+    act(() => useHelpStore.getState().open());
+    expect(marked()).toBe(true);
+    act(() => useHelpStore.getState().close());
+    expect(marked()).toBe(false);
+  });
+
+  it('drops the mark when it unmounts open', () => {
+    const view = render(<DockShell />);
+    act(() => useAiStore.getState().open());
+    expect(document.documentElement.hasAttribute('data-toast-dock')).toBe(true);
+    view.unmount();
+    expect(document.documentElement.hasAttribute('data-toast-dock')).toBe(false);
+  });
+
   it('keeps the frame and narrow backdrop below the header (#10107)', () => {
     render(<DockShell />);
     act(() => useHelpStore.getState().open());

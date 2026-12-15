@@ -34717,10 +34717,30 @@
    rail stops stacking under the content and starts competing for the corner. */
 :root {
   --breeze-toast-bottom: 1.5rem;
+  --breeze-toast-right: 1.5rem;
 }
 @media (min-width: 1024px) {
   html[data-toast-rail] {
     --breeze-toast-bottom: 6rem;
+  }
+}
+
+/* Toasts with a dock tool open (#14085). DockShell stamps data-toast-dock on
+   <html> while Ticket reply, Breeze AI or Help is open. The dock's composer
+   and Send sit in the bottom-right corner, where the stack normally lands, so
+   the stack moves beside the 400px dock (RIGHT_DOCK_PANEL_CLASS). Below 768px
+   there is no room for a 280px toast beside it (the dock spans the screen
+   under 400px), so the stack goes to the top, under the app header and the
+   dock's top edge (top-16), clear of the dock's close button. */
+html[data-toast-dock] {
+  --breeze-toast-right: calc(400px + 1.5rem);
+}
+@media (max-width: 767.98px) {
+  html[data-toast-dock] {
+    --breeze-toast-top: 4.5rem;
+    --breeze-toast-bottom: auto;
+    --breeze-toast-right: 3.5rem;
+    --breeze-toast-left: 1rem;
   }
 }
 
