@@ -28,6 +28,7 @@ import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import { estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
+import { DeviceCell } from '../shared/list';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -76,6 +77,7 @@ type BackupJobRaw = {
 
 type BackupJob = {
   id: string;
+  deviceId?: string | null;
   deviceName: string;
   configName: string;
   type: string;
@@ -215,6 +217,7 @@ function mapJob(raw: BackupJobRaw): BackupJob {
   const cleanedErrorLog = skipped && rawErrorLog ? formatSkipReason(rawErrorLog, formatTime) : rawErrorLog;
   return {
     id: raw.id,
+    deviceId: raw.deviceId,
     deviceName: raw.deviceName ?? raw.deviceId?.slice(0, 8) ?? '--',
     configName: raw.configName ?? '--',
     type: raw.type ?? '--',
@@ -594,7 +597,11 @@ export default function BackupJobList() {
                 return (
                   <Fragment key={job.id}>
                     <tr key={job.id} className="text-sm text-foreground">
-                      <td className="px-4 py-3 font-medium">{job.deviceName}</td>
+                      <td className="px-4 py-3 font-medium">
+                        {job.deviceId ? (
+                          <DeviceCell device={{ id: job.deviceId, name: job.deviceName }} showOrg={false} />
+                        ) : job.deviceName}
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">{job.configName}</td>
                       <td className="px-4 py-3 capitalize text-muted-foreground">{job.type}</td>
                       <td className="px-4 py-3">
