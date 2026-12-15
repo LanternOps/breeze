@@ -77,14 +77,14 @@ function stubFetch() {
 }
 const admissionCalls = () => h.fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/admissions'));
 
-const listElement = (advancedFilter: FilterConditionGroup | null, scope: 'organization' | 'partner' | 'missing' = 'organization') => (
+const listElement = (advancedFilter: FilterConditionGroup | null, scope: 'organization' | 'missing' = 'organization') => (
   <DeviceList
     devices={devices}
     pageSize={50}
     advancedFilter={advancedFilter}
     serverFilterIds={advancedFilter ? new Set([id(1)]) : null}
     groups={scope === 'missing' ? [] : [{
-      id: GROUP, orgId: scope === 'partner' ? null : 'org-1', name: 'Finance laptops', type: 'dynamic', deviceCount: 1,
+      id: GROUP, orgId: 'org-1', name: 'Finance laptops', type: 'dynamic', deviceCount: 1,
     }]}
   />
 );

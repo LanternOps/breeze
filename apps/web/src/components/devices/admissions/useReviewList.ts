@@ -59,6 +59,8 @@ export interface ReviewList {
   orgCounts: OrgAdmissionCounts[];
   /** The caller may review this partner-wide group, once all organizations are selected. */
   needsAllOrgs: boolean;
+  /** With one organization selected, that check failed. */
+  checkError: string | null;
   groupRevision: number;
   truncated: boolean;
   loading: boolean;
@@ -152,8 +154,10 @@ export function useReviewList(
   // Until the owner is known, and for a partner-wide group until the server has
   // answered, nothing of a review list shows.
   const pending = reviewed && !orgId && !mine;
+  // A partner-wide group shows nothing of its list with one organization selected.
+  const scopedOut = !!mine?.partnerWide && !allOrgsSelected;
   // A reviewed group whose list answers "no review list here" is not active.
-  const active = reviewed && !pending && !(mine?.done && mine.data === null && mine.error === null);
+  const active = reviewed && !pending && !scopedOut && !(mine?.done && mine.data === null && mine.error === null);
   const data = active ? mine?.data ?? null : null;
 
   const { byId, idsByState } = useMemo(() => {
@@ -191,6 +195,7 @@ export function useReviewList(
     truncated: data?.truncated ?? false,
     orgCounts,
     needsAllOrgs: reviewed && (mine?.needsAllOrgs ?? false),
+    checkError: reviewed && scopedOut ? mine?.error ?? null : null,
     hasData: data !== null,
     loading: active && !(mine?.done ?? false),
     error: active ? mine?.error ?? null : null,

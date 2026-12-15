@@ -78,7 +78,8 @@ export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQu
   if (response.status === 409 && body?.code === 'GROUP_NOT_REVIEWED') return null;
   if (!response.ok || !body || !Array.isArray(body.data) || typeof body.groupRevision !== 'number') {
     const message = typeof body?.error === 'string' ? body.error : `Could not load the review list (${response.status})`;
-    if (response.status === 403) throw new AdmissionAccessDeniedError(message);
+    // Only the API's own refusal; a 403 without its JSON reason is a failed load.
+    if (response.status === 403 && typeof body?.error === 'string') throw new AdmissionAccessDeniedError(message);
     throw new Error(message);
   }
   return {

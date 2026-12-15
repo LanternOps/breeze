@@ -1,8 +1,10 @@
 // The review-list bar above the Devices list while a reviewed group is chosen
 // (#13824 A3b): each count opens its set (ui-coherence rule 5), and a note says
 // which of the group's fields the device reports itself.
+import { useEffect } from 'react';
 import { GROUP_ADMISSION_STATES, type GroupAdmissionState } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { keepHashAcrossOrgSwitch } from '../../../lib/orgSwitch';
 import { FILTER_FIELDS } from '../../filters/filterFields';
 import { EntityLink } from '../../shared/EntityLink';
 import { admissionStateLabel } from './AdmissionCell';
@@ -18,9 +20,24 @@ const chip = 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 t
 /** Shown to a caller who may review a partner-wide group while one organization is selected. */
 export function AllOrgsReviewNote() {
   const { t } = useTranslation('devices');
+  // The switch keeps the hash, which names the group and the admission filter.
+  useEffect(() => keepHashAcrossOrgSwitch(() => window.location.hash), []);
   return (
     <p className="border-b px-4 py-3 text-xs text-muted-foreground" data-testid="admission-select-all-orgs">
       {t('admissions.review.selectAllOrgs')}
+    </p>
+  );
+}
+
+/** The check behind {@link AllOrgsReviewNote} failed. */
+export function ReviewCheckError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useTranslation('devices');
+  return (
+    <p role="alert" className="flex items-center gap-2 border-b px-4 py-3 text-xs text-destructive" data-testid="admission-check-error">
+      {t('admissions.review.error', { message })}
+      <button type="button" className="rounded border px-2 py-0.5 text-foreground hover:bg-muted" onClick={onRetry}>
+        {t('admissions.review.retry')}
+      </button>
     </p>
   );
 }
@@ -55,7 +72,8 @@ export function AdmissionReviewBar({ review, filter, orgFilter, onFilter }: {
           {review.orgCounts.map((org) => (
             <li key={org.orgId} data-testid={`admission-org-${org.orgId}`} className="flex flex-wrap items-center gap-2 text-xs">
               <EntityLink kind="org" id={org.orgId} name={org.orgName} />
-              {GROUP_ADMISSION_STATES.filter((state) => org.counts[COUNT_KEY[state]] > 0).map((state) => {
+              {GROUP_ADMISSION_STATES.filter((state) => org.counts[COUNT_KEY[state]] > 0
+                || (filter === state && orgFilter === org.orgId)).map((state) => {
                 const on = filter === state && orgFilter === org.orgId;
                 return (
                   <button key={state} type="button" data-testid={`admission-org-${org.orgId}-${state}`} aria-pressed={on}

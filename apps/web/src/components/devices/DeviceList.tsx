@@ -154,7 +154,7 @@ import { helperInstallIssueKey, helperInstalledDespiteIssue } from "./promptRend
 import { useTranslation } from "react-i18next";
 import { useReviewList } from "./admissions/useReviewList";
 import { useAdmissionFilter } from "./admissions/useAdmissionFilter";
-import { AdmissionReviewBar, AllOrgsReviewNote } from "./admissions/AdmissionReviewBar";
+import { AdmissionReviewBar, AllOrgsReviewNote, ReviewCheckError } from "./admissions/AdmissionReviewBar";
 import { AdmissionCell } from "./admissions/AdmissionCell";
 import { AdmissionBulkActions } from "./admissions/AdmissionBulkActions";
 import "../../lib/i18n";
@@ -1261,13 +1261,17 @@ export default function DeviceList({
   const [admissionFilter, admissionOrg, setAdmissionFilter] = useAdmissionFilter({
     groupChosen: review.groupChosen,
     active: review.active,
-    reviewKnown: review.verdictKnown,
+    // Kept for the switch to all organizations, where the list is reviewed.
+    reviewKnown: review.verdictKnown && !review.needsAllOrgs && !review.checkError,
   });
+  // An organization the list has no counts for (another group's, or a list too
+  // long to count) narrows nothing: no chip would show it.
+  const shownAdmissionOrg = review.orgCounts.some((o) => o.orgId === admissionOrg) ? admissionOrg : null;
   const rowFilterIds = useMemo(() => {
     if (!review.active || !admissionFilter) return serverFilterIds;
     const ids = review.idsByState[admissionFilter];
-    return admissionOrg ? new Set([...ids].filter((id) => review.byId.get(id)?.orgId === admissionOrg)) : ids;
-  }, [review.active, review.idsByState, review.byId, admissionFilter, admissionOrg, serverFilterIds]);
+    return shownAdmissionOrg ? new Set([...ids].filter((id) => review.byId.get(id)?.orgId === shownAdmissionOrg)) : ids;
+  }, [review.active, review.idsByState, review.byId, admissionFilter, shownAdmissionOrg, serverFilterIds]);
   // An admission filter whose sets have not loaded (or failed to) says so in the
   // table instead of reading as "no matches".
   const reviewPending = review.active && admissionFilter !== null && !review.hasData;
@@ -3344,9 +3348,10 @@ export default function DeviceList({
         </div>
 
       {review.active && (
-        <AdmissionReviewBar review={review} filter={admissionFilter} orgFilter={admissionOrg} onFilter={setAdmissionFilter} />
+        <AdmissionReviewBar review={review} filter={admissionFilter} orgFilter={shownAdmissionOrg} onFilter={setAdmissionFilter} />
       )}
       {review.needsAllOrgs && <AllOrgsReviewNote />}
+      {review.checkError && <ReviewCheckError message={review.checkError} onRetry={review.reload} />}
 
       {selectedIds.size > 0 && (
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2">

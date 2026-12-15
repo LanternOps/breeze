@@ -1,8 +1,9 @@
 import '@/lib/i18n';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import DeviceList, { type Device } from './DeviceList';
 import { groupReference } from './deviceGroupMenuData';
 
@@ -120,7 +121,7 @@ describe('DeviceList review list of a partner-wide reviewed group', () => {
     expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
     fireEvent.click(within(screen.getByText('a-admitted').closest('tr')!).getByRole('checkbox'));
     expect(screen.queryByTestId('admission-bulk-admit')).toBeNull();
-    expect(screen.queryByText(DENIED)).toBeNull();
+    expect(screen.queryByTestId('admission-review-error')).toBeNull();
   });
 
   it('shows the server\'s reason under disabled actions when the caller may read but not decide', async () => {
@@ -159,6 +160,56 @@ describe('DeviceList review list of a partner-wide reviewed group', () => {
     expect(screen.queryByText('a-proposed')).toBeNull();
   });
 
+  it('ignores a named organization the list has no counts for', async () => {
+    window.history.replaceState(null, '', '/devices#admission=proposed&admissionOrg=cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    render(listElement());
+    await screen.findByTestId('admission-org-counts');
+    expect(screen.getByText('a-proposed')).toBeTruthy();
+    expect(screen.getByText('b-proposed')).toBeTruthy();
+    expect(screen.getByTestId('admission-filter-proposed')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows an error for a 403 that is not the API\'s answer', async () => {
+    listAnswer = () => new Response('<html>blocked</html>', { status: 403 });
+    render(listElement());
+    expect(await screen.findByTestId('admission-review-error')).toHaveTextContent('403');
+  });
+
+  it('keeps a zero count visible while its organization is the one shown', async () => {
+    window.history.replaceState(null, '', `/devices#admission=admitted&admissionOrg=${ORG_B}`);
+    render(listElement());
+    const chip = await screen.findByTestId(`admission-org-${ORG_B}-admitted`);
+    expect(chip).toHaveTextContent('Admitted 0');
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the group and admission filter for a switch to all organizations', async () => {
+    h.org.currentOrgId = ORG_A;
+    h.org.allOrgs = false;
+    const hash = `filter=${encodeURIComponent(GROUP)}&admission=proposed`;
+    window.history.replaceState(null, '', `/devices#${hash}`);
+    const view = render(listElement());
+    await screen.findByTestId('admission-select-all-orgs');
+    expect(orgSwitchKeptHash()).toBe(hash);
+    view.unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('keeps the review list out of a single-organization view when the check fails', async () => {
+    h.org.currentOrgId = ORG_A;
+    h.org.allOrgs = false;
+    listAnswer = () => json(500, { error: 'boom' });
+    window.history.replaceState(null, '', '/devices#admission=proposed');
+    render(listElement());
+    expect(await screen.findByTestId('admission-check-error')).toHaveTextContent('boom');
+    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
+    expect(window.location.hash).toContain('admission=proposed');
+    listAnswer = () => json(200, review());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('admission-select-all-orgs')).toBeTruthy();
+  });
+
   it('omits per-organization counts when only part of the list was read', async () => {
     listAnswer = () => {
       const page = review();
@@ -189,5 +240,30 @@ describe('DeviceList review list of a partner-wide reviewed group', () => {
     await waitFor(() => expect(admissionCalls()).toHaveLength(1));
     expect(screen.queryByTestId('admission-select-all-orgs')).toBeNull();
     expect(screen.getByText('a-admitted')).toBeTruthy();
+  });
+
+  it('shows nothing of the list until the server has answered', async () => {
+    let answer!: (response: Response) => void;
+    listAnswer = () => new Promise<Response>((resolve) => { answer = resolve; }) as never;
+    render(listElement());
+    await waitFor(() => expect(admissionCalls()).toHaveLength(1));
+    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Admission' })).toBeNull();
+    await act(async () => { answer(json(403, { error: DENIED })); });
+    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
+  });
+
+  it.each([
+    ['refused', true, () => json(403, { error: DENIED })],
+    ['one organization selected', false, () => json(200, review())],
+  ] as const)('treats a group that is not listed as partner-wide once its owner is read (%s)', async (_name, fleet, answer) => {
+    if (!fleet) Object.assign(h.org, { currentOrgId: ORG_A, allOrgs: false });
+    listAnswer = answer;
+    render(listElement(false));
+    await waitFor(() => expect(admissionCalls()).toHaveLength(1));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('admission-review-error')).toBeNull();
+    expect(screen.queryByTestId('admission-review-bar')).toBeNull();
+    if (!fleet) expect(admissionCalls()[0]![0]).toContain('limit=1');
   });
 });
