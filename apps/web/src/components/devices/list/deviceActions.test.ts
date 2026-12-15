@@ -290,6 +290,14 @@ describe('row menus', () => {
     expect(ids.indexOf('start-chat')).toBe(ids.indexOf('run-script') + 1);
   });
 
+  it('lists Remote Terminal first, Edit details after Start chat, and the removals last (#14030)', () => {
+    const ids = build()
+      .filter(a => a.surfaces.includes('row') && !a.primary && a.visibleFor?.(row()) !== false)
+      .map(a => a.id);
+    expect(ids.slice(0, 4)).toEqual(['terminal', 'run-script', 'start-chat', 'edit-details']);
+    expect(ids[ids.length - 1]).toBe('decommission');
+  });
+
   it('offers Start chat only on active agent rows with a handler', () => {
     const chat = action('start-chat');
     expect(chat.surfaces).toEqual(['row', 'record']);

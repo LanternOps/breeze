@@ -60,7 +60,7 @@ import {
 } from '../bulkActionGating';
 
 export const START_CHAT_ACTION_ID = 'start-chat';
-const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', 'edit-details', START_CHAT_ACTION_ID] as const;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', START_CHAT_ACTION_ID, 'edit-details'] as const;
 export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
 export type DeviceActionId = DeviceBulkActionId | RowOnlyDeviceActionId;
 export type DeviceAction = ObjectAction<DeviceRow, DeviceListQuery>;
@@ -537,9 +537,16 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
       surfaces: spec.surfaces,
       primary: spec.primary,
     };
-    if (id === START_CHAT_ACTION_ID) {
-      // If Run script is absent, keep chat ahead of destructive actions.
-      actions.splice(actions.findIndex(a => a.id === 'run-script') + 1, 0, action);
+    // Row menus read this order, the bulk bar only the bulk actions: the
+    // per-device items sit around Run script, ahead of the power commands and
+    // removals that the bulk placement puts last.
+    const at = (anchor: string) => actions.findIndex(a => a.id === anchor);
+    if (id === 'terminal') {
+      actions.splice(Math.max(at('run-script'), 0), 0, action);
+    } else if (id === START_CHAT_ACTION_ID) {
+      actions.splice(at('run-script') + 1, 0, action);
+    } else if (id === 'edit-details') {
+      actions.splice(Math.max(at(START_CHAT_ACTION_ID), at('run-script'), at('terminal')) + 1, 0, action);
     } else {
       actions.push(action);
     }
