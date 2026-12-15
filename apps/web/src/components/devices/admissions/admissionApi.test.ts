@@ -6,7 +6,7 @@ vi.mock('@/stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWi
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
-import { PartialAdmissionDecisionError, decideAdmissions, fetchAdmissionPage, fetchAllAdmissions, summarizeOutcomes } from './admissionApi';
+import { PartialAdmissionDecisionError, decideAdmissions, AdmissionAccessDeniedError, fetchAdmissionPage, fetchAllAdmissions, summarizeOutcomes } from './admissionApi';
 
 const GROUP = '11111111-1111-4111-8111-111111111111';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -35,9 +35,11 @@ describe('fetchAdmissionPage', () => {
     await expect(fetchAdmissionPage(GROUP)).resolves.toBeNull();
   });
 
-  it('answers null for a partner-wide group, which is reviewed elsewhere', async () => {
-    fetchWithAuth.mockResolvedValueOnce(json(400, { error: 'x', code: 'PARTNER_GROUP_READ_ONLY' }));
-    await expect(fetchAdmissionPage(GROUP)).resolves.toBeNull();
+  it('throws AdmissionAccessDeniedError on a 403, with the server\'s reason', async () => {
+    fetchWithAuth.mockResolvedValueOnce(json(403, { error: 'reviewed by the partner' }));
+    const read = fetchAdmissionPage(GROUP);
+    await expect(read).rejects.toBeInstanceOf(AdmissionAccessDeniedError);
+    await expect(read).rejects.toThrow('reviewed by the partner');
   });
 
   it('throws on any other failure', async () => {

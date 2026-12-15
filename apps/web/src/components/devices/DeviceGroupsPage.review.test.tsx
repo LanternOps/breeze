@@ -75,12 +75,12 @@ describe('device group review counts', () => {
     expect(screen.queryByTestId('group-review-count-g-members')).not.toBeInTheDocument();
   });
 
-  it('shows partner-wide counts as plain text', async () => {
+  it('links partner-wide counts to their sets too', async () => {
     serve([partnerReviewed]); render(<DeviceGroupsPage />);
     const proposed = await screen.findByTestId('group-proposed-count-g-partner');
-    expect(proposed).toHaveTextContent('2 proposed');
-    expect(proposed).not.toHaveAttribute('href');
-    expect(screen.getByTestId('group-review-count-g-partner')).not.toHaveAttribute('href');
+    expect(referencedGroupId(decodeFilterFromHash(hashOf(proposed)))).toBe('g-partner');
+    expect(readAdmissionStateFromHash(hashOf(proposed))).toBe('proposed');
+    expect(screen.getByTestId('group-review-count-g-partner')).toHaveAttribute('href');
   });
 });
 
