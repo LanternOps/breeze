@@ -1,4 +1,5 @@
 import { compileFlowForm } from './compile';
+import { flowDocumentV2InputSchema } from '../../validators/flows';
 import { decodeFlowForm } from './decode';
 import { normalizeFlowDocument, structurallyEqual } from './equality';
 import type { FlowFormValues } from './types';
@@ -20,7 +21,10 @@ export type FlowFormRecognition =
  */
 export function recognizeFlowForm(doc: unknown): FlowFormRecognition {
   const normalized = normalizeFlowDocument(doc);
-  if (!normalized) return { formShaped: false, reason: 'invalid_document' };
+  if (!normalized) {
+    // The form holds one trigger; a valid document with a triggers list is edited in the Document tab.
+    return { formShaped: false, reason: flowDocumentV2InputSchema.safeParse(doc).success ? 'not_decodable' : 'invalid_document' };
+  }
   const values = decodeFlowForm(normalized);
   if (!values) return { formShaped: false, reason: 'not_decodable' };
   let recompiled: ReturnType<typeof normalizeFlowDocument>;

@@ -19,14 +19,16 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type {
-  FlowDocumentV1,
-  FlowEnableRequest,
-  FlowEnableResultDto,
-  FlowPausedReason,
-  FlowStatus,
-  FlowValidationResult,
-  PreApprovalEligibility,
+import {
+  flowTriggersOf,
+  flowWebhookTriggerOf,
+  type FlowDocument,
+  type FlowEnableRequest,
+  type FlowEnableResultDto,
+  type FlowPausedReason,
+  type FlowStatus,
+  type FlowValidationResult,
+  type PreApprovalEligibility,
 } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { sqlTimestamptz } from '../../db/sqlValues';
@@ -56,6 +58,7 @@ import { conversionForFlow } from './conversion/claims';
 import type { ScriptReadExecutor } from './ownedReferences';
 import { assessPreApprovals, type FlowPreApprovalBinding } from './preApproval';
 import { ownerForFlowRow } from './repository';
+import { initialScheduleCursor } from './scheduleCursor';
 import { assertFlowSlugAvailable, lockFlowSlugsForPartner, toDetailDto } from './service';
 
 export type EnableFlowResult =
@@ -135,7 +138,7 @@ export function ceilingAllowsDelegation(perms: UserPermissions | null, owner: To
  * manual run (runService.startManualRun) — the same rule for both.
  */
 export function missingPermissionsFor(
-  doc: FlowDocumentV1,
+  doc: FlowDocument,
   pins: FlowStepPin[],
   perms: UserPermissions,
 ): Array<{ stepId: string; permission: string }> {
@@ -195,10 +198,11 @@ function inSystemContext<T>(fn: () => Promise<T>, label: string): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
 }
 
-/** The occurrence a schedule trigger is on right now, so enabling never fires a past one (A9 compares against it). */
-function currentOccurrenceKey(doc: FlowDocumentV1, now: Date): string | null {
-  if (doc.trigger.type !== 'schedule') return null;
-  return latestCronOccurrence(doc.trigger.cron, doc.trigger.timezone, now)?.key ?? null;
+/** The schedule cursor a publication starts with: the occurrence each schedule trigger is on right now, so enabling never fires a past one (A9 compares against it). */
+function currentScheduleCursor(doc: FlowDocument, now: Date): string | null {
+  return initialScheduleCursor(flowTriggersOf(doc).flatMap((t) => (t.kind === 'schedule'
+    ? [{ triggerId: doc.version === 2 ? t.id : null, key: latestCronOccurrence(t.cron, t.timezone, now)?.key ?? null }]
+    : [])));
 }
 
 /** Same answer for "absent" and "an org token looking at a partner-wide row it can read but never write". */
@@ -309,9 +313,10 @@ export async function enableFlow(
   const { document, ...validation } = validated;
   if (!validation.valid || !document) return { ok: false, error: 'invalid', validation };
 
-  if (document.trigger.type === 'event' && !isFlowEventDeliveryDurable()) return { ok: false, error: 'event_dispatch_not_durable' };
+  const hasWebhook = flowWebhookTriggerOf(document) !== null;
+  if (flowTriggersOf(document).some((t) => t.kind === 'event') && !isFlowEventDeliveryDurable()) return { ok: false, error: 'event_dispatch_not_durable' };
   // W5 (#5220, Decision 3): a webhook flow goes live only with a secret to verify against.
-  if (document.trigger.type === 'webhook' && !row.webhookSecretEncrypted) return { ok: false, error: 'webhook_secret_missing' };
+  if (hasWebhook && !row.webhookSecretEncrypted) return { ok: false, error: 'webhook_secret_missing' };
 
   let pins: FlowStepPin[];
   try {
@@ -407,7 +412,7 @@ export async function enableFlow(
   // change: createFlowRun compares webhook_secret_rotated_at, so a delivery
   // verified a moment earlier is refused as well (`flow_changed`).
   const latestDefinitionVersion = maxRow?.latestDefinitionVersion ?? null;
-  const invalidateWebhookSecret = document.trigger.type === 'webhook' && !webhookSecretSurvivesEnable({
+  const invalidateWebhookSecret = hasWebhook && !webhookSecretSurvivesEnable({
     secretRotatedAt: row.webhookSecretRotatedAt,
     flowUpdatedAt: row.updatedAt,
     definitionVersion: row.definitionVersion,
@@ -424,7 +429,7 @@ export async function enableFlow(
       enabledByUserId: auth.user.id,
       enabledAt: now,
       pausedReason: null,
-      scheduleLastOccurrenceKey: currentOccurrenceKey(document, now),
+      scheduleLastOccurrenceKey: currentScheduleCursor(document, now),
       updatedAt: now,
       ...(invalidateWebhookSecret ? { webhookSecretEncrypted: null, webhookSecretFingerprint: null, webhookSecretRotatedAt: null } : {}),
     })
@@ -650,7 +655,7 @@ export async function pauseFlow(
 export async function assertDelegatorAuthority(
   publication: Pick<FlowVersionRow, 'enabledByUserId'>,
   owner: ToolOwnerRef,
-  rule7: { doc: FlowDocumentV1; pins: readonly FlowStepPin[] },
+  rule7: { doc: FlowDocument; pins: readonly FlowStepPin[] },
 ): Promise<boolean> {
   const userId = publication.enabledByUserId;
   if (!userId) return false;
