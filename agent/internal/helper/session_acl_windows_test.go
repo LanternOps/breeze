@@ -238,9 +238,21 @@ func TestWindowsSessionFolderUnresolvedUserGrantsNothing(t *testing.T) {
 func leaveFolderStream(t *testing.T, dir string) (stream string) {
 	t.Helper()
 	stream = dir + ":note"
+	name, err := windows.UTF16PtrFromString(stream)
+	if err != nil {
+		t.Fatal(err)
+	}
 	asSessionUser(t, func() {
-		if err := os.WriteFile(stream, []byte("left behind"), 0o600); err != nil {
-			t.Fatalf("setup: the user cannot write a stream on the folder: %v", err)
+		// Only the right to write data: os.WriteFile also asks to write
+		// attributes, which the user may not do to the folder.
+		h, err := windows.CreateFile(name, windows.FILE_WRITE_DATA, shareAll, nil, windows.CREATE_NEW, 0, 0)
+		if err != nil {
+			t.Fatalf("setup: the user cannot create a stream on the folder: %v", err)
+		}
+		defer func() { _ = windows.CloseHandle(h) }()
+		var n uint32
+		if err := windows.WriteFile(h, []byte("left behind"), &n, nil); err != nil {
+			t.Fatalf("setup: the user cannot write the stream: %v", err)
 		}
 	})
 	assertFileBytes(t, stream, "left behind")
