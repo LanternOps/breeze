@@ -135,7 +135,8 @@ async function applyContext(tx: TransactionSql, g: Gucs): Promise<void> {
 // ---------------------------------------------------------------------------
 
 // allowed: SQLSTATEs other than 42501 the step may end with in both forms.
-interface Step { name: string; kind: Kind; sql: string; allowed?: string[] }
+// undo: record the statement's outcome, then roll the statement back.
+interface Step { name: string; kind: Kind; sql: string; allowed?: string[]; undo?: boolean }
 
 interface Target {
   table: string;
@@ -326,6 +327,73 @@ const CUSTOM_FIELD_VALUES: Target = {
   ],
 };
 
+// The real device patches table: one row per device and patch, so every role
+// has its own patch, and a moved row takes the destination's device and the
+// "moved" patch. Patch scans write it by upserting on (device_id, patch_id),
+// so those statements are part of the script.
+type PatchRole = Role | 'moved' | 'multi' | 'upsert' | 'blind';
+const PATCH_ROLES: PatchRole[] = ['keep', 'move', 'update', 'delete', 'insert', 'moved', 'multi', 'upsert', 'blind'];
+const patchOf = (r: PatchRole) => fixedId(11, PATCH_ROLES.indexOf(r) + 1);
+const PATCH_INSERT = '(id, device_id, org_id, patch_id, status, last_error)';
+const PATCH_COLS = 'id, device_id, org_id, patch_id, status, last_error';
+const patchRow = (t: Tenants, id: string, org: Tenant, device: Tenant, r: PatchRole, text: string) =>
+  `(${u(id)}, ${u(t.device[device])}, ${u(t.org[org])}, ${u(patchOf(r))}, 'pending', '${text}')`;
+const patchUpsert = (t: Tenants, n: number, org: Tenant, device: Tenant, r: PatchRole, set = 'last_error = excluded.last_error') =>
+  `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, fixedId(10, n), org, device, r, 'upserted')} `
+  + `ON CONFLICT (device_id, patch_id) DO UPDATE SET ${set} RETURNING ${PATCH_COLS}`;
+const MOVED_DEVICE_PATCH: Record<Tenant, string> = { A: fixedId(10, 81), B: fixedId(10, 82), C: fixedId(10, 83) };
+const DEVICE_PATCHES: Target = {
+  table: 'public.device_patches',
+  no: 10,
+  cols: PATCH_COLS,
+  policies: 4,
+  id: (tenant, role) => rowId(10, tenant, role),
+  tenantOf: ORG_TENANT,
+  seed: (t) => [
+    'INSERT INTO public.patches (id, source, external_id, title) VALUES '
+    + PATCH_ROLES.map((r) => `(${u(patchOf(r))}, 'microsoft', 'ppd-${r}', 'ppd ${r}')`).join(', '),
+    `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES `
+    + SEEDED.map(([k, r]) => patchRow(t, rowId(10, k, r), k, k, r, `${k} ${r}`)).join(', '),
+    // A row on each device the devices script moves: moving the device to
+    // another organization re-stamps the row's org_id through a trigger.
+    `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES `
+    + (['A', 'B'] as Tenant[]).map((k) =>
+      `(${u(MOVED_DEVICE_PATCH[k])}, ${u(rowId(6, k, 'move'))}, ${u(t.org[k])}, ${u(patchOf('keep'))}, 'pending', 'on moved ${k}')`).join(', '),
+  ],
+  insert: (t, id, k) => `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, id, k, k, 'insert', `inserted ${k}`)}`,
+  moveSet: (t, to) => `org_id = ${u(t.org[to])}, device_id = ${u(t.device[to])}, patch_id = ${u(patchOf('moved'))}`,
+  inPlaceSet: `status = 'installed', last_error = 'updated'`,
+  extra: (t) => [
+    { name: 'upsert onto own A row', kind: 'upsert', sql: patchUpsert(t, 50, 'A', 'A', 'keep') },
+    { name: 'upsert with A values onto B row', kind: 'upsert', sql: patchUpsert(t, 51, 'A', 'B', 'keep') },
+    { name: 'upsert with B values onto B row', kind: 'upsert', sql: patchUpsert(t, 52, 'B', 'B', 'keep') },
+    { name: 'upsert moving A row to B', kind: 'upsert', sql: patchUpsert(t, 53, 'A', 'A', 'update', `org_id = ${u(t.org.B)}`) },
+    { name: 'upsert new A key', kind: 'upsert', sql: patchUpsert(t, 54, 'A', 'A', 'upsert') },
+    { name: 'upsert new B key', kind: 'upsert', sql: patchUpsert(t, 55, 'B', 'B', 'upsert') },
+    {
+      name: 'multi-row insert into A and B', kind: 'insert',
+      sql: `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES `
+        + `${patchRow(t, fixedId(10, 61), 'A', 'A', 'multi', 'multi A')}, ${patchRow(t, fixedId(10, 62), 'B', 'B', 'multi', 'multi B')} `
+        + `RETURNING ${PATCH_COLS}`,
+    },
+    {
+      name: 'multi-row update of every visible row', kind: 'update',
+      sql: `WITH u AS (UPDATE public.device_patches SET last_error = last_error || ' again' RETURNING ${PATCH_COLS}) SELECT * FROM u ORDER BY id`,
+    },
+    // Statements that read no column. A WHERE or RETURNING clause makes the
+    // select policy apply to the written rows too, which hides a wrong insert,
+    // update or delete policy behind a right select policy. Here only the
+    // command's own policy applies.
+    ...(['A', 'B'] as Tenant[]).map((k): Step => ({
+      name: `insert ${k} reading no column`, kind: 'insert', undo: true,
+      sql: `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, fixedId(10, 70), k, k, 'blind', `blind ${k}`)}`,
+    })),
+    { name: 'multi-row update reading no column', kind: 'update', undo: true, sql: `UPDATE public.device_patches SET last_error = 'blind'` },
+    { name: 'multi-row move to B reading no column', kind: 'update', undo: true, sql: `UPDATE public.device_patches SET org_id = ${u(t.org.B)}` },
+    { name: 'multi-row delete reading no column', kind: 'delete', undo: true, sql: 'DELETE FROM public.device_patches' },
+  ],
+};
+
 // The real organizations table: its tenant column is its own id, so each
 // tenant has exactly one row, the committed organization itself. An insert
 // of an existing organization (ON CONFLICT DO NOTHING) is checked against the
@@ -392,7 +460,7 @@ const ORGANIZATIONS: Target = {
 };
 
 const TARGETS: Target[] = [
-  PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES, CUSTOM_FIELD_VALUES, ORGANIZATIONS,
+  PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES, CUSTOM_FIELD_VALUES, DEVICE_PATCHES, ORGANIZATIONS,
 ];
 // The targets the generic script runs on.
 const GENERIC_TARGETS = TARGETS.filter((x) => x.steps === undefined);
@@ -479,6 +547,18 @@ const CONTROLS = {
   'wrong ppd_direct policy': installWrong('public.ppd_direct', 'ppd_direct', 'org_id'),
   'wrong device_custom_field_values policy':
     installWrong('public.device_custom_field_values', 'breeze_org_isolation', 'org_id'),
+  'wrong device_patches policy': installWrong('public.device_patches', 'breeze_org_isolation', 'org_id'),
+  // One clause at a time: each must be detected on its own.
+  'wrong device_patches select USING':
+    `ALTER POLICY breeze_org_isolation_select ON public.device_patches USING (${wrongPolicy('org_id')})`,
+  'wrong device_patches insert WITH CHECK':
+    `ALTER POLICY breeze_org_isolation_insert ON public.device_patches WITH CHECK (${wrongPolicy('org_id')})`,
+  'wrong device_patches update USING':
+    `ALTER POLICY breeze_org_isolation_update ON public.device_patches USING (${wrongPolicy('org_id')})`,
+  'wrong device_patches update WITH CHECK':
+    `ALTER POLICY breeze_org_isolation_update ON public.device_patches WITH CHECK (${wrongPolicy('org_id')})`,
+  'wrong device_patches delete USING':
+    `ALTER POLICY breeze_org_isolation_delete ON public.device_patches USING (${wrongPolicy('org_id')})`,
   'wrong organizations policy': installWrong('public.organizations', 'breeze_org_isolation', 'id'),
 } as const;
 type Control = keyof typeof CONTROLS;
@@ -525,10 +605,17 @@ async function dependents(tx: TransactionSql, fn: string): Promise<Record<string
   return Object.fromEntries(rows.map((r) => [r.tbl, r.n]));
 }
 
+const UNDONE = new Error('undone');
+
 async function runStep(tx: TransactionSql, target: Target, step: Step): Promise<StepOutcome> {
   const base = { target: target.table, step: step.name, kind: step.kind };
   try {
-    const result = await tx.savepoint((sp) => sp.unsafe(step.sql));
+    let result: postgres.RowList<postgres.Row[]> | undefined;
+    await tx.savepoint(async (sp) => {
+      result = await sp.unsafe(step.sql);
+      if (step.undo) throw UNDONE;
+    }).catch((err: unknown) => { if (err !== UNDONE) throw err; });
+    if (!result) throw new Error(`no result for ${step.name}`);
     return { ...base, rows: plain(result as unknown as Row[]), rowCount: result.count, sqlstate: null, message: null };
   } catch (err) {
     if (!(err instanceof postgres.PostgresError)) throw err;
@@ -784,6 +871,7 @@ describe('org-access policy forms on two tenants', () => {
 
   it.each([
     ['device_custom_field_values', CUSTOM_FIELD_VALUES],
+    ['device_patches', DEVICE_PATCHES],
     ['organizations', ORGANIZATIONS],
   ] as const)('the comparison detects a wrong %s policy', async (name, target) => {
     const oldRun = await runScript('org A', { convert: false });
@@ -794,6 +882,64 @@ describe('org-access policy forms on two tenants', () => {
     expect(tenantsSeen(wrongRun, target)).toEqual(target === ORGANIZATIONS ? ['A', 'B', 'C'] : ['A', 'B']);
     expect(stepOf(oldRun, target, 'insert B').sqlstate).toBe('42501');
     expect(stepOf(wrongRun, target, 'insert B').sqlstate).toBeNull();
+  });
+
+  it.each([
+    ['select USING', 'read before'],
+    ['insert WITH CHECK', 'insert B reading no column'],
+    ['update USING', 'multi-row update reading no column'],
+    ['update WITH CHECK', 'multi-row move to B reading no column'],
+    ['delete USING', 'multi-row delete reading no column'],
+  ] as const)('the comparison detects a wrong device_patches %s on its own', async (clause, step) => {
+    const oldRun = await runScript('org A', { convert: false });
+    const wrongRun = await runScript('org A', { convert: true, control: `wrong device_patches ${clause}` });
+    expect(stepOf(wrongRun, DEVICE_PATCHES, step)).not.toEqual(stepOf(oldRun, DEVICE_PATCHES, step));
+    const differing = oldRun.steps
+      .filter((x, i) => JSON.stringify(x) !== JSON.stringify(wrongRun.steps[i]))
+      .map((x) => x.target);
+    expect([...new Set(differing)]).toEqual([DEVICE_PATCHES.table]);
+  });
+
+  it('device_patches: statements that read no column reach exactly the caller\'s own rows', async () => {
+    const outcomes = async (ctx: ContextName) => {
+      const run = await runScript(ctx, { convert: false });
+      const left = (k: Tenant) => run.state[DEVICE_PATCHES.table]!.filter((r) => DEVICE_PATCHES.tenantOf(r, tenants) === k).length;
+      const at = (name: string) => { const x = stepOf(run, DEVICE_PATCHES, `${name} reading no column`); return x.sqlstate ?? x.rowCount; };
+      return {
+        rows: { A: left('A'), B: left('B'), C: left('C') },
+        insertA: at('insert A'), insertB: at('insert B'), update: at('multi-row update'),
+        move: at('multi-row move to B'), remove: at('multi-row delete'),
+      };
+    };
+    const orgA = await outcomes('org A');
+    expect(orgA).toMatchObject({ insertA: 1, insertB: '42501', update: orgA.rows.A, move: '42501', remove: orgA.rows.A });
+    expect(orgA.rows.A).toBeGreaterThan(1);
+    expect(orgA.rows.B).toBeGreaterThan(1);
+    const orgB = await outcomes('org B');
+    expect(orgB).toMatchObject({ insertA: '42501', insertB: 1, update: orgB.rows.B, move: orgB.rows.B, remove: orgB.rows.B });
+    const both = await outcomes('partner list {A,B}');
+    const bothRows = both.rows.A + both.rows.B;
+    expect(both).toMatchObject({ insertA: 1, insertB: 1, update: bothRows, move: bothRows, remove: bothRows });
+    expect(await outcomes('scope none')).toMatchObject({ insertA: '42501', insertB: '42501', update: 0, move: 0, remove: 0 });
+    const system = await outcomes('system');
+    expect(system.rows.C).toBe(1);
+    const all = system.rows.A + system.rows.B + system.rows.C;
+    expect(system).toMatchObject({ insertA: 1, insertB: 1, update: all, move: all, remove: all });
+  });
+
+  it('device_patches: a device moved to another organization takes its patch rows along, a refused move does not', async () => {
+    const after = async (ctx: ContextName) => {
+      const run = await runScript(ctx, { convert: true });
+      return {
+        moveA: stepOf(run, DEVICES, 'move A row to B').sqlstate ?? stepOf(run, DEVICES, 'move A row to B').rowCount,
+        moveB: stepOf(run, DEVICES, 'move B row to A').sqlstate ?? stepOf(run, DEVICES, 'move B row to A').rowCount,
+        patchA: stateTenant(run, DEVICE_PATCHES, MOVED_DEVICE_PATCH.A),
+        patchB: stateTenant(run, DEVICE_PATCHES, MOVED_DEVICE_PATCH.B),
+      };
+    };
+    expect(await after('partner list {A,B}')).toEqual({ moveA: 1, moveB: 1, patchA: 'B', patchB: 'A' });
+    expect(await after('system')).toEqual({ moveA: 1, moveB: 1, patchA: 'B', patchB: 'A' });
+    expect(await after('org A')).toEqual({ moveA: '42501', moveB: 0, patchA: 'A', patchB: 'B' });
   });
 
   it('organizations: each caller reads, inserts, updates, re-keys and deletes exactly its own rows', async () => {
@@ -928,11 +1074,15 @@ describe('org-access policy forms on two tenants', () => {
     expect(stepOf(both, PPD_RESTRICTIVE, 'update restricted row in place')).toMatchObject({ sqlstate: null, rowCount: 1 });
   });
 
-  it('an upsert onto a row the caller cannot see is refused', async () => {
+  it.each([
+    ['ppd_upsert', PPD_UPSERT],
+    ['device_patches', DEVICE_PATCHES],
+  ] as const)('%s: an upsert onto a row the caller cannot see is refused', async (_name, target) => {
     const run = await runScript('org A', { convert: false });
-    expect(stepOf(run, PPD_UPSERT, 'upsert onto own A row')).toMatchObject({ sqlstate: null, rowCount: 1 });
-    expect(stepOf(run, PPD_UPSERT, 'upsert with A values onto B row').sqlstate).toBe('42501');
-    expect(stepOf(run, PPD_UPSERT, 'upsert moving A row to B').sqlstate).toBe('42501');
-    expect(stepOf(run, PPD_UPSERT, 'upsert new B key').sqlstate).toBe('42501');
+    expect(stepOf(run, target, 'upsert onto own A row')).toMatchObject({ sqlstate: null, rowCount: 1 });
+    expect(stepOf(run, target, 'upsert new A key')).toMatchObject({ sqlstate: null, rowCount: 1 });
+    expect(stepOf(run, target, 'upsert with A values onto B row').sqlstate).toBe('42501');
+    expect(stepOf(run, target, 'upsert moving A row to B').sqlstate).toBe('42501');
+    expect(stepOf(run, target, 'upsert new B key').sqlstate).toBe('42501');
   });
 });

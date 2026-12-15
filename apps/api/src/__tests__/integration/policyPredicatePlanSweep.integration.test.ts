@@ -357,8 +357,8 @@ describe('plan-only sweep of every command on every table with row security', ()
     expect(await outsideTheSweep(owner)).toEqual({ elsewhere: [], otherRoles: KNOWN_OTHER_ROLE_POLICIES });
   });
 
-  it('every command on organizations and device_custom_field_values plans in both forms', async () => {
-    const tables = ['public.devices', 'public.organizations', 'public.device_custom_field_values'];
+  it('every command on organizations, device_custom_field_values and device_patches plans in both forms', async () => {
+    const tables = ['public.devices', 'public.organizations', 'public.device_custom_field_values', 'public.device_patches'];
     const listed = (await owner<{ t: string }[]>`
       SELECT format('%I.%I', n.nspname, c.relname) AS t
         FROM unnest(public.breeze_policy_predicate_canary_tables()) AS l(oid)
