@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import TicketQueueFilters from './TicketQueueFilters';
+import { TICKET_TYPE_ORDER } from './ticketType';
+import { SORT_OPTIONS } from './ticketsPageHash';
 
 function renderFilters(over: Partial<Parameters<typeof TicketQueueFilters>[0]> = {}) {
   const props: Parameters<typeof TicketQueueFilters>[0] = {
@@ -67,6 +69,23 @@ describe('shared filter components (#14031)', () => {
       expect(select.labels).toHaveLength(1);
       expect(select.labels[0]).toHaveClass('sr-only');
     }
+  });
+
+  it('reports each select change to its own callback', () => {
+    const props = renderFilters({
+      categories: [{ id: 'c1', name: 'Hardware' }],
+      assignees: [{ id: 'u1', name: 'Ana', email: 'ana@example.com' }],
+    });
+    fireEvent.change(screen.getByTestId('tickets-filter-priority'), { target: { value: 'high' } });
+    expect(props.onPriority).toHaveBeenCalledWith('high');
+    fireEvent.change(screen.getByTestId('tickets-filter-category'), { target: { value: 'c1' } });
+    expect(props.onCategory).toHaveBeenCalledWith('c1');
+    fireEvent.change(screen.getByTestId('tickets-filter-assignee'), { target: { value: 'u1' } });
+    expect(props.onAssignee).toHaveBeenCalledWith('u1');
+    fireEvent.change(screen.getByTestId('tickets-filter-type'), { target: { value: TICKET_TYPE_ORDER[0] } });
+    expect(props.onType).toHaveBeenCalledWith(TICKET_TYPE_ORDER[0]);
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: SORT_OPTIONS[1].value } });
+    expect(props.onSort).toHaveBeenCalledWith(SORT_OPTIONS[1].value);
   });
 
   it('draws every on/off filter as the shared FilterToggle and keeps its test id', () => {
