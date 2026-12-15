@@ -112,6 +112,7 @@ vi.mock('../../db', () => {
       const captured: { table: string; where?: SQL } = { table: tableName };
       dbMockState.selects.push(captured);
       const builder: Record<string, unknown> = {
+        innerJoin: vi.fn(() => builder),
         where: vi.fn((cond: SQL) => { captured.where = cond; return builder; }),
         orderBy: vi.fn(() => builder),
         limit: vi.fn(() => builder),
@@ -2791,7 +2792,7 @@ describe('executeAgentRun', () => {
           dueDate: null,
         },
         ticketComments: [
-          { authorType: 'portal', content: 'Still <b>broken</b> after reboot.', createdAt: '2026-08-27T12:00:00Z' },
+          { authorRole: 'requester', content: 'Still <b>broken</b> after reboot.', createdAt: '2026-08-27T12:00:00Z' },
         ],
       });
 
@@ -2835,7 +2836,7 @@ describe('executeAgentRun', () => {
           customFields: { secretNote: 'internal-only-value' },
         },
         ticketComments: [
-          { authorType: 'portal', authorName: 'Jane Doe', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00Z' },
+          { authorRole: 'requester', authorName: 'Jane Doe', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00Z' },
         ],
       });
 
@@ -2854,7 +2855,7 @@ describe('executeAgentRun', () => {
         alertId: null,
         ticketId: TICKET_ID,
         ticketComments: [
-          { authorType: 'portal', content: 'Still broken.', createdAt: '2026-08-27T12:00:00Z' },
+          { authorRole: 'requester', content: 'Still broken.', createdAt: '2026-08-27T12:00:00Z' },
         ],
       });
 
@@ -2894,6 +2895,10 @@ describe('executeAgentRun', () => {
       // the column-presence checks above only.
       expect(commentParams).toContain(true);
       expect(commentParams).toContain('user');
+      // #14028: the comment read joins the parent ticket for the shared
+      // author-role projection; that join is pinned to this run's org too.
+      expect(commentWhere).toContain('"org_id"');
+      expect(commentParams).toContain(ORG_ID);
     });
 
     it('a non-ticket run carries no ticket section at all', async () => {

@@ -38,6 +38,7 @@ import {
   recordBackupVerificationSkip,
   recordRestoreTimeout,
   setLowReadinessDevices,
+  recordBackupGcUnitMetric,
   setBackupMetricsRecorder,
 } from '../services/backupMetrics';
 import {
@@ -1322,6 +1323,7 @@ function bindMetricsRecorders(): void {
   });
 
   setBackupMetricsRecorder({
+    onGcUnit: recordBackupGcUnitMetric,
     onDispatchFailure: recordBackupDispatchFailureMetric,
     onVerificationSkip: recordBackupVerificationSkipMetric,
     onRestoreTimeout: recordRestoreTimeoutMetric,

@@ -465,6 +465,10 @@ jobs:
         run: node --test --test-timeout=300000 .github/scripts/ci-cache-policy.test.mjs
         timeout-minutes: 10
 
+      - name: Test integration runner setup
+        run: node --test --test-timeout=300000 .github/scripts/prepare-integration.test.mjs
+        timeout-minutes: 10
+
       - name: Test shard retry wrapper
         run: node --test --test-timeout=300000 .github/scripts/retry-shard.test.mjs
         timeout-minutes: 10
@@ -614,11 +618,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-api,')
-    # ~2470 vitest files, import-time dominated, 26-34 min unsharded. Only the
-    # main `test:run` invocation below is split across shards (mirrors
-    # integration-test's sharding); every other named step here is a
-    # single-DB-independent contract check pinned to shard 1 so it still runs
-    # exactly once.
+    # Split the main Vitest run eight ways. Run the extra checks once each,
+    # spreading them across shards 1–3 so one runner doesn't carry all of them.
     strategy:
       fail-fast: false
       matrix:
@@ -740,7 +741,7 @@ jobs:
       # no effect, because Node/V8 cache the resolved zone at first Date/Intl
       # use within a process.
       - name: Run API tests (auth/SSO, pinned non-UTC TZ)
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         env:
           TZ: America/Denver
         run: pnpm --filter=@breeze/api test:tz
@@ -761,7 +762,7 @@ jobs:
       # rather than the non-blocking smoke-test. Guards both the `:deviceId`-URL
       # coverage and the input-sourced/list-style detector against regressions.
       - name: Run site-scope coverage contract test
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: pnpm --filter=@breeze/api test:site-scope-coverage
 
       # #4522 — invoiceService.issue.integration.test.ts and
@@ -808,7 +809,7 @@ jobs:
       # digest as that file; bump both together. The endpoint is the
       # container's bridge IP because the backup SSRF guard refuses loopback.
       - name: Run S3-compatibility smoke test (RustFS)
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: |
           docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
             rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
@@ -2839,7 +2840,7 @@ jobs:
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -4294,42 +4295,8 @@ jobs:
       - name: Restore pnpm cache
         uses: ./.github/actions/restore-pnpm-cache
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Start test-stack containers
-        run: |
-          # #5892: `docker compose pull` can fail transiently with ECONNRESET
-          # from Docker Hub, reddening this job for reasons unrelated to the
-          # actual tests. Retry the pull with backoff, separately from `up
-          # -d`, so a flaky pull doesn't need the whole step to fail once
-          # before a rerun.
-          attempts=3
-          for attempt in $(seq 1 "${attempts}"); do
-            if docker compose -f docker-compose.test.yml pull; then
-              echo "Test-stack images pulled (attempt ${attempt})."
-              break
-            fi
-            if [ "${attempt}" -eq "${attempts}" ]; then
-              echo "::error::Failed to pull test-stack images after ${attempts} attempts — see the last attempt's output above. A repeated Docker Hub ECONNRESET/connection-reset is the known transient case this retry targets; any other error (e.g. a bad image tag or registry auth failure) means retrying will never help."
-              exit 1
-            fi
-            echo "::warning::docker compose pull failed (attempt ${attempt}/${attempts}); retrying in $((attempt * 10))s"
-            sleep $((attempt * 10))
-          done
-          docker compose -f docker-compose.test.yml up -d
-          timeout 60 bash -c 'until docker exec breeze-postgres-test pg_isready -U breeze_test -d breeze_test; do sleep 1; done'
-          timeout 60 bash -c 'until docker exec breeze-redis-test redis-cli ping | grep -q PONG; do sleep 1; done'
-
-      - name: Start second test stack
-        env:
-          COMPOSE_PROJECT_NAME: breeze-test-b
-          BREEZE_TEST_PG_PORT: '5434'
-          BREEZE_TEST_REDIS_PORT: '6381'
-          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
-          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
-          BREEZE_TEST_NETWORK: breeze-test-network-b
-        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 60
+      - name: Install dependencies and start both test stacks
+        run: bash .github/scripts/prepare-integration.sh
 
       - name: Run integration tests
         env:

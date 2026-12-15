@@ -492,7 +492,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     for (const id of handlerKey ? (handlerKey.split(',') as DeviceActionId[]) : []) wrapped[id] = wrap(id);
     const standard = buildDeviceActions({ t, can, handlers: wrapped, messagingEnabled });
     for (const action of standard) byId.set(action.id, action);
-    const taken = new Set(standard.map((a) => a.id));
+    const taken = new Set<string>(standard.map((a) => a.id));
     const extra = (pageActions ?? []).filter((a) => {
       if (!taken.has(a.id)) return true;
       if (import.meta.env.DEV) console.warn(`[devices] page action "${a.id}" uses a standard action's id and is ignored.`);

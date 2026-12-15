@@ -2585,6 +2585,9 @@ export default function DevicesPage() {
         (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
+  for (const id of ['terminal', 'edit-details'] as const) {
+    listV2Handlers[id] = ([row]) => handleDeviceAction(id, deviceRowToLegacyDevice(row));
+  }
   // "All matching" on the new list: the server resolved and the user confirmed
   // the ids, so they go to this page's handlers as rows. A device on a page the
   // list never showed is described only by what the resolution guarantees: its
