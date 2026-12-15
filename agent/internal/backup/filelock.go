@@ -36,6 +36,44 @@ func AcquireFileLock(path string) (release func(), err error) {
 	if path == "" {
 		return nil, errors.New("lock path is required")
 	}
+	return acquireFileLock(path, func() (*os.File, error) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, fmt.Errorf("create the directory of lock %s: %w", path, err)
+		}
+		if _, err := LstatRegularOrMissing(path); err != nil {
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		}
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|lockOpenNoFollow, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("open lock %s: %w", path, err)
+		}
+		return f, nil
+	})
+}
+
+// acquireFileLockInRoot is AcquireFileLock for the file name directly inside
+// root, which the caller has already verified. The file is inspected and
+// opened relative to root's handle, so a rename or symlink at root's old
+// pathname cannot redirect it. path names the lock in errors and is the
+// process-local claim; nothing opens it by path.
+func acquireFileLockInRoot(root *os.Root, name, path string) (release func(), err error) {
+	if root == nil || name == "" || path == "" {
+		return nil, errors.New("lock root, name and path are required")
+	}
+	return acquireFileLock(path, func() (*os.File, error) {
+		fi, err := root.Lstat(name)
+		if _, err := regularOrMissing(path, fi, err); err != nil {
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		}
+		f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("open lock %s: %w", path, err)
+		}
+		return f, nil
+	})
+}
+
+func acquireFileLock(path string, open func() (*os.File, error)) (release func(), err error) {
 	key := fileLockKey(filepath.Clean(path))
 	heldFileLocksMu.Lock()
 	if heldFileLocks[key] {
@@ -50,18 +88,10 @@ func AcquireFileLock(path string) (release func(), err error) {
 		heldFileLocksMu.Unlock()
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		unclaim()
-		return nil, fmt.Errorf("create the directory of lock %s: %w", path, err)
-	}
-	if _, err := LstatRegularOrMissing(path); err != nil {
-		unclaim()
-		return nil, fmt.Errorf("lock %s: %w", path, err)
-	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|lockOpenNoFollow, 0o600)
+	f, err := open()
 	if err != nil {
 		unclaim()
-		return nil, fmt.Errorf("open lock %s: %w", path, err)
+		return nil, err
 	}
 	// The path is checked again through the open handle: what was opened is
 	// a regular file, whatever happened between the check and the open.

@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -215,5 +216,125 @@ func TestReplayLastWinsAfterCompaction(t *testing.T) {
 	})
 	if err != nil || len(got) != 1 || got[0] != extsort.MaxRuns {
 		t.Fatalf("got sizes %v, want only %d, err %v", got, extsort.MaxRuns, err)
+	}
+}
+
+// Crash between starting the replacement PUT and recording its receipt.
+// A previous "ok" must not vouch for whatever the interrupted PUT left.
+func TestAppendOnlyOverwriteCrash(t *testing.T) {
+	for _, failWrite := range []bool{false, true} {
+		t.Run(map[bool]string{false: "retracted", true: "poisoned"}[failWrite], func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "journal")
+			j, _, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry := SnapshotFile{SourcePath: "shadow", OriginalPath: "live", Size: 7, BackupPath: "object"}
+			if err := j.Record(entry); err != nil {
+				t.Fatal(err)
+			}
+			if err := j.recordDigestUpload(entry, "A", "digest"); err != nil {
+				t.Fatal(err)
+			}
+			if err := j.recordVerification(entry, journalVerification{StoredObjectCheck: storedCheckOK, VerifiedAt: time.Now(), BaseGeneration: j.baseGeneration()}); err != nil {
+				t.Fatal(err)
+			}
+			j.Abandon()
+			if len(j.entries)+len(j.verifications) != 0 {
+				t.Error("append-only retained per-file maps")
+			}
+			j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+			if err != nil || !resumed {
+				t.Fatal("resume", err)
+			}
+			if j.ResumedBytes() != 7 {
+				t.Errorf("last line should count once, got %d", j.ResumedBytes())
+			}
+			var joined journalEntryLine
+			if err := j.replay.Drain(func(line journalEntryLine) error { joined = line; return nil }); err != nil || joined.Verification == nil {
+				t.Fatal("missing verification before overwrite", err)
+			}
+			if failWrite {
+				j.Abandon()
+				j.file = nil
+			}
+			if failWrite {
+				j.clearVerification("live")
+			} else {
+				j.clearVerification("live", joined)
+			}
+			if err := os.WriteFile(filepath.Join(dir, entry.BackupPath), []byte("partial"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if !failWrite {
+				j.Abandon()
+			}
+			if failWrite {
+				if info, err := os.Stat(path); err != nil || info.Size() != 0 {
+					t.Fatalf("failed retraction left a trusted journal: %v %v", info, err)
+				}
+				return
+			}
+			spoolDir := filepath.Join(dir, "inspect")
+			if _, err := TrustedStateDir(spoolDir); err != nil {
+				t.Fatal(err)
+			}
+			s, err := replayJournal(path, spoolDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			n := 0
+			if err := s.Drain(func(line journalEntryLine) error {
+				n++
+				if line.Verification != nil || !reflect.DeepEqual(line.SnapshotFile, entry) {
+					t.Errorf("crash replay returned %+v", line)
+				}
+				return nil
+			}); err != nil || n != 1 {
+				t.Fatal(n, err)
+			}
+		})
+	}
+}
+
+func TestJournalSpoolFailurePreservesInput(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "journal")
+	data := corpusJournals(t, 3)["verified"]
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	free := func(string) (uint64, uint64, error) { return 0, 1 << 32, nil }
+	workspace, err := openWalkSpool(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := workspace.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	d, err := extsort.OpenWithFreeSpace(workspace.path, free)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	_, _, err = openJournalFile(path, "corpus", time.Hour, newJournalReplay(d, 1))
+	if !errors.Is(err, extsort.ErrDiskFull) {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatal("replay error discarded journal", err)
 	}
 }

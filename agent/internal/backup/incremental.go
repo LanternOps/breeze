@@ -139,35 +139,54 @@ func isBaseAttestationFallback(reason string) bool {
 // case so callers can log it directly; attestation failures start with one
 // of the BaseFallback codes.
 func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation) (*Snapshot, string) {
+	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, false, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+		var candidate Snapshot
+		err := manifestsource.Decode(src, &candidate, &candidate.Files)
+		return &candidate, err
+	})
+	return candidate, reason
+}
+
+// readServerOwnedBase keeps attestation, identity checks and sanitized
+// fallback reasons identical across decoders. The underlying error is for
+// local disk exhaustion detection only. Never log a provider error.
+// checkClose also fails the read on a manifest close error (the base spool
+// needs it to detect a full disk); fetchServerOwnedBase ignores it.
+//
+// Staging is manifestsource's default for every caller. Moving the base
+// spool's staging into its run workspace needs a writer-based provider
+// download (DownloadTo(ctx, key, io.Writer) into a file created through the
+// run root), not a pathname.
+func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation, checkClose bool, decode func(*manifestsource.ManifestSource) (*Snapshot, error)) (*Snapshot, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if baseSnapshotID == "" {
-		return nil, "server selected no base for this run (full run)"
+		return nil, "server selected no base for this run (full run)", nil
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Sprintf("context already done: %v", err)
+		return nil, fmt.Sprintf("context already done: %v", err), nil
 	}
 	if identity == "" {
-		return nil, "this run has no known backup identity, cannot safely validate the server-selected base"
+		return nil, "this run has no known backup identity, cannot safely validate the server-selected base", nil
 	}
 
 	manifestKey := path.Join(snapshotRootDir, baseSnapshotID, snapshotManifestKey)
 	if att == nil {
-		return nil, fmt.Sprintf("%s: the server sent no attestation for base %s", BaseFallbackAttestationAbsent, baseSnapshotID)
+		return nil, fmt.Sprintf("%s: the server sent no attestation for base %s", BaseFallbackAttestationAbsent, baseSnapshotID), nil
 	}
 	if att.ManifestKey != manifestKey {
-		return nil, fmt.Sprintf("%s: the base attestation names %q, not %q", BaseFallbackKeyMismatch, att.ManifestKey, manifestKey)
+		return nil, fmt.Sprintf("%s: the base attestation names %q, not %q", BaseFallbackKeyMismatch, att.ManifestKey, manifestKey), nil
 	}
 	// Compared before decoding: nothing in bytes the server did not attest
 	// is interpreted.
 	src, err := manifestsource.OpenManifest(provider, baseSnapshotID, manifestsource.Options{Key: manifestKey, Expected: &providers.UploadDigest{Size: att.ManifestSize, SHA256: att.ManifestSHA256}})
 	if err != nil {
 		if errors.Is(err, manifestsource.ErrRootMismatch) {
-			return nil, fmt.Sprintf("%s: base %v", BaseFallbackAttestationMismatch, err)
+			return nil, fmt.Sprintf("%s: base %v", BaseFallbackAttestationMismatch, err), nil
 		}
 		if errors.Is(err, manifestsource.ErrInvalid) {
-			return nil, fmt.Sprintf("failed to decode base manifest %s: manifest_v4_invalid (%s)", manifestKey, manifestsource.Kind(err))
+			return nil, fmt.Sprintf("failed to decode base manifest %s: manifest_v4_invalid (%s)", manifestKey, manifestsource.Kind(err)), err
 		}
 		// Deliberately do NOT format the provider error's message (%v/
 		// .Error()) into this reason: it is logged verbatim by the caller
@@ -179,15 +198,17 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 		// else is reported by error TYPE only, which carries no request or
 		// credential content.
 		if errors.Is(err, providers.ErrObjectNotFound) {
-			return nil, fmt.Sprintf("server-selected base manifest %s not found", manifestKey)
+			return nil, fmt.Sprintf("server-selected base manifest %s not found", manifestKey), err
 		}
-		return nil, fmt.Sprintf("failed to download server-selected base manifest %s (%T)", manifestKey, err)
+		return nil, fmt.Sprintf("failed to download server-selected base manifest %s (%T)", manifestKey, err), err
 	}
-	defer src.Close()
-	var candidate Snapshot
-	if err := manifestsource.Decode(src, &candidate, &candidate.Files); err != nil {
+	candidate, err := decode(src)
+	if closeErr := src.CloseChecked(); err == nil && closeErr != nil && checkClose {
+		return nil, fmt.Sprintf("failed to close base manifest %s (%T)", manifestKey, closeErr), closeErr
+	}
+	if err != nil {
 		if errors.Is(err, manifestsource.ErrInvalid) {
-			return nil, fmt.Sprintf("failed to decode base manifest %s: manifest_v4_invalid (%s)", manifestKey, manifestsource.Kind(err))
+			return nil, fmt.Sprintf("failed to decode base manifest %s: manifest_v4_invalid (%s)", manifestKey, manifestsource.Kind(err)), err
 		}
 		if src.Format == "v4" {
 			// Segment transport failures can include signed URLs. Log only the kind.
@@ -195,19 +216,19 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 			if kind == "" {
 				kind = "decode"
 			}
-			return nil, fmt.Sprintf("failed to decode base manifest %s: %s", manifestKey, kind)
+			return nil, fmt.Sprintf("failed to decode base manifest %s: %s", manifestKey, kind), err
 		}
-		return nil, fmt.Sprintf("failed to decode base manifest %s: %v", manifestKey, err)
+		return nil, fmt.Sprintf("failed to decode base manifest %s: %v", manifestKey, err), err
 	}
 	if candidate.ID != baseSnapshotID {
-		return nil, fmt.Sprintf("base manifest %s names snapshot %q", manifestKey, candidate.ID)
+		return nil, fmt.Sprintf("base manifest %s names snapshot %q", manifestKey, candidate.ID), nil
 	}
 	if candidate.BackupIdentity != identity {
 		return nil, fmt.Sprintf(
 			"server-selected base %s has BackupIdentity %q, this run's identity is %q — refusing to use a foreign snapshot as a dedupe base (D6)",
-			baseSnapshotID, candidate.BackupIdentity, identity)
+			baseSnapshotID, candidate.BackupIdentity, identity), nil
 	}
-	return &candidate, ""
+	return candidate, "", nil
 }
 
 // buildPreviousIndex converts a previous snapshot's file list into the
