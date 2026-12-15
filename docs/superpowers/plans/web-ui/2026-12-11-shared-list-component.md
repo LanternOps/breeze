@@ -1587,6 +1587,39 @@ table. Order and treatment (amended 2026-12-12, #13867):
 2. `patches/VendorUpdatesView`: API PR first for an `oemUpdate` projection (evaluation time and the
    trusted OEM policy side; today's population includes parked devices, the list does not; the PR
    states it).
+
+   **As built (API, #13868).** Projection `oemUpdate`, no request args (`{}`, strict). Parsing the
+   args reads the clock and the vendor update gates once, so the lateral, every filter leaf and the
+   sort value of one request evaluate the state at the same instant.
+   `projections.oemUpdate` (`DeviceListOemUpdateProjection`): `state`, `lane`, `lastOutcome`,
+   `lastAttemptAt`, `lastSuccessAt`, `rebootPendingSince`, `scheduleNotHandedBack` (what
+   `GET /oem-updates/fleet` returns per device) and `pendingRefresh` (no trusted policy side yet).
+   The state, the lane and the policy side's trust join are one definition shared with the fleet
+   endpoint (`services/oemUpdates/fleetStateSql.ts`, over `oemDisplayStateSql`); the gates
+   fingerprint and the release reason moved to db-free modules (`policySideGates.ts`,
+   `releaseReasons.ts`), re-exported where they were. Reads: `device_oem_update_status` and the
+   trusted `device_oem_policy_side` (both org axis, forced RLS, at most one row per device), each
+   pinned to the listed device and `org_id = devices.org_id`; with the flag off the policy side
+   never joins. Sort keys (all `candidateSortKeys`, one join of the matching devices to the two
+   rows): `oemUpdate.state` (the fleet tab's state order), `oemUpdate.lane`,
+   `oemUpdate.lastAttemptAt`, `oemUpdate.lastSuccessAt`; blanks last. Filter fields, each one
+   `EXISTS` correlated on the listed device: `oemUpdate.state` (`equals`, `notEquals`, `in`,
+   `notIn`; device-reported), `oemUpdate.lane` (those plus `isNull`, `isNotNull`;
+   device-reported), `oemUpdate.lastAttemptAt` (date operators; **not** device-reported: the
+   server stamps it when it sends a run), `oemUpdate.lastSuccessAt` (date operators;
+   device-reported). Permission: `devices:read`, the same as the fleet endpoint, so a caller who
+   cannot read the tab gets no values (403 from both). Population, against `origin/main`: the
+   fleet endpoint already leaves out parked and Quick Support devices (`oemFleetDeviceCondition`),
+   so the plan's note above no longer holds; the one difference is that the list shows
+   decommissioned devices on request (`includeDecommissioned`) and the tab never does. The list
+   never computes a pending policy side: such a device reads as not managed with
+   `pendingRefresh: true`, where the endpoint computes up to 500 before answering. The page move
+   must keep a refresh trigger. Pinned by `deviceListOemUpdateProjection.integration.test.ts`
+   (values, sorts, filters, targets, and parity with `GET /oem-updates/fleet` for partner,
+   organization, site-restricted, empty-allowlist, other-partner and no-permission callers, flag
+   on and off) and `deviceListOemUpdateQueryWork.integration.test.ts` (each matching device's rows
+   read at most once per table, the projection for the page only, one small organization's rows
+   only). No C6 case: the plan-work bounds stand in for it (no benchmark run in this PR).
 3. `security/{Encryption,Firewall,PasswordPolicy,Antivirus}Page`: one `securityStatus` API PR first
    (with recovery-key escrow for Encryption), then one PR per page. Today these pages filter and page
    in memory; on the list they filter and sort in SQL.
