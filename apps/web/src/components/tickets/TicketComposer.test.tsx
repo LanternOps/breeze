@@ -410,6 +410,54 @@ describe('TicketComposer', () => {
     expect(screen.getByTestId('ticket-composer-input')).toHaveValue('');
   });
 
+  describe('at rest on a phone (#14081)', () => {
+    const atRest = () => screen.getByTestId('ticket-composer').getAttribute('data-at-rest') === 'true';
+
+    it('is one line until focused: the toolbar and the send row hide below 640px', () => {
+      render(<TicketComposer requesterName="Pat" onSend={onSend} onLogTime={vi.fn()} />);
+      expect(atRest()).toBe(true);
+      expect(screen.getByTestId('ticket-composer-toolbar').className).toContain('max-sm:hidden');
+      expect(screen.getByTestId('ticket-composer-send').parentElement!.className).toContain('max-sm:hidden');
+      expect(screen.getByTestId('ticket-composer-input').className).toContain('max-sm:h-10');
+      expect(screen.getByTestId('ticket-composer-input').className).not.toContain('max-sm:h-16');
+
+      fireEvent.focus(screen.getByTestId('ticket-composer-input'));
+      expect(atRest()).toBe(false);
+      expect(screen.getByTestId('ticket-composer-toolbar').className).not.toContain('max-sm:hidden');
+      expect(screen.getByTestId('ticket-composer-input').className).toContain('max-sm:h-16');
+    });
+
+    it('folds back when focus leaves an empty box, never one with text', () => {
+      render(<><TicketComposer requesterName="Pat" onSend={onSend} /><button type="button">elsewhere</button></>);
+      const input = screen.getByTestId('ticket-composer-input');
+      fireEvent.focus(input);
+      fireEvent.blur(input, { relatedTarget: screen.getByText('elsewhere') });
+      expect(atRest()).toBe(true);
+
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: 'Half a reply' } });
+      fireEvent.blur(input, { relatedTarget: screen.getByText('elsewhere') });
+      expect(atRest()).toBe(false);
+    });
+
+    it('stays open while focus moves within it, or a press inside it takes focus away', () => {
+      render(<TicketComposer requesterName="Pat" onSend={onSend} />);
+      const input = screen.getByTestId('ticket-composer-input');
+      fireEvent.focus(input);
+      fireEvent.blur(input, { relatedTarget: screen.getByTestId('ticket-composer-tab-internal') });
+      expect(atRest()).toBe(false);
+      // Safari never focuses a pressed button: the box blurs with no relatedTarget.
+      fireEvent.pointerDown(screen.getByTestId('ticket-composer-tab-internal'));
+      fireEvent.blur(input, { relatedTarget: null });
+      expect(atRest()).toBe(false);
+    });
+
+    it('is never at rest in the dock (compact)', () => {
+      render(<TicketComposer compact requesterName="Pat" onSend={onSend} />);
+      expect(atRest()).toBe(false);
+    });
+  });
+
   it('defaults to public reply mode', () => {
     render(<TicketComposer requesterName="Pat" onSend={onSend} />);
     expect(screen.getByTestId('ticket-composer-send')).toHaveTextContent('Send reply');

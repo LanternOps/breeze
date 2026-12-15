@@ -235,6 +235,20 @@ describe('TicketComposerZone Join live', () => {
     expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 
+  it('with nothing to say, Join live and Keep reply open share one row (#14081)', () => {
+    renderLiveZone(liveState());
+    expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('');
+    const text = screen.getByTestId('ticket-assist-live-text');
+    // An empty sentence takes no 12rem basis, so the buttons do not wrap under it.
+    expect(text.className).toContain('basis-0');
+    expect(text.className).not.toContain('basis-48');
+  });
+
+  it('a live sentence keeps its room beside the button', () => {
+    renderLiveZone(liveState({ joined: true }));
+    expect(screen.getByTestId('ticket-assist-live-text').className).toContain('basis-48');
+  });
+
   it('asks before taking over from the holder named by a refused join', () => {
     const live = liveState({ heldBy: 'Sam' });
     renderLiveZone(live);

@@ -377,9 +377,24 @@ describe('ToastContainer bottom anchor (#2151)', () => {
     // to this shared container: a baked-in class moved EVERY page's toasts.
     expect(container.className).not.toMatch(/bottom-24/);
     expect(container.style.bottom).toBe('var(--breeze-toast-bottom, 1.5rem)');
-    // Still bottom-right — only the offset became a variable.
+    // Still bottom-right by default — only the offsets became variables.
     expect(container.className).toContain('fixed');
-    expect(container.className).toContain('right-6');
+    expect(container.style.right).toBe('var(--breeze-toast-right, 1.5rem)');
+  });
+
+  it('reads every edge from a variable, so an open dock can move the stack clear of its composer (#14085)', () => {
+    render(<ToastContainer />);
+    act(() => {
+      showToast({ type: 'success', message: 'T-1 created' });
+    });
+    const container = screen.getByTestId('toast-container');
+    expect(container.style.right).toBe('var(--breeze-toast-right, 1.5rem)');
+    expect(container.style.top).toBe('var(--breeze-toast-top, auto)');
+    expect(container.style.left).toBe('var(--breeze-toast-left, auto)');
+    expect(container.className).not.toContain('right-6');
+    // A narrow stack (beside a phone-width dock's close button) never forces a
+    // toast wider than the screen.
+    expect(screen.getByTestId('toast').style.minWidth).toBe('min(280px, 100%)');
   });
 
   it('duration 0 keeps the toast until dismissed and copyValue renders a copyable field (#9603)', () => {

@@ -164,7 +164,18 @@ export default function ToastContainer() {
     // interactive controls, so the anchor is what has to move.
     // z-70 sits above every modal layer (Dialog/Drawer z-50, nested modals
     // z-60), which portal later and won the z-50 tie, hiding errors (#11821).
-    <div className="fixed right-6 z-70 flex flex-col gap-2" style={{ bottom: 'var(--breeze-toast-bottom, 1.5rem)' }} data-testid="toast-container">
+    // Every edge is a variable: with a dock tool open (data-toast-dock, #14085)
+    // the stack moves clear of the dock's composer.
+    <div
+      className="fixed z-70 flex flex-col gap-2"
+      style={{
+        bottom: 'var(--breeze-toast-bottom, 1.5rem)',
+        right: 'var(--breeze-toast-right, 1.5rem)',
+        top: 'var(--breeze-toast-top, auto)',
+        left: 'var(--breeze-toast-left, auto)',
+      }}
+      data-testid="toast-container"
+    >
       {toasts.map(toast => {
         const isError = toast.type === 'error';
         const isWarning = toast.type === 'warning';
@@ -183,7 +194,7 @@ export default function ToastContainer() {
                   ? 'bg-card border-warning/50'
                   : 'bg-card'
             }`}
-            style={{ minWidth: 280, maxWidth: 400 }}
+            style={{ minWidth: 'min(280px, 100%)', maxWidth: 400 }}
           >
             {isError ? (
               <XCircle className="h-4 w-4 shrink-0" />

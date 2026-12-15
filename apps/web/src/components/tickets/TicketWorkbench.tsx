@@ -27,6 +27,7 @@ import { useTicketEndpoint } from './useTicketEndpoint';
 import { useTicketAiAssist } from './useTicketAiAssist';
 import { useAssistLive } from './useAssistLive';
 import { useMergedTicketRefs } from './useMergedTicketRefs';
+import { useStickyScrollPadding } from './useStickyScrollPadding';
 import type { TicketType } from './ticketType';
 import type { TicketDetail, TicketStatus, TicketPriority } from './ticketConfig';
 import type { OrgOption, UserOption } from './ticketWorkbenchTypes';
@@ -133,6 +134,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     if (anchor) setFocusTab('conversation');
   }, [anchor]);
   const tabRefs = useRef<Record<FocusTab, HTMLButtonElement | null>>({ conversation: null, details: null });
+  // Phone width: the pinned tab bar and composer zone, kept out of where a
+  // linked message lands (#14081).
+  const workbenchRef = useRef<HTMLDivElement>(null);
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const composerZoneRef = useRef<HTMLDivElement>(null);
+  useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { can } = usePermissions();
   const canManage = can('tickets', 'manage');
@@ -756,7 +763,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   return (
     // Below 640px the whole view scrolls: the header goes away with the thread,
     // while the tab bar (sticky top) and the composer (sticky bottom) stay.
-    <div className="flex h-full min-h-0 flex-col max-sm:overflow-y-auto" data-testid="ticket-workbench" aria-busy={loading || undefined}>
+    <div ref={workbenchRef} className="flex h-full min-h-0 flex-col max-sm:overflow-y-auto" data-testid="ticket-workbench" aria-busy={loading || undefined}>
       {merged && ticket.mergedIntoTicketId && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-primary/30 bg-primary/10 px-4 py-2 text-sm" role="status" data-testid="ticket-merged-banner">
           <span>
@@ -813,7 +820,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         </div>
       )}
       {showTabs && (
-        <div role="tablist" aria-label={t('ticketFocus.sections')} className="flex shrink-0 gap-1 border-b bg-background px-4 max-sm:sticky max-sm:top-0 max-sm:z-20" data-testid="ticket-workbench-tabs">
+        <div ref={tabBarRef} role="tablist" aria-label={t('ticketFocus.sections')} className="flex shrink-0 gap-1 border-b bg-background px-4 max-sm:sticky max-sm:top-0 max-sm:z-20" data-testid="ticket-workbench-tabs">
           {(['conversation', 'details'] as const).map((id) => (
             <button
               key={id}
@@ -860,6 +867,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             />
           </div>
           <TicketComposerZone
+            zoneRef={composerZoneRef}
             ticket={ticket}
             merged={merged}
             config={config}

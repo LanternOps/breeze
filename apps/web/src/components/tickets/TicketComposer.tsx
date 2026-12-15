@@ -155,6 +155,14 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
   // Explicitly switching a page note to public may combine two sets of files.
   const overLimit = chips.length > TICKET_ATTACHMENT_LIMITS.maxPerComment;
   const uploading = chips.some((c) => c.status === 'uploading');
+  // #14081: on a phone the composer rests as one line, so the thread keeps the
+  // height, and opens (toolbar, taller box, send row) when focused. It never
+  // rests with anything in it, and never in the dock (compact).
+  const [focused, setFocused] = useState(false);
+  const pressing = useRef(false);
+  const atRest = !compact && !focused && !content.trim() && chips.length === 0
+    && missingNames.length === 0 && !pending?.length && !overLimit;
+  const restHidden = atRest && 'max-sm:hidden';
   const readyIds = chips.filter((c) => c.status === 'done' && c.id).map((c) => c.id!);
 
   // Splice canned text in at the caret (append when there's no selection) so an
@@ -309,6 +317,19 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
   return (
     <div
       hidden={hidden}
+      data-at-rest={atRest}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        // Focus moving within, or a press inside that takes focus without
+        // giving it (Safari never focuses a pressed button), keeps it open:
+        // folding now would move the control from under the pointer.
+        if (pressing.current || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setFocused(false);
+      }}
+      onPointerDown={() => {
+        pressing.current = true;
+        window.addEventListener('pointerup', () => { pressing.current = false; }, { once: true });
+      }}
       className={cn(
         'border-t',
         // Unmistakable internal wash. On it, grey --muted-foreground drops to
@@ -319,7 +340,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
       data-testid="ticket-composer"
     >
       <div className={contentClassName} data-testid="ticket-composer-content">
-      <div className="flex flex-wrap items-center gap-1 px-4 pt-2" data-testid="ticket-composer-toolbar">
+      <div className={cn('flex flex-wrap items-center gap-1 px-4 pt-2', restHidden)} data-testid="ticket-composer-toolbar">
         {/* The two modes set the visibility of the one message being written —
             a radio group, not tabs (there is no second panel). Attach stays
             outside: it is an action, not a mode. */}
@@ -396,7 +417,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
           {toolbarExtra}
         </div>}
       </div>
-      <div className="px-4 py-3">
+      <div className={cn('px-4 py-3', atRest && 'max-sm:py-2')}>
         <textarea
           ref={textareaRef}
           value={content}
@@ -415,7 +436,10 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
           rows={3}
           disabled={disabled || sending}
           data-testid="ticket-composer-input"
-          className="w-full resize-y rounded-md border bg-background px-3 py-2 text-sm max-sm:h-16 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+          className={cn(
+            'w-full resize-y rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary',
+            atRest ? 'max-sm:h-10 max-sm:resize-none' : 'max-sm:h-16'
+          )}
         />
         {pending?.map(item => (
           <div key={item.key} role="status" className="mt-2 text-xs" data-testid="ticket-composer-pending-send">
@@ -499,7 +523,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
             ))}
           </div>
         )}
-        <div className="mt-2 flex items-center justify-end gap-3">
+        <div className={cn('mt-2 flex items-center justify-end gap-3', restHidden)}>
           {!isPublic && (
             // Who sees it, where the public reply names its recipient. Kept out
             // of the toolbar so the toolbar holds one row.

@@ -113,6 +113,29 @@ describe('scrollWithinNearest (#14036)', () => {
     expect(frame.scrollTop).toBe(0);
   });
 
+  it('centers the message in the band the scroller leaves clear of its sticky edges (scroll-padding, #14081)', () => {
+    // The narrow ticket page: the workbench scrolls, the tab bar sticks to its
+    // top (40px) and the composer to its bottom (260px). A message centered
+    // in the full 700px sat behind the composer.
+    const workbench = box(el({ overflowY: 'auto', scrollPaddingTop: '40px', scrollPaddingBottom: '260px' }), { top: 0, height: 700, scrollHeight: 3000 });
+    const message = box(el({}, workbench), { top: 2000, height: 100 });
+
+    expect(scrollWithinNearest(message)).toBe(true);
+
+    // The clear band is 40..440 (400px); centered in it: 2000 - 40 - (400 - 100) / 2.
+    expect(workbench.scrollTop).toBe(1810);
+    const onScreen = message.getBoundingClientRect().top - workbench.getBoundingClientRect().top;
+    expect(onScreen).toBeGreaterThanOrEqual(40);
+    expect(onScreen + 100).toBeLessThanOrEqual(700 - 260);
+  });
+
+  it('puts a message taller than the clear band just under the sticky top, so its first line shows', () => {
+    const workbench = box(el({ overflowY: 'auto', scrollPaddingTop: '40px', scrollPaddingBottom: '260px' }), { top: 0, height: 700, scrollHeight: 3000 });
+    const message = box(el({}, workbench), { top: 2000, height: 500 });
+    scrollWithinNearest(message);
+    expect(workbench.scrollTop).toBe(1960);
+  });
+
   it('moves nothing for a message that is not laid out (inside a hidden panel)', () => {
     const { frame, thread } = frameWithThread();
     const workbench = frame; // any scrolling ancestor must stay put too
