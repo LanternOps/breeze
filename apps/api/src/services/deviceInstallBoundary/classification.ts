@@ -263,6 +263,7 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   recovery_tokens: handled('backup_recovery', 'live recovery tokens are revoked'),
   remediation_suggestions: history('proposals; running one is fresh, gated work'),
   remote_sessions: handled('sessions', 'live sessions are disconnected'),
+  restart_bitlocker_event_receipts: history('BitLocker restart event receipts'),
   restore_jobs: handled('backup_recovery', 'pending/running restores are cancelled'),
   s1_actions: history('vendor-side SentinelOne actions'),
   s1_agents: history('SentinelOne inventory, re-matched by sync'),
