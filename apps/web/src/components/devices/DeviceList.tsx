@@ -193,6 +193,13 @@ export type WakeAvailability = {
   flaggedTimeouts: boolean;
 };
 
+/**
+ * #14082: the Actions column stays at the right edge of the card while a table
+ * wider than the screen (a phone) scrolls inside it, so the row menu is never
+ * scrolled out of reach. Same treatment as `ListTable` on the new list.
+ */
+const PINNED_ACTIONS = "sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]";
+
 /** Wake is offered unless the server said otherwise. */
 export function wakeAllowedByServer(device: { wakeAvailability?: WakeAvailability }): boolean {
   return device.wakeAvailability?.show !== false;
@@ -3662,7 +3669,7 @@ export default function DeviceList({
                   {t("admissions.review.column")}
                 </th>
               )}
-              <th className="px-3 py-3 text-right">
+              <th className={`px-3 py-3 text-right ${PINNED_ACTIONS} bg-card`}>
                 {t("deviceList.actions")}
               </th>
             </tr>
@@ -3820,7 +3827,7 @@ export default function DeviceList({
                     {visibleCustomFieldDefs.map((def) => customColumnCell(def, device))}
                     {review.active && <AdmissionCell deviceId={device.id} entry={review.byId.get(device.id)} />}
                     <td
-                      className="px-3 py-3 text-sm"
+                      className={`px-3 py-3 text-sm ${PINNED_ACTIONS} bg-card`}
                       onClick={(e) => e.stopPropagation()}
                     >
                       {(device.deviceClass ?? "agent") === "manual" ? (
