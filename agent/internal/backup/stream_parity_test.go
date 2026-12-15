@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -28,11 +29,23 @@ type parityUpload struct {
 }
 type parityStore struct {
 	*mockProvider
-	puts []parityUpload
-	fail string
+	puts         []parityUpload
+	fail         string
+	beforeDelete func()
+	manifestPath string
+}
+
+func (p *parityStore) Delete(key string) error {
+	if p.beforeDelete != nil && strings.HasSuffix(key, "/layout.json") {
+		p.beforeDelete()
+	}
+	return p.mockProvider.Delete(key)
 }
 
 func (p *parityStore) UploadWithDigest(_ context.Context, local, key string) (providers.UploadDigest, error) {
+	if key == "snapshots/42/manifest.json" {
+		p.manifestPath = local
+	}
 	if p.fail == "refused" || (p.fail == "retained" && strings.HasSuffix(key, "/manifest.json")) {
 		return providers.UploadDigest{}, errTestDestinationRefused
 	}
@@ -79,7 +92,7 @@ type passTrace struct {
 // Each pass runs on the same virtual clock so even timestamp-bearing bytes
 // (including manifest digests in journal updates) can be compared literally.
 // One worker makes PUT order observable independently of scheduler order.
-func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte, planner bool, state string, budget int) (out passTrace) {
+func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte, planner bool, state string, budget int, setup ...func(*testing.T, *fileSpool, *parityStore)) (out passTrace) {
 	t.Helper()
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
@@ -134,6 +147,9 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 			})()
 		}
 		store := &parityStore{mockProvider: newMockProvider()}
+		for _, fn := range setup {
+			fn(t, workspace, store)
+		}
 		p := &parityPlanner{parityStore: store}
 		var provider providers.BackupProvider = store
 		if planner {
@@ -198,8 +214,10 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 			var committed []SnapshotFile
 			result := streamResult{observe: func(f SnapshotFile) { committed = append(committed, f) }}
 			snap, runErr = createStreamingSnapshot(ctx, workspace, pass, walk, prev, progress, live, &result, opts...)
-			if result.index.reader != nil {
+			if result.reader != nil {
 				defer closeDecisionTest(t, result.reader)
+			}
+			if result.index.reader != nil && !errors.Is(runErr, extsort.ErrDiskFull) {
 				if snap == nil {
 					t.Fatalf("nil snapshot: %v", runErr)
 				}
@@ -244,6 +262,9 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 				}
 				if err := sink.Finish(snap); err != nil {
 					t.Fatal(err)
+				}
+				if obj, d := snap.PublishedObjects[AttestationRoleManifest], digestBytes(b.Bytes()); obj.SHA256 != d.SHA256 || obj.Size != d.Size {
+					t.Fatal("recorded digest differs from sink bytes")
 				}
 				if !bytes.Equal(b.Bytes(), put.Body) {
 					t.Fatal("streamed manifest differs from published bytes")
@@ -1446,5 +1467,141 @@ func TestStreamPublishParity(t *testing.T) {
 				t.Fatalf("got %s %s want %s %s", got.failure, actual, want.failure, logs)
 			}
 		})
+	}
+}
+
+func TestStreamPublishManifestIdentity(t *testing.T) {
+	local := createTempFile(t, t.TempDir(), "live", "data")
+	files := []backupFile{{sourcePath: local, snapshotPath: "a", size: 4, modTime: time.Unix(10, 0)}}
+	initial := corpusJournals(t, 42)["verified"]
+	want := tracePass(t, files, nil, initial, false, "shared", 0)
+	for _, change := range []string{"shared", "leaf", "symlink", "contents", "disk full"} {
+		t.Run(change, func(t *testing.T) {
+			if runtime.GOOS == "windows" && (change == "leaf" || change == "symlink") {
+				t.Skip("Windows locks open spool names")
+			}
+			var run string
+			var store *parityStore
+			called := false
+			got := tracePass(t, files, nil, initial, false, "shared", 4096, func(t *testing.T, w *fileSpool, p *parityStore) {
+				run, store = w.path, p
+				// A resumed run deletes stale layout after finish and before publish.
+				p.beforeDelete = func() {
+					called = true
+					name := filepath.Join(run, "manifest")
+					switch change {
+					case "contents":
+						f, err := os.OpenFile(name, os.O_WRONLY, 0)
+						if err != nil {
+							t.Fatal(err)
+						}
+						_, err = f.WriteAt([]byte("!"), 0)
+						closeDecisionTest(t, f)
+						if err != nil {
+							t.Fatal(err)
+						}
+						return
+					case "leaf":
+						leaf := filepath.Dir(run)
+						if err := os.Rename(leaf, leaf+".old"); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.MkdirAll(run, 0700); err != nil {
+							t.Fatal(err)
+						}
+						run = filepath.Join(leaf+".old", w.name)
+					case "symlink":
+						if err := os.Remove(name); err != nil {
+							t.Fatal(err)
+						}
+						// A directory would give a read error if the digest followed the link.
+						if err := os.Symlink(filepath.Dir(local), name); err != nil {
+							t.Fatal(err)
+						}
+						return
+					case "disk full":
+						w.free = func(string) (uint64, uint64, error) { return 0, 1 << 32, nil }
+						return
+					case "shared":
+						return
+					}
+					if err := os.WriteFile(name, []byte("substitute"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			if !called {
+				t.Fatal("missed publish window")
+			}
+			if _, err := os.Stat(run); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("workspace remains: %v", err)
+			}
+			if change == "shared" {
+				if !got.removed || !reflect.DeepEqual(want, got) {
+					t.Fatalf("publish differs: %s", got.failure)
+				}
+				dir := filepath.Dir(store.manifestPath)
+				if filepath.Dir(dir) != filepath.Clean(os.TempDir()) {
+					t.Fatal("provider received staging path")
+				}
+				if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("private upload directory remains")
+				}
+				return
+			}
+			expected := "manifest staging file replaced"
+			if change == "contents" {
+				expected = "manifest staging file contents changed"
+			}
+			if change == "disk full" {
+				expected = "disk_full:"
+			}
+			if !strings.Contains(got.failure, expected) || store.manifestPath != "" || got.removed {
+				t.Fatalf("unexpected publication: %q, error %s", store.manifestPath, got.failure)
+			}
+		})
+	}
+}
+
+func TestStreamPublishManifestFallback(t *testing.T) {
+	stage := t.TempDir()
+	source := createTempFile(t, stage, "manifest", "sink bytes")
+	reader, err := os.Open(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, reader)
+	expected := digestBytes([]byte("sink bytes"))
+	for _, fail := range []bool{false, true} {
+		p := newMockProvider()
+		if fail {
+			p.uploadErr = errTestDestinationRefused
+		}
+		var private string
+		err := new(fileSpool).withManifestUpload(t.Context(), reader, expected, func(upload *manifestUpload) error {
+			private = upload.path
+			// Change the source after the copy. A provider without digest
+			// support must receive the verified copy even with shared staging.
+			if err := os.WriteFile(source, []byte("other data"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := publishSnapshotManifest(t.Context(), p, stage, nil, &Snapshot{ID: "42"}, upload)
+			return err
+		})
+		if fail && !errors.Is(err, errTestDestinationRefused) || !fail && err != nil {
+			t.Fatalf("fallback upload: %v", err)
+		}
+		if len(p.uploadCalls) != 1 || p.uploadCalls[0].localPath != private {
+			t.Fatalf("unexpected fallback upload: %v", p.uploadCalls)
+		}
+		if !fail && digestBytes(p.files["snapshots/42/manifest.json"]) != expected {
+			t.Fatal("fallback uploaded different bytes")
+		}
+		if _, err := os.Stat(filepath.Dir(private)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("private upload directory remains: %v", err)
+		}
+		if err := os.WriteFile(source, []byte("sink bytes"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

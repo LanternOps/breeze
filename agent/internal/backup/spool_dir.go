@@ -336,6 +336,8 @@ func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
 	add(journalBytes, 2)
 	// Leading upload diagnostics and their merge output until one succeeds.
 	add(max(previous, base), 2*(walk+metadata+framing))
+	// Private publication copy for path-based providers.
+	add(max(previous, base), jsonEntry)
 	// Raw manifest keys, listing, retraction requests and merge outputs.
 	if journalBytes != 0 {
 		add(max(previous, base), 2*(walk+key+framing)+4*(key+framing))
@@ -375,6 +377,7 @@ func (e *spoolDiskError) Unwrap() error { return e.cause }
 // the run. The workspace owns removal, including after a failed write.
 type manifestSpool struct {
 	file      io.WriteCloser
+	identity  os.FileInfo
 	workspace *fileSpool
 	written   uint64
 }
@@ -384,7 +387,11 @@ func (s *fileSpool) createManifestSpool() (*manifestSpool, error) {
 	if err != nil {
 		return nil, extsort.WriteError(s.path, 1, err)
 	}
-	return &manifestSpool{file: f, workspace: s}, nil
+	identity, err := f.Stat()
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return &manifestSpool{file: f, workspace: s, identity: identity}, nil
 }
 
 func (m *manifestSpool) Write(p []byte) (int, error) {

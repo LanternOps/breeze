@@ -1845,10 +1845,10 @@ func refreshUploadLease(ctx context.Context, provider providers.BackupProvider, 
 // normal completion — a second, subtly different manifest writer is how the two
 // would drift apart. errBackupStopped is returned unwrapped so callers can tell
 // a job cancel from a genuine manifest failure.
-func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvider, stagingDir string, rec *controlRecorder, snapshot *Snapshot, prepared ...string) (PublishedObject, error) {
+func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvider, stagingDir string, rec *controlRecorder, snapshot *Snapshot, prepared ...*manifestUpload) (PublishedObject, error) {
 	var manifestPath string
 	if len(prepared) > 0 {
-		manifestPath = prepared[0]
+		manifestPath = prepared[0].path
 	} else {
 		var manifestErr error
 		manifestPath, manifestErr = writeSnapshotManifest(snapshot)
@@ -1858,7 +1858,7 @@ func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvi
 		defer func() { _ = os.Remove(manifestPath) }()
 	}
 
-	obj, err := publishControlObject(ctx, provider, stagingDir, rec, AttestationRoleManifest, snapshot.ID, manifestPath)
+	obj, err := publishControlObject(ctx, provider, stagingDir, rec, AttestationRoleManifest, snapshot.ID, manifestPath, prepared...)
 	if err != nil {
 		if errors.Is(err, errBackupStopped) {
 			return PublishedObject{}, err
@@ -2072,11 +2072,11 @@ func attemptFileUploadFenced(ctx context.Context, provider providers.BackupProvi
 // caller makes at most two attempts per file (the main loop's single retry;
 // publish-time uploads never retry), so it cannot repeat for a file. The
 // main loop's per-file skip warn has the same one-per-file bound.
-func uploadWithDeadline(ctx context.Context, provider providers.BackupProvider, stagingDir, localPath, remotePath string, size int64) (providers.UploadDigest, error) {
+func uploadWithDeadline(ctx context.Context, provider providers.BackupProvider, stagingDir, localPath, remotePath string, size int64, prepared ...*manifestUpload) (providers.UploadDigest, error) {
 	deadline := uploadDeadline(size)
 	attemptCtx, cancelAttempt := context.WithTimeout(ctx, deadline)
 	defer cancelAttempt()
-	d, uploadErr := uploadWithDigest(attemptCtx, provider, stagingDir, localPath, remotePath)
+	d, uploadErr := uploadWithDigest(attemptCtx, provider, stagingDir, localPath, remotePath, prepared...)
 	if errors.Is(uploadErr, errBackupStopped) && ctx.Err() == nil {
 		// The per-file deadline fired, not a job cancel. Log it distinctly:
 		// a deadline expiry means we sat on one file for the whole size-
@@ -2702,7 +2702,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 		}
 	}()
-	buffer := bufio.NewWriterSize(manifest, 64<<10)
+	written := sha256.New()
+	buffer := bufio.NewWriterSize(io.MultiWriter(manifest, written), 64<<10)
 	sink, err := newManifestSink(buffer, snapshot)
 	if err != nil {
 		return nil, err
@@ -2734,6 +2735,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if err := manifest.Close(); err != nil {
 			return err
 		}
+		if err := checkManifestPath(filepath.Join(workspace.path, "manifest"), manifest.identity); err != nil {
+			return err
+		}
 		reader, err := workspace.run.Open("manifest")
 		if err != nil {
 			return err
@@ -2742,24 +2746,21 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		spilled := walk.sorted.Spilled() || base != nil && base.spilled || journal != nil && journal.replay != nil && journal.replay.sorted.Spilled() || decisions.repeatSpilled || decisions.joinSpilled || decisions.resumeSpilled || decisions.claimSpilled || decisions.sorted.Spilled()
 		result.index = sink.index(reader, spilled || keys != nil && keys.Spilled())
 
-		// The leaf and run were verified at open. Providers need a path,
-		// so also match its identity to our open manifest before handing it off.
 		held, err := reader.Stat()
 		if err != nil {
 			return err
 		}
-		named, err := os.Lstat(reader.Name())
-		if err != nil {
-			return err
-		}
-		if !os.SameFile(held, named) {
+		if !os.SameFile(held, manifest.identity) {
 			return errors.New("manifest staging file replaced")
 		}
 		return nil
 	}
 	publish := func() error {
-		_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, result.reader.Name())
-		return err
+		expected := providers.UploadDigest{SHA256: hex.EncodeToString(written.Sum(nil)), Size: int64(manifest.written)}
+		return workspace.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
+			_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, upload)
+			return err
+		})
 	}
 	workers := max(uploadConcurrency, 1)
 	window := workers * uploadWindowPerWorker
@@ -3174,6 +3175,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 
 	if err := publish(); err != nil {
+		// Like a failed manifest flush, a full local spool precedes publication.
+		if errors.Is(err, extsort.ErrDiskFull) {
+			return nil, err
+		}
 		if errors.Is(err, errBackupStopped) {
 			return abortStopped()
 		}
