@@ -103,6 +103,42 @@ function pageActions(device: Device): string[] {
   return [...ids].sort();
 }
 
+/** The new list's row menu for `base`, mounted with every action the Devices page hands it. */
+async function newListRowActions(): Promise<string[]> {
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
+    url === '/devices/query'
+      ? Response.json({
+          data: [{ ...base, rowId: 'agent:' + base.id, class: 'agent' }],
+          pagination: { page: 1, pageSize: 25, total: 1 },
+          appliedSort: null,
+          evaluatedAt: new Date().toISOString(),
+        })
+      : Response.json({}, { status: 404 }),
+  );
+  const handlers = Object.fromEntries(
+    DEVICE_ACTION_IDS.filter((id) => !['connect', 'view', 'edit'].includes(id)).map((id) => [id, vi.fn()]),
+  );
+  render(<DeviceListView context={{ scope: 'all' }} handlers={handlers as never} messagingEnabled />);
+  const table = within(await screen.findByTestId('devices-list-v2-table'));
+  await table.findAllByText(base.hostname);
+  // A row with no action left draws no menu button.
+  const trigger = table.queryByTestId('devices-list-v2-menu-agent:' + base.id);
+  if (!trigger) {
+    cleanup();
+    return [];
+  }
+  fireEvent.click(trigger);
+  const prefix = 'devices-list-v2-action-';
+  const suffix = '-agent:' + base.id;
+  const ids = [...document.body.querySelectorAll(`[data-testid^="${prefix}"]`)]
+    .map((el) => el.getAttribute('data-testid') ?? '')
+    .filter((id) => id.endsWith(suffix))
+    .map((id) => id.slice(prefix.length, -suffix.length))
+    .sort();
+  cleanup();
+  return ids;
+}
+
 beforeEach(() => {
   state.phone = false;
   state.granted = ALL;
@@ -137,10 +173,12 @@ describe('one registry for the device menus (#14030)', () => {
     expect(cardActions(device)).toEqual(row);
   });
 
-  it('leaves out every action a read-only user may not run, in both menus', () => {
+  it('leaves out every action a read-only user may not run, in every menu', async () => {
     state.granted = READ_ONLY;
     expect(cardActions(base)).toEqual([]);
     expect(legacyRowActions(base)).toEqual([]);
+    expect(pageActions(base)).toEqual([]);
+    expect(await newListRowActions()).toEqual([]);
   });
 
   it('offers every row action on the device page except the row-only ones', () => {
@@ -171,33 +209,7 @@ describe('one registry for the device menus (#14030)', () => {
   });
 
   it('the new list row menu offers the same actions as the old row menu', async () => {
-    vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
-      url === '/devices/query'
-        ? Response.json({
-            data: [{ ...base, rowId: 'agent:' + base.id, class: 'agent' }],
-            pagination: { page: 1, pageSize: 25, total: 1 },
-            appliedSort: null,
-            evaluatedAt: new Date().toISOString(),
-          })
-        : Response.json({}, { status: 404 }),
-    );
-    // Every action the Devices page hands the list, as it does.
-    const handlers = Object.fromEntries(
-      [...DEVICE_ACTION_IDS, 'terminal', 'edit-details']
-        .filter((id) => !['connect', 'view', 'edit'].includes(id))
-        .map((id) => [id, vi.fn()]),
-    );
-    render(<DeviceListView context={{ scope: 'all' }} handlers={handlers as never} messagingEnabled />);
-    const table = within(await screen.findByTestId('devices-list-v2-table'));
-    fireEvent.click(await table.findByTestId('devices-list-v2-menu-agent:' + base.id));
-    const prefix = 'devices-list-v2-action-';
-    const suffix = '-agent:' + base.id;
-    const v2 = [...document.body.querySelectorAll(`[data-testid^="${prefix}"]`)]
-      .map((el) => el.getAttribute('data-testid') ?? '')
-      .filter((id) => id.endsWith(suffix))
-      .map((id) => id.slice(prefix.length, -suffix.length))
-      .sort();
-    cleanup();
+    const v2 = await newListRowActions();
     expect(v2).toEqual(legacyRowActions(base));
   });
 });

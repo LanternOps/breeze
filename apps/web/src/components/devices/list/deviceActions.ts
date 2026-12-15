@@ -20,6 +20,11 @@
  * - The device record page (`DeviceActions.tsx`) reads the label, permission
  *   and `appliesTo` reason of the actions on the `record` surface, so a device
  *   in a given state is gated the same way there as in the list.
+ * - Every per-device menu reads it too (#14030): the old list's row menu and the
+ *   grid card through `DeviceActionMenuItems.tsx`, the device page through
+ *   `deviceMenuEntries` (`record` surface). Those hosts dispatch through their
+ *   own dialogs, so they pass `DEVICE_MENU_HANDLERS`, placeholders whose only
+ *   job is to switch every action on; the permission check still applies.
  */
 import {
   DEVICE_BULK_ACTIONS,
@@ -220,7 +225,22 @@ const MENU_ORDER: DeviceActionId[] = [
 const REMOVAL: DeviceActionId[] = ['decommission', 'restore', 'permanent-delete', 'delete-manual'];
 
 // These hosts dispatch through their own dialogs. Presence enables the registry gates.
-export const DEVICE_MENU_HANDLERS = Object.fromEntries(DEVICE_ACTION_IDS.map(id => [id, async () => {}]));
+const presenceOnly: DeviceActionHandler = async () => {};
+export const DEVICE_MENU_HANDLERS: Record<DeviceActionId, DeviceActionHandler> = Object.fromEntries(
+  DEVICE_ACTION_IDS.map((id) => [id, presenceOnly]),
+) as Record<DeviceActionId, DeviceActionHandler>;
+
+/** One item of a per-device menu, as `deviceMenuEntries` gives it. */
+export interface DeviceMenuEntry {
+  id: DeviceActionId;
+  label: string;
+  icon: LucideIcon;
+  surfaces: DeviceAction['surfaces'];
+  /** Why the action cannot run on this device now; the item is shown disabled with it. */
+  disabledReason?: string;
+  group: 'standard' | 'removal';
+  tone: 'default' | 'success' | 'destructive';
+}
 
 type RegistryAction = Omit<DeviceAction, 'visibleFor'> & {
   id: DeviceActionId;
@@ -229,7 +249,11 @@ type RegistryAction = Omit<DeviceAction, 'visibleFor'> & {
   appliesToFacts: (facts: RowFacts) => Verdict;
 };
 
-export function deviceMenuEntries(actions: RegistryAction[], facts: RowFacts & DeviceMenuFacts, surface: 'row' | 'record') {
+export function deviceMenuEntries(
+  actions: RegistryAction[],
+  facts: RowFacts & DeviceMenuFacts,
+  surface: 'row' | 'record',
+): DeviceMenuEntry[] {
   // Older record responses omitted availability. Summaries need an explicit server answer.
   const visibility = surface === 'record' && !facts.wakeAvailability
     ? { ...facts, wakeAvailability: { show: true } }
@@ -254,7 +278,7 @@ export function deviceMenuEntries(actions: RegistryAction[], facts: RowFacts & D
         disabledReason: verdict === true ? undefined : verdict.reason,
         group: removal ? 'removal' : 'standard',
         tone: id === 'restore' ? 'success' : removal ? 'destructive' : 'default',
-      } as const;
+      };
     });
 }
 
@@ -297,6 +321,9 @@ function bulkEligibility(id: DeviceBulkActionId, t: DeviceTranslation): (facts: 
   };
 }
 
+// Per-device actions address `/devices/:id`. A network or manual row's id is a
+// discovered-asset or manual-asset id that matches no device and 404s
+// (#4014, #4622), so those rows get their own View or Edit and Delete instead.
 const isAgent = (row: DeviceMenuFacts) => row.class === 'agent';
 const isRemoved = (row: DeviceMenuFacts) => row.status === 'decommissioned';
 
@@ -320,6 +347,8 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceBulkActionId, Spec> {
     },
     'deploy-software': { label: t('devices:deviceListV2.actions.deploySoftware'), surfaces: bulk },
     // The row menu shows the one maintenance item that changes the device's state.
+    // Maintenance and a site move are database writes, not agent commands, so
+    // their status gate is only the API's refusal of a removed device (#4936, #9796).
     'maintenance-on': {
       label: t('devices:deviceListV2.actions.maintenanceOn'),
       surfaces: rowAndBulk,
@@ -333,6 +362,9 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceBulkActionId, Spec> {
     'move-site': { label: t('devices:deviceListV2.actions.moveSite'), surfaces: rowAndBulk, visibleFor: isAgent },
     'add-to-group': { label: t('devices:deviceListV2.actions.addToGroup'), surfaces: bulk },
     'remove-from-group': { label: t('devices:deviceListV2.actions.removeFromGroup'), surfaces: bulk },
+    // Row menus offer Wake only where the server said it can wake the device.
+    // The old list's rows always carry that answer; the new list's summaries do
+    // not yet, so there Wake stays in the bulk bar only.
     wake: {
       label: t('devices:deviceListV2.actions.wake'),
       surfaces: rowAndBulk,

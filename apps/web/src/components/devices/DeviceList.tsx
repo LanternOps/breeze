@@ -172,7 +172,9 @@ export type OSType = "windows" | "macos" | "linux";
 export type WarrantyStatus = "active" | "expiring" | "expired" | "unknown" | "subscription_active";
 
 /**
- * Row menus require a server answer before offering Wake-on-LAN.
+ * Server-decided Wake-on-LAN availability (#10838). The API sets it on every
+ * row of this list. Row and card menus offer Wake only with an answer whose
+ * `show` is not false; the device page treats a missing answer as "show".
  */
 export type WakeAvailability = {
   show: boolean;

@@ -81,10 +81,10 @@ import "../../lib/i18n";
 // never service a queued command is `decommissioned` (agent-less by definition).
 //
 // Run Script is gated that way here (#13116): `isCommandQueueable` /
-// `notQueueableTitle` from bulkActionGating.ts, as the DeviceList row menu and
-// grid card do. When the device is not online (and not decommissioned) it
-// stays enabled, is labelled "Run script when online", and its title says the
-// run waits for the next check-in. A decommissioned device gets it disabled,
+// `notQueueableTitle` from bulkActionGating.ts, as the device row menus and the
+// grid card do through the registry. When the device is not online (and not
+// decommissioned) it stays enabled, is labelled "Run script when online", and
+// its title says the run waits for the next check-in. A decommissioned device gets it disabled,
 // with the `notQueueableTitle` reason.
 //
 // The `!online` gates BELOW on the other queued commands — refresh, reboot,
@@ -93,7 +93,7 @@ import "../../lib/i18n";
 // product call: a reboot or shutdown that fires hours later, when the device
 // returns, is a different outcome from the one the technician asked for.
 //
-// Known inconsistency that follows: the DeviceList row menu and the grid card
+// Known inconsistency that follows: the device row menus and the grid card
 // offer Reboot for an offline device, while this action bar does not. When
 // aligning it, drop the `online` gate on the power items below: their label,
 // permission and `appliesTo` reason already come from the list's registry.
@@ -105,8 +105,9 @@ import "../../lib/i18n";
 // their label, icon, the permission that offers them and the reason that
 // disables them, so a device in a given state is gated the same way here as in
 // the list and on the card. A registry action on both the row and the record
-// surface that this page does not place itself goes into the "…" menu. The live-session
-// reason (`deviceLiveSessionReason`) is the one the list's Connect gives.
+// surface that this page does not place itself goes into the "…" menu. The
+// live-session reason (`deviceLiveSessionReason`) is the one the list's Connect
+// gives.
 //
 // The `!online` gates on Connect Desktop and Remote Tools are correct — those
 // are live sessions.
