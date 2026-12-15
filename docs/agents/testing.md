@@ -34,7 +34,15 @@ For test-writing conventions (Drizzle mock patterns, table-driven Go tests, vali
   - **A flake** (passes on the whole-shard retry): note it.
   - **To reproduce locally:** `BREEZE_TEST_PG_IMAGE=pgvector/pgvector:pg18 pnpm test-stack up`, then run the suite as usual. `PGDATA` is pinned to the tmpfs, so 18's moved default data directory cannot escape it.
 
+### API unit shards
+
 The eight Test API shards split the unit suite. The extra checks run once each. Shard 2 owns site-scope coverage and the RustFS storage smoke test. Shard 3 owns the non-UTC auth suite. Shard 1 runs the other contracts.
+
+For eight-way runs of at least 150 files, `ApiUnitSequencer` in `apps/api/vitest.config.ts` keeps Vitest’s hash order and adjusts the boundaries. Shards 1 and 6 each take 18 of 150 shares, about 4% fewer files than an equal split. The other six each take 19 shares. All jobs derive the same boundaries from the discovered files. Smaller runs and other shard counts use Vitest’s default split. The Lint job runs `.github/scripts/shard-partition.test.mjs` against the installed Vitest and the actual suite to check the order and coverage.
+
+To recalibrate, compare the 90th percentile of each job’s `Run API tests` seconds plus the extra checks it owns across several dozen successful first-attempt merge groups. Exclude runner waits and common setup. Account for any moved checks when comparing older runs. In the December 2026 sample of 43 groups, shards 1 and 6 took 1,003s and 1,000s at that percentile. The others took 931–952s. To evaluate a new split, also compare the finish time of the last API job and CI Success.
+
+### Integration setup
 
 CI and Postgres Compatibility both use `.github/scripts/prepare-integration.sh` on each integration runner. It overlaps the frozen install with the image pull and starts the two isolated stacks together. Both stacks must be ready and the install must succeed before testing. When comparing this setup with older runs, sum the old install and both stack startup steps.
 

@@ -1,4 +1,4 @@
-// W07a (#10751): integration shards partitioned by recorded file timing.
+// API unit and integration shard partitioning.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -458,6 +458,46 @@ test('the real TimingSequencer shards every spec vitest resolves exactly once, w
     console.log = savedLog;
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     await vitest?.close();
+  }
+});
+
+// Exercise the unit config against Vitest's discovery and default hash order.
+// Each job discovers the suite independently, potentially in a different order.
+test('the API unit split lightens shards 1 and 6 and keeps every spec exactly once', async () => {
+  const root = join(REPO_ROOT, 'apps/api');
+  const apiRequire = createRequire(join(root, 'package.json'));
+  const { BaseSequencer, createVitest } = await import(pathToFileURL(apiRequire.resolve('vitest/node')).href);
+  const vitest = await createVitest('test', {
+    root, config: join(root, 'vitest.config.ts'), watch: false, shard: '1/8',
+  });
+  try {
+    const specs = await vitest.globTestSpecifications();
+    const Sequencer = vitest.config.sequence.sequencer;
+    const split = async (files, count, SequencerClass) => {
+      const groups = [];
+      for (let index = 1; index <= count; index++) {
+        vitest.config.shard = { index, count };
+        const group = await new SequencerClass(vitest).shard(shuffled(files, index));
+        groups.push(group.map(spec => spec.moduleId));
+      }
+      return groups;
+    };
+    const original = await split(specs, 8, BaseSequencer);
+    const balanced = await split(specs, 8, Sequencer);
+    assert.deepEqual(balanced.flat().sort(), specs.map(spec => spec.moduleId).sort());
+    assert.deepEqual(balanced.flat(), original.flat(), 'keep the existing path order across new boundaries');
+    for (const [i, group] of balanced.entries()) {
+      const target = specs.length * ([0, 5].includes(i) ? 18 : 19) / 150;
+      assert.ok(Math.abs(group.length - target) <= 1, `unexpected size of shard ${i + 1}: ${group.length}`);
+    }
+
+    // An eight-way filtered run with only a handful of files must still use
+    // the stock split, as must local runs with another shard count.
+    for (const [files, count] of [[specs.slice(0, 9), 8], [specs, 3]]) {
+      assert.deepEqual(await split(files, count, Sequencer), await split(files, count, BaseSequencer));
+    }
+  } finally {
+    await vitest.close();
   }
 });
 
