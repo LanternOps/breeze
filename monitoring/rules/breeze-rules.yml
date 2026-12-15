@@ -512,6 +512,20 @@ groups:
           summary: "Alert processing backlog detected"
           description: "{{ $value }} alerts waiting to be processed"
 
+      # Cleanup normally runs every six hours. Allow an hour of scheduling
+      # drift and cover both split workers and combined API deployments.
+      - alert: BackupGcUnitBlocked
+        expr: |
+          sum by (job, reason) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="blocked"}[7h])
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup garbage collection blocked on {{ $labels.job }}"
+          description: "At least one backup sweep unit was blocked in the last 7 hours ({{ $labels.reason }}). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+
       - alert: BackupDispatchFailuresDetected
         expr: |
           increase(breeze_backup_dispatch_failures_total{job=~"breeze-api.*"}[15m]) > 0

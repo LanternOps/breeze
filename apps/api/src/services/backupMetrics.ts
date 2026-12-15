@@ -1,4 +1,35 @@
+import { Counter } from 'prom-client';
+import { metricsRegistry } from './metricsRegistry';
+
+const gcBlockReasons = [
+  'live_set_budget', 'manifest_unreadable', 'system_state_unreadable',
+  'cross_root', 'relist_failed', 'listing_failed', 'sweep_error',
+] as const;
+export type BackupGcBlockReason = typeof gcBlockReasons[number];
+
+// The split worker exposes this registry at /metrics without loading routes/metrics.
+// Use the same counter there and in combined deployments.
+const gcUnits = new Counter({
+  name: 'breeze_backup_gc_units_total',
+  help: 'Backup garbage collection units by sweep outcome and blocking reason',
+  labelNames: ['outcome', 'reason'] as const,
+  registers: [metricsRegistry],
+});
+
+// Give increase() a baseline before the first failed sweep.
+for (const reason of gcBlockReasons) gcUnits.labels('blocked', reason).inc(0);
+gcUnits.labels('swept', 'none').inc(0);
+
+export function recordBackupGcUnitMetric(outcome: 'blocked' | 'swept', reason: BackupGcBlockReason | 'none'): void {
+  gcUnits.labels(outcome, reason).inc();
+}
+
+export function recordBackupGcUnit(outcome: 'blocked' | 'swept', reason: BackupGcBlockReason | 'none'): void {
+  recorder.onGcUnit(outcome, reason);
+}
+
 type BackupMetricsRecorder = {
+  onGcUnit: typeof recordBackupGcUnitMetric;
   onDispatchFailure: (operation: string, reason: string, count?: number) => void;
   onVerificationSkip: (verificationType: string, reason: string, count?: number) => void;
   onRestoreTimeout: (commandType: string, count?: number) => void;
@@ -28,6 +59,7 @@ type BackupMetricsRecorder = {
 const noop = () => {};
 
 let recorder: BackupMetricsRecorder = {
+  onGcUnit: recordBackupGcUnitMetric,
   onDispatchFailure: noop,
   onVerificationSkip: noop,
   onRestoreTimeout: noop,
@@ -52,6 +84,7 @@ let recorder: BackupMetricsRecorder = {
 
 export function setBackupMetricsRecorder(next: Partial<BackupMetricsRecorder> | null | undefined): void {
   recorder = {
+    onGcUnit: next?.onGcUnit ?? recordBackupGcUnitMetric,
     onDispatchFailure: next?.onDispatchFailure ?? noop,
     onVerificationSkip: next?.onVerificationSkip ?? noop,
     onRestoreTimeout: next?.onRestoreTimeout ?? noop,

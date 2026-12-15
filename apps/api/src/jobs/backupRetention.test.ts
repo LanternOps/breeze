@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { Readable } from 'node:stream';
 import { backupSnapshots } from '../db/schema';
+import { ExactLiveKeySet } from './backupGcLiveSet';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // ── Chainable Drizzle mock ────────────────────────────────────────────────
@@ -252,7 +253,6 @@ const {
   orphanManifestSnapshotIds,
   backupGcResumeCursorFor,
   BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP,
-  fingerprintLiveKeysBySnapshotId,
   listedKeysProvablyAllLive,
   retentionKeeperId,
   snapshotsKeptPastExpiry,
@@ -2729,7 +2729,28 @@ describe('sweepUnreferencedBackupObjects', () => {
   // group holds no non-live key at all (listed key set == live key set for
   // that group). Anything short of proof falls back to the re-list, so the
   // skip can only ever mean "delete nothing", never "delete something else".
-  describe('rooted re-list skip when every listed key is provably live (#6843 gap 4)', () => {
+  describe.each(['exact', 'hashed'])('rooted re-list skip when every listed key is provably live (#6843 gap 4) %s', mode => {
+    beforeEach(() => { vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.runIf(mode === 'hashed')('re-lists when two live hashes collide and the counts differ', async () => {
+      const live = await import('./backupGcLiveSet');
+      const hash = vi.spyOn(live, 'createGcRunHasher').mockReturnValue(() => 1n);
+      try {
+        pushRunLevel([destination]);
+        pushIdentity({ retained: [{ snapshotId: 'R' }] });
+        const keys = ['snapshots/R/files/a', 'snapshots/R/files/b'];
+        manifestsByKey({ 'snapshots/R/manifest.json': manifestJson(keys.map(backupPath => ({ backupPath }))) });
+        rootListingMock.mockResolvedValueOnce([...keys, 'snapshots/R/manifest.json'].map(key => ({ key, lastModified: old() })));
+        const result = await sweepUnreferencedBackupObjects();
+        expect(relistPrefixes()).toEqual(['snapshots/R']);
+        expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
+        expect(result.blockedIdentities).toBe(0);
+        expect(hash).toHaveBeenCalledOnce();
+      } finally {
+        hash.mockRestore();
+      }
+    });
     const old = () => new Date(Date.now() - 30 * DAY_MS);
 
     function relistPrefixes(): string[] {
@@ -3615,7 +3636,8 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(result.blockedIdentities).toBe(1);
     });
 
-    it('deletes nothing when the live keys pass BACKUP_GC_LIVE_SET_MAX_BYTES, and sweeps once they fit', async () => {
+    it.each(['exact', 'hashed'])('deletes nothing when the live keys pass BACKUP_GC_LIVE_SET_MAX_BYTES, and sweeps once they fit (%s)', async mode => {
+      vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode);
       const files = Array.from({ length: 50 }, (_, i) => ({ backupPath: `snapshots/A/files/${'k'.repeat(100)}-${i}.dat` }));
       const run = async () => {
         pushRunLevel([destination]);
@@ -3626,17 +3648,18 @@ describe('sweepUnreferencedBackupObjects', () => {
       };
       try {
         // 50 keys of about 120 characters plus the per-key charge: well past 4,000 bytes.
-        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = '4000';
+        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = mode === 'exact' ? '4000' : '700';
         const over = await run();
         expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
         expect(over.blockedIdentities).toBe(1);
 
-        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(1024 * 1024);
+        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(mode === 'exact' ? 1024 * 1024 : 52 * 24);
         deleteBackupObjectKeysMock.mockResolvedValueOnce({ deletedKeys: [], failedKeys: [] });
         const fits = await run();
         expect(fits.blockedIdentities).toBe(0);
         expect(deleteBackupObjectKeysMock).toHaveBeenCalledTimes(1);
       } finally {
+        vi.unstubAllEnvs();
         delete process.env.BACKUP_GC_LIVE_SET_MAX_BYTES;
       }
     });
@@ -4443,6 +4466,12 @@ describe('sweepUnreferencedBackupObjects', () => {
 // describing the SAME physical bucket, or two configs on one bucket split into
 // two identities and cross-config deletion comes back via the back door.
 describe('listedKeysProvablyAllLive layout-key guard (#6843 gap 4)', () => {
+  function fingerprintLiveKeysBySnapshotId(keys: Set<string>) {
+    const live = new ExactLiveKeySet(4096);
+    for (const key of keys) live.add(key, key.endsWith('/layout.json') ? null : 'R');
+    live.seal();
+    return live.fingerprints;
+  }
   // Unreachable through sweepUnreferencedBackupObjects today (every root's
   // layout key is marked live), so pinned directly: a LISTED layout.json that
   // is not live must defeat the skip even when the digests match.

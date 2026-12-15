@@ -91,7 +91,13 @@ import {
   reclaimAbandonedReservations,
   tombstoneRetiredReservations,
 } from '../services/backupSnapshotIdReservations';
+import { recordBackupGcUnit, type BackupGcBlockReason } from '../services/backupMetrics';
 import { pgErrorCode, pgErrorConstraint } from '../utils/pgErrors';
+import {
+  BackupGcLiveSetBudgetError, createGcRunHasher, ExactLiveKeySet, ExternalRefCollector, HashedLiveKeySet, resolveBackupGcLiveSetMode,
+  addHashToFingerprint, emptyKeySetFingerprint, exactFingerprintHash, type KeySetFingerprint,
+  type GcRunHasher, type LiveKeyBuilder, type LiveKeySet,
+} from './backupGcLiveSet';
 import { createHash } from 'node:crypto';
 import { getRedis, isRedisAvailable } from '../services/redis';
 
@@ -1576,17 +1582,8 @@ function emptySnapshotSummary(): BackupGcSnapshotSummary {
 // out of both digests and checked on its own: listed ⇒ must be in the live
 // set; not listed ⇒ nothing to delete either way.
 
-type KeySetFingerprint = { count: number; lane0: number; lane1: number };
-
-function emptyKeySetFingerprint(): KeySetFingerprint {
-  return { count: 0, lane0: 0, lane1: 0 };
-}
-
-function addKeyToFingerprint(fp: KeySetFingerprint, key: string): void {
-  const digest = createHash('sha256').update(key).digest();
-  fp.count++;
-  fp.lane0 = (fp.lane0 + digest.readUInt32BE(0)) >>> 0;
-  fp.lane1 = (fp.lane1 + digest.readUInt32BE(4)) >>> 0;
+function addKeyToFingerprint(fp: KeySetFingerprint, key: string, runHash: GcRunHasher | null): void {
+  addHashToFingerprint(fp, (runHash ?? exactFingerprintHash)(key));
 }
 
 function sameKeySetFingerprint(a: KeySetFingerprint, b: KeySetFingerprint): boolean {
@@ -1597,20 +1594,13 @@ function isLayoutKeyOf(snapshotId: string, key: string): boolean {
   return key === backupLayoutManifestKey(snapshotId);
 }
 
-/** Digest of the live keys that group under each snapshot id (same grouping rule as the root pass). */
-export function fingerprintLiveKeysBySnapshotId(liveSet: ReadonlySet<string>): Map<string, KeySetFingerprint> {
-  const bySnapshotId = new Map<string, KeySetFingerprint>();
-  for (const key of liveSet) {
-    const snapshotId = snapshotIdOfKey(key);
-    if (!snapshotId || isLayoutKeyOf(snapshotId, key)) continue;
-    let fp = bySnapshotId.get(snapshotId);
-    if (!fp) {
-      fp = emptyKeySetFingerprint();
-      bySnapshotId.set(snapshotId, fp);
-    }
-    addKeyToFingerprint(fp, key);
-  }
-  return bySnapshotId;
+/** Same grouping rule as the root pass, excluding the independently checked layout key. */
+function fingerprintGroup(key: string, groups?: ReadonlyMap<string, BackupGcSnapshotSummary>): string | null {
+  // Only listed groups can be re-listed. Never retain arbitrary manifest-supplied
+  // ids for absent prefixes, but still insert every key into the live set.
+  if (!groups) return null;
+  const id = snapshotIdOfKey(key);
+  return id && groups.has(id) && !isLayoutKeyOf(id, key) ? id : null;
 }
 
 /**
@@ -1623,7 +1613,7 @@ export function fingerprintLiveKeysBySnapshotId(liveSet: ReadonlySet<string>): M
 export function listedKeysProvablyAllLive(
   snapshotId: string,
   summary: BackupGcSnapshotSummary,
-  liveSet: ReadonlySet<string>,
+  liveSet: Pick<LiveKeySet, 'has'>,
   liveFingerprints: ReadonlyMap<string, KeySetFingerprint>,
 ): boolean {
   if (summary.hasLayoutKey && !liveSet.has(backupLayoutManifestKey(snapshotId))) return false;
@@ -1669,6 +1659,7 @@ function foldIntoSnapshotSummary(summary: BackupGcSnapshotSummary, snapshotId: s
  */
 async function summarizeListingBySnapshotId(
   pages: AsyncIterable<BackupObjectListing[]>,
+  runHash: GcRunHasher | null,
 ): Promise<Map<string, BackupGcSnapshotSummary>> {
   const groups = new Map<string, BackupGcSnapshotSummary>();
   for await (const page of pages) {
@@ -1683,7 +1674,7 @@ async function summarizeListingBySnapshotId(
       if (item.key === bareSnapshotKey(snapshotId)) summary.bareItem = item;
       else summary.hasPathKeys = true;
       if (isLayoutKeyOf(snapshotId, item.key)) summary.hasLayoutKey = true;
-      else addKeyToFingerprint(summary.listedKeys, item.key);
+      else addKeyToFingerprint(summary.listedKeys, item.key, runHash);
       foldIntoSnapshotSummary(summary, snapshotId, item);
     }
   }
@@ -1853,8 +1844,9 @@ function entryBackupPath(entry: unknown, index: number): string | null {
  * Most memory one mark pass's live-key set may hold (#11232). Its keys come
  * from device-written manifests, and a manifest may now be as large as the
  * stream cap, so nothing else bounds their total: past this budget the mark
- * phase fails closed and the identity is not swept this run. Each new key is
- * charged its characters (two bytes each when it holds one above U+00FF, as V8
+ * phase fails closed and the identity is not swept this run. Hashed mode
+ * charges 16 bytes per held hash and 24 per pending entry. In exact mode
+ * each new key is charged its characters (two bytes each when it holds one above U+00FF, as V8
  * stores it) plus LIVE_KEY_OVERHEAD_BYTES for its set entry and its share of
  * the per-snapshot fingerprints. Measured live sets cost 170-180 bytes per
  * 132-character key, so the default holds about 1.7 million keys of that shape
@@ -1862,7 +1854,6 @@ function entryBackupPath(entry: unknown, index: number): string | null {
  * integer in BACKUP_GC_LIVE_SET_MAX_BYTES replaces it; anything else keeps it.
  */
 export const BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES = 384 * 1024 * 1024;
-const LIVE_KEY_OVERHEAD_BYTES = 96;
 
 export function resolveBackupGcLiveSetMaxBytes(): number {
   const trimmed = process.env.BACKUP_GC_LIVE_SET_MAX_BYTES?.trim();
@@ -1871,34 +1862,23 @@ export function resolveBackupGcLiveSetMaxBytes(): number {
   return Number.isSafeInteger(raw) && raw > 0 ? raw : BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES;
 }
 
-const ABOVE_LATIN1 = /[^\u0000-\u00ff]/;
-
-function liveKeyCostBytes(key: string): number {
-  return (ABOVE_LATIN1.test(key) ? 2 * key.length : key.length) + LIVE_KEY_OVERHEAD_BYTES;
-}
-
-class BackupGcLiveSetBudgetError extends Error {
-  constructor(maxBytes: number) {
-    super(`live-key set is over its ${maxBytes}-byte budget (BACKUP_GC_LIVE_SET_MAX_BYTES)`);
-    this.name = 'BackupGcLiveSetBudgetError';
+class MarkFailure extends Error {
+  constructor(readonly reason: BackupGcBlockReason) {
+    super('mark phase failed — see prior log line for the specific snapshot/manifest');
   }
 }
 
-/**
- * A copy of a key that holds only its own characters. V8 may represent a
- * string the manifest scanner builds as a slice of, or a rope over, the larger
- * text it came from, which keeps that text alive, and the live set keeps every
- * key for the whole sweep: measured on a 200,000-entry
- * manifest with 132-character keys, the set held 365 bytes per key as the
- * scanner returned them and 180 once copied (#11232). The JSON round trip is
- * exact for every UTF-16 code unit; a UTF-8 one would rewrite a lone surrogate.
- */
-function ownedKeyCopy(key: string): string {
-  return JSON.parse(JSON.stringify(key)) as string;
+// Keep storage details in the logs and group repeated failures by reason in Sentry.
+function reportBlockedUnits(reason: BackupGcBlockReason, count = 1) {
+  for (let i = 0; i < count; i++) recordBackupGcUnit('blocked', reason);
+  const label = reason === 'cross_root' ? 'cross_root_reference' : reason;
+  const issue = new Error(`[BackupGC] sweep blocked: ${label} (see worker logs)`);
+  if (reason === 'relist_failed') issue.name = 'BackupGcGroupRelistError';
+  captureException(issue);
 }
 
 /**
- * Mark phase for one storage identity under one key root. Returns null on any
+ * Mark phase for one storage identity under one key root. Returns a MarkFailure on any
  * manifest read or scan failure, any system-state manifest fetch/parse
  * failure, or a live set past its budget, so the caller can fail closed and
  * skip the sweep. The one error it throws is BackupGcCrossRootReferenceError
@@ -1906,21 +1886,15 @@ function ownedKeyCopy(key: string): string {
  * after that manifest has read in full. Live keys are LOGICAL (what manifests
  * reference); the storage view maps them to the root's physical keys.
  */
-async function markLiveBackupObjects(
+async function markLiveBackupObjects<T extends LiveKeyBuilder>(
   storage: RootedStorage,
   snapshotIds: Iterable<string>,
+  live: T,
+  groups?: ReadonlyMap<string, BackupGcSnapshotSummary>,
   originGuard?: BackupGcOriginGuard,
-): Promise<Set<string> | null> {
-  const live = new Set<string>();
-  const maxBytes = resolveBackupGcLiveSetMaxBytes();
-  let heldBytes = 0;
+): Promise<T | MarkFailure> {
   // Throws BackupGcLiveSetBudgetError rather than let the set grow past maxBytes.
-  const addLive = (key: string): void => {
-    if (live.has(key)) return;
-    heldBytes += liveKeyCostBytes(key);
-    if (heldBytes > maxBytes) throw new BackupGcLiveSetBudgetError(maxBytes);
-    live.add(ownedKeyCopy(key));
-  };
+  const addLive = (key: string): void => live.add(key, fingerprintGroup(key, groups));
 
   for (const snapshotId of snapshotIds) {
     const manifestKey = backupSnapshotManifestKey(snapshotId);
@@ -1967,7 +1941,7 @@ async function markLiveBackupObjects(
         'aborting sweep for this identity:',
         error,
       );
-      return null;
+      return new MarkFailure(error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'manifest_unreadable');
     }
     if (crossRoot) throw crossRoot;
 
@@ -2007,7 +1981,7 @@ async function markLiveBackupObjects(
         `aborting sweep for this identity:`,
         error,
       );
-      return null;
+      return new MarkFailure(error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'system_state_unreadable');
     }
 
     let stateManifest: BackupGcSystemStateManifest;
@@ -2019,7 +1993,7 @@ async function markLiveBackupObjects(
         `aborting sweep for this identity:`,
         error,
       );
-      return null;
+      return new MarkFailure(error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'system_state_unreadable');
     }
 
     try {
@@ -2034,10 +2008,11 @@ async function markLiveBackupObjects(
         `[BackupGC] Marking system state artifacts failed for snapshot ${snapshotId} — aborting sweep for this identity:`,
         error,
       );
-      return null;
+      return new MarkFailure(error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'system_state_unreadable');
     }
   }
 
+  live.seal();
   return live;
 }
 
@@ -2217,12 +2192,13 @@ function manifestOlderThanWindow(item: BackupObjectListing, nowMs: number, windo
  * `groups` summary for every org's own `sweepStorageIdentity` call.
  */
 async function listStorageIdentityGroups(
+  runHash: GcRunHasher | null,
   storage: RootedStorage,
 ): Promise<Map<string, BackupGcSnapshotSummary>> {
   assertOutsideHeldDbContext('backupGC.listStorageIdentityGroups');
   // One key root's `snapshots/` (#7081): `snapshots` for the legacy root,
   // `<prefix>/snapshots` for a prefixed one, with keys handed back logical.
-  return summarizeListingBySnapshotId(iterateRootedObjects(storage, backupSnapshotRootPrefix()));
+  return summarizeListingBySnapshotId(iterateRootedObjects(storage, backupSnapshotRootPrefix()), runHash);
 }
 
 /**
@@ -2253,6 +2229,7 @@ function gcUnitStorage(
 
 async function sweepStorageIdentity(
   identity: GcUnitStorage,
+  runHash: GcRunHasher | null,
   // Already fetched by the caller via listStorageIdentityGroups(), ONCE per
   // physical identity -- never re-listed per org. Read-only from here; this
   // function partitions it into `ownGroups` via `foreignOwnedSnapshotIds`
@@ -2283,6 +2260,7 @@ async function sweepStorageIdentity(
   // path can select them. `recheck` re-reads the fences immediately before
   // every delete call and drops any candidate fenced since this sweep began.
   fenceProtection: {
+    unresolved: boolean;
     extraLiveKeys: ReadonlySet<string>;
     recheck: (snapshotIds: string[], objectKeys: string[]) => Promise<{ snapshotIds: Set<string>; objectKeys: Set<string> }>;
   } | null = null,
@@ -2470,7 +2448,7 @@ async function sweepStorageIdentity(
   async function sweepRootedLoose(
     snapshotId: string,
     summary: BackupGcSnapshotSummary,
-    liveSet: Set<string>,
+    liveSet: LiveKeySet,
     liveFingerprints: ReadonlyMap<string, KeySetFingerprint>,
   ): Promise<void> {
     // A candidate needs a known last-modified at/before the grace threshold;
@@ -2495,7 +2473,7 @@ async function sweepStorageIdentity(
     warnIfCandidateBufferCapped(snapshotId, groupCap, remainingAtGroupStart, candidates);
   }
 
-  async function sweepManifestless(snapshotId: string, summary: BackupGcSnapshotSummary, liveSet: Set<string>): Promise<void> {
+  async function sweepManifestless(snapshotId: string, summary: BackupGcSnapshotSummary, liveSet: LiveKeySet): Promise<void> {
     if (!manifestlessPrefixExpired(summary, manifestlessThreshold)) return;
     const remainingAtGroupStart = remaining;
     const groupCap = candidateBufferCap(remaining);
@@ -2519,7 +2497,7 @@ async function sweepStorageIdentity(
   // "manifest-less retired remnant" (manifest already gone from a prior run)
   // — in that case there is no manifest-gating to do, just delete everything
   // non-live in one phase. Never sets swept_at itself.
-  async function reclaimUnrooted(snapshotId: string, summary: BackupGcSnapshotSummary, liveSet: Set<string>): Promise<void> {
+  async function reclaimUnrooted(snapshotId: string, summary: BackupGcSnapshotSummary, liveSet: LiveKeySet): Promise<void> {
     const manifestKey = backupSnapshotManifestKey(snapshotId);
     const remainingAtGroupStart = remaining;
     const groupCap = candidateBufferCap(remaining);
@@ -2571,19 +2549,34 @@ async function sweepStorageIdentity(
     }
   }
 
+  async function markUnit(roots: Set<string>) {
+    const budget = resolveBackupGcLiveSetMaxBytes();
+    const builder = runHash ? new HashedLiveKeySet(budget, runHash) : new ExactLiveKeySet(budget);
+    const liveSet = await markLiveBackupObjects(identity, roots, builder, ownGroups, rowRootedGuard);
+    if (liveSet instanceof MarkFailure) throw liveSet;
+    for (const key of fenceProtection?.extraLiveKeys ?? []) liveSet.addExtra(key, fingerprintGroup(key, ownGroups));
+    liveSet.seal();
+    __testing.lastMarkStats = {
+      size: liveSet.size,
+      chargedBytes: liveSet.chargedBytes,
+      peakChargedBytes: liveSet instanceof HashedLiveKeySet ? liveSet.peakChargedBytes : liveSet.chargedBytes,
+    };
+    return liveSet;
+  }
+
   if (deferred) {
     // Exactly today's (pre-D18) algorithm. EVERY listed manifest is a root,
     // not just DB-rooted ids.
     const everyListedManifestIds: string[] = [];
     for (const [snapshotId, group] of ownGroups) if (group.manifestItem) everyListedManifestIds.push(snapshotId);
     const rootsForMark = new Set([...alwaysRootedIds, ...everyListedManifestIds]);
-    const liveSet = await markLiveBackupObjects(identity, rootsForMark, rowRootedGuard);
-    if (liveSet === null) throw new Error('mark phase failed — see prior log line for the specific snapshot/manifest');
-    for (const key of fenceProtection?.extraLiveKeys ?? []) liveSet.add(key);
-    const liveFingerprints = fingerprintLiveKeysBySnapshotId(liveSet);
+    const liveSet = await markUnit(rootsForMark);
+    const liveFingerprints = liveSet.fingerprints;
 
     for (const [snapshotId, group] of ownGroups) {
-      if (remaining <= 0) break;
+      // An unresolved fence can reference even a loose key under another
+      // prefix. Mark every listed manifest as usual, but defer all deletes.
+      if (remaining <= 0 || fenceProtection?.unresolved) break;
       const ok = await runGroup(() => (group.manifestItem
         ? sweepRootedLoose(snapshotId, group, liveSet, liveFingerprints)
         : sweepManifestless(snapshotId, group, liveSet)));
@@ -2592,10 +2585,8 @@ async function sweepStorageIdentity(
   } else {
     const orphanIds = orphanManifestSnapshotIds(ownGroups, alwaysRootedIds, retiredSnapshotIds, nowMs, orphanWindowMs);
     const rootsForMark = new Set([...alwaysRootedIds, ...orphanIds]);
-    const liveSet = await markLiveBackupObjects(identity, rootsForMark, rowRootedGuard);
-    if (liveSet === null) throw new Error('mark phase failed — see prior log line for the specific snapshot/manifest');
-    for (const key of fenceProtection?.extraLiveKeys ?? []) liveSet.add(key);
-    const liveFingerprints = fingerprintLiveKeysBySnapshotId(liveSet);
+    const liveSet = await markUnit(rootsForMark);
+    const liveFingerprints = liveSet.fingerprints;
 
     // Review round 1 (suggestion, accepted as a known limitation rather than
     // fixed): the per-run cap is spent in LISTING order across groups here
@@ -2862,6 +2853,11 @@ async function pruneSweptRetirements(nowMs: number): Promise<void> {
   });
 }
 
+// Acceptance measurements only. Never retain a live set or its salt here.
+export const __testing: {
+  lastMarkStats?: { size: number; chargedBytes: number; peakChargedBytes: number };
+} = {};
+
 /**
  * Test seams for the GC/erasure race scenarios (backupErasureFence.integration.test.ts).
  * Never set in production code.
@@ -2887,7 +2883,7 @@ export const __backupGcTestHooks: {
  * stored (backup_erasure_fence_refs); later runs use the stored set and make
  * no storage request. A manifest that cannot be read is recorded with an
  * exponential retry backoff and reported as unresolved — the caller defers
- * retired/orphan reclamation on the identity while any are unresolved, rather
+ * all deletion on the identity while any are unresolved, rather
  * than failing every sibling sweep. Only fenced ids whose manifest is in THIS
  * run's listing are considered (no manifest, nothing referenced). `cache`
  * carries results across the orgs sharing one physical identity in a run.
@@ -2914,7 +2910,7 @@ async function resolveErasureFencedReferences(
     if (rootIds.has(null) || rootIds.size !== 1) {
       const message =
         `[BackupGC] identity ${physicalKey}: erasure-fenced snapshot ${snapshotId} has no single readable key root ` +
-        'on its fence; its own prefix stays protected, retired/orphan reclamation on this identity is deferred.';
+        'on its fence; its own prefix stays protected, all deletion on this identity is deferred.';
       console.error(message);
       captureException(new Error(message));
       cache.set(snapshotId, 'unresolved');
@@ -2942,23 +2938,23 @@ async function resolveErasureFencedReferences(
       }
       // No origin guard: an erased org's snapshot is never restored again,
       // so its references only need protecting under its own root.
-      const marked = await markLiveBackupObjects(storage, [snapshotId]);
-      if (marked === null) {
+      const collector = new ExternalRefCollector(resolveBackupGcLiveSetMaxBytes(), bareSnapshotKey(snapshotId));
+      const marked = await markLiveBackupObjects(storage, [snapshotId], collector);
+      if (marked instanceof MarkFailure) {
         const attempts = await withSystemDbAccessContext(() =>
           recordFenceRefsUnreadable(physicalKey, snapshotId, 'manifest fetch/parse failed', nowMs));
         const message =
           `[BackupGC] identity ${physicalKey}: manifest of erasure-fenced snapshot ${snapshotId} could not be read ` +
-          `(attempt ${attempts}); its own prefix stays protected, retired/orphan reclamation on this identity is ` +
+          `(attempt ${attempts}); its own prefix stays protected, all deletion on this identity is ` +
           'deferred until it resolves.';
         console.error(message);
         captureException(new Error(message));
         cache.set(snapshotId, 'unresolved');
         continue;
       }
-      const ownPrefix = `${BACKUP_SNAPSHOT_ROOT_DIR}/${snapshotId}/`;
-      const outside = [...marked].filter((key) => !key.startsWith(ownPrefix) && key !== bareSnapshotKey(snapshotId));
+      const outside = [...marked.keys];
       await withSystemDbAccessContext(() => recordFenceRefsResolved(physicalKey, snapshotId, outside));
-      cache.set(snapshotId, new Set(outside));
+      cache.set(snapshotId, marked.keys);
     }
   }
   const liveKeys = new Set<string>();
@@ -3035,6 +3031,9 @@ function fencedObjectKeysUnderRoot(objectKeys: Iterable<string>, root: SnapshotK
  * backupWorker.ts call site depends on this exact export.
  */
 export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions = {}): Promise<BackupGcResult> {
+  __testing.lastMarkStats = undefined;
+  // Pin mode and salt together before any awaits, including the root listing.
+  const runHash = resolveBackupGcLiveSetMode() === 'hashed' ? createGcRunHasher() : null;
   const nowMs = Date.now();
   const graceMs = resolveBackupGcGraceMs();
   const orphanWindowMs = Math.max(resolveBackupOrphanManifestMaxAgeMs(), resolveBackupBaseLeaseMs() + graceMs);
@@ -3347,7 +3346,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
       skippedIdentities += orgIdentities.length;
       blockedIdentities += orgIdentities.length;
       console.error(`[BackupGC] Identity ${physicalKey}: key roots could not be read — isolated, other identities proceed:`, error);
-      captureException(error instanceof Error ? error : new Error(String(error)));
+      reportBlockedUnits('listing_failed', orgIdentities.length);
       continue;
     }
     const prefixedOnNonS3 = representative.provider !== 's3' && keyRoots.roots.some((root) => root.layout !== 'legacy_flat');
@@ -3401,7 +3400,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
       // below by every org sharing it — see listStorageIdentityGroups().
       let groups: Map<string, BackupGcSnapshotSummary>;
       try {
-        groups = await listStorageIdentityGroups(rootStorage);
+        groups = await listStorageIdentityGroups(runHash, rootStorage);
       } catch (error) {
         skippedIdentities += rootUnits.length;
         unitsAccounted += rootUnits.length;
@@ -3421,7 +3420,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
         }
         blockedIdentities += rootUnits.length;
         console.error(`[BackupGC] Identity ${rootStorage.label}: listing failed — isolated, other identities proceed:`, error);
-        captureException(error instanceof Error ? error : new Error(String(error)));
+        reportBlockedUnits('listing_failed', rootUnits.length);
         continue;
       }
 
@@ -3482,6 +3481,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
             fences.snapshotRoots,
           );
           const fenceProtection = {
+            unresolved: fencedRefs.unresolved.length > 0,
             extraLiveKeys: new Set([...fencedRefs.liveKeys, ...fencedObjectKeysUnderRoot(fences.objectKeys, root)]),
             // Re-reads the fences AND, for ids fenced by this org's own
             // erasure, whether the org still holds a live row NOW — the
@@ -3505,7 +3505,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
               };
             }),
           };
-          const fenceRefsDeferred = fencedRefs.unresolved.length > 0;
+          const fenceRefsDeferred = fenceProtection.unresolved;
           if (fenceRefsDeferred) {
             console.warn(
               `[BackupGC] identity ${unit.label}: reclamation deferred — ${fencedRefs.unresolved.length} erasure-fenced ` +
@@ -3600,7 +3600,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
           ]);
 
           const identityResult = await sweepStorageIdentity(
-            unit, groups, unitRetainedSnapshotIds, state.nullIdentityRows, unitRetiredSnapshotIds,
+            unit, runHash, groups, unitRetainedSnapshotIds, state.nullIdentityRows, unitRetiredSnapshotIds,
             foreignOwnedSnapshotIds,
             nowMs, deletesRemaining, graceMs, orphanWindowMs, manifestlessWindowMs,
             identityDeferred,
@@ -3644,7 +3644,9 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
               `[BackupGC] Identity ${unit.label}: sweep stopped — ${failure.message}; later snapshot prefixes were not swept this run:`,
               failure.cause,
             );
-            captureException(failure);
+            reportBlockedUnits('relist_failed');
+          } else if (!fenceRefsDeferred) {
+            recordBackupGcUnit('swept', 'none');
           }
         } catch (error) {
           // A sweep abort here is a fail-closed failure path — an unfetchable
@@ -3665,11 +3667,12 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
               `the run (fail-closed). A backup chain never spans key roots, so this is a defect to investigate before ` +
               `storage here is reclaimed again.`;
             console.error(message);
-            captureException(new Error(message));
+            reportBlockedUnits('cross_root');
             break;
           }
           console.error(`[BackupGC] Identity ${unit.label}: sweep failed — isolated, other identities proceed:`, error);
-          captureException(error instanceof Error ? error : new Error(String(error)));
+          reportBlockedUnits(error instanceof MarkFailure ? error.reason
+            : error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'sweep_error');
         }
       }
     }
@@ -3677,6 +3680,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
     if (unitsStoppedEarly) {
       skippedIdentities += unitsTotal - unitsAccounted;
       blockedIdentities += unitsTotal - unitsAccounted;
+      for (let i = unitsAccounted; i < unitsTotal; i++) recordBackupGcUnit('blocked', 'cross_root');
     }
   }
 

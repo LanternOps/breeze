@@ -1,0 +1,41 @@
+# promtool test rules monitoring/rules/tests/breeze-backup-gc.test.yml
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker-us",instance="a",outcome="blocked",reason="live_set_budget"}'
+        values: '0 1x430'
+      - series: 'breeze_backup_gc_units_total{job="breeze-api",instance="b",outcome="blocked",reason="manifest_unreadable"}'
+        values: '0 2x430'
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker",instance="c",outcome="swept",reason="none"}'
+        values: '0 3x430'
+      - series: 'breeze_backup_gc_units_total{job="other",instance="d",outcome="blocked",reason="cross_root"}'
+        values: '0 1x430'
+    alert_rule_test:
+      - alertname: BackupGcUnitBlocked
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: BackupGcUnitBlocked
+        eval_time: 6h
+        exp_alerts:
+          - exp_labels:
+              job: breeze-worker-us
+              reason: live_set_budget
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection blocked on breeze-worker-us"
+              description: "At least one backup sweep unit was blocked in the last 7 hours (live_set_budget). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+          - exp_labels:
+              job: breeze-api
+              reason: manifest_unreadable
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection blocked on breeze-api"
+              description: "At least one backup sweep unit was blocked in the last 7 hours (manifest_unreadable). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+      - alertname: BackupGcUnitBlocked
+        eval_time: 7h5m
+        exp_alerts: []
