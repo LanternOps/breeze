@@ -193,21 +193,29 @@ export function useListData<Row, Q>({
   }, [columns, staticRows, state.page, state.pageSize, state.sort]);
 
   const retry = () => {
+    // A static source is loaded by its page, so the page retries.
+    if (sourceRef.current.kind === 'static') {
+      sourceRef.current.onRetry?.();
+      return;
+    }
     // A retry is also how a page refreshes after a change, so it counts again.
     totalCache.current = null;
     setReloadToken((n) => n + 1);
   };
 
-  if (staticPage) {
+  if (staticPage && source.kind === 'static') {
+    const staticLoading = source.loading === true;
+    const staticError = source.error ?? null;
     return {
       rows: staticPage.rows,
       total: staticPage.total,
-      loaded: true,
-      loading: false,
-      error: null,
+      // The first fetch has not answered yet: the loading state, not "empty".
+      loaded: !(staticLoading && source.rows.length === 0),
+      loading: staticLoading,
+      error: staticError,
       query: null,
       shownState: state,
-      errorState: null,
+      errorState: staticError ? state : null,
       retry,
     };
   }
