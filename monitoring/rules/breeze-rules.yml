@@ -526,23 +526,25 @@ groups:
           summary: "Backup garbage collection blocked on {{ $labels.job }}"
           description: "At least one backup sweep unit was blocked in the last 7 hours ({{ $labels.reason }}). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
 
-      # Storage identities stay in logs. Compare outcomes across all instances
-      # of the same job, allowing two hours of drift for daily cleanup.
+      # Other identities can sweep on the same job. Allow two hours of drift
+      # for daily cleanup and keep storage identities out of metric labels.
       - alert: BackupGcUnitDeferred
         expr: |
           sum by (job) (
             increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="deferred",reason="fence_unresolved"}[26h])
           ) > 0
-          unless on (job)
-          sum by (job) (
-            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="swept"}[26h])
-          ) > 0
-        for: 5m
+        # One increment stays visible for nearly the entire lookback.
+        for: 26h
         labels:
           severity: warning
         annotations:
           summary: "Backup garbage collection deferred on {{ $labels.job }}"
-          description: "Unresolved erasure fences deferred backup reclamation and no unit was swept in the last 26 hours. Check BackupGC logs for affected storage and snapshot IDs."
+          description: >-
+            Reclamation is halted on at least one storage identity behind an unresolved erasure fence.
+            Find the identity in the API/worker log and Sentry event by searching for
+            "[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred" or
+            "[BackupGC] Erasure-fenced snapshot has no single readable key root, all deletes on this identity deferred".
+            The deferral clears when the fenced snapshot's manifest becomes readable or the fence rows are fixed.
 
       - alert: BackupDispatchFailuresDetected
         expr: |
