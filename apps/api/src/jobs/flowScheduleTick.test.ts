@@ -723,7 +723,7 @@ describe('processFlowScheduleTick — document v2 (#13824)', () => {
   });
 
   it('a trigger that cannot be evaluated never stops the others', async () => {
-    const triggers = v2().triggers as unknown as Array<Record<string, unknown>>;
+    const { triggers } = v2() as unknown as { triggers: Array<Record<string, unknown>> };
     selects.push([v2({ triggers: [{ ...triggers[0], timezone: 'Not/AZone' }, triggers[2]] })], LIVE);
     expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 1, skipped: 1 });
     expect(runKeys()).toEqual([`${ORG_A}|schedule:${T_DAILY}:${DAILY_KEY}`]);

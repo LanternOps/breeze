@@ -13,7 +13,8 @@
  *
  * Both event-started and schedule-started runs resolve a step's target through
  * the same code and pass here afterwards, so they reach the same devices.
- * A v1 publication is not gated.
+ * A v1 publication is not gated, nor is a step that only reads, or an external
+ * tool's step: Breeze does not know which of its arguments name devices.
  */
 import { QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import type { FlowRunRow } from '../../db/schema/flowRuns';
@@ -23,6 +24,19 @@ type GatedRun = Pick<FlowRunRow, 'flowId' | 'orgId' | 'dedupeKey' | 'triggerKind
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const NO_RELEASE = async (): Promise<void> => {};
+
+/**
+ * The instant a run was triggered (`trigger.firedAt`: the schedule slot, the
+ * event's time, the delivery's receipt), which is when its quiet period starts.
+ * Not the moment a worker reached the step: queue delay varies, and an hourly
+ * schedule with a 60-minute period would then cover its own next slot. Now,
+ * when the instant is unusable or ahead of this clock.
+ */
+export function triggerInstant(firedAt: unknown): Date {
+  const now = Date.now();
+  const at = typeof firedAt === 'string' ? Date.parse(firedAt) : Number.NaN;
+  return new Date(Number.isFinite(at) ? Math.min(at, now) : now);
+}
 
 interface GateRule {
   quietMinutes: number;
@@ -84,7 +98,10 @@ export async function gateRunDevices(
   const toClaim = claimable.filter(named);
   if (quietMinutes === 0 || toClaim.length === 0) return { allowed: narrowed, covered: 0, warnings, release: NO_RELEASE };
 
-  const claim = await claimFlowDevices({ flowId: run.flowId, orgId: run.orgId, token: run.dedupeKey, deviceIds: toClaim, quietMinutes });
+  const claim = await claimFlowDevices({
+    flowId: run.flowId, orgId: run.orgId, token: run.dedupeKey, deviceIds: toClaim, quietMinutes,
+    now: triggerInstant(isRecord(run.triggerPayload) ? run.triggerPayload.firedAt : undefined),
+  });
   const onDemand = run.triggerKind === 'manual' || run.triggerKind === 'tool';
   if (onDemand || claim.covered.length === 0) return { allowed: narrowed, covered: 0, warnings, release: claim.release };
 
@@ -92,6 +109,20 @@ export async function gateRunDevices(
   warnings.push(`${devicesLeftOut(n)}another run of this flow has ${n === 1 ? 'it' : 'them'} (quiet period ${quietMinutes} minutes).`);
   const covered = new Set(claim.covered.map((c) => c.deviceId));
   return { allowed: narrowed.filter((id) => !covered.has(id)), covered: n, warnings, release: claim.release };
+}
+
+/**
+ * `fn`, giving the gate's devices back when it throws. Only for work whose
+ * dispatch answers for its own errors (a throw from the dispatch itself is
+ * recorded `unknown_outcome`, never rethrown), so a throw means nothing ran.
+ */
+export async function releasingOnThrow<T>(gate: Pick<GatedDevices, 'release'>, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    await gate.release();
+    throw err;
+  }
 }
 
 /** What a step answers when its devices could not be decided: nothing was dispatched, so a plain failure. */

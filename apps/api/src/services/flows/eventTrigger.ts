@@ -64,6 +64,7 @@ import {
   recordFlowEventRateLimited,
 } from './flowTriggerMetrics';
 import { hasEventTrigger } from './definitionSql';
+import { triggerInstant } from './deviceGate';
 import { nullFlowInputs } from './inputDefaults';
 import { claimFlowDevices, takeFlowEventRunSlot, type FlowDeviceClaim } from './quietPeriod';
 import { createFlowRun } from './runService';
@@ -292,6 +293,7 @@ export async function handleFlowEventTrigger(event: BreezeEvent): Promise<void> 
       if (matched.quietMinutes > 0 && scope.device) {
         claim = await claimFlowDevices({
           flowId: flow.id, orgId: event.orgId, token: dedupeKey, deviceIds: [scope.device.id], quietMinutes: matched.quietMinutes,
+          now: triggerInstant(scope.firedAt),
         });
         if (claim.covered.length > 0) {
           console.log(`${LOG} flow ${flow.id}: device ${scope.device.id} is covered by run ${claim.covered[0]!.by}; not started for event ${event.id}`);

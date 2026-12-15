@@ -72,7 +72,7 @@ import { withFlowExecutionContext } from './flowExecutionContext';
 import { FLOW_OUTPUT_PREVIEW_BYTES, toStoredFlowOutput } from './storedOutput';
 import { FLOW_IGNORED_RUN_SCRIPT_KEYS, preApprovalMaterialFromSnapshot, type ActAssetPreApprovalBinding, type FlowPreApprovalBinding } from './preApproval';
 import { executeFleetStep, fleetTargetNote } from './fleetStep';
-import { deviceGateFailure, deviceGateRule, gateRunDevices } from './deviceGate';
+import { deviceGateFailure, deviceGateRule, gateRunDevices, releasingOnThrow } from './deviceGate';
 import type { RunScriptOnTargetsInput } from './builtins/runScriptOnTargets';
 import { classifyToolResult } from './runLedger';
 
@@ -553,6 +553,42 @@ async function httpRequestRefusedBeforeSend(i: StepExecutionInput, input: Record
   return pre.ok ? null : { ...pre.outcome, ...meta };
 }
 
+/** A core or external Tier-3 step: its pre-approval when this run honours one, else an approval request. `note` is what the gate adds for the approver. */
+async function executeTier3(
+  i: StepExecutionInput,
+  rendered: Record<string, FlowValue>,
+  approvalScope: 'supervised' | 'four_eyes' | null,
+  note: string | undefined,
+  sleep: (ms: number) => Promise<void>,
+): Promise<StepOutcome> {
+  const lookup = bindingFor(i.version, i.step.id);
+  if (lookup.kind === 'invalid') {
+    return failedPolicy('drift', 'This step\'s stored pre-approval is unreadable.', { renderedInput: rendered });
+  }
+  if (i.run.preApprovalsHonored && lookup.kind === 'bound') {
+    // W6: a core run_script step can only carry an act-asset binding.
+    if (lookup.binding.lane !== 'act_asset') {
+      return failedPolicy('binding_drift', 'This step no longer matches its pre-approval.', { renderedInput: rendered });
+    }
+    return executePreApproved(i, rendered, lookup.binding, approvalScope, sleep);
+  }
+  if (i.pin.source === 'tenant') {
+    // #10288: an external step parks bound to its pinned row + revision —
+    // loaded under the flow principal exactly as a Tier 1/2 call would be,
+    // so a tool the owner can no longer reach never asks for an approval.
+    const pinned = await loadPinnedTenantTool(i, { renderedInput: rendered });
+    if (pinned.kind === 'refused') return pinned.outcome;
+    return parkForApproval(i, rendered, {
+      externalTool: {
+        toolSourceToolId: i.pin.tenantToolId,
+        revision: i.pin.tenantRevision,
+        sourceName: pinned.descriptor.sourceName,
+      },
+    });
+  }
+  return parkForApproval(i, rendered, note ? { note } : {});
+}
+
 // ── entry point ──────────────────────────────────────────────────────────────
 
 export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorDeps = {}): Promise<StepOutcome> {
@@ -614,7 +650,7 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
     }
     // #13824: the one other built-in that acts on a device (the fleet step gates its own selection above).
     if (name === 'create_alert' && deviceGateRule(i.run, i.version.definition)) {
-      const gated = await gateStepDevices(i, input, [DEVICE_ID_ARG]);
+      const gated = await gateStepDevices(i, input, ['deviceId']);
       if (gated.kind === 'outcome') return gated.outcome;
     }
     return runBuiltin(i, name, input, check.tier, owner);
@@ -643,34 +679,10 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
 
   // 5. tier 3
   if (check.tier === 3) {
-    const lookup = bindingFor(i.version, i.step.id);
-    if (lookup.kind === 'invalid') {
-      return failedPolicy('drift', 'This step\'s stored pre-approval is unreadable.', { renderedInput: rendered });
-    }
-    if (i.run.preApprovalsHonored && lookup.kind === 'bound') {
-      // W6: a core run_script step can only carry an act-asset binding.
-      if (lookup.binding.lane !== 'act_asset') {
-        return failedPolicy('binding_drift', 'This step no longer matches its pre-approval.', { renderedInput: rendered });
-      }
-      return executePreApproved(i, rendered, lookup.binding, check.approvalScope, sleep);
-    }
-    if (i.pin.source === 'tenant') {
-      // #10288: an external step parks bound to its pinned row + revision —
-      // loaded under the flow principal exactly as a Tier 1/2 call would be,
-      // so a tool the owner can no longer reach never asks for an approval.
-      const pinned = await loadPinnedTenantTool(i, { renderedInput: rendered });
-      if (pinned.kind === 'refused') return pinned.outcome;
-      return parkForApproval(i, rendered, {
-        externalTool: {
-          toolSourceToolId: i.pin.tenantToolId,
-          revision: i.pin.tenantRevision,
-          sourceName: pinned.descriptor.sourceName,
-        },
-      });
-    }
-    const parked = await parkForApproval(i, rendered, groupNote ? { note: groupNote } : {});
-    if (parked.kind === 'failed') await releaseDevices();
-    return parked;
+    const out = await releasingOnThrow({ release: releaseDevices }, () => executeTier3(i, rendered, check.approvalScope, groupNote, sleep));
+    // A policy failure here is decided before anything is dispatched.
+    if (out.kind === 'failed' && out.policy) await releaseDevices();
+    return out;
   }
 
   // 6. tier 1 / 2
@@ -712,7 +724,7 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
 }
 
 /** The arguments that name the devices a core tool acts on. */
-const DEVICE_ID_ARG = 'deviceId';
+const DEVICE_ID_ARGS = ['deviceId', 'device_id', 'targetDeviceId'] as const;
 const DEVICE_IDS_ARG = 'deviceIds';
 
 /**
@@ -740,7 +752,10 @@ async function gateStepDevices(
       return { kind: 'outcome', outcome: failedPolicy('step_failed', `The approval request could not be created: ${messageOf(err)}`, { renderedInput: input }) };
     }
   }
-  const single = declared.includes(DEVICE_ID_ARG) && typeof rendered[DEVICE_ID_ARG] === 'string' ? [rendered[DEVICE_ID_ARG]] : [];
+  const single = DEVICE_ID_ARGS.flatMap((arg) => {
+    const value = declared.includes(arg) ? rendered[arg] : undefined;
+    return typeof value === 'string' ? [value] : [];
+  });
   const list = rendered[DEVICE_IDS_ARG];
   const many = declared.includes(DEVICE_IDS_ARG) && Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string') : [];
   const named = [...new Set([...single, ...many])];

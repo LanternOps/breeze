@@ -489,7 +489,7 @@ describe('flowEventTriggerSubscriber — document v2 (#13824)', () => {
     inScope();
     await handle(event());
     expect(claimFlowDevices).toHaveBeenCalledWith({
-      flowId: FLOW_A, orgId: ORG, token: `event:${EVENT_ID}`, deviceIds: [DEVICE], quietMinutes: 15,
+      flowId: FLOW_A, orgId: ORG, token: `event:${EVENT_ID}`, deviceIds: [DEVICE], quietMinutes: 15, now: new Date('2026-10-25T10:00:00.000Z'),
     });
     expect(vi.mocked(claimFlowDevices).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(createFlowRun).mock.invocationCallOrder[0]!);
   });

@@ -970,7 +970,7 @@ describe('executeFlowStep — document v2: devices another run has (#13824)', ()
   it('a device list keeps only the devices no other run has', async () => {
     claims(DEVICE);
     await executeFlowStep(v2({ step: both() }));
-    expect(claimFlowDevices).toHaveBeenCalledWith({ flowId: FLOW, orgId: ORG, token: 'schedule:t:k', deviceIds: [DEVICE, DEVICE_2], quietMinutes: 60 });
+    expect(claimFlowDevices).toHaveBeenCalledWith({ flowId: FLOW, orgId: ORG, token: 'schedule:t:k', deviceIds: [DEVICE, DEVICE_2], quietMinutes: 60, now: expect.any(Date) });
     expect(parkedInput()).toMatchObject({ deviceIds: [DEVICE_2] });
   });
 
@@ -978,6 +978,30 @@ describe('executeFlowStep — document v2: devices another run has (#13824)', ()
     claims(DEVICE, DEVICE_2);
     expect(await executeFlowStep(v2({ step: both() }))).toEqual({ kind: 'skipped' });
     expect(createActionIntent).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps its devices while the approval waits, and gives them back when no approval request could be made', async () => {
+    await executeFlowStep(v2({ step: both() }));
+    expect(release).not.toHaveBeenCalled();
+    vi.mocked(createActionIntent).mockResolvedValue({ id: INTENT, status: 'cancelled', errorCode: 'no_eligible_approvers' } as never);
+    expect(await executeFlowStep(v2({ step: both() }))).toMatchObject({ kind: 'failed', code: 'no_eligible_approvers' });
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pre-approved step refused before dispatch gives its device back; one that ran keeps it', async () => {
+    const preApproved = v2({
+      run: run({ dedupeKey: 'event:e' } as Partial<FlowRunRow>),
+      version: version({ definition: V2 as never }),
+    });
+    expect(await executeFlowStep(preApproved)).toMatchObject({ kind: 'completed' });
+    expect(release).not.toHaveBeenCalled();
+    vi.mocked(buildRunScriptSnapshot).mockResolvedValue(built(snapshot('changed')));
+    expect(await executeFlowStep(preApproved)).toMatchObject({ kind: 'failed', code: 'binding_drift' });
+    expect(release).toHaveBeenCalledTimes(1);
+    vi.mocked(buildRunScriptSnapshot).mockRejectedValue(new Error('db down'));
+    await expect(executeFlowStep(preApproved)).rejects.toThrow('db down');
+    expect(release).toHaveBeenCalledTimes(2);
   });
 
   it('a single-device argument is skipped when covered, and untouched when not', async () => {

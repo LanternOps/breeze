@@ -412,9 +412,26 @@ describe('executeFleetStep — document v2: covered devices and a webhook\'s dev
     claims([id(2)]);
     const d = deps(null);
     await executeFleetStep(v2Input(), rendered, ctx, d);
-    expect(m.claim).toHaveBeenCalledWith({ flowId: 'flow-1', orgId: ORG, token: 'schedule:t:k', deviceIds: [id(1), id(2), id(3)], quietMinutes: 60 });
+    expect(m.claim).toHaveBeenCalledWith({ flowId: 'flow-1', orgId: ORG, token: 'schedule:t:k', deviceIds: [id(1), id(2), id(3)], quietMinutes: 60, now: expect.any(Date) });
     expect(d.park.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(1), id(3)] });
     expect(d.park.mock.calls[0]![1]).toMatchObject({ count: 2, covered: 1 });
+  });
+
+  it('claims as of the instant the run was triggered, so an hourly schedule is not covered by its previous slot', async () => {
+    selected(id(1));
+    claims();
+    await executeFleetStep(v2Input({ triggerPayload: { kind: 'schedule', firedAt: '2026-12-15T06:00:00.000Z' } }), rendered, ctx, deps(null));
+    expect(m.claim.mock.calls[0]![0].now).toEqual(new Date('2026-12-15T06:00:00.000Z'));
+  });
+
+  it.each([[undefined], ['not a date'], ['2999-01-01T00:00:00.000Z']])('a trigger instant that cannot be used (%s) falls back to now', async (firedAt) => {
+    selected(id(1));
+    claims();
+    const before = Date.now();
+    await executeFleetStep(v2Input({ triggerPayload: { kind: 'schedule', firedAt } }), rendered, ctx, deps(null));
+    const now = (m.claim.mock.calls[0]![0].now as Date).getTime();
+    expect(now).toBeGreaterThanOrEqual(before);
+    expect(now).toBeLessThanOrEqual(Date.now());
   });
 
   it('every device covered: the step completes with no device and says why', async () => {
@@ -444,6 +461,38 @@ describe('executeFleetStep — document v2: covered devices and a webhook\'s dev
     expect(m.execute).not.toHaveBeenCalled();
     // Nothing ran, so the devices are free for the next trigger.
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives its devices back when no approval request could be made, and keeps them while one waits', async () => {
+    selected(id(1));
+    const release = claims();
+    await executeFleetStep(v2Input(), rendered, ctx, deps(null));
+    expect(release).not.toHaveBeenCalled();
+    const d = deps(null);
+    d.park.mockResolvedValue({ kind: 'failed', code: 'no_eligible_approvers', message: 'x', policy: true });
+    await executeFleetStep(v2Input(), rendered, ctx, d);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read that throws before dispatch gives its devices back', async () => {
+    selected(id(1));
+    const release = claims();
+    m.snapshot.mockRejectedValue(new Error('db down'));
+    await expect(executeFleetStep(v2Input(), rendered, ctx, deps(binding()))).rejects.toThrow('db down');
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['tool_blocked', 1],
+    ['reference_not_owned', 1],
+    ['script_dispatch_failed', 0],
+    ['cancelled', 0],
+  ])('a pre-approved step that ends %s gives its devices back %s time(s): only when nothing was dispatched', async (code, times) => {
+    selected(id(1));
+    const release = claims();
+    m.execute.mockResolvedValue({ kind: 'failed', code, message: 'x', policy: true });
+    await executeFleetStep(v2Input(), rendered, ctx, deps(binding()));
+    expect(release).toHaveBeenCalledTimes(times);
   });
 
   it.each([['manual', 'ui'], ['manual', 'ai_tool'], ['tool', 'ai_agent']])('a run started on demand (%s/%s) is never held back, but holds its devices', async (triggerKind, triggeredVia) => {

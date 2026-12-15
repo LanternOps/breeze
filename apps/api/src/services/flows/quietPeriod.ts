@@ -55,6 +55,7 @@ export interface ClaimFlowDevicesInput {
   deviceIds: readonly string[];
   /** 0 ⇒ every occurrence runs; nothing is read or written. */
   quietMinutes: number;
+  /** When the claiming run was triggered; its quiet period starts here. */
   now?: Date;
 }
 
@@ -104,52 +105,60 @@ export async function claimFlowDevices(i: ClaimFlowDevicesInput): Promise<FlowDe
 
   const pipeline = redis.pipeline();
   for (const id of deviceIds) pipeline.set(keyOf(i, id), mine, 'PX', ttlMs, 'NX');
-  const set = okResults(await pipeline.exec());
-  const claimed = deviceIds.filter((_, n) => set[n] === 'OK');
-  const conflicts = deviceIds.filter((_, n) => set[n] !== 'OK');
+  const set = await pipeline.exec();
+  const claimed = deviceIds.filter((_, n) => set?.[n]?.[1] === 'OK');
+  const conflicts = deviceIds.filter((_, n) => set?.[n]?.[1] !== 'OK');
 
   const coveredBy = new Map<string, string>();
-  if (conflicts.length > 0) {
-    const values = await redis.mget(...conflicts.map((id) => keyOf(i, id)));
-    const held = conflicts.map((deviceId, n) => ({ deviceId, value: values[n] ?? '', ...parseHolder(values[n] ?? '') }));
-    const others = held.filter((h) => h.value === '' || h.token !== i.token);
-    const expired = others.filter((h) => h.value === '' || now - h.at >= quietMs);
-    for (const h of others) if (!expired.includes(h)) coveredBy.set(h.deviceId, h.token);
-
-    const tokens = [...new Set(expired.filter((h) => h.value !== '').map((h) => h.token))];
-    const active = tokens.length === 0 ? new Set<string>() : await runOutsideDbContext(() => withSystemDbAccessContext(
-      () => activeRunTokens(i.flowId, i.orgId, tokens),
-      'flows.quietPeriod.activeRuns',
-    ));
-    for (const h of expired) {
-      if (h.value !== '' && active.has(h.token)) {
-        coveredBy.set(h.deviceId, h.token);
-        continue;
-      }
-      const key = keyOf(i, h.deviceId);
-      if (Number(await redis.eval(TAKE_OVER, 1, key, h.value, mine, String(ttlMs))) === 1) {
-        claimed.push(h.deviceId);
-      } else {
-        // Another run took it between the read and the write.
-        const [winner] = await redis.mget(key);
-        coveredBy.set(h.deviceId, winner ? parseHolder(winner).token : 'unknown');
+  const release = async (): Promise<void> => {
+    for (const id of claimed) {
+      try {
+        await redis.eval(RELEASE, 1, keyOf(i, id), mine);
+      } catch (err) {
+        // The device then stays covered for the rest of its period.
+        console.error(`[flows] quiet-period release failed (flow=${i.flowId}, org=${i.orgId}, device=${id})`, err);
       }
     }
+  };
+
+  try {
+    okResults(set);
+    if (conflicts.length > 0) {
+      const values = await redis.mget(...conflicts.map((id) => keyOf(i, id)));
+      const held = conflicts.map((deviceId, n) => ({ deviceId, value: values[n] ?? '', ...parseHolder(values[n] ?? '') }));
+      const others = held.filter((h) => h.value === '' || h.token !== i.token);
+      const expired = others.filter((h) => h.value === '' || now - h.at >= quietMs);
+      for (const h of others) if (!expired.includes(h)) coveredBy.set(h.deviceId, h.token);
+
+      const tokens = [...new Set(expired.filter((h) => h.value !== '').map((h) => h.token))];
+      const active = tokens.length === 0 ? new Set<string>() : await runOutsideDbContext(() => withSystemDbAccessContext(
+        () => activeRunTokens(i.flowId, i.orgId, tokens),
+        'flows.quietPeriod.activeRuns',
+      ));
+      const free = expired.filter((h) => h.value === '' || !active.has(h.token));
+      for (const h of expired) if (!free.includes(h)) coveredBy.set(h.deviceId, h.token);
+      if (free.length > 0) {
+        const takeovers = redis.pipeline();
+        for (const h of free) takeovers.eval(TAKE_OVER, 1, keyOf(i, h.deviceId), h.value, mine, String(ttlMs));
+        const taken = await takeovers.exec();
+        // Note every device taken before a failed reply can throw, so it is given back.
+        free.forEach((h, n) => { if (Number(taken?.[n]?.[1]) === 1) claimed.push(h.deviceId); });
+        okResults(taken).forEach((ok, n) => {
+          // Another run took it between the read and the write.
+          if (Number(ok) !== 1) coveredBy.set(free[n]!.deviceId, 'another run');
+        });
+      }
+    }
+  } catch (err) {
+    // Undecided: nothing will run on this claim, so it must not cover anything.
+    await release();
+    throw err;
   }
 
   return {
     allowed: deviceIds.filter((id) => !coveredBy.has(id)),
     covered: deviceIds.filter((id) => coveredBy.has(id)).map((deviceId) => ({ deviceId, by: coveredBy.get(deviceId)! })),
-    release: async () => {
-      for (const id of claimed) {
-        try {
-          await redis.eval(RELEASE, 1, keyOf(i, id), mine);
-        } catch (err) {
-          // The device then stays covered for the rest of its period.
-          console.error(`[flows] quiet-period release failed (flow=${i.flowId}, org=${i.orgId}, device=${id})`, err);
-        }
-      }
-    },
+    release,
   };
 }
 

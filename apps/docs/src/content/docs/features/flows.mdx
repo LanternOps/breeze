@@ -143,10 +143,10 @@ Version 1 documents have one `trigger` and keep working as they are. They have n
 
 ### Quiet period
 
-`quietPeriodMinutes` (0 to 1440, default 60) is the time in which a device runs at most once for the flow, whichever trigger starts the run. A PC that comes online at 06:10 runs from the event, and the 06:15 schedule leaves it out. A device also stays left out while a run that has it is still active, for example waiting for approval.
+`quietPeriodMinutes` (0 to 1440, default 60) is the time in which a device runs at most once for the flow, whichever trigger starts the run. It counts from the scheduled time or the event, so an hourly schedule with a 60-minute quiet period runs every hour. A PC that comes online at 06:10 runs from the event, and the 06:15 schedule leaves it out. A device also stays left out while a run that has it is still active, for example waiting for approval.
 
 - An event for a device that is left out starts no run.
-- A schedule or webhook run leaves the device out of each step that acts on devices. If no device remains, a script step on targets completes with a count of 0 and says why in its `warnings`; another step is skipped. Steps that only read are not affected.
+- A schedule or webhook run leaves the device out of each step that acts on devices. If no device remains, a script step on targets completes with a count of 0 and says why in its `warnings`; another step is skipped. Steps that only read are not affected, and neither are steps of external tools.
 - A run you start yourself, over the API or from Breeze AI always runs on its whole target. It counts for the triggers that follow.
 - The quiet period is per organization, so one customer's run of an all-organizations flow never affects another customer's devices.
 
@@ -229,7 +229,7 @@ In a version 2 document, the webhook trigger can name the place in the body wher
 { "kind": "webhook", "auth": "hmac", "devicePath": "body.devices" }
 ```
 
-The value is one Breeze device ID or a list of them. The run then acts only on those of each step's own devices. A device the step does not target is never added. If the body has nothing at that path, the run acts on the whole target. If it has a value there that names no device ID, the run acts on none.
+The value is one Breeze device ID or a list of them. The run then acts only on those of each step's own devices. Steps that only read and steps of external tools are not narrowed. A device the step does not target is never added. If the body has nothing at that path, the run acts on the whole target. If it has a value there that names no device ID, the run acts on none.
 
 ### Approvals
 

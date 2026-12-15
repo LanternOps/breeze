@@ -11,7 +11,7 @@
  */
 import './setup';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { asc, eq, sql } from 'drizzle-orm';
 import type { Job } from 'bullmq';
 
@@ -30,6 +30,8 @@ import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroup
 import { handleFlowEventTrigger } from '../../services/flows/eventTrigger';
 import { listFlows, saveDraftFlow } from '../../services/flows/service';
 import { disableFlow, enableFlow } from '../../services/flows/versions';
+import { ingestFlowWebhook } from '../../services/flows/webhook/ingest';
+import { encryptFlowWebhookSecret } from '../../services/flows/webhook/secret';
 import { knownFlowSlugs } from './helpers/flowSlugs';
 import {
   assignUserToOrganization,
@@ -47,6 +49,7 @@ import { interactiveOrgAuth, orgContext } from './helpers/flowRls';
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 const ENV = {
+  APP_ENCRYPTION_KEY_ID: 'flowmulti-key', APP_ENCRYPTION_KEYRING: JSON.stringify({ 'flowmulti-key': 'flowmulti-key-material-0123456789' }),
   FLOWS_ENABLED: 'true', DB_CONTEXTLESS_WRITE_STRICT: 'true', EVENT_DISPATCH_MODE: 'enforce', EVENT_DISPATCH_QUEUE_SUBSCRIBERS: 'flow-event-trigger',
 } as const;
 const savedEnv: Record<string, string | undefined> = {};
@@ -127,10 +130,17 @@ const fix = (f: Fixture, selector: Record<string, unknown>, over: Record<string,
 const inGroup = (groupId: string) => ({ target: { type: 'groups', groupIds: [groupId] } });
 const v2 = (triggers: unknown[], steps: unknown[], quietPeriodMinutes = 60) => ({ version: 2, name: 'Several triggers', triggers, quietPeriodMinutes, inputs: [], steps });
 
-async function enabledFlow(f: Fixture, doc: Record<string, unknown>, preApprove: string[]): Promise<string> {
+async function enabledFlow(f: Fixture, doc: Record<string, unknown>, preApprove: string[], webhookSecret?: string): Promise<string> {
   const [draft] = await withSystemDbAccessContext(() => db.insert(flows).values({
     orgId: f.orgId, slug: `mt_${randomUUID().replace(/-/g, '').slice(0, 10)}`, name: String(doc.name), definition: doc, effectiveTier: 3,
   }).returning({ id: flows.id }));
+  if (webhookSecret) {
+    // As a mint writes it: updated_at equals rotated_at, so the enable keeps the secret.
+    const at = new Date();
+    await withSystemDbAccessContext(() => db.update(flows).set({
+      webhookSecretEncrypted: encryptFlowWebhookSecret(draft!.id, webhookSecret), webhookSecretFingerprint: 'fp', webhookSecretRotatedAt: at, updatedAt: at,
+    }).where(eq(flows.id, draft!.id)));
+  }
   const enabled = await inCaller(f, () => enableFlow(authFor(f), draft!.id, {
     expectedVersion: 1, preApprovedStepIds: preApprove, fleetMaxTargets: Object.fromEntries(preApprove.map((s) => [s, 50])),
   }));
@@ -278,6 +288,35 @@ describe('a flow with several triggers (#13824 B2a, real Postgres and Redis)', (
 
     expect((await flowRowOf(v1Id)).scheduleLastOccurrenceKey).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d@UTC$/);
     expect((await runsOf(v1Id)).every((r) => /^schedule:\d{4}-/.test(r.dedupeKey))).toBe(true);
+  });
+
+  runDb('a webhook payload can narrow the run to devices already in a step\'s target and never widen it', async () => {
+    const f = await fixture();
+    const [a, b, outside] = [await device(f, 'pc-1'), await device(f, 'pc-2'), await device(f, 'pc-3')];
+    const groupId = await staticGroup(f, [a, b]);
+    const secret = `bwh_${'s'.repeat(43)}`;
+    const webhook = { id: T_ONLINE, kind: 'webhook', auth: 'hmac', devicePath: 'body.devices' };
+    const flowId = await enabledFlow(f, v2([hourly, webhook], [fix(f, inGroup(groupId))], 0), [], secret);
+    /** Sends a signed delivery; gives the devices its run would reach (a webhook run always parks). */
+    const deliver = async (body: unknown): Promise<string[]> => {
+      const rawBody = JSON.stringify(body);
+      const ts = String(Math.floor(Date.now() / 1000));
+      const sig = createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');
+      const answer = await ingestFlowWebhook({
+        flowId, rawBody, receivedAt: new Date(), clientIp: '198.51.100.7',
+        headers: new Headers({ 'content-type': 'application/json', 'x-breeze-timestamp': ts, 'x-breeze-signature': `sha256=${sig}` }),
+      });
+      expect(answer).toMatchObject({ http: 202 });
+      const { runId } = answer.body as { runId: string };
+      // One run at a time per flow and org: end it so the next delivery's run gets the slot.
+      await processFlowRunJob({ id: `it-${randomUUID()}`, name: 'flow-run-slice', data: { runId } } as unknown as Job<FlowRunJobData>);
+      const [step] = await withSystemDbAccessContext(() => db.select().from(flowRunSteps).where(eq(flowRunSteps.runId, runId)));
+      if (step!.status === 'completed') return (step!.output as { dispatchedDeviceIds: string[] }).dispatchedDeviceIds;
+      return (step!.renderedInput as { deviceIds: string[] }).deviceIds;
+    };
+    expect(await deliver({ n: 1, devices: [b, outside] })).toEqual([b]);
+    expect(await deliver({ n: 2, devices: outside })).toEqual([]);
+    expect(await deliver({ n: 3 })).toEqual([a, b].sort());
   });
 
   runDb('event discovery finds v1 and v2 flows, by event type; a v1 flow runs for every event', async () => {

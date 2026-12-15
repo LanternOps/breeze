@@ -40,7 +40,7 @@ import { buildRunScriptSnapshot } from '../actionIntents/runScriptSnapshot';
 import { resolveDeviceIdsInRunOrg } from './builtins/fleetTargets';
 import { executeRunScriptOnTargets, fleetSelectorName, resolveFleetSelection, type FleetSelectorName, type RunScriptOnTargetsInput } from './builtins/runScriptOnTargets';
 import type { BuiltinContext } from './builtins/types';
-import { deviceGateFailure, gateRunDevices, type GatedDevices } from './deviceGate';
+import { deviceGateFailure, gateRunDevices, releasingOnThrow, type GatedDevices } from './deviceGate';
 import {
   fleetScriptMaterialFromSnapshot,
   fleetSelectorGroupIds,
@@ -187,7 +187,7 @@ export async function executeFleetStep(
   }
   // No pre-approval lane for a fleetFilter: such a step parks whatever binding is stored.
   if (bound && !input.fleetFilter && honoursFleetPreApproval(i.run)) {
-    const out = await executePreApprovedFleet(i, input, selection, gate, bound, ctx, deps);
+    const out = await releasingOnThrow(gate, () => executePreApprovedFleet(i, input, selection, gate, bound, ctx, deps));
     if (out.kind === 'failed' && NOTHING_DISPATCHED.has(out.code)) await gate.release();
     return out;
   }
@@ -195,8 +195,10 @@ export async function executeFleetStep(
   if (gate.allowed.length === 0) {
     return { kind: 'completed', output: emptyOutput([...selection.warnings, ...gate.warnings]), truncated: false, ...meta };
   }
-  const summary = await summarize(i, input, ctx, gate.allowed);
-  const out = await deps.park(frozenInputOf(input, gate.allowed), gate.covered > 0 ? { ...summary, covered: gate.covered } : summary);
+  const out = await releasingOnThrow(gate, async () => {
+    const summary = await summarize(i, input, ctx, gate.allowed);
+    return deps.park(frozenInputOf(input, gate.allowed), gate.covered > 0 ? { ...summary, covered: gate.covered } : summary);
+  });
   // No approval request exists, so this run will never act on them.
   if (out.kind === 'failed') await gate.release();
   return out;

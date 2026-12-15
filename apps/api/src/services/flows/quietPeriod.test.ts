@@ -31,24 +31,26 @@ function fakeRedis() {
     h.ttl.set(key, ttlMs);
     return 'OK';
   };
+  const run = (script: string, key: string, args: string[]) => {
+    if ((h.store.get(key) ?? '') !== args[0]) return 0;
+    if (script.includes("'DEL'")) h.store.delete(key);
+    else set(key, args[1]!, Number(args[2]), false);
+    return 1;
+  };
   return {
     pipeline() {
       const ops: Array<() => unknown> = [];
       const p = {
         set: (key: string, value: string, _px: string, ttl: number, _nx: string) => { ops.push(() => set(key, value, ttl, true)); return p; },
         incr: (key: string) => { ops.push(() => { const n = Number(h.store.get(key) ?? 0) + 1; h.store.set(key, String(n)); return n; }); return p; },
+        eval: (script: string, _n: number, key: string, ...args: string[]) => { ops.push(() => run(script, key, args)); return p; },
         expire: (key: string, s: number) => { ops.push(() => { h.ttl.set(key, s * 1000); return 1; }); return p; },
         exec: async () => ops.map((op) => [null, op()]),
       };
       return p;
     },
     mget: async (...keys: string[]) => keys.map((k) => h.store.get(k) ?? null),
-    eval: async (script: string, _n: number, key: string, ...args: string[]) => {
-      if ((h.store.get(key) ?? '') !== args[0]) return 0;
-      if (script.includes("'DEL'")) h.store.delete(key);
-      else set(key, args[1]!, Number(args[2]), false);
-      return 1;
-    },
+    eval: async (script: string, _n: number, key: string, ...args: string[]) => run(script, key, args),
   };
 }
 
@@ -103,6 +105,10 @@ describe('claimFlowDevices', () => {
     expect(h.lookups).toEqual([['schedule:a']]);
   });
 
+  it('two slots exactly one period apart both run', async () => {
+    for (const hour of [0, 60, 120]) expect((await claim(`schedule:t:${hour}`, [D1], at(hour))).allowed).toEqual([D1]);
+  });
+
   it('two claims that both see an expired holder: one gets the device', async () => {
     await claim('event:e1', [D1], at(0));
     const results = await Promise.all([claim('event:e2', [D1], at(61)), claim('event:e3', [D1], at(61))]);
@@ -132,6 +138,15 @@ describe('claimFlowDevices', () => {
     await claim('event:e2', [D1], at(61));
     await first.release();
     expect((await claim('event:e3', [D1], at(62))).covered).toEqual([{ deviceId: D1, by: 'event:e2' }]);
+  });
+
+  it('a claim that fails half way gives back what it had already taken', async () => {
+    await claim('event:e1', [D1], at(0));
+    const redis = fakeRedis();
+    h.redis = { ...redis, mget: async () => { throw new Error('connection lost'); } };
+    await expect(claim('schedule:a', [D1, D2], at(5))).rejects.toThrow('connection lost');
+    h.redis = redis;
+    expect((await claim('event:e2', [D1, D2], at(6))).allowed).toEqual([D2]);
   });
 
   it('without Redis the claim fails: nothing is decided on a guess', async () => {
