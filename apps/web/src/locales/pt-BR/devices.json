@@ -5193,6 +5193,7 @@
     "retryHint": "O Breeze tenta novamente essas organizações automaticamente. Salvar o filtro do grupo inicia uma nova avaliação.",
     "showMembers": "Mostrar membros",
     "hideMembers": "Ocultar membros",
+    "membersLabel": "Membros do grupo",
     "device": "Dispositivo",
     "organizationColumn": "Organização",
     "status": "Situação",

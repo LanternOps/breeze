@@ -78,6 +78,12 @@ export function hypervCheckpointProtocolColumnWrite(reported: unknown): 0 | 1 | 
   return normalizeHypervCheckpointProtocolVersion(reported);
 }
 
+/** Only version 1 can seed. A failed probe must clear a prior positive report. */
+export function backupSeedProtocolColumnWrite(reported: unknown): 0 | 1 | null {
+  if (reported === null) return null;
+  return reported === 1 ? 1 : 0;
+}
+
 /**
  * First breeze-backup helper release implementing each protocol's version 1,
  * by heartbeat field. A helper older than this does not implement it.

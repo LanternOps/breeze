@@ -2,12 +2,14 @@ package seedinventory
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 func (s *store) restore() error {
@@ -71,8 +73,12 @@ func (s *store) validCursor() bool {
 	if s.Next < 0 || s.Next > s.QueueEnd || s.SeedInventoryComplete != (s.Next == s.QueueEnd) || s.DataEnd < 0 || s.SkipEnd < 0 || s.SkipEnd > maxSkipBytes || len(s.Runs) > maxRuns {
 		return false
 	}
+	// Compaction appends bytes but retains the original logical run position.
+	// Check physical bounds and overlap without changing merge tie order.
+	physical := slices.Clone(s.Runs)
+	slices.SortFunc(physical, func(a, b run) int { return cmp.Compare(a.Offset, b.Offset) })
 	var end, count int64
-	for _, r := range s.Runs {
+	for _, r := range physical {
 		if r.Offset < end || r.Count <= 0 || int64(r.Count) > (s.DataEnd-r.Offset)/width {
 			return false
 		}

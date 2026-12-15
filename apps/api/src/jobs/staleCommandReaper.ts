@@ -41,6 +41,7 @@ import { finalizeContainmentAction } from '../services/incidentContainmentResult
 import { recordBackupCommandTimeout, recordRestoreTimeout } from '../services/backupMetrics';
 import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import { runTerminalWrite, terminalIntentSet } from '../services/remoteDesktopTerminalIntent';
+import { SEED_INVENTORY_TIMEOUT_MS } from '../services/backupProgress';
 import { backupHelperSupportsQueue } from '../services/backupHelperCapabilities';
 import { catchUpExpiryReason } from './backupCatchUp';
 import {
@@ -1529,7 +1530,7 @@ async function reapBackupJobRow(
   jobId: string,
   existingErrorLog: string | null | undefined,
   errorMsg: string,
-  opts: { deviceId?: string } = {},
+  opts: { deviceId?: string; inventoryCutoff?: Date } = {},
 ): Promise<boolean> {
   const now = new Date();
   // Stamp the reaper marker so the result-persistence path can later recognize a
@@ -1552,6 +1553,8 @@ async function reapBackupJobRow(
         eq(backupJobs.id, jobId),
         inArray(backupJobs.status, ['pending', 'running']),
         ...(opts.deviceId ? [eq(backupJobs.deviceId, opts.deviceId)] : []),
+        // Transfer or verification may have begun since the candidate read.
+        ...(opts.inventoryCutoff ? [inventoryOnlyTimeout(opts.inventoryCutoff)] : []),
       ),
     )
     .returning({ id: backupJobs.id });
@@ -1712,6 +1715,16 @@ async function databaseRefusesWrites(): Promise<boolean> {
   return first.read_only;
 }
 
+// A fresh inventory report can pass the ordinary progress cutoff. Include
+// these jobs explicitly and repeat this predicate on the terminal write.
+function inventoryOnlyTimeout(cutoff: Date) {
+  return sql`${backupJobs.seedOrdinal} IS NOT NULL
+    AND COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) <= ${cutoff.toISOString()}
+    AND (${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
+    AND COALESCE(${backupJobs.transferredSize}, 0) = 0 AND COALESCE(${backupJobs.fileCount}, 0) = 0
+    AND COALESCE(${backupJobs.verifiedSize}, 0) = 0 AND COALESCE(${backupJobs.verifiedFiles}, 0) = 0`;
+}
+
 async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Promise<number> {
   let reaped = 0;
   // A silence clock starts at the later of its recorded signal and the
@@ -1726,9 +1739,15 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   // the candidate set size.
   const conservativeCutoff = new Date(now - BACKUP_OFFLINE_GRACE_MS);
 
+  const inventoryCutoff = new Date(now - SEED_INVENTORY_TIMEOUT_MS);
   const runningCandidates = await db
     .select({
       id: backupJobs.id,
+      seedOrdinal: backupJobs.seedOrdinal,
+      seedResult: backupJobs.seedResult,
+      fileCount: backupJobs.fileCount,
+      verifiedFiles: backupJobs.verifiedFiles,
+      verifiedSize: backupJobs.verifiedSize,
       deviceId: backupJobs.deviceId,
       lastProgressAt: backupJobs.lastProgressAt,
       lastKeepaliveAt: backupJobs.lastKeepaliveAt,
@@ -1752,7 +1771,10 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
         // liveness: last_progress_at <= last_keepalive_at always, so a
         // silent job is selected too, and a live-but-wedged one (fresh
         // keepalive, stale progress) is no longer filtered out here (#2798).
-        sql`COALESCE(${backupJobs.lastProgressAt}, ${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${conservativeCutoff.toISOString()}`,
+        or(
+          sql`COALESCE(${backupJobs.lastProgressAt}, ${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${conservativeCutoff.toISOString()}`,
+          inventoryOnlyTimeout(inventoryCutoff),
+        ),
       ),
     )
     .limit(MAX_REAP_PER_RUN);
@@ -1782,6 +1804,12 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       errorMsg = `Backup stalled: no agent signal since ${liveness.toISOString()}${discounted} (limit ${formatWindow(BACKUP_STALL_TIMEOUT_MS)})`;
     } else if (deviceOffline && now - countedFrom(livenessRef) > BACKUP_OFFLINE_GRACE_MS) {
       errorMsg = 'Device went offline during backup';
+    } else if (
+      job.seedOrdinal != null && (job.startedAt ?? job.createdAt) <= inventoryCutoff &&
+      Number((job.seedResult as { seedFilesInventoried?: number } | null)?.seedFilesInventoried) > 0 &&
+      !job.transferredSize && !job.fileCount && !job.verifiedSize && !job.verifiedFiles
+    ) {
+      errorMsg = 'seed_inventory_timeout';
     } else if (liveness && now - countedFrom(transferRef) > noTransferWindowMs) {
       const discounted = windowStart > transferRef.getTime()
         ? `${formatWindow(now - windowStart)} since the server could record signals again; `
@@ -1795,7 +1823,8 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
 
     if (!errorMsg) continue;
 
-    const wasReaped = await reapBackupJobRow(job.id, job.errorLog, errorMsg);
+    const wasReaped = await reapBackupJobRow(job.id, job.errorLog, errorMsg,
+      errorMsg === 'seed_inventory_timeout' ? { inventoryCutoff } : {});
     if (!wasReaped) continue; // concurrent terminal transition won the race
     reaped++;
 

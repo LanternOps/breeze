@@ -141,6 +141,9 @@ func (j *snapshotJournal) recordVerification(entry SnapshotFile, v journalVerifi
 	if err := j.appendEvidenceLine(key, journalEntryLine{SnapshotFile: entry, Verification: &v}); err != nil {
 		return err
 	}
+	if j.appendOnly {
+		return nil
+	}
 	if j.verifications == nil {
 		j.verifications = make(map[string]journalVerification)
 	}
@@ -151,18 +154,55 @@ func (j *snapshotJournal) recordVerification(entry SnapshotFile, v journalVerifi
 // clearVerification retracts key's record. The caller is about to upload over
 // the object it vouched for, which must happen only after the retraction: if
 // that upload dies before Record, nothing may vouch for the object it left.
-func (j *snapshotJournal) clearVerification(key string) {
+// The streaming pass supplies the current joined line. A key-only caller
+// without maps must recover the last line, never assume there is no trust.
+func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLine) {
 	if j == nil {
 		return
 	}
-	if _, ok := j.verifications[key]; !ok {
+	entry := j.entries[key]
+	if j.appendOnly {
+		var prior journalEntryLine
+		if len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
+			prior = joined[0]
+		} else {
+			var err error
+			prior, err = j.lastEvidence(key)
+			if err != nil {
+				j.poisonEvidence(err)
+				return
+			}
+		}
+		if prior.Verification == nil {
+			return
+		}
+		entry = prior.SnapshotFile
+	} else if _, ok := j.verifications[key]; !ok {
 		return
 	}
 	// A plain line supersedes the record, here and in any older reader.
-	if err := j.appendEvidenceLine(key, journalEntryLine{SnapshotFile: j.entries[key]}); err != nil {
+	if err := j.appendEvidenceLine(key, journalEntryLine{SnapshotFile: entry}); err != nil {
 		return
 	}
 	delete(j.verifications, key)
+}
+
+func (j *snapshotJournal) lastEvidence(key string) (journalEntryLine, error) {
+	var prior journalEntryLine
+	var epoch uint64
+	r, err := scanJournal(j.path, func(line journalEntryLine, _ []byte, generation uint64) error {
+		if journalEntryKey(line.SnapshotFile) == key {
+			prior, epoch = line, generation
+		}
+		return nil
+	})
+	if err != nil {
+		return journalEntryLine{}, err
+	}
+	if r.tornAt != noTornTail || r.epoch != epoch {
+		prior.Verification = nil
+	}
+	return prior, nil
 }
 
 // appendEvidenceLine writes a line that changes key's record. If the line
@@ -178,15 +218,19 @@ func (j *snapshotJournal) appendEvidenceLine(key string, line journalEntryLine) 
 		return nil
 	}
 	if j.retractsTrust(key, line) {
-		if poisonErr := poisonJournalFile(j.path); poisonErr != nil {
-			slog.Error("could not retract a backup verification record or poison the journal",
-				"path", j.path, "error", errors.Join(err, poisonErr).Error())
-		} else {
-			slog.Warn("could not retract a backup verification record; discarded the checkpoint journal",
-				"path", j.path, "error", err.Error())
-		}
+		j.poisonEvidence(err)
 	}
 	return err
+}
+
+func (j *snapshotJournal) poisonEvidence(err error) {
+	if poisonErr := poisonJournalFile(j.path); poisonErr != nil {
+		slog.Error("could not retract a backup verification record or poison the journal",
+			"path", j.path, "error", errors.Join(err, poisonErr).Error())
+	} else {
+		slog.Warn("could not retract a backup verification record; discarded the checkpoint journal",
+			"path", j.path, "error", err.Error())
+	}
 }
 
 // retractsTrust reports whether line takes away something key's record lets a
@@ -194,6 +238,21 @@ func (j *snapshotJournal) appendEvidenceLine(key string, line journalEntryLine) 
 // its stored "ok". Other changes leave the read-back owing either way.
 func (j *snapshotJournal) retractsTrust(key string, line journalEntryLine) bool {
 	old, ok := j.verifications[key]
+	if j.appendOnly {
+		// Plain lines here always retract existing evidence. For a failed
+		// replacement recover the prior evidence only on the error path.
+		if line.Verification == nil {
+			return true
+		}
+		prior, err := j.lastEvidence(key)
+		if err != nil {
+			return true
+		}
+		if prior.Verification == nil {
+			return false
+		}
+		old, ok = *prior.Verification, true
+	}
 	if !ok {
 		return false
 	}
@@ -224,6 +283,9 @@ func (j *snapshotJournal) recordDigestUpload(e SnapshotFile, tier, digest string
 	}
 	if err := j.recordVerification(e, journalVerification{Upload: &uploadEvidence{tier, digest}}); err != nil {
 		return err
+	}
+	if j.appendOnly {
+		return nil
 	}
 	if j.entries == nil {
 		j.entries = make(map[string]SnapshotFile)

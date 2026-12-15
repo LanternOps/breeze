@@ -115,13 +115,14 @@ it('requires every device action menu host to import Start chat', () => {
   for (const file of listSourceFiles(['.ts', '.tsx'])) {
     if (!file.startsWith('components/') || file === 'components/devices/list/deviceActions.ts') continue;
     const src = stripComments(readFileSync(join(WEB_SRC, file), 'utf8'));
-    if (!/\b(?:onAction\?\.|onAction|handleAction)\(\s*["']run-script["']|\bbuildDeviceActions\s*\(/.test(src)) continue;
+    // Cards and rows delegate the buttons but still own the chat dialog.
+    if (!/<DeviceActionMenuItems\b|\b(?:onAction\?\.|onAction|handleAction)\(\s*["']run-script["']|\bbuildDeviceActions\s*\(/.test(src)) continue;
     hosts.push(file);
     if (!/\bfrom\s*['"][^'"]*startChat\//.test(src)) missing.push(file);
   }
   expect(hosts).toEqual(expect.arrayContaining([
     'components/devices/DeviceList.tsx', 'components/devices/DeviceCard.tsx',
-    'components/devices/DeviceActions.tsx', 'components/devices/list/DeviceListView.tsx',
+    'components/devices/DeviceActionMenuItems.tsx', 'components/devices/DeviceActions.tsx', 'components/devices/list/DeviceListView.tsx',
   ]));
   expect(missing).toEqual([]);
 });

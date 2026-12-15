@@ -10,7 +10,7 @@ import PatchesPage from './PatchesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useUiStore } from '../../stores/uiStore';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [] });
   return { useOrgStore: Object.assign(read, { getState: read }) };

@@ -27,7 +27,7 @@
 #
 # `app=false` gates the "tooling-only" class: a PR that touches only CI
 # plumbing (workflow YAML other than ci.yml, `.github/scripts/**` other than
-# this classifier and prepare-ci-apt-sources.mjs, `scripts/release/**`,
+# the explicit app inputs listed below, `scripts/release/**`,
 # `scripts/security/**` other than check-agent-binary-signatures.sh, and
 # `.github/release-provenance/**`) skips the whole app suite (typecheck,
 # test-api, test-web, builds, integration, ...). `app` starts false and only
@@ -309,6 +309,7 @@ while IFS= read -r path; do
     # and its types are checked by typecheck through that config (W07a).
     .github/scripts/shard-partition.mjs) app=true ;;
     .github/scripts/shard-partition.d.mts) app=true ;;
+    .github/scripts/prepare-integration.sh) app=true ;;
     .github/scripts/run-integration-pair.py) app=true ;;
     .github/scripts/*) : ;;
     scripts/security/check-agent-binary-signatures.sh) app=true ;;

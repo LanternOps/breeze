@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const { fetchWithAuthMock, createPasskeyCredentialMock, getPasskeyCredentialMock } = vi.hoisted(() => ({
   fetchWithAuthMock: vi.fn(),
   createPasskeyCredentialMock: vi.fn(),
@@ -704,11 +707,6 @@ describe('ProfilePage passkey management', () => {
       });
 
       it('brings the passkey card to the user rather than leaving it below the fold', async () => {
-        const scrollSpy = vi.fn();
-        const realScroll = Element.prototype.scrollIntoView;
-        // jsdom has no layout and so no scrollIntoView implementation.
-        Element.prototype.scrollIntoView = scrollSpy;
-
         stashSsoReauthIntent('passkey');
         window.history.replaceState(null, '', `/settings/profile#ssoReauthGrant=${GRANT}`);
         fetchWithAuthMock.mockImplementation(async (url: string) => {
@@ -716,24 +714,20 @@ describe('ProfilePage passkey management', () => {
           return makeJsonResponse({});
         });
 
-        try {
-          render(<ProfilePage initialUser={passwordlessUser} />);
-          await screen.findByText(/No passkeys are registered/i);
+        render(<ProfilePage initialUser={passwordlessUser} />);
+        await screen.findByText(/No passkeys are registered/i);
 
-          const card = await screen.findByTestId('passkey-card');
-          await waitFor(() => {
-            expect(scrollSpy.mock.contexts).toContain(card);
-          });
+        const card = await screen.findByTestId('passkey-card');
+        await waitFor(() => {
+          expect(scrollWithinNearest).toHaveBeenCalledWith(card, { block: 'start', behavior: 'smooth' });
+        });
 
-          // Scrolling helps a sighted user; focus is what routes a keyboard or
-          // screen-reader user, and it names the next thing to do.
-          await waitFor(() => {
-            expect(document.activeElement).toBe(document.querySelector('#passkey-name'));
-          });
-          expect(document.querySelector('#passkey-password')).toBeNull();
-        } finally {
-          Element.prototype.scrollIntoView = realScroll;
-        }
+        // Scrolling helps a sighted user; focus is what routes a keyboard or
+        // screen-reader user, and it names the next thing to do.
+        await waitFor(() => {
+          expect(document.activeElement).toBe(document.querySelector('#passkey-name'));
+        });
+        expect(document.querySelector('#passkey-password')).toBeNull();
       });
 
       // The PRODUCTION mount. `profile.astro` renders `<ProfilePage client:load />`
@@ -744,10 +738,6 @@ describe('ProfilePage passkey management', () => {
       // `initialUser` and therefore skips that branch entirely, which is
       // exactly how a landing that never fires in production stays green.
       it('lands on the passkey card even though it mounts after the profile finishes loading', async () => {
-        const scrollSpy = vi.fn();
-        const realScroll = Element.prototype.scrollIntoView;
-        Element.prototype.scrollIntoView = scrollSpy;
-
         stashSsoReauthIntent('passkey');
         window.history.replaceState(null, '', `/settings/profile#ssoReauthGrant=${GRANT}`);
         fetchWithAuthMock.mockImplementation(async (url: string) => {
@@ -757,20 +747,16 @@ describe('ProfilePage passkey management', () => {
           return makeJsonResponse({});
         });
 
-        try {
-          // No initialUser — the real page never has one.
-          render(<ProfilePage />);
+        // No initialUser — the real page never has one.
+        render(<ProfilePage />);
 
-          const card = await screen.findByTestId('passkey-card');
-          await waitFor(() => {
-            expect(scrollSpy.mock.contexts).toContain(card);
-          });
-          await waitFor(() => {
-            expect(document.activeElement).toBe(document.querySelector('#passkey-name'));
-          });
-        } finally {
-          Element.prototype.scrollIntoView = realScroll;
-        }
+        const card = await screen.findByTestId('passkey-card');
+        await waitFor(() => {
+          expect(scrollWithinNearest).toHaveBeenCalledWith(card, { block: 'start', behavior: 'smooth' });
+        });
+        await waitFor(() => {
+          expect(document.activeElement).toBe(document.querySelector('#passkey-name'));
+        });
       });
 
       it('replaces the now-stale "verify first" instruction once the grant is in hand', async () => {

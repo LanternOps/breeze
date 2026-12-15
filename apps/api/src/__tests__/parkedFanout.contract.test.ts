@@ -38,7 +38,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative, resolve } from 'path';
-import { FANOUT_MODULES } from './parkedFanoutModules';
+import { FANOUT_MODULES, SEED_EXEMPT_MODULES } from './parkedFanoutModules';
 
 const SRC = resolve(import.meta.dirname, '..');
 const EE = resolve(import.meta.dirname, '../../../../ee');
@@ -240,6 +240,7 @@ function exemptByPattern(file: string): boolean {
 
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
+  ...SEED_EXEMPT_MODULES,
   'services/deviceAttentionCounts.ts': "display read (#14049): open alert and ticket counts for the device ids the devices list or its CSV export already returned (the list applies the parked-device visibility rule); narrows by the caller's tenant scope, selects no work targets and dispatches nothing",
   'services/alertSweepScope.ts': 'alert sweep chunk read (#13616): narrows the device ids processEvaluateAll already selected with notParkedDeviceCondition; selects no targets of its own',
   'services/assistRequests/access.ts': 'Assist mutations check the current install of the single assigned device admitted by helperAuth.',

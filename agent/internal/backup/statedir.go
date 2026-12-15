@@ -75,6 +75,12 @@ func TrustedStateDir(dir string) (created bool, err error) {
 // *StateDirError, and it is left where it is (never removed or followed).
 func LstatRegularOrMissing(path string) (exists bool, err error) {
 	fi, err := os.Lstat(path)
+	return regularOrMissing(path, fi, err)
+}
+
+// regularOrMissing classifies an Lstat result (from os.Lstat or Root.Lstat)
+// the way LstatRegularOrMissing documents.
+func regularOrMissing(path string, fi os.FileInfo, err error) (exists bool, _ error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return false, nil

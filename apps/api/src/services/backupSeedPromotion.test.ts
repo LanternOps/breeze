@@ -1,0 +1,55 @@
+import { expect, it } from 'vitest';
+import { checkSeedResult, countBaseEntries, matchesSeedParent, pendingDecision, promotionFields, seedPublishSchema } from './backupSeedPromotion';
+
+const stamp = { seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 2, seedBaseEpoch: 1, seedSliceKind: 'seed' };
+const published = seedPublishSchema.parse({
+  ...stamp, seedCoverageKind: 'seed_checkpoint', seedCaptureStartedAt: '2026-12-14T00:00:00Z',
+  seedCaptureEndedAt: '2026-12-14T00:01:00Z', seedFilesCovered: 5, seedBytesCovered: 10,
+  seedFilesInventoried: 9, seedBytesInventoried: 20, seedInventoryComplete: false,
+  seedFilesCarried: 2, seedFilesReplaced: 1, seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0,
+  seedStopReason: 'slice_time', seedUnknownSubtrees: 0, seedOutstandingFiles: 0, seedLiveRoots: 0,
+});
+
+it('checks all four base outcomes in manifest entries, never bytes or unique paths', () => {
+  expect(countBaseEntries(published)).toBe(4);
+  expect(countBaseEntries({...published, seedFilesDroppedDeleted: 2})).toBe(6);
+});
+
+it('accepts only the dispatch echoes, with an explicit decline as the ordinary fallback', () => {
+  expect(checkSeedResult(stamp, published)).toBeNull();
+  expect(checkSeedResult(stamp, {seedDeclinedReason: 'unsupported_destination'})).toBeNull();
+  expect(checkSeedResult(stamp, {...published, seedSeriesId: null})).toBe('seed_result_mismatch');
+  expect(checkSeedResult(stamp, {...published, seedBaseEpoch: 0})).toBe('seed_result_mismatch');
+  expect(checkSeedResult(stamp, {...published, seedFilesCarried: undefined})).toBe('seed_result_missing');
+  expect(checkSeedResult({...stamp, seedSliceKind: 'reconcile'}, published)).toBe('seed_result_missing');
+});
+
+it('waits for verification until six hours and drops parked attempts or mismatches', () => {
+  const since = new Date(0);
+  const deadline = 6 * 3600_000;
+  expect(pendingDecision(undefined, since, deadline - 1, 20)).toBe('wait');
+  expect(pendingDecision(undefined, since, deadline, 20)).toBe('drop');
+  expect(pendingDecision({status: 'pending', attemptCount: 20}, since, 1, 20)).toBe('drop');
+  expect(pendingDecision({status: 'mismatch', attemptCount: 1}, since, 1, 20)).toBe('drop');
+  expect(pendingDecision({status: 'verified', attemptCount: 1}, since, deadline, 20)).toBe('promote');
+});
+
+it('advances from the stamped ordinal, resets shrinking remainders and closes only on completion', () => {
+  const seed = {...published, seedBytesRemaining: 10};
+  const series = {reconcileAttempts: 1, reconcileRemainingBytes: 10};
+  const now = new Date();
+  expect(promotionFields(series, 'reconcile', 2, seed, now)).toMatchObject({
+    phase: 'reconciling', nextOrdinal: 3, reconcileRemainingBytes: 10, reconcileAttempts: 2,
+    filesCovered: 5, lastAdvanceAt: now, nextEligibleAt: now, consecutiveFailures: 0,
+  });
+  expect(promotionFields(series, 'reconcile', 2, {...seed, seedBytesRemaining: 1}, now).reconcileAttempts).toBe(0);
+  expect(promotionFields(series, 'reconcile', 2, {...seed, seedCoverageKind: 'selection_complete'}, now))
+    .toMatchObject({phase: 'protected', closedAt: now, protectedAt: now, closeReason: 'selection_complete'});
+});
+
+it('rejects a full fallback attestation after a checkpoint but allows it for a later first slice', () => {
+  expect(matchesSeedParent(2, 'checkpoint', null)).toBe(false);
+  expect(matchesSeedParent(2, 'checkpoint', 'other')).toBe(false);
+  expect(matchesSeedParent(2, 'checkpoint', 'checkpoint')).toBe(true);
+  expect(matchesSeedParent(1, 'completed', null)).toBe(true);
+});

@@ -195,7 +195,15 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
   const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey]);
-  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey });
+  const staticRows = source.kind === 'static' ? source.rows : null;
+  const getRowIdRef = useRef(getRowId);
+  getRowIdRef.current = getRowId;
+  // A static source holds every row, so a tick on a row that left it is dropped.
+  const presentIds = useMemo(
+    () => (staticRows ? new Set(staticRows.map((row) => getRowIdRef.current(row))) : undefined),
+    [staticRows],
+  );
+  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey, presentIds });
 
   const bulkActions = useMemo(
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
@@ -326,7 +334,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     selection:
       selection.selection.mode === 'matching'
         ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
-        : { mode: 'ids', rowIds: [...selection.selection.rows.keys()] },
+        : // Every ticked row, also those ticked without row facts (a list that gives none).
+          { mode: 'ids', rowIds: [...selection.tickedRows().keys()] },
   };
 
   let view: ListViewState | null = null;

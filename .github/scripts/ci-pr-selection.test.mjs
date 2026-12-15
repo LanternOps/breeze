@@ -77,10 +77,12 @@ test('floor file: every entry classifies integration=true on a PR', () => {
     assert.equal(out.code, 'true', path);
   }
 });
-test('a PR changing only the integration pair runner schedules integration-test', () => {
-  const { code, app, integration } = classifyPr(['.github/scripts/run-integration-pair.py']);
-  assert.deepEqual([code, app, integration], ['true', 'true', 'true']);
-});
+for (const script of ['prepare-integration.sh', 'run-integration-pair.py']) {
+  test(`a PR changing only ${script} schedules integration-test`, () => {
+    const { code, app, integration } = classifyPr([`.github/scripts/${script}`]);
+    assert.deepEqual([code, app, integration], ['true', 'true', 'true']);
+  });
+}
 test('floor: applied independently of the exclusion rules', () => withPolicies((dir) => {
   writeFileSync(join(dir, 'integration-floor-paths.txt'), 'apps/web/src/floor-probe.ts\n');
   assert.equal(classifyPr(['apps/web/src/floor-probe.ts'], dir).integration, 'true');

@@ -243,3 +243,10 @@ describe('BACKUP_FULL_RUN_REASONS covers every classifyMissingBaseReason output'
     expect(isBackupFullRunReason(reason)).toBe(true);
   });
 });
+
+it('excludes pending and dropped selection completions even with a completed job', () => {
+  for (const state of [{ seedPromotedAt: null }, { seedDroppedAt: now, seedPromotedAt: now }]) {
+    expect(classifyMissingBaseReason(probe({coverageKind: 'selection_complete', ...state}),
+      { storageIdentity: identity, mode: 'file', now, keyRoot: LEGACY })).toBe('base_job_not_completed');
+  }
+});

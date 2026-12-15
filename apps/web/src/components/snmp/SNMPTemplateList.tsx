@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -62,7 +63,7 @@ function parseTemplateUsage(payload: unknown): Map<string, number> {
 
 function scrollToEditor() {
   const editor = document.getElementById('snmp-template-editor');
-  editor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (editor) scrollWithinNearest(editor, { block: 'start', behavior: 'smooth' });
 }
 
 export default function SNMPTemplateList({
