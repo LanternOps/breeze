@@ -19,6 +19,8 @@ import postgres, { type Sql } from 'postgres';
 import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { isRecoverablePostgresConnectionTeardown } from '../../services/rejectionSuppressions';
+import { interactiveReserveFor } from '../../db/poolAdmission';
+import { createDevice, setupTestEnvironment } from './db-utils';
 
 type DbModule = typeof import('../../db');
 type LaneModule = typeof import('../../db/poolLane');
@@ -206,17 +208,67 @@ describeIf('db pool lanes (#8840)', () => {
     expect(gate.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
   }, 20_000);
 
-  it('with DB_POOL_INTERACTIVE_RESERVE=0 the grant order is the arrival order, as before lanes', async () => {
-    // P 4: nested reserve 1, so 3 top-level permits and one shared queue.
-    const { db, lanes, middleware } = await loadFresh({ DB_POOL_MAX: '4', DB_POOL_INTERACTIVE_RESERVE: '0' });
-    const gate = db.getRequestPoolAdmission()!;
-    expect(gate.snapshot()).toMatchObject({ interactiveReserve: 0, sharedCapacity: 3 });
+  it('a signed-in user loads the device list through admission, the partner guard and auth while agents hold all they can', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
 
-    const holders = Array.from({ length: 3 }, () =>
+    // P 6: nested reserve 1, interactive reserve 2, shared capacity 3. A short
+    // acquire budget, so a request on the wrong lane fails instead of waiting.
+    const { db, lanes, middleware } = await loadFresh({
+      DB_POOL_MAX: '6', DB_POOL_INTERACTIVE_RESERVE: '2', DB_POOL_ACQUIRE_TIMEOUT_MS: '3000',
+    });
+    const gate = db.getRequestPoolAdmission()!;
+    // The real chain, in index.ts order.
+    const { agentAdmission } = await import('../../middleware/agentAdmission');
+    const { partnerGuardWithExemptions } = await import('../../middleware/partnerGuard');
+    const { deviceRoutes } = await import('../../routes/devices');
+    const app = new Hono();
+    app.use('*', agentAdmission());
+    app.use('*', middleware.publicAuthPoolLane());
+    app.use('*', partnerGuardWithExemptions);
+    app.route('/api/v1/devices', deviceRoutes);
+    const deviceList = () => app.request('/api/v1/devices', { headers: { Authorization: `Bearer ${env.token}` } });
+
+    // Agents hold all three shared permits, and an escalation of one of them
+    // holds the nested reserve: the most that agent work can ever hold.
+    let releaseAgents!: () => void;
+    const agentsReleased = new Promise<void>((resolve) => { releaseAgents = resolve; });
+    const agents = Array.from({ length: 3 }, (_, i) =>
+      lanes.runWithPoolLane('agent', () => db.withDbAccessContext(ORG_CONTEXT, async () => {
+        if (i === 0) {
+          await db.runOutsideDbContext(() => db.withSystemDbAccessContext(() => agentsReleased));
+        }
+        await agentsReleased;
+      })));
+    try {
+      await waitFor(() => gate.snapshot().lanes.agent.inUse === 4, 10_000, 'agents to hold S + N');
+
+      const res = await deviceList();
+      const body = await res.json() as { data?: Array<{ id: string }>; code?: string };
+      expect({ status: res.status, code: body.code }).toEqual({ status: 200, code: undefined });
+      expect(body.data?.map((row) => row.id)).toEqual([device.id]);
+      // No agent gave way for it.
+      expect(gate.snapshot().lanes.agent.inUse).toBe(4);
+    } finally {
+      releaseAgents();
+      await Promise.all(agents);
+    }
+    await waitFor(() => gate.snapshot().inUse === 0, 5_000, 'every permit to return');
+  }, 240_000);
+
+  it('with DB_POOL_INTERACTIVE_RESERVE=0 the grant order is the arrival order, as before lanes', async () => {
+    // P 6 has a reserve by default, so this only holds if the variable is honoured.
+    expect(interactiveReserveFor(6)).toBeGreaterThan(0);
+    // Nested reserve 1, so 5 top-level permits and one shared queue.
+    const { db, lanes, middleware } = await loadFresh({ DB_POOL_MAX: '6', DB_POOL_INTERACTIVE_RESERVE: '0' });
+    const gate = db.getRequestPoolAdmission()!;
+    expect(gate.snapshot()).toMatchObject({ interactiveReserve: 0, sharedCapacity: 5 });
+
+    const holders = Array.from({ length: 5 }, () =>
       lanes.runWithPoolLane('agent', () =>
         db.withDbAccessContext(ORG_CONTEXT, () => db.db.execute(sql`select pg_sleep(1)`))),
     );
-    await waitFor(() => gate.snapshot().inUse === 3, 5_000, 'three holders');
+    await waitFor(() => gate.snapshot().inUse === 5, 5_000, 'five holders');
 
     const app = consoleApp(db, middleware);
     const order = recordGrants(db);
