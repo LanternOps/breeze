@@ -139,7 +139,7 @@ func isBaseAttestationFallback(reason string) bool {
 // case so callers can log it directly; attestation failures start with one
 // of the BaseFallback codes.
 func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation) (*Snapshot, string) {
-	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, "", func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, false, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		var candidate Snapshot
 		err := manifestsource.Decode(src, &candidate, &candidate.Files)
 		return &candidate, err
@@ -150,7 +150,14 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 // readServerOwnedBase keeps attestation, identity checks and sanitized
 // fallback reasons identical across decoders. The underlying error is for
 // local disk exhaustion detection only. Never log a provider error.
-func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation, dir string, decode func(*manifestsource.ManifestSource) (*Snapshot, error)) (*Snapshot, string, error) {
+// checkClose also fails the read on a manifest close error (the base spool
+// needs it to detect a full disk); fetchServerOwnedBase ignores it.
+//
+// Staging is manifestsource's default for every caller. Moving the base
+// spool's staging into its run workspace needs a writer-based provider
+// download (DownloadTo(ctx, key, io.Writer) into a file created through the
+// run root), not a pathname.
+func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation, checkClose bool, decode func(*manifestsource.ManifestSource) (*Snapshot, error)) (*Snapshot, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -173,10 +180,7 @@ func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider,
 	}
 	// Compared before decoding: nothing in bytes the server did not attest
 	// is interpreted.
-	src, err := manifestsource.OpenManifest(provider, baseSnapshotID, manifestsource.Options{
-		Key: manifestKey, Expected: &providers.UploadDigest{Size: att.ManifestSize, SHA256: att.ManifestSHA256},
-		RootDir: dir, StagingDir: dir,
-	})
+	src, err := manifestsource.OpenManifest(provider, baseSnapshotID, manifestsource.Options{Key: manifestKey, Expected: &providers.UploadDigest{Size: att.ManifestSize, SHA256: att.ManifestSHA256}})
 	if err != nil {
 		if errors.Is(err, manifestsource.ErrRootMismatch) {
 			return nil, fmt.Sprintf("%s: base %v", BaseFallbackAttestationMismatch, err), nil
@@ -199,7 +203,7 @@ func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider,
 		return nil, fmt.Sprintf("failed to download server-selected base manifest %s (%T)", manifestKey, err), err
 	}
 	candidate, err := decode(src)
-	if closeErr := src.CloseChecked(); err == nil && closeErr != nil && dir != "" {
+	if closeErr := src.CloseChecked(); err == nil && closeErr != nil && checkClose {
 		return nil, fmt.Sprintf("failed to close base manifest %s (%T)", manifestKey, closeErr), closeErr
 	}
 	if err != nil {

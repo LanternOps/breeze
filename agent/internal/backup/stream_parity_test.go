@@ -227,7 +227,7 @@ func TestStreamWalkParity(t *testing.T) {
 					}
 					gotBase := base
 					if base != nil {
-						cfg := baseSpoolOptions{dir: d, path: dir, budget: budget}
+						cfg := baseSpoolOptions{dir: d, budget: budget}
 						builder := cfg.builder()
 						for i := range base.Files {
 							builder.keep(&base.Files[i])

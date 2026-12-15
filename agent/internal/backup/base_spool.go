@@ -19,10 +19,14 @@ import (
 )
 
 // Both sorts share the run workspace. The directory owner closes it only
-// after every cursor in the join has finished.
+// after every cursor in the join has finished. The workspace is reached only
+// through dir (its verified handles). The manifest download itself is staged
+// by manifestsource's defaults, exactly like fetchServerOwnedBase and every
+// live reader (the root object in the OS temp directory, v4 parts in a
+// private manifest-reads slot under the helper's staging directory), never
+// by pathname inside the workspace.
 type baseSpoolOptions struct {
 	dir    *extsort.Dir
-	path   string
 	budget int
 	hash   func(string) uint64
 }
@@ -211,25 +215,27 @@ func (b *baseBuilder) finish(candidate *Snapshot, why string, err error) (*baseS
 
 func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider, id, identity string, att *BaseAttestation) (*baseSpool, string, error) {
 	b := o.builder()
-	candidate, why, err := readServerOwnedBase(ctx, p, id, identity, att, o.path, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	candidate, why, err := readServerOwnedBase(ctx, p, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		return decodeSnapshotManifest(src, b.keep)
 	})
-	var need int64
-	if att != nil {
-		need = att.ManifestSize
-	}
-	return b.finish(candidate, why, o.diskError(err, need))
+	return b.finish(candidate, why, baseDiskError(err))
 }
 
 // Remote read failures fall back to a full backup. A full local volume
 // must stop the run instead. Never echo a provider's raw diagnostics.
-func (o baseSpoolOptions) diskError(err error, need int64) error {
-	if err == nil {
+// A full workspace already reports its run directory (extsort). A full
+// manifest staging volume reports manifestsource's own directory, or, for a
+// bare ENOSPC from a provider write, no path at all.
+func baseDiskError(err error) error {
+	switch {
+	case err == nil:
 		return nil
-	}
-	if extsort.IsFull(err) || strings.HasPrefix(err.Error(), "disk_full: ") {
-		free, _, _ := extsort.Available(o.path)
-		return fmt.Errorf("%w: %s needs %d bytes plus reserve, %d bytes free; nothing was published and the next run resumes", extsort.ErrDiskFull, o.path, max(1, need), free)
+	case errors.Is(err, extsort.ErrDiskFull):
+		return err
+	case strings.HasPrefix(err.Error(), "disk_full: "):
+		return fmt.Errorf("%w: base manifest staging: %s; nothing was published and the next run resumes", extsort.ErrDiskFull, strings.TrimPrefix(err.Error(), "disk_full: "))
+	case extsort.IsFull(err):
+		return fmt.Errorf("%w: the base manifest download ran out of local disk space; nothing was published and the next run resumes", extsort.ErrDiskFull)
 	}
 	return nil
 }
@@ -264,7 +270,7 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 		}
 		c, err := o.readLegacy(p, key, nil, func(*SnapshotFile) bool { return false })
 		if err != nil {
-			return nil, fmt.Sprintf("failed to list previous snapshots: %s (%T)", key, err), o.diskError(err, 0)
+			return nil, fmt.Sprintf("failed to list previous snapshots: %s (%T)", key, err), baseDiskError(err)
 		}
 		candidates = append(candidates, c)
 	}
@@ -279,7 +285,7 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 		b := o.builder()
 		_, err := o.readLegacy(p, c.key, &c.digest, b.keep)
 		if err != nil {
-			return b.finish(nil, fmt.Sprintf("failed to fetch previous snapshot %s (%T)", c.key, err), o.diskError(err, c.digest.Size))
+			return b.finish(nil, fmt.Sprintf("failed to fetch previous snapshot %s (%T)", c.key, err), baseDiskError(err))
 		}
 		return b.finish(&Snapshot{ID: c.id}, "", nil)
 	}
@@ -287,7 +293,10 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 }
 
 func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, expected *providers.UploadDigest, keep func(*SnapshotFile) bool) (out baseCandidate, err error) {
-	src, err := manifestsource.OpenManifest(p, path.Base(path.Dir(key)), manifestsource.Options{Key: key, RootDir: o.path, StagingDir: o.path, Expected: expected})
+	// Staged like every live reader, not in the run workspace. Moving it there
+	// needs a writer-based provider download (DownloadTo(ctx, key, io.Writer)
+	// into a file created through the run root), not a pathname.
+	src, err := manifestsource.OpenManifest(p, path.Base(path.Dir(key)), manifestsource.Options{Key: key, Expected: expected})
 	if err != nil {
 		return out, err
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,7 +36,7 @@ func TestBaseSpoolOracle(t *testing.T) {
 
 func TestBaseSpoolParity(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "spool")
-	cfg := baseSpoolOptions{dir: testSpoolAt(t, path), path: path}
+	cfg := baseSpoolOptions{dir: testSpoolAt(t, path)}
 	cases := backupCorpus(t, 39)
 	var mixed []SnapshotFile
 	for i := range 48 {
@@ -52,6 +53,7 @@ func TestBaseSpoolParity(t *testing.T) {
 			if reason != "" {
 				t.Fatal(reason)
 			}
+			live := filepath.Dir(p.downloadCalls[len(p.downloadCalls)-1].localPath)
 			for _, budget := range []int{0, 4096} {
 				for _, hash := range []func(string) uint64{nil, func(s string) uint64 { return foldedPathHash(s) & 3 }} {
 					cfg.budget, cfg.hash = budget, hash
@@ -63,8 +65,9 @@ func TestBaseSpoolParity(t *testing.T) {
 						t.Fatalf("budget %d spilled %t", budget, spool.spilled)
 					}
 					checkBaseIndex(t, spool, prev)
-					if filepath.Dir(p.downloadCalls[len(p.downloadCalls)-1].localPath) != path {
-						t.Fatal("base download escaped private directory")
+					// Staged exactly where the live reader stages, never in the workspace.
+					if got := filepath.Dir(p.downloadCalls[len(p.downloadCalls)-1].localPath); got != live || strings.HasPrefix(got, path) {
+						t.Fatalf("base download staged in %s, live reader in %s", got, live)
 					}
 				}
 			}
@@ -101,7 +104,7 @@ func checkBaseIndex(t *testing.T, s *baseSpool, prev *Snapshot) {
 
 func TestBaseSpoolReaders(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "spool")
-	cfg := baseSpoolOptions{dir: testSpoolAt(t, path), path: path}
+	cfg := baseSpoolOptions{dir: testSpoolAt(t, path)}
 	p := newMockProvider()
 	for i, id := range []string{"old", "base", "foreign"} {
 		identity := "mine"

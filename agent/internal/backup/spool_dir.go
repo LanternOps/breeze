@@ -216,3 +216,9 @@ func (s *fileSpool) Close() error {
 	s.leaf = nil
 	return err
 }
+
+// baseOptions shares the workspace's sorts with base-manifest reads. Their
+// downloads stage outside the workspace (see baseSpoolOptions).
+func (s *fileSpool) baseOptions(budget int) baseSpoolOptions {
+	return baseSpoolOptions{dir: s.Dir, budget: budget}
+}

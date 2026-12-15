@@ -4,11 +4,16 @@ package backup
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 // spoolStaging returns a staging folder whose spool leaf is
@@ -185,4 +190,110 @@ func TestFileSpoolWipeKeepsLinkTargets(t *testing.T) {
 			t.Fatalf("link target %s: %q %v", name, b, err)
 		}
 	}
+}
+
+// workspaceWatch lists the spool's leaf and run directories, and a victim
+// directory, while every provider download is running. Only the
+// workspace's own files may be there: its locks, its sort runs and run.
+type workspaceWatch struct {
+	providers.BackupProvider
+	dirs      []string
+	downloads int
+	leaked    []string
+}
+
+func (w *workspaceWatch) Download(key, dst string) error {
+	w.downloads++
+	err := w.BackupProvider.Download(key, dst)
+	for _, dir := range w.dirs {
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			w.leaked = append(w.leaked, readErr.Error())
+		}
+		for _, e := range entries {
+			switch name := e.Name(); {
+			case name == "run" || name == "run.lock" || name == "keep.txt" || strings.HasPrefix(name, ".breeze-"):
+			default:
+				w.leaked = append(w.leaked, filepath.Join(dir, name))
+			}
+		}
+	}
+	return err
+}
+
+// Base-manifest reads stage like every live manifest reader, never by
+// pathname inside the spool workspace: not while the workspace is intact,
+// and not after the leaf is swapped for a symlink to another directory.
+func TestBaseSpoolStagesOutsideWorkspace(t *testing.T) {
+	staging, leaf := spoolStaging(t)
+	victim := spoolVictim(t)
+	s, err := openWalkSpool(staging, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	opts := s.baseOptions(0)
+	p := newMockProvider()
+	files := []SnapshotFile{{SourcePath: "a", BackupPath: "obj/a"}, {SourcePath: "b", BackupPath: "obj/b"}}
+	storeManifest(t, p, &Snapshot{ID: "base", BackupIdentity: "mine", Timestamp: time.Unix(1, 0), Files: files})
+	att := attestationOfStored(t, p, "base")
+	var v4 *vector
+	for _, v := range committedVectors(t) {
+		if v.Name == "duplicate" {
+			v4 = &v
+		}
+	}
+	if v4 == nil {
+		t.Fatal("no duplicate vector")
+	}
+
+	read := func(t *testing.T, dirs []string) {
+		t.Helper()
+		check := func(name string, w *workspaceWatch, b *baseSpool, why string, err error, want int) {
+			t.Helper()
+			if err != nil || why != "" || b == nil {
+				t.Fatalf("%s: %q %v", name, why, err)
+			}
+			n := 0
+			if err := b.Drain(func(SnapshotFile) error { n++; return nil }); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if err := b.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if want >= 0 && n != want {
+				t.Fatalf("%s read %d entries", name, n)
+			}
+			if w.downloads == 0 {
+				t.Fatalf("%s downloaded nothing", name)
+			}
+			if len(w.leaked) > 0 {
+				t.Fatalf("%s staged inside the workspace: %v", name, w.leaked)
+			}
+		}
+		w := &workspaceWatch{BackupProvider: p, dirs: dirs}
+		b, why, err := opts.legacy(t.Context(), w, "mine")
+		check("legacy", w, b, why, err, len(files))
+		w = &workspaceWatch{BackupProvider: p, dirs: dirs}
+		b, why, err = opts.server(t.Context(), w, "base", "mine", att)
+		check("server", w, b, why, err, len(files))
+		root := digestBytes(v4.Root)
+		var want Snapshot
+		if err := json.Unmarshal(v4.Logical, &want); err != nil {
+			t.Fatal(err)
+		}
+		w = &workspaceWatch{BackupProvider: v4.store(), dirs: dirs}
+		b, why, err = opts.server(t.Context(), w, want.ID, want.BackupIdentity, &BaseAttestation{ManifestKey: v4.rootKey(), ManifestSHA256: root.SHA256, ManifestSize: root.Size})
+		check("v4 server", w, b, why, err, len(buildPreviousIndex(&want)))
+	}
+	t.Run("intact", func(t *testing.T) { read(t, []string{leaf, filepath.Join(leaf, "run")}) })
+	t.Run("swapped", func(t *testing.T) {
+		moved := swapLeaf(t, leaf, victim)
+		read(t, []string{moved, filepath.Join(moved, "run"), filepath.Join(victim, "run")})
+		assertVictimRunUntouched(t, victim)
+	})
 }
