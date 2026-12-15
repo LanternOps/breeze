@@ -2,6 +2,8 @@
 title: Critical patch alerts and fast fleet remediation
 date: 2026-12-14
 status: proposed
+issue: 14109
+review: 2026-12-14, revise before planning (see Review findings and Open Decisions)
 baseline_commit: 8329045244
 scope: vulnerability management, AI patch agent, AI Operator, patching, notifications, agent, web
 ---
@@ -112,6 +114,40 @@ Paths below are relative to `apps/api/src` unless noted. Each increment is indep
 
 1. **Revision-aware intake.** In `jobs/vulnerabilityJobs.ts`, `resolveMonthsToSync` currently skips months at or before a valid cursor. `services/msrcClient.ts` only produces records with a CVE and a type 2 remediation with a fixed build. Add immutable public advisory revisions alongside the CVE catalog. Advance per-document checkpoints only after durable ingestion. Preserve unmatched KEV entries from `services/exploitFeeds.ts`. Test same-month additions, corrections, withdrawal, no-CVE → CVE, no-fix → fixed, out-of-order retries and source outage. Keep the daily reconciliation in `jobs/scheduleRegistry.ts`.
 2. **Fleet relevance and delivery.** Extend `services/vulnerabilityCorrelation.ts` with indexed candidate selection and component evidence. Recompute incrementally even for an existing finding. Track missing, superseded, failed, repeatedly deferred, awaiting restart, unverified and reopened patch states. Use the outbox pattern from `jobs/aiBudgetAlertDelivery.ts` and `services/emailLayout.ts` for a scoped digest with plain-text fallback. Start with read-only plans. Replay 10,000 devices, measure source lag separately and target p95 under five minutes from accepted revision to visible plan. Verify duplicate jobs, coalesced CVEs, revoked recipients, stale coverage and link scanners.
-3. **Exact delivery before enabling the fix button.** Reuse `services/aiAgents/patchPlan.ts` membership checks. The cumulative fallback in `services/vulnerabilityRemediation.ts` lacks exact attribution. Also, `services/aiToolsFleet.ts` stores selected patch IDs while `jobs/patchJobExecutor.ts` resolves the full approved set. Introduce an explicit exact-target job variant. Require equality between reviewed and dispatchable identities through the agent provider. Refuse malformed, empty, unavailable or substituted inputs. Test that a second eligible, unrelated package never reaches the wire. Preserve normal ring jobs.
+3. **Exact delivery before enabling the fix button.** Reuse `services/aiAgents/patchPlan.ts` membership checks. The cumulative fallback in `services/vulnerabilityRemediation.ts` lacks exact attribution. A job that names its patches already installs only those: `jobs/patchJobExecutor.ts` narrows to the IDs that `services/aiToolsFleet.ts` stored and skips the device when the list is malformed. What is missing is a per-device list. A job is patch IDs × device IDs, so a plan that pairs different fixes with different devices cannot be expressed. Introduce an explicit per-device exact-target job variant. Require equality between reviewed and dispatchable identities through the agent provider. Refuse malformed, empty, unavailable or substituted inputs. Test that a second eligible, unrelated package never reaches the wire. Preserve normal ring jobs.
 4. **Supervised execution.** Build on [Operator P4-1 and P4-3](../../plans/ai-mcp/2026-09-07-ai-operator-completion.md) and [the patch agent](../ai-mcp/2026-09-13-ai-patch-agent-design.md). Existing `services/approvals/batchDecide.ts` supports up to 50 homogeneous supervised cards. A mixed-effect plan needs a distinct authorization contract. Until then show the actual decisions required. Test partial package success, empty canaries, concurrent scheduler, restart deferral, device move, stale evidence and post-restart health failure.
 5. **Isolation throughout.** Keep public revision records free of tenant data and document system scope explicitly. Every tenant plan, target, event and delivery row uses direct org scope with forced RLS from its creating migration. Build the MSP projection from authorized org results, never a shared executable plan. Test same-partner cross-org writes as `breeze_app`, site filtering, 401/403, invalid inputs, stale revisions and duplicate submissions. Use `runAction` for web mutations and hash state for the selected customer.
+
+## Review findings · 2026-12-14
+
+Reviewed against main `9211196460`; every code reference above was checked there. Verdict: **revise before planning.** The intake and alert half is sound and can become waves. The execution half depends on parts that do not exist yet.
+
+1. **Windows OS vulnerabilities are not matched today.** `correlateOsVulns` covers macOS only (#2291, open), and the agent collects no IIS role or .NET Framework release evidence. The acceptance replay above (IIS, HTTP.sys, ASP.NET) cannot pass until both exist. The advisories it replays are real and current.
+2. **Canary, waves and health checks are unbuilt.** Operator P4-1 (#4173) is open. Patch jobs have no stagger (#14012) and no reboot ordering (#5235). Nothing in the patch path checks service health after an install.
+3. **Every feed and the correlation pass run once a day.** MSRC, NVD, KEV with EPSS, and correlation are daily jobs in `jobs/scheduleRegistry.ts`. Vulnerability scanning is off unless a configuration policy enables it. A five-minute target needs event-driven correlation; a faster timer is not enough. A new KEV flag on an existing finding emits no event today.
+4. **The exact-delivery claim was out of date** and is corrected in increment 3 above. A job that names its patches already installs only those.
+5. **Settings have no home.** Recipients, urgency threshold, freshness limit, customer remediation deadline, backup channel and aggregation window are unplaced. Partner-wide first applies. State the home, level, resolver and before/after count for each (settings rule 9). The deadline may duplicate ring `deadlineDays`.
+
+Also to settle in the revision:
+
+- **Reuse what ships.** The patch agent already owns chase and retry, reboot planning, next-window projection and episode dedupe; extend it. Send through `notification_channels` and its routing, which are already org or partner. The outbox precedent is `connection_health_incidents` with its per-user digest ledger. The AI budget outbox is org-scoped and does not fit a partner alert.
+- **Approval authority.** Rings and patch approvals sit on the partner axis. A site-limited or org-scoped responder cannot approve a plan that needs a ring approval. "Never approve a mixed-tenant batch" contradicts the shipped cross-org batch decide. See decision 4.
+- **Holds.** A version hold from the patch-outcome work (in design) must block a fast plan and show as an exclusion with an owner.
+- **Tables.** Public advisory revisions follow the `vulnerabilities` shape: forced RLS, no tenant policy, listed as exempt. Each per-org plan, target, event and delivery table needs cascade, merge and export registration, the device lists, and a retention class (#11586).
+- **Names.** "Incident" collides with the `incidents` table and Security Response. Pick another noun for the alert case.
+- **Paging rule.** "Plausible exposure", "credible urgent advisory" and "trusted local detection" need a deterministic predicate. See decision 6.
+- **Polling.** Every self-hosted server would poll MSRC and NVD itself, and `NVD_API_KEY` is optional. See decision 1.
+- **Platforms.** The design reads as Windows only. Say so, or scope macOS and Linux.
+- **"Fix my fleet now".** The plan can still need per-customer authorization, ring approvals and a window. The label should promise no more than one click delivers.
+- **Replay fixtures.** Record the advisory revisions in the repo so the test does not depend on live pages. CERT-EU 2026-024 v1.1 scores CVE-2026-105519 at CVSS 8.1; the table calls it Critical and should name the source of that rating.
+
+## Open Decisions
+
+Owner calls. Each carries a recommendation; none is settled.
+
+1. **Where advisory intake runs.** (a) Each instance polls every source. (b) The hosted service mirrors the feeds and self-hosted instances pull from it. (c) Each instance polls, at conservative defaults. **Recommend (b):** one place to curate sources, and no fleet of servers polling MSRC and NVD.
+2. **Execution scope for the first release.** (a) Alerts and read-only plans. (b) Also bring an existing ring job forward. (c) Canary and waves. **Recommend (a), then (b):** (c) needs #4173, #14012 and #5235.
+3. **Windows OS matching (#2291).** (a) A prerequisite wave of this feature. (b) Fold it into vulnerability catalog coverage. (c) Its own feature. **Recommend (a):** nothing here works on Windows without it.
+4. **Approval across customers.** (a) One ceremony per customer. (b) Reuse the shipped cross-org batch decide for non-critical tiers. **Recommend (b).**
+5. **News and community sources.** (a) Leave them out. (b) Watch items only, curated on the hosted side. **Recommend (a) for the first release:** there is no owner and no list.
+6. **What pages someone.** (a) A deterministic rule table: known exploitation or a vendor "exploitation detected" flag, plus at least one matched device. (b) AI-assessed urgency. **Recommend (a):** it can be tested and it survives a model outage.

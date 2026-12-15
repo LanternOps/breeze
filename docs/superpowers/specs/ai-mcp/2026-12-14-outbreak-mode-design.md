@@ -2,6 +2,8 @@
 title: Outbreak Mode for active incidents
 date: 2026-12-14
 status: proposed
+issue: 14108
+review: 2026-12-14, revise before planning (see Review findings and Open Decisions)
 baseline_commit: 8329045244
 scope: incident response, AI Operator, action intents, integrations, agent, web
 ---
@@ -107,5 +109,41 @@ Use **Download report** to compare the evidence and event order with the screen.
 
 1. **Drill and live view.** Reuse `apps/web/src/pages/incidents/`, incident evidence and the timeline. Simulate a complete mission with zero dispatches. Test unauthorized, wrong-role, wrong-site and cross-org users, empty scope, invalid duration, replayed challenges, revoked roles, concurrent declarations and RLS as `breeze_app`.
 2. **Authorization and stop.** Build on `apps/api/src/services/aiGuardrails.ts`, `actionIntents/` and `aiOperator/dispatchClaim.ts`. Retain ordinary decisions outside the mission. Test pause, stop, expiry, policy change, device movement, duplicate workers and in-flight ambiguity at every boundary. Prove zero new releases after the stop fence commits. Verify that stale telemetry and audit outage suspend new changes.
-3. **Breeze Network Isolation.** This worktree predates the native service. In the newer `origin/main` snapshot `2ab79d8970`, `apps/api/src/services/aiToolsIncident.ts` routes network isolation through `networkIsolation/service.ts` and `startNetworkIsolation`. Reuse its incident binding, episode lifecycle, policy, management access and recovery checks. The snapshot still pins minimum agent version to `999.0.0` in `packages/shared/src/utils/networkIsolation.ts` and disables activation in the Windows, Linux and macOS isolators. This walkthrough simulates a future eligible deployment. In production withhold the action until feature, partner, agent capability, readiness and recovery gates pass. Test revocation against both command delivery and heartbeat reconciliation. Fence unstarted work without canceling established episodes. Require verified episode state before counting success. Preserve the existing four-eyes AI release path outside the mission. A vendor connector such as SentinelOne requires separate explicit delegation. Never substitute providers silently.
+3. **Breeze Network Isolation.** On main (`9211196460`), `apps/api/src/services/aiToolsIncident.ts` routes network isolation through `networkIsolation/service.ts` and `startNetworkIsolation`. Reuse its incident binding, episode lifecycle, policy, management access and recovery checks. Main still pins minimum agent version to `999.0.0` in `packages/shared/src/utils/networkIsolation.ts` and disables activation in the Windows, Linux and macOS isolators. This walkthrough simulates a future eligible deployment. In production withhold the action until feature, partner, agent capability, readiness and recovery gates pass. Test revocation against both command delivery and heartbeat reconciliation. Fence unstarted work without canceling established episodes. Require verified episode state before counting success. Preserve the existing four-eyes AI release path outside the mission. A vendor connector such as SentinelOne requires separate explicit delegation. Never substitute providers silently.
 4. **Adaptive response pilot.** Demonstrate the four-device example with an authorized test tenant, including a stopped in-flight command, a failed provider, missing evidence and a protected server. Measure declaration-to-first-action, declaration-to-verified-containment, notification lag, denied effects, impact and stop latency. Require complete event reconstruction and independent recovery rehearsal before expanding actions or customer scope.
+
+## Review findings · 2026-12-14
+
+Reviewed against main `9211196460`; every code reference above was checked there. Verdict: **revise before planning.** The safety model holds up: a frozen scope, a stop fence, separate clocks, release kept outside the grant. Five things have to change first.
+
+1. **Reuse the autonomy machinery that already ships.** `actionIntents/policyDecide.ts` is already a decision source with no person in it, with an exposure budget (`aiUnattendedExposure.ts`, `exposureBudget.ts`) and kill-epoch pinning. AI Operator tasks already carry a deadline, a stop and a dispatch claim (`aiOperator/dispatchClaim.ts`). The Wisp autonomy ladder (#12956) adds qualified operations and suspension. A separate mission lifecycle, budget and fence would be a third copy of the same controls. See decision 1.
+2. **Automated isolation is a stated non-goal of network isolation v1.** The #10088 spec (`../security/2026-10-25-network-isolation-containment-spec.md`, non-goals) rules out "automated isolation from alert/EDR rules" until the fail-safes have field time. Its OD15 denies isolation to unattended MCP principals. Outbreak Mode needs that ruling reversed on purpose. See decision 2.
+3. **The first release cannot contain anything yet.** `NETWORK_ISOLATION_MIN_AGENT_VERSION` is `999.0.0` and activation is off in all three isolators. Until #10088 W07 lands and its rollout gates pass, a mission can investigate and hand off, nothing more. The plan must say which waves ship before that gate.
+4. **Stop does not reach a queued command.** `startNetworkIsolation` queues the device command until the episode expiry, 72 hours by default. A request made at minute 29 for an offline device would be delivered after the mission ended. "No offline command backlog" needs a mission-bound delivery deadline, and stop and expiry must cancel undelivered commands on the server.
+5. **The evidence gate must be deterministic.** The AI reads telemetry an attacker controls (process command lines, event logs) and then chooses isolation targets. A compromised host could steer isolation onto healthy devices up to the cap, or argue the AI out of acting. Qualification has to be a server-side rule over an approved provider's detections. The model chooses only among devices that already qualify. See decision 7.
+
+Contract gaps to close in the revision:
+
+- **Policy level and home.** The emergency response policy is a configuration table, so partner-wide first applies: a partner default with an org override, or a stated reason for org only. Containment settings already resolve through the `containment` configuration-policy feature, and a second home breaks settings rule 1. State the home, level, resolver and before/after count (rule 9).
+- **Permissions.** Declare, observe and stop need entries in `packages/shared/src/constants/permissions.ts`, a grant migration for the built-in roles and a place in the role editor. Incidents use `alerts:read` and `alerts:write` today. Isolation uses `devices:execute` with MFA.
+- **Five new tables.** Each needs its place in the cascade-delete order, an org-merge policy (what happens to an active mission during a merge), an export-policy class (`excludedOpen` for the JSON snapshots), the device lists, and an org-move disposition for frozen targets and reservations. The event stream needs a retention class (#11586).
+- **What exists today.** An incident is org-scoped with no site column. Isolation refuses a device that is not in `incidents.affectedDevices`, so adding a newly implicated device means appending to that list first. The step-up to bind to is `services/mfaStepUpGrant.ts`. The only kill switch is platform-wide (`ai_kill_state`); there is no partner or org stop.
+- **Limits.** `execute_containment` is rate-limited to 5 per 600 seconds. The pilot preset asks for ten devices in 30 minutes, five at a time.
+- **Web.** Device rows in the live view mount `DeviceListView`. "Eligible sites and device classes" should be a device-group reference.
+- **Undefined terms.** "Customer console", "device classes", "service" and "per-service minimum healthy capacity" have no model in the code. "Contradictory telemetry" and "lost visibility" need thresholds.
+
+The walkthrough is self-contained: its content security policy is `default-src 'none'`, it makes no network request and its customers are synthetic. Its logic matches the five drills. The expiry drill needs a real 30-minute wait.
+
+## Open Decisions
+
+Owner calls. Each carries a recommendation; none is settled.
+
+1. **Mechanism.** (a) A standalone mission grant, as written. (b) An AI Operator task with a time-boxed `incident_mission` authorization in `policyDecide`. (c) A time-boxed level on the Wisp ladder. **Recommend (b):** it reuses the claim, budget, kill epoch and suspension that already ship.
+2. **Reversing "no automated isolation" (#10088).** (a) Allow it now, behind the caps. (b) Allow it after network isolation has cleared canary and an agreed period in the field. (c) Keep isolation supervised and ship fast batch approval for an incident instead. **Recommend (b), and measure (c) first:** per-action approval may not be the bottleneck.
+3. **Policy level.** (a) Org only. (b) Partner default with an org override. **Recommend (b).**
+4. **Who may declare.** (a) MSP responders only. (b) Customer administrators only. (c) Either, with customer opt-in for MSP declaration. **Recommend (c), MSP by default.**
+5. **An outbreak across several customers.** (a) One org per mission, declared one at a time. (b) A partner-wide mission. (c) Single-org missions launched together from one MSP screen. **Recommend (c):** it keeps the per-org grant and the RLS boundary.
+6. **Isolation lifetime under a mission.** (a) The 72-hour default. (b) A shorter mission default that a person can renew. **Recommend (b):** it limits the cost of a false positive. Not measured.
+7. **Evidence gate.** (a) Model judgment. (b) A deterministic rule over approved provider detections. **Recommend (b).**
+8. **Availability.** (a) Hosted first. (b) Hosted and self-hosted together. **Recommend (a).**
+9. **Tenant-level stop.** (a) Rely on the platform kill switch. (b) Add a partner and org AI stop. **Recommend (b):** a platform-admin switch is not a customer control.
