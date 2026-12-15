@@ -96,8 +96,10 @@ const JOB_NAME = 'group-reevaluation';
  * device's org (enrolment, provisioning, and org moves); `device.updated`
  * evaluates only groups whose `filter_fields_used` overlap the changed fields.
  * Hardware and software producers send `device.updated` with dotted fields:
- * `hardware.health` and the `software.installed`, `software.notInstalled`,
- * `software.version`, and `software.vendor` inventory predicates.
+ * `hardware.health`, the `hardware.*` columns a hardware report changed
+ * (services/hardwareGroupFilterFields.ts), and the `software.installed`,
+ * `software.notInstalled`, `software.version`, and `software.vendor` inventory
+ * predicates.
  */
 export type DeviceGroupReevaluationEventType = 'device.created' | 'device.updated';
 
@@ -290,7 +292,8 @@ const afterCommitEnqueueChains = new Map<string, Promise<unknown>>();
  * after commit makes the delay irrelevant. Producers: PATCH /devices/:id, the
  * `manage_tags` AI tool, `persistDeviceCustomFieldValues` (all application-level
  * custom-field value writers), device site moves, fleet-design role apply and
- * rollback, POST /devices/:id/move-org, and `ingestSoftwareInventoryReport`.
+ * rollback, POST /devices/:id/move-org, `ingestSoftwareInventoryReport`, and
+ * the agent hardware report (PUT /agents/:id/hardware).
  * With no DB context held the enqueue starts immediately.
  *
  * Enqueues for one device are SERIALIZED in-process. A single PATCH that
