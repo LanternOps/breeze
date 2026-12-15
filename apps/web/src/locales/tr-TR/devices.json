@@ -18,6 +18,7 @@
     "maybeSent": "Önceki gönderiminizde bir bilet oluşturulmuş olabilir. Yeniden göndermeden önce yukarıdaki açık istekleri kontrol edin.",
     "accountsChanged": "Bu cihazdaki işletim sistemi hesapları değişti. Yeniden bir hesap seçin. Mesajınız korunuyor.",
     "loadFailed": "Bu cihazdaki hesaplar yüklenemedi.",
+    "unavailable": "Bu cihazda sohbet başlatılamıyor.",
     "retry": "Yeniden dene",
     "retryJoin": "Katılmayı yeniden dene",
     "created": "{{number}} oluşturuldu",
@@ -27,7 +28,8 @@
       "agent_unsupported": "Bu cihazdaki aracı, istekleri destekleyemeyecek kadar eski.",
       "no_recipient": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
       "no_permission": "Sohbet başlatma izniniz yok.",
-      "rate_limited": "Çok fazla sohbet başlatıldı. Bir dakika sonra yeniden deneyin."
+      "rate_limited": "Çok fazla sohbet başlatıldı. Bir dakika sonra yeniden deneyin.",
+      "device_unreachable": "Bu cihaza şu anda ulaşılamıyor, bu yüzden üzerindeki kimse bir isteği görmez. Cihaz yeniden hizmete girdiğinde tekrar deneyin."
     }
   },
   "timeSync": {

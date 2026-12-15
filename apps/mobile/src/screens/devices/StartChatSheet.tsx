@@ -9,7 +9,7 @@ import {
   getAssistRecipients, startAssistRequest, type AssistRecipients,
 } from '../../services/assistStart';
 import { radii, spacing, type, useApprovalTheme } from '../../theme';
-import { chatCopy as copy, explanationSentence, loadErrorCopy, messageLimitCopy, refusalCopy } from './startChatCopy';
+import { accountLabel, chatCopy as copy, explanationSentence, loadErrorCopy, messageLimitCopy, refusalCopy } from './startChatCopy';
 import {
   canSend, chatAvailability, createStartChatDraft, editDraft, initialRecipient,
   orderRecipients, planOutcome, prepareSend, reconcileRecipients, subjectLimit, type StartChatDraft,
@@ -175,7 +175,7 @@ export function StartChatSheet({ deviceId, hostname, offline }: Props) {
                     <Text style={[type.bodyMd, { color: theme.textHi }]}>{copy.account}</Text>
                     {accounts.recipients.map((account, index) => {
                       const active = selected === account;
-                      const label = account.signedInNow ? `${account.displayName} · ${copy.signedIn}` : account.displayName;
+                      const label = accountLabel(account, offline);
                       return (
                         <Pressable key={account.ref} testID={`start-chat-account-${index}`}
                           accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: active }}

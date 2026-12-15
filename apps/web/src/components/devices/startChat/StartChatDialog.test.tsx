@@ -79,6 +79,38 @@ it('uses the offline explanation', async () => {
   expect(get('explain')).toHaveTextContent('Laptop is offline. Pat will see this when it is next online.');
 });
 
+it('does not say signed in now next to the offline explanation', async () => {
+  request.mockResolvedValueOnce(accounts(sam));
+  await compose('offline');
+  expect(get('explain')).toHaveTextContent('Laptop is offline. Sam will see this when it is next online.');
+  expect(screen.queryByText(copy.signedInNow)).toBeNull();
+});
+
+const UNREACHABLE = 'This device can’t be reached right now, so nobody on it would see a request. Try again when it is back in service.';
+
+it('says the device cannot be reached right now, not that nobody used Breeze Assist', async () => {
+  request.mockResolvedValueOnce(Response.json({ available: false, reason: 'device_unreachable', recipients: [] }));
+  render(<StartChatDialog {...props} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE);
+  expect(screen.queryByText(copy.noAccount)).toBeNull();
+  expect(screen.queryByTestId('start-chat-message')).toBeNull();
+});
+
+it('explains a refusal this build does not know instead of showing its code', async () => {
+  request.mockResolvedValueOnce(Response.json({ available: false, reason: 'future_reason', recipients: [] }));
+  render(<StartChatDialog {...props} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Start chat is not available on this device.');
+});
+
+it('shows the unreachable refusal when the device stops being reachable before Send', async () => {
+  await compose();
+  request.mockResolvedValueOnce(Response.json({ error: 'device_unreachable' }, { status: 409 }));
+  send();
+  expect(await screen.findByTestId('start-chat-refusal')).toHaveTextContent(UNREACHABLE);
+  expect(get('message')).toHaveValue('Hello\nPrivate');
+  expect(showToast).not.toHaveBeenCalled();
+});
+
 it('derives the subject until manually edited and enforces both limits', async () => {
   await compose();
   expect(get('subject')).toHaveValue('Hello');

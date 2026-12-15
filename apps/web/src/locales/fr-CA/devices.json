@@ -18,6 +18,7 @@
     "maybeSent": "Votre envoi précédent a peut-être déjà créé un billet. Vérifiez les demandes ouvertes ci-dessus avant de renvoyer votre message.",
     "accountsChanged": "Les comptes du système d’exploitation de cet appareil ont changé. Sélectionnez à nouveau un compte. Votre message est conservé.",
     "loadFailed": "Impossible de charger les comptes de cet appareil.",
+    "unavailable": "Démarrer le chat n'est pas disponible sur cet appareil.",
     "retry": "Réessayer",
     "retryJoin": "Réessayer de rejoindre le chat",
     "created": "Création de {{number}} réussie",
@@ -27,7 +28,8 @@
       "agent_unsupported": "L’agent de cet appareil est trop ancien pour gérer les demandes.",
       "no_recipient": "Personne n’a utilisé Breeze Assist sur cet appareil au cours des 30 derniers jours.",
       "no_permission": "Vous n’avez pas l’autorisation de démarrer un chat.",
-      "rate_limited": "Trop de chats ont été lancés. Réessayez dans une minute."
+      "rate_limited": "Trop de chats ont été lancés. Réessayez dans une minute.",
+      "device_unreachable": "Cet appareil est injoignable pour le moment, donc personne ne verrait une demande. Réessayez quand il sera de nouveau en service."
     }
   },
   "timeSync": {

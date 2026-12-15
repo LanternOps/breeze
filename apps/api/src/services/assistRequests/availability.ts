@@ -2,6 +2,7 @@ import { assistRequestsStage } from '../assistRollout';
 import type { ServiceManagementMode } from '../serviceManagement';
 import type { HelperSettings } from '../helperSettings';
 import type { RequestPrincipal } from './access';
+import { checkDeviceStatus, checkDeviceTokenSuspension } from '../../middleware/deviceCredentialLifecycle';
 
 type RequestsRefusal = 'requests_unavailable' | 'service_management_off';
 
@@ -50,6 +51,17 @@ export interface PerPersonSignInState {
  * resets the protocol to 0, and an agent on protocol 0 cannot obtain a
  * per-person credential, so both are required.
  */
+/**
+ * Breeze Assist cannot authenticate on this device right now: the same device
+ * checks helperAuth runs (no decommissioned uninstall-drain exception). A plain
+ * offline device is reachable later, so it is not refused here.
+ */
+export function assistDeviceUnreachable(device: {
+  status: string | null; agentTokenSuspendedAt: Date | null;
+}): boolean {
+  return checkDeviceStatus(device) !== null || checkDeviceTokenSuspension(device) !== null;
+}
+
 export function deviceSignsInPerPerson(device: PerPersonSignInState): boolean {
   return device.assistIdentityEnforcedAt != null && device.assistPrincipalProtocolVersion >= 1;
 }
