@@ -24,9 +24,8 @@
  * view leaves the policy side out of its query then, and no device can be offered a
  * lane anyway.
  */
-import { createHash } from 'node:crypto';
 import { and, eq, gt, inArray, isNull, ne, not, or, sql, type SQL } from 'drizzle-orm';
-import { OEM_CATEGORIES, OEM_LANES, type OemLane } from '@breeze/shared';
+import type { OemLane } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
   deviceGroupMemberships,
@@ -41,11 +40,10 @@ import {
 import { captureException } from '../sentry';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { effectiveTimezoneFrom, type DeviceTimezoneFields } from './candidates';
-import { laneDisabledByKillSwitch, oemUpdatesFlagOn } from './flags';
+import { oemUpdatesFlagOn } from './flags';
 import { occurrenceBoundaries, type OemOccurrenceBoundaries } from './occurrence';
 import { oemOccurrenceMemo, oemOfferedLane, oemPolicySide, type OemDeviceFacts } from './policySide';
 import { loadOemLinkCandidates, pickOemLink, type OemLinkCandidate, type ResolvedOemUpdatesLink } from './resolver';
-import { getLaneManifest, SHIPPED_OEM_LANES } from './toolManifest';
 import { oemGatesFingerprint, oemPolicySideTrustedCondition } from './policySideGates';
 
 export { oemGatesFingerprint, oemPolicySideTrustedCondition };

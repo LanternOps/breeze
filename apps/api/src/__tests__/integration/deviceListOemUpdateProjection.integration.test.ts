@@ -166,6 +166,12 @@ function kinds(): Record<string, Kind> {
       side: { linkEnabled: false, offeredLane: 'hp' },
       flagOn: { state: 'not_managed', lane: 'hp', lastOutcome: 'success', scheduleNotHandedBack: true, pendingRefresh: false },
     },
+    // Past its occurrence's rollover: read as if it had no row.
+    rolledOver: {
+      status: { applicability: 'applicable', lane: 'hp', occurrenceKey: 'occ-1', lastOutcome: 'success', lastAttemptAt: ago(4 * DAY), lastSuccessAt: ago(4 * DAY) },
+      side: { ...managed, offeredLane: 'hp', refreshAfter: ago(HOUR) },
+      flagOn: { state: 'not_managed', lane: 'hp', lastOutcome: 'success', scheduleNotHandedBack: false, pendingRefresh: true },
+    },
     // Computed under other gates: read as if it had no row.
     pending: {
       status: { applicability: 'applicable', lane: 'lenovo', lastOutcome: 'failed', lastAttemptAt: ago(DAY) },
@@ -291,10 +297,12 @@ describe('POST /devices/query: oemUpdate projection', () => {
           }
           return (idA < idB ? -1 : 1) * sign;
         }).map(([id]) => id);
-        // Two pages, so the order holds across the cut.
-        const first = await partner.list({ include, sort: { key, dir }, pageSize: 10 });
-        const second = await partner.list({ include, sort: { key, dir }, pageSize: 10, page: 2 });
-        expect({ key, dir, ids: [...first, ...second].map((row) => row.id) }).toEqual({ key, dir, ids: expected });
+        // Pages of 10, so the order holds across the cuts.
+        const pages: Row[] = [];
+        for (let page = 1; page <= Math.ceil(expected.length / 10); page++) {
+          pages.push(...await partner.list({ include, sort: { key, dir }, pageSize: 10, page }));
+        }
+        expect({ key, dir, ids: pages.map((row) => row.id) }).toEqual({ key, dir, ids: expected });
       }
     }
   });
@@ -355,7 +363,11 @@ describe('POST /devices/query: oemUpdate projection', () => {
     flagOn();
     const f = await seedTwoPartners();
     await seedKinds(f.p1.orgA, f.p1.siteA1);
-    await seedKinds(f.p1.orgA, f.p1.siteA2, ['failing', 'overdue', 'gaveUp']);
+    const siteA2 = await seedKinds(f.p1.orgA, f.p1.siteA2, ['failing', 'overdue', 'gaveUp']);
+    // Server clocks write microseconds; both answers carry milliseconds.
+    await getTestDb().execute(sql`UPDATE device_oem_update_status
+      SET last_attempt_at = '2026-11-02T03:04:05.678999Z', last_success_at = '2026-11-02T03:04:05.000500Z'
+      WHERE device_id = ${siteA2.gaveUp!}::uuid`);
     await seedKinds(f.p1.orgB, f.p1.siteB1, ['upToDate', 'waiting']);
     await seedKinds(f.p2.orgC, f.p2.siteC1, ['failing', 'notSupported']);
     // In neither answer: Quick Support, parked and decommissioned devices.
@@ -377,8 +389,8 @@ describe('POST /devices/query: oemUpdate projection', () => {
     }
 
     const callers: Array<[string, () => Promise<Client>, number]> = [
-      ['partner', () => partnerClient(f.p1.id), 14],
-      ['organization', () => orgClient(f.p1.id, f.p1.orgA), 12],
+      ['partner', () => partnerClient(f.p1.id), 15],
+      ['organization', () => orgClient(f.p1.id, f.p1.orgA), 13],
       ['site-restricted', () => orgClient(f.p1.id, f.p1.orgA, [f.p1.siteA2]), 3],
       ['empty site allowlist', () => orgClient(f.p1.id, f.p1.orgA, []), 0],
       ['other partner', () => partnerClient(f.p2.id), 2],
@@ -398,7 +410,11 @@ describe('POST /devices/query: oemUpdate projection', () => {
           rebootPendingSince: iso(d.rebootPendingSince ? new Date(d.rebootPendingSince) : null),
           scheduleNotHandedBack: d.scheduleNotHandedBack,
         })).sort((a, b) => a.id.localeCompare(b.id));
-        const listed = (await caller.list({ include })).map((row) => {
+        const rows = await caller.list({ include });
+        // The endpoint computed every pending policy side, so none is pending for either.
+        expect(fleet.body!.pendingRefresh, label).toBeUndefined();
+        expect(rows.filter((row) => row.projections!.oemUpdate!.pendingRefresh), label).toEqual([]);
+        const listed = rows.map((row) => {
           const { pendingRefresh: _pending, ...value } = row.projections!.oemUpdate!;
           return { id: row.id, hostname: row.hostname, orgId: row.orgId, siteId: row.siteId, ...value };
         }).sort((a, b) => a.id.localeCompare(b.id));
@@ -455,7 +471,7 @@ describe('POST /devices/query: oemUpdate projection', () => {
   runDb('a status or policy side row stamped with another organization than the device\'s never reaches a value', async () => {
     flagOn();
     const f = await seedTwoPartners();
-    const ids = await seedKinds(f.p1.orgA, f.p1.siteA1, ['failing']);
+    const ids = await seedKinds(f.p1.orgA, f.p1.siteA1, ['failing', 'upToDate']);
     // The composite FK keeps the two equal; the projection pins them anyway. Organization B is
     // readable by the same caller, so only that pin keeps these rows out.
     await getTestDb().transaction(async (tx) => {
@@ -467,8 +483,21 @@ describe('POST /devices/query: oemUpdate projection', () => {
     expect(valuesById(await partner.list({ include })).get(ids.failing!)).toEqual({ ...OEM_EMPTY, pendingRefresh: true });
     const { total } = await partner.query({ include, filter: filter('oemUpdate.state', 'equals', 'failing'), includeTotal: true });
     expect(total).toBe(0);
-    const sorted = await partner.list({ include, sort: { key: 'oemUpdate.lastAttemptAt', dir: 'desc' } });
-    expect(sorted).toHaveLength(1);
+    for (const [field, operator, value] of [
+      ['oemUpdate.lane', 'equals', 'hp'], ['oemUpdate.lastAttemptAt', 'before', ago(10 * DAY).toISOString()],
+      ['oemUpdate.lastSuccessAt', 'isNull', undefined],
+    ] as const) {
+      const { rows } = await partner.query({ include, filter: filter(field, operator, value) });
+      // The moved device reads as having no status row: blank times, no lane.
+      const expected = field === 'oemUpdate.lastSuccessAt' ? [ids.failing] : [];
+      expect({ field, ids: rows.map((row) => row.id) }).toEqual({ field, ids: expected });
+    }
+    // Read through the moved rows, its run 20 days ago would sort first ascending; without them every
+    // value is blank (or not managed) and it sorts last.
+    for (const key of ['oemUpdate.lastAttemptAt', 'oemUpdate.lane', 'oemUpdate.state']) {
+      const sorted = await partner.list({ include, sort: { key, dir: 'asc' } });
+      expect({ key, ids: sorted.map((row) => row.id) }).toEqual({ key, ids: [ids.upToDate, ids.failing] });
+    }
   });
 });
 

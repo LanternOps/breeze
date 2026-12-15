@@ -206,6 +206,8 @@ describe('POST /devices/query: the work of an oemUpdate sort and filter', () => 
         expect(result.data).toHaveLength(PAGE_SIZE);
         const name = `${key} ${dir}`;
         // The sort value reads each matching device's row once, then the projection one per page row.
+        // The value is read for every matching device, not only the page.
+        expect(rowsRead(page, STATUS), name).toBeGreaterThanOrEqual(ALL);
         for (const table of [STATUS, SIDE]) {
           misses.push(...over(`${name} ${table} scans`, scansOf(page, table), ALL + PAGE_SIZE));
           misses.push(...over(`${name} ${table} rows`, rowsRead(page, table), ALL + PAGE_SIZE));

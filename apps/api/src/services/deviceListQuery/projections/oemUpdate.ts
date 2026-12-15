@@ -216,28 +216,30 @@ function instant(field: string, operator: string, value: unknown): SQL {
   return sql`${new Date(time).toISOString()}::timestamptz`;
 }
 
-function cutoff(field: string, operator: string, value: unknown): SQL {
+/** `value` before the request's evaluation time, the same instant the state is evaluated at. */
+function cutoff(field: string, operator: string, value: unknown, now: Date): SQL {
   const { amount, unit } = (value && typeof value === 'object' ? value : {}) as { amount?: unknown; unit?: unknown };
   const spec = typeof unit === 'string' && Object.hasOwn(INTERVAL_UNITS, unit) ? INTERVAL_UNITS[unit] : undefined;
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || !spec) {
     throw new FilterValueError(`${field} ${operator} takes an amount and a unit (minutes, hours, days, weeks or months)`);
   }
   if (amount > spec.max) throw new FilterValueError(`${field} ${operator} takes at most ${spec.max} ${unit}`);
-  return sql`(now() - ${amount}::double precision * INTERVAL ${sql.raw(`'${spec.interval}'`)})`;
+  return sql`(${now.toISOString()}::timestamptz - ${amount}::double precision * INTERVAL ${sql.raw(`'${spec.interval}'`)})`;
 }
 
 /** A `timestamptz` of the status row; a device without one is blank. */
 function timeField(field: string, column: () => SQL, deviceReported: boolean): DeviceListProjectionFilterField {
   return {
     deviceReported,
-    compile: (operator, input) => {
+    compile: (operator, input, args) => {
+      const { now } = parsed(args).evaluation;
       const value = column();
       let predicate: SQL;
       switch (operator) {
         case 'before': predicate = sql`${value} < ${instant(field, operator, input)}`; break;
         case 'after': predicate = sql`${value} > ${instant(field, operator, input)}`; break;
-        case 'withinLast': predicate = sql`${value} >= ${cutoff(field, operator, input)}`; break;
-        case 'notWithinLast': predicate = sql`${value} < ${cutoff(field, operator, input)}`; break;
+        case 'withinLast': predicate = sql`${value} >= ${cutoff(field, operator, input, now)}`; break;
+        case 'notWithinLast': predicate = sql`${value} < ${cutoff(field, operator, input, now)}`; break;
         case 'isNull': predicate = sql`${value} IS NULL`; break;
         case 'isNotNull': predicate = sql`${value} IS NOT NULL`; break;
         default: throw new FilterValueError(`${field} does not take the ${operator} operator`);
