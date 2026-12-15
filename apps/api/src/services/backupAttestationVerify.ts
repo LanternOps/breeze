@@ -54,9 +54,9 @@ export const ATTESTED_SIDECAR_MAX_BYTES = 16 * 1024 * 1024;
  * longer retried by the sweep.
  */
 export const MAX_VERIFY_ATTEMPTS = 20;
-// Once v4 decoding starts, spending over 1% of the attempt budget costs seven
-// slots. At most about 3 × the attestation budget of decode work per snapshot,
-// plus cheap retries (including preflight misses that never decode a byte).
+// Budget cuts, reader limits and retries after spending over 1% of the
+// budget decoding v4 cost seven slots. At most three expensive attempts per
+// snapshot (about 3 × the attestation budget), plus cheap retries.
 const EXPENSIVE_CHARGE = Math.ceil(MAX_VERIFY_ATTEMPTS / 3);
 const RETRY_BASE_MS = 15 * 60_000;
 const RETRY_MAX_DELAY_MS = 24 * 60 * 60_000;
@@ -132,18 +132,20 @@ export type AttestationVerifyDeps = {
    */
   openObject: (args: { orgId?: string; configId?: string; provider: string; providerConfig: Record<string, unknown>; key: string; maxBytes: number }) => Promise<NodeJS.ReadableStream>;
   /**
-   * Moves a still-pending row to its terminal status, re-checking the
-   * snapshot binding at write time: a `verified` whose binding no longer
-   * holds is written as `mismatch` / `binding_changed`. Returns the status
-   * written, or null when the row was no longer pending.
+   * Rechecks a verified binding or an exhausted retry under lock. Exhaustion
+   * leaves the status pending but settles the seed just like a verdict.
    */
-  finish: (args: { attestationId: string; snapshotDbId: string; status: 'verified' | 'mismatch'; verifyError: string | null }) => Promise<'verified' | 'mismatch' | null>;
+  finish: (args: { attestationId: string; snapshotDbId: string } & (
+    | { status: 'verified' | 'mismatch'; verifyError: string | null }
+    | { status: 'pending'; verifyError: string; charge: number }
+  )) => Promise<'verified' | 'mismatch' | 'pending' | null>;
   /**
    * Schedules another attempt for a still-pending row: at `retryAt` when it
    * is given and still ahead (bounded by the maximum backoff), otherwise
-   * after the exponential backoff. A deterministic refusal or budget cut parks immediately at MAX_VERIFY_ATTEMPTS.
+   * after the exponential backoff. Null means exhaustion or a lost race.
+   * Only finish can write MAX_VERIFY_ATTEMPTS.
    */
-  defer: (args: { attestationId: string; reason: string; charge?: number; park?: boolean; retryAt?: Date }) => Promise<{ attemptCount: number; parked: boolean } | null>;
+  defer: (args: { attestationId: string; reason: string; charge?: number; retryAt?: Date }) => Promise<{ attemptCount: number } | null>;
 };
 
 export type AttestationVerifyResult = { outcome: AttestationVerifyOutcome; reason?: string };
@@ -172,7 +174,7 @@ function fullRunReferenceProblem(file: unknown, providerSnapshotId: string): str
 }
 
 type ManifestCheck =
-  | { result: 'park' | 'mismatch'; reason: string }
+  | { result: 'mismatch'; reason: string }
   | { result: 'retry'; reason: string; charge?: number }
   | { result: 'match'; problem: string | null; charge?: number };
 
@@ -245,22 +247,22 @@ async function checkManifestObject(
     }
   } catch (err) {
     if (err instanceof ManifestBindingError) {
-      return { result: err.v4 ? 'park' : 'mismatch', reason: `manifest_${err.mismatch}_mismatch` };
+      return { result: 'mismatch', reason: `manifest_${err.mismatch}_mismatch` };
     }
     if (err instanceof ManifestBudgetError) {
       const setting = err.reason === 'run_deadline' ? 'BACKUP_ATTESTATION_TIME_BUDGET_MS' : err.setting;
-      return { result: 'park', reason: `manifest_budget_exceeded:${setting}` };
+      return { result: 'retry', charge: EXPENSIVE_CHARGE, reason: `manifest_budget_exceeded:${setting}` };
     }
     if (err instanceof ManifestSourceError) {
       switch (err.kind) {
         case 'too_large': return { result: 'mismatch', reason: 'manifest_size_mismatch' };
         case 'not_found': return { result: 'retry', reason: 'object_missing:manifest' };
-        case 'over_limit': return { result: 'park', reason: 'manifest_over_server_limit' };
-        case 'root_invalid': return { result: 'park', reason: 'manifest_root_invalid' };
-        case 'segment_size_mismatch': return { result: 'park', reason: 'manifest_part_size_mismatch' };
-        case 'segment_digest_mismatch': return { result: 'park', reason: 'manifest_part_digest_mismatch' };
-        case 'segment_decode': return { result: 'park', reason: 'manifest_part_invalid' };
-        case 'logical_mismatch': return { result: 'park', reason: 'manifest_logical_mismatch' };
+        case 'over_limit': return { result: 'retry', charge: EXPENSIVE_CHARGE, reason: 'manifest_over_server_limit' };
+        case 'root_invalid': return { result: 'mismatch', reason: 'manifest_root_invalid' };
+        case 'segment_size_mismatch': return { result: 'mismatch', reason: 'manifest_part_size_mismatch' };
+        case 'segment_digest_mismatch': return { result: 'mismatch', reason: 'manifest_part_digest_mismatch' };
+        case 'segment_decode': return { result: 'mismatch', reason: 'manifest_part_invalid' };
+        case 'logical_mismatch': return { result: 'mismatch', reason: 'manifest_logical_mismatch' };
         case 'segment_missing': return { result: 'retry', reason: 'object_missing:manifest_part', charge: charge() };
         case 'transport':
           if (err.segment) return { result: 'retry', reason: 'fetch_failed:manifest_part', charge: charge() };
@@ -272,10 +274,11 @@ async function checkManifestObject(
     scanError = err;
   }
   if (scanError) {
-    if (scanError.kind === 'limit') return { result: v4 ? 'park' : 'retry', reason: 'manifest_over_server_limit' };
+    if (scanError.kind === 'limit') {
+      return { result: 'retry', reason: 'manifest_over_server_limit', ...(v4 && { charge: EXPENSIVE_CHARGE }) };
+    }
     problem = 'manifest_unparseable';
   }
-  if (v4 && problem === 'manifest_unparseable') return { result: 'park', reason: problem };
   return { result: 'match', problem, ...(v4 && { charge: charge() }) };
 }
 
@@ -294,7 +297,7 @@ export async function verifySnapshotAttestation(
 
   const finish = async (status: 'verified' | 'mismatch', verifyError: string | null): Promise<AttestationVerifyResult> => {
     const written = await deps.finish({ attestationId: attestation.id, snapshotDbId, status, verifyError });
-    if (!written) return { outcome: 'skipped', reason: 'already_decided' };
+    if (!written || written === 'pending') return { outcome: 'skipped', reason: 'already_decided' };
     recordBackupAttestation(written);
     // The write-time re-check may have turned a match into binding_changed.
     const error = written === status ? verifyError : 'binding_changed';
@@ -302,22 +305,20 @@ export async function verifySnapshotAttestation(
   };
   // A later sidecar failure also repeats any manifest work already spent.
   let manifestCharge: number | undefined;
-  const defer = async (reason: string, options: { retryAt?: Date; park?: boolean } = {}): Promise<AttestationVerifyResult> => {
+  const defer = async (reason: string, options: { retryAt?: Date } = {}): Promise<AttestationVerifyResult> => {
     const scheduled = await deps.defer({ attestationId: attestation.id, reason, ...(manifestCharge && { charge: manifestCharge }), ...options });
-    // Another verification may have decided or parked the row after this one read it.
-    if (!scheduled) return { outcome: 'skipped', reason: 'already_decided' };
-    recordBackupAttestation('verify_unavailable');
-    if (options.park || scheduled.parked) {
+    if (!scheduled) {
+      const written = await deps.finish({
+        attestationId: attestation.id, snapshotDbId, status: 'pending', verifyError: reason, charge: manifestCharge ?? 1,
+      });
+      if (!written) return { outcome: 'skipped', reason: 'already_decided' };
       recordBackupAttestation('verify_parked');
-      if (options.park) {
-        console.warn(`[BackupAttestationVerify] Snapshot ${snapshotDbId} parked pending (${reason}).`);
-        return { outcome: 'skipped', reason };
-      }
       console.warn(
-        `[BackupAttestationVerify] Snapshot ${snapshotDbId} stays pending at attempt count ${scheduled.attemptCount} ` +
+        `[BackupAttestationVerify] Snapshot ${snapshotDbId} stays pending at attempt count ${MAX_VERIFY_ATTEMPTS} ` +
           `(${reason}); it is no longer retried automatically.`,
       );
     }
+    recordBackupAttestation('verify_unavailable');
     return { outcome: 'retry', reason };
   };
 
@@ -373,8 +374,6 @@ export async function verifySnapshotAttestation(
       switch (checked.result) {
         case 'mismatch':
           return finish('mismatch', checked.reason);
-        case 'park':
-          return defer(checked.reason, { park: true });
         case 'retry':
           manifestCharge = checked.charge;
           return defer(checked.reason);
@@ -506,8 +505,9 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
     }),
   fetchObject: (args) => fetchBackupObjectBytes(args),
   openObject: (args) => openBackupObjectStream(args),
-  finish: ({ attestationId, snapshotDbId, status, verifyError }) =>
+  finish: args =>
     systemContext(async () => {
+      const { attestationId, snapshotDbId, status, verifyError } = args;
       // Re-read the binding under a row lock, so a snapshot row rewritten
       // between the read phase and this write cannot end up attested.
       const [snapshot] = await db
@@ -532,12 +532,33 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
           providerSnapshotId: backupSnapshotAttestations.providerSnapshotId,
           storageIdentity: backupSnapshotAttestations.storageIdentity,
           keyLayout: backupSnapshotAttestations.keyLayout,
+          attemptCount: backupSnapshotAttestations.attemptCount,
           manifestSha256: backupSnapshotAttestations.manifestSha256,
         })
         .from(backupSnapshotAttestations)
         .where(activeAttestation(attestationId))
         .for('update');
       if (!snapshot || !row) return null;
+      const settleSeed = async () => {
+        if (!snapshot.seedSeriesId || !snapshot.coverageKind) return;
+        try {
+          const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
+          await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
+        } catch {
+          // Settlement has its own savepoint. Preserve the decision and log the unresolved pointer.
+          console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId});
+        }
+      };
+      if (args.status === 'pending') {
+        // defer cannot spend the last slot. Recheck under both locks so an
+        // overlapping job cannot replace a verdict or settle the seed twice.
+        if (row.attemptCount + args.charge < MAX_VERIFY_ATTEMPTS) return null;
+        await db.update(backupSnapshotAttestations)
+          .set({ attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError })
+          .where(activeAttestation(attestationId));
+        await settleSeed();
+        return 'pending';
+      }
       const bound =
         snapshot.jobId === row.jobId
         && snapshot.deviceId === row.deviceId
@@ -548,7 +569,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         // are immutable — DB trigger — so it is the root read before the
         // fetch; re-checked here so the dependency is explicit.)
         && snapshotKeyRootOf(snapshot) !== null;
-      const written: 'verified' | 'mismatch' = status === 'verified' && !bound ? 'mismatch' : status;
+      const written: 'verified' | 'mismatch' = args.status === 'verified' && !bound ? 'mismatch' : args.status;
       const moved = await db
         .update(backupSnapshotAttestations)
         .set({
@@ -592,15 +613,8 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         // reason, instead of at their timeout.
         await settleVerificationsForFailedAttestation(snapshotDbId);
       }
-      if (snapshot.seedSeriesId && snapshot.coverageKind) {
-        try {
-          const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
-          await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
-        } catch {
-          // Settlement has its own savepoint. Commit the decision and leave the pointer for the monitor.
-          console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId});
-        }
-      } else if (snapshot.coverageKind === 'selection_complete' && written === 'verified') {
+      await settleSeed();
+      if (!snapshot.seedSeriesId && snapshot.coverageKind === 'selection_complete' && written === 'verified') {
         // A later run that finished in one slice never opened a series.
         await db.update(backupSnapshots).set({seedPromotedAt: new Date()}).where(and(
           eq(backupSnapshots.id, snapshotDbId), sql`${backupSnapshots.seedDroppedAt} IS NULL`,
@@ -608,7 +622,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       }
       return written;
     }),
-  defer: ({ attestationId, reason, retryAt, park, charge = 1 }) =>
+  defer: ({ attestationId, reason, retryAt, charge = 1 }) =>
     systemContext(async () => {
       const backoff = sql`now() + least(
         ${RETRY_BASE_MS}::bigint * power(2, least(${backupSnapshotAttestations.attemptCount}, 30))::bigint,
@@ -625,13 +639,12 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       const [row] = await db
         .update(backupSnapshotAttestations)
         .set({
-          attemptCount: park ? MAX_VERIFY_ATTEMPTS : sql`least(${MAX_VERIFY_ATTEMPTS}::int, ${backupSnapshotAttestations.attemptCount} + ${charge}::int)`,
-          nextAttemptAt: park ? null : nextAttemptAt,
+          attemptCount: sql`${backupSnapshotAttestations.attemptCount} + ${charge}::int`,
+          nextAttemptAt,
           verifyError: reason,
         })
-        .where(activeAttestation(attestationId))
+        .where(and(activeAttestation(attestationId), lt(backupSnapshotAttestations.attemptCount, MAX_VERIFY_ATTEMPTS - charge)))
         .returning({ attemptCount: backupSnapshotAttestations.attemptCount });
-      if (!row) return null;
-      return { attemptCount: row.attemptCount, parked: row.attemptCount >= MAX_VERIFY_ATTEMPTS };
+      return row ?? null;
     }),
 };

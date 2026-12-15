@@ -36,7 +36,7 @@ vi.mock('../services/backupSnapshotIdReservations', () => ({
 vi.mock('../services/backupKeyRoots', async original => ({
   ...await original<typeof import('../services/backupKeyRoots')>(),
   listIdentityKeyRoots: async () => ({
-    roots: [{ layout: 'legacy_flat', prefix: null }], invalid,
+    roots: keyRoots, invalid,
     rootIdsBySnapshotId: origins, orgIdsByRootId: new Map(),
   }),
 }));
@@ -64,6 +64,9 @@ vi.mock('../services/backupSnapshotStorage', async original => ({
 }));
 
 const resolved = vi.fn();
+const legacyRoot = { layout: 'legacy_flat', prefix: null } as const;
+const prefixedRoot = { layout: 'prefixed_flat', prefix: 'p' } as const;
+let keyRoots: Array<typeof legacyRoot | typeof prefixedRoot>;
 const origins = new Map<string, Set<string>>();
 const invalid: unknown[] = [];
 const skipped: string[] = [];
@@ -95,6 +98,7 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     vi.stubEnv('BACKUP_GC_MAX_DELETES_PER_RUN', '0');
     for (const level of ['error', 'warn', 'debug', 'log'] as const) vi.spyOn(console, level).mockImplementation(() => {});
     rows.length = invalid.length = skipped.length = fenced.length = fenceKeys.length = 0;
+    keyRoots = [legacyRoot];
     origins.clear();
     documents.clear();
     documents.set(root, body());
@@ -177,7 +181,52 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(knob));
   });
 
-  function sharedDeadlineRun() {
+  it.each([true, false])('replays prefixed marks after a deadline before legacy GC (crossing=%s)', async crossing => {
+    keyRoots = [legacyRoot, prefixedRoot];
+    origins.set('P', new Set(['prefixed:p']));
+    origins.set('R', new Set(['legacy']));
+    const logical = Buffer.from(' '.repeat(128 << 10) + (crossing ? body(dead) : body()));
+    const fixture = v4Fixture('P', logical, crossing ? 1 : 0);
+    const data = new Map([[manifest('P'), fixture.root], ...fixture.segments] as const);
+    objects.push(...Array.from(data.keys(), key => item('p/' + key)));
+    openStream.mockImplementation(async ({ key }) => Readable.from([
+      key === root ? Buffer.from(body()) : data.get(key.slice('p/'.length))!,
+    ]));
+    const owners = ['P', 'R'].map(snapshotId => ({ snapshotId, orgId: snapshotId, storageIdentity }));
+    const destinations = owners.map(({ orgId }) => ({
+      ...destination, orgId, id: orgId,
+      providerConfig: { ...destination.providerConfig, prefix: orgId === 'P' ? 'p' : '' },
+    }));
+    __backupGcTestHooks.beforeIdentityState = async ({ orgId }) => {
+      rows.push(orgId === 'P' ? [{ snapshotId: 'P' }] : [], [], orgId === 'R' ? retired : [], []);
+    };
+    function run(resumeCursor?: string) {
+      rows.push([], destinations, [{ storageIdentity, count: 2 }], [owners[0]], [owners[1]], []);
+      return sweepUnreferencedBackupObjects({ deadlineMs: resumeCursor ? undefined : start + 100, resumeCursor });
+    }
+    consumed = 0;
+    const start = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => start + (consumed >= 65536 ? 100 : 0));
+    const first = await run();
+    expect(units.mock.calls).toEqual([['deferred', 'run_deadline']]);
+    expect(first.resumeCursor).toContain('.');
+    expect(remove).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    await run(first.resumeCursor);
+    const deleted = remove.mock.calls.flatMap(([input]) => input.keys);
+    if (crossing) {
+      expect(deleted).not.toContain(dead);
+      expect(units).toHaveBeenCalledWith('blocked', 'cross_root');
+      expect(listing.mock.calls.map(([input]) => input.prefix)).not.toContain('snapshots');
+    } else {
+      expect(deleted).toContain(dead);
+      expect(openStream.mock.invocationCallOrder.at(-1)).toBeLessThan(remove.mock.invocationCallOrder[0]!);
+    }
+    expect(openStream.mock.calls[0]?.[0].key).toBe('p/' + manifest('P'));
+  });
+
+  function sharedDeadlineRun(prefix = 'p/') {
+    if (prefix) keyRoots = [legacyRoot, prefixedRoot];
     const start = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => start + (consumed >= 65536 ? 100 : 0));
     const owners = ['R', 'B', 'C'].map(snapshotId => ({ snapshotId, orgId: snapshotId, storageIdentity }));
@@ -193,9 +242,10 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     return async (resumeCursor?: string) => {
       consumed = 0;
       vi.clearAllMocks();
-      objects = [...data.keys(), dead, 'snapshots/B/files/dead', 'snapshots/C/files/dead'].map(key => item(key));
-      openStream.mockImplementation(async ({ key }) => Readable.from([data.get(key)!]));
-      rows.push([], owners.map(({ orgId }) => ({ ...destination, orgId, id: orgId })),
+      objects = [...data.keys(), dead, 'snapshots/B/files/dead', 'snapshots/C/files/dead'].map(key => item(prefix + key));
+      openStream.mockImplementation(async ({ key }) => Readable.from([data.get(key.slice(prefix.length))!]));
+      rows.push([], owners.map(({ orgId }) => ({ ...destination, orgId, id: orgId,
+        providerConfig: { ...destination.providerConfig, prefix } })),
         [{ storageIdentity, count: owners.length }], owners, [], []);
       return sweepUnreferencedBackupObjects({ deadlineMs: start + 100, resumeCursor });
     };
@@ -210,12 +260,20 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS'));
   });
 
+  it('restarts even a legacy-only batch when the cursor names a later sibling', async () => {
+    const run = sharedDeadlineRun('');
+    const first = await run();
+    await run(first.resumeCursor);
+    expect(openStream.mock.calls[0]![0].key).toBe(root);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it('starts with the next sibling after a cut and sweeps it', async () => {
     const run = sharedDeadlineRun();
     const first = await run();
     await run(first.resumeCursor);
-    expect(openStream.mock.calls[0]![0].key).toBe(manifest('B'));
-    expect(remove.mock.calls.flatMap(([input]) => input.keys)).toContain('snapshots/B/files/dead');
+    expect(openStream.mock.calls[0]![0].key).toBe('p/' + manifest('B'));
+    expect(remove.mock.calls.flatMap(([input]) => input.keys)).toContain('p/snapshots/B/files/dead');
   });
 
   it('keeps sweeping siblings when the first unit always exhausts the run', async () => {
@@ -223,9 +281,9 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     let result = await run();
     for (let cycle = 0; cycle < 2; cycle++) {
       result = await run(result.resumeCursor);
-      expect(remove.mock.calls.flatMap(([input]) => input.keys)).toEqual(['snapshots/B/files/dead', 'snapshots/C/files/dead']);
+      expect(remove.mock.calls.flatMap(([input]) => input.keys)).toEqual(['p/snapshots/B/files/dead', 'p/snapshots/C/files/dead']);
       result = await run(result.resumeCursor);
-      expect(openStream.mock.calls[0]![0].key).toBe(root);
+      expect(openStream.mock.calls[0]![0].key).toBe('p/' + root);
       expect(remove).not.toHaveBeenCalled();
     }
   });

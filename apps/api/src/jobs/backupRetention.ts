@@ -3407,10 +3407,12 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
     })).filter(batch => batch.units.length > 0);
     const unitToken = (root: SnapshotKeyRoot, identity: BackupGcStorageIdentity) =>
       backupGcResumeCursorFor(identityOrgMapKey(keyRootId(root), identity.orgId));
-    // Finish the unread suffix before moving on to other groups. Retrying
-    // the cut unit in this pass could starve those groups too. If the saved
-    // unit disappeared, start the group from the beginning.
-    if (groupsStarted === 1 && resumeIndex >= 0 && resumeUnit) {
+    // Rule 5 requires every prefixed unit to mark in this run before a
+    // legacy sweep. If a legacy batch runs, restart the whole group even
+    // for a prefixed cursor, which could skip an earlier mark. Only groups
+    // without a legacy sweep can safely resume at the unread suffix.
+    const sweepsLegacy = batches.some(batch => batch.root.layout === 'legacy_flat');
+    if (!sweepsLegacy && groupsStarted === 1 && resumeIndex >= 0 && resumeUnit) {
       for (const [index, batch] of batches.entries()) {
         const start = batch.units.findIndex(identity => unitToken(batch.root, identity) === resumeUnit);
         if (start < 0) continue;

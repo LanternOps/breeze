@@ -18,9 +18,9 @@ export class ManifestSourceError extends Error {
   }
 }
 
-// Binding takes precedence over format validation. Only a complete bounded root can identify v4.
+// Binding takes precedence over format validation. Unbound bytes cannot establish a format.
 export class ManifestBindingError extends Error {
-  constructor(readonly mismatch: 'size' | 'digest', readonly v4 = false) { super(mismatch); }
+  constructor(readonly mismatch: 'size' | 'digest') { super(mismatch); }
 }
 
 export type ManifestLimits = Partial<Record<'rootBytes' | 'singleBytes' | 'partCount' | 'partDecodedBytes' | 'totalDecodedBytes', number>>;
@@ -342,10 +342,7 @@ export async function openManifestSource(
     root.sha256 = hash.digest('hex');
     if (!opts.expected) return;
     const mismatch = root.size !== opts.expected.size ? 'size' : root.sha256 !== opts.expected.sha256 ? 'digest' : null;
-    if (mismatch) {
-      const v4 = ended && parseV4Root(Buffer.concat(pending).toString()) !== null;
-      throw new ManifestBindingError(mismatch, v4);
-    }
+    if (mismatch) throw new ManifestBindingError(mismatch);
   }
   let ended = false;
   try {
