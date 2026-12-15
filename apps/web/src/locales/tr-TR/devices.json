@@ -5188,6 +5188,7 @@
     "retryHint": "Breeze bu kuruluşları otomatik olarak yeniden dener. Grubun filtresini kaydetmek yeni bir değerlendirme başlatır.",
     "showMembers": "Üyeleri göster",
     "hideMembers": "Üyeleri gizle",
+    "membersLabel": "Grup üyeleri",
     "device": "Cihaz",
     "organizationColumn": "Kuruluş",
     "status": "Durum",

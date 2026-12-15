@@ -5188,6 +5188,7 @@
     "retryHint": "Breeze reintenta estas organizaciones automáticamente. Guardar el filtro del grupo inicia una nueva evaluación.",
     "showMembers": "Mostrar miembros",
     "hideMembers": "Ocultar miembros",
+    "membersLabel": "Miembros del grupo",
     "device": "Dispositivo",
     "organizationColumn": "Organización",
     "status": "Estado",
