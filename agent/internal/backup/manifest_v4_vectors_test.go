@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -43,7 +44,7 @@ func vectorHash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func segmentVector(t *testing.T, name, doc string, entries, cut int, alter func([]byte) []byte) vector {
 	t.Helper()
 	raw := []byte(doc)
-	v := vector{Name: name, Logical: raw, Parts: []vectorPart{}, Expect: map[string]any{"ok": true, "entries": entries, "decodedSha256": vectorHash(raw)}}
+	v := vector{Name: name, Logical: raw, Parts: []vectorPart{}, Expect: map[string]any{"ok": true, "entries": float64(entries), "decodedSha256": vectorHash(raw)}}
 	if cut == 0 {
 		cut = 32 << 20
 	} else {
@@ -53,7 +54,11 @@ func segmentVector(t *testing.T, name, doc string, entries, cut int, alter func(
 	for i, start := 0, 0; start < len(raw); i, start = i+1, start+cut {
 		chunk := raw[start:min(start+cut, len(raw))]
 		var buf bytes.Buffer
-		gz := gzip.NewWriter(&buf)
+		gz, err := gzip.NewWriterLevel(&buf, 6)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gz.Header = gzip.Header{}
 		if _, err := gz.Write(chunk); err != nil {
 			t.Fatal(err)
 		}
@@ -155,24 +160,157 @@ func makeVectors(t *testing.T) []vector {
 	return vs
 }
 
-func TestManifestVectorGolden(t *testing.T) {
-	const file = "testdata/manifest-v4-vectors.json"
-	data, err := json.MarshalIndent(makeVectors(t), "", "  ")
+const vectorFile = "testdata/manifest-v4-vectors.json"
+
+func committedVectors(t *testing.T) []vector {
+	t.Helper()
+	data, err := os.ReadFile(vectorFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = append(data, '\n')
 	if len(data) >= 2<<20 {
 		t.Fatal("oversized vectors")
 	}
+	var vs []vector
+	if err := json.Unmarshal(data, &vs); err != nil {
+		t.Fatal(err)
+	}
+	return vs
+}
+
+func committedVector(t *testing.T, name string) vector {
+	t.Helper()
+	for _, v := range committedVectors(t) {
+		if v.Name == name {
+			return v
+		}
+	}
+	t.Fatalf("missing vector %q", name)
+	return vector{}
+}
+
+func TestManifestVectorGolden(t *testing.T) {
+	digestSuffix := regexp.MustCompile(`-[0-9a-f]{64}\.bin$`)
+	want := makeVectors(t)
 	if os.Getenv("UPDATE_MANIFEST_VECTORS") == "1" {
-		if err := os.WriteFile(file, data, 0600); err != nil {
+		data, err := json.MarshalIndent(want, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = append(data, '\n')
+		if len(data) >= 2<<20 {
+			t.Fatal("oversized vectors")
+		}
+		if err := os.WriteFile(vectorFile, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err := os.ReadFile(file)
-	if err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("vector drift: %v", err)
+	got := committedVectors(t)
+	if len(got) != len(want) {
+		t.Fatalf("got %d vectors, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		v := got[i]
+		if v.Name != w.Name {
+			t.Fatalf("vector %d: got %q, want %q", i, v.Name, w.Name)
+		}
+		t.Run(v.Name, func(t *testing.T) {
+			if !bytes.Equal(v.Logical, w.Logical) || !reflect.DeepEqual(v.Limits, w.Limits) || !reflect.DeepEqual(v.Expect, w.Expect) {
+				t.Fatal("logical bytes, limits or expectations drifted")
+			}
+			if len(v.Parts) != len(w.Parts) {
+				t.Fatalf("got %d parts, want %d", len(v.Parts), len(w.Parts))
+			}
+			for j, p := range v.Parts {
+				wp := w.Parts[j]
+				if digestSuffix.ReplaceAllString(p.Key, "") != digestSuffix.ReplaceAllString(wp.Key, "") {
+					t.Fatalf("part %d: unexpected key %q", j, p.Key)
+				}
+				if !bytes.Equal(decodedVectorPart(t, v.Name, p.Stored), decodedVectorPart(t, w.Name, wp.Stored)) {
+					t.Fatalf("part %d: decoded bytes drifted", j)
+				}
+			}
+		})
+	}
+}
+
+// Undo only damage applied after the root and key were computed.
+func originalVectorPart(t *testing.T, name string, stored []byte) []byte {
+	t.Helper()
+	if len(stored) == 0 {
+		t.Fatal("empty part")
+	}
+	switch name {
+	case "size":
+		if stored[len(stored)-1] != 0 {
+			t.Fatal("missing size corruption")
+		}
+		return stored[:len(stored)-1]
+	case "digest":
+		stored = bytes.Clone(stored)
+		stored[0] ^= 1
+	}
+	return stored
+}
+
+func decodedVectorPart(t *testing.T, name string, stored []byte) []byte {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(originalVectorPart(t, name, stored)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Decode both members of second_member, but ignore the intentional
+	// non-gzip suffix of trailing.
+	gz.Multistream(name != "trailing")
+	decoded, err := io.ReadAll(gz)
+	if err := errors.Join(err, gz.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return decoded
+}
+
+func TestManifestVectorConsistency(t *testing.T) {
+	for _, v := range committedVectors(t) {
+		t.Run(v.Name, func(t *testing.T) {
+			var root struct {
+				ID    string
+				Files struct {
+					Parts []struct {
+						Bytes  int
+						SHA256 string
+					}
+				}
+			}
+			if v.Name == "single" || v.Name == "too_large" {
+				if !bytes.Equal(v.Root, v.Logical) {
+					t.Fatal("single root differs from logical bytes")
+				}
+				return
+			}
+			if err := json.Unmarshal(v.Root, &root); err != nil {
+				t.Fatal(err)
+			}
+			if v.Name == "missing" {
+				if len(root.Files.Parts) != 1 || len(v.Parts) != 0 {
+					t.Fatal("expected one missing part")
+				}
+				return
+			}
+			if len(root.Files.Parts) != len(v.Parts) {
+				t.Fatal("root part count mismatch")
+			}
+			for i, p := range v.Parts {
+				stored := originalVectorPart(t, v.Name, p.Stored)
+				hash := vectorHash(stored)
+				meta := root.Files.Parts[i]
+				if meta.Bytes != len(stored) || meta.SHA256 != hash {
+					t.Fatalf("part %d: root size or digest mismatch", i)
+				}
+				if p.Key != fmt.Sprintf("snapshots/%s/manifest-parts/%06d-%s.bin", root.ID, i, hash) {
+					t.Fatalf("part %d: key mismatch", i)
+				}
+			}
+		})
 	}
 }
 
@@ -218,7 +356,7 @@ func TestSingleManifestGolden(t *testing.T) { checkManifestReaders(t, false) }
 
 func checkManifestReaders(t *testing.T, segmented bool) {
 	t.Helper()
-	for _, v := range makeVectors(t) {
+	for _, v := range committedVectors(t) {
 		if v.Name != "duplicate" && v.Name != "one" {
 			continue
 		}
@@ -280,15 +418,7 @@ func checkManifestReaders(t *testing.T, segmented bool) {
 }
 
 func TestManifestV4Vectors(t *testing.T) {
-	raw, err := os.ReadFile("testdata/manifest-v4-vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var vs []vector
-	if err := json.Unmarshal(raw, &vs); err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range vs {
+	for _, v := range committedVectors(t) {
 		t.Run(v.Name, func(t *testing.T) {
 			var limits manifestsource.Limits
 			data, err := json.Marshal(v.Limits)
@@ -346,7 +476,7 @@ func TestManifestV4Vectors(t *testing.T) {
 func TestSegmentedReaders(t *testing.T) { checkManifestReaders(t, true) }
 
 func TestMissingSegmentFailsClosed(t *testing.T) {
-	v := makeVectors(t)[0]
+	v := committedVector(t, "one")
 	s := vectorStore{vectorKey: v.Root}
 	root := digestBytes(v.Root)
 	att := &BaseAttestation{ManifestKey: vectorKey, ManifestSHA256: root.SHA256, ManifestSize: root.Size}
@@ -365,7 +495,7 @@ func TestMissingSegmentFailsClosed(t *testing.T) {
 }
 
 func TestSegmentedRescan(t *testing.T) {
-	v := makeVectors(t)[3]
+	v := committedVector(t, "duplicate")
 	s := v.store()
 	snap, _, m, err := downloadVerifiedManifestRetained(t.Context(), s, "s1", t.TempDir(), nil, func(*SnapshotFile) bool { return false })
 	if err != nil {
@@ -381,7 +511,7 @@ func TestSegmentedRescan(t *testing.T) {
 }
 
 func TestSegmentedRestoreFailureCode(t *testing.T) {
-	v := makeVectors(t)[0]
+	v := committedVector(t, "one")
 	r, err := RestoreFromSnapshot(vectorStore{vectorKey: v.Root}, RestoreConfig{SnapshotID: "s1", WorkRoot: t.TempDir(), TargetPath: t.TempDir()}, nil)
 	if err == nil || r.Code != "manifest_v4_invalid" {
 		t.Fatalf("%+v %v", r, err)
@@ -389,7 +519,7 @@ func TestSegmentedRestoreFailureCode(t *testing.T) {
 }
 
 func TestV4LegacyReadersRejectRoot(t *testing.T) {
-	v := makeVectors(t)[0]
+	v := committedVector(t, "one")
 	dst := filepath.Join(t.TempDir(), "manifest.json")
 	if err := os.WriteFile(dst, v.Root, 0600); err != nil {
 		t.Fatal(err)
@@ -480,7 +610,7 @@ func TestManifestPartFailures(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
-			p := &manifestProbe{vectorStore: makeVectors(t)[0].store(), partErr: errors.New("refused")}
+			p := &manifestProbe{vectorStore: committedVector(t, "one").store(), partErr: errors.New("refused")}
 			opts := VerifyOptions{TimeBudget: time.Minute}
 			switch mode {
 			case "stall":
@@ -566,7 +696,7 @@ func TestSingleRootDiskFull(t *testing.T) {
 }
 
 func TestSegmentDiskFullMessage(t *testing.T) {
-	v := makeVectors(t)[0]
+	v := committedVector(t, "one")
 	p := &manifestProbe{vectorStore: v.store(), partErr: syscall.ENOSPC}
 	_, _, msg, _, err := downloadVerifyManifest(t.Context(), t.Context(), p, "s1", t.TempDir(), VerifyOptions{})
 	if err != nil || !strings.HasPrefix(msg, "disk_full: ") || !strings.Contains(msg, fmt.Sprintf("needs %d bytes,", len(v.Parts[0].Stored))) || !strings.HasSuffix(msg, "bytes free") {
@@ -575,7 +705,7 @@ func TestSegmentDiskFullMessage(t *testing.T) {
 }
 
 func TestSegmentBaseReason(t *testing.T) {
-	v := makeVectors(t)[0]
+	v := committedVector(t, "one")
 	p := &manifestProbe{vectorStore: v.store(), partErr: errors.New("https://storage.invalid/?secret=private")}
 	root := digestBytes(v.Root)
 	_, why := fetchServerOwnedBase(t.Context(), p, "s1", "device", &BaseAttestation{ManifestKey: vectorKey, ManifestSHA256: root.SHA256, ManifestSize: root.Size})
@@ -585,7 +715,7 @@ func TestSegmentBaseReason(t *testing.T) {
 }
 
 func TestInvalidUTF8Vector(t *testing.T) {
-	for _, v := range makeVectors(t) {
+	for _, v := range committedVectors(t) {
 		if v.Name != "invalid_utf8" {
 			continue
 		}

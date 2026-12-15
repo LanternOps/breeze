@@ -46,7 +46,7 @@ const (
 
 func vaultVector(t *testing.T, segmented bool) (*vaultVectorStore, string) {
 	t.Helper()
-	v := makeVectors(t)[3]
+	v := committedVector(t, "duplicate")
 	store := v.store()
 	if !segmented {
 		store = vectorStore{vectorKey: v.Logical}
@@ -144,7 +144,7 @@ func TestVaultV4ReservedParts(t *testing.T) {
 	})
 	t.Run("reference", func(t *testing.T) {
 		const alias = "snapshots/s0/MANIFEST-PARTS/b.gz"
-		doc := strings.Replace(string(makeVectors(t)[3].Logical), vaultExternalKey, alias, 1)
+		doc := strings.Replace(string(committedVector(t, "duplicate").Logical), vaultExternalKey, alias, 1)
 		primary := segmentVector(t, "alias", doc, 2, 0, nil).store()
 		primary[alias] = []byte("alias")
 		primary[vaultLocalKey] = []byte("a")
