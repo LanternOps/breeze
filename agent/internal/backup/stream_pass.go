@@ -415,10 +415,11 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 // streamRun owns resources through command serialization. Only tests wire
 // the two function values while the streaming pass is dark.
 type streamRun struct {
+	source      func(*walkSink) error // synthetic walk for the whole-run memory gate
 	budget      int
 	open        func(string, string, time.Duration, *fileSpool, int) (*snapshotJournal, bool, error)
 	emit        func(context.Context, *fileSpool, streamPass, *walkSink, *baseSpool, ProgressFn, sourceLivenessFn, *streamResult, ...createSnapshotOption) (*Snapshot, error)
-	consume     func(*BackupJob, error, manifestIndex)
+	consume     func(*BackupJob, error, ResultFileIndex)
 	workspace   *fileSpool
 	result      streamResult
 	walk        *walkSink
@@ -483,7 +484,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, j *snapshotJo
 	}
 	// A fresh dispatch has no prior walk count. Use at least one row per
 	// configured root, then recheck with the exact walk before joining.
-	return r.workspace.checkSpace(projectStreamSpool(uint64(len(m.config.Paths)), count, size))
+	return r.workspace.checkProjection(uint64(len(m.config.Paths)), count, size)
 }
 
 func (r *streamRun) previous() (*Snapshot, string) {
@@ -519,3 +520,13 @@ func (r *streamRun) deliver(job *BackupJob, err error) {
 	index.spilled = r.spilled
 	r.consume(job, err, index)
 }
+
+// Preserve the sampled causes for errors.Is and the ordinary summary path.
+// A failed run has no warning field on the wire, so its error needs the count.
+type streamScanError struct {
+	details []error
+	count   int
+}
+
+func (e streamScanError) Error() string   { return scanErrorSummary(e.details, e.count) }
+func (e streamScanError) Unwrap() []error { return e.details }

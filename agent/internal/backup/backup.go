@@ -592,29 +592,41 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		job.Error = err
 		return job, err
 	}
+	var fallback bool
 	if stream != nil {
+		owner := stream
 		defer func() {
-			if err := stream.close(); err != nil {
-				runErr = errors.Join(runErr, err)
+			// Delivery is final. Cleanup cannot revoke an already built result.
+			if err := owner.close(); err != nil {
+				log.Warn("failed to close backup workspace", "error", err)
 			}
 		}()
 		defer func() {
 			if out == nil {
 				return
 			}
-			if errors.Is(runErr, extsort.ErrDiskFull) {
-				out, runErr = failRun(stream.workspace.spoolError(runErr))
+			if fallback {
+				owner.consume(out, runErr, nil)
+				return
 			}
-			stream.deliver(out, runErr)
+			if errors.Is(runErr, extsort.ErrDiskFull) {
+				out, runErr = failRun(owner.workspace.spoolError(runErr))
+			}
+			owner.deliver(out, runErr)
 		}()
 		stream.workspace, err = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
-		if err != nil {
+		if fallback = fallbackOnWorkspaceError(err); fallback {
+			log.Warn("backup workspace unavailable, using in-memory backup pass", "reason", err)
+			stream = nil
+		} else if err != nil {
 			return failRun(err)
 		}
 	}
 	var journalDirsForExclude []string
 	if journalDir, ok := resolveJournalDir(m.GetStagingDir()); !ok {
-		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
+		if !fallback {
+			log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
+		}
 	} else {
 		journalDirsForExclude = append(journalDirsForExclude, journalDir)
 		var journalErr error
@@ -1107,7 +1119,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if vssSession != nil {
 			stream.shadows = vssSession.ShadowPaths
 		}
-		reparseSkipped, scanErr = m.walkBackupFiles(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
+		if stream.source != nil {
+			reparseSkipped, scanErr = newReparseSkips(), stream.source(stream.walk)
+		} else {
+			reparseSkipped, scanErr = m.walkBackupFiles(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, stream)
+		}
 		if scanErr != nil && !errors.Is(scanErr, errBackupStopped) {
 			return failRun(scanErr)
 		}
@@ -1140,6 +1156,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			log.Warn("backup file scan completed with errors", "error", scanErr.Error())
 		} else {
 			log.Warn("backup file scan completed with errors", "count", stream.scanCount, "error", scanErr.Error())
+			if stream.scanCount > len(stream.scanDetails) {
+				scanErr = streamScanError{stream.scanDetails, stream.scanCount}
+			}
 		}
 	}
 	// Junctions and mount points the walk skipped (#7051). Reported right
@@ -2201,8 +2220,13 @@ func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, exc
 		report = r.recordScan
 		if r.shadows != nil {
 			add = func(f backupFile) error {
-				if live := livePathForVSS(f.sourcePath, r.shadows); live != f.sourcePath {
-					f.originalPath = live
+				// The mapping can be an identity. Only an unmatched path
+				// leaves originalPath empty, as in originalPathsForVSS.
+				for vol, shadow := range r.shadows {
+					if shadow != "" && (f.sourcePath == shadow || strings.HasPrefix(f.sourcePath, shadow+string(filepath.Separator))) {
+						f.originalPath = vol + f.sourcePath[len(shadow):]
+						break
+					}
 				}
 				return sink.add(f)
 			}
