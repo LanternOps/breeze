@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_BULK_ACTIONS,
-  type DeviceBulkActionId,
+  DEVICE_PAGE_BULK_ACTION_IDS,
+  DEVICE_STANDARD_BULK_ACTION_IDS,
   type DeviceListQuery,
   type PermissionAction,
   type PermissionResource,
@@ -38,7 +39,7 @@ vi.mock('../../shared/Toast', () => ({ showToast: nav.showToast }));
 
 const t = i18n.getFixedT('en', 'devices');
 
-const BULK_IDS = Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[];
+const BULK_IDS = DEVICE_STANDARD_BULK_ACTION_IDS;
 const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat'] as const;
 
 function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
@@ -126,6 +127,16 @@ function action(id: DeviceActionId, actions = build()): DeviceAction {
 }
 
 describe('device action registry', () => {
+  it('never offers a page-only bulk action (patch scan and install), even given a handler', () => {
+    const handlers = { ...handlersFor(DEVICE_ACTION_IDS) } as Record<string, DeviceActionHandler>;
+    for (const id of DEVICE_PAGE_BULK_ACTION_IDS) handlers[id] = vi.fn(async () => {});
+    const ids = build({ handlers }).map((a) => a.id);
+    for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {
+      expect(ids, id).not.toContain(id);
+      expect(DEVICE_ACTION_IDS as readonly string[], id).not.toContain(id);
+    }
+  });
+
   it('has one action per bulk action id plus Connect, View, Edit and Start chat', () => {
     const ids = build().map((a) => a.id).sort();
     expect(ids).toEqual([...BULK_IDS, ...ROW_ONLY_IDS].sort());

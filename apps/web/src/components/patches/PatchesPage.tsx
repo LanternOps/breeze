@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
 import { usePermissions } from '../../lib/permissions';
 import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -91,6 +92,8 @@ function resolveTab(tab: TabKey, canManageRings: boolean): TabKey {
 }
 
 const DEVICE_SCAN_PAGE_LIMIT = 100;
+/** Most ids one POST /patches/scan takes (the server's cap). */
+const PATCH_SCAN_MAX_DEVICES = DEVICE_BULK_ACTIONS['patch-scan'].maxTargets;
 
 // Page size used when walking the patch catalog. 200 is MAX_PAGE_LIMIT in
 // apps/api/src/routes/patches/helpers.ts — the API clamps anything larger, so
@@ -729,31 +732,48 @@ export default function PatchesPage() {
       // so the user always sees the true outcome. Documented runAction exception
       // — see runActionAllowlist.ts / no-silent-mutations.test.ts.
       // runaction-exempt: aggregate/partial-success — explicit breakdown toast below
-      const scanRes = await fetchWithAuth('/patches/scan', {
-        method: 'POST',
-        body: JSON.stringify({ deviceIds }),
-      });
-      if (scanRes.status === 401) { void navigateTo('/login', { replace: true }); return; }
+      // The server takes at most PATCH_SCAN_MAX_DEVICES ids per request, so a
+      // larger fleet is sent in batches and reported as one total.
+      const requested = deviceIds.length;
+      let queued = 0;
+      let dispatched = 0;
+      let failed = 0;
+      let skipped = 0;
+      let refusal: string | null = null;
+      for (let start = 0; start < deviceIds.length; start += PATCH_SCAN_MAX_DEVICES) {
+        const batch = deviceIds.slice(start, start + PATCH_SCAN_MAX_DEVICES);
+        const scanRes = await fetchWithAuth('/patches/scan', {
+          method: 'POST',
+          body: JSON.stringify({ deviceIds: batch }),
+        });
+        if (scanRes.status === 401) { void navigateTo('/login', { replace: true }); return; }
 
-      const scanBody = (await scanRes.json().catch(() => null)) as {
-        queuedCommandIds?: string[];
-        dispatchedCommandIds?: string[];
-        failedDeviceIds?: string[];
-        skipped?: { missingDeviceIds?: string[]; inaccessibleDeviceIds?: string[] };
-      } | null;
+        const scanBody = (await scanRes.json().catch(() => null)) as {
+          queuedCommandIds?: string[];
+          dispatchedCommandIds?: string[];
+          failedDeviceIds?: string[];
+          skipped?: { missingDeviceIds?: string[]; inaccessibleDeviceIds?: string[] };
+        } | null;
 
-      if (!scanRes.ok || !scanBody) {
-        showToast({ message: extractApiError(scanBody, t('patchesPage.scan.failedFallback')), type: 'error' });
+        if (!scanRes.ok || !scanBody) {
+          // A refused batch queued nothing: its devices count as not queued.
+          refusal ??= extractApiError(scanBody, t('patchesPage.scan.failedFallback'));
+          failed += batch.length;
+          continue;
+        }
+        queued += Array.isArray(scanBody.queuedCommandIds) ? scanBody.queuedCommandIds.length : 0;
+        dispatched += Array.isArray(scanBody.dispatchedCommandIds) ? scanBody.dispatchedCommandIds.length : 0;
+        failed += Array.isArray(scanBody.failedDeviceIds) ? scanBody.failedDeviceIds.length : 0;
+        skipped +=
+          (scanBody.skipped?.missingDeviceIds?.length ?? 0) +
+          (scanBody.skipped?.inaccessibleDeviceIds?.length ?? 0);
+      }
+
+      if (refusal !== null && failed === requested) {
+        showToast({ message: refusal, type: 'error' });
         return;
       }
 
-      const requested = deviceIds.length;
-      const queued = Array.isArray(scanBody.queuedCommandIds) ? scanBody.queuedCommandIds.length : 0;
-      const dispatched = Array.isArray(scanBody.dispatchedCommandIds) ? scanBody.dispatchedCommandIds.length : 0;
-      const failed = Array.isArray(scanBody.failedDeviceIds) ? scanBody.failedDeviceIds.length : 0;
-      const skipped =
-        (scanBody.skipped?.missingDeviceIds?.length ?? 0) +
-        (scanBody.skipped?.inaccessibleDeviceIds?.length ?? 0);
       const noun = (n: number) => t(/* i18n-dynamic */ n === 1 ? 'patchesPage.scan.deviceOne' : 'patchesPage.scan.deviceMany');
       const shortfall = [
         failed > 0 ? t('patchesPage.scan.failedToQueue', { count: failed }) : null,
