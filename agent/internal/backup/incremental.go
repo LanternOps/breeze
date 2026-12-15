@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"strings"
 
@@ -140,7 +139,7 @@ func isBaseAttestationFallback(reason string) bool {
 // case so callers can log it directly; attestation failures start with one
 // of the BaseFallback codes.
 func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation) (*Snapshot, string) {
-	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, "", nil, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, "", func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		var candidate Snapshot
 		err := manifestsource.Decode(src, &candidate, &candidate.Files)
 		return &candidate, err
@@ -150,10 +149,8 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 
 // readServerOwnedBase keeps attestation, identity checks and sanitized
 // fallback reasons identical across decoders. The underlying error is for
-// local disk exhaustion detection only. Never log a provider error. A
-// non-nil root stages the download through that verified directory handle
-// (manifestsource.Options.Root); dir then only names it.
-func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation, dir string, root *os.Root, decode func(*manifestsource.ManifestSource) (*Snapshot, error)) (*Snapshot, string, error) {
+// local disk exhaustion detection only. Never log a provider error.
+func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation, dir string, decode func(*manifestsource.ManifestSource) (*Snapshot, error)) (*Snapshot, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -178,7 +175,7 @@ func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider,
 	// is interpreted.
 	src, err := manifestsource.OpenManifest(provider, baseSnapshotID, manifestsource.Options{
 		Key: manifestKey, Expected: &providers.UploadDigest{Size: att.ManifestSize, SHA256: att.ManifestSHA256},
-		RootDir: dir, StagingDir: dir, Root: root,
+		RootDir: dir, StagingDir: dir,
 	})
 	if err != nil {
 		if errors.Is(err, manifestsource.ErrRootMismatch) {

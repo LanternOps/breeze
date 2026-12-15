@@ -89,16 +89,6 @@ type Options struct {
 	// FetchPart preserves the caller's cancellation and stall policy.
 	FetchPart func(key, dst string, limit int64) error
 	KeepParts bool
-	// Root, when set, is a private directory the caller has already opened
-	// and verified. Every staging file (the root download, segments and the
-	// assembled logical manifest) is then created there under an exclusive
-	// random name, read through its own handle and removed through Root.
-	// Downloads write to a path anchored on Root's handle
-	// (securefs.AnchorDir), so renaming the directory or planting a link at
-	// its name cannot redirect them. RootDir then only names the directory
-	// in messages and free-space checks, and RootPath stays empty. FetchRoot
-	// and KeepParts hand out paths and are refused with Root.
-	Root *os.Root
 }
 
 type ManifestSource struct {
@@ -114,8 +104,6 @@ type ManifestSource struct {
 	doc       *document
 	file      *os.File
 	err       error
-	// staged is the Root-mode workspace; nil without Options.Root.
-	staged *rootStaging
 }
 
 func (s *ManifestSource) Close() { _ = s.CloseChecked() }
@@ -210,9 +198,6 @@ func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSo
 	if key == "" {
 		key = canonical
 	}
-	if o.Root != nil {
-		return openRootedManifest(p, id, key, canonical, o)
-	}
 	s := &ManifestSource{Format: "single", RootKey: key, opts: o}
 	s.cleanup = func() {
 		if s.RootPath != "" {
@@ -244,24 +229,14 @@ func OpenManifest(p providers.BackupProvider, id string, o Options) (*ManifestSo
 	if err != nil {
 		return nil, failure("transport", err, false)
 	}
-	if err := s.classify(p, id, key, canonical); err != nil {
-		return nil, err
-	}
-	success = true
-	return s, nil
-}
-
-// classify inspects the opened root and prepares v4 segment reads.
-func (s *ManifestSource) classify(p providers.BackupProvider, id, key, canonical string) error {
-	o := s.opts
 	if err := s.inspectRoot(s.file, id); err != nil {
-		return err
+		return nil, err
 	}
 	if s.doc != nil {
 		// Only the snapshot's own root can authorize reads from its parts
 		// directory. Legacy listings may also contain nested manifest names.
 		if key != canonical {
-			return failure("root_invalid", errors.New("manifest key does not match snapshot"), true)
+			return nil, failure("root_invalid", errors.New("manifest key does not match snapshot"), true)
 		}
 		s.Format = "v4"
 		_ = s.file.Close()
@@ -276,7 +251,8 @@ func (s *ManifestSource) classify(p providers.BackupProvider, id, key, canonical
 			s.opts.FetchPart = func(key, dst string, limit int64) error { return DownloadPlain(p, key, dst, limit) }
 		}
 	}
-	return nil
+	success = true
+	return s, nil
 }
 
 // RootDigest reuses the integrity check or v4 classification hash. A late
@@ -356,9 +332,6 @@ func (s *ManifestSource) File() (*os.File, error) {
 }
 
 func (s *ManifestSource) assemble() (*os.File, error) {
-	if s.staged != nil {
-		return s.assembleRooted()
-	}
 	dir, release, err := providers.ManifestSpool(s.opts.StagingDir)
 	if err != nil {
 		return nil, failure("transport", providers.ManifestWriteError(dir, s.doc.DecodedBytes, err), true)
