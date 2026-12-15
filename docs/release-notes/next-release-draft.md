@@ -71,6 +71,8 @@ Lab checks owed before the next tag:
 
 ## Self-Hosting / Upgrade Notes (fold into the release body)
 
+- **Raw device metrics and process samples are pruned at a gentler pace, with six new optional settings** (#14166, reported in #13031). Both nightly jobs now wait 1 second between batches, so a run that took seconds now takes a few minutes. A run ends after a time budget (device metrics 30 minutes, then a follow-up run; process samples 60 minutes, then the next night) and stops between batches when the server shuts down. Which rows are deleted does not change. New optional `api` mappings in both Compose files: `DEVICE_METRICS_RETENTION_BATCH_SIZE`, `_MAX_BATCHES` and `_BATCH_PAUSE_MS`, and the same three for `PROCESS_SAMPLE_RETENTION_`. Unset keeps 10000 rows, 1000 batches and 1000 ms; a pause of `0` restores back-to-back batches. See the index build under Migrations.
+
 - **Start chat replaces the device Chat tab** (#13963, #13990, #13995, #14000). The server refuses new ticket-less chats. This release's Breeze Assist and agent drop the separate Windows chat window. The policy editor no longer shows **Allow replies**. Breeze ignores stored values for that setting on requests. [Send message](/features/endpoint-messaging/) remains one-way.
 
 - **Breeze Assist keeps ended sign-in records for 31 days, up from 7** (#13963, #13984). This covers the 30-day window for selecting an OS account in **Start chat**. No new environment variables are required for this feature.
@@ -429,6 +431,8 @@ Breeze Assist becomes a first-class app for the people at managed computers. End
 - Per-link icons for custom tray links, diagnostic snapshots attached to requests, and a desktop shortcut for Assist.
 
 ## Migrations
+
+- `2027-02-19-140000-device-process-samples-timestamp-idx.sql` (#14166): builds a btree index on `device_process_samples ("timestamp")` with `CREATE INDEX CONCURRENTLY`, so agents keep reporting during the build. It reads the whole table once: about 15 seconds for 7.4 million rows (9.6 GB) on a fast local disk, longer on slow storage, and the index took 158 MB there. If the build is interrupted, drop the index with `DROP INDEX CONCURRENTLY device_process_samples_timestamp_idx` and start again.
 
 - `2027-02-19-110000-ai-agents-tool-capabilities-chosen.sql` (#13236 W02): adds `ai_agents.tool_capabilities_chosen text[] NOT NULL DEFAULT '{}'`. DDL only, writes no rows, idempotent. Excluded from tenant data exports.
 

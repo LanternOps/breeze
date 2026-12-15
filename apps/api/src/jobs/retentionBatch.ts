@@ -24,6 +24,15 @@
  * context of their own. This mirrors `softwareRemediationRequestCleanup`, which
  * documents the same LOCK DURATION reasoning.
  *
+ * PACING
+ * ------
+ * Short transactions still add up: batches run back to back keep one connection
+ * and the disk busy for the whole sweep. A sweeper of a large table passes
+ * `pauseMs` to wait between batches, with no transaction open and no pooled
+ * connection held, and `maxRunMs` to end the run after a time budget. A run
+ * that ends early loses nothing: every batch has committed and the next run
+ * selects whatever still matches (#14166).
+ *
  * CUTOFFS ARE ISO STRINGS, NOT `Date`
  * -----------------------------------
  * postgres-js does not coerce a JS `Date` in template-literal params — callers
@@ -78,13 +87,29 @@ export interface BatchedPruneResult {
   /** Statements issued. Equals `maxBatches` exactly when the cap was hit. */
   batches: number;
   /**
-   * The batch cap stopped the sweep while the final batch was still full, so
-   * rows almost certainly remain. A point-in-time inference, not a guarantee:
+   * The sweep stopped (batch cap, or `stoppedBy`) while the final batch was
+   * still full, so rows almost certainly remain. A point-in-time inference, not a guarantee:
    * the last batch could have exactly drained the table, which is why the
    * second conjunct exists — a cap reached on a SHORT batch is a clean drain,
    * not a backlog, and must not raise a nightly false alarm.
    */
   hasMore: boolean;
+  /**
+   * Set when a full batch was followed by an early stop for a reason other than
+   * the batch cap: the run's time budget (`maxRunMs`) or its `signal`.
+   * `hasMore` is then true.
+   */
+  stoppedBy?: 'time_budget' | 'shutdown';
+}
+
+/** Pacing of one batched sweep. Leave everything out to run batches back to back. */
+export interface BatchPacing {
+  /** Wait between batches, holding no connection. */
+  pauseMs?: number;
+  /** Start no further batch once this much time has passed. One batch always runs. */
+  maxRunMs?: number;
+  /** Aborting it ends the sweep after the batch in flight, cutting a pause short. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -99,6 +124,31 @@ export function parsePositiveIntEnv(logPrefix: string, name: string, fallback: n
   if (!Number.isFinite(parsed) || parsed <= 0) {
     console.warn(`${logPrefix} Invalid ${name}="${raw}", using default ${fallback}`);
     return fallback;
+  }
+  return parsed;
+}
+
+/** The longest pause between batches an operator can set. */
+export const MAX_BATCH_PAUSE_MS = 60_000;
+
+/**
+ * Read a `<NAME>_RETENTION_BATCH_PAUSE_MS` knob: whole milliseconds, where `0`
+ * means no pause. Unset or empty takes the default; anything else that is not a
+ * whole number warns and takes the default. A pause above `MAX_BATCH_PAUSE_MS`
+ * is lowered to it with a warning, because a run that mostly waits cannot keep
+ * up with the table it prunes.
+ */
+export function parseBatchPauseEnv(logPrefix: string, name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  if (!/^\d+$/.test(raw)) {
+    console.warn(`${logPrefix} Invalid ${name}="${raw}", using default ${fallback}`);
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (parsed > MAX_BATCH_PAUSE_MS) {
+    console.warn(`${logPrefix} ${name}="${raw}" is above the maximum; using ${MAX_BATCH_PAUSE_MS}`);
+    return MAX_BATCH_PAUSE_MS;
   }
   return parsed;
 }
@@ -255,6 +305,8 @@ function inFreshSystemContext<T>(label: string, fn: () => Promise<T>): Promise<T
  * @param table Bare, hardcoded table identifier — never user input.
  * @param where Predicate over that table, e.g. ``sql`"timestamp" < ${cutoff}` ``.
  * @param label Context label, surfaced on held-connection warnings.
+ *
+ * Pacing (`BatchPacing`) is optional; see PACING in the module header.
  */
 export async function pruneInCtidBatches(options: {
   table: string;
@@ -262,9 +314,10 @@ export async function pruneInCtidBatches(options: {
   batchSize: number;
   maxBatches: number;
   label: string;
-}): Promise<BatchedPruneResult> {
+} & BatchPacing): Promise<BatchedPruneResult> {
   const { table, where, batchSize, label } = options;
   assertBatchArgs('prune', options);
+  assertPacing(table, options);
   const target = sql.raw(table);
   return runCtidBatches(`prune ${table}`, options.maxBatches, batchSize, () =>
     inFreshSystemContext(label, () => db.execute(sql`
@@ -276,6 +329,7 @@ export async function pruneInCtidBatches(options: {
         LIMIT ${batchSize}
       )
     `)),
+    options,
   );
 }
 
@@ -437,9 +491,32 @@ function assertBatchArgs(
   }
 }
 
+function assertPacing(table: string, { pauseMs, maxRunMs }: BatchPacing): void {
+  if (pauseMs !== undefined && !(Number.isFinite(pauseMs) && pauseMs >= 0)) {
+    throw new Error(`[retentionBatch] Refusing to prune "${table}": pauseMs must be zero or more, got ${pauseMs}`);
+  }
+  if (maxRunMs !== undefined && !(Number.isFinite(maxRunMs) && maxRunMs > 0)) {
+    throw new Error(`[retentionBatch] Refusing to prune "${table}": maxRunMs must be positive, got ${maxRunMs}`);
+  }
+}
+
+/** Wait `ms`, or until `signal` aborts. Never rejects. */
+function pauseBetweenBatches(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
 /**
- * The shared loop: run one batch statement at a time until a short batch or
- * `maxBatches`. A rejected batch propagates immediately — it is never retried
+ * The shared loop: run one batch statement at a time until a short batch,
+ * `maxBatches`, or a `pacing` limit. A rejected batch propagates immediately — it is never retried
  * here, so a persistent failure cannot spin the loop; the next scheduled run is
  * the retry.
  *
@@ -452,7 +529,11 @@ async function runCtidBatches(
   maxBatches: number,
   batchSize: number,
   runBatch: () => Promise<unknown>,
+  pacing: BatchPacing = {},
 ): Promise<BatchedPruneResult> {
+  const { pauseMs = 0, maxRunMs = Number.POSITIVE_INFINITY, signal } = pacing;
+  const startedAt = performance.now();
+  let stoppedBy: BatchedPruneResult['stoppedBy'];
   let deleted = 0;
   let batches = 0;
   let lastBatchAffected = 0;
@@ -476,13 +557,25 @@ async function runCtidBatches(
     lastBatchAffected = extractRowCount(result);
     deleted += lastBatchAffected;
     batches += 1;
-    if (lastBatchAffected < batchSize) break;
+    if (lastBatchAffected < batchSize || batches >= maxBatches) break;
+
+    // The batch above has committed: nothing is held during the pause.
+    if (performance.now() - startedAt + pauseMs >= maxRunMs) {
+      stoppedBy = 'time_budget';
+      break;
+    }
+    if (pauseMs > 0) await pauseBetweenBatches(pauseMs, signal);
+    if (signal?.aborted) {
+      stoppedBy = 'shutdown';
+      break;
+    }
   }
 
   return {
     deleted,
     batches,
-    hasMore: batches >= maxBatches && lastBatchAffected >= batchSize,
+    hasMore: lastBatchAffected >= batchSize,
+    ...(stoppedBy ? { stoppedBy } : {}),
   };
 }
 
@@ -531,12 +624,16 @@ export function warnOnRetentionBacklog(
   result: BatchedPruneResult,
   detail?: string,
 ): void {
-  if (!result.hasMore) return;
+  // A run cut short by a shutdown says nothing about whether the job keeps up.
+  if (!result.hasMore || result.stoppedBy === 'shutdown') return;
   const scope = detail ? `${target} (${detail})` : target;
+  const [stop, advice] = result.stoppedBy === 'time_budget'
+    ? [`Used the run's time budget after ${result.batches} batches`, 'shorten the pause between batches or raise the batch size']
+    : [`Hit the ${result.batches}-batch cap`, 'raise the batch-size / max-batches limits'];
   const message =
-    `${logPrefix} Hit the ${result.batches}-batch cap on ${scope} with rows still eligible ` +
+    `${logPrefix} ${stop} on ${scope} with rows still eligible ` +
     `(deleted ${result.deleted} this run); the remainder is left for the next scheduled run. ` +
-    'If this repeats, raise the batch-size / max-batches limits for this job.';
+    `If this repeats, ${advice} for this job.`;
   console.warn(message);
   if (!shouldCaptureBacklog(target)) return;
   try {

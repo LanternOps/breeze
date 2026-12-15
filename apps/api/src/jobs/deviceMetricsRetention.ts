@@ -16,9 +16,12 @@
  *
  * Every device adds one row a minute at the default heartbeat (1,440 a day), so
  * a fleet past about 7,000 devices adds more than one capped run removes. When
- * a run stops at the batch cap with rows left, it queues one follow-up of itself
- * after FOLLOW_UP_DELAY_MS, up to MAX_FOLLOW_UPS a chain; past that the
- * remainder waits for the next scheduled run and the backlog warning fires.
+ * a run stops at the batch cap or its time budget with rows left, it queues one
+ * follow-up of itself after FOLLOW_UP_DELAY_MS, up to MAX_FOLLOW_UPS a chain;
+ * past that the remainder waits for the next scheduled run and the backlog
+ * warning fires.
+ *
+ * Pacing: DEVICE_METRICS_RETENTION_BATCH_SIZE, _MAX_BATCHES and _BATCH_PAUSE_MS.
  */
 
 import { Job, Queue, Worker } from 'bullmq';
@@ -29,12 +32,27 @@ import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
-import { jobRetentionDays, nextRetentionFollowUp, pruneInCtidBatches, warnOnRetentionBacklog } from './retentionBatch';
+import {
+  jobRetentionDays,
+  nextRetentionFollowUp,
+  parseBatchPauseEnv,
+  parsePositiveIntEnv,
+  pruneInCtidBatches,
+  warnOnRetentionBacklog,
+} from './retentionBatch';
 
 const QUEUE_NAME = 'device-metrics-retention';
-const BATCH_SIZE = 10000;
-/** Batches per run (10,000,000 rows); a larger backlog drains over later runs. */
-const MAX_BATCHES = 1000;
+const LOG_PREFIX = '[DeviceMetricsRetention]';
+const BATCH_SIZE = parsePositiveIntEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_BATCH_SIZE', 10_000);
+/** Batches per run (10,000,000 rows at the defaults); a larger backlog drains over later runs. */
+const MAX_BATCHES = parsePositiveIntEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_MAX_BATCHES', 1_000);
+/** Wait between batches, with no connection held. 0 runs them back to back. */
+const BATCH_PAUSE_MS = parseBatchPauseEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS', 1_000);
+/**
+ * A run ends here and a follow-up run continues. Short enough that a full chain
+ * (24 runs with FOLLOW_UP_DELAY_MS between them) ends before the next scheduled run.
+ */
+const MAX_RUN_MS = 30 * 60 * 1000;
 const MAX_RETENTION_DAYS = 365;
 /** Follow-up runs a scheduled run may chain (24 runs a day, 240,000,000 rows). */
 const MAX_FOLLOW_UPS = 23;
@@ -72,6 +90,9 @@ type RetentionJobData = {
   /** Position in a follow-up chain; absent on the scheduled run. */
   followUp?: number;
 };
+
+/** Aborted on shutdown, so a paced run does not hold the workers phase open. */
+let stopping = new AbortController();
 
 let retentionQueue: Queue<RetentionJobData> | null = null;
 let retentionWorker: Worker<RetentionJobData> | null = null;
@@ -120,12 +141,13 @@ async function queueFollowUp(position: number, retentionDays: number): Promise<b
 }
 
 export function createDeviceMetricsRetentionWorker(): Worker<RetentionJobData> {
+  stopping = new AbortController();
   return new Worker<RetentionJobData>(
     QUEUE_NAME,
     async (job: Job<RetentionJobData>) => {
       // No context wrapper: pruneInCtidBatches commits each batch in its own
       // short system transaction (see retentionBatch.ts), and a run stops
-      // after MAX_BATCHES, leaving the rest for a follow-up run.
+      // after MAX_BATCHES or MAX_RUN_MS, leaving the rest for a follow-up run.
       const retentionDays = jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
       // postgres-js does not coerce JS Date in template-literal params; pass an ISO string.
       const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
@@ -136,6 +158,9 @@ export function createDeviceMetricsRetentionWorker(): Worker<RetentionJobData> {
         where: sql`"timestamp" < ${cutoff}`,
         batchSize: BATCH_SIZE,
         maxBatches: MAX_BATCHES,
+        pauseMs: BATCH_PAUSE_MS,
+        maxRunMs: MAX_RUN_MS,
+        signal: stopping.signal,
         label: 'deviceMetricsRetention.prune',
       });
       const deleted = result.deleted;
@@ -196,8 +221,9 @@ export async function initializeDeviceMetricsRetention(): Promise<void> {
 }
 
 export async function shutdownDeviceMetricsRetention(): Promise<void> {
+  stopping.abort();
   if (retentionWorker) { await retentionWorker.close(); retentionWorker = null; }
   if (retentionQueue) { await retentionQueue.close(); retentionQueue = null; }
 }
 
-export const __testOnly = { BATCH_SIZE, MAX_BATCHES, MAX_FOLLOW_UPS, FOLLOW_UP_DELAY_MS };
+export const __testOnly = { BATCH_SIZE, MAX_BATCHES, BATCH_PAUSE_MS, MAX_RUN_MS, MAX_FOLLOW_UPS, FOLLOW_UP_DELAY_MS };
