@@ -534,15 +534,17 @@ app.use('*', requestPathLogger());
 // and any body read. O(1), no I/O, never inside a DB context. A pass-through
 // until the admission controller starts, and in BREEZE_ADMISSION_MODE=off.
 app.use('*', agentAdmission());
-// #8840: pre-auth sign-in routes (/api/v1/auth/*: login, refresh, MFA; public
-// SSO; portal login) take the interactive lane, sub-capped, so sign-in still
-// works while agent ingest saturates the DB pool. Authenticated routes get their lane from their
-// auth middleware; anything else is background (middleware/poolLane.ts).
-app.use('*', publicAuthPoolLane());
 // Network Proxy host mode (spec 2026-10-06 §3): classify by Host + the Caddy
 // tunnel-site assertion. Runs after metrics/logging (they cover tunnel traffic)
 // and before every app header/CORS middleware (those skip tunnel surfaces).
 app.use('*', tunnelHostClassifier());
+// #8840: pre-auth sign-in routes (/api/v1/auth/*: login, refresh, MFA; public
+// SSO; portal login) take the interactive lane, sub-capped, so sign-in still
+// works while agent ingest saturates the DB pool. Authenticated routes get their lane from their
+// auth middleware; anything else is background (middleware/poolLane.ts).
+// After the classifier, because it matches on method + path only: on a tunnel
+// host those are the device's own paths, and they stay background.
+app.use('*', exceptTunnelSurface(publicAuthPoolLane()));
 
 // The tunnel-http proxy route (routes/tunnelHttp.ts) sets its own response
 // headers on every request — a restrictive sandboxed CSP that intentionally

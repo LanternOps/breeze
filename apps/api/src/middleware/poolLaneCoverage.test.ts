@@ -149,13 +149,13 @@ describe('pool lane coverage (#8840)', () => {
     }
   });
 
-  it('index.ts mounts publicAuthPoolLane() on every request, right after agentAdmission()', () => {
+  it('index.ts mounts publicAuthPoolLane() on every app-host request, right after tunnelHostClassifier()', () => {
     const index = readFileSync(join(SRC, 'index.ts'), 'utf8');
-    const admission = index.indexOf("app.use('*', agentAdmission());");
-    const lane = index.indexOf("app.use('*', publicAuthPoolLane());");
-    expect(admission).toBeGreaterThan(-1);
-    expect(lane).toBeGreaterThan(admission);
+    const classifier = index.indexOf("app.use('*', tunnelHostClassifier());");
+    const lane = index.indexOf("app.use('*', exceptTunnelSurface(publicAuthPoolLane()));");
+    expect(classifier).toBeGreaterThan(index.indexOf("app.use('*', agentAdmission());"));
+    expect(lane).toBeGreaterThan(classifier);
     // Nothing else is mounted between them.
-    expect(index.slice(admission, lane).match(/app\.use\(/g)).toHaveLength(1);
+    expect(index.slice(classifier, lane).match(/app\.use\(/g)).toHaveLength(1);
   });
 });
