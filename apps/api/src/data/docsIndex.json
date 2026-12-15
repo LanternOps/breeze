@@ -12044,11 +12044,14 @@
       "Approvals",
       "Triggers",
       "Event trigger prerequisites",
+      "Several triggers on one flow",
+      "Quiet period",
       "Webhook trigger",
       "Authentication",
       "Retries and replays",
       "The secret",
       "Partner-wide webhook flows",
+      "Narrowing a run to some devices",
       "Approvals",
       "Delivery log",
       "Built-in steps",
@@ -12116,12 +12119,22 @@
       {
         "heading": "Triggers",
         "anchor": "triggers",
-        "text": "| Trigger | Behavior |\n|---|---|\n| Manual | Start from the flow page, or from Breeze AI with `run_flow`. |\n| Schedule | Runs at each scheduled time. If runs were missed (for example during an outage), only the latest occurrence runs; there is no backfill. |\n| Event | Runs when a matching platform event occurs. |\n| Webhook | Runs when an external system sends a signed `POST` to the flow's webhook URL. See [Webhook trigger](#webhook-trigger). |"
+        "text": "| Trigger | Behavior |\n|---|---|\n| Manual | Start from the flow page, or from Breeze AI with `run_flow`. In a version 2 document: an empty `triggers` list. |\n| Schedule | Runs at each scheduled time. If runs were missed (for example during an outage), only the latest occurrence runs; there is no backfill. |\n| Event | Runs when a matching platform event occurs. |\n| Webhook | Runs when an external system sends a signed `POST` to the flow's webhook URL. See [Webhook trigger](#webhook-trigger). |"
       },
       {
         "heading": "Event trigger prerequisites",
         "anchor": "event-trigger-prerequisites",
         "text": "Event flows need durable event delivery. Your deployment must set:\n\n- `EVENT_DISPATCH_MODE=enforce`\n- `EVENT_DISPATCH_QUEUE_SUBSCRIBERS` including `flow-event-trigger`\n\nWithout both, enabling an event flow is refused, and event flows that are already enabled are paused when the deployment stops delivering events durably. Event delivery is at-least-once after publication, but an event that fails to be queued at the moment it is published is dropped before any flow sees it.\n\nFlows that are triggered by other flows are limited to a chain depth of 3 to prevent loops."
+      },
+      {
+        "heading": "Several triggers on one flow",
+        "anchor": "several-triggers-on-one-flow",
+        "text": "A flow document of version 2 holds a list of triggers instead of one. You write it on the editor's **Document** tab, over the API, or with Breeze AI's `draft_flow`. The **Form** tab shows a flow with one trigger.\n\n```json\n{\n  \"version\": 2,\n  \"name\": \"Morning fix\",\n  \"triggers\": [\n    { \"kind\": \"schedule\", \"cron\": \"15 6 * * *\", \"timezone\": \"Europe/London\" },\n    { \"kind\": \"event\", \"eventType\": \"device.online\" }\n  ],\n  \"quietPeriodMinutes\": 60,\n  \"steps\": []\n}\n```\n\n- A flow has 0 to 5 triggers: at most 3 schedules, one event trigger for each event type, and one webhook. With an empty list the flow runs on demand only.\n- **Run now** is available on every enabled version 2 flow, whatever its triggers.\n- Every trigger starts the same steps. A step decides which devices it runs on, so a step that targets a group reaches the same devices from a schedule and from an event. Use `when` to run a step for one kind of trigger only, for example `\"when\": \"trigger.kind == 'event'\"`. `{{trigger.device.id}}` has a value only in a run that an event started.\n- Breeze gives each trigger an `id` when you save, and keeps it while the trigger stays. A run records it as `trigger.id`. Leave `id` out when you add a trigger.\n- Each schedule keeps its own place: if one occurrence can't start, it is retried without repeating or delaying the others.\n\nVersion 1 documents have one `trigger` and keep working as they are. They have no quiet period and no event limit, and Breeze never rewrites a published version."
+      },
+      {
+        "heading": "Quiet period",
+        "anchor": "quiet-period",
+        "text": "`quietPeriodMinutes` (0 to 1440, default 60) is the time in which a device runs at most once for the flow, whichever trigger starts the run. It counts from the scheduled time or the event, so an hourly schedule with a 60-minute quiet period runs every hour. A PC that comes online at 06:10 runs from the event, and the 06:15 schedule leaves it out. A device also stays left out while a run that has it is still active, for example waiting for approval.\n\n- An event for a device that is left out starts no run.\n- A schedule or webhook run leaves the device out of each step that acts on devices. If no device remains, a script step on targets completes with a count of 0 and says why in its `warnings`; another step is skipped. Steps that only read are not affected, and neither are steps of external tools.\n- A run you start yourself, over the API or from Breeze AI always runs on its whole target. It counts for the triggers that follow.\n- The quiet period is per organization, so one customer's run of an all-organizations flow never affects another customer's devices.\n\nWith the default of 60 minutes, a schedule that runs every 15 minutes reaches each device once an hour, and a second alert on one device within the hour starts no run. Set `quietPeriodMinutes` to `0` when every occurrence must run.\n\nA version 2 flow starts at most 60 event runs a minute in each organization. Events past that are dropped, and the next scheduled occurrence reaches their devices."
       },
       {
         "heading": "Webhook trigger",
@@ -12147,6 +12160,11 @@
         "heading": "Partner-wide webhook flows",
         "anchor": "partner-wide-webhook-flows",
         "text": "A partner-wide webhook flow must say which organization each delivery is for. Add an org resolver to the trigger:\n\n```json\n{ \"orgResolver\": { \"path\": \"body.customer\", \"system\": \"psa\" } }\n```\n\n`path` points at a field in the JSON body. With `system`, the value is matched against organization external IDs of that external system. Alternatively use `{ \"path\": \"body.org\", \"kind\": \"breeze_org_id\" }` for a Breeze organization ID. Only live organizations of the flow's partner can match. If the value matches nothing, Breeze records an `org_unresolved` delivery, starts no run and answers `422`."
+      },
+      {
+        "heading": "Narrowing a run to some devices",
+        "anchor": "narrowing-a-run-to-some-devices",
+        "text": "In a version 2 document, the webhook trigger can name the place in the body where the sender lists devices:\n\n```json\n{ \"kind\": \"webhook\", \"auth\": \"hmac\", \"devicePath\": \"body.devices\" }\n```\n\nThe value is one Breeze device ID or a list of them. The run then acts only on those of each step's own devices. Steps that only read and steps of external tools are not narrowed. A device the step does not target is never added. If the body has nothing at that path, the run acts on the whole target. If it has a value there that names no device ID, the run acts on none."
       },
       {
         "heading": "Approvals",
@@ -12221,7 +12239,7 @@
       {
         "heading": "Flows as tools",
         "anchor": "flows-as-tools",
-        "text": "An enabled flow with a manual trigger is also a tool named `flow__<slug>`. It appears in Breeze AI chat, in Breeze's MCP server and to AI agents. Its tier is the flow's live tier: the higher of the recorded tier and the tier recomputed now.\n\n- **Chat:** Tier 1 runs directly, Tier 2 asks for confirmation, Tier 3 goes through approval.\n- **MCP:** Tier 3 flows are never listed or callable. Tier 2 flows need an `ai:write` key.\n- **Agents:** only flows named in the agent's tool allowlist, only Tier 1 flows, and only in agent runs that are not limited to a device or site.\n\nA session can use at most 20 flow tools. A flow is never a step of another flow. To chain flows, use the `flow.run.completed` event."
+        "text": "An enabled flow that runs on demand only (a manual trigger, or an empty `triggers` list) is also a tool named `flow__<slug>`. It appears in Breeze AI chat, in Breeze's MCP server and to AI agents. Its tier is the flow's live tier: the higher of the recorded tier and the tier recomputed now.\n\n- **Chat:** Tier 1 runs directly, Tier 2 asks for confirmation, Tier 3 goes through approval.\n- **MCP:** Tier 3 flows are never listed or callable. Tier 2 flows need an `ai:write` key.\n- **Agents:** only flows named in the agent's tool allowlist, only Tier 1 flows, and only in agent runs that are not limited to a device or site.\n\nA session can use at most 20 flow tools. A flow is never a step of another flow. To chain flows, use the `flow.run.completed` event."
       },
       {
         "heading": "Settings for administrators",

@@ -46,12 +46,6 @@ export interface PerPersonSignInState {
 }
 
 /**
- * The device signs people in per person: it is enforced and its agent reports
- * principal protocol 1 or later. Re-enrollment keeps the enforcement stamp but
- * resets the protocol to 0, and an agent on protocol 0 cannot obtain a
- * per-person credential, so both are required.
- */
-/**
  * Breeze Assist cannot authenticate on this device right now: the same device
  * checks helperAuth runs (no decommissioned uninstall-drain exception). A plain
  * offline device is reachable later, so it is not refused here.
@@ -62,6 +56,12 @@ export function assistDeviceUnreachable(device: {
   return checkDeviceStatus(device) !== null || checkDeviceTokenSuspension(device) !== null;
 }
 
+/**
+ * The device signs people in per person: it is enforced and its agent reports
+ * principal protocol 1 or later. Re-enrollment keeps the enforcement stamp but
+ * resets the protocol to 0, and an agent on protocol 0 cannot obtain a
+ * per-person credential, so both are required.
+ */
 export function deviceSignsInPerPerson(device: PerPersonSignInState): boolean {
   return device.assistIdentityEnforcedAt != null && device.assistPrincipalProtocolVersion >= 1;
 }

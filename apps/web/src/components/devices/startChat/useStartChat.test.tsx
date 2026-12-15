@@ -77,7 +77,7 @@ it('disables Start chat on a device that cannot be reached, with its own reason'
 });
 
 it('explains a reason this build does not know instead of showing its code', async () => {
-  get.mockResolvedValue({ available: false, reason: 'future_reason', recipients: [] });
+  get.mockResolvedValue({ available: false, reason: 'future_reason' as never, recipients: [] });
   const { result } = renderHook(() => useStartChat().gateFor('a'));
   await waitFor(() => expect(result.current).toEqual({ loading: false, disabledReason: UNAVAILABLE }));
 });
