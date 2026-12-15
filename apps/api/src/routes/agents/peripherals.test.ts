@@ -13,7 +13,6 @@ vi.mock('../../db', () => ({
 
 vi.mock('../../db/schema', () => ({
   devices: { id: 'id', orgId: 'orgId', hostname: 'hostname', agentId: 'agentId' },
-  organizations: { id: 'id', partnerId: 'partnerId' },
   peripheralEventTypeEnum: { enumValues: ['connected', 'disconnected', 'blocked', 'mounted_read_only', 'policy_override'] },
   peripheralEvents: { id: 'id', orgId: 'orgId', deviceId: 'deviceId', sourceEventId: 'sourceEventId' },
   peripheralPolicies: { id: 'id', orgId: 'orgId', partnerId: 'partnerId' }
@@ -87,16 +86,8 @@ function mockDeviceNotFound() {
   } as any);
 }
 
-// The policy-id validation (#2131) first resolves the device org's partner
-// (select ... limit 1), then runs the dual-axis policy lookup.
-function mockPolicyLookup(validPolicies: { id: string }[], partnerId: string | null = 'partner-1') {
-  vi.mocked(db.select).mockReturnValueOnce({
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        limit: vi.fn().mockResolvedValue([{ partnerId }])
-      })
-    })
-  } as any);
+// The policy-id validation (#2131) is one dual-axis lookup, after the device read.
+function mockPolicyLookup(validPolicies: { id: string }[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       where: vi.fn().mockResolvedValue(validPolicies)
@@ -131,13 +122,14 @@ describe('agent peripheral ingest', () => {
     vi.clearAllMocks();
     app = new Hono();
     app.use('*', async (c: any, next: any) => {
-      c.set('agent', { deviceId: 'device-1', orgId: 'org-1', agentId: 'agent-1', role: 'agent' });
+      c.set('agent', { deviceId: 'device-1', orgId: 'org-1', partnerId: 'partner-1', agentId: 'agent-1', role: 'agent' });
       await next();
     });
     app.route('/agents', peripheralRoutes);
   });
 
   it('rejects policy IDs outside device org scope', async () => {
+    mockDeviceLookup({ id: 'device-1', orgId: 'org-1', hostname: 'host-1' });
     mockPolicyLookup([]);
 
     const res = await app.request('/agents/agent-1/peripherals/events', {
@@ -163,8 +155,8 @@ describe('agent peripheral ingest', () => {
   });
 
   it('reports deduplicated count when onConflictDoNothing skips duplicates', async () => {
-    mockPolicyLookup([{ id: '11111111-1111-1111-1111-111111111111' }]);
     mockDeviceLookup({ id: 'device-1', orgId: 'org-1', hostname: 'host-1' });
+    mockPolicyLookup([{ id: '11111111-1111-1111-1111-111111111111' }]);
 
     vi.mocked(db.insert).mockReturnValue({
       values: vi.fn().mockReturnValue({
@@ -342,7 +334,7 @@ describe('peripheral-event ingest — daily budget per device', () => {
     vi.mocked(db.select).mockReturnValue(storedEventsLookup([]));
     app = new Hono();
     app.use('*', async (c: any, next: any) => {
-      c.set('agent', { deviceId: 'device-1', orgId: 'org-1', agentId: 'agent-1', role: 'agent' });
+      c.set('agent', { deviceId: 'device-1', orgId: 'org-1', partnerId: 'partner-1', agentId: 'agent-1', role: 'agent' });
       await next();
     });
     app.route('/agents', peripheralRoutes);

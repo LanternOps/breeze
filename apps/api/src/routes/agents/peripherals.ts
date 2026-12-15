@@ -2,10 +2,9 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, withDbAccessContext } from '../../db';
 import {
   devices,
-  organizations,
   peripheralEventTypeEnum,
   peripheralEvents,
   peripheralPolicies
@@ -55,8 +54,8 @@ peripheralRoutes.put('/:id/peripherals/events', zValidator('json', submitPeriphe
   const data = c.req.valid('json');
   // Self-managed (#13958): agentAuthMiddleware opens no request-long context
   // for this route. The device and org come from the authenticated token, so
-  // the policy check and the Redis budget run before the one org context that
-  // stores the events, and no two contexts are ever open at once.
+  // the Redis budget is read before the one short org context that checks the
+  // policies and stores the events.
   const agent = c.get('agent');
 
   const rows = data.events.map((event) => ({
@@ -78,47 +77,6 @@ peripheralRoutes.put('/:id/peripherals/events', zValidator('json', submitPeriphe
       .map((row) => row.policyId)
       .filter((value): value is string => typeof value === 'string' && value.length > 0)
   ));
-
-  if (policyIds.length > 0) {
-    // A reported policy id is valid if the policy is owned by the device's
-    // org OR is a partner-wide policy (org_id NULL, #2131) owned by that
-    // org's partner. The check runs in a short system-context block of its
-    // own (anchored to the authenticated device's own org — no tenant pivot),
-    // mirroring the commands.ts pattern.
-    const validPolicies = await withSystemDbAccessContext(async () => {
-      const [orgRow] = await db
-        .select({ partnerId: organizations.partnerId })
-        .from(organizations)
-        .where(eq(organizations.id, agent.orgId))
-        .limit(1);
-
-      const ownershipCondition = orgRow?.partnerId
-        ? or(
-            eq(peripheralPolicies.orgId, agent.orgId),
-            and(isNull(peripheralPolicies.orgId), eq(peripheralPolicies.partnerId, orgRow.partnerId))
-          )
-        : eq(peripheralPolicies.orgId, agent.orgId);
-
-      return db
-        .select({ id: peripheralPolicies.id })
-        .from(peripheralPolicies)
-        .where(
-          and(
-            ownershipCondition,
-            inArray(peripheralPolicies.id, policyIds)
-          )
-        );
-    });
-
-    const validIds = new Set(validPolicies.map((row) => row.id));
-    const invalidPolicyIds = policyIds.filter((id) => !validIds.has(id));
-    if (invalidPolicyIds.length > 0) {
-      return c.json({
-        error: 'One or more policy IDs do not belong to this device organization or its partner',
-        invalidPolicyIds
-      }, 400);
-    }
-  }
 
   // Refused once the device has used its daily budget; charged afterwards
   // only for the rows actually stored, so a refused batch or duplicates of
@@ -164,9 +122,10 @@ peripheralRoutes.put('/:id/peripherals/events', zValidator('json', submitPeriphe
   };
   const fitUnseen = countFit(new Set());
 
-  // One short org context around the device read, the duplicate lookup and the
-  // inserts: the batch is stored whole or not at all, and the budget charge,
-  // the events and the audit row below follow only a committed batch.
+  // One short org context around the device read, the policy check, the
+  // duplicate lookup and the inserts: the batch is stored whole or not at all,
+  // and the budget charge, the events and the audit row below follow only a
+  // committed batch.
   const result = await withDbAccessContext(agentOrgDbContext(agent), async () => {
     const [device] = await db
       .select({
@@ -180,6 +139,26 @@ peripheralRoutes.put('/:id/peripherals/events', zValidator('json', submitPeriphe
 
     if (!device) return { outcome: 'device_missing' as const };
     if (device.orgId !== agent.orgId) return { outcome: 'org_mismatch' as const };
+
+    if (policyIds.length > 0) {
+      // A reported policy id is valid if the policy is owned by the device's
+      // org OR is a partner-wide policy (org_id NULL, #2131) owned by that
+      // org's partner. The org context can read both: its currentPartnerId
+      // feeds the SELECT-only peripheral_policies_partner_wide_select policy.
+      const validPolicies = await db
+        .select({ id: peripheralPolicies.id })
+        .from(peripheralPolicies)
+        .where(and(
+          or(
+            eq(peripheralPolicies.orgId, agent.orgId),
+            and(isNull(peripheralPolicies.orgId), eq(peripheralPolicies.partnerId, agent.partnerId)),
+          ),
+          inArray(peripheralPolicies.id, policyIds),
+        ));
+      const validIds = new Set(validPolicies.map((row) => row.id));
+      const invalidPolicyIds = policyIds.filter((id) => !validIds.has(id));
+      if (invalidPolicyIds.length > 0) return { outcome: 'invalid_policies' as const, invalidPolicyIds };
+    }
 
     let fit = fitUnseen;
     const cutIds = rows.map((row) => row.sourceEventId).filter((v): v is string => Boolean(v));
@@ -227,6 +206,12 @@ peripheralRoutes.put('/:id/peripherals/events', zValidator('json', submitPeriphe
   }
   if (result.outcome === 'org_mismatch') {
     return c.json({ error: 'Organization mismatch' }, 403);
+  }
+  if (result.outcome === 'invalid_policies') {
+    return c.json({
+      error: 'One or more policy IDs do not belong to this device organization or its partner',
+      invalidPolicyIds: result.invalidPolicyIds
+    }, 400);
   }
   const { device, admitted, inserted, deduplicated, storedBytes } = result;
 

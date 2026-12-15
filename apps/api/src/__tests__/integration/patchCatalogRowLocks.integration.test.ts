@@ -284,6 +284,36 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     expect(await deviceIsLinked(second.id, key)).toBe(true);
   });
 
+  it('a report that fails part way leaves the device and the catalog as they were, sweep included (#13958)', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const orgId = env.organization.id;
+    const dev = await insertDevice(orgId, env.site.id);
+    const [held, added, failing] = [uniqueKey('a-held'), uniqueKey('b-added'), uniqueKey('c-failing')];
+    const patch = (key: string) => ({ name: key, source: 'third_party', externalId: key, packageId: key, version: '1.0.0' });
+    expect((await report(orgId, dev.agentId, '/patches/pending', { source: 'third_party', patches: [patch(held)] })).status).toBe(200);
+
+    // The next full scan no longer lists `held`, so its sweep marks it
+    // missing; it stores `added`, then fails on the last entry.
+    let reached = false;
+    gate.current = async (input) => {
+      if (input.title !== failing) return;
+      reached = true;
+      throw new Error('ingest failed');
+    };
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await report(orgId, dev.agentId, '/patches/pending', { full: true, source: 'third_party', patches: [patch(added), patch(failing)] });
+    gate.current = null;
+    errors.mockRestore();
+
+    expect(res.status).toBe(500);
+    expect(reached).toBe(true);
+    const rows = await getTestDb().select({ key: patches.externalId, status: devicePatches.status })
+      .from(devicePatches).innerJoin(patches, eq(devicePatches.patchId, patches.id))
+      .where(eq(devicePatches.deviceId, dev.id));
+    expect(rows).toEqual([{ key: held, status: 'pending' }]);
+    expect(await catalogRow(added)).toBeNull();
+  });
+
   it.each([
     ['pending', '/patches/pending'],
     ['installed', '/patches/installed'],

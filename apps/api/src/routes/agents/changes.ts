@@ -170,6 +170,8 @@ changesRoutes.put('/:id/changes', async (c) => {
   // Daily row/byte ingest budget, checked before the batch is written — same
   // shape as logs.ts/eventlogs.ts. Bytes are the stored row shape (post-dedup),
   // not the wire payload, since that's what actually lands on disk.
+  // A device removed since this request authenticated is charged and then gets
+  // the 404 below; its budget no longer matters.
   if (rows.length > 0) {
     const batchBytes = Buffer.byteLength(JSON.stringify(rows), 'utf-8');
     const redis = getRedis();

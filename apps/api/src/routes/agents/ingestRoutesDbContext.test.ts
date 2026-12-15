@@ -46,7 +46,6 @@ vi.mock('../../db', async () => {
     [schema.deviceChangeLog, 'device_change_log'],
     [schema.peripheralEvents, 'peripheral_events'],
     [schema.peripheralPolicies, 'peripheral_policies'],
-    [schema.organizations, 'organizations'],
   ]);
   const deviceRow = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -54,6 +53,9 @@ vi.mock('../../db', async () => {
     agentId: 'agent-001',
     hostname: 'box-1',
     osType: 'windows',
+    // Just enrolled, so a hardware report may reveal a reinstall.
+    enrolledAt: new Date(),
+    createdAt: new Date(),
   };
 
   function rowsFor(op: string, table: string, values: unknown): unknown[] {
@@ -62,7 +64,6 @@ vi.mock('../../db', async () => {
       if (table === 'patches') {
         return t.catalog.map((row) => ({ id: `patch-${row.externalId}`, version: null, ...row }));
       }
-      if (table === 'organizations') return [{ partnerId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' }];
       if (table === 'peripheral_policies') return [{ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }];
       return [];
     }
@@ -126,6 +127,7 @@ vi.mock('../../db', async () => {
       t.contexts.push(ctx);
       return context(ctx.scope, fn);
     }),
+    // Recorded, so a route that reached for system scope would show in the timeline.
     withSystemDbAccessContext: vi.fn((fn: () => Promise<unknown>) => context('system', fn)),
     withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
@@ -324,6 +326,11 @@ describe('#13958 patch routes', () => {
     t.onNextClose = () => { t.catalog = [{ source: 'microsoft', externalId: 'KB5000001' }]; };
     const res = await put('patches/pending', { ...pendingBody, full: true });
     expect(await res.json()).toMatchObject({ pending: 1, deferred: 0 });
+    // The catalog is read again only after the sweep.
+    const second = t.log.slice(t.log.indexOf('redis:grant'));
+    expect(second.slice(0, 5)).toEqual([
+      'redis:grant', 'open:organization', 'select:devices', 'update:device_patches', 'select:patches',
+    ]);
   });
 
   it('the combined route takes one allowance for both lists, pending first, and counts each list\'s deferrals', async () => {
@@ -331,6 +338,12 @@ describe('#13958 patch routes', () => {
     const res = await put('patches', combinedBody);
     expect(await res.json()).toMatchObject({ pending: 1, installed: 0, ignored: 0, deferred: 1 });
     expect(t.log.filter((entry) => entry === 'redis:grant')).toHaveLength(1);
+  });
+
+  it('a refused key in both lists is deferred in each, and is not counted as ignored', async () => {
+    t.grant = 0;
+    const res = await put('patches', { patches: [kb(1)], installed: [kb(1)] });
+    expect(await res.json()).toMatchObject({ pending: 0, installed: 0, ignored: 0, deferred: 2 });
   });
 
   it.each(['patches/pending', 'patches/installed', 'patches'])('%s: a failed write answers 500 with no audit row', async (action) => {
@@ -370,11 +383,11 @@ describe('#13958 changes route', () => {
 });
 
 describe('#13958 hardware route', () => {
-  it('requests the group re-evaluation and the warranty sync after its one context has committed', async () => {
+  it('requests the group re-evaluation, the reinstall search and the warranty sync after its one context has committed', async () => {
     expect((await put('hardware', hardwareBody)).status).toBe(200);
     expect(t.log).toEqual([
       'open:organization', 'select:devices', 'select:device_hardware', 'write:hardware', 'close:organization',
-      'enqueue:group-reevaluation', 'enqueue:warranty',
+      'enqueue:group-reevaluation', 'after-commit:reinstall-candidates', 'enqueue:warranty',
     ]);
   });
 
@@ -382,24 +395,31 @@ describe('#13958 hardware route', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     t.fail.set('write:hardware', new Error('write failed'));
     expect((await put('hardware', hardwareBody)).status).toBe(500);
-    expect(t.log.filter((entry) => entry.startsWith('enqueue:'))).toEqual([]);
+    expect(t.log.filter((entry) => /^(enqueue|after-commit):/.test(entry))).toEqual([]);
   });
 });
 
 describe('#13958 peripheral events route', () => {
-  it('checks policies, peeks the budget, stores, then charges, publishes and audits, one connection at a time', async () => {
+  it('peeks the budget, checks policies and stores in one context, then charges, publishes and audits', async () => {
     expect((await put('peripherals/events', { events: [event({ policyId: POLICY_ID })] })).status).toBe(200);
     expect(t.log).toEqual([
-      'open:system', 'select:organizations', 'select:peripheral_policies', 'close:system',
       'redis:peek',
-      'open:organization', 'select:devices', 'insert:peripheral_events', 'close:organization',
+      'open:organization', 'select:devices', 'select:peripheral_policies', 'insert:peripheral_events', 'close:organization',
       'redis:consume', 'publish', 'audit',
     ]);
   });
 
-  it('a report without a policy id opens only the org context', async () => {
-    expect((await put('peripherals/events', { events: [event()] })).status).toBe(200);
-    expect(opens()).toEqual(['open:organization']);
+  it('a batch over what the budget has left looks up stored duplicates in the same context, and charges one row', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    t.peek = { allowed: true, checked: true, rowsUsed: 19_999, bytesUsed: 0 };
+    const res = await put('peripherals/events', { events: [event(), event({ eventId: 'evt-2' })] });
+    expect(await res.json()).toMatchObject({ count: 1, dropped: 1 });
+    expect(t.log.slice(0, 7)).toEqual([
+      'redis:peek',
+      'open:organization', 'select:devices', 'select:peripheral_events', 'insert:peripheral_events', 'close:organization',
+      'redis:consume',
+    ]);
+    expect(vi.mocked(checkAndConsumeIngestQuota).mock.calls[0]![0]).toMatchObject({ scope: 'device', id: DEVICE_ID, rows: 1 });
   });
 
   it('a device over its budget opens no context', async () => {
