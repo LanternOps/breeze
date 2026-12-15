@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { verifiedNetworkSchema } from '@breeze/shared';
-import { seedResultShape } from '../routes/backup/resultSchemas';
+import { seedResultShape } from '../services/backupSeedResultSchema';
 import { EVENT_SUBSCRIBER_IDS } from '../services/eventSubscriberIds';
 
 export const desktopSessionFinalizationJobDataSchema = z.object({

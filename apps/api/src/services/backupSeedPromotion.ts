@@ -1,4 +1,4 @@
-import { seedResultSchema, type SeedResult } from '../routes/backup/resultSchemas';
+import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
 import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations } from '../db/schema';

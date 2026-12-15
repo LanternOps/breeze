@@ -22,7 +22,8 @@ import {
 } from '../jobs/backupRetention';
 import { enqueueSnapshotFileIndexHydration } from '../jobs/backupSnapshotFileIndexWorker';
 import { checkSeedResult, seedPublishSchema, publishSeedSnapshot, holdUnsupportedDestination, type SeedJob } from './backupSeedPromotion';
-import { pickSeedResult, type ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
+import { pickSeedResult } from './backupSeedResultSchema';
+import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import {
   applyBackupSnapshotImmutability,
   checkBackupProviderCapabilities,
