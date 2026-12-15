@@ -544,9 +544,9 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         try {
           const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
           await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
-        } catch {
+        } catch (error) {
           // Settlement has its own savepoint. Preserve the decision and log the unresolved pointer.
-          console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId});
+          console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId, error});
         }
       };
       if (args.status === 'pending') {

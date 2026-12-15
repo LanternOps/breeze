@@ -582,6 +582,18 @@ for filters and groups the user can read. Projection filter fields count when th
 `projections/compile.ts` returns only the leaf compilers today, so W3a1 makes it also return the flag
 of each projection field the filter uses.
 
+**W6a2 as built (#14080, additive).** `DeviceBulkActionId` gains `patch-scan` and `patch-install`
+(agent class, decommissioned skipped, `matching: true`, 500 each, pinned by
+`deviceBulkActions.parity.test.ts` to `PATCH_SCAN_MAX_DEVICES` and `PATCH_INSTALL_MAX_DEVICES` in
+`routes/patches/schemas.ts`). They are **page-only** (`DEVICE_PAGE_BULK_ACTION_IDS`): the web standard
+registry (`bulkSpecs()`, `DEVICE_ACTION_PERMISSIONS`, C4/C5 `DeviceActionId`) is keyed by
+`DeviceStandardBulkActionId` and never offers them, and `DeviceListView` treats a `pageActions` entry whose
+id is a page-only id as resolving through C7: its limits come from `DEVICE_BULK_ACTIONS`, its permission
+from `DEVICE_PAGE_ACTION_PERMISSIONS` (`devices:execute`), ticked rows go to its own `run`, and "all
+matching" goes through the resolution, `MatchingConfirmDialog` and `onMatchingTargets(id, …)`. The bulk
+endpoints are `POST /patches/scan` (at most 500 `deviceIds`) and `POST /patches/install`
+(`{ deviceIds }`, one patch job per organization; see `services/patchBulkInstall.ts`).
+
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
 most 10,001 rows inside the request's RLS transaction; more than 10,000 is 422 `EXPORT_TOO_LARGE`
@@ -1213,6 +1225,14 @@ assignment dialog. The page's assign actions are its row and bulk actions. The s
 optional `loading`, `error` and `onRetry` (the page fetches the rows), a tick on a row that leaves
 a static source is dropped, and `ListToolbarApi.selection` lists ticked rows also when the list gives
 no row facts. With `device_list_v2` off the page keeps its table, as the other W5 pages do.
+
+As built for `DeviceLinkedProfilesTab` (#13866): `DeviceListView` takes `staticRows` (spec §3.2
+`staticSource`), an additive prop. The tab keeps its `GET /devices/:id/link-group` read and maps
+each member to a row; the list sorts and pages them in the browser, offers only `defaultColumns` and
+`extraColumns`, and leaves out the filter toolbar, class segment, Open in Devices, export and "select
+all matching". Advisor quorum (own position and one independent `codex exec` read): both chose the
+static source over a link-group scope on `POST /devices/query`, which would grow the shared query,
+validator, targets and export contracts for a list of at most ten rows.
 
 ### Execution split and parallelism (W5)
 

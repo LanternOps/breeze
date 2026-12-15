@@ -1,45 +1,67 @@
 import { expect, it, vi } from 'vitest';
-import { db } from '../db';
-import { backupSeedSeries, backupSnapshotAttestations, backupSnapshots } from '../db/schema';
-import { defaultVerifyDeps, MAX_VERIFY_ATTEMPTS } from './backupAttestationVerify';
+import { backupJobs, backupSnapshots, backupSeedSeries } from '../db/schema';
+import { settlePendingSeedSnapshot } from './backupSeedPromotion';
 
+const {read, write} = vi.hoisted(() => ({read: vi.fn(), write: vi.fn()}));
+vi.mock('./backupAttestationVerify', () => ({MAX_VERIFY_ATTEMPTS: 20}));
 vi.mock('../db', () => ({
-  db: { select: vi.fn(), update: vi.fn() },
-  runOutsideDbContext: (fn: () => unknown) => fn(),
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
   withSystemDbAccessContextIsolated: (fn: () => unknown) => fn(),
+  db: {
+    select: () => ({from: () => ({
+      where: () => ({limit: read, for: read}),
+      innerJoin: () => ({leftJoin: () => ({where: () => ({for: read})})}),
+    })}),
+    update: (table: unknown) => ({set: (fields: unknown) => ({where: () => {
+      write(table, fields);
+      return {returning: () => [{id: 'series'}]};
+    }})}),
+  },
 }));
+it.each(['attempts', 'timeout'])('drops a selection_complete at %s and fails its job', async reason => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: reason === 'timeout' ? new Date(0) : new Date(),
+    consecutiveFailures: 1, nextOrdinal: 1, epoch: 0}])
+    .mockResolvedValueOnce([{snapshot: {coverageKind: 'selection_complete'}, job: {id: 'job'},
+      attestation: reason === 'timeout' ? null : {status: 'pending', attemptCount: 20}}]);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series');
+  expect(write).toHaveBeenCalledWith(backupSnapshots, {seedDroppedAt: expect.any(Date)});
+  expect(write).toHaveBeenCalledWith(backupJobs, expect.objectContaining({status: 'failed', errorLog: 'seed_snapshot_dropped'}));
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({pendingSnapshotDbId: null, consecutiveFailures: 2}));
+});
 
-it.each([1, 7])('finish clears the pending seed on exhaustion (charge %i)', async charge => {
-  const snapshot = { coverageKind: 'seed_checkpoint', seedSeriesId: 'series', integrityStatus: 'pending' };
-  const attestation = { status: 'pending', attemptCount: MAX_VERIFY_ATTEMPTS - charge };
-  const series = { pendingSnapshotDbId: 'snap', pendingSince: new Date(), epoch: 1 };
-  const tables = new Map<unknown, object>([
-    [backupSnapshots, snapshot], [backupSnapshotAttestations, attestation], [backupSeedSeries, series],
-  ]);
-  // Both the verifier and settlement read the same locked rows. The fresh
-  // pending pointer can only be dropped if settlement sees the final count.
-  vi.mocked(db.select).mockImplementation(() => ({
-    from: (table: unknown) => ({
-      where: () => ({ for: () => [tables.get(table)], limit: () => [tables.get(table)] }),
-      innerJoin: () => ({ leftJoin: () => ({ where: () => ({
-        for: () => [{ snapshot, job: {}, attestation }],
-      }) }) }),
-    }),
-  }) as never);
-  vi.mocked(db.update).mockImplementation((table: unknown) => ({
-    set: (values: object) => ({ where: () => {
-      Object.assign(tables.get(table)!, values);
-      return { returning: () => [{ id: 'series' }] };
-    } }),
-  }) as never);
+it.each(['missing job', 'missing snapshot'])('expires an unjoinable pointer after six hours (%s)', async reason => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date(0),
+    baseSnapshotDbId: 'base', consecutiveFailures: 1, nextOrdinal: 2, epoch: 1}])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce(reason === 'missing job' ? [{id: 'snap'}] : []);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series', 'snap');
+  read.mockReset();
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({
+    pendingSnapshotDbId: null, pendingSince: null, consecutiveFailures: 2,
+  }));
+  expect(write.mock.calls[0]![1]).not.toHaveProperty('baseSnapshotDbId');
+  expect(write.mock.calls[0]![1]).not.toHaveProperty('epoch');
+  if (reason === 'missing job') expect(write).toHaveBeenCalledWith(backupSnapshots, {seedDroppedAt: expect.any(Date)});
+  else expect(write).not.toHaveBeenCalledWith(backupSnapshots, expect.anything());
+  expect(write).not.toHaveBeenCalledWith(backupJobs, expect.anything());
+});
 
-  expect(await defaultVerifyDeps.finish({
-    attestationId: 'att', snapshotDbId: 'snap', status: 'pending', verifyError: 'unavailable', charge,
-  })).toBe('pending');
-  expect(attestation).toEqual({
-    status: 'pending', attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError: 'unavailable',
-  });
-  expect(series).toEqual({ pendingSnapshotDbId: null, pendingSince: null, epoch: 1, updatedAt: expect.any(Date) });
-  expect(snapshot).toMatchObject({ integrityStatus: 'pending', seedDroppedAt: expect.any(Date) });
+it('keeps an unjoinable pending pointer before expiry', async () => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date()}]).mockResolvedValueOnce([]);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series', 'snap');
+  expect(write).not.toHaveBeenCalled();
+});
+
+it('counts a dropped checkpoint as a failure even if the publisher deferred', async () => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date(0),
+    consecutiveFailures: 1, nextOrdinal: 1, epoch: 0}])
+    .mockResolvedValueOnce([{snapshot: {coverageKind: 'seed_checkpoint'},
+      job: {id: 'job', seedResult: {seedStopReason: 'deferred_for_update'}}, attestation: null}]);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series', 'snap');
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({
+    consecutiveFailures: 2, pendingSnapshotDbId: null,
+  }));
 });

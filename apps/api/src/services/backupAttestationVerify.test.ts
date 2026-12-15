@@ -458,6 +458,17 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
     expect(openObject).not.toHaveBeenCalled();
   });
 
+  it('defers an attested manifest with excessive nesting outside files', async () => {
+    const bytes = Buffer.from(`{"id":"${SID}","files":[],"extra":${'['.repeat(32)}${']'.repeat(32)}}`);
+    const { d, finish, defer } = deps({
+      attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }),
+      objects: { [`snapshots/${SID}/manifest.json`]: bytes },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'retry', reason: 'manifest_over_server_limit' });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason: 'manifest_over_server_limit' });
+    expect(finish).not.toHaveBeenCalled();
+  });
+
   it('defers a full run whose manifest holds an entry larger than the scanner takes, rather than failing it', async () => {
     const huge = Buffer.from(JSON.stringify({ id: SID, files: [{ sourcePath: 'x'.repeat(1024 * 1024 + 1), backupPath: `snapshots/${SID}/files/a` }] }));
     const { d, finish, defer } = deps({
@@ -895,7 +906,7 @@ it('commits verification with the seed still pending when settlement throws', as
       .toBe('verified');
     expect(settlePendingSeedSnapshot).toHaveBeenCalledWith('series', 'snap');
     expect(state).toMatchObject({status: 'verified', integrityStatus: 'attested', pendingSnapshotDbId: 'snap'});
-    expect(warn).toHaveBeenCalledWith('[BackupAttestation] Seed settlement deferred', {seriesId: 'series', snapshotDbId: 'snap'});
+    expect(warn).toHaveBeenCalledWith('[BackupAttestation] Seed settlement deferred', {seriesId: 'series', snapshotDbId: 'snap', error: new Error('sensitive query')});
   } finally {
     warn.mockRestore();
   }

@@ -69,7 +69,7 @@ type passTrace struct {
 // Each pass runs on the same virtual clock so even timestamp-bearing bytes
 // (including manifest digests in journal updates) can be compared literally.
 // One worker makes PUT order observable independently of scheduler order.
-func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte, planner bool, state string) (out passTrace) {
+func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte, planner bool, state string, budget int) (out passTrace) {
 	t.Helper()
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
@@ -81,9 +81,49 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 				t.Fatal(err)
 			}
 			var resumed bool
-			j, resumed, err = openSnapshotJournalAt(path, "corpus", time.Hour)
+			if budget == 0 {
+				j, resumed, err = openSnapshotJournalAt(path, "corpus", time.Hour)
+			} else {
+				workspace, openErr := openWalkSpool(dir, 0)
+				if openErr != nil {
+					t.Fatal(openErr)
+				}
+				defer func() {
+					if e := workspace.Close(); e != nil {
+						t.Error(e)
+					}
+				}()
+				j, resumed, err = openSpoolingJournal(path, "corpus", time.Hour, workspace, budget)
+			}
 			if err != nil || !resumed {
 				t.Fatalf("opening parity journal: resumed=%v err=%v", resumed, err)
+			}
+			defer func() {
+				if !out.removed {
+					j.Abandon()
+				}
+			}()
+			if budget != 0 {
+				if !j.appendOnly || j.entries != nil || j.verifications != nil || j.replay == nil {
+					t.Fatal("expected append-only replay")
+				}
+				// Test-only bridge for the compiled oracle's random-access
+				// lookup. All writes still use the real append-only journal.
+				j.entries = make(map[string]SnapshotFile)
+				j.verifications = make(map[string]journalVerification)
+				if err := j.replay.Drain(func(line journalEntryLine) error {
+					key := journalEntryKey(line.SnapshotFile)
+					j.entries[key] = line.SnapshotFile
+					if line.Verification != nil {
+						j.verifications[key] = *line.Verification
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := j.closeReplay(); err != nil {
+					t.Fatal(err)
+				}
 			}
 			defer setJournalRemoveFnForTest(func(name string) error {
 				var readErr error
@@ -118,6 +158,29 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 			withRunIdentity("corpus"), withRunWarning(func(w string) { out.warnings = append(out.warnings, w) }))
 		out.failure = fmt.Sprint(runErr)
 		out.puts, out.plan = store.puts, p.plan
+		if budget != 0 && snap != nil {
+			for _, put := range out.puts {
+				if !strings.HasSuffix(put.Key, "/manifest.json") {
+					continue
+				}
+				var b bytes.Buffer
+				sink, err := newManifestSink(&b, snap)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range snap.Files {
+					if err := sink.Append(entry); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := sink.Finish(snap); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(b.Bytes(), put.Body) {
+					t.Fatal("streamed manifest differs from published bytes")
+				}
+			}
+		}
 		out.result, err = json.Marshal(snap)
 		if err != nil {
 			t.Fatal(err)
@@ -132,8 +195,8 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 	return
 }
 
-// Characterize the H1 spill boundary first. Until the streaming emitter
-// lands both sides deliberately use the compiled production oracle.
+// Exercise the spool boundaries and manifest encoder independently. Both
+// traces still use the compiled oracle for upload scheduling and decisions.
 func TestStreamWalkParity(t *testing.T) {
 	defer setUploadConcurrencyForTest(1)()
 	dir := filepath.Join(t.TempDir(), "spool")
@@ -198,7 +261,7 @@ func TestStreamWalkParity(t *testing.T) {
 					planner = false
 					files = append(files[:1:1], backupFile{sourcePath: filepath.Join(t.TempDir(), "lost"), snapshotPath: "z/lost", size: 4})
 				}
-				want := tracePass(t, files, base, initial, planner, state)
+				want := tracePass(t, files, base, initial, planner, state, 0)
 				if state != "stop at registration" && initial != nil && len(files) > 0 && (!want.removed || len(want.puts) == 0) {
 					t.Fatalf("%s oracle failed: %s", c.name, want.failure)
 				}
@@ -240,16 +303,81 @@ func TestStreamWalkParity(t *testing.T) {
 						if err := spool.Drain(func(f SnapshotFile) error { gotBase.Files = append(gotBase.Files, f); return nil }); err != nil {
 							t.Fatal(err)
 						}
+						// Compare raw output before the oracle can reapply taint.
+						expected := buildPreviousIndex(base)
+						if len(expected) != len(gotBase.Files) {
+							t.Fatal("unexpected surviving base entries")
+						}
+						for _, entry := range gotBase.Files {
+							k := journalEntryKey(entry)
+							want, ok := expected[k]
+							gotJSON, gotErr := json.Marshal(entry)
+							wantJSON, wantErr := json.Marshal(want)
+							if !ok || gotErr != nil || wantErr != nil || !bytes.Equal(gotJSON, wantJSON) {
+								t.Fatalf("base entry %q serialized as %s (%v), want %s (%v)", k, gotJSON, gotErr, wantJSON, wantErr)
+							}
+							// JSON can round-trip a zero offset from time.Local to time.UTC.
+							if !entry.ModTime.Equal(want.ModTime) {
+								t.Fatalf("wrong base mod time for %q", k)
+							}
+							entry.ModTime = want.ModTime
+							if !reflect.DeepEqual(entry, want) {
+								t.Fatalf("wrong base entry for %q", k)
+							}
+							delete(expected, k)
+						}
 						if err := spool.Close(); err != nil {
 							t.Fatal(err)
 						}
 					}
-					got := tracePass(t, gotFiles, gotBase, initial, planner, state)
+					got := tracePass(t, gotFiles, gotBase, initial, planner, state, budget)
 					if !reflect.DeepEqual(want, got) {
 						t.Fatalf("seed %d %s %s budget %d: unequal trace (puts=%v plan=%v journal=%v result=%v progress=%v warnings=%v error=%q/%q)", seed, c.name, state, budget, reflect.DeepEqual(want.puts, got.puts), reflect.DeepEqual(want.plan, got.plan), bytes.Equal(want.journal, got.journal), bytes.Equal(want.result, got.result), reflect.DeepEqual(want.progress, got.progress), reflect.DeepEqual(want.warnings, got.warnings), want.failure, got.failure)
 					}
 				}
 			}
 		}
+	}
+}
+
+// A crash after clearing a record must never resurrect proof written since
+// the join, even when another key was processed between those operations.
+func TestStreamRetractionAfterReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "journal")
+	j, _, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := SnapshotFile{SourcePath: "shadow", OriginalPath: "live", BackupPath: "object", Size: 4}
+	if err := j.Record(entry); err != nil {
+		t.Fatal(err)
+	}
+	j.Abandon()
+	j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+	if err != nil || !resumed {
+		t.Fatal(err)
+	}
+	defer j.Abandon()
+	var stale journalEntryLine
+	if err := j.replay.Drain(func(line journalEntryLine) error { stale = line; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if stale.Verification != nil || stale.OriginalPath != "live" {
+		t.Fatal(stale)
+	}
+	proof := journalVerification{StoredObjectCheck: storedCheckOK, VerifiedAt: time.Now(), BaseGeneration: j.baseGeneration()}
+	if err := j.recordVerification(entry, proof); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Record(SnapshotFile{SourcePath: "other", Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	j.clearVerification("live", stale)
+	got, err := readJournal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.verifications["live"]; ok || !reflect.DeepEqual(got.entries["live"], entry) {
+		t.Fatalf("stale replay left trusted evidence: %+v", got.verifications)
 	}
 }

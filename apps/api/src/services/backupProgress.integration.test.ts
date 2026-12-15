@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { __testOnly } from '../jobs/backupWorker';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import { applyBackupCommandResultToJob } from './backupResultPersistence';
-import { defaultVerifyDeps } from './backupAttestationVerify';
+import { getEventBus } from './eventBus';
+import { processSeedMonitor } from '../jobs/backupSeedMonitor';
+import * as enqueue from '../jobs/backupEnqueue';
+import { cleanupExpiredSnapshots } from '../jobs/backupRetention';
+import { createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent } from './backupJobCreation';
+import { defaultVerifyDeps, MAX_VERIFY_ATTEMPTS } from './backupAttestationVerify';
 import * as promotion from './backupSeedPromotion';
 import { settlePendingSeedSnapshot } from './backupSeedPromotion';
 import { readFileSync } from 'node:fs';
@@ -13,12 +18,15 @@ import { db, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   backupSeedSeries, backupSnapshots, backupSnapshotAttestations,
   backupConfigs,
+  configurationPolicies, configPolicyAssignments, configPolicyBackupSettings, configPolicyFeatureLinks,
   backupJobs,
   devices,
   organizations,
   partners,
   sites,
 } from '../db/schema';
+import { createPartner } from '../__tests__/integration/db-utils';
+import { seedHoldingOrg, seedParkedDevice } from '../__tests__/integration/unassignedPoolFixtures';
 import { getTestDb } from '../__tests__/integration/setup';
 import { applyBackupProgress, applyBackupStartedAck } from './backupProgress';
 
@@ -383,6 +391,172 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
       expect(await series(f)).toMatchObject({epoch: 0, pendingSnapshotDbId: null});
     });
 
+    it('never updates or continues a parked selection', async () => {
+      const admin = getTestDb();
+      const {orgId, siteId} = await seedHoldingOrg((await createPartner()).id);
+      const {id: deviceId} = await seedParkedDevice(orgId, siteId);
+      const [config] = await admin.insert(backupConfigs).values({
+        orgId, name: 'Parked', type: 'file', provider: 's3', providerConfig: {},
+      }).returning();
+      const [parked] = await admin.insert(backupSeedSeries).values({
+        orgId, deviceId, configId: config!.id, storageIdentity, phase: 'inventorying',
+        layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+      }).returning();
+      // With the gate off a managed series would acquire seeding_disabled.
+      await processSeedMonitor();
+      expect(await admin.select().from(backupSeedSeries).where(eq(backupSeedSeries.id, parked!.id)))
+        .toEqual([parked]);
+      expect(await admin.select().from(backupJobs).where(eq(backupJobs.deviceId, deviceId))).toHaveLength(0);
+    });
+
+    async function enable(f: Selection) {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      await withSystemDbAccessContext(() => db.update(devices).set({backupSeedProtocolVersion: 1})
+        .where(eq(devices.id, f.deviceId)));
+      return vi.spyOn(enqueue, 'enqueueBackupDispatch').mockResolvedValue('queued');
+    }
+    const jobsFor = (f: Selection) => withSystemDbAccessContext(() =>
+      db.select().from(backupJobs).where(eq(backupJobs.seedSeriesId, f.seriesId)));
+
+    it.each(['attempts', 'timeout'])('monitor drops and retention retires a pending snapshot at %s', async reason => {
+      const f = await open();
+      const a = await slice(f);
+      const id = (await a.publish({...a.result, seedCoverageKind: 'selection_complete'})).snapshotDbId!;
+      await withSystemDbAccessContext(async () => {
+        if (reason === 'timeout') {
+          await db.update(backupSeedSeries).set({pendingSince: new Date(Date.now() - 6 * 3600_000)})
+            .where(eq(backupSeedSeries.id, f.seriesId));
+        } else {
+          await db.update(backupSnapshotAttestations).set({attemptCount: MAX_VERIFY_ATTEMPTS})
+            .where(eq(backupSnapshotAttestations.snapshotDbId, id));
+        }
+      });
+      await processSeedMonitor();
+      expect(await series(f)).toMatchObject({epoch: 0, pendingSnapshotDbId: null, consecutiveFailures: 1});
+      expect(await row(a.jobId)).toMatchObject({status: 'failed', errorLog: 'seed_snapshot_dropped'});
+      expect((await cleanupExpiredSnapshots(f.orgId)).deleted).toBe(1);
+      expect(await withSystemDbAccessContext(() => db.select().from(backupSnapshots)
+        .where(eq(backupSnapshots.id, id)))).toHaveLength(0);
+    });
+
+    it('retires a six-hour pending snapshot with a mismatched job ordinal and preserves the base', async () => {
+      const f = await open();
+      const first = await slice(f);
+      const base = (await first.publish()).snapshotDbId!;
+      await decide(base, 'verified');
+      const next = await slice(f, first.snapshotId);
+      const id = (await next.publish()).snapshotDbId!;
+      await withSystemDbAccessContext(async () => {
+        await db.update(backupJobs).set({seedOrdinal: 3}).where(eq(backupJobs.id, next.jobId));
+        await db.update(backupSeedSeries).set({pendingSince: new Date(Date.now() - 7 * 3600_000)})
+          .where(eq(backupSeedSeries.id, f.seriesId));
+      });
+      await processSeedMonitor();
+      expect(await series(f)).toMatchObject({epoch: 1, pendingSnapshotDbId: null, pendingSince: null, baseSnapshotDbId: base});
+      expect(await withSystemDbAccessContext(() => db.select().from(backupSnapshots)
+        .where(eq(backupSnapshots.id, id)))).toMatchObject([{seedDroppedAt: expect.any(Date)}]);
+    });
+
+    it('commits an overdue slice even if alert publication fails and retries the same event', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      const publish = vi.spyOn(getEventBus(), 'publish').mockRejectedValueOnce(Error('offline')).mockResolvedValue('sent');
+      try {
+        await withSystemDbAccessContext(() => db.update(backupSeedSeries).set({openedAt: new Date(0)})
+          .where(eq(backupSeedSeries.id, f.seriesId)));
+        await processSeedMonitor();
+        expect(await jobsFor(f)).toMatchObject([{status: 'pending'}]);
+        expect(dispatch).toHaveBeenCalledOnce();
+        expect(publish).toHaveBeenCalledOnce();
+        await processSeedMonitor();
+        await processSeedMonitor();
+        expect(await jobsFor(f)).toHaveLength(1);
+        expect(publish).toHaveBeenCalledTimes(2);
+        expect(publish.mock.calls[0]![0]).toBe('backup.seed_overdue');
+        expect(publish.mock.calls[0]![4]?.eventId).toBe(publish.mock.calls[1]![4]?.eventId);
+      } finally {
+        publish.mockRestore();
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('only the monitor continues after promotion and recovers an enqueue failure with the same job', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      try {
+        const a = await slice(f);
+        const id = (await a.publish()).snapshotDbId!;
+        await decide(id, 'verified');
+        expect(dispatch).not.toHaveBeenCalled();
+        dispatch.mockRejectedValueOnce(new Error('lost enqueue'));
+        await processSeedMonitor();
+        await processSeedMonitor();
+        const pending = (await jobsFor(f)).filter(j => j.status === 'pending');
+        expect(pending).toHaveLength(1);
+        expect(dispatch).toHaveBeenCalledTimes(2);
+        expect(dispatch.mock.calls.map(([jobId]) => jobId)).toEqual([pending[0]!.id, pending[0]!.id]);
+        expect(await series(f)).toMatchObject({epoch: 1, nextOrdinal: 2, baseSnapshotDbId: id});
+      } finally {
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('serializes a scheduled occurrence against continuation and counts a waiting catch-up as active', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      try {
+        await Promise.all([processSeedMonitor(), withSystemDbAccessContext(() =>
+          createScheduledBackupJobIfAbsent({...f, featureLinkId: null, occurrenceKey: 'today'}))]);
+        const pending = (await jobsFor(f)).filter(j => j.status === 'pending');
+        expect(pending).toHaveLength(1);
+        await withSystemDbAccessContext(() => db.update(backupJobs).set({catchUpUntil: new Date(Date.now() + 3600000)})
+          .where(eq(backupJobs.id, pending[0]!.id)));
+        expect(await withSystemDbAccessContext(() => createManualBackupJobIfIdle({...f, featureLinkId: null})))
+          .toMatchObject({created: false, job: {id: pending[0]!.id}});
+        dispatch.mockClear();
+        await processSeedMonitor();
+        expect(dispatch).not.toHaveBeenCalled();
+      } finally {
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('retries ordinal one, doubles once per failure, defers without incrementing and resets on promotion', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      try {
+        for (const [reason, failures, minutes] of [
+          ['disk_full', 1, 15], ['disk_full', 2, 30], ['deferred_for_update', 2, 15],
+        ] as const) {
+          const job = await withSystemDbAccessContext(() => createManualBackupJobIfIdle({...f, featureLinkId: null}));
+          expect(job).toMatchObject({created: true, job: {seedSeriesId: f.seriesId}});
+          const completedAt = new Date();
+          await withSystemDbAccessContext(() => db.update(backupJobs).set({
+            status: 'failed', completedAt, seedOrdinal: 1, seedBaseEpoch: 0, seedResult: {seedStopReason: reason},
+          }).where(eq(backupJobs.id, job!.job.id)));
+          await processSeedMonitor();
+          await processSeedMonitor();
+          expect(await series(f)).toMatchObject({nextOrdinal: 1, consecutiveFailures: failures,
+            nextEligibleAt: new Date(+completedAt + minutes * 60_000)});
+          expect(dispatch).not.toHaveBeenCalled();
+          // Advance past this deadline without moving the DB clock.
+          await withSystemDbAccessContext(async () => {
+            await db.update(backupJobs).set({completedAt: new Date(0)}).where(eq(backupJobs.id, job!.job.id));
+            await db.update(backupSeedSeries).set({nextEligibleAt: new Date(1)}).where(eq(backupSeedSeries.id, f.seriesId));
+          });
+        }
+        const a = await slice(f);
+        await decide((await a.publish()).snapshotDbId!, 'verified');
+        expect(await series(f)).toMatchObject({nextOrdinal: 2, consecutiveFailures: 0});
+      } finally {
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
     it.each(['verified', 'mismatch'] as const)('commits %s when the settlement savepoint fails', async status => {
       const f = await open();
       const id = (await (await slice(f)).publish()).snapshotDbId!;
@@ -403,6 +577,158 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         expect(decision).toEqual({status, integrity: status === 'verified' ? 'attested' : 'attestation_failed'});
       } finally {
         settle.mockRestore();
+      }
+      await processSeedMonitor();
+      expect(await series(f)).toMatchObject({pendingSnapshotDbId: null,
+        baseSnapshotDbId: status === 'verified' ? id : null});
+    });
+
+    it('bounds a first slice by the effective policy window at dispatch', async () => {
+      const f = await seedFixture();
+      const {deviceId, orgId, configId} = f;
+      const jobId = await seedJob(f, 'pending', null);
+      await withSystemDbAccessContext(async () => {
+        const [policy] = await db.insert(configurationPolicies).values({
+          orgId, name: 'Seed window policy', status: 'active',
+        }).returning();
+        const [link] = await db.insert(configPolicyFeatureLinks).values({
+          configPolicyId: policy!.id, featureType: 'backup',
+        }).returning();
+        await db.insert(configPolicyBackupSettings).values({
+          orgId, featureLinkId: link!.id, backupMode: 'file', destinationConfigId: configId,
+          schedule: {frequency: 'daily', time: '00:00', windowStart: '00:00', windowEnd: '02:00', timezone: 'UTC'},
+          targets: {paths: ['/data']},
+        });
+        await db.insert(configPolicyAssignments).values({configPolicyId: policy!.id, level: 'device', targetId: deviceId});
+        await db.update(backupJobs).set({featureLinkId: link!.id}).where(eq(backupJobs.id, jobId));
+        await db.update(devices).set({backupSeedProtocolVersion: 1, backupIntegrityProtocolVersion: 1})
+          .where(eq(devices.id, deviceId));
+      });
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      vi.useFakeTimers({toFake: ['Date']});
+      vi.setSystemTime(new Date('2026-12-14T01:45:30Z'));
+      try {
+        const pin = await withSystemDbAccessContext(() => __testOnly.stampDispatchPinAndIdentity({
+          deviceId, configId, jobId, mode: 'file', provider: 's3',
+          providerConfig: {bucket: 'seed-test', endpoint: 'https://s3.example.test', region: 'us-east-1'},
+          dispatch: {orgId, payload: {paths: ['/data']}},
+        }));
+        expect(pin.seed).toMatchObject({sliceMaxSeconds: 870, windowClosesAt: '2026-12-14T02:00:00.000Z'});
+        vi.setSystemTime(new Date('2026-12-14T10:00:00Z'));
+        const {featureLinkId} = await row(jobId);
+        await withSystemDbAccessContext(async () => {
+          await db.update(backupJobs).set({status: 'cancelled'}).where(eq(backupJobs.id, jobId));
+          await db.update(backupSeedSeries).set({hold: 'unsupported_destination'})
+            .where(eq(backupSeedSeries.id, pin.seed!.seriesId!));
+        });
+        for (const type of ['manual', 'scheduled'] as const) {
+          const ordinary = await seedJob(f, 'pending', null, type);
+          await withSystemDbAccessContext(async () => {
+            await db.update(backupJobs).set({featureLinkId}).where(eq(backupJobs.id, ordinary));
+            const result = await __testOnly.stampDispatchPinAndIdentity({
+              deviceId, configId, jobId: ordinary, mode: 'file', provider: 's3',
+              providerConfig: {bucket: 'seed-test', endpoint: 'https://s3.example.test', region: 'us-east-1'},
+              dispatch: {orgId, payload: {paths: ['/data']}},
+            });
+            expect(result.seed).toBeUndefined();
+            await db.update(backupJobs).set({status: 'cancelled'}).where(eq(backupJobs.id, ordinary));
+          });
+        }
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('keeps a filter edit and restarts a changed layout under the same selection lock', async () => {
+      const f = await seedFixture();
+      const {deviceId, configId, orgId} = f;
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        await withSystemDbAccessContext(() => db.update(devices).set({
+          backupSeedProtocolVersion: 1, backupIntegrityProtocolVersion: 1,
+        }).where(eq(devices.id, deviceId)));
+        const pin = async (path: string, excludes: string[], seedSeriesId?: string | null) => {
+          const jobId = await seedJob(f, 'pending', null);
+          return withSystemDbAccessContext(async () => {
+            if (seedSeriesId) await db.update(backupJobs).set({seedSeriesId}).where(eq(backupJobs.id, jobId));
+            const result = await __testOnly.stampDispatchPinAndIdentity({
+              deviceId, configId, jobId, mode: 'file', provider: 's3',
+              providerConfig: {bucket: 'seed-test', endpoint: 'https://s3.example.test', region: 'us-east-1'},
+              dispatch: {orgId, payload: {paths: [path], excludes}},
+            });
+            await db.update(backupJobs).set({status: 'cancelled'}).where(eq(backupJobs.id, jobId));
+            return result.seed!;
+          });
+        };
+        const first = await pin('/data', []);
+        const edited = await pin('/data', ['cache'], first.seriesId);
+        expect(edited.seriesId).toBe(first.seriesId);
+        const key = {...f, seriesId: first.seriesId!};
+        expect((await series(key)).filterFingerprint).toBe(edited.filterFingerprint);
+        expect(edited.filterFingerprint).not.toBe(first.filterFingerprint);
+        await withSystemDbAccessContext(() => db.update(backupSeedSeries).set({bytesCovered: 512})
+          .where(eq(backupSeedSeries.id, key.seriesId)));
+        const replacement = await pin('/other', ['cache'], first.seriesId);
+        expect(replacement.ordinal).toBe(1);
+        expect(replacement.seriesId).not.toBe(first.seriesId);
+        expect(await series(key)).toMatchObject({phase: 'superseded', closeReason: 'layout_changed'});
+        expect(await series({...f, seriesId: replacement.seriesId!})).toMatchObject({restartedFromBytes: 512, openedAt: (await series(key)).openedAt});
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each(['stale', 'lost'])('uses an ordinary verified base after the series becomes %s', async why => {
+      const f = await seedFixture();
+      const {deviceId, configId, orgId} = f;
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        await withSystemDbAccessContext(() => db.update(devices).set({
+          backupSeedProtocolVersion: 1, backupIntegrityProtocolVersion: 1,
+        }).where(eq(devices.id, deviceId)));
+        const pin = (jobId: string) => withSystemDbAccessContext(() => __testOnly.stampDispatchPinAndIdentity({
+          deviceId, configId, jobId, mode: 'file', provider: 's3',
+          providerConfig: {bucket: 'seed-test', endpoint: 'https://s3.example.test', region: 'us-east-1'},
+          dispatch: {orgId, payload: {paths: ['/data']}},
+        }));
+        const first = await seedJob(f, 'pending', null);
+        const seriesId = (await pin(first)).seed!.seriesId!;
+        const key = {...f, seriesId};
+        const storageIdentity = (await series(key)).storageIdentity;
+        const prior = await seedJob(f, 'pending', null);
+        const next = await seedJob(f, 'pending', null);
+        await withSystemDbAccessContext(async () => {
+          await db.update(backupJobs).set({status: 'cancelled'}).where(eq(backupJobs.id, first));
+          await db.update(backupJobs).set({status: 'completed', completedAt: new Date()}).where(eq(backupJobs.id, prior));
+          const [base] = await db.insert(backupSnapshots).values({
+            orgId, deviceId, configId, jobId: prior, snapshotId: 'ordinary', storageIdentity,
+          }).returning();
+          await db.insert(backupSnapshotAttestations).values({
+            orgId, deviceId, jobId: prior, snapshotDbId: base!.id, providerSnapshotId: base!.snapshotId,
+            storageIdentity, keyLayout: 'legacy_flat', verificationMode: 'server_fetched',
+            acceptedVia: 'agent_result', resultReceivedAt: new Date(), formatVersion: 1,
+            statement: '{}', statementSha256: createHash('sha256').update('{}').digest('hex'),
+            manifestKey: 'snapshots/ordinary/manifest.json', manifestSha256: 'a'.repeat(64),
+            manifestSize: 10, status: 'verified', verifiedAt: new Date(),
+          });
+          if (why === 'lost') {
+            await db.update(backupSeedSeries).set({epoch: 1, nextOrdinal: 2}).where(eq(backupSeedSeries.id, seriesId));
+            await db.update(backupJobs).set({seedSeriesId: seriesId, seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'seed'})
+              .where(eq(backupJobs.id, next));
+          } else {
+            await db.update(backupJobs).set({seedSeriesId: seriesId}).where(eq(backupJobs.id, next));
+          }
+        });
+        const result = await pin(next);
+        expect(result.baseSnapshotId).toBe('ordinary');
+        expect(result.seed?.seriesId ?? null).toBeNull();
+        expect((await series(key)).closeReason).toBe(why === 'lost' ? 'base_lost' : 'ordinary_backup_completed');
+        if (why === 'lost') expect(await row(next)).toMatchObject({
+          seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
+        });
+      } finally {
+        vi.unstubAllEnvs();
       }
     });
 
@@ -456,6 +782,8 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         if (checkpoint) expect((await series(selection)).baseSnapshotDbId).toBeNull();
         for (let run = 0; run < 2; run++) {
           const jobId = await seedJob(f, 'pending', null, 'scheduled');
+          if (run === 0) await withSystemDbAccessContext(() => db.update(backupJobs).set({seedSeriesId: seriesId})
+            .where(eq(backupJobs.id, jobId)));
           expect(await pin(jobId)).toEqual({baseSnapshotId: '', publishLeaseExpiresAt: expect.any(Date), baseAttestation: null});
           expect(await row(jobId)).toMatchObject({status: 'pending', seedSeriesId: null, seedOrdinal: null,
             seedBaseEpoch: null, seedSliceKind: null, seedResult: null});

@@ -9,8 +9,19 @@
  *   a column the class cannot sort by loses its sort control with the reason.
  * - A `preset` is a locked filter ANDed with the user's (preset first), shown
  *   as a chip, with an "Open in Devices" link that carries both.
+ * - A
+ *   page action whose id is a page-only bulk action id (`patch-scan`,
+ *   `patch-install`) takes that id's limits from `DEVICE_BULK_ACTIONS` and
+ *   resolves an "all matching" selection on the server like a standard action.
  * - Actions are W2b's registry; `run` hands the page's handler the ticked rows.
  *   `pageActions` are added after the standard ones and cannot replace one.
+ * - `staticRows` (spec §3.2 `staticSource`): a list bounded by construction and
+ *   below one page (a device's linked profiles) passes its rows instead of
+ *   reading the server. The list sorts and pages them in the browser, and
+ *   leaves out what only a server read can do: the filter toolbar, the class
+ *   segment, Open in Devices, CSV export and "select all matching". The column
+ *   chooser offers only `defaultColumns` and `extraColumns`, the fields such
+ *   rows carry.
  * - Links and settings from the current Devices page carry over: the old hash
  *   keys are adopted before the first request and the new keys are written to
  *   the old ones too (C8); the old local column and page-size settings seed this
@@ -18,7 +29,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed, isDevicePageBulkActionId } from '@breeze/shared';
 import type {
   DeviceBulkActionId,
   DeviceListClass,
@@ -51,7 +62,7 @@ import { DeviceClassSegment } from '../DeviceClassSegment';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from '../DeviceFilterToolbar';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
-import { buildDeviceActions, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
+import { buildDeviceActions, devicePageActionPermission, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
 import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
 import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportColumns } from './deviceListExport';
 import { isMatchingBulkAction, preflightMatchingTargets, resolveMatchingTargets } from './deviceListTargets';
@@ -129,6 +140,13 @@ export interface DeviceListViewProps {
      */
     openInDevicesFilter?: FilterConditionGroup;
   };
+  /**
+   * The rows themselves, for a list bounded by construction and below one page
+   * (a device's linked profiles): no server read, and no filter toolbar, class
+   * segment, Open in Devices or export. Columns are limited to `defaultColumns`
+   * and `extraColumns`.
+   */
+  staticRows?: DeviceRow[];
   /** Projections read with each page (`software`); the preset's and the extra columns' fields need them. */
   include?: DeviceListQuery['include'];
   /** Columns the page adds to the standard set, after the standard ones. */
@@ -141,7 +159,12 @@ export interface DeviceListViewProps {
    * here. Without it an action on such a selection only says it is not available.
    */
   onMatchingTargets?: DeviceMatchingHandler;
-  /** Page-specific actions, added after the standard ones. An id the standard set uses is ignored. */
+  /**
+   * Page-specific actions, added after the standard ones. An id the standard set uses is ignored.
+   * One whose id is a page-only bulk action id (`DEVICE_PAGE_BULK_ACTION_IDS`) runs on ticked
+   * rows through its own `run`, and on "all matching" through the server's resolution, the
+   * confirmation and `onMatchingTargets`, with the limits of `DEVICE_BULK_ACTIONS`.
+   */
   pageActions?: DeviceAction[];
   /** `ENABLE_ENDPOINT_MESSAGING`. */
   messagingEnabled: boolean;
@@ -271,6 +294,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     includeDecommissioned = false,
     include,
     extraColumns,
+    staticRows,
     toolbarOptions,
     toolbarEnd,
     effectiveAgentVersionByOrgId,
@@ -354,8 +378,15 @@ export function DeviceListView(props: DeviceListViewProps) {
   // Stable across renders while the ids are the same, so the source is not rebuilt.
   const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
   const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
+
+  // Static rows are every row the list holds: the page's handlers and actions read them as loaded.
+  useEffect(() => {
+    if (!staticRows) return;
+    for (const row of staticRows) seenRows.current.set(row.rowId, row);
+    onRowsLoadedRef.current?.(staticRows);
+  }, [staticRows]);
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
-    () => ({
+    () => staticRows ? { kind: 'static', rows: staticRows } : ({
       kind: 'server',
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
@@ -385,7 +416,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned, include, fixedGroupIds],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -399,13 +430,18 @@ export function DeviceListView(props: DeviceListViewProps) {
   const orgScoped = context.scope === 'org';
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
-    const forClass = columnsForClass(extraColumns ? [...deviceColumns, ...extraColumns] : deviceColumns, listClass, sortNotForClass);
+    const all = extraColumns ? [...deviceColumns, ...extraColumns] : deviceColumns;
+    // Static rows carry only the page's fields: offer only its columns.
+    const offered = staticRows
+      ? all.filter((col) => defaultColumns.includes(col.id) || extraColumns?.some((extra) => extra.id === col.id))
+      : all;
+    const forClass = columnsForClass(offered, listClass, sortNotForClass);
     // Every row of an org-scoped list is one org's: the column is off whatever the switcher says.
     if (!orgScoped) return forClass;
     return forClass.map((col) =>
       col.id === 'organization' ? { ...col, available: () => ({ reason: organizationHidden }) } : col,
     );
-  }, [deviceColumns, extraColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
+  }, [deviceColumns, extraColumns, staticRows, defaultColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
   const startChat = useStartChat();
@@ -515,11 +551,30 @@ export function DeviceListView(props: DeviceListViewProps) {
     const standard = buildDeviceActions({ t, can, handlers: wrapped, messagingEnabled });
     for (const action of standard) byId.set(action.id, action);
     const taken = new Set<string>(standard.map((a) => a.id));
-    const extra = (pageActions ?? []).filter((a) => {
-      if (!taken.has(a.id)) return true;
-      if (import.meta.env.DEV) console.warn(`[devices] page action "${a.id}" uses a standard action's id and is ignored.`);
-      return false;
-    });
+    const extra = (pageActions ?? [])
+      .filter((a) => {
+        if (!taken.has(a.id)) return true;
+        if (import.meta.env.DEV) console.warn(`[devices] page action "${a.id}" uses a standard action's id and is ignored.`);
+        return false;
+      })
+      .map((a): DeviceAction => {
+        if (!isDevicePageBulkActionId(a.id)) return a;
+        const { sameOrg: _sameOrg, ...rest } = a;
+        const limits = DEVICE_BULK_ACTIONS[a.id];
+        const action: DeviceAction = {
+          ...rest,
+          permission: devicePageActionPermission(a.id),
+          minTargets: limits.minTargets,
+          maxTargets: limits.maxTargets,
+          matching: limits.matching,
+          ...(limits.sameOrg ? { sameOrg: true } : {}),
+          run: async (targets) => {
+            if (targets.mode === 'ids') return a.run(targets);
+            await resolveMatchingRef.current(action, targets.query, targets.excluded);
+          },
+        };
+        return action;
+      });
     return [...standard, ...extra];
     // `can` is rebuilt every render; `permissions` is what it reads.
   }, [t, permissions, handlerKey, messagingEnabled, pageActions]);
@@ -658,7 +713,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
-  const toolbar = (api: ListToolbarApi) => (
+  const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
       {showClassSegment && classCounts && (
         <DeviceClassSegment

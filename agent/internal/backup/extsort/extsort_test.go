@@ -294,3 +294,78 @@ func TestNestedMergeDescriptors(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMergeRetainsInput(t *testing.T) {
+	d, err := Open(privateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	s := d.New(1<<20, bytesLess)
+	for i := range 4 {
+		if err := s.Add(bytes.Repeat([]byte{byte(i)}, 64<<10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	// A three-way join nests drains while all three inputs still fit the
+	// descriptor budget.
+	outer := d.New(1, bytesLess)
+	if err := outer.Add([]byte("outer")); err != nil {
+		t.Fatal(err)
+	}
+	name := s.runs[0].name
+	moved := name + ".moved"
+	n := 0
+	err = outer.Drain(func([]byte) error {
+		return outer.Drain(func([]byte) error {
+			return s.Drain(func(b []byte) error {
+				if n == 0 {
+					if err := os.Rename(name, moved); err != nil {
+						t.Skipf("cannot rename open input: %v", err)
+					}
+				}
+				if b[0] != byte(n) {
+					t.Fatal("out of order")
+				}
+				n++
+				return nil
+			})
+		})
+	})
+	if e := os.Rename(moved, name); e != nil {
+		t.Fatal(e)
+	}
+	if err != nil || n != 4 {
+		t.Fatal("merge reopened input", n, err)
+	}
+}
+
+func TestMergePreservesStop(t *testing.T) {
+	d, err := Open(privateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	s := d.New(1, bytesLess)
+	if err := s.Add([]byte("stop")); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("stop")
+	if err := s.Drain(func([]byte) error { return stop }); err != stop {
+		t.Fatalf("changed stop error: %T", err)
+	}
+	if n := d.readers.Load(); n != 0 {
+		t.Fatalf("retained %d descriptor reservations", n)
+	}
+}

@@ -494,6 +494,17 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       expect(openBackupObjectStreamMock).toHaveBeenCalledWith(expect.objectContaining({ key: MANIFEST_KEY, maxBytes: 2 * 1024 * MiB }));
     }, 60_000);
 
+    it('declines adoption on excessive nesting outside files', async () => {
+      oneManifest('snap-1');
+      adoptionSelects();
+      fetchBackupObjectTextMock.mockResolvedValue(
+        `${manifest('snap-1').slice(0, -1)},"extra":${'['.repeat(32)}${']'.repeat(32)}}`,
+      );
+      const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
+      expect(result.candidates[0]).toMatchObject({ adopted: false, skipReason: 'manifest-unreadable' });
+      expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    });
+
     it('reports a manifest whose stream drops partway as manifest-unreadable and adopts nothing', async () => {
       oneManifest('snap-1');
       adoptionSelects();

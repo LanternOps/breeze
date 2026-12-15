@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { retryFields } from './backupSeedContinuation';
 import { checkSeedResult, countBaseEntries, matchesSeedParent, pendingDecision, promotionFields, seedPublishSchema } from './backupSeedPromotion';
 
 const stamp = { seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 2, seedBaseEpoch: 1, seedSliceKind: 'seed' };
@@ -52,4 +53,22 @@ it('rejects a full fallback attestation after a checkpoint but allows it for a l
   expect(matchesSeedParent(2, 'checkpoint', 'other')).toBe(false);
   expect(matchesSeedParent(2, 'checkpoint', 'checkpoint')).toBe(true);
   expect(matchesSeedParent(1, 'completed', null)).toBe(true);
+});
+
+it('defers the next slice only if reboot did not publish a checkpoint', () => {
+  const now = new Date(0);
+  const deferred = {seedStopReason: 'deferred_for_reboot'} as const;
+  expect(retryFields(0, now, deferred).nextEligibleAt).toEqual(new Date(900000));
+  expect(promotionFields({reconcileAttempts: 0, reconcileRemainingBytes: null}, 'seed', 2,
+    {...published, ...deferred}, now)).toMatchObject({nextEligibleAt: now, consecutiveFailures: 0});
+});
+
+it('preserves the previous failure count only if update did not publish a checkpoint', () => {
+  const now = new Date(0);
+  const deferred = {seedStopReason: 'deferred_for_update'} as const;
+  const before = {reconcileAttempts: 0, reconcileRemainingBytes: null, consecutiveFailures: 2};
+  expect(retryFields(before.consecutiveFailures, now, deferred))
+    .toEqual({consecutiveFailures: 2, nextEligibleAt: new Date(900000)});
+  expect(promotionFields(before, 'seed', 2, {...published, ...deferred}, now))
+    .toMatchObject({consecutiveFailures: 0, nextEligibleAt: now});
 });
