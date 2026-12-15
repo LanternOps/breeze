@@ -247,6 +247,7 @@ export function decideWriteBrokering(input: {
 }
 
 export function buildWriteEnvelope(input: {
+  seedSlice?: boolean;
   sessionId: string;
   token: string;
   baseUrl: string;
@@ -275,6 +276,9 @@ export function buildWriteEnvelope(input: {
     deadlineIn: urlExpiresIn(input.deadline, input.now),
     snapshotId: input.snapshotId,
     capabilities: [...STORAGE_WRITE_CAPABILITIES],
+    ...(input.seedSlice ? {
+      limits: { maxCalls: STORAGE_WRITE_SESSION_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SESSION_MAX_OBJECTS },
+    } : {}),
     maxBatch: STORAGE_SESSION_MAX_BATCH,
     partSizeBytes: STORAGE_WRITE_PART_SIZE_BYTES,
     conditionalWrites: input.conditionalWrites,
@@ -520,7 +524,7 @@ export async function mintBackupWriteSession(
   }
 
   const [job] = await db
-    .select({ orgId: backupJobs.orgId, deviceId: backupJobs.deviceId, status: backupJobs.status })
+    .select({ orgId: backupJobs.orgId, deviceId: backupJobs.deviceId, status: backupJobs.status, seedSliceKind: backupJobs.seedSliceKind })
     .from(backupJobs)
     .where(eq(backupJobs.id, input.jobId))
     .limit(1);
@@ -674,6 +678,7 @@ export async function mintBackupWriteSession(
     snapshotId: minted.snapshotId,
     sessionId: minted.sessionId,
     envelope: buildWriteEnvelope({
+      seedSlice: job.seedSliceKind != null,
       sessionId: minted.sessionId,
       token,
       baseUrl: decision.baseUrl,
@@ -712,7 +717,7 @@ export async function ensureWriteSessionLive(
     return { ok: false, status: 410, error: 'Storage session is not a write session' };
   }
   const [job] = await db
-    .select({ status: backupJobs.status, deviceId: backupJobs.deviceId, orgId: backupJobs.orgId })
+    .select({ status: backupJobs.status, deviceId: backupJobs.deviceId, orgId: backupJobs.orgId, seedSliceKind: backupJobs.seedSliceKind })
     .from(backupJobs)
     .where(eq(backupJobs.id, session.jobId))
     .limit(1);
@@ -737,6 +742,9 @@ export async function ensureWriteSessionLive(
     await revoke(session.id, KEY_ROOT_INVALID);
     return { ok: false, status: 410, error: 'The snapshot this session was writing has a storage location this server cannot read' };
   }
+  // Carry the server stamp into renew on this request only. A later run
+  // without an open series still has a slice kind.
+  session.seedSlice = job.seedSliceKind != null;
   return { ok: true, reservation };
 }
 

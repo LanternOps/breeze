@@ -69,7 +69,7 @@ type SelectionIdentity = {
   deviceId: string;
   configId: string;
   featureLinkId: string | null;
-  backupMode?: BackupModeValue;
+  backupMode?: BackupModeValue | null;
 };
 
 /**
@@ -78,7 +78,7 @@ type SelectionIdentity = {
  * inserts, so a manual request and a scheduled tick cannot both see the
  * selection idle (#13538). Its scope is the active-job scope below.
  */
-function selectionLockKey(input: SelectionIdentity, helperQueues: boolean): string {
+export function selectionLockKey(input: SelectionIdentity, helperQueues: boolean): string {
   return helperQueues
     ? `selection:${input.orgId}:${input.deviceId}:${input.configId}:${input.featureLinkId ?? 'legacy'}:${input.backupMode ?? 'legacy'}`
     : `selection:${input.orgId}:${input.deviceId}:${input.backupMode ?? 'legacy'}`;

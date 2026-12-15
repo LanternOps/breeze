@@ -205,6 +205,8 @@ export type StorageSessionRow = {
   rateObjectsAvailable: number;
   rateRefilledAt: Date;
   // Write scope only (services/backupStorageWriteSessions.ts).
+  /** Request-local, set by ensureWriteSessionLive from the bound job. */
+  seedSlice?: boolean;
   jobId?: string | null;
   reservationSnapshotId?: string | null;
   reservationGeneration?: number | null;
@@ -1277,7 +1279,7 @@ export async function resolveStorageSessionObjects(
 }
 
 export type RenewResult =
-  | { status: 200; body: { expiresAt: string; expiresIn: number } }
+  | { status: 200; body: { expiresAt: string; expiresIn: number; usage?: { calls: number; resolvedObjects: number } } }
   | { status: 429; retryAfterSeconds: number }
   | { status: 410; error: string };
 
@@ -1307,5 +1309,14 @@ export async function renewStorageSession(
   const stored = await deps.store.extendLease(session.id, target);
   if (!stored || stored.getTime() <= now.getTime()) return { status: 410, error: 'Storage session has been revoked' };
   const clamped = new Date(Math.min(stored.getTime(), session.deadline.getTime()));
-  return { status: 200, body: { expiresAt: rfc3339(clamped), expiresIn: urlExpiresIn(clamped, now) } };
+  return {
+    status: 200,
+    body: {
+      expiresAt: rfc3339(clamped),
+      expiresIn: urlExpiresIn(clamped, now),
+      ...(session.scope === 'snapshot_write' && session.seedSlice ? {
+        usage: { calls: budget.next.callCount, resolvedObjects: budget.next.resolvedObjectCount },
+      } : {}),
+    },
+  };
 }
