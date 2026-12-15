@@ -152,19 +152,32 @@ func TestNoProductionAppendOnly(t *testing.T) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || !bytes.Contains(src, []byte("openSnapshotJournalAt")) {
+		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal"))) {
 			return err
 		}
 		file, err := parser.ParseFile(files, path, src, 0)
 		if err != nil {
 			return err
 		}
+		var modeEntry *ast.FuncDecl
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "openSnapshotJournalAt" && filepath.Base(path) == "journal.go" {
+				modeEntry = fn
+			}
+		}
 		ast.Inspect(file, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
-			if !ok || len(call.Args) <= 3 {
+			if !ok {
 				return true
 			}
-			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "openSnapshotJournalAt" {
+			id, ok := call.Fun.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if id.Name == "openSpoolingJournal" && (modeEntry == nil || call.Pos() < modeEntry.Pos() || call.End() > modeEntry.End()) {
+				t.Errorf("%s: production call bypasses the append-only mode guard", files.Position(call.Pos()))
+			}
+			if id.Name == "openSnapshotJournalAt" && len(call.Args) > 3 {
 				t.Errorf("%s: production journal mode argument forbidden until H2", files.Position(call.Pos()))
 			}
 			return true
