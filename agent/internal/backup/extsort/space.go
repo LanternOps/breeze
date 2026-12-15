@@ -12,6 +12,7 @@ import (
 )
 
 var ErrDiskFull = errors.New("disk_full")
+var ErrLockBusy = errors.New("lock is held by another run")
 
 type FreeSpace func(string) (uint64, uint64, error)
 
@@ -59,13 +60,18 @@ type Dir struct {
 }
 
 func Open(path string) (*Dir, error) {
+	return OpenWithFreeSpace(path, nil)
+}
+
+// OpenWithFreeSpace applies the same free-space probe to every run write.
+func OpenWithFreeSpace(path string, free FreeSpace) (*Dir, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("relative spool directory")
 	}
 	if err := securefs.CheckPrivateDir(path); err != nil {
 		return nil, err
 	}
-	d := &Dir{path: path, files: make(map[string]bool)}
+	d := &Dir{path: path, free: free, files: make(map[string]bool)}
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return nil, err

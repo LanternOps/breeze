@@ -11,11 +11,12 @@ import (
 // dedicated private workspace under the journal's parent. The returned spool
 // owns its directory lock until Close, including when Drain is stopped early.
 type journalSpool struct {
-	dir    *extsort.Dir
-	sorted *extsort.Sorter
-	header journalHeader
-	tornAt int64
-	epoch  uint64
+	dir          *extsort.Dir
+	sorted       *extsort.Sorter
+	header       journalHeader
+	tornAt       int64
+	epoch        uint64
+	resumedBytes int64
 }
 
 func replayJournal(path, spoolDir string) (*journalSpool, error) {
@@ -35,28 +36,63 @@ func replayWithBudget(path, spoolDir string, budget int) (_ *journalSpool, err e
 			err = errors.Join(err, dir.Close())
 		}
 	}()
-	lines := dir.New(budget, walkLess)
-	// An unaware header changes the epoch for every key without rewriting
-	// earlier runs. Stable sorting preserves last-line-wins within each key.
-	r, err := scanJournal(path, func(entry journalEntryLine, raw []byte, epoch uint64) error {
-		key := journalEntryKey(entry.SnapshotFile)
-		b := walkOrder.AppendUint32(nil, uint32(len(key)))
-		b = append(b, key...)
-		b = walkOrder.AppendUint64(b, epoch)
-		return lines.Add(append(b, raw...))
-	})
+	builder := newJournalReplay(dir, budget)
+	r, err := scanJournal(path, builder.add)
 	if err != nil {
 		return nil, err
 	}
-	spool := &journalSpool{dir: dir, sorted: dir.New(budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
+	return builder.finish(r)
+}
+
+type journalReplay struct {
+	dir      *extsort.Dir
+	lines    *extsort.Sorter
+	budget   int
+	writeErr error
+}
+
+func newJournalReplay(dir *extsort.Dir, budget int) *journalReplay {
+	if budget <= 0 {
+		budget = extsort.DefaultBudget
+	}
+	budget = max(1, budget/2)
+	return &journalReplay{dir: dir, lines: dir.New(budget, walkLess), budget: budget}
+}
+
+// An unaware header changes the epoch for every key without rewriting
+// earlier runs. Stable sorting preserves last-line-wins within each key.
+func (b *journalReplay) add(entry journalEntryLine, raw []byte, epoch uint64) error {
+	key := journalEntryKey(entry.SnapshotFile)
+	record := make([]byte, 0, 12+len(key)+len(raw))
+	record = walkOrder.AppendUint32(record, uint32(len(key)))
+	record = append(record, key...)
+	record = walkOrder.AppendUint64(record, epoch)
+	b.writeErr = b.lines.Add(append(record, raw...))
+	return b.writeErr
+}
+
+func (b *journalReplay) finish(r *journalRead) (*journalSpool, error) {
+	lines := b.lines
+	spool := &journalSpool{dir: b.dir, sorted: b.dir.New(b.budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
 	var last []byte
 	emit := func() error {
 		if last == nil {
 			return nil
 		}
+		offset := 12 + len(walkKey(last))
+		if offset > len(last) {
+			return errInvalidWalkRecord
+		}
+		var entry struct {
+			Size int64 `json:"size"`
+		}
+		if err := json.Unmarshal(last[offset:], &entry); err != nil {
+			return err
+		}
+		spool.resumedBytes += entry.Size
 		return spool.sorted.Add(last)
 	}
-	err = lines.Drain(func(b []byte) error {
+	err := lines.Drain(func(b []byte) error {
 		if last != nil && string(walkKey(last)) != string(walkKey(b)) {
 			if err := emit(); err != nil {
 				return err

@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"unsafe"
 )
 
 const (
@@ -119,6 +120,7 @@ type record struct {
 type Sorter struct {
 	dir            *Dir
 	budget, charge int
+	encoded        uint64
 	maxRuns        int
 	seq            uint64
 	less           func([]byte, []byte) bool
@@ -139,20 +141,36 @@ func (s *Sorter) before(a, b record) bool {
 	return s.less(a.data, b.data) || a.seq < b.seq && !s.less(b.data, a.data)
 }
 
-// Add takes ownership of b. Its encoded length is the charge.
+// Add takes ownership of b. Charge the retained capacities of both the
+// payload and the record slice. Disk space uses only the encoded lengths.
 func (s *Sorter) Add(b []byte) error {
 	if len(b) > DefaultBudget {
 		return errors.New("oversized sort record")
 	}
-	n := max(1, len(b))
-	if s.charge > 0 && s.charge+n > s.budget {
+	const slot = int(unsafe.Sizeof(record{}))
+	need := cap(b)
+	if len(s.batch) == cap(s.batch) {
+		need += slot
+	}
+	if s.charge > 0 && need > s.budget-s.charge {
 		if err := s.Flush(); err != nil {
 			return err
 		}
 	}
+	if len(s.batch) == cap(s.batch) {
+		// Grow geometrically, clamped to the remaining budget. An
+		// oversized record gets one slot and spills immediately.
+		room := (s.budget - s.charge - cap(b)) / slot
+		extra := max(1, min(len(s.batch), room))
+		grown := make([]record, len(s.batch), len(s.batch)+extra)
+		copy(grown, s.batch)
+		s.batch = grown
+		s.charge += extra * slot
+	}
 	s.batch = append(s.batch, record{b, s.seq})
 	s.seq++
-	s.charge += n
+	s.charge += cap(b)
+	s.encoded += uint64(len(b) + headerSize)
 	if s.charge >= s.budget {
 		return s.Flush()
 	}
@@ -171,7 +189,7 @@ func (s *Sorter) Flush() error {
 		}
 	}
 	Sort(s.batch, s.before)
-	r, err := s.write(uint64(s.charge+len(s.batch)*headerSize), func(emit func(record) error) error {
+	r, err := s.write(s.encoded, func(emit func(record) error) error {
 		for _, v := range s.batch {
 			if err := emit(v); err != nil {
 				return err
@@ -185,6 +203,7 @@ func (s *Sorter) Flush() error {
 	s.runs = append(s.runs, r)
 	s.batch = nil
 	s.charge = 0
+	s.encoded = 0
 	return nil
 }
 
@@ -252,19 +271,31 @@ func checksum(h, data []byte) uint32 {
 	return crc32.Update(crc32.ChecksumIEEE(h), crc32.IEEETable, data)
 }
 
-func (s *Sorter) merge(runs []run, emit func(record) error) (err error) {
+// A directory merge can recurse into another spilled directory during
+// emit. Reopen by offset on buffer refill, so no input descriptors are
+// pinned across callbacks, however deep the walk.
+type runReader struct {
+	name   string
+	offset int64
+}
+
+func (r *runReader) Read(b []byte) (int, error) {
+	f, err := os.Open(r.name)
+	if err != nil {
+		return 0, err
+	}
+	n, err := f.ReadAt(b, r.offset)
+	if closeErr := f.Close(); closeErr != nil {
+		return 0, errors.Join(closeErr, err)
+	}
+	r.offset += int64(n)
+	return n, err
+}
+
+func (s *Sorter) merge(runs []run, emit func(record) error) error {
 	var inputs []Next[record]
 	for _, r := range runs {
-		f, e := os.Open(r.name)
-		if e != nil {
-			return e
-		}
-		defer func() {
-			if e := f.Close(); e != nil {
-				err = errors.Join(err, e)
-			}
-		}()
-		rd := bufio.NewReaderSize(f, 32<<10)
+		rd := bufio.NewReaderSize(&runReader{name: r.name}, 32<<10)
 		var h [headerSize]byte
 		inputs = append(inputs, func() (record, bool, error) {
 			if r.count == 0 {
