@@ -291,6 +291,74 @@ describe('CreateTicketPage', () => {
       expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled();
     });
 
+    it('gives up the linked device when the device options fail, so the form is not left locked', async () => {
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
+      mockDeviceInOrgB();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input).includes('includeIds=')
+        ? makeJsonResponse({ error: 'unavailable' }, false, 503)
+        : base(input, init)));
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled());
+      await screen.findByRole('option', { name: 'PC-1' });
+      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+      expect(await submittedBody()).not.toHaveProperty('deviceId');
+    });
+
+    it('accepts an upper-case device id', async () => {
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE.toUpperCase()}`);
+      mockDeviceInOrgB();
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
+      expect(await submittedBody()).toMatchObject({ deviceId: DEVICE });
+    });
+
+    it.each([
+      ['org-b', DEVICE],
+      ['org-a', undefined],
+    ])('keeps a device-only link until an organization is chosen (%s)', async (org, expected) => {
+      window.history.replaceState(null, '', `#deviceId=${DEVICE}`);
+      mockDeviceInOrgB();
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org B' });
+      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: org } });
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
+        String(url).includes(`orgId=${org}`) && String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled());
+      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(expected ?? '');
+      expect((await submittedBody()).deviceId).toBe(expected);
+    });
+
+    it('does not take the previous organization\'s options as proof when a link changes the organization', async () => {
+      // The device is in org-a's list and not in org-b. Open on org-a, then a link names org-b with that device.
+      mockOptionsApi();
+      const base = fetchMock.getMockImplementation()!;
+      let releaseOrgB: () => void = () => {};
+      const orgBHeld = new Promise<void>((resolve) => { releaseOrgB = resolve; });
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (!url.startsWith('/devices/options?')) return base(input, init);
+        const orgB = url.includes('orgId=org-b');
+        if (orgB) await orgBHeld;
+        return makeJsonResponse({
+          data: orgB ? [] : [{ id: DEVICE, hostname: 'A-PC', displayName: null, osType: 'windows', status: 'online', siteId: null, siteName: null }],
+          page: { nextCursor: null, returned: orgB ? 0 : 1, total: orgB ? 0 : 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' },
+        });
+      });
+      window.history.replaceState(null, '', '#orgId=org-a');
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'A-PC' });
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
+      act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('orgId=org-b'))).toBe(true));
+      // While org-b's options are still on the way, org-a's device must not be selected.
+      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+      releaseOrgB();
+      expect((await submittedBody()).deviceId).toBeUndefined();
+      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
+    });
+
     it('lets the user clear the prefilled device', async () => {
       window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
       mockDeviceInOrgB();
@@ -306,10 +374,11 @@ describe('CreateTicketPage', () => {
       mockDeviceInOrgB();
       render(<CreateTicketPage />);
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
-        String(url).startsWith('/devices/options?') && String(url).includes('orgId=org-a'))).toBe(true));
+        String(url).includes('orgId=org-a') && String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
       const body = await submittedBody();
       expect(body.orgId).toBe('org-a');
       expect(body).not.toHaveProperty('deviceId');
+      expect(screen.getByTestId('create-ticket-device-input')).toHaveValue('');
     });
   });
 

@@ -164,22 +164,26 @@ export default function CreateTicketPage() {
     setDeviceId('');
   }, [orgId]);
 
-  // Select the linked device once the options for the current organization
-  // contain it. The options hook reports an id it could not find as
-  // 'truncated' (which also keeps submit blocked until then): the device is
-  // then not in this organization, and the field is cleared rather than left
-  // on an earlier choice. Other states may still describe the previous query,
-  // so they decide nothing.
+  // Resolve the linked device against the current organization's options:
+  // - 'ready' or 'truncated' with the id present selects it;
+  // - 'truncated' without it means the device is not in this organization (the
+  //   hook's state for an id it could not find, which also keeps submit
+  //   blocked until now), so the field is cleared rather than left on an
+  //   earlier choice;
+  // - 'error' gives the link up, so the field does not stay locked.
+  // 'loading' and 'stale' still show the previous query's options and decide
+  // nothing. In the pass where the organization changes, even the state is
+  // the previous organization's, so that pass is skipped.
   const linkedDeviceOrg = useRef(orgId);
   useEffect(() => {
     if (linkedDeviceOrg.current !== orgId) {
-      // In this pass the options are still those of the previous organization.
       linkedDeviceOrg.current = orgId;
       return;
     }
     if (!orgId || !linkedDeviceId) return;
-    const found = deviceOptions.options.some((d) => d.id === linkedDeviceId);
-    if (!found && deviceOptions.state !== 'truncated') return;
+    const state = deviceOptions.state;
+    const found = (state === 'ready' || state === 'truncated') && deviceOptions.options.some((d) => d.id === linkedDeviceId);
+    if (!found && state !== 'truncated' && state !== 'error') return;
     setDeviceId(found ? linkedDeviceId : '');
     setLinkedDeviceId('');
   }, [orgId, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
