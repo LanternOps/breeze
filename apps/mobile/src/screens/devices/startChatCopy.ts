@@ -37,10 +37,17 @@ const refusals: Record<AssistStartRefusal, string> = {
   recipient_changed: 'The available accounts changed. Check the OS account and try again.',
   no_permission: 'You do not have permission to start a chat on this device.',
   rate_limited: 'You have started too many chats. Wait a minute and try again.',
+  device_unreachable: 'This device can’t be reached right now, so nobody on it would see a request. Try again when it is back in service.',
 };
 
 export function refusalCopy(reason: AssistStartRefusal): string {
-  return refusals[reason];
+  // A newer server can send a reason this build has no sentence for.
+  return refusals[reason] ?? 'Start chat is not available on this device.';
+}
+
+/** "Signed in now" never sits next to the offline sentence. */
+export function accountLabel(account: { displayName: string; signedInNow?: boolean }, offline: boolean): string {
+  return account.signedInNow && !offline ? `${account.displayName} · ${chatCopy.signedIn}` : account.displayName;
 }
 
 export function loadErrorCopy(error: unknown): string {

@@ -95,11 +95,11 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 
 [Start chat](/features/endpoint-messaging/) creates a Breeze Assist request and a ticket in the device's organization, assigned to the caller. Use an interactive user session with `endpoint_messages:send` and `tickets:write`. The POST also requires multi-factor authentication.
 
-1. Call `GET /devices/:id/assist-recipients`. A successful lookup returns `{ available: true, recipients: [{ ref, displayName, signedInNow?, openRequests: [{ ticketId, number, subject }] }] }`. The list covers eligible OS accounts that used Breeze Assist on the device in the last 30 days, with signed-in accounts first.
+1. Call `GET /devices/:id/assist-recipients`. A successful lookup returns `{ available: true, recipients: [{ ref, displayName, signedInNow?, openRequests: [{ ticketId, number, subject }] }] }`. The list covers eligible OS accounts that used Breeze Assist on the device in the last 30 days, with signed-in accounts first. `signedInNow` is present only while the device is online.
 2. Send `POST /devices/:id/assist-requests` with JSON `{ recipientRef, subject, message, clientNonce }`. Pass the chosen account's opaque `ref` as `recipientRef`. Supply a subject of up to 120 characters (use an empty string to derive it from the message), a message of 1 to 10,000 characters and a new UUID for `clientNonce`.
 3. A new request returns `201 { ticketId, ticketNumber, requestId, commentId, created: true }`. The message is the first public comment. Retry the same submission with the same nonce to get the original IDs and `200` with `created: false`.
 
-When Start chat is unavailable, the lookup returns `200 { available: false, reason, recipients: [] }`. The `reason` is `no_permission`, `requests_off`, `messaging_off`, `agent_unsupported` or `no_recipient`.
+When Start chat is unavailable, the lookup returns `200 { available: false, reason, recipients: [] }`. The `reason` is `no_permission`, `requests_off`, `messaging_off`, `agent_unsupported`, `device_unreachable` (the device is quarantined, decommissioned or its agent is suspended, so Breeze Assist cannot receive a request; an offline device stays available) or `no_recipient` (no eligible account). Treat an unknown `reason` as unavailable.
 
 | Status | Start chat `error` | Meaning |
 |---|---|---|
@@ -108,6 +108,7 @@ When Start chat is unavailable, the lookup returns `200 { available: false, reas
 | `409` | `requests_off`, `messaging_off`, `agent_unsupported` | The POST rechecks request availability, endpoint messaging and agent support. |
 | `409` | `recipient_changed` | The server rechecked the account at submission and could no longer match it. Fetch the recipients again. |
 | `409` | `nonce_conflict` | The nonce conflicts with a previous submission on this device. |
+| `409` | `device_unreachable` | The device stopped being reachable by Breeze Assist before the request was created. Nothing was created. A retry of a request that was already created still returns it. |
 | `429` | `rate_limited` | The caller exceeded the start limit. |
 
 `POST /endpoint-messages/conversations` refuses new ticket-less chats with `409 { error: "chat_retired" }`. Replaying an existing conversation ID for the same device and caller still returns `200`. Read earlier chats with `GET /endpoint-messages/conversations?deviceId=<uuid>` (`hasText` indicates whether message text remains) and `GET /endpoint-messages/conversations/:id`.

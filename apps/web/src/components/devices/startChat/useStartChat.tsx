@@ -82,7 +82,9 @@ export function useStartChat(): {
       if (!entry || entry.loading) return { loading: true };
       const { reason } = entry;
       if (!reason || reason === 'no_recipient' || reason === 'recipient_changed') return { loading: false };
-      return { loading: false, disabledReason: t(/* i18n-dynamic */ `devices:startChat.reasons.${reason}`) };
+      return { loading: false, disabledReason: t(/* i18n-dynamic */ `devices:startChat.reasons.${reason}`, {
+        defaultValue: t('devices:startChat.unavailable'),
+      }) };
     },
   };
 }

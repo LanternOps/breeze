@@ -18,6 +18,7 @@
     "maybeSent": "Es posible que tu envío anterior ya haya creado un ticket. Revisa las solicitudes abiertas de arriba antes de volver a enviar el mensaje.",
     "accountsChanged": "Las cuentas del sistema operativo de este dispositivo cambiaron. Vuelve a elegir una cuenta. Tu mensaje se conserva.",
     "loadFailed": "No se pudieron cargar las cuentas de este dispositivo.",
+    "unavailable": "Iniciar chat no está disponible en este dispositivo.",
     "retry": "Reintentar",
     "retryJoin": "Volver a intentar unirse",
     "created": "Se creó {{number}}",
@@ -27,7 +28,8 @@
       "agent_unsupported": "El agente de este dispositivo es demasiado antiguo para admitir solicitudes.",
       "no_recipient": "Nadie ha usado Breeze Assist en este dispositivo en los últimos 30 días.",
       "no_permission": "No tienes permiso para iniciar un chat.",
-      "rate_limited": "Se iniciaron demasiados chats. Vuelve a intentarlo en un minuto."
+      "rate_limited": "Se iniciaron demasiados chats. Vuelve a intentarlo en un minuto.",
+      "device_unreachable": "No se puede contactar con este dispositivo en este momento, así que nadie en él vería una solicitud. Vuelve a intentarlo cuando vuelva a estar en servicio."
     }
   },
   "timeSync": {
