@@ -1607,7 +1607,9 @@ table. Order and treatment (amended 2026-12-12, #13867):
    `GET /devices/management-posture/devices` is pinned for partner, organization, site-restricted and
    out-of-scope callers in `deviceListManagementPosture.integration.test.ts`, and the plan work of every
    sort and filter in `deviceListManagementPostureQueryWork.integration.test.ts`. `scannedAt` is ISO
-   8601 UTC (the drill-down returns `collectedAt` as stored) and null when unparseable. No C6 benchmark
+   8601 UTC (the drill-down returns `collectedAt` as stored) and null unless it is an ISO date-time with a
+   zone. Entries match in strict, silent jsonpath mode: a stored shape the ingest schema refuses (nested
+   arrays, a non-array category, a non-string name) matches nothing and never fails the request. No C6 benchmark
    case was added in this PR (the benchmark script is shared with the parallel projection PRs); whether
    one is wanted for a value read from the row itself is open for the owner.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
