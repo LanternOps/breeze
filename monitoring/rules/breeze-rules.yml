@@ -512,6 +512,40 @@ groups:
           summary: "Alert processing backlog detected"
           description: "{{ $value }} alerts waiting to be processed"
 
+      # Cleanup normally runs every six hours. Allow an hour of scheduling
+      # drift and cover both split workers and combined API deployments.
+      - alert: BackupGcUnitBlocked
+        expr: |
+          sum by (job, reason) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="blocked"}[7h])
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup garbage collection blocked on {{ $labels.job }}"
+          description: "At least one backup sweep unit was blocked in the last 7 hours ({{ $labels.reason }}). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+
+      # Other identities can sweep on the same job. Allow two hours of drift
+      # for daily cleanup and keep storage identities out of metric labels.
+      - alert: BackupGcUnitDeferred
+        expr: |
+          sum by (job) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="deferred",reason="fence_unresolved"}[26h])
+          ) > 0
+        # One increment stays visible for nearly the entire lookback.
+        for: 26h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup garbage collection deferred on {{ $labels.job }}"
+          description: >-
+            Reclamation is halted on at least one storage identity behind an unresolved erasure fence.
+            Find the identity in the API/worker log and Sentry event by searching for
+            "[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred" or
+            "[BackupGC] Erasure-fenced snapshot has no single readable key root, all deletes on this identity deferred".
+            The deferral clears when the fenced snapshot's manifest becomes readable or the fence rows are fixed.
+
       - alert: BackupDispatchFailuresDetected
         expr: |
           increase(breeze_backup_dispatch_failures_total{job=~"breeze-api.*"}[15m]) > 0

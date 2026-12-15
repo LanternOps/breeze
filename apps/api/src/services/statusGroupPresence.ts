@@ -125,13 +125,25 @@ function redisOrNull(): Redis | null {
 
 interface PresenceRead { generation: string | null; absent: boolean }
 
-async function readPresence(redis: Redis, orgId: string): Promise<PresenceRead> {
-  const results = await redis.pipeline()
-    .mget(generationKey(orgId), absenceKey(orgId))
-    .zcount(inFlightKey(orgId), Date.now(), '+inf')
-    .exec();
-  if (!results) throw new Error('presence pipeline returned no results');
+/** Run a MULTI; an aborted one (null EXEC) or a failed command is an error, never an empty success. */
+async function execAtomic(batch: ReturnType<Redis['multi']>): Promise<Array<[Error | null, unknown]>> {
+  const results = await batch.exec();
+  if (!results) throw new Error('Redis MULTI was aborted (EXEC returned null)');
   for (const [error] of results) if (error) throw error;
+  return results;
+}
+
+/**
+ * The generation, the marker and the in-flight count in ONE atomic read. A
+ * plain pipeline is not enough: another client's MULTI (an evaluation's end,
+ * which replaces the generation and leaves the in-flight set) could run
+ * between the MGET and the ZCOUNT, so the check would pair the old generation
+ * and marker with the new, empty in-flight set and believe an obsolete absence.
+ */
+async function readPresence(redis: Redis, orgId: string): Promise<PresenceRead> {
+  const results = await execAtomic(redis.multi()
+    .mget(generationKey(orgId), absenceKey(orgId))
+    .zcount(inFlightKey(orgId), Date.now(), '+inf'));
   const [generation, marker] = results[0]![1] as Array<string | null>;
   const inFlight = Number(results[1]![1]);
   return {
@@ -234,11 +246,9 @@ async function endEvaluation(orgId: string, evaluationId: string): Promise<void>
     }
     // In this order: the new generation is in place before the evaluation
     // stops counting as in flight.
-    const results = await redis.multi()
+    await execAtomic(redis.multi()
       .set(generationKey(orgId), randomUUID(), 'EX', GENERATION_TTL_SECONDS)
-      .zrem(inFlightKey(orgId), evaluationId)
-      .exec();
-    for (const [error] of results ?? []) if (error) throw error;
+      .zrem(inFlightKey(orgId), evaluationId));
   } catch (error) {
     report('invalidate', orgId, 'end of evaluation not recorded', error);
   }
@@ -264,13 +274,11 @@ export async function beginStatusGroupEvaluation(orgId: string): Promise<void> {
       return;
     }
     const now = Date.now();
-    const results = await redis.multi()
+    await execAtomic(redis.multi()
       .set(generationKey(orgId), randomUUID(), 'EX', GENERATION_TTL_SECONDS)
       .zremrangebyscore(inFlightKey(orgId), '-inf', now)
       .zadd(inFlightKey(orgId), now + IN_FLIGHT_TTL_MS, evaluationId)
-      .pexpire(inFlightKey(orgId), IN_FLIGHT_TTL_MS)
-      .exec();
-    for (const [error] of results ?? []) if (error) throw error;
+      .pexpire(inFlightKey(orgId), IN_FLIGHT_TTL_MS));
   } catch (error) {
     report('invalidate', orgId, 'invalidation failed', error);
   }

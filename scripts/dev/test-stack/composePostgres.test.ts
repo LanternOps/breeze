@@ -27,6 +27,7 @@ type RenderedService = {
   image: string;
   environment?: Record<string, string>;
   tmpfs?: string[];
+  healthcheck?: { test?: string[] };
 };
 
 function renderPostgresTest(overrides: Record<string, string | undefined>): RenderedService {
@@ -52,6 +53,11 @@ describe('docker-compose.test.yml postgres-test service', () => {
   it('takes its image from BREEZE_TEST_PG_IMAGE', () => {
     expect(renderPostgresTest({ BREEZE_TEST_PG_IMAGE: 'pgvector/pgvector:pg18' }).image)
       .toBe('pgvector/pgvector:pg18');
+  }, DOCKER_SPAWN_TIMEOUT_MS);
+
+  it('waits for the TCP server, excluding the temporary socket-only database', () => {
+    const svc = renderPostgresTest({});
+    expect(svc.healthcheck?.test).toEqual(['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U breeze_test -d breeze_test']);
   }, DOCKER_SPAWN_TIMEOUT_MS);
 
   it.each([
