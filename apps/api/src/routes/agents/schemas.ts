@@ -623,6 +623,12 @@ export const heartbeatSchema = z.object({
     observedAt: z.string().datetime({ offset: true }),
     errorCode: z.string().min(1).max(128).regex(/^[a-z0-9_]+$/).optional().catch(undefined),
   }).optional().catch(undefined),
+  // #12321 — the agent's BitLocker restart events, at most 20 per beat. Each
+  // item is validated on its own by services/restartBitLockerEvents.ts, so a
+  // malformed event with a readable id is acknowledged with a rejection
+  // receipt instead of blocking the agent's queue. A malformed array drops
+  // this field alone; the agent resends.
+  restartBitLockerEvents: z.array(z.unknown()).max(20).optional().catch(undefined),
   // Migration-banner Task 2 — self-reported install edition + whether the
   // agent believes it needs to migrate hosted↔self-host. Since #4072 this is
   // NOT merely informational: a reported edition is the capability signal

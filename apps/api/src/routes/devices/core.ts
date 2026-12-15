@@ -333,6 +333,9 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // breeze_cascade_device_org_id() trigger then restamps both tables, so this
   // loop's UPDATE normally matches nothing.
   'endpoint_message_deliveries', 'endpoint_message_receipts',
+  // BitLocker restart event receipts (#12321): restamped by
+  // breeze_cascade_device_org_id() with the device.
+  'restart_bitlocker_event_receipts',
   'fleet_finding_devices',
   'group_membership_log',
   'huntress_agents', 'huntress_incidents', 'hyperv_vms', 'local_vaults',
