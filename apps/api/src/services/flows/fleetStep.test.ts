@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   groups: vi.fn(),
   inRunOrg: vi.fn(),
   refused: vi.fn(),
+  claim: vi.fn(),
 }));
 
 vi.mock('../../db', () => ({
@@ -26,6 +27,7 @@ vi.mock('./builtins/runScriptOnTargets', async (orig) => ({ ...(await orig<objec
 vi.mock('./builtins/fleetTargets', () => ({ resolveDeviceIdsInRunOrg: m.inRunOrg, resolveTargetsOnce: vi.fn(), resolveFleetFilterOnce: vi.fn() }));
 vi.mock('./flowTriggerMetrics', () => ({ recordFleetStepAiCeilingRefused: m.refused }));
 vi.mock('../actionIntents/runScriptSnapshot', async (orig) => ({ ...(await orig<object>()), buildRunScriptSnapshot: m.snapshot }));
+vi.mock('./quietPeriod', () => ({ claimFlowDevices: m.claim }));
 vi.mock('./fleetGroups', () => ({ loadDynamicGroupDefinitions: m.groups }));
 
 import { FLEET_MAX_TARGETS, type FlowDocumentV1 } from '@breeze/shared';
@@ -88,7 +90,7 @@ function deps(b: FleetStepDeps['binding']): FleetStepDeps & { park: ReturnType<t
 }
 
 beforeEach(() => {
-  for (const k of ['select', 'execute', 'snapshot', 'groups', 'inRunOrg', 'refused'] as const) m[k].mockReset();
+  for (const k of ['select', 'execute', 'snapshot', 'groups', 'inRunOrg', 'refused', 'claim'] as const) m[k].mockReset();
   m.inRunOrg.mockImplementation(async (_run: unknown, wanted: string[]) => wanted.map((d) => ({ id: d, hostname: `h${d.slice(-3)}`, name: 'n' })));
   m.groups.mockResolvedValue({});
   m.snapshot.mockResolvedValue({ kind: 'snapshot', snapshot: snap(), scope: { s: 1 }, scriptRow: { id: SCRIPT, row: true } });
@@ -372,5 +374,189 @@ describe('fleetTargetNote (what the approver reads)', () => {
     const note = fleetTargetNote(summary({ count: 500, sampleHostnames: Array.from({ length: 5 }, () => 'h'.repeat(255)) }));
     expect(note.length).toBeLessThanOrEqual(600);
     expect(note).toMatch(/"h{62}…"\.$/);
+  });
+});
+
+describe('executeFleetStep — document v2: covered devices and a webhook\'s device path (#13824)', () => {
+  const V2 = {
+    version: 2, name: 'x', quietPeriodMinutes: 60, steps: [STEP],
+    triggers: [{ id: '11111111-1111-4111-8111-000000000001', kind: 'webhook', auth: 'hmac', devicePath: 'body.devices' }],
+  };
+  const v2Input = (run: Record<string, unknown> = {}, definition: unknown = V2): StepExecutionInput => {
+    const i = input({ dedupeKey: 'schedule:t:k', ...run });
+    return { ...i, version: { ...i.version, definition } } as StepExecutionInput;
+  };
+  const selected = (...ids: string[]) => m.select.mockResolvedValue({ kind: 'set', requested: ids, found: ids, warnings: ['w1'] });
+  const claims = (covered: string[] = []) => {
+    const release = vi.fn(async () => {});
+    m.claim.mockImplementation(async (c: { deviceIds: string[] }) => ({
+      allowed: c.deviceIds.filter((d) => !covered.includes(d)),
+      covered: c.deviceIds.filter((d) => covered.includes(d)).map((deviceId) => ({ deviceId, by: 'event:e1' })),
+      release,
+    }));
+    return release;
+  };
+  const webhookRun = (onlyDeviceIds?: unknown) => ({
+    triggerKind: 'webhook', triggeredVia: 'webhook', preApprovalsHonored: false,
+    triggerPayload: { kind: 'webhook', webhook: { deliveryId: null, receivedAt: 'x', ...(onlyDeviceIds === undefined ? {} : { onlyDeviceIds }) } },
+  });
+
+  it('a v1 publication claims nothing', async () => {
+    selected(id(1));
+    await executeFleetStep(v2Input({}, { version: 1, name: 'x', trigger: { type: 'manual' }, steps: [STEP] }), rendered, ctx, deps(null));
+    expect(m.claim).not.toHaveBeenCalled();
+  });
+
+  it('parks only the devices no other run has, claimed under the run\'s dedupe key', async () => {
+    selected(id(1), id(2), id(3));
+    claims([id(2)]);
+    const d = deps(null);
+    await executeFleetStep(v2Input(), rendered, ctx, d);
+    expect(m.claim).toHaveBeenCalledWith({ flowId: 'flow-1', orgId: ORG, token: 'schedule:t:k', deviceIds: [id(1), id(2), id(3)], quietMinutes: 60, now: expect.any(Date) });
+    expect(d.park.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(1), id(3)] });
+    expect(d.park.mock.calls[0]![1]).toMatchObject({ count: 2, covered: 1 });
+  });
+
+  it('claims as of the instant the run was triggered, so an hourly schedule is not covered by its previous slot', async () => {
+    selected(id(1));
+    claims();
+    await executeFleetStep(v2Input({ triggerPayload: { kind: 'schedule', firedAt: '2026-12-15T06:00:00.000Z' } }), rendered, ctx, deps(null));
+    expect(m.claim.mock.calls[0]![0].now).toEqual(new Date('2026-12-15T06:00:00.000Z'));
+  });
+
+  it.each([[undefined], ['not a date'], ['2999-01-01T00:00:00.000Z']])('a trigger instant that cannot be used (%s) falls back to now', async (firedAt) => {
+    selected(id(1));
+    claims();
+    const before = Date.now();
+    await executeFleetStep(v2Input({ triggerPayload: { kind: 'schedule', firedAt } }), rendered, ctx, deps(null));
+    const now = (m.claim.mock.calls[0]![0].now as Date).getTime();
+    expect(now).toBeGreaterThanOrEqual(before);
+    expect(now).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('every device covered: the step completes with no device and says why', async () => {
+    selected(id(1), id(2));
+    claims([id(1), id(2)]);
+    const d = deps(null);
+    const out = await executeFleetStep(v2Input(), rendered, ctx, d);
+    expect(d.park).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ kind: 'completed', output: { count: 0, dispatchedDeviceIds: [] } });
+    const warnings = (out as unknown as { output: { warnings: string[] } }).output.warnings;
+    expect(warnings[0]).toBe('w1');
+    expect(warnings[1]).toMatch(/2 devices .*60 minutes/);
+  });
+
+  it('a pre-approved step dispatches the uncovered devices, and the cap is judged on the whole target', async () => {
+    selected(id(1), id(2), id(3));
+    claims([id(1), id(2)]);
+    const ok = await executeFleetStep(v2Input(), rendered, ctx, deps(binding(3)));
+    expect(ok.kind).toBe('completed');
+    expect(m.snapshot.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(3)] });
+    expect(m.execute.mock.calls[0]![2]).toMatchObject({ deviceIds: [id(3)] });
+
+    const release = claims([id(1), id(2)]);
+    m.execute.mockClear();
+    const over = await executeFleetStep(v2Input(), rendered, ctx, deps(binding(2)));
+    expect(over).toMatchObject({ kind: 'failed', code: 'binding_drift' });
+    expect(m.execute).not.toHaveBeenCalled();
+    // Nothing ran, so the devices are free for the next trigger.
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives its devices back when no approval request could be made, and keeps them while one waits', async () => {
+    selected(id(1));
+    const release = claims();
+    await executeFleetStep(v2Input(), rendered, ctx, deps(null));
+    expect(release).not.toHaveBeenCalled();
+    const d = deps(null);
+    d.park.mockResolvedValue({ kind: 'failed', code: 'no_eligible_approvers', message: 'x', policy: true });
+    await executeFleetStep(v2Input(), rendered, ctx, d);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read that throws before dispatch gives its devices back', async () => {
+    selected(id(1));
+    const release = claims();
+    m.snapshot.mockRejectedValue(new Error('db down'));
+    await expect(executeFleetStep(v2Input(), rendered, ctx, deps(binding()))).rejects.toThrow('db down');
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['tool_blocked', 1],
+    ['reference_not_owned', 1],
+    ['script_dispatch_failed', 0],
+    ['cancelled', 0],
+  ])('a pre-approved step that ends %s gives its devices back %s time(s): only when nothing was dispatched', async (code, times) => {
+    selected(id(1));
+    const release = claims();
+    m.execute.mockResolvedValue({ kind: 'failed', code, message: 'x', policy: true });
+    await executeFleetStep(v2Input(), rendered, ctx, deps(binding()));
+    expect(release).toHaveBeenCalledTimes(times);
+  });
+
+  it.each([['manual', 'ui'], ['manual', 'ai_tool'], ['tool', 'ai_agent']])('a run started on demand (%s/%s) is never held back, but holds its devices', async (triggerKind, triggeredVia) => {
+    selected(id(1), id(2));
+    claims([id(1)]);
+    const d = deps(null);
+    await executeFleetStep(v2Input({ triggerKind, triggeredVia }), rendered, ctx, d);
+    expect(m.claim).toHaveBeenCalledTimes(1);
+    expect(d.park.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(1), id(2)] });
+  });
+
+  it('a claim that cannot be decided fails the step before anything is dispatched', async () => {
+    selected(id(1));
+    m.claim.mockRejectedValue(new Error('Redis is unavailable'));
+    const d = deps(binding());
+    const out = await executeFleetStep(v2Input(), rendered, ctx, d);
+    expect(out).toMatchObject({ kind: 'failed', code: 'step_failed', policy: false });
+    expect(m.execute).not.toHaveBeenCalled();
+    expect(d.park).not.toHaveBeenCalled();
+  });
+
+  it('a webhook payload can narrow the run to devices already in a step\'s target and never widen it', async () => {
+    claims();
+    selected(id(1), id(2), id(3));
+    const d = deps(null);
+    await executeFleetStep(v2Input(webhookRun([id(2), id(9)])), rendered, ctx, d);
+    // id(9) is not in the target: naming it adds nothing.
+    expect(d.park.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(2)] });
+    expect(m.claim.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(2)] });
+  });
+
+  it('a payload that names only devices outside the target, or none, runs on no device', async () => {
+    claims();
+    for (const only of [[id(9)], [], 'not-a-list']) {
+      selected(id(1));
+      const d = deps(null);
+      const out = await executeFleetStep(v2Input(webhookRun(only)), rendered, ctx, d);
+      expect(d.park).not.toHaveBeenCalled();
+      expect(out).toMatchObject({ kind: 'completed', output: { count: 0 } });
+    }
+  });
+
+  it('a payload without the path runs on the whole target; another trigger\'s run is never narrowed', async () => {
+    claims();
+    selected(id(1), id(2));
+    const a = deps(null);
+    await executeFleetStep(v2Input(webhookRun()), rendered, ctx, a);
+    expect(a.park.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(1), id(2)] });
+    const b = deps(null);
+    await executeFleetStep(v2Input({ triggerPayload: webhookRun([id(1)]).triggerPayload }), rendered, ctx, b);
+    expect(b.park.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(1), id(2)] });
+  });
+
+  it('quiet period 0 still narrows a webhook run and claims nothing', async () => {
+    selected(id(1), id(2));
+    const d = deps(null);
+    await executeFleetStep(v2Input(webhookRun([id(1)]), { ...V2, quietPeriodMinutes: 0 }), rendered, ctx, d);
+    expect(m.claim).not.toHaveBeenCalled();
+    expect(d.park.mock.calls[0]![0]).toMatchObject({ deviceIds: [id(1)] });
+  });
+
+  it('the approver is told how many devices were left out', () => {
+    const s: FleetTargetSummary = { count: 2, idsHash: 'abc', selector: 'target', sampleHostnames: [], covered: 3 };
+    expect(fleetTargetNote(s)).toContain('3 devices left out: another run of this flow has them.');
+    expect(fleetTargetNote({ ...s, covered: 0 })).not.toContain('left out');
   });
 });

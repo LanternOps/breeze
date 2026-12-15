@@ -460,7 +460,7 @@ describe('evaluateDeviceGroupMemberships (job shape)', () => {
     matchByGroup({ g1: true, g2: true, g3: true });
     captureWrites();
     await run();
-    expect(events.slice(0, 5)).toEqual(['deviceLock', 'match:g1', 'match:g2', 'match:g3', 'exportLock']);
+    expect(events.slice(0, 6)).toEqual(['deviceLock', 'advisory', 'match:g1', 'match:g2', 'match:g3', 'exportLock']);
     expect(events.filter((e) => e.startsWith('match:'))).toHaveLength(3);
     expect(mocks.exportLock).toHaveBeenCalledTimes(1);
     expect(mocks.exportLock).toHaveBeenCalledWith(ORG);
@@ -555,7 +555,7 @@ describe('evaluateDeviceGroupMemberships (job shape)', () => {
     matchByGroup({ g1: true, 'ref:g1': false });
     captureWrites({ deleted: ['g0-excludes'] });
     const summary = await run();
-    expect(events.filter((e) => e !== 'deviceLock')).toEqual(['match:g1', 'exportLock', 'insert:g1', 'match:ref:g1', 'delete']);
+    expect(events.filter((e) => e !== 'deviceLock')).toEqual(['advisory', 'match:g1', 'exportLock', 'insert:g1', 'match:ref:g1', 'delete']);
     expect(summary).toEqual({ evaluatedGroups: 2, added: 1, removed: 1 });
   });
 
@@ -566,7 +566,7 @@ describe('evaluateDeviceGroupMemberships (job shape)', () => {
     matchByGroup({ g1: true, g2: false, 'ref:g1': true });
     captureWrites();
     await run();
-    expect(events.filter((e) => e !== 'deviceLock')).toEqual(['match:g1', 'match:g2', 'exportLock', 'insert:g1', 'match:ref:g1', 'insert:g2']);
+    expect(events.filter((e) => e !== 'deviceLock')).toEqual(['advisory', 'match:g1', 'match:g2', 'exportLock', 'insert:g1', 'match:ref:g1', 'insert:g2']);
   });
 
   it('a deferred group whose filter fails: created mode aggregates over every planned group, changed mode throws it', async () => {

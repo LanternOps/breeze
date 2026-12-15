@@ -278,6 +278,8 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Endpoint messaging (#8742 W02): receipts before deliveries (receipts ->
   // deliveries FK, ON DELETE CASCADE either way).
   'endpoint_message_receipts', 'endpoint_message_deliveries',
+  // BitLocker restart event receipts (#12321).
+  'restart_bitlocker_event_receipts',
   // Endpoint live chat (#8743 W03): messages before conversations (messages ->
   // conversations FK, ON DELETE CASCADE either way).
   'endpoint_conversation_messages', 'endpoint_conversations',

@@ -9,11 +9,13 @@
  * `status = 'approved'` alone. Readers:
  *
  *  - `patchEligibility.ts` (ring-aware; scope = the device's ring)
- *  - `routes/devices/patches.ts` manual-install gate (ring-agnostic)
+ *  - `readManualInstallApprovedPatchIds` below: the manual-install gate of
+ *    `routes/devices/patches.ts` and of `POST /patches/install` (ring-agnostic)
  *  - `vulnerabilityRemediation.ts` (ring-agnostic)
  */
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../db';
+import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
 import { patchApprovals } from '../db/schema';
 
 export interface ManualDecisionRow {
@@ -87,6 +89,22 @@ export function selectManualDecisionRows(partnerId: string, patchIds: string[]) 
         inArray(patchApprovals.status, ['approved', 'rejected']),
       ),
     );
+}
+
+/**
+ * The patches a technician may install by hand for this partner: the latest
+ * manual decision in any ring is an approval. One rule for the device's own
+ * install and the bulk install.
+ *
+ * `patch_approvals` is partner-axis RLS; an organization-scoped caller reads it
+ * through the own-partner SELECT branch, on its own connection (#7647).
+ * `partnerId` must be server-derived from an access-checked device's
+ * organization, never client-supplied.
+ */
+export async function readManualInstallApprovedPatchIds(partnerId: string, patchIds: string[]): Promise<Set<string>> {
+  if (patchIds.length === 0) return new Set();
+  const rows = await readOwnPartnerAxisRows(partnerId, () => selectManualDecisionRows(partnerId, patchIds));
+  return resolveLatestManualDecisions(rows, 'any').approved;
 }
 
 /**

@@ -43,8 +43,10 @@ import {
   sites,
 } from '../../db/schema';
 import { jsTrimSql, softwareVersionKeySql } from '../filterEngine';
+import { listKeyId, listKeyValue } from './candidates';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
+import type { CompiledProjectionSortKey } from './projections/compile';
 
 /** The alias of the lateral join a `custom.<key>` sort adds to the page statement. */
 export const CUSTOM_SORT_ALIAS = 'list_sort_custom';
@@ -177,6 +179,12 @@ export interface DeviceListOrder {
   orderBy: SQL[];
   /** A `LEFT JOIN LATERAL ... ON true` the page statement adds, when the sort needs one. */
   lateralJoin?: SQL;
+  /**
+   * The statement that reads the sort value over the matching devices
+   * (`candidates.ts`). When set, `orderBy` reads `list_keys` and the page is
+   * cut from it, not from `devices`.
+   */
+  candidateKeys?: SQL;
 }
 
 export interface DeviceListTieBreak {
@@ -187,8 +195,8 @@ export interface DeviceListTieBreak {
 
 const direction = (dir: DeviceListSortDir): SQL => sql.raw(dir === 'desc' ? 'DESC NULLS LAST' : 'ASC NULLS LAST');
 
-/** A sort key of a projection the request includes, with the join its value reads. */
-export type DeviceListProjectionSortKeys = Readonly<Record<string, { expr: SQL; lateralJoin: SQL }>>;
+/** A sort key of a projection the request includes, with what its value reads. */
+export type DeviceListProjectionSortKeys = Readonly<Record<string, CompiledProjectionSortKey>>;
 
 /**
  * The ORDER BY terms. With no sort, the natural order (display name, else
@@ -202,14 +210,18 @@ export function buildDeviceListOrder(
   projectionKeys: DeviceListProjectionSortKeys = {},
 ): DeviceListOrder {
   const dir = sort?.dir ?? 'asc';
-  const ties = [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
-    sql`${tieBreak.id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
+  const tiesOn = (id: SQL): SQL[] => [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
+    sql`${id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
+  const ties = tiesOn(tieBreak.id);
 
   if (!sort) return { orderBy: [sql`${nameExpr()} ASC NULLS LAST`, ...ties] };
 
   if (Object.prototype.hasOwnProperty.call(projectionKeys, sort.key)) {
-    const { expr, lateralJoin } = projectionKeys[sort.key]!;
-    return { lateralJoin, orderBy: [sql`${expr} ${direction(sort.dir)}`, ...ties] };
+    const key = projectionKeys[sort.key]!;
+    if (key.candidateKeys) {
+      return { candidateKeys: key.candidateKeys, orderBy: [sql`${listKeyValue()} ${direction(sort.dir)}`, ...tiesOn(listKeyId())] };
+    }
+    return { lateralJoin: key.lateralJoin, orderBy: [sql`${key.expr} ${direction(sort.dir)}`, ...ties] };
   }
   if ((DEVICE_LIST_PROJECTION_SORT_KEYS as readonly string[]).includes(sort.key)) {
     throw invalidListQuery(`Sort key ${sort.key} needs its projection in include`, ['sort', 'key']);

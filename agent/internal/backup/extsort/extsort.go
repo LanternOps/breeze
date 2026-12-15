@@ -271,8 +271,8 @@ func checksum(h, data []byte) uint32 {
 }
 
 // A directory merge can recurse into another spilled directory during
-// emit. Reopen by offset on buffer refill, so no input descriptors are
-// pinned across callbacks, however deep the walk.
+// emit. Nested merges that exceed the workspace descriptor budget reopen
+// by offset on refill, however deep the walk.
 type runReader struct {
 	dir    *Dir
 	name   string
@@ -292,10 +292,35 @@ func (r *runReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (s *Sorter) merge(runs []run, emit func(record) error) error {
+func (s *Sorter) merge(runs []run, emit func(record) error) (err error) {
+	// Share a MaxRuns descriptor budget between merges in the same
+	// workspace. Keep the inputs open across callbacks whenever they
+	// fit, including a join of several small sorts.
+	nfiles := int64(len(runs))
+	hold := s.dir.readers.Add(nfiles) <= MaxRuns
+	if hold {
+		defer s.dir.readers.Add(-nfiles)
+	} else {
+		s.dir.readers.Add(-nfiles)
+	}
 	var inputs []Next[record]
 	for _, r := range runs {
-		rd := bufio.NewReaderSize(&runReader{dir: s.dir, name: r.name}, 32<<10)
+		var input io.Reader
+		if hold {
+			f, openErr := s.dir.open(r.name)
+			if openErr != nil {
+				return openErr
+			}
+			defer func() {
+				if closeErr := f.Close(); closeErr != nil {
+					err = errors.Join(err, closeErr)
+				}
+			}()
+			input = f
+		} else {
+			input = &runReader{dir: s.dir, name: r.name}
+		}
+		rd := bufio.NewReaderSize(input, 32<<10)
 		var h [headerSize]byte
 		inputs = append(inputs, func() (record, bool, error) {
 			if r.count == 0 {

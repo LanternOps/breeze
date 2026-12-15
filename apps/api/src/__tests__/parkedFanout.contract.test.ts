@@ -123,6 +123,7 @@ function discovered(): string[] {
 
 /** What a human sees (listings, reports, read models, billing counts). */
 const VISIBILITY_MODULES: Record<string, string> = {
+  'services/deviceListQuery/candidates.ts': 'POST /devices/query (#13852 W6a3): the matching devices a patch sort value is read over; takes the list\'s compiled agent WHERE from run.ts and classes.ts, which comes from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry), so Quick Support and parked devices are never candidates',
   'services/deviceListQuery/classes.ts': 'POST /devices/query (#13852 W3a1): the class union page and the class counts; the agent branch takes its WHERE from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry) through run.ts, so Quick Support and parked devices are never listed or counted',
   'services/deviceListQuery/run.ts': 'POST /devices/query (#13852): the device list page and total; every statement takes its WHERE from services/deviceListQuery/scope.ts, a FANOUT_MODULES entry, so Quick Support and parked devices are never listed',
   'services/aiToolsExportShared.ts': 'read model: export_dataset device set — reads only devices already frozen into an analysis run frame, under the caller ceiling; selects no fan-out targets',
@@ -435,6 +436,7 @@ const EXEMPT: Record<string, string> = {
   'services/backupJobCreation.ts': 'derived: job creation keyed on devices from the guarded backup scheduler',
   'services/backupProgress.ts': 'agent self-service: agent-reported progress applied only for the calling agent\'s own device/job',
   'services/backupRecoveryCommandIntegrity.ts': 'agent self-service: delivery-time refresh reads the org of the device fetching its own queued command',
+  'services/backupStorageSessions.ts': 'delivery refresher: reads manifest capability only for the device of a claimed backup command. The claim gate excludes parked devices',
   'services/backupStorageSessionStore.ts': 'derived: loads one device already resolved by the command/session caller',
   'services/restoreTargetReadiness.ts': 'derived: reads the one device a restore route already resolved as its target, to refuse it before a step-up grant is consumed',
   'services/brainDeviceContext.ts': 'request path: all queries gated by auth.orgCondition from the request\'s auth context',

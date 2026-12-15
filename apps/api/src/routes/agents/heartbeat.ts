@@ -40,6 +40,7 @@ import {
   normalizeBackupWriteProtocolVersion,
   hypervCheckpointProtocolColumnWrite,
   backupSeedProtocolColumnWrite,
+  manifestProtocolColumnWrite,
 } from '../../services/backupHelperProtocols';
 import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
@@ -142,6 +143,7 @@ import {
   applyNetworkAttachmentChange, noteCaptureTimeSkew, planNetworkAttachmentIngest,
 } from '../../services/learnedNetworks/ingest';
 import { ingestRollbackObservation } from '../../services/agentRollbackResult';
+import { recordRestartBitLockerEvents } from '../../services/restartBitLockerEvents';
 import {
   editionWithheldDetail,
   effectiveWatchdogEdition,
@@ -542,6 +544,7 @@ const BACKUP_HELPER_CAPABILITY_FIELDS: ReadonlyArray<
     | 'backupIntegrityProtocolVersion'
     | 'backupWriteProtocolVersion'
     | 'backupHypervCheckpointProtocolVersion'
+    | 'backupManifestProtocolVersion'
     | 'backupSeedProtocolVersion',
   ]
 > = [
@@ -550,6 +553,7 @@ const BACKUP_HELPER_CAPABILITY_FIELDS: ReadonlyArray<
   ['write', 'backupWriteProtocolVersion'],
   ['hyperv_checkpoint', 'backupHypervCheckpointProtocolVersion'],
   ['seed', 'backupSeedProtocolVersion'],
+  ['manifest_segments', 'backupManifestProtocolVersion'],
 ];
 
 // #5250 — the agent recomputes `checkedAt` (and, on macOS/Linux, the whole
@@ -1376,6 +1380,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   );
 
   deviceUpdates.backupSeedProtocolVersion = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion);
+  deviceUpdates.backupManifestProtocolVersion = manifestProtocolColumnWrite(data.backupManifestProtocolVersion);
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
   // devices are visible in the UI (the log/Sentry above are once per process
@@ -2578,6 +2583,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
     reportedBackupSeedProtocolVersion: backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion),
+    reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,
     ),
@@ -2946,6 +2952,20 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       captureException(err);
     }
   }
+
+  // #12321 — the agent's BitLocker restart events, after the main heartbeat
+  // transaction. Each event is recorded in its own savepoint; the ids come back
+  // only once the short org context has committed, so an event is never
+  // acknowledged (and deleted by the agent) unless it is on disk. Never throws.
+  // Watchdog-role heartbeats are answered before this point.
+  const acknowledgedRestartBitLockerEventIds =
+    data.restartBitLockerEvents?.length
+      ? await recordRestartBitLockerEvents(
+        dbContext,
+        { deviceId: scoped.deviceId, orgId: scoped.deviceOrgId, agentId, c },
+        data.restartBitLockerEvents,
+      )
+      : [];
 
   // #1105 — the org transaction is now released. Fetch the manifest trust
   // keyset OUTSIDE it: getActiveTrustKeyset opens its own system-scoped
@@ -3570,6 +3590,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     promptHost: { enabledKinds: enabledPromptKinds() },
     ...(promptIdentity ? { promptIdentity } : {}),
     acknowledgedRollbackObservationId,
+    ...(acknowledgedRestartBitLockerEventIds.length > 0 ? { acknowledgedRestartBitLockerEventIds } : {}),
     ...(identityAssertion ? { identityAssertion } : {}),
     ...(rebind ? { rebind } : {}),
     ...(settingsDecision.retainState ? { retainState: settingsDecision.retainState } : {}),

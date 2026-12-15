@@ -9,6 +9,7 @@ import {
 import { SCRIPT_RUN_MAX_DEVICES } from '../services/scriptRunRequest';
 import { MAINTENANCE_MAX_BULK_DEVICES } from '../services/maintenanceStepUpLimits';
 import { MIN_LINK_GROUP_SIZE, MAX_LINK_GROUP_SIZE } from '../services/deviceLinkGroups';
+import { PATCH_INSTALL_MAX_DEVICES, PATCH_SCAN_MAX_DEVICES, bulkInstallSchema, scanSchema } from '../routes/patches/schemas';
 
 describe('DEVICE_BULK_ACTIONS mirrors the API caps', () => {
   const commands = ['reboot', 'reboot-safe-mode', 'shutdown', 'lock', 'send-message', 'wake'] as const;
@@ -44,5 +45,15 @@ describe('DEVICE_BULK_ACTIONS mirrors the API caps', () => {
     expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MIN_LINK_GROUP_SIZE - 1) }).success).toBe(false);
     expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MAX_LINK_GROUP_SIZE) }).success).toBe(true);
     expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MAX_LINK_GROUP_SIZE + 1) }).success).toBe(false);
+  });
+  it('patch scan and install match the patch route caps and their request schemas', () => {
+    expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(PATCH_SCAN_MAX_DEVICES);
+    expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(PATCH_INSTALL_MAX_DEVICES);
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    expect(scanSchema.safeParse({ deviceIds: ids(PATCH_SCAN_MAX_DEVICES) }).success).toBe(true);
+    expect(scanSchema.safeParse({ deviceIds: ids(PATCH_SCAN_MAX_DEVICES + 1) }).success).toBe(false);
+    expect(bulkInstallSchema.safeParse({ deviceIds: ids(PATCH_INSTALL_MAX_DEVICES) }).success).toBe(true);
+    expect(bulkInstallSchema.safeParse({ deviceIds: ids(PATCH_INSTALL_MAX_DEVICES + 1) }).success).toBe(false);
+    expect(bulkInstallSchema.safeParse({ deviceIds: [] }).success).toBe(false);
   });
 });

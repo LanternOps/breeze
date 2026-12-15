@@ -1,5 +1,6 @@
 // #13549 W00b. For a small run set BREEZE_BACKUP_ACCEPTANCE=1, BREEZE_BACKUP_SEED_SCALE=1,
 // BREEZE_BACKUP_SEED_BASE=2000 and BREEZE_BACKUP_SEED_LARGE=5000.
+import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { Readable } from 'node:stream';
 import v8 from 'node:v8';
 import vm from 'node:vm';
@@ -87,25 +88,36 @@ run('streams a seed checkpoint through the manifest scanner', async () => {
       }
     },
   }, { fields: ['coverageKind'] });
+  const { openManifestSource } = await import('../services/backupManifestSource');
+  const cap = MANIFEST_STREAM_MAX_BYTES;
+  const limit = cap * 0.75;
+  const generate = () => seedManifest(promoted, expected, base);
   let bytes = 0;
+  for (const chunk of generate()) bytes += chunk.length;
+  const fixture = bytes > limit ? v4Fixture(promoted, generate(), expected) : null;
+  const source = await openManifestSource({
+    async open(key, maxBytes) {
+      if (!fixture) return Readable.from(generate());
+      const data = key === `snapshots/${promoted}/manifest.json` ? fixture.root : fixture.segments.get(key)!;
+      expect(data.length).toBeLessThanOrEqual(Math.min(maxBytes, 33 << 20));
+      return Readable.from([data]);
+    },
+  }, promoted);
   let parseMs = 0;
-  // Count the entire wire size even past the storage cap. Time only parsing.
-  for (const chunk of seedManifest(promoted, expected, base)) {
-    bytes += chunk.length;
+  for await (const chunk of source.stream) {
     const start = performance.now();
     await scanner.write(chunk);
     parseMs += performance.now() - start;
   }
   const result = scanner.finish();
-  const cap = MANIFEST_STREAM_MAX_BYTES;
-  const limit = cap * 0.75;
+  source.verifyEntries(result.entries);
   bytesPerEntry = bytes / expected;
   reportSeedScale('manifest', {
     entries: result.entries, bytes, bytesPerEntry, parseMs, cap, withinCap: bytes <= cap, limit, needsW08ab: bytes > limit,
   });
   expect(result).toMatchObject({ entries: expected, id: promoted, fields: { coverageKind: 'seed_checkpoint' } });
   expect(bytes).toBeGreaterThan(0);
-  if (expected >= fullScale) expect(bytes).toBeLessThanOrEqual(limit);
+  expect(source.format).toBe(bytes > limit ? 'v4' : 'single');
 }, 3_600_000);
 
 for (const size of ['BASE', 'LARGE'] as const) {
@@ -125,7 +137,9 @@ for (const size of ['BASE', 'LARGE'] as const) {
       remove.mockClear();
     }
     const orphan = `snapshots/${promoted}/files/orphan.dat`;
+    const successor = size === 'LARGE' ? v4Fixture(promoted, seedManifest(promoted, keys, base, true), keys) : null;
     const objects = [
+      ...(successor?.segments.keys() ?? []),
       ...[predecessor, promoted].map(backupSnapshotManifestKey),
       ...Array.from(new Set([0, Math.floor(keys / 2), keys - 1]), i =>
         seedKey(i, i < base.entries ? predecessor : promoted)),
@@ -144,6 +158,13 @@ for (const size of ['BASE', 'LARGE'] as const) {
     openStream.mockImplementation(async ({ key, maxBytes }) => {
       const id = key.split('/')[1]!;
       if (measuring && !opened.length) baseline = heap();
+      if (successor && id === promoted) {
+        const isRoot = key === backupSnapshotManifestKey(promoted);
+        const data = isRoot ? successor.root : successor.segments.get(key)!;
+        if (measuring && isRoot) opened.push(id);
+        expect(data.length).toBeLessThanOrEqual(Math.min(maxBytes, 33 << 20));
+        return Readable.from([data]);
+      }
       if (measuring) opened.push(id);
       const n = id === predecessor ? base.entries : keys;
       return Readable.from((function* () {
@@ -184,7 +205,7 @@ for (const size of ['BASE', 'LARGE'] as const) {
       // The predecessor is wholly carried forward. Each snapshot also marks manifest.json and layout.json.
       const { size: liveSetSize, chargedBytes, peakChargedBytes } = __testing.lastMarkStats!;
       const shared = Math.floor(keys * 19 / 20);
-      expect(liveSetSize).toBe(base.entries + keys - shared + 4);
+      expect(liveSetSize).toBe(base.entries + keys - shared + 4 + (successor?.segments.size ?? 0));
 
       // GC streams only keys. Estimate full wire bytes from the scanner run,
       // or a bounded sample of the same full fixture when run alone with -t.
