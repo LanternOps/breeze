@@ -5801,6 +5801,10 @@
       },
       "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
       "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
+      "projectionFields": {
+        "softwareInstalled": "Uygulama yüklü",
+        "softwareVersion": "Uygulama sürümü"
+      },
       "requestFailed": "Eşleşen cihazlar yüklenemedi. Yeniden deneyin."
     },
     "export": {

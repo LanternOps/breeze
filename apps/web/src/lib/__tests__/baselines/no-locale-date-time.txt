@@ -52,7 +52,6 @@ components/settings/partnerSettings/PartnerSettingsStatus.tsx
 components/settings/portalAccess/EntraTenantPanel.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentList.tsx
-components/software/DeviceDrawer.tsx
 components/software/SoftwareInventoryView.tsx
 components/software/SoftwareVersionManager.tsx
 components/time/TimesheetPage.tsx

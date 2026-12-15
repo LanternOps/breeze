@@ -5801,6 +5801,10 @@
       },
       "deviceReported": "Seleccionados por {{fields}}, valores que los dispositivos informan sobre sí mismos.",
       "groupHidden": "Seleccionados por un grupo de dispositivos cuya regla puede usar valores que los dispositivos informan sobre sí mismos.",
+      "projectionFields": {
+        "softwareInstalled": "Aplicación instalada",
+        "softwareVersion": "Versión de la aplicación"
+      },
       "requestFailed": "No se pudieron cargar los dispositivos coincidentes. Inténtelo de nuevo."
     },
     "export": {

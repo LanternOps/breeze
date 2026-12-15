@@ -5801,6 +5801,10 @@
       },
       "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",
       "groupHidden": "Ausgewählt durch eine Gerätegruppe, deren Regel Werte verwenden kann, die Geräte selbst melden.",
+      "projectionFields": {
+        "softwareInstalled": "Anwendung installiert",
+        "softwareVersion": "Anwendungsversion"
+      },
       "requestFailed": "Die passenden Geräte konnten nicht geladen werden. Versuchen Sie es erneut."
     },
     "export": {
