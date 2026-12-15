@@ -79,6 +79,15 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(dir, "journal")
+		var workspace *fileSpool
+		if budget != 0 {
+			var openErr error
+			workspace, openErr = openWalkSpool(privateStreamStage(t, dir), 0)
+			if openErr != nil {
+				t.Fatal(openErr)
+			}
+			defer closeDecisionTest(t, workspace)
+		}
 		var j *snapshotJournal
 		var err error
 		if initial != nil {
@@ -86,7 +95,14 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 				t.Fatal(err)
 			}
 			var resumed bool
-			j, resumed, err = openSnapshotJournalAt(path, "corpus", time.Hour)
+			if workspace == nil {
+				j, resumed, err = openSnapshotJournalAt(path, "corpus", time.Hour)
+			} else {
+				j, resumed, err = openSpoolingJournal(path, "corpus", time.Hour, workspace, budget)
+				if j != nil && !j.appendOnly {
+					t.Fatal("streaming journal is not append-only")
+				}
+			}
 			if err != nil || !resumed {
 				t.Fatalf("opening parity journal: resumed=%v err=%v", resumed, err)
 			}
@@ -133,8 +149,57 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 				cancel()
 			}
 		}
-		snap, runErr := createSnapshotWithProgress(ctx, provider, files, progress, j, base, live,
-			withRunIdentity("corpus"), withRunWarning(func(w string) { out.warnings = append(out.warnings, w) }))
+		opts := []createSnapshotOption{withRunIdentity("corpus"), withRunWarning(func(w string) { out.warnings = append(out.warnings, w) })}
+		var snap *Snapshot
+		var runErr error
+		if workspace == nil {
+			snap, runErr = createSnapshotWithProgress(ctx, provider, files, progress, j, base, live, opts...)
+		} else {
+			walk := newWalkSink(workspace.Dir, budget)
+			defer closeDecisionTest(t, walk.sorted)
+			for _, f := range files {
+				if err := walk.add(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var prev *baseSpool
+			if base != nil {
+				builder := workspace.baseOptions(budget).builder()
+				for i := range base.Files {
+					builder.keep(&base.Files[i])
+				}
+				prev, _, err = builder.finish(base, "", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer closeDecisionTest(t, prev)
+			}
+			pass := streamPass{dir: workspace.Dir, provider: provider, journal: j, budget: budget}
+			var committed []SnapshotFile
+			result := streamResult{observe: func(f SnapshotFile) { committed = append(committed, f) }}
+			snap, runErr = createStreamingSnapshot(ctx, workspace, pass, walk, prev, progress, live, &result, opts...)
+			if result.index.reader != nil {
+				defer closeDecisionTest(t, result.reader)
+				if snap == nil {
+					t.Fatalf("nil snapshot: %v", runErr)
+				}
+				var raw bytes.Buffer
+				if err := result.index.WriteJSON(&raw); err != nil {
+					t.Fatal(err)
+				}
+				expected, err := json.Marshal(committed)
+				if err != nil || !bytes.Equal(expected, raw.Bytes()) {
+					t.Fatalf("index differs from committed files: %v", err)
+				}
+				if result.failures != snap.IncompleteFiles && state != "source gone" || len(snap.UploadFailures) != min(result.failures, maxUploadFailureDetails) {
+					t.Fatalf("failed=%d incomplete=%d details=%d", result.failures, snap.IncompleteFiles, len(snap.UploadFailures))
+				}
+				snap.Files = committed
+				if len(snap.Files) != result.index.Len() || int64(raw.Len()) != result.index.EncodedLen() {
+					t.Fatal("index count or length")
+				}
+			}
+		}
 		out.failure = fmt.Sprint(runErr)
 		out.puts, out.plan = store.puts, p.plan
 		if snap != nil {
@@ -179,9 +244,8 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 	return
 }
 
-// Exercise the spool boundaries and manifest encoder independently. Both
-// traces still use the compiled oracle for upload scheduling. The join's
-// decisions and claims are independently checked against its output below.
+// Run the compiled oracle against the streaming coordinator, including
+// journal replay, actual PUTs, and the result index read from the closed spool.
 func TestStreamWalkParity(t *testing.T) {
 	defer setUploadConcurrencyForTest(1)()
 	dir := filepath.Join(t.TempDir(), "spool")
@@ -335,7 +399,7 @@ func TestStreamWalkParity(t *testing.T) {
 						}
 					}
 					checkJoinTrace(t, files, base, initial, planner, state, budget, seed, want)
-					got := tracePass(t, gotFiles, gotBase, initial, planner, state, budget)
+					got := tracePass(t, gotFiles, base, initial, planner, state, budget)
 					if !reflect.DeepEqual(want, got) {
 						t.Fatalf("seed %d %s %s budget %d: unequal trace (puts=%v plan=%v journal=%v result=%v progress=%v warnings=%v error=%q/%q)", seed, c.name, state, budget, reflect.DeepEqual(want.puts, got.puts), reflect.DeepEqual(want.plan, got.plan), bytes.Equal(want.journal, got.journal), bytes.Equal(want.result, got.result), reflect.DeepEqual(want.progress, got.progress), reflect.DeepEqual(want.warnings, got.warnings), want.failure, got.failure)
 					}
@@ -1041,5 +1105,267 @@ func closeDecisionTest(t *testing.T, c interface{ Close() error }) {
 	t.Helper()
 	if err := c.Close(); err != nil {
 		t.Error(err)
+	}
+}
+
+// Force the second PUT to finish before the first. Every key is for the
+// same live file reached through another root, including across both limits.
+type replacingPlanner struct {
+	*parityStore
+	t       *testing.T
+	active  map[string]bool
+	windows []int
+	second  chan struct{}
+}
+
+func (p *replacingPlanner) PrepareUploads(entries []providers.PlannedUpload) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.active) != 0 {
+		p.t.Errorf("replaced plan with %d outstanding", len(p.active))
+	}
+	p.active = make(map[string]bool)
+	p.windows = append(p.windows, len(entries))
+	for _, e := range entries {
+		p.active[e.Key] = true
+	}
+}
+
+func (p *replacingPlanner) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
+	if strings.HasSuffix(key, "/manifest.json") {
+		return p.parityStore.UploadWithDigest(ctx, local, key)
+	}
+	if strings.HasSuffix(key, "/0000.gz") {
+		select {
+		case <-p.second:
+		case <-time.After(5 * time.Second):
+			return providers.UploadDigest{}, errors.New("second worker never ran")
+		}
+	}
+	d, err := p.parityStore.UploadWithDigest(ctx, local, key)
+	p.mu.Lock()
+	if !p.active[key] {
+		p.t.Errorf("unexpected PUT %s", key)
+	}
+	delete(p.active, key)
+	p.mu.Unlock()
+	if strings.HasSuffix(key, "/0001.gz") {
+		close(p.second)
+	}
+	return d, err
+}
+
+func privateStreamStage(t *testing.T, dir string) string {
+	t.Helper()
+	stage := filepath.Join(dir, "private")
+	if _, err := TrustedStateDir(stage); err != nil {
+		t.Fatal(err)
+	}
+	return stage
+}
+
+func TestStreamJoinSingleWriter(t *testing.T) {
+	defer setUploadConcurrencyForTest(6)()
+	for _, stop := range []int{0, 1, 17, -1} {
+		t.Run(fmt.Sprint(stop), func(t *testing.T) {
+			dir := t.TempDir()
+			local := filepath.Join(dir, "live")
+			if err := os.WriteFile(local, []byte("x"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			w, err := openWalkSpool(privateStreamStage(t, dir), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeDecisionTest(t, w)
+			name := filepath.Join(dir, "journal")
+			// A prior run trusted the first object's old bytes. The join
+			// must retract that proof before any worker can overwrite it.
+			old, _, err := openSnapshotJournalAt(name, "corpus", time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stale := SnapshotFile{SourcePath: local, BackupPath: "snapshots/" + old.snapshotID + "/files/0000.gz", Size: 2, ModTime: time.Unix(1, 0)}
+			if err := old.recordVerification(stale, journalVerification{StoredObjectCheck: storedCheckOK, VerifiedAt: time.Now().UTC(), BaseGeneration: old.baseGeneration()}); err != nil {
+				t.Fatal(err)
+			}
+			old.Abandon()
+			j, _, err := openSpoolingJournal(name, "corpus", time.Hour, w, 4096)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &replacingPlanner{parityStore: &parityStore{mockProvider: newMockProvider()}, t: t, second: make(chan struct{})}
+			walk := newWalkSink(w.Dir, 64<<10)
+			defer closeDecisionTest(t, walk.sorted)
+			n := 40
+			if stop < 0 {
+				n = 2004
+			}
+			for i := range n {
+				size := int64(1)
+				if i >= 2000 {
+					size = 2 << 30
+				}
+				if err := walk.add(backupFile{snapshotPath: fmt.Sprintf("%04d", i), sourcePath: local, size: size, modTime: time.Unix(1, 0)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var committed int
+			crash := errors.New("simulated crash")
+			result := streamResult{checkpoint: func(recorded bool, entry SnapshotFile) error {
+				if !strings.HasSuffix(entry.BackupPath, fmt.Sprintf("/%04d.gz", committed)) {
+					t.Fatalf("commit %d: %s", committed, entry.BackupPath)
+				}
+				if recorded {
+					committed++
+				}
+				// One retraction followed by exactly the committed prefix.
+				if j.evidenceSeq != uint64(committed+1) {
+					t.Fatalf("evidence ahead of commit or missing: seq %d, committed %d", j.evidenceSeq, committed)
+				}
+				if committed == stop {
+					return crash
+				}
+				return nil
+			}}
+			pass := streamPass{dir: w.Dir, provider: p, journal: j, budget: 64 << 10}
+			_, err = createStreamingSnapshot(t.Context(), w, pass, walk, nil, nil, nil, &result)
+			if stop < 0 {
+				if result.reader != nil {
+					defer closeDecisionTest(t, result.reader)
+				}
+				if err != nil || committed != n || !slices.Equal(p.windows, []int{2000, 2, 2}) || len(p.active) != 0 || len(p.puts) != n+1 {
+					t.Fatalf("windows %v committed %d puts %d: %v", p.windows, committed, len(p.puts), err)
+				}
+				return
+			}
+			if !errors.Is(err, crash) || len(p.puts) < 2 || strings.HasSuffix(p.puts[0].Key, "/0000.gz") {
+				t.Fatalf("expected out of order PUTs and crash: %v", err)
+			}
+			reopened, resumed, err := openSnapshotJournalAt(name, "corpus", time.Hour)
+			if err != nil || !resumed {
+				t.Fatalf("reopen %v %v", resumed, err)
+			}
+			defer reopened.Abandon()
+			e, ok := reopened.Lookup(local, 1, time.Unix(1, 0))
+			if ok != (stop > 0) || ok && !strings.HasSuffix(e.BackupPath, fmt.Sprintf("/%04d.gz", stop-1)) || len(reopened.verifications) != 0 {
+				t.Fatalf("after %d records: %+v", stop, e)
+			}
+		})
+	}
+}
+
+func TestStreamingPreflightAndManifestFailure(t *testing.T) {
+	for _, stage := range []string{"projection", "manifest"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			local := filepath.Join(dir, "file")
+			if err := os.WriteFile(local, []byte("content"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			provider := &parityStore{mockProvider: newMockProvider()}
+			free := func(string) (uint64, uint64, error) {
+				if stage == "projection" {
+					return (1 << 30) + 500, 1 << 32, nil
+				}
+				if len(provider.puts) > 0 {
+					return 0, 1 << 32, nil
+				}
+				return 1 << 32, 1 << 32, nil
+			}
+			w, err := openFileSpool(privateStreamStage(t, dir), 0, free)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := filepath.Join(dir, "journal")
+			func() {
+				defer closeDecisionTest(t, w)
+				j, _, err := openSpoolingJournal(name, "corpus", time.Hour, w, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				walk := newWalkSink(w.Dir, 1<<20)
+				defer closeDecisionTest(t, walk.sorted)
+				if err := walk.add(backupFile{sourcePath: local, snapshotPath: "file", size: 7}); err != nil {
+					t.Fatal(err)
+				}
+				var result streamResult
+				_, err = createStreamingSnapshot(t.Context(), w, streamPass{provider: provider, journal: j}, walk, nil, nil, nil, &result)
+				if result.reader != nil {
+					defer closeDecisionTest(t, result.reader)
+				}
+				if !errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ") {
+					t.Fatalf("expected disk_full, got %v", err)
+				}
+				if stage == "projection" && len(provider.puts) != 0 || stage == "manifest" && len(provider.puts) != 1 {
+					t.Fatalf("unexpected PUTs: %v", provider.puts)
+				}
+			}()
+			if _, err := readJournal(name); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(w.path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("run still present: %v", err)
+			}
+		})
+	}
+}
+
+// macOS cannot create the invalid UTF-8 names in the Linux corpus. Use a
+// valid source with a raw original path and object key to cover JSON loss.
+func TestStreamRawNameParity(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	f := backupFile{sourcePath: createTempFile(t, t.TempDir(), "valid", "data"), originalPath: "raw\xff", snapshotPath: "path_0/raw\xff", size: 4}
+	info, err := os.Stat(f.sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.modTime = info.ModTime()
+	initial := corpusJournals(t, 1)["verified"]
+	files := []backupFile{f}
+	want := tracePass(t, files, nil, initial, true, "", 0)
+	got := tracePass(t, files, nil, initial, true, "", 4096)
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("raw keys: %q want %q, puts: %q want %q", got.keys, want.keys, got.puts, want.puts)
+	}
+}
+
+// An empty walk and a nonempty walk that commits nothing both publish
+// nothing. With one successful PUT, all failures count, while only the
+// first 100 paths go in the manifest and five details reach the job.
+func TestStreamSkippedUploads(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	dir := t.TempDir()
+	initial := corpusJournals(t, 17)["verified"]
+	var files []backupFile
+	for i := range maxManifestIncompletePaths + 5 {
+		name := fmt.Sprintf("%04d", i)
+		files = append(files, backupFile{sourcePath: filepath.Join(dir, name), snapshotPath: name, size: 4, modTime: time.Unix(10, 0)})
+	}
+	for _, planner := range []bool{true, false} {
+		for _, partial := range []bool{false, true} {
+			selection := files[:1]
+			if partial {
+				selection = append(slices.Clone(files), backupFile{sourcePath: createTempFile(t, dir, fmt.Sprintf("ok-%t", planner), "data"), snapshotPath: "z", size: 4, modTime: time.Unix(10, 0)})
+			}
+			want := tracePass(t, selection, nil, initial, planner, "", 0)
+			got := tracePass(t, selection, nil, initial, planner, "", 4096)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("partial=%t planner=%t puts match=%t, failure=%q want %q", partial, planner, reflect.DeepEqual(got.puts, want.puts), got.failure, want.failure)
+			}
+			if !partial {
+				if len(got.puts) != 0 || got.removed || got.failure == fmt.Sprint(nil) {
+					t.Fatal("empty commit published or lost the checkpoint")
+				}
+				continue
+			}
+			var snapshot Snapshot
+			if err := json.Unmarshal(got.result, &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.IncompleteFiles != len(files) || len(snapshot.IncompleteFilePaths) != maxManifestIncompletePaths || len(snapshot.Files) != 1 {
+				t.Fatalf("incorrect partial counts: %d/%d/%d", snapshot.IncompleteFiles, len(snapshot.IncompleteFilePaths), len(snapshot.Files))
+			}
+		}
 	}
 }

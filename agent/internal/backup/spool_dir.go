@@ -2,11 +2,13 @@ package backup
 
 import (
 	"errors"
+	"io"
 	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -107,6 +109,10 @@ func openFileSpool(staging string, projected uint64, free extsort.FreeSpace) (_ 
 // Each check and removal happens while holding that slot's lock. Once our
 // own slot is ready, reclaiming other slots is best effort.
 func (s *fileSpool) claimRun(leafPath string) error {
+	// A filesystem-wide failure can make every wipe fail. Limit new lock
+	// files in that case without counting busy slots or truncating a sweep.
+	const maxWipeFailures = 8
+	failures := 0
 	for i := 0; ; i++ {
 		name := "run"
 		if i > 0 {
@@ -134,6 +140,10 @@ func (s *fileSpool) claimRun(leafPath string) error {
 			err = wipeSpoolRun(s.leaf, name)
 			if err != nil {
 				release()
+				failures++
+				if s.release == nil && failures >= maxWipeFailures {
+					return err
+				}
 			}
 		}
 		if err != nil {
@@ -283,3 +293,92 @@ func (s *fileSpool) baseOptions(budget int) baseSpoolOptions {
 
 // fileSpoolFreeSpace is the workspace free-space test seam.
 var fileSpoolFreeSpace extsort.FreeSpace
+
+// projectStreamSpool adds the joined pass to the original walk, decision,
+// manifest, base and journal estimates. Budget six concurrent sorts (walk,
+// keyed walk, base, replay, decisions and claims), a decision-size merge
+// output or temporary resume sort, and the overlap proof file. The nested
+// JSON is per walk row: even one matched entry can repeat across roots.
+// These are estimates; exact run lengths still gate every sort write.
+func projectStreamSpool(previous, base, journalBytes uint64) uint64 {
+	const walk, key, metadata, jsonEntry, verifiedLine = 260, 128, 128, 600, 960
+	const framing, claim, repeat = 16, 17, len(repeatProof{})
+	decision := uint64(walk + metadata + framing)
+	if base != 0 {
+		decision += jsonEntry
+	}
+	if journalBytes != 0 {
+		decision += verifiedLine
+	}
+	needed := projectFileSpool(previous, base, journalBytes)
+	add := func(count, size uint64) {
+		if count > (math.MaxUint64-needed)/size {
+			needed = math.MaxUint64
+			return
+		}
+		needed += count * size
+	}
+	// The original estimate covers 300 bytes per base row and one
+	// journal. Include the larger keyed JSON and replay collapse.
+	add(base, jsonEntry-300+key+framing)
+	add(journalBytes, 2)
+	add(max(previous, base), framing+(walk+key+framing)+(decision-walk)+decision+claim+framing+uint64(repeat))
+	return needed
+}
+
+// Preserve the contract's leading token across stage and cleanup wrappers.
+// Only classify workspace errors. A provider can report a full destination
+// independently of our local disk.
+func (s *fileSpool) spoolError(err error) error {
+	if !errors.Is(err, extsort.ErrDiskFull) {
+		return err
+	}
+	const token = "disk_full: "
+	message := err.Error()
+	if strings.HasPrefix(message, token) {
+		return err
+	}
+	if _, detail, ok := strings.Cut(message, token); ok {
+		return &spoolDiskError{cause: err, message: token + detail}
+	}
+	return err
+}
+
+type spoolDiskError struct {
+	cause   error
+	message string
+}
+
+func (e *spoolDiskError) Error() string { return e.message }
+func (e *spoolDiskError) Unwrap() error { return e.cause }
+
+// manifestSpool receives buffered writes through the verified run handle.
+// Close the writer before publication so even deferred write failures stop
+// the run. The workspace owns removal, including after a failed write.
+type manifestSpool struct {
+	file      io.WriteCloser
+	workspace *fileSpool
+	written   uint64
+}
+
+func (s *fileSpool) createManifestSpool() (*manifestSpool, error) {
+	f, err := s.run.OpenFile("manifest", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, extsort.WriteError(s.path, 1, err)
+	}
+	return &manifestSpool{file: f, workspace: s}, nil
+}
+
+func (m *manifestSpool) Write(p []byte) (int, error) {
+	need := uint64(len(p))
+	if err := m.workspace.checkSpace(need); err != nil {
+		return 0, err
+	}
+	n, err := m.file.Write(p)
+	m.written += uint64(n)
+	return n, extsort.WriteError(m.workspace.path, need, err)
+}
+
+func (m *manifestSpool) Close() error {
+	return extsort.WriteError(m.workspace.path, m.written, m.file.Close())
+}

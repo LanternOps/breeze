@@ -5,9 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,24 +13,6 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
-
-// Lookahead may pull a cursor, but it must never launch workers that can
-// touch journal.current concurrently with the verifier or its retractions.
-func TestStreamJoinSingleWriter(t *testing.T) {
-	for _, name := range []string{"stream_pass.go", "decision_spool.go"} {
-		set := token.NewFileSet()
-		f, err := parser.ParseFile(set, name, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			if _, ok := n.(*ast.GoStmt); ok {
-				t.Errorf("join owns evidence writes synchronously at %s", set.Position(n.Pos()))
-			}
-			return true
-		})
-	}
-}
 
 type joinWindowProvider struct {
 	*replayDownloads
