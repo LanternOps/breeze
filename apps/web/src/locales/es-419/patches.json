@@ -352,6 +352,10 @@
     "title": "Gestión de parches",
     "description": "Administre anillos de actualización, aprobaciones, cumplimiento e implementaciones de parches.",
     "ringScopeHint": "Los anillos de actualización se gestionan a nivel de socio",
+    "partnerWideAccess": {
+      "approvals": "Para aprobar, rechazar o aplazar parches se necesita acceso a todas las organizaciones.",
+      "rings": "Para crear, editar o eliminar anillos de actualización se necesita acceso a todas las organizaciones."
+    },
     "loadingRings": "Cargando anillos de actualización...",
     "tabs": {
       "compliance": "Cumplimiento",

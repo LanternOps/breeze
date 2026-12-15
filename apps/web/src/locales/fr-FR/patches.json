@@ -352,6 +352,10 @@
     "title": "Gestion des correctifs",
     "description": "Gérer les anneaux de mise à jour, les approbations, la conformité et les déploiements de correctifs.",
     "ringScopeHint": "Les anneaux de mise à jour sont gérés au niveau du partenaire",
+    "partnerWideAccess": {
+      "approvals": "L’approbation, le refus ou le report de correctifs nécessite l’accès à toutes les organisations.",
+      "rings": "La création, la modification ou la suppression d’anneaux de mise à jour nécessite l’accès à toutes les organisations."
+    },
     "loadingRings": "Chargement des anneaux de mise à jour...",
     "tabs": {
       "compliance": "Conformité",
