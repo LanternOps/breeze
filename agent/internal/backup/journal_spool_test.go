@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
@@ -152,20 +153,28 @@ func TestNoProductionAppendOnly(t *testing.T) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal"))) {
+		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("createStreamingSnapshot"))) {
 			return err
 		}
 		file, err := parser.ParseFile(files, path, src, 0)
 		if err != nil {
 			return err
 		}
+		var streamDeclaration *ast.Ident
 		var modeEntry *ast.FuncDecl
 		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "createStreamingSnapshot" && filepath.Base(path) == "snapshot.go" {
+				streamDeclaration = fn.Name
+			}
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "openSnapshotJournalAt" && filepath.Base(path) == "journal.go" {
 				modeEntry = fn
 			}
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
+			// Also reject passing the function as a value to a live consumer.
+			if id, ok := node.(*ast.Ident); ok && id.Name == "createStreamingSnapshot" && id != streamDeclaration {
+				t.Errorf("%s: production reference to streaming snapshot forbidden until H2 switch", files.Position(id.Pos()))
+			}
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
 				return true
@@ -349,5 +358,97 @@ func TestJournalSpoolFailurePreservesInput(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, data) {
 		t.Fatal("replay error discarded journal", err)
+	}
+}
+
+func TestManifestIndexConfirmation(t *testing.T) {
+	initial := corpusJournals(t, 42)["verified"]
+	files := []SnapshotFile{
+		{SourcePath: "shadow", OriginalPath: "z", BackupPath: "snapshots/42/files/z"},
+		{SourcePath: "a", BackupPath: "snapshots/42/files/a"},
+		{SourcePath: "ref", BackupPath: "snapshots/1/files/ref"},
+		{SourcePath: "dir", Kind: "dir"},
+	}
+	files = append(files, files[0])
+	snapshot := &Snapshot{ID: "42", Files: files}
+	var buf bytes.Buffer
+	sink, err := newManifestSink(&buf, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if err := sink.Append(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sink.Finish(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	index := sink.index(bytes.NewReader(buf.Bytes()), true)
+	var wantErr string
+	var wantJournal []byte
+	for _, stream := range []bool{false, true} {
+		name := filepath.Join(t.TempDir(), "journal")
+		synctest.Test(t, func(t *testing.T) {
+			if err := os.WriteFile(name, initial, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var j *snapshotJournal
+			var err error
+			if stream {
+				j, _, err = openAppendOnlyForTest(t, name, "corpus", time.Hour)
+			} else {
+				j, _, err = openSnapshotJournalAt(name, "corpus", time.Hour)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer j.Abandon()
+			p := newMockProvider()
+			for _, entry := range files[:2] {
+				if err := j.Record(entry); err != nil {
+					t.Fatal(err)
+				}
+				p.files[entry.BackupPath] = []byte("present")
+			}
+			v := newResumeVerifier(j, p, "42")
+			v.reliedOnCachedStored = true
+			if stream {
+				if err := v.confirmManifestIndex(p, snapshot.ID, index); err != nil {
+					t.Fatal(err)
+				}
+				bad := index
+				bad.length--
+				if err := v.confirmManifestIndex(p, snapshot.ID, bad); err == nil {
+					t.Fatal("accepted truncated array")
+				}
+				bad = index
+				bad.count++
+				if err := v.confirmManifestIndex(p, snapshot.ID, bad); err == nil {
+					t.Fatal("accepted incorrect index count")
+				}
+				failed := &failingLister{err: errors.New("cannot list")}
+				if err := v.confirmManifestIndex(failed, snapshot.ID, index); !errors.Is(err, failed.err) {
+					t.Fatalf("listing error lost: %v", err)
+				}
+				clear(p.files)
+				err = v.confirmManifestIndex(p, snapshot.ID, index)
+			} else {
+				clear(p.files)
+				err = v.confirmStoredBeforePublish(p, snapshot)
+			}
+			if err == nil || !strings.Contains(err.Error(), "3 objects") || !strings.Contains(err.Error(), "first: "+files[0].BackupPath) {
+				t.Fatal(err)
+			}
+			data, readErr := os.ReadFile(name)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if !stream {
+				wantErr, wantJournal = err.Error(), data
+			} else if wantErr != err.Error() || !bytes.Equal(wantJournal, data) {
+				t.Fatal("manifest index changed the missing verdict or journal bytes")
+			}
+		})
 	}
 }

@@ -575,3 +575,40 @@ func TestSpoolFirstSlotWipeFailure(t *testing.T) {
 		t.Fatalf("untrusted slot changed: %q %v", contents, err)
 	}
 }
+
+func TestSpoolWipeLimit(t *testing.T) {
+	staging := t.TempDir()
+	leaf := filepath.Join(staging, ".breeze-file-spool")
+	if _, err := TrustedStateDir(leaf); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"run", "run-1", "run-2", "run-3", "run-4", "run-5", "run-6", "run-7"} {
+		if err := os.WriteFile(filepath.Join(leaf, name), []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := openWalkSpool(staging, 0)
+	if err == nil {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+		t.Fatal("continued creating lock files after eight failed wipes")
+	}
+	if _, err := os.Stat(filepath.Join(leaf, "run-8.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected ninth slot", err)
+	}
+	// Every failed attempt releases its lock.
+	if err := os.Remove(filepath.Join(leaf, "run")); err != nil {
+		t.Fatal(err)
+	}
+	s, err = openWalkSpool(staging, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.name != "run" {
+		t.Error("first slot still locked")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

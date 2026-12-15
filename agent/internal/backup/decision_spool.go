@@ -35,6 +35,10 @@ func (d *fileDecision) decide() {
 }
 
 type decisionSpool struct {
+	beforePlan                               func() error
+	resumedCount                             int
+	resumedBytes                             int64
+	repeatSpilled                            bool
 	sorted                                   *extsort.Sorter
 	prefix                                   string
 	planner                                  providers.UploadPlanner
@@ -141,20 +145,33 @@ func (s *decisionSpool) natural(f backupFile) string {
 // here can only send another key through the exact path. Equal hashes
 // never establish key equality.
 func (s *decisionSpool) prepareClaims(ctx context.Context, p streamPass) (err error) {
-	hashes := p.dir.New(p.budget, func(a, b []byte) bool { return walkOrder.Uint64(a) < walkOrder.Uint64(b) })
+	// Sort potential uploads before resumed claims in each hash bucket.
+	// Two roots resuming the same object need no map slot unless an
+	// upload might also take that key.
+	hashes := p.dir.New(p.budget, func(a, b []byte) bool {
+		ah, bh := walkOrder.Uint64(a), walkOrder.Uint64(b)
+		return ah < bh || ah == bh && a[8] < b[8]
+	})
 	defer func() { err = errors.Join(err, hashes.Close()) }()
 	err = s.each(ctx, func(i uint64, d fileDecision) error {
 		var key string
+		var resumed byte
 		switch d.kind {
 		case slotResumed:
 			key = d.entry.BackupPath
+			resumed = 1
 		case slotUpload:
 			key = s.natural(d.file)
+			// assign always selects this key for overlong names. Count
+			// it instead of a natural key that can never be claimed.
+			if !objectKeyFitsStore(key) {
+				key = longNameBackupPath(s.prefix, d.file.snapshotPath)
+			}
 		default:
 			return nil
 		}
 		b := walkOrder.AppendUint64(nil, p.hash(foldObjectKey(key)))
-		return hashes.Add(walkOrder.AppendUint64(b, i))
+		return hashes.Add(walkOrder.AppendUint64(append(b, resumed), i))
 	})
 	if err != nil {
 		return err
@@ -162,13 +179,15 @@ func (s *decisionSpool) prepareClaims(ctx context.Context, p streamPass) (err er
 	s.claimSpilled = hashes.Spilled()
 	s.repeated = make(taintedOrdinals, (s.count+63)/64)
 	var last, ordinal uint64
-	first := true
+	first, hasUpload := true, false
 	return hashes.Drain(func(b []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
-		h, i := walkOrder.Uint64(b), walkOrder.Uint64(b[8:])
-		if !first && last == h {
+		h, i := walkOrder.Uint64(b), walkOrder.Uint64(b[9:])
+		if first || last != h {
+			hasUpload = b[8] == 0
+		} else if hasUpload {
 			s.repeated.mark(ordinal)
 			s.repeated.mark(i)
 		}
@@ -196,6 +215,11 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 	var size, retained int64
 	flush := func() error {
 		if len(plan) > 0 {
+			if s.beforePlan != nil {
+				if err := s.beforePlan(); err != nil {
+					return err
+				}
+			}
 			s.planner.PrepareUploads(plan)
 		}
 		for _, d := range batch {
@@ -217,9 +241,12 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 		if d.kind == slotUpload {
 			natural := s.natural(d.file)
 			_, taken := claims[foldObjectKey(natural)]
-			if s.repeated.has(i) || taken || !objectKeyFitsStore(natural) {
+			switch {
+			case s.repeated.has(i) || taken:
 				d.key = claims.assign(s.prefix, d.file.snapshotPath, natural)
-			} else {
+			case !objectKeyFitsStore(natural):
+				d.key = longNameBackupPath(s.prefix, d.file.snapshotPath)
+			default:
 				d.key = natural
 			}
 		}

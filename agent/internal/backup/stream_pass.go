@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"os"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
@@ -15,12 +17,14 @@ import (
 // synchronous resume traversal can write evidence. The lookahead traversal
 // reads the same ordered inputs but never touches the current visit.
 type streamPass struct {
-	dir      *extsort.Dir
-	budget   int
-	id       string
-	provider providers.BackupProvider
-	journal  *snapshotJournal
-	hash     func(string) uint64
+	dir          *extsort.Dir
+	workspace    *fileSpool
+	markVerified func(int64)
+	budget       int
+	id           string
+	provider     providers.BackupProvider
+	journal      *snapshotJournal
+	hash         func(string) uint64
 }
 
 // orderedMatch advances a right-hand cursor only past smaller keys. Holding
@@ -105,43 +109,117 @@ func (w *joinWalk) each(ctx context.Context, j *snapshotJournal, visit func(back
 // A repeat can occur far after the first visit in emission order. Only
 // evidence can change before uploads. Retain the verdict and timestamp
 // for repeated matches, never file names, digests or whole journal lines.
-type repeatProof struct {
-	changed, cleared, keepUpload bool
-	check                        storedObjectCheck
-	at                           int64
+// Zero means unchanged and one means retracted. For new proofs the
+// low bits identify the verdict and the high bit preserves upload evidence.
+type repeatProof [9]byte
+
+const repeatUpload = 0x80
+
+var repeatVerdicts = [...]storedObjectCheck{storedCheckNone, storedCheckOK, storedCheckMismatch, storedCheckMissing}
+
+type repeatProofs struct {
+	memory    []repeatProof
+	file      *os.File
+	workspace *fileSpool
 }
 
-func (r repeatProof) apply(line *journalEntryLine, generation string) {
-	if !r.changed {
-		return
+func (p streamPass) openRepeatProofs(n int) (*repeatProofs, error) {
+	r := &repeatProofs{workspace: p.workspace}
+	size := int64(n) * int64(len(repeatProof{}))
+	if size <= int64(p.budget/4) {
+		r.memory = make([]repeatProof, n)
+		return r, nil
 	}
-	if r.cleared {
+	w := p.workspace
+	if w == nil {
+		return nil, errors.New("missing repeat proof workspace")
+	}
+	if err := w.checkSpace(uint64(size)); err != nil {
+		return nil, err
+	}
+	file, err := w.run.OpenFile("repeat-proofs", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, extsort.WriteError(w.path, uint64(size), err)
+	}
+	r.file = file
+	// Initialize the entire table before random reads, including on
+	// platforms where extending the file leaves the new bytes undefined.
+	var zeros [32 << 10]byte
+	for remaining := size; remaining > 0; {
+		n, err := file.Write(zeros[:min(int64(len(zeros)), remaining)])
+		if err != nil {
+			return nil, errors.Join(extsort.WriteError(w.path, uint64(remaining), err), r.Close())
+		}
+		remaining -= int64(n)
+	}
+	return r, nil
+}
+
+func (r *repeatProofs) Close() error {
+	if r.file == nil {
+		return nil
+	}
+	err := r.file.Close()
+	r.file = nil
+	return errors.Join(extsort.WriteError(r.workspace.path, 9, err), r.workspace.run.Remove("repeat-proofs"))
+}
+
+func (r *repeatProofs) apply(i int, line *journalEntryLine, generation string) error {
+	var proof repeatProof
+	if r.file == nil {
+		proof = r.memory[i]
+	} else if _, err := r.file.ReadAt(proof[:], int64(i)*int64(len(proof))); err != nil {
+		return err
+	}
+	switch proof[0] {
+	case 0:
+		return nil
+	case 1:
 		line.Verification = nil
-		return
+		return nil
 	}
-	rec := &journalVerification{StoredObjectCheck: r.check, VerifiedAt: time.Unix(0, r.at).UTC(), BaseGeneration: generation}
-	if r.keepUpload {
+	index := int(proof[0]&^repeatUpload) - 2
+	if index < 0 || index >= len(repeatVerdicts) {
+		return errInvalidWalkRecord
+	}
+	rec := &journalVerification{StoredObjectCheck: repeatVerdicts[index], VerifiedAt: time.Unix(0, int64(walkOrder.Uint64(proof[1:]))).UTC(), BaseGeneration: generation}
+	if proof[0]&repeatUpload != 0 {
+		if line.Verification == nil {
+			return errInvalidWalkRecord
+		}
 		rec.Upload = line.Verification.Upload
 	}
 	line.Verification = rec
+	return nil
 }
 
-func (r *repeatProof) save(proof *journalVerification) {
-	r.changed = true
-	r.cleared = proof == nil
-	if proof != nil {
-		r.keepUpload = proof.Upload != nil
-		r.at = proof.VerifiedAt.UnixNano()
-		r.check = proof.StoredObjectCheck
+func (r *repeatProofs) save(i int, v *journalVerification) error {
+	proof := repeatProof{1}
+	if v != nil {
+		index := slices.Index(repeatVerdicts[:], v.StoredObjectCheck)
+		if index < 0 {
+			return errInvalidWalkRecord
+		}
+		proof[0] = byte(index + 2)
+		if v.Upload != nil {
+			proof[0] |= repeatUpload
+		}
+		walkOrder.PutUint64(proof[1:], uint64(v.VerifiedAt.UnixNano()))
 	}
+	if r.file == nil {
+		r.memory[i] = proof
+		return nil
+	}
+	_, err := r.file.WriteAt(proof[:], int64(i)*int64(len(proof)))
+	return extsort.WriteError(r.workspace.path, uint64(len(proof)), err)
 }
 
 // Match by join key but visit in the original walk order: both the
 // sequence of journal appends and the provider's windows depend on it.
 // Delay one match to assign compact slots only to overlapping roots.
-func (w *joinWalk) matches(ctx context.Context, j *snapshotJournal, out *decisionSpool) ([]repeatProof, error) {
+func (w *joinWalk) matches(ctx context.Context, j *snapshotJournal, out *decisionSpool) (int, error) {
 	var pending fileDecision
-	var repeats []repeatProof
+	var repeats int
 	err := w.each(ctx, j, func(f backupFile, group uint64, line *journalEntryLine) error {
 		if line == nil {
 			return nil
@@ -150,8 +228,8 @@ func (w *joinWalk) matches(ctx context.Context, j *snapshotJournal, out *decisio
 		if pending.journal != nil {
 			if pending.group == group {
 				if pending.duplicate == 0 {
-					repeats = append(repeats, repeatProof{})
-					pending.duplicate = len(repeats)
+					repeats++
+					pending.duplicate = repeats
 				}
 				d.duplicate = pending.duplicate
 			}
@@ -176,11 +254,17 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 	j := p.journal
 	matches := &decisionSpool{sorted: p.dir.New(p.budget, walkLess)}
 	defer func() { err = errors.Join(err, matches.Close()) }()
-	repeats, err := w.matches(ctx, j, matches)
+	slots, err := w.matches(ctx, j, matches)
 	s.resumeSpilled = matches.sorted.Spilled()
 	if err != nil {
 		return err
 	}
+	repeats, err := p.openRepeatProofs(slots)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, repeats.Close()) }()
+	s.repeatSpilled = repeats.file != nil
 	ahead := func(yield func(journalEntryLine) error) error {
 		return matches.each(ctx, func(_ uint64, d fileDecision) error {
 			line := d.journal
@@ -191,7 +275,9 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 			// opens. A prior visit through a different root may have
 			// cleared it. Download planning uses open-time evidence.
 			if v.seed && d.duplicate != 0 {
-				repeats[d.duplicate-1].apply(line, v.generation)
+				if err := repeats.apply(d.duplicate-1, line, v.generation); err != nil {
+					return err
+				}
 			}
 			return yield(*line)
 		})
@@ -201,7 +287,9 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 		return matches.each(ctx, func(_ uint64, d fileDecision) error {
 			line := d.journal
 			if d.duplicate != 0 {
-				repeats[d.duplicate-1].apply(line, v.generation)
+				if err := repeats.apply(d.duplicate-1, line, v.generation); err != nil {
+					return err
+				}
 			}
 			key := journalLookupKey(d.file)
 			// Only the driver writes. Stamp after all prior keys' writes,
@@ -216,18 +304,25 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 				err = yield(*line)
 			}
 			if d.duplicate != 0 && j.evidenceSeq != line.joinedSeq {
-				repeats[d.duplicate-1].save(j.current.Verification)
+				err = errors.Join(err, repeats.save(d.duplicate-1, j.current.Verification))
 			}
 			return err
 		})
 	}
 	return v.visitJoinedReplay(ctx, p.provider, ahead, drive, func(line journalEntryLine) error {
-		reuse, _, err := v.reusable(ctx, visiting.file, line.SnapshotFile)
+		reuse, checked, err := v.reusable(ctx, visiting.file, line.SnapshotFile)
 		if err != nil {
 			return err
 		}
 		w.examined.mark(visiting.group)
+		if checked && p.markVerified != nil {
+			p.markVerified(visiting.file.size)
+		}
 		if reuse {
+			if !w.resumed.has(visiting.group) {
+				s.resumedCount++
+			}
+			s.resumedBytes += line.Size
 			w.resumed.mark(visiting.group)
 		}
 		return nil

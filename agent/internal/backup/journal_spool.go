@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 // replayJournal expects the caller to hold the journal lock and supply a
@@ -181,10 +183,69 @@ func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 	})
 }
 
+// A completed manifest can be revisited for retractions without keeping
+// the file list. Restrict the decoder to the exact array used by H0.
+func (index manifestIndex) eachFile(visit func(int, SnapshotFile) error) error {
+	dec := json.NewDecoder(io.NewSectionReader(index.reader, index.offset, index.length))
+	start, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if start != json.Delim('[') {
+		return errors.New("missing manifest file array")
+	}
+	i := 0
+	for dec.More() {
+		var f SnapshotFile
+		if err := dec.Decode(&f); err != nil {
+			return err
+		}
+		if i >= index.Len() {
+			return errors.New("excess manifest files")
+		}
+		if err := visit(i, f); err != nil {
+			return err
+		}
+		i++
+	}
+	end, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if end != json.Delim(']') || i != index.Len() || dec.InputOffset() != index.length {
+		return errors.New("manifest file index mismatch")
+	}
+	return nil
+}
+
+func (v *resumeVerifier) confirmManifestIndex(provider providers.BackupProvider, id string, index manifestIndex) error {
+	if v == nil || !v.reliedOnCachedStored {
+		return nil
+	}
+	items, err := listSnapshotPrefixItems(provider, id)
+	if err != nil {
+		return fmt.Errorf("could not confirm the objects of snapshot %s are stored, nothing was published: %w", id, err)
+	}
+	return v.confirmReplayFiles(items, id, index.Len(), index.eachFile)
+}
+
+type manifestFileScan func(visit func(int, SnapshotFile) error) error
+
+func (v *resumeVerifier) confirmReplayObjects(items []string, snapshot *Snapshot) error {
+	return v.confirmReplayFiles(items, snapshot.ID, len(snapshot.Files), func(visit func(int, SnapshotFile) error) error {
+		for i, f := range snapshot.Files {
+			if err := visit(i, f); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Stable sorting puts the listing before every manifest occurrence of
 // the same exact key. Keep only one bit per ordinal so diagnostics and
 // retractions can follow manifest order, including duplicate paths.
-func (v *resumeVerifier) confirmReplayObjects(items []string, snapshot *Snapshot) (err error) {
+func (v *resumeVerifier) confirmReplayFiles(items []string, id string, total int, scan manifestFileScan) (err error) {
 	s := v.journal.replay
 	if s == nil {
 		return errors.New("missing journal replay for stored object confirmation")
@@ -196,16 +257,17 @@ func (v *resumeVerifier) confirmReplayObjects(items []string, snapshot *Snapshot
 			return err
 		}
 	}
-	for i, f := range snapshot.Files {
-		if !f.HasContent() || isReferenceEntry(f, snapshot.ID) {
-			continue
+	if err := scan(func(i int, f SnapshotFile) error {
+		if !f.HasContent() || isReferenceEntry(f, id) {
+			return nil
 		}
-		if err := paths.Add(walkOrder.AppendUint64(spoolKey(f.BackupPath), uint64(i))); err != nil {
-			return err
-		}
+		return paths.Add(walkOrder.AppendUint64(spoolKey(f.BackupPath), uint64(i)))
+	}); err != nil {
+		return err
 	}
-	missing := make(taintedOrdinals, (len(snapshot.Files)+63)/64)
-	count, first := 0, len(snapshot.Files)
+	missing := make(taintedOrdinals, (total+63)/64)
+	count, first := 0, total
+	var firstPath string
 	var listed string
 	haveListed := false
 	if err := paths.Drain(func(b []byte) error {
@@ -219,7 +281,9 @@ func (v *resumeVerifier) confirmReplayObjects(items []string, snapshot *Snapshot
 		if !haveListed || string(key) != listed {
 			i := walkOrder.Uint64(tail)
 			missing.mark(i)
-			first = min(first, int(i))
+			if int(i) < first {
+				first, firstPath = int(i), string(key)
+			}
 			count++
 		}
 		return nil
@@ -229,10 +293,10 @@ func (v *resumeVerifier) confirmReplayObjects(items []string, snapshot *Snapshot
 	if count == 0 {
 		return nil
 	}
-	if err := v.recordMissingReplay(snapshot.Files, missing); err != nil {
+	if err := v.recordMissingReplay(scan, missing); err != nil {
 		return err
 	}
-	return fmt.Errorf("%d objects of snapshot %s are missing from storage (first: %s), nothing was published; the next run uploads them again", count, snapshot.ID, snapshot.Files[first].BackupPath)
+	return fmt.Errorf("%d objects of snapshot %s are missing from storage (first: %s), nothing was published; the next run uploads them again", count, id, firstPath)
 }
 
 func spoolKey(key string) []byte {
@@ -243,7 +307,7 @@ func spoolKey(key string) []byte {
 // listing comparison, read the completed lines once for ALL missing keys.
 // Stable sorting groups each key's history before its ordinal requests.
 // A second sort restores manifest order before appending missing verdicts.
-func (v *resumeVerifier) recordMissingReplay(files []SnapshotFile, missing taintedOrdinals) (err error) {
+func (v *resumeVerifier) recordMissingReplay(scan manifestFileScan, missing taintedOrdinals) (err error) {
 	s := v.journal.replay
 	history := s.dir.New(s.budget, walkLess)
 	ordered := s.dir.New(s.budget, func(a, b []byte) bool { return walkOrder.Uint64(a) < walkOrder.Uint64(b) })
@@ -258,13 +322,14 @@ func (v *resumeVerifier) recordMissingReplay(files []SnapshotFile, missing taint
 	if err != nil {
 		return err
 	}
-	for i, f := range files {
-		if missing.has(uint64(i)) {
-			b := append(spoolKey(journalEntryKey(f)), 1)
-			if err := history.Add(walkOrder.AppendUint64(b, uint64(i))); err != nil {
-				return err
-			}
+	if err := scan(func(i int, f SnapshotFile) error {
+		if !missing.has(uint64(i)) {
+			return nil
 		}
+		b := append(spoolKey(journalEntryKey(f)), 1)
+		return history.Add(walkOrder.AppendUint64(b, uint64(i)))
+	}); err != nil {
+		return err
 	}
 	var lastKey string
 	var last []byte
