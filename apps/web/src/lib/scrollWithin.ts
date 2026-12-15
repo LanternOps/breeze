@@ -1,13 +1,36 @@
 const SCROLLS = new Set(['auto', 'scroll', 'overlay']);
 
-/** The nearest ancestor that both may scroll vertically and has content to scroll. */
+/**
+ * The nearest ancestor that both may scroll vertically and has content to
+ * scroll. More than 1px of it: `overflow-x: auto` makes overflow-y compute to
+ * auto, and a wide table's wrapper can be off by a rounding pixel.
+ */
 function nearestScroller(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-    if (SCROLLS.has(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+    const style = getComputedStyle(p);
+    if (SCROLLS.has(style.overflowY) && p.scrollHeight - p.clientHeight > 1) return p;
+    // Scrolling what is behind a fixed box does not move anything inside it.
+    if (style.position === 'fixed') return null;
   }
   // A page outside the app frame scrolls the document itself.
   const root = document.scrollingElement as HTMLElement | null;
   return root && root.scrollHeight > root.clientHeight ? root : null;
+}
+
+/** Pans the nearest sideways scroller by the least amount that shows `el`. */
+function panIntoView(el: HTMLElement): void {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const style = getComputedStyle(p);
+    if (SCROLLS.has(style.overflowX) && p.scrollWidth > p.clientWidth) {
+      const rect = el.getBoundingClientRect();
+      const left = p.getBoundingClientRect().left + p.clientLeft;
+      const right = left + p.clientWidth;
+      if (rect.left < left) p.scrollLeft += rect.left - left;
+      else if (rect.right > right) p.scrollLeft += Math.min(rect.right - right, rect.left - left);
+      return;
+    }
+    if (style.position === 'fixed') return;
+  }
 }
 
 function prefersReducedMotion(): boolean {
@@ -23,6 +46,8 @@ export interface ScrollWithinOptions {
   block?: 'center' | 'start';
   /** `smooth` animates, except under prefers-reduced-motion. Default `auto`. */
   behavior?: 'auto' | 'smooth';
+  /** `nearest`: also pan a sideways scroller (a tab strip) just enough to show it. */
+  inline?: 'nearest';
 }
 
 /**
@@ -38,12 +63,13 @@ export interface ScrollWithinOptions {
  * computed `overflow-y` is auto/scroll/overlay is ever touched, or the
  * document when no element ancestor scrolls.
  *
- * Returns false when nothing moved: the element is not laid out (inside a
+ * Returns false when nothing was scrolled vertically: the element is not laid out (inside a
  * `display: none` panel its rect is all zeros and would send an ancestor to an
  * arbitrary spot), or no ancestor scrolls.
  */
 export function scrollWithinNearest(el: HTMLElement, options: ScrollWithinOptions = {}): boolean {
   if (el.getClientRects().length === 0) return false;
+  if (options.inline === 'nearest') panIntoView(el);
   const scroller = nearestScroller(el);
   if (!scroller) return false;
   const isRoot = scroller === document.scrollingElement;

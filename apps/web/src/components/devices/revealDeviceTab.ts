@@ -36,6 +36,6 @@ export function revealDeviceTab(tab: string, sectionId?: string): void {
     // Focus first without scrolling: a plain focus() jumps instantly and
     // would cancel the smooth scroll.
     target.focus({ preventScroll: true });
-    scrollWithinNearest(target, { block: 'start', behavior: 'smooth' });
+    scrollWithinNearest(target, { block: 'start', inline: 'nearest', behavior: 'smooth' });
   });
 }

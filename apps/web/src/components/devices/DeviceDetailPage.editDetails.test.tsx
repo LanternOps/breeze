@@ -148,7 +148,7 @@ describe('DeviceDetailPage — the Details tab is where the record is edited', (
       await waitFor(() => expect(document.activeElement).toBe(tab));
       expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
       expect(scrollWithinNearest.mock.calls[0][0]).toBe(tab);
-      expect(scrollWithinNearest).toHaveBeenCalledWith(tab, { block: 'start', behavior: 'smooth' });
+      expect(scrollWithinNearest).toHaveBeenCalledWith(tab, { block: 'start', inline: 'nearest', behavior: 'smooth' });
       expect(window.location.hash).toBe('#details');
     });
 
@@ -172,7 +172,7 @@ describe('DeviceDetailPage — the Details tab is where the record is edited', (
       fireEvent.click(editButton);
 
       await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
-      expect(scrollWithinNearest).toHaveBeenCalledWith(tab, { block: 'start', behavior: 'smooth' });
+      expect(scrollWithinNearest).toHaveBeenCalledWith(tab, { block: 'start', inline: 'nearest', behavior: 'smooth' });
       expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'auto' }));
     });
   });

@@ -125,7 +125,7 @@ describe('DeviceDetails — header facts follow edits made on the page', () => {
       const section = screen.getByTestId('device-warranty');
       await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
       expect(scrollWithinNearest.mock.calls[0][0]).toBe(section);
-      expect(scrollWithinNearest).toHaveBeenCalledWith(section, { block: 'start', behavior: 'smooth' });
+      expect(scrollWithinNearest).toHaveBeenCalledWith(section, { block: 'start', inline: 'nearest', behavior: 'smooth' });
       expect(document.activeElement).toBe(section);
     });
 

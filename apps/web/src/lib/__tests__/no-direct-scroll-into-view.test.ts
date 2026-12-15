@@ -20,13 +20,23 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { listSourceFiles, readBaseline, stripComments, WEB_SRC } from './uiCoherenceGuard';
 
-/** True when the comment-stripped source calls scrollIntoView (plain or optional call). */
-export function callsScrollIntoView(strippedSource: string): boolean {
-  return /\.scrollIntoView\s*(?:\?\.)?\s*\(/.test(strippedSource);
+const FEATURE_TEST = /typeof\s+[\w$.?[\]]+\.scrollIntoView\b/g;
+const NEAREST_CALL = /\.scrollIntoView\s*(?:\?\.)?\s*\(\s*\{\s*block:\s*(['"])nearest\1\s*(?:,\s*inline:\s*(['"])nearest\2\s*)?,?\s*\}\s*\)/g;
+
+/** True when the comment-stripped source names scrollIntoView at all (a call, `.call`, `['scrollIntoView']`, destructuring). */
+export function usesScrollIntoView(strippedSource: string): boolean {
+  return /\bscrollIntoView(?:IfNeeded)?\b/.test(strippedSource);
 }
 
+/** True when a use is left over once feature tests and literal `block: 'nearest'` calls are taken out. */
+export function usesMoreThanNearest(strippedSource: string): boolean {
+  return usesScrollIntoView(strippedSource.replace(FEATURE_TEST, '').replace(NEAREST_CALL, ''));
+}
+
+const strippedSourceOf = (rel: string) => stripComments(readFileSync(join(WEB_SRC, rel), 'utf8'));
+
 function scan(): string[] {
-  return listSourceFiles().filter((rel) => callsScrollIntoView(stripComments(readFileSync(join(WEB_SRC, rel), 'utf8'))));
+  return listSourceFiles().filter((rel) => usesScrollIntoView(strippedSourceOf(rel)));
 }
 
 function parseAllowlist(): { path: string; reason: string }[] {
@@ -58,18 +68,33 @@ describe('no-direct-scroll-into-view (#14038)', () => {
     ).toEqual([]);
   }, 30_000);
 
+  it('lets an allowlisted file make only block-nearest calls', () => {
+    expect(
+      allowed.filter((p) => usesMoreThanNearest(strippedSourceOf(p))),
+      "The allowlist covers scrollIntoView({ block: 'nearest' }) only. Use scrollWithinNearest for center and start.",
+    ).toEqual([]);
+  });
+
   it('is sorted, short, has no duplicate and gives every entry a reason', () => {
     expect(allowed).toEqual([...allowed].sort());
     expect(new Set(allowed).size).toBe(allowed.length);
     expect(entries.length).toBeLessThanOrEqual(8);
   });
 
-  it('matcher is not vacuous (fixtures)', () => {
-    expect(callsScrollIntoView(stripComments('el.scrollIntoView({ block: "center" });'))).toBe(true);
-    expect(callsScrollIntoView(stripComments('ref.current?.scrollIntoView?.({ block: "start" });'))).toBe(true);
-    expect(callsScrollIntoView(stripComments('el.scrollIntoView ();'))).toBe(true);
-    expect(callsScrollIntoView(stripComments('// el.scrollIntoView({ block: "center" });'))).toBe(false);
-    expect(callsScrollIntoView(stripComments("if (typeof el.scrollIntoView === 'function') {}"))).toBe(false);
-    expect(callsScrollIntoView(stripComments('scrollWithinNearest(el, { block: "center" });'))).toBe(false);
+  it('matchers are not vacuous (fixtures)', () => {
+    const uses = (src: string) => usesScrollIntoView(stripComments(src));
+    expect(uses('el.scrollIntoView({ block: "center" });')).toBe(true);
+    expect(uses('ref.current?.scrollIntoView?.({ block: "start" });')).toBe(true);
+    expect(uses('Element.prototype.scrollIntoView.call(el);')).toBe(true);
+    expect(uses("el['scrollIntoView']();")).toBe(true);
+    expect(uses('const { scrollIntoView } = el;')).toBe(true);
+    expect(uses('// el.scrollIntoView({ block: "center" });')).toBe(false);
+    expect(uses('scrollWithinNearest(el, { block: "center" });')).toBe(false);
+
+    const nearest = "if (typeof el?.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });";
+    expect(usesMoreThanNearest(nearest)).toBe(false);
+    expect(usesMoreThanNearest("t?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });")).toBe(false);
+    expect(usesMoreThanNearest(`${nearest} el.scrollIntoView({ block: 'center' });`)).toBe(true);
+    expect(usesMoreThanNearest(`${nearest} el.scrollIntoView();`)).toBe(true);
   });
 });
