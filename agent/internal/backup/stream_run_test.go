@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"math/rand"
@@ -25,37 +26,175 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
-// Pin warning bytes, first-five order, status and error aggregation before
-// sharing any run orchestration with the streaming pass.
+// Pin the public run outcome independently of the shared streaming orchestration.
 func TestBackupRunCharacterization(t *testing.T) {
+	defer SetUploadRetryDelaysForTest(0)()
+	defer setUploadConcurrencyForTest(1)()
+	type outcome struct {
+		status                                   string
+		files, refs, total, failures, incomplete int
+		bytes, refBytes, totalBytes              int64
+		warning, internal, returned              string
+	}
+	text := func(err error) string {
+		if err == nil {
+			return ""
+		}
+		return err.Error()
+	}
+	check := func(t *testing.T, cfg BackupConfig, want outcome) *BackupJob {
+		t.Helper()
+		m := NewBackupManager(cfg)
+		var progress RunProgress
+		m.SetProgressFn(func(p RunProgress) {
+			if p.FilesTotal != 0 {
+				progress = p
+			}
+		})
+		job, err := m.RunBackupContext(t.Context(), nil)
+		if job == nil || job.CompletedAt.IsZero() || job.CompletedAt.Before(job.StartedAt) {
+			t.Fatalf("unfinished run: %+v, %v", job, err)
+		}
+		got := outcome{
+			status: job.Status, files: job.FilesBackedUp, bytes: job.BytesBackedUp,
+			refs: job.ReferencedFiles, refBytes: job.ReferencedBytes,
+			total: progress.FilesTotal, totalBytes: progress.BytesTotal,
+			failures: job.ErrorCount, warning: job.Warning,
+			internal: text(job.Error), returned: text(err),
+		}
+		if job.Snapshot != nil {
+			got.incomplete = job.Snapshot.IncompleteFiles
+			if len(job.Snapshot.Files) != want.files || job.Snapshot.Size != want.bytes {
+				t.Errorf("snapshot totals: %d files, %d bytes", len(job.Snapshot.Files), job.Snapshot.Size)
+			}
+		}
+		if got != want || (job.Snapshot != nil) != (want.files > 0) {
+			t.Fatalf("got %+v\nwant %+v", got, want)
+		}
+		return job
+	}
 	cases := backupCorpus(t, 41)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			stage := t.TempDir()
 			p := newMockProvider()
-			m := NewBackupManager(BackupConfig{Provider: p, Paths: c.roots, StagingDir: stage})
-			files, _, scan := m.collectBackupFilesWithSkips(t.Context(), c.roots, newExcludeMatcher(nil), nil)
-			job, err := m.RunBackupContext(t.Context(), nil)
-			if len(files) == 0 {
-				if err != nil || job.Status != "skipped" || job.Snapshot != nil {
-					t.Fatalf("empty: %v %v", job, err)
-				}
-				return
+			cfg := BackupConfig{Provider: p, Paths: c.roots, StagingDir: t.TempDir()}
+			files, _, scan := NewBackupManager(cfg).collectBackupFilesWithSkips(t.Context(), c.roots, newExcludeMatcher(nil), nil)
+			var size int64
+			for _, f := range files {
+				size += f.size
 			}
-			if err != nil || job.FilesBackedUp != len(files) || job.BytesBackedUp != totalScannedBytes(files) || fmt.Sprint(job.Error) != fmt.Sprint(scan) {
-				t.Fatalf("job %+v %v", job, err)
-			}
-			var expected string
-			if scan != nil {
+			want := outcome{status: "completed", files: len(files), bytes: size, total: len(files), totalBytes: size}
+			switch c.name {
+			case "empty":
+				want = outcome{status: "skipped"}
+			case "ordered errors":
 				failure := flattenJoinedErrors(scan)
-				expected = fmt.Sprintf("6 file(s) could not be read during collection: %v; %v; %v; %v; %v (+1 more)", failure[0], failure[1], failure[2], failure[3], failure[4])
+				if len(failure) != 6 {
+					t.Fatal(scan)
+				}
+				want.status = "partial"
+				want.failures = 6
+				want.internal = scan.Error()
+				want.warning = fmt.Sprintf("6 file(s) could not be read during collection: %v; %v; %v; %v; %v (+1 more)", failure[0], failure[1], failure[2], failure[3], failure[4])
 			}
-			if job.Warning != expected || job.ErrorCount != len(flattenJoinedErrors(scan)) {
-				t.Fatalf("warning %q != %q", job.Warning, expected)
+			job := check(t, cfg, want)
+			if job.Snapshot != nil {
+				b, err := json.Marshal(job.Snapshot)
+				if err != nil || !bytes.Equal(append(b, '\n'), p.files["snapshots/"+job.Snapshot.ID+"/manifest.json"]) {
+					t.Fatalf("manifest %v", err)
+				}
 			}
-			b, err := json.Marshal(job.Snapshot)
-			if err != nil || !bytes.Equal(append(b, '\n'), p.files["snapshots/"+job.Snapshot.ID+"/manifest.json"]) {
-				t.Fatalf("manifest %v", err)
+		})
+	}
+	one := cases[1].roots[0]
+	t.Run("scan only", func(t *testing.T) {
+		const msg = "backup path at index 0 is empty"
+		check(t, BackupConfig{Provider: newMockProvider(), Paths: []string{""}, StagingDir: t.TempDir()}, outcome{status: "skipped", internal: msg, returned: msg})
+	})
+	t.Run("one scan failure in ten attempts", func(t *testing.T) {
+		const msg = "backup path at index 9 is empty"
+		// Exactly 10% remains completed. Counting only scanned files gives 1/9.
+		cfg := BackupConfig{Provider: newMockProvider(), Paths: append(slices.Repeat([]string{one}, 9), ""), StagingDir: t.TempDir()}
+		check(t, cfg, outcome{
+			status: "completed", files: 9, total: 9, bytes: 36, totalBytes: 36,
+			failures: 1, internal: msg, warning: "1 file(s) could not be read during collection: " + msg,
+		})
+	})
+	for _, tc := range []struct {
+		name string
+		bad  int
+		all  bool
+	}{{"some", 2, false}, {"over five", 6, false}, {"all", 6, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			var details []string
+			for i := range tc.bad {
+				path := createTempFile(t, dir, fmt.Sprintf("bad-%d", i), "data")
+				details = append(details, "failed to upload "+path+": simulated persistent upload failure")
+			}
+			p := &failSubstringUploadProvider{mockProvider: newMockProvider(), failSubstring: "bad-"}
+			want := outcome{status: "failed", internal: strings.Join(details, "\n"), returned: strings.Join(details, "\n"), total: tc.bad, totalBytes: int64(tc.bad * 4)}
+			if !tc.all {
+				createTempFile(t, dir, "good", "data")
+				warning := fmt.Sprintf("%d of %d files failed to upload: %s", tc.bad, tc.bad+1, strings.Join(details[:min(5, tc.bad)], "; "))
+				if tc.bad > 5 {
+					warning += " (+1 more)"
+				}
+				want = outcome{status: "partial", files: 1, bytes: 4, total: tc.bad + 1, totalBytes: int64((tc.bad + 1) * 4), failures: tc.bad, incomplete: tc.bad, warning: warning}
+			}
+			check(t, BackupConfig{Provider: p, Paths: []string{dir}, StagingDir: t.TempDir()}, want)
+		})
+	}
+	t.Run("adopt published manifest", func(t *testing.T) {
+		p := newMockProvider()
+		cfg := BackupConfig{Provider: p, Paths: []string{filepath.Join(t.TempDir(), "missing")}, StagingDir: t.TempDir()}
+		seedVerifiedJournal(t, cfg.StagingDir, journalIdentity(p, cfg.Paths), "fixed", "")
+		storeManifest(t, p, &Snapshot{ID: "fixed", Size: 4, Files: []SnapshotFile{{SourcePath: cfg.Paths[0], BackupPath: "snapshots/base/files/file.gz", Size: 4}}})
+		job := check(t, cfg, outcome{status: "completed", files: 1, bytes: 4, refs: 1, refBytes: 4})
+		if job.Snapshot.ID != "fixed" || countManifestUploads(p) != 0 {
+			t.Fatal("published snapshot was not adopted")
+		}
+	})
+	for _, name := range []string{"journal locked", "VSS", "source gone"} {
+		t.Run(name, func(t *testing.T) {
+			defer setShadowRootConfirmDelayForTest(0)()
+			live, shadow := t.TempDir(), t.TempDir()
+			p := newMockProvider()
+			cfg := BackupConfig{Provider: p, Paths: []string{live}, StagingDir: t.TempDir()}
+			dir := live
+			if name != "journal locked" {
+				vol := filepath.VolumeName(live)
+				cfg.VSSEnabled = true
+				cfg.VSSProvider = &fakeVSSProvider{session: &vss.VSSSession{Volumes: []string{vol}, ShadowPaths: map[string]string{vol: shadow}, CreatedAt: time.Now()}}
+				dir = shadowedSourceDir(t, shadow, live)
+			}
+			createTempFile(t, dir, "a", "data")
+			want := outcome{status: "completed", files: 1, bytes: 4, total: 1, totalBytes: 4}
+			if name == "source gone" {
+				createTempFile(t, dir, "b", "data")
+				cfg.Provider = &hookProvider{mockProvider: p, failBase: "b", failErr: errors.New("refused"), onFail: func() {
+					if err := os.RemoveAll(shadow); err != nil {
+						t.Error(err)
+					}
+				}}
+				msg := "backup source snapshot is no longer available (VSS shadow copy deleted or became unavailable mid-run): " + shadow + " (aborted after 1 of 2 files uploaded, 0 failed)"
+				want = outcome{status: "failed", files: 1, bytes: 4, total: 2, totalBytes: 8, incomplete: 1, internal: msg, returned: msg}
+			}
+			// Hold the exclusive journal lock so the manager must degrade
+			// to a journal-less run, including on partial publication.
+			if name != "VSS" {
+				j, _, err := openSnapshotJournal(cfg.StagingDir, journalIdentity(cfg.Provider, cfg.Paths), journalMaxAge)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer j.Abandon()
+			}
+			job := check(t, cfg, want)
+			if countManifestUploads(p) != 1 {
+				t.Fatal("expected one published manifest")
+			}
+			if cfg.VSSEnabled && job.Snapshot.Files[0].OriginalPath != filepath.Join(live, "a") {
+				t.Fatalf("original path: %+v", job.Snapshot.Files[0])
 			}
 		})
 	}
@@ -251,16 +390,37 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 			}
 		}
 		out.failure = fmt.Sprint(err)
+		scanLogs := 0
 		for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
-			if strings.Contains(line, "backup file scan completed with errors") {
-				if budget >= 0 && (!strings.Contains(line, fmt.Sprintf(`"count":%d`, job.ErrorCount)) || strings.Count(line, "failed to stat backup path") > maxUploadFailureDetails) {
-					t.Fatal("scan log did not bound its sample or report the total")
+			// Project only the oracle's full scan error into the streaming
+			// format. These fixtures have one line per collection error.
+			if budget < 0 && strings.Contains(line, `"msg":"backup file scan completed with errors"`) {
+				scanLogs++
+				if job.Error == nil {
+					t.Fatal("scan diagnostic without scan error")
 				}
-				continue
+				details := strings.Split(job.Error.Error(), "\n")
+				full, err := json.Marshal(job.Error.Error())
+				if err != nil {
+					t.Fatal(err)
+				}
+				sample, err := json.Marshal(strings.Join(details[:min(5, len(details))], "\n"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.HasSuffix(line, `"error":`+string(full)+"}") {
+					t.Fatal("unexpected scan log detail")
+				}
+				line = strings.Replace(line, `"error":`+string(full), fmt.Sprintf(`"count":%d,"error":%s`, len(details), sample), 1)
 			}
 			out.logs = append(out.logs, strings.ReplaceAll(line, job.ID, "JOB"))
 		}
-		slices.Sort(out.logs)
+		if budget < 0 && job.Error != nil && err == nil && scanLogs != 1 {
+			t.Fatalf("expected one scan diagnostic, got %d", scanLogs)
+		}
+		if uploadConcurrency > 1 {
+			slices.Sort(out.logs)
+		}
 		job.ID = "JOB"
 		b, err := json.Marshal(job)
 		if err != nil {
@@ -282,9 +442,11 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 	return
 }
 
+var runIndex = flag.String("run-index", "", "write whole-run records for TestStreamingRunResult")
+
 func TestStreamWholeRun(t *testing.T) {
 	var output *json.Encoder
-	if name := os.Getenv("BREEZE_TEST_RUN_INDEX"); name != "" {
+	if name := *runIndex; name != "" {
 		file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			t.Fatal(err)
@@ -310,6 +472,12 @@ func TestStreamWholeRun(t *testing.T) {
 			pair.Oracle = json.RawMessage(want.summary)
 			pair.write(t, output)
 			if !reflect.DeepEqual(want, got) {
+				for i := range min(len(want.logs), len(got.logs)) {
+					if want.logs[i] != got.logs[i] {
+						t.Logf("first mismatch %d: %.400s vs %.400s", i, want.logs[i], got.logs[i])
+						break
+					}
+				}
 				t.Fatalf("equal fields: job=%t failure=%t journal=%t puts=%t plan=%t logs=%t",
 					want.summary == got.summary, want.failure == got.failure, want.journal == got.journal,
 					reflect.DeepEqual(want.puts, got.puts), reflect.DeepEqual(want.plan, got.plan), slices.Equal(want.logs, got.logs))
@@ -535,5 +703,63 @@ func TestStreamVSSBeforeJoin(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+type codedUploadError struct{}
+
+func (*codedUploadError) Error() string          { return "store rejected file" }
+func (*codedUploadError) StoreErrorCode() string { return "AccessDenied" }
+
+type failingRunStore struct {
+	*mockProvider
+	failures map[string]error
+}
+
+func (p *failingRunStore) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
+	if err := p.failures[local]; err != nil {
+		return providers.UploadDigest{}, err
+	}
+	return digestAfterUpload(ctx, uploadNoCtx(p.Upload), p.mockProvider, local, key)
+}
+
+func TestStreamAllFailedChain(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	defer SetUploadRetryDelaysForTest(0)()
+	for _, disk := range []error{extsort.ErrDiskFull, fmt.Errorf("%w: staging full", extsort.ErrDiskFull)} {
+		t.Run(disk.Error(), func(t *testing.T) {
+			dir := t.TempDir()
+			p := &failingRunStore{mockProvider: newMockProvider(), failures: make(map[string]error)}
+			coded := &codedUploadError{}
+			var lines []string
+			for i, err := range []error{coded, disk, os.ErrPermission, os.ErrPermission, os.ErrPermission, errors.New("sixth")} {
+				src := createTempFile(t, dir, fmt.Sprint(i), "data")
+				p.failures[src] = err
+				lines = append(lines, "failed to upload "+src+": "+err.Error())
+			}
+			want := strings.Join(lines, "\n")
+			// Delivery promotes a disk diagnostic with details to the front.
+			if _, detail, ok := strings.Cut(want, "disk_full: "); ok {
+				want = "disk_full: " + detail
+			}
+			check := func(err error) {
+				t.Helper()
+				var store *codedUploadError
+				if err == nil || err.Error() != want || !errors.Is(err, extsort.ErrDiskFull) || !errors.As(err, &store) || store != coded || providers.StoreErrorCode(err) != "AccessDenied" {
+					t.Fatalf("lost failure text or causes: %v, want %s", err, want)
+				}
+			}
+			m := NewBackupManager(BackupConfig{Provider: p, Paths: []string{dir}, StagingDir: t.TempDir()})
+			delivered := false
+			job, err := runStreamingBackup(t.Context(), m, nil, 4096, func(j *BackupJob, runErr error, _ manifestIndex) {
+				delivered = true
+				check(runErr)
+				check(j.Error)
+			})
+			check(err)
+			if !delivered || job == nil || job.Status != "failed" {
+				t.Fatal("missing failed result")
+			}
+		})
 	}
 }

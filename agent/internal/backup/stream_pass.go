@@ -490,6 +490,10 @@ func (r *streamRun) previous() (*Snapshot, string) {
 	if r.base == nil {
 		return nil, r.reason
 	}
+	if b := r.base; b.candidates > 0 {
+		log.Info("using previous manifest for incremental reference dedupe",
+			"baseSnapshotId", b.id, "baseTimestamp", b.legacyTimestamp, "candidates", b.candidates, "skippedForeign", b.skippedForeign)
+	}
 	return &Snapshot{ID: r.base.id}, r.reason
 }
 

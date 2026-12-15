@@ -2983,7 +2983,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			if head == next {
 				return errBackupStopped
 			}
-			if uploadsInFlight >= workers && !runEnding && ctx.Err() == nil && next-head < window {
+			// With one worker commit the head before starting the next
+			// upload, preserving the serial retry and failure log order.
+			if workers > 1 && uploadsInFlight >= workers && !runEnding && ctx.Err() == nil && next-head < window {
 				select {
 				case done := <-doneCh:
 					receiveUpload(done)
@@ -3113,12 +3115,11 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if overflow == nil {
 			return nil, joined
 		}
-		var message strings.Builder
-		message.WriteString(joined.Error())
-		if err := overflow.Drain(func(line []byte) error { _, err := message.Write(line); return err }); err != nil {
+		var suffix strings.Builder
+		if err := overflow.Drain(func(line []byte) error { _, err := suffix.Write(line); return err }); err != nil {
 			return nil, err
 		}
-		return nil, errors.New(message.String())
+		return nil, fmt.Errorf("%w%s", joined, suffix.String())
 	}
 	snapshot.VolatileFiles = volatileCount
 	if ctx.Err() != nil {

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,8 +16,7 @@ import (
 
 // Go does not expose backup's _test.go entry point to package main.
 // Replay the exact array bytes and counters captured while the run owned
-// its workspace. Set BREEZE_TEST_RUN_INDEX to the same new file for
-// TestStreamWholeRun and then this test.
+// its workspace. The producer runs in a separate test binary.
 type capturedIndex struct {
 	Data  []byte
 	Count int
@@ -35,9 +36,11 @@ func (i capturedIndex) WriteJSON(w io.Writer) error {
 }
 
 func TestStreamingRunResult(t *testing.T) {
-	path := os.Getenv("BREEZE_TEST_RUN_INDEX")
-	if path == "" {
-		t.Skip("requires paired backup test output")
+	path := filepath.Join(t.TempDir(), "pairs.json")
+	cmd := exec.CommandContext(t.Context(), "go",
+		"test", "-count=1", "-run=^TestStreamWholeRun$", "../../internal/backup", "-args", "-run-index="+path)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("producing comparison records: %v\n%s", err, output)
 	}
 	f, err := os.Open(path)
 	if err != nil {

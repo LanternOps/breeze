@@ -33,11 +33,14 @@ type baseSpoolOptions struct {
 }
 
 type baseSpool struct {
-	id      string
-	count   uint64
-	entries *extsort.Sorter
-	tainted taintedOrdinals
-	spilled bool
+	// Selection happens during preflight, but is reported after the scan.
+	legacyTimestamp            time.Time
+	candidates, skippedForeign int
+	id                         string
+	count                      uint64
+	entries                    *extsort.Sorter
+	tainted                    taintedOrdinals
+	spilled                    bool
 }
 
 func (s *baseSpool) Close() error { return s.entries.Close() }
@@ -330,8 +333,8 @@ func (o baseSpoolOptions) selectLegacy(p providers.BackupProvider, identity stri
 			// loses the dedupe optimization. Disk exhaustion remains fatal.
 			return nil, fmt.Sprintf("failed to list previous snapshots: %v", err), err
 		}
-		log.Info("using previous manifest for incremental reference dedupe",
-			"baseSnapshotId", c.id, "baseTimestamp", c.timestamp, "candidates", len(candidates), "skippedForeign", len(candidates)-1-i)
+		s.legacyTimestamp = c.timestamp
+		s.candidates, s.skippedForeign = len(candidates), len(candidates)-1-i
 		return s, "", nil
 	}
 	return nil, fmt.Sprintf("no matching previous snapshot for this backup identity (%d of %d candidate(s) belonged to a different device/run/destination)", len(candidates), len(candidates)), nil
