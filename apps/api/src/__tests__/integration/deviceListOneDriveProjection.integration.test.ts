@@ -223,11 +223,27 @@ describe('POST /devices/query: onedrive projection', () => {
         expect(sorted.ids, `${key} ${dir}`).toEqual(expected);
       }
     }
-    // Class all: network rows sort with the blanks.
-    await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-sort-net' }]);
-    const mixed = await query(partner, { include, class: 'all', sort: { key: 'onedrive.driftCount', dir: 'desc' } });
-    expect(mixed.status).toBe(200);
-    expect(mixed.ids.slice(0, 2)).toEqual([ids[1], ...[ids[2], ids[3]].sort().reverse()].slice(0, 2));
+    // Class all: network rows carry a typed blank of each key's type and sort with the blanks.
+    const [net] = await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-sort-net' }]);
+    for (const [key, field] of Object.entries(fieldOf)) {
+      for (const dir of ['asc', 'desc'] as const) {
+        const sign = dir === 'asc' ? 1 : -1;
+        const rank = (v: unknown) => (typeof v === 'boolean' ? Number(v) : v) as number | string | null;
+        const reported = ids.filter((id) => values[id]![field] !== null).sort((a, b) => {
+          const va = rank(values[a]![field])!;
+          const vb = rank(values[b]![field])!;
+          if (va !== vb) return sign * (va < vb ? -1 : 1);
+          return sign * (a < b ? -1 : 1);
+        });
+        const mixed = await query(partner, { include, class: 'all', sort: { key, dir } });
+        expect(mixed.status, `${key} ${dir} class all`).toBe(200);
+        const rowIds = (mixed.body as { data: Array<{ rowId: string }> }).data.map((row) => row.rowId);
+        expect(rowIds.slice(0, reported.length), `${key} ${dir} class all`).toEqual(reported.map((id) => `agent:${id}`));
+        // The blanks: the two agent devices with no state and the network row, after every value.
+        expect(new Set(rowIds.slice(reported.length)), `${key} ${dir} class all blanks`)
+          .toEqual(new Set([`agent:${ids[5]}`, `agent:${ids[6]}`, `network:${net}`]));
+      }
+    }
     const refused = await query(partner, { sort: { key: 'onedrive.driftCount', dir: 'desc' } });
     expect(refused.status).toBe(400);
   });
@@ -328,6 +344,22 @@ describe('POST /devices/query: onedrive projection', () => {
     // Decommissioned devices only on request, as the list.
     const withDecommissioned = await ok(await partnerCaller(f.p1.id), { include, filter, includeDecommissioned: true });
     expect(withDecommissioned.ids.sort()).toEqual([a1, a2, b1, decommissioned].sort());
+  });
+
+  runDb('stored lists of an unexpected shape read as empty, never as an error', async () => {
+    const f = await seedTwoPartners();
+    const [odd] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-odd' }]);
+    await report(odd!, f.p1.orgA, { signedIn: true });
+    await getTestDb().execute(sql`UPDATE onedrive_device_state SET kfm_folder_states = '["redirected"]'::jsonb,
+      mounted_libraries = '{"a": 1}'::jsonb, entitled_libraries = '"x"'::jsonb, drift_entries = 'null'::jsonb WHERE device_id = ${odd!}::uuid`);
+    const partner = await partnerCaller(f.p1.id);
+    const result = await ok(partner, { include });
+    expect(result.onedrive[odd!]).toMatchObject({ reported: true, kfmFolders: 0, kfmRedirected: 0, kfmProtected: false, mountedCount: 0, entitledCount: 0, driftCount: 0 });
+    for (const key of ['onedrive.kfmRedirected', 'onedrive.driftCount']) {
+      expect((await ok(partner, { include, sort: { key, dir: 'desc' } })).ids, key).toEqual([odd]);
+    }
+    const none = await ok(partner, { include, filter: where({ field: 'onedrive.kfmProtected', operator: 'equals', value: false }) });
+    expect(none.ids).toEqual([odd]);
   });
 
   runDb('a caller without devices:read gets no projection values, as the OneDrive page\'s endpoint', async () => {
@@ -502,7 +534,7 @@ describe('POST /devices/query/targets and /export: the onedrive projection', () 
     const byTime = await siteUser.list({
       query: listQuery({ include, filter: where({ field: 'onedrive.lastReportedAt', operator: 'isNotNull' }) }), excluded: [], action: 'run-script',
     }, '/query/targets');
-    expect((await byTime.json() as { deviceReportedFields: string[] }).deviceReportedFields).toEqual([]);
+    expect((await byTime.json() as { deviceReportedFields: string[] }).deviceReportedFields).toEqual(['onedrive.lastReportedAt']);
 
     const file = await siteUser.list({
       query: listQuery({ include, filter: where(REPORTED), sort: { key: 'onedrive.driftCount', dir: 'desc' } }), columns: ['hostname'],

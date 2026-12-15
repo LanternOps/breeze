@@ -1603,8 +1603,8 @@ table. Order and treatment (amended 2026-12-12, #13867):
    `lastReportedAt`. Filter fields, each an `EXISTS` on the device's row (a blank matches no
    comparison): `onedrive.reported`, `signedIn`, `filesOnDemandOn`, `kfmProtected` (equals,
    notEquals), the five counts (the six comparisons), `lastReportedAt` (before, after, withinLast,
-   notWithinLast, isNull, isNotNull). `deviceReported` true for all but `lastReportedAt` (stamped by
-   the server). Read permission: the list's own `devices:read` in organization, partner or system
+   notWithinLast, isNull, isNotNull). `deviceReported` true for every field, `lastReportedAt` too:
+   the server stamps it, but only when the agent sends a state. Read permission: the list's own `devices:read` in organization, partner or system
    scope, as `GET /onedrive/state`; no `verifyArgs`. The page's preset is
    `onedrive.reported equals true`; its tiles are `signedIn equals true`, `kfmProtected equals false`
    (the KFM gap) and `driftCount greaterThan 0`. Population differences from `GET /onedrive/state`:

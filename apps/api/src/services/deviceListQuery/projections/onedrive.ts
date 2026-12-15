@@ -14,7 +14,8 @@
  * folders reported (`kfmFolders`), redirected (`kfmRedirected`) and whether
  * every one is (`kfmProtected`, also false when none is reported), and the
  * counts of mounted libraries, entitled libraries and drift entries, plus
- * `lastReportedAt`. Without a state row every field but `reported` is null.
+ * `lastReportedAt`. Every filter field is device-reported: the agent chooses
+ * what it reports and whether it sends a state at all. Without a state row every field but `reported` is null.
  * The signed-in accounts and the raw lists are never read.
  *
  * Read permission: the list route requires `devices:read` in organization,
@@ -229,8 +230,9 @@ function cutoff(operator: string, value: unknown): SQL {
 }
 
 const lastReportedAtField: DeviceListProjectionFilterField = {
-  // Stamped by the server when a report arrives.
-  deviceReported: false,
+  // Stamped by the server, but only when the agent sends a state: whether there
+  // is a time at all (isNull, isNotNull) and how recent it is are the device's choice.
+  deviceReported: true,
   compile: (operator, value) => {
     const at = VALUES.lastReportedAt();
     switch (operator) {

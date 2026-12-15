@@ -122,11 +122,11 @@ describe('onedrive projection: sort values', () => {
 });
 
 describe('onedrive projection: filter fields', () => {
-  it('marks every field device-reported except the last report time, which the server stamps', () => {
+  it('marks every field device-reported, the report time too: the agent decides whether a state is sent', () => {
     const all = [...BOOLEAN_FIELDS, ...COUNT_FIELDS, TIME_FIELD];
     expect(Object.keys(fields).sort()).toEqual([...all].sort());
     const reported = Object.entries(fields).filter(([, f]) => f.deviceReported).map(([name]) => name).sort();
-    expect(reported).toEqual(all.filter((f) => f !== TIME_FIELD).sort());
+    expect(reported).toEqual([...all].sort());
   });
 
   it('each leaf is self-contained and reads the state row pinned to the listed device and its organization', () => {
