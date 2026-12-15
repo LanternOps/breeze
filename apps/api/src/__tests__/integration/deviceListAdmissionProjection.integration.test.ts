@@ -413,9 +413,21 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
       'kiosk-rule': 'proposed', 'kiosk-pinned': 'proposed', 'office-pinned': 'pinned_unmatched', 'office-hand': 'pinned_unmatched',
       'kiosk-dismissed': 'dismissed', 'office-dismissed-gone': 'dismissed',
     });
+    const stored = await getTestDb().execute<{ id: string; org_name: string; site_name: string; enrolled_at: string }>(sql`
+      SELECT d.id::text, o.name AS org_name, s.name AS site_name,
+             to_char(d.enrolled_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS enrolled_at
+        FROM devices d JOIN organizations o ON o.id = d.org_id JOIN sites s ON s.id = d.site_id
+       WHERE d.id = ANY(${sql.param(admit.eligibleIds)}::uuid[])
+    `) as unknown as Array<{ id: string; org_name: string; site_name: string; enrolled_at: string }>;
+    const byId = new Map(stored.map((row) => [row.id, row]));
     for (const row of admit.reviewDevices!) {
-      expect(row).toMatchObject({ orgName: expect.stringMatching(/./), siteName: expect.stringMatching(/./), enrolledAt: expect.stringMatching(/Z$/) });
+      const db = byId.get(row.id)!;
+      expect(row).toMatchObject({ orgName: db.org_name, siteName: db.site_name, enrolledAt: db.enrolled_at });
+      expect(new Date(row.enrolledAt!).toISOString()).toBe(row.enrolledAt);
     }
+    // By organization, then name.
+    const names = admit.reviewDevices!.map((row) => row.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
     const dismiss = await resolve(reviewer, {
       query: listQuery({ include: include(s.g.id), filter: memberOf(s.g.id) }), excluded: [`agent:${s.rule}`], action: 'group-dismiss',
     });

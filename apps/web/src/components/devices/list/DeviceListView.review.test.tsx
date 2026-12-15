@@ -533,6 +533,8 @@ describe('DeviceListView: review decisions on all matching', () => {
     const list = within(dialog).getByTestId(`${LIST}-matching-devices`);
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     expect(list).toHaveTextContent(/unseen-box.*Org B.*Head Office.*Enrolled/);
+    // Two devices with the same name, site and enrollment time are told apart by their id.
+    expect(within(list).getByTitle(uuid(50))).toHaveTextContent(uuid(50).slice(0, 8));
     expect(screen.getByTestId(`${LIST}-matching-device-reported`)).toHaveTextContent(/Hostname/);
     expect(screen.getByTestId(`${LIST}-matching-skipped-admissionState`)).toHaveTextContent('3');
     const counted = server.calls.find((c) => c.url === '/devices/query/targets' && (c.body as { countOnly?: true }).countOnly)!.body as { actions: string[]; query: DeviceListQuery };

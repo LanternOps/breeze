@@ -10,8 +10,9 @@
  *   (field labels), or the generic note for a device group whose rule the
  *   user cannot read (owner answer 1, 2026-12-12).
  * - A device group decision lists the exact devices it will be made on, each
- *   with its organization, site and enrollment time: what a person checks a
- *   proposal by, since the device reports none of them (#14079).
+ *   with its organization, site and enrollment time (what a person checks a
+ *   proposal by, since the device reports none of them) and the start of its
+ *   id, which tells apart devices that look the same (#14079).
  */
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -100,7 +101,10 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
         >
           {devices.map((device) => (
             <li key={device.id} className="px-3 py-2">
-              <div className="font-medium">{device.name}</div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{device.name}</span>
+                <span className="font-mono text-[11px] text-muted-foreground" title={device.id}>{device.id.slice(0, 8)}</span>
+              </div>
               <div className="text-xs text-muted-foreground">
                 {[
                   device.orgName,

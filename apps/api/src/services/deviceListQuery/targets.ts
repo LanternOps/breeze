@@ -45,7 +45,7 @@
  * referenced group the caller cannot see, or one outside a site-restricted
  * caller's sites) contributes `group:hidden` and none of its fields.
  */
-import { eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { inArray, sql, type SQL } from 'drizzle-orm';
 import {
   DEVICE_BULK_ACTIONS,
   type DeviceBulkActionId,
@@ -172,7 +172,10 @@ function skipReason(limits: DeviceBulkActionLimits, excluded: readonly string[])
 /**
  * Resolution in one statement: one row per skip reason (NULL: eligible) with
  * its count and, for the eligible rows, how many organizations they span;
- * then at most `maxTargets + 1` eligible ids with their sites.
+ * then at most `maxTargets + 1` eligible ids with their sites. A group decision
+ * (`review`) also reads each eligible device as the confirmation lists it, in
+ * the same statement, so the devices listed are exactly the ids returned, with
+ * the organization and site the scope matched them in.
  */
 export function resolutionStatement(
   compiled: CompiledDeviceListQuery,
@@ -186,14 +189,29 @@ export function resolutionStatement(
       SELECT matching.id, matching.org_id, matching.site_id, ${review ? sql`matching.admission_state` : sql`NULL::text`} AS state, ${skipReason(limits, excluded)} AS skip FROM matching
     )
     SELECT 'count'::text AS kind, classified.skip AS skip, count(*)::int AS n,
-           count(DISTINCT classified.org_id)::int AS orgs, NULL::uuid AS id, NULL::uuid AS site_id, NULL::text AS state
+           count(DISTINCT classified.org_id)::int AS orgs, NULL::uuid AS id, NULL::uuid AS site_id, NULL::text AS state${review ? sql`,
+           NULL::text AS name, NULL::text AS org_name, NULL::text AS site_name, NULL::text AS enrolled_at` : sql``}
       FROM classified GROUP BY classified.skip
     UNION ALL
-    (SELECT 'id'::text, NULL::text, NULL::int, NULL::int, classified.id, classified.site_id, classified.state
-       FROM classified WHERE classified.skip IS NULL
+    (SELECT 'id'::text, NULL::text, NULL::int, NULL::int, classified.id, classified.site_id, classified.state${review ? reviewDeviceColumns : sql``}
+       FROM classified${review ? reviewDeviceJoins : sql``} WHERE classified.skip IS NULL
       ORDER BY classified.id
       LIMIT ${limits.maxTargets + 1})`;
 }
+
+/**
+ * What the confirmation of a group decision shows of a device: its name, and
+ * what a person checks a proposal by (organization, site and enrollment time,
+ * which the device does not report). `enrolled_at` is stored in UTC.
+ */
+const reviewDeviceColumns = sql`,
+           coalesce(nullif(btrim(review_device.display_name), ''), review_device.hostname)::text AS name,
+           review_org.name::text AS org_name, review_site.name::text AS site_name,
+           to_char(review_device.enrolled_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS enrolled_at`;
+const reviewDeviceJoins = sql`
+       JOIN ${devices} review_device ON review_device.id = classified.id
+       LEFT JOIN ${organizations} review_org ON review_org.id = classified.org_id
+       LEFT JOIN ${sites} review_site ON review_site.id = classified.site_id`;
 
 /** Preflight in one statement: each action's eligible count and the organizations it spans. */
 export function preflightStatement(
@@ -265,17 +283,27 @@ export async function resolveMatchingTargets(
   const statement = resolutionStatement(compiled, limits, normalizeExcluded(request.excluded), review);
   const rows = await boundedRead(deadline, clock, (tx) => tx.execute<{
     kind: 'count' | 'id'; skip: SkipReason | null; n: unknown; orgs: unknown; id: string | null; site_id: string | null; state: GroupAdmissionState | null;
+    name?: string | null; org_name?: string | null; site_name?: string | null; enrolled_at?: string | null;
   }>(statement));
 
   const skipped: Partial<Record<SkipReason, number>> = {};
   let eligibleCount = 0;
   let eligibleOrgs = 0;
   const ids: Array<{ id: string; siteId: string }> = [];
-  const states = new Map<string, GroupAdmissionState>();
+  const reviewDevices: DeviceListReviewTarget[] = [];
   for (const row of rows) {
     if (row.kind === 'id') {
       ids.push({ id: String(row.id), siteId: String(row.site_id) });
-      if (row.state) states.set(String(row.id), row.state);
+      if (review) {
+        reviewDevices.push({
+          id: String(row.id),
+          name: row.name ?? '',
+          orgName: row.org_name ?? '',
+          siteName: row.site_name ?? null,
+          enrolledAt: row.enrolled_at ?? null,
+          state: row.state!,
+        });
+      }
     } else if (row.skip === null) {
       eligibleCount = Number(row.n);
       eligibleOrgs = Number(row.orgs);
@@ -295,45 +323,14 @@ export async function resolveMatchingTargets(
     skipped,
     ...(actionId === 'move-site' ? { moveFacts: returned } : {}),
     deviceReportedFields,
-    ...(review ? { reviewDevices: await readReviewDevices(returned.map((entry) => entry.id), states, deadline, clock) } : {}),
+    ...(review ? { reviewDevices: returned.length === 0 ? [] : reviewDevices.sort(byOrgThenName) } : {}),
     ...(review && review.revision !== null ? { groupRevision: review.revision } : {}),
   };
 }
 
-/**
- * The resolved devices as the confirmation lists them: the name, and what a
- * person checks a proposal by (organization, site and enrollment time, which
- * the device does not report).
- */
-async function readReviewDevices(
-  ids: readonly string[],
-  states: ReadonlyMap<string, GroupAdmissionState>,
-  deadline: number,
-  clock: () => number,
-): Promise<DeviceListReviewTarget[]> {
-  if (ids.length === 0) return [];
-  const rows = await boundedRead(deadline, clock, (tx) => tx
-    .select({
-      id: devices.id,
-      name: sql<string>`coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname})`,
-      orgName: organizations.name,
-      siteName: sites.name,
-      enrolledAt: devices.enrolledAt,
-    })
-    .from(devices)
-    .leftJoin(organizations, eq(organizations.id, devices.orgId))
-    .leftJoin(sites, eq(sites.id, devices.siteId))
-    .where(inArray(devices.id, [...ids]))
-    .orderBy(organizations.name, sql`2`, devices.id));
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    orgName: row.orgName ?? '',
-    siteName: row.siteName,
-    enrolledAt: row.enrolledAt ? row.enrolledAt.toISOString() : null,
-    state: states.get(row.id)!,
-  }));
-}
+/** The confirmation's order: by organization, then name. */
+const byOrgThenName = (a: DeviceListReviewTarget, b: DeviceListReviewTarget): number =>
+  a.orgName.localeCompare(b.orgName) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // ---------------------------------------------------------------------------
 // Device-reported fields
