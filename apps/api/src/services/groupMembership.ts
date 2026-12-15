@@ -11,6 +11,7 @@ import {
   planDeviceMembershipChanges, readEvaluationDevice, schedulePeripheralMembershipChanges,
   type CandidateGroup, type EvaluationDevice,
 } from './deviceMembershipDiff';
+import { deferReferencingGroups } from './deviceMembershipReferences';
 import { beginStatusGroupEvaluation } from './statusGroupPresence';
 
 export { schedulePeripheralMembershipChanges };
@@ -275,14 +276,17 @@ async function countGroupMemberships(groupId: string): Promise<number> {
 
 /**
  * Plan every candidate first (no export lock), then write only when some
- * group's membership changes. See applyDeviceMembershipPlan for the locked part.
+ * group's membership changes. A plan that changes membership also defers the
+ * organization's groups whose rules reference a changing group (#13918), so
+ * they are evaluated after it is written. See applyDeviceMembershipPlan for
+ * the locked part.
  */
 async function evaluateDeviceCandidates(
   device: EvaluationDevice, candidates: readonly CandidateGroup[], opts: { collectFailures: boolean },
 ): Promise<MembershipUpdateSummary> {
   const plan = await planDeviceMembershipChanges(device, candidates, opts);
   if (!plan.changed) return { evaluatedGroups: plan.evaluatedGroups, added: 0, removed: 0 };
-  return applyDeviceMembershipPlan(plan, opts);
+  return applyDeviceMembershipPlan(await deferReferencingGroups(plan), opts);
 }
 
 /** Single-group compatibility entry point; never backfills device_groups. Same lock order as evaluateDeviceGroupMemberships. */

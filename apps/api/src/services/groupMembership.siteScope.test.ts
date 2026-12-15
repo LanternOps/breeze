@@ -50,6 +50,9 @@ vi.mock('./filterEngine', async () => ({
   isFilterConditionGroup: vi.fn().mockReturnValue(true),
 }));
 
+// Groups added by reference (#13918) are proved against Postgres in
+// referencingGroupReevaluation.integration.test.ts; here the plan passes through.
+vi.mock('./deviceMembershipReferences', () => ({ deferReferencingGroups: async (plan: unknown) => plan }));
 vi.mock('../jobs/peripheralJobs', () => ({
   schedulePeripheralPolicyDevice: vi.fn().mockResolvedValue('job-id'),
 }));
