@@ -16,10 +16,11 @@ import { scanManifest } from '../../services/backupManifestScanner';
 import { backupSnapshotManifestKey, MANIFEST_STREAM_MAX_BYTES, openBackupObjectStream } from '../../services/backupSnapshotStorage';
 import { normalizeStorageIdentity } from '../../services/backupStorageIdentity';
 import { queueBackupStopCommand } from '../../services/commandQueue';
-import { canAccessSite, PERMISSIONS } from '../../services/permissions';
+import { PERMISSIONS } from '../../services/permissions';
 import { rateLimiter } from '../../services/rate-limit';
 import { getRedis } from '../../services/redis';
 import { resolveSnapshotProviderConfig } from '../../services/recoveryBootstrap';
+import { normalizeSiteAllowlist } from '../../services/siteAllowlist';
 import { resolveScopedOrgId } from './helpers';
 
 export const seedSeriesRoutes = new Hono();
@@ -40,9 +41,8 @@ function view(s: Series) {
   };
 }
 
-function siteAllowed(c: Context, siteId: string | null) {
-  const permissions = c.get('permissions');
-  return permissions?.allowedSiteIds === undefined || (siteId !== null && canAccessSite(permissions, siteId));
+function deviceSiteCondition(allowedSiteIds: readonly string[] | undefined) {
+  return allowedSiteIds === undefined ? undefined : inArray(devices.siteId, [...allowedSiteIds]);
 }
 
 seedSeriesRoutes.get('/seed-series',
@@ -52,9 +52,10 @@ seedSeriesRoutes.get('/seed-series',
     const orgId = resolveScopedOrgId(c.get('auth'), c.req.query('orgId'));
     if (!orgId) return c.json({ error: 'orgId is required for this scope' }, 400);
     const { deviceId } = c.req.valid('query');
-    const [device] = await db.select({ siteId: devices.siteId }).from(devices)
-      .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId))).limit(1);
-    if (!device || !siteAllowed(c, device.siteId)) return c.json({ error: 'Device not found or access denied' }, 403);
+    const allowedSiteIds = normalizeSiteAllowlist(c.get('permissions')?.allowedSiteIds);
+    const [device] = await db.select({ id: devices.id }).from(devices)
+      .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId), deviceSiteCondition(allowedSiteIds))).limit(1);
+    if (!device) return c.json({ error: 'Device not found or access denied' }, 403);
     const rows = await db.select().from(backupSeedSeries).where(and(
       eq(backupSeedSeries.orgId, orgId), eq(backupSeedSeries.deviceId, deviceId), isNull(backupSeedSeries.closedAt),
     ));
@@ -63,29 +64,28 @@ seedSeriesRoutes.get('/seed-series',
 );
 
 async function scopedSeries(c: Context) {
+  const allowedSiteIds = normalizeSiteAllowlist(c.get('permissions')?.allowedSiteIds);
   const orgId = resolveScopedOrgId(c.get('auth'), c.req.query('orgId'));
   if (!orgId) return c.json({ error: 'orgId is required for this scope' }, 400);
-  const [row] = await db.select({ series: backupSeedSeries, siteId: devices.siteId })
+  const [row] = await db.select({ series: backupSeedSeries })
     .from(backupSeedSeries).innerJoin(devices, and(eq(devices.id, backupSeedSeries.deviceId), eq(devices.orgId, orgId)))
-    .where(and(eq(backupSeedSeries.orgId, orgId), eq(backupSeedSeries.id, c.req.param('id')!))).limit(1);
+    .where(and(eq(backupSeedSeries.orgId, orgId), eq(backupSeedSeries.id, c.req.param('id')!), deviceSiteCondition(allowedSiteIds))).limit(1);
   if (!row) return c.json({ error: 'Series not found' }, 404);
-  if (!siteAllowed(c, row.siteId)) return c.json({ error: 'Access to this site denied' }, 403);
   return row.series;
 }
 
 seedSeriesRoutes.post('/seed-series/:id/pause',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
-  requireMfa(), zValidator('param', idSchema), c => changeHold(c, 'pause'),
+  requireMfa(), zValidator('param', idSchema), async c => changeHold(c, 'pause', await scopedSeries(c)),
 );
 seedSeriesRoutes.post('/seed-series/:id/resume',
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
-  requireMfa(), zValidator('param', idSchema), c => changeHold(c, 'resume'),
+  requireMfa(), zValidator('param', idSchema), async c => changeHold(c, 'resume', await scopedSeries(c)),
 );
 
-async function changeHold(c: Context, action: 'pause' | 'resume') {
-  const series = await scopedSeries(c);
+async function changeHold(c: Context, action: 'pause' | 'resume', series: Series | Response) {
   if (series instanceof Response) return series;
   const { id, orgId, deviceId, hold } = series;
   const pause = action === 'pause';

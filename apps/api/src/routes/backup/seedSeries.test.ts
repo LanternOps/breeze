@@ -66,7 +66,7 @@ beforeEach(() => {
 
 describe('seed series', () => {
   it('lists only the requested device and omits storage internals', async () => {
-    select.mockReturnValueOnce(chain([{ siteId }])).mockReturnValueOnce(chain([series]));
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([series]));
     const res = await get('/seed-series?deviceId=' + deviceId);
     expect(res.status).toBe(200);
     const body = await res.json() as { data: object[] };
@@ -87,14 +87,20 @@ describe('seed series', () => {
     expect(select).not.toHaveBeenCalled();
   });
 
-  it('enforces site restrictions for both reads and both mutations', async () => {
-    select.mockReturnValue(chain([{ series, siteId: 'denied' }]));
-    expect((await get('/seed-series?deviceId=' + deviceId)).status).toBe(403);
-    expect((await get(url + '/outstanding')).status).toBe(403);
-    expect((await post('pause')).status).toBe(403);
-    expect((await post('resume')).status).toBe(403);
+  it.each(['list', 'outstanding', 'pause', 'resume'])('excludes devices outside the allowed site on %s', async action => {
+    const lookup = chain([]);
+    select.mockReturnValueOnce(lookup);
+    const res = action === 'list' ? await get('/seed-series?deviceId=' + deviceId)
+      : action === 'outstanding' ? await get(url + '/outstanding') : await post(action);
+    const query = new PgDialect().sqlToQuery(lookup.where.mock.calls[0]![0]);
+    expect(query.sql).toContain('"devices"."site_id" in');
+    expect(query.params).toContain(siteId);
+    expect(res.status).toBe(action === 'list' ? 403 : 404);
+    if (action !== 'list') expect(await res.json()).toEqual({ error: 'Series not found' });
+    expect(select).toHaveBeenCalledTimes(1);
     expect(update).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('returns 404 on a missing series', async () => {
@@ -104,7 +110,7 @@ describe('seed series', () => {
   });
 
   it.each([true, false])('pauses and targets only the running job, stop delivered %s', async ok => {
-    select.mockReturnValueOnce(chain([{ series, siteId }])).mockReturnValueOnce(chain([{ id: 'job' }]));
+    select.mockReturnValueOnce(chain([{ series }])).mockReturnValueOnce(chain([{ id: 'job' }]));
     const q = chain([{ ...series, hold: 'paused' }]);
     update.mockReturnValue(q);
     stop.mockImplementation(async () => { if (!ok) throw Error('offline'); return {}; });
@@ -124,7 +130,7 @@ describe('seed series', () => {
     { removed: false, catchUpUntil: new Date(), sent: false },
   ])('pauses pending slices with job-cancel stop rules, case %#', async ({ removed, catchUpUntil, sent }) => {
     const jobs = chain([{ id: 'job', status: 'pending', catchUpUntil }]);
-    select.mockReturnValueOnce(chain([{ series, siteId }])).mockReturnValueOnce(jobs);
+    select.mockReturnValueOnce(chain([{ series }])).mockReturnValueOnce(jobs);
     const settled = chain([]);
     update.mockReturnValueOnce(chain([{ ...series, hold: 'paused' }])).mockReturnValueOnce(settled);
     removeDispatch.mockResolvedValue(removed);
@@ -142,7 +148,7 @@ describe('seed series', () => {
   });
 
   it.each(['stalled', 'paused', 'unsupported_destination'])('resumes %s', async hold => {
-    select.mockReturnValueOnce(chain([{ series: { ...series, hold }, siteId }]));
+    select.mockReturnValueOnce(chain([{ series: { ...series, hold } }]));
     const q = chain([series]);
     update.mockReturnValue(q);
     expect((await post('resume')).status).toBe(200);
@@ -156,7 +162,7 @@ describe('seed series', () => {
   });
 
   it('resets both stall counters after an intervening operator pause', async () => {
-    select.mockReturnValueOnce(chain([{series: {...series, hold: 'paused', stalledSince: new Date()}, siteId}]));
+    select.mockReturnValueOnce(chain([{series: {...series, hold: 'paused', stalledSince: new Date()}}]));
     const q = chain([series]);
     update.mockReturnValue(q);
     expect((await post('resume')).status).toBe(200);
@@ -166,14 +172,14 @@ describe('seed series', () => {
   });
 
   it('rejects a concurrent close without sending a stop', async () => {
-    select.mockReturnValueOnce(chain([{ series, siteId }]));
+    select.mockReturnValueOnce(chain([{ series }]));
     update.mockReturnValueOnce(chain([]));
     expect((await post('pause')).status).toBe(409);
     expect(stop).not.toHaveBeenCalled();
   });
 
   function manifest(bytes: Buffer, sha256 = createHash('sha256').update(bytes).digest('hex'), count: number | null = 1) {
-    select.mockReturnValueOnce(chain([{ series: { ...series, outstandingFiles: count }, siteId }])).mockReturnValueOnce(chain([{
+    select.mockReturnValueOnce(chain([{ series: { ...series, outstandingFiles: count } }])).mockReturnValueOnce(chain([{
       keyLayout: 'prefixed_flat', keyPrefix: 'original', snapshotId: 'snap', manifestSha256: sha256,
     }]));
     resolve.mockResolvedValue({ providerType: 's3', providerConfig: { bucket: 'bucket', prefix: 'changed' } });
@@ -256,13 +262,13 @@ describe('seed series', () => {
   });
 
   it('cannot report an empty list for a promoted checkpoint whose base disappeared', async () => {
-    select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 1, baseSnapshotDbId: null, outstandingFiles: null }, siteId }]));
+    select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 1, baseSnapshotDbId: null, outstandingFiles: null } }]));
     expect((await get(url + '/outstanding')).status).toBe(409);
     expect(open).not.toHaveBeenCalled();
   });
 
   it('never reads an ordinary first-slice base as a checkpoint', async () => {
-    select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 0 }, siteId }]));
+    select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 0 } }]));
     expect(await (await get(url + '/outstanding')).json()).toEqual({ data: [], truncated: false });
     expect(resolve).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();

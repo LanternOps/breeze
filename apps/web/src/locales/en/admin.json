@@ -1031,6 +1031,7 @@
       "backup_provider_connection": "Backup provider connection",
       "backup_provider_customer": "Backup provider customer",
       "backup_provider_device": "Backup provider device",
+      "backup_seed_series": "Backup seed series",
       "backup_sla_config": "Backup SLA",
       "backup_snapshot": "Backup snapshot",
       "backup_storage_credential": "Backup storage credential",

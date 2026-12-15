@@ -1031,6 +1031,7 @@
       "backup_provider_connection": "Yedekleme sağlayıcı bağlantısı",
       "backup_provider_customer": "Yedekleme sağlayıcı müşterisi",
       "backup_provider_device": "Yedekleme sağlayıcı cihazı",
+      "backup_seed_series": "İlk yedekleme serisi",
       "backup_sla_config": "Yedekleme SLA'sı",
       "backup_snapshot": "Yedekleme anlık görüntüsü",
       "backup_storage_credential": "Yedekleme depolama kimlik bilgisi",
