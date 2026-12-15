@@ -81,8 +81,8 @@ const pageApp = new Hono().route('/onedrive', onedriveRoutes);
 function callerFor(token: string): Caller {
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   return {
-    list: (body, path = '/query') => listApp.request(`/devices${path}`, { method: 'POST', headers, body: JSON.stringify(body) }),
-    page: () => pageApp.request('/onedrive/state', { headers }),
+    list: async (body, path = '/query') => listApp.request(`/devices${path}`, { method: 'POST', headers, body: JSON.stringify(body) }),
+    page: async () => pageApp.request('/onedrive/state', { headers }),
   };
 }
 
