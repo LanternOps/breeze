@@ -38,13 +38,17 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'oemUpdate.state',
+      'oemUpdate.lane',
+      'oemUpdate.lastAttemptAt',
+      'oemUpdate.lastSuccessAt',
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
       expect(isDeviceListSortKey(key)).toBe(true);
       expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
-    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x']) {
+    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x', 'oemUpdate.unknown', 'oemUpdate']) {
       expect(isDeviceListSortKey(unknown)).toBe(false);
     }
   });

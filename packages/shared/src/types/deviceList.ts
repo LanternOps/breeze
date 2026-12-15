@@ -1,5 +1,6 @@
 import type { FilterConditionGroup } from './filters';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
+import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
 export type DeviceRowClass = Exclude<DeviceListClass, 'all'>;
@@ -66,6 +67,33 @@ export interface DeviceListPatchProjection {
   lastScannedAt: string | null;
   /** The later of lastInstalledAt and lastScannedAt (ISO 8601, UTC). */
   lastActivity: string | null;
+}
+
+/**
+ * `projections.oemUpdate` of a row: the device's vendor updates (Dell, Surface,
+ * HP, Lenovo), as `GET /oem-updates/fleet` reports them, with the state
+ * evaluated at the request's time.
+ */
+export interface DeviceListOemUpdateProjection {
+  /** What the device shows for vendor updates (never null). */
+  state: OemDisplayState;
+  /** The vendor lane the hardware offers, else the lane of a past run; null when none. */
+  lane: OemLane | null;
+  /** The outcome of the last run. */
+  lastOutcome: OemOutcome | null;
+  /** When the last run was sent (ISO 8601, UTC). */
+  lastAttemptAt: string | null;
+  /** When a run last succeeded (ISO 8601, UTC). */
+  lastSuccessAt: string | null;
+  /** Since when the device has owed a reboot a run asked for (ISO 8601, UTC). */
+  rebootPendingSince: string | null;
+  /** The vendor tool's own update schedule could not be handed back to the device. */
+  scheduleNotHandedBack: boolean;
+  /**
+   * The device's policy side is not computed yet for the current gates and
+   * occurrence, so it reads as not managed until the next refresh.
+   */
+  pendingRefresh: boolean;
 }
 
 export interface DeviceListQuery {
