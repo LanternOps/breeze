@@ -5802,6 +5802,10 @@
       },
       "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",
       "groupHidden": "Sélectionnés par un groupe d’appareils dont la règle peut utiliser des valeurs que les appareils déclarent eux-mêmes.",
+      "projectionFields": {
+        "softwareInstalled": "Application installée",
+        "softwareVersion": "Version de l'application"
+      },
       "requestFailed": "Impossible de charger les appareils correspondants. Réessayez."
     },
     "export": {

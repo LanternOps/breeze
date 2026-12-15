@@ -152,7 +152,7 @@ Result: top-level scalars only, never a nested object. Result bounding drops top
 | `seedSeriesId`, `seedOrdinal`, `seedBaseEpoch` | echoes; a mismatch with the job row fails the result (`seed_result_mismatch`) |
 | `seedCaptureStartedAt`, `seedCaptureEndedAt`, `seedCutoffAt` | ISO strings (`seedCutoffAt` reconcile only) |
 | `seedFilesCovered`, `seedBytesCovered`, `seedFilesInventoried`, `seedBytesInventoried` | int64 |
-| `seedFilesCarried`, `seedFilesReplaced`, `seedFilesDroppedByFilter`, `seedFilesDroppedDeleted` | int64; the four outcomes of base entries, which must add up to the base's entry count |
+| `seedFilesCarried`, `seedFilesReplaced`, `seedFilesDroppedByFilter`, `seedFilesDroppedDeleted` | int64; the four outcomes of base entries, which must add up to the base's entry count. The unit is manifest entries (directories and symlinks included, duplicates counted), as `FilesBackedUp` counts today; retention's release rule compares in the same unit (#14072) |
 | `seedBytesRemaining` | int64; reconcile only: what the slice found and did not capture |
 | `seedInventoryComplete` | bool |
 | `seedStopReason` | `slice_time`, `hard_stop`, `session_time`, `calls`, `objects`, `inventory_exhausted`, `stop_requested`, `deferred_for_update`, `deferred_for_reboot`, `disk_full`, `base_unavailable` |

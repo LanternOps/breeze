@@ -19,7 +19,9 @@ import {
   type PlanSweepRow,
 } from '../../db/policyPredicatePlanSweep';
 import { PolicyPredicateCheckError } from '../../db/policyPredicateChecks';
-import { catalogState, dependentRelations, ONE_ARG, THREE_ARG, type Relation } from './policyPredicateCatalog';
+import {
+  catalogState, dependentRelations, ONE_ARG, saveLedgerRows, THREE_ARG, type Relation,
+} from './policyPredicateCatalog';
 
 const DATABASE_URL = process.env.DATABASE_URL!;
 const APP_ROLE = 'breeze_app';
@@ -354,6 +356,52 @@ describe('plan-only sweep of every command on every table with row security', ()
   it('every table with row security is in schema public and every other-role policy is pinned', async () => {
     expect(await outsideTheSweep(owner)).toEqual({ elsewhere: [], otherRoles: KNOWN_OTHER_ROLE_POLICIES });
   });
+
+  it('every command on organizations and device_custom_field_values plans in both forms', async () => {
+    const tables = ['public.devices', 'public.organizations', 'public.device_custom_field_values'];
+    const listed = (await owner<{ t: string }[]>`
+      SELECT format('%I.%I', n.nspname, c.relname) AS t
+        FROM unnest(public.breeze_policy_predicate_canary_tables()) AS l(oid)
+        JOIN pg_catalog.pg_class c ON c.oid = l.oid
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace`).map((r) => r.t);
+    expect(listed).toEqual(expect.arrayContaining(tables));
+
+    const initial = await catalogState(owner);
+    const restoreLedger = await saveLedgerRows(owner, tables.map((t) => t.replace('public.', '')));
+    const startedOneArg = new Set((await dependentRelations(owner, ONE_ARG)).map((r) => r.name));
+    const list = `ARRAY[${tables.map((t) => `'${t}'`).join(', ')}]::regclass[]`;
+    const formOf = async (): Promise<Record<string, string>> => {
+      const one = new Set((await dependentRelations(owner, ONE_ARG)).map((r) => r.name));
+      const three = new Set((await dependentRelations(owner, THREE_ARG)).map((r) => r.name));
+      return Object.fromEntries(tables.map((t) => [t, one.has(t) && !three.has(t) ? 'one' : three.has(t) && !one.has(t) ? 'three' : 'mixed']));
+    };
+    try {
+      await converge(list, 'per_row');
+      expect(await formOf()).toEqual(Object.fromEntries(tables.map((t) => [t, 'one'])));
+      const before = await planOnlySweep(owner, { appRole: APP_ROLE, tables });
+      await converge(list, 'per_statement');
+      expect(await formOf()).toEqual(Object.fromEntries(tables.map((t) => [t, 'three'])));
+      const after = await planOnlySweep(owner, { appRole: APP_ROLE, tables });
+
+      expect(before.length).toBe(tables.length * COMMANDS.length * CONTEXTS.length);
+      expect(after.length).toBe(before.length);
+      expect(unplannedList(before)).toEqual([]);
+      expect(unexpectedErrorList(before)).toEqual([]);
+      expect(unplannedList(after)).toEqual([]);
+      expect(unexpectedErrorList(after)).toEqual([]);
+      expect(planSweepRegressions(before, after)).toEqual([]);
+      expect(after.map(outcome)).toEqual(before.map(outcome));
+    } finally {
+      // Back to the form each table had when the test began.
+      const asList = (ts: string[]) => `ARRAY[${ts.map((t) => `'${t}'`).join(', ')}]::regclass[]`;
+      const toOne = tables.filter((t) => startedOneArg.has(t));
+      const toThree = tables.filter((t) => !startedOneArg.has(t));
+      if (toOne.length > 0) await converge(asList(toOne), 'per_row');
+      if (toThree.length > 0) await converge(asList(toThree), 'per_statement');
+      await restoreLedger();
+      expect(await catalogState(owner)).toEqual(initial);
+    }
+  }, 120_000);
 
   it('no command on any protected table fails to plan after conversion that planned before', async ({ task }) => {
     // The sweep's numbers, for a JSON reporter (meta of this test).

@@ -21,6 +21,12 @@ import type { DeviceAction } from './deviceActions';
 /** The marker the server sends for a device group whose rule the user cannot read. */
 export const GROUP_HIDDEN_FIELD = 'group:hidden';
 
+/** Fields only a projection adds, which the filter catalog has no label for. */
+const PROJECTION_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
+  'software.app.installed': 'deviceListV2.matching.projectionFields.softwareInstalled',
+  'software.app.version': 'deviceListV2.matching.projectionFields.softwareVersion',
+};
+
 const SKIP_ORDER: readonly MatchingSkipReason[] = ['excluded', 'notAgent', 'notManual', 'decommissioned', 'status'];
 
 export interface MatchingConfirmDialogProps {
@@ -59,7 +65,10 @@ export function MatchingConfirmDialog({ action, resolution, onClose, onConfirm, 
   const groupHidden = resolution.deviceReportedFields.includes(GROUP_HIDDEN_FIELD);
   const fieldLabels = resolution.deviceReportedFields
     .filter((field) => field !== GROUP_HIDDEN_FIELD)
-    .map((field) => getFieldDef(field)?.label ?? field);
+    .map((field) => {
+      const key = PROJECTION_FIELD_LABEL_KEYS[field];
+      return key ? t(/* i18n-dynamic */ key) : (getFieldDef(field)?.label ?? field);
+    });
 
   const message = (
     <span data-testid={`${testId}-eligible`}>
