@@ -135,7 +135,8 @@ async function applyContext(tx: TransactionSql, g: Gucs): Promise<void> {
 // ---------------------------------------------------------------------------
 
 // allowed: SQLSTATEs other than 42501 the step may end with in both forms.
-interface Step { name: string; kind: Kind; sql: string; allowed?: string[] }
+// undo: record the statement's outcome, then roll the statement back.
+interface Step { name: string; kind: Kind; sql: string; allowed?: string[]; undo?: boolean }
 
 interface Target {
   table: string;
@@ -330,8 +331,8 @@ const CUSTOM_FIELD_VALUES: Target = {
 // has its own patch, and a moved row takes the destination's device and the
 // "moved" patch. Patch scans write it by upserting on (device_id, patch_id),
 // so those statements are part of the script.
-type PatchRole = Role | 'moved' | 'multi' | 'upsert';
-const PATCH_ROLES: PatchRole[] = ['keep', 'move', 'update', 'delete', 'insert', 'moved', 'multi', 'upsert'];
+type PatchRole = Role | 'moved' | 'multi' | 'upsert' | 'blind';
+const PATCH_ROLES: PatchRole[] = ['keep', 'move', 'update', 'delete', 'insert', 'moved', 'multi', 'upsert', 'blind'];
 const patchOf = (r: PatchRole) => fixedId(11, PATCH_ROLES.indexOf(r) + 1);
 const PATCH_INSERT = '(id, device_id, org_id, patch_id, status, last_error)';
 const PATCH_COLS = 'id, device_id, org_id, patch_id, status, last_error';
@@ -373,6 +374,17 @@ const DEVICE_PATCHES: Target = {
       name: 'multi-row update of every visible row', kind: 'update',
       sql: `WITH u AS (UPDATE public.device_patches SET last_error = last_error || ' again' RETURNING ${PATCH_COLS}) SELECT * FROM u ORDER BY id`,
     },
+    // Statements that read no column. A WHERE or RETURNING clause makes the
+    // select policy apply to the written rows too, which hides a wrong insert,
+    // update or delete policy behind a right select policy. Here only the
+    // command's own policy applies.
+    ...(['A', 'B'] as Tenant[]).map((k): Step => ({
+      name: `insert ${k} reading no column`, kind: 'insert', undo: true,
+      sql: `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, fixedId(10, 70), k, k, 'blind', `blind ${k}`)}`,
+    })),
+    { name: 'multi-row update reading no column', kind: 'update', undo: true, sql: `UPDATE public.device_patches SET last_error = 'blind'` },
+    { name: 'multi-row move to B reading no column', kind: 'update', undo: true, sql: `UPDATE public.device_patches SET org_id = ${u(t.org.B)}` },
+    { name: 'multi-row delete reading no column', kind: 'delete', undo: true, sql: 'DELETE FROM public.device_patches' },
   ],
 };
 
@@ -530,6 +542,17 @@ const CONTROLS = {
   'wrong device_custom_field_values policy':
     installWrong('public.device_custom_field_values', 'breeze_org_isolation', 'org_id'),
   'wrong device_patches policy': installWrong('public.device_patches', 'breeze_org_isolation', 'org_id'),
+  // One clause at a time: each must be detected on its own.
+  'wrong device_patches select USING':
+    `ALTER POLICY breeze_org_isolation_select ON public.device_patches USING (${wrongPolicy('org_id')})`,
+  'wrong device_patches insert WITH CHECK':
+    `ALTER POLICY breeze_org_isolation_insert ON public.device_patches WITH CHECK (${wrongPolicy('org_id')})`,
+  'wrong device_patches update USING':
+    `ALTER POLICY breeze_org_isolation_update ON public.device_patches USING (${wrongPolicy('org_id')})`,
+  'wrong device_patches update WITH CHECK':
+    `ALTER POLICY breeze_org_isolation_update ON public.device_patches WITH CHECK (${wrongPolicy('org_id')})`,
+  'wrong device_patches delete USING':
+    `ALTER POLICY breeze_org_isolation_delete ON public.device_patches USING (${wrongPolicy('org_id')})`,
   'wrong organizations policy': installWrong('public.organizations', 'breeze_org_isolation', 'id'),
 } as const;
 type Control = keyof typeof CONTROLS;
@@ -576,10 +599,17 @@ async function dependents(tx: TransactionSql, fn: string): Promise<Record<string
   return Object.fromEntries(rows.map((r) => [r.tbl, r.n]));
 }
 
+const UNDONE = new Error('undone');
+
 async function runStep(tx: TransactionSql, target: Target, step: Step): Promise<StepOutcome> {
   const base = { target: target.table, step: step.name, kind: step.kind };
   try {
-    const result = await tx.savepoint((sp) => sp.unsafe(step.sql));
+    let result: postgres.RowList<postgres.Row[]> | undefined;
+    await tx.savepoint(async (sp) => {
+      result = await sp.unsafe(step.sql);
+      if (step.undo) throw UNDONE;
+    }).catch((err: unknown) => { if (err !== UNDONE) throw err; });
+    if (!result) throw new Error(`no result for ${step.name}`);
     return { ...base, rows: plain(result as unknown as Row[]), rowCount: result.count, sqlstate: null, message: null };
   } catch (err) {
     if (!(err instanceof postgres.PostgresError)) throw err;
@@ -846,6 +876,49 @@ describe('org-access policy forms on two tenants', () => {
     expect(tenantsSeen(wrongRun, target)).toEqual(target === ORGANIZATIONS ? ['A', 'B', 'C'] : ['A', 'B']);
     expect(stepOf(oldRun, target, 'insert B').sqlstate).toBe('42501');
     expect(stepOf(wrongRun, target, 'insert B').sqlstate).toBeNull();
+  });
+
+  it.each([
+    ['select USING', 'read before'],
+    ['insert WITH CHECK', 'insert B reading no column'],
+    ['update USING', 'multi-row update reading no column'],
+    ['update WITH CHECK', 'multi-row move to B reading no column'],
+    ['delete USING', 'multi-row delete reading no column'],
+  ] as const)('the comparison detects a wrong device_patches %s on its own', async (clause, step) => {
+    const oldRun = await runScript('org A', { convert: false });
+    const wrongRun = await runScript('org A', { convert: true, control: `wrong device_patches ${clause}` });
+    expect(stepOf(wrongRun, DEVICE_PATCHES, step)).not.toEqual(stepOf(oldRun, DEVICE_PATCHES, step));
+    const differing = oldRun.steps
+      .filter((x, i) => JSON.stringify(x) !== JSON.stringify(wrongRun.steps[i]))
+      .map((x) => x.target);
+    expect([...new Set(differing)]).toEqual([DEVICE_PATCHES.table]);
+  });
+
+  it('device_patches: statements that read no column reach exactly the caller\'s own rows', async () => {
+    const outcomes = async (ctx: ContextName) => {
+      const run = await runScript(ctx, { convert: false });
+      const left = (k: Tenant) => run.state[DEVICE_PATCHES.table]!.filter((r) => DEVICE_PATCHES.tenantOf(r, tenants) === k).length;
+      const at = (name: string) => { const x = stepOf(run, DEVICE_PATCHES, `${name} reading no column`); return x.sqlstate ?? x.rowCount; };
+      return {
+        rows: { A: left('A'), B: left('B'), C: left('C') },
+        insertA: at('insert A'), insertB: at('insert B'), update: at('multi-row update'),
+        move: at('multi-row move to B'), remove: at('multi-row delete'),
+      };
+    };
+    const orgA = await outcomes('org A');
+    expect(orgA).toMatchObject({ insertA: 1, insertB: '42501', update: orgA.rows.A, move: '42501', remove: orgA.rows.A });
+    expect(orgA.rows.A).toBeGreaterThan(1);
+    expect(orgA.rows.B).toBeGreaterThan(1);
+    const orgB = await outcomes('org B');
+    expect(orgB).toMatchObject({ insertA: '42501', insertB: 1, update: orgB.rows.B, move: orgB.rows.B, remove: orgB.rows.B });
+    const both = await outcomes('partner list {A,B}');
+    const bothRows = both.rows.A + both.rows.B;
+    expect(both).toMatchObject({ insertA: 1, insertB: 1, update: bothRows, move: bothRows, remove: bothRows });
+    expect(await outcomes('scope none')).toMatchObject({ insertA: '42501', insertB: '42501', update: 0, move: 0, remove: 0 });
+    const system = await outcomes('system');
+    expect(system.rows.C).toBe(1);
+    const all = system.rows.A + system.rows.B + system.rows.C;
+    expect(system).toMatchObject({ insertA: 1, insertB: 1, update: all, move: all, remove: all });
   });
 
   it('organizations: each caller reads, inserts, updates, re-keys and deletes exactly its own rows', async () => {
