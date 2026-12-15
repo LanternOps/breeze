@@ -444,6 +444,12 @@ what callers on both sides may rely on.
 - Each vector: `name`, `logicalBase64` (the logical document), `rootBase64`, `parts` (array of
   `{ key, storedBase64 }`), and `expect`: either `{ ok: true, entries, decodedSha256 }` or
   `{ ok: false, kind }` with a kind from section 5.
+- Optional vector-only `limits` object. Positive integer keys `singleBytes`, `rootBytes`,
+  `partCount`, `partDecodedBytes` and `totalDecodedBytes` lower the single-object cap,
+  classification threshold, part count, decoded cut size and total decoded cap respectively.
+  Omitted or zero values use production constants. Both readers must apply these overrides
+  only to that vector. The cut size also replaces the required non-final length in 1.3.
+  Exceeding a reduced count or total on an otherwise valid root gives `over_limit`.
 - Required vectors: one part; three parts with a cut inside a multi-byte UTF-8 sequence; `files: null`;
   each failure kind of section 5 except `transport` and `not_found`; a root with an unknown key; a
   part with a second gzip member; a part with trailing bytes; a single-object manifest whose

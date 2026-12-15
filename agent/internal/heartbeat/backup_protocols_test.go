@@ -548,3 +548,40 @@ func TestHeartbeatPayloadBackupProtocolVersionsJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestManifestProtocolHeartbeat(t *testing.T) {
+	for _, tc := range []struct {
+		name, output         string
+		known                bool
+		checkpoint, manifest string
+	}{
+		{"legacy", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":2,"backupHypervCheckpointProtocolVersion":1}`, true, "1", "0"},
+		{"current", `{"backupReadProtocolVersion":1,"backupHypervCheckpointProtocolVersion":1,"backupManifestProtocolVersion":1}`, true, "1", "1"},
+		{"null", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":null}`, false, "null", "null"},
+		{"negative", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":-1}`, false, "null", "null"},
+		{"wrong type", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":"1"}`, false, "null", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info, known := parseBackupProtocols(tc.output)
+			if known != tc.known {
+				t.Fatalf("known = %v, want %v", known, tc.known)
+			}
+			var payload HeartbeatPayload
+			payload.setBackupProtocols(info, known)
+			encoded, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(fields["backupHypervCheckpointProtocolVersion"]); got != tc.checkpoint {
+				t.Fatalf("checkpoint = %s, want %s", got, tc.checkpoint)
+			}
+			if got := string(fields["backupManifestProtocolVersion"]); got != tc.manifest {
+				t.Fatalf("manifest = %s, want %s", got, tc.manifest)
+			}
+		})
+	}
+}

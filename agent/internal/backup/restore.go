@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
@@ -219,6 +220,9 @@ func RestoreFromSnapshotContext(ctx context.Context, provider providers.BackupPr
 			return result, nil
 		}
 		result.Code = integrityResultCode(cfg.Integrity, err)
+		if errors.Is(err, manifestsource.ErrInvalid) {
+			result.Code = manifestsource.ErrInvalid.Error()
+		}
 		return result, fmt.Errorf("download manifest: %w", err)
 	}
 	// Kept open only for the originals guard's second pass (below).
@@ -633,8 +637,8 @@ func downloadVerifiedManifestKeeping(ctx context.Context, provider providers.Bac
 // retainedManifest is the verified manifest file a restore decoded, kept
 // open so its entries can be streamed again without holding them.
 type retainedManifest struct {
-	file *os.File
-	path string
+	file   *os.File
+	source *manifestsource.ManifestSource
 }
 
 // rescan streams every file entry of the manifest to observe, selected or
@@ -662,9 +666,44 @@ func (m *retainedManifest) release() {
 	if m.file == nil {
 		return
 	}
-	_ = m.file.Close()
-	_ = os.Remove(m.path)
+	m.source.Close()
 	m.file = nil
+}
+
+// openVerifiedManifest retains the integrity package's vault retry and
+// attested key checks. Each attempt is bounded before integrity hashes it.
+func openVerifiedManifest(ctx context.Context, provider providers.BackupProvider, id, key string, e *integrity.Expectation, watch bool) (*manifestsource.ManifestSource, []string, error) {
+	fetch := func(ctx context.Context, p providers.BackupProvider, key, dst string, limit int64) error {
+		if watch {
+			if _, ok := p.(providers.ContextDownloader); ok {
+				return downloadWithStallTimeout(ctx, manifestDownload{p, limit}, key, dst)
+			}
+		}
+		// Restore has always used plain Download, with no per-object timeout.
+		return manifestsource.DownloadPlain(p, key, dst, limit)
+	}
+	var warnings []string
+	src, err := manifestsource.OpenManifest(provider, id, manifestsource.Options{Key: key,
+		FetchRoot: func(key, dir string) (string, error) {
+			dl := func(ctx context.Context, p providers.BackupProvider, key, dst string) error {
+				return fetch(ctx, p, key, dst, manifestsource.SingleBytes)
+			}
+			file, w, err := integrity.DownloadVerifiedControlObjectVia(ctx, dl, provider, e, integrity.RoleManifest, key, dir)
+			warnings = w
+			return file, err
+		},
+		FetchPart: func(key, dst string, limit int64) error { return fetch(ctx, provider, key, dst, limit) },
+	})
+	return src, warnings, err
+}
+
+type manifestDownload struct {
+	providers.BackupProvider
+	limit int64
+}
+
+func (m manifestDownload) DownloadContext(ctx context.Context, key, dst string) error {
+	return manifestsource.Download(ctx, m.BackupProvider, key, dst, m.limit)
 }
 
 // downloadVerifiedManifestRetained is downloadVerifiedManifestKeeping that
@@ -672,22 +711,19 @@ func (m *retainedManifest) release() {
 // pass. The caller must release it (on success; on error nothing is kept).
 func downloadVerifiedManifestRetained(ctx context.Context, provider providers.BackupProvider, snapshotID, workRoot string, e *integrity.Expectation, keep func(*SnapshotFile) bool) (*Snapshot, []string, *retainedManifest, error) {
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	if workRoot == "" {
-		workRoot = os.TempDir()
-	}
-	tmpPath, warnings, err := integrity.DownloadVerifiedControlObjectVia(ctx, plainDownload, provider, e, integrity.RoleManifest, manifestKey, workRoot)
+	src, warnings, err := openVerifiedManifest(ctx, provider, snapshotID, manifestKey, e, false)
 	if err != nil {
 		if e.Attested() {
 			return nil, nil, nil, err
 		}
 		return nil, nil, nil, fmt.Errorf("download manifest: %w", err)
 	}
-	f, err := os.Open(tmpPath)
+	f, err := src.File()
 	if err != nil {
-		_ = os.Remove(tmpPath)
-		return nil, nil, nil, fmt.Errorf("decode manifest: open manifest: %w", err)
+		src.Close()
+		return nil, nil, nil, fmt.Errorf("download manifest: %w", err)
 	}
-	manifest := &retainedManifest{file: f, path: tmpPath}
+	manifest := &retainedManifest{file: f, source: src}
 
 	// Decoded only now, after the attested-mode check above (none outside
 	// attested mode), and streamed with the selection applied per entry:

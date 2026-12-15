@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -309,7 +310,7 @@ func unattestedVerifyWarnings(e *integrity.Expectation) []string {
 }
 
 // downloadVerifyManifest downloads and decodes the snapshot manifest for a
-// verify or test restore, into workDir ("" = the OS temp dir). A problem that
+// verify or test restore in the private manifest spool. A problem that
 // ends the run with a failed result is returned as failure (the result's
 // Error); err is set only when the caller's ctx ended.
 func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.BackupProvider, snapshotID, workDir string, opts VerifyOptions) (snapshot *Snapshot, warnings []string, failure, code string, err error) {
@@ -317,10 +318,11 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 		return nil, nil, err.Error(), "", nil
 	}
 	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	dl := func(ctx context.Context, p providers.BackupProvider, key, local string) error {
-		return downloadWithStallTimeout(ctx, p, key, local)
+	src, warnings, dlErr := openVerifiedManifest(runCtx, provider, snapshotID, manifestKey, opts.Integrity, true)
+	if dlErr == nil {
+		defer src.Close()
+		_, dlErr = src.File()
 	}
-	tempManifestPath, warnings, dlErr := integrity.DownloadVerifiedControlObjectVia(runCtx, dl, provider, opts.Integrity, integrity.RoleManifest, manifestKey, workDir)
 	if dlErr != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, nil, "", "", ctxErr
@@ -331,16 +333,19 @@ func downloadVerifyManifest(ctx, runCtx context.Context, provider providers.Back
 		if integrity.FailureCode(dlErr) != "" {
 			return nil, nil, fmt.Sprintf("snapshot manifest does not match its attestation: %v", dlErr), integrity.FailureCode(dlErr), nil
 		}
+		if errors.Is(dlErr, manifestsource.ErrInvalid) {
+			return nil, nil, dlErr.Error(), manifestsource.ErrInvalid.Error(), nil
+		}
 		return nil, nil, manifestDownloadError(runCtx, opts, dlErr), "", nil
 	}
-	defer func() { _ = os.Remove(tempManifestPath) }()
+
 	if err := ctx.Err(); err != nil {
 		return nil, nil, "", "", err
 	}
 	// Streamed rather than read whole (#11234). Every entry is kept because
 	// verify checks each one, so the saving is the second, encoded copy of
 	// the manifest.
-	decoded, decodeErr := decodeSnapshotManifestFile(tempManifestPath, nil)
+	decoded, decodeErr := decodeSnapshotManifest(src, nil)
 	if decodeErr != nil {
 		return nil, nil, fmt.Sprintf("invalid manifest JSON: %v", decodeErr), "", nil
 	}

@@ -1,0 +1,370 @@
+package backup
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
+)
+
+const vectorKey = "snapshots/s1/manifest.json"
+
+type vectorPart struct {
+	Key    string `json:"key"`
+	Stored []byte `json:"storedBase64"`
+}
+
+type vector struct {
+	Name    string           `json:"name"`
+	Logical []byte           `json:"logicalBase64"`
+	Root    []byte           `json:"rootBase64"`
+	Parts   []vectorPart     `json:"parts"`
+	Limits  map[string]int64 `json:"limits,omitempty"`
+	Expect  map[string]any   `json:"expect"`
+}
+
+func vectorHash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+func segmentVector(t *testing.T, name, doc string, entries, cut int, alter func([]byte) []byte) vector {
+	t.Helper()
+	raw := []byte(doc)
+	v := vector{Name: name, Logical: raw, Parts: []vectorPart{}, Expect: map[string]any{"ok": true, "entries": entries, "decodedSha256": vectorHash(raw)}}
+	if cut == 0 {
+		cut = 32 << 20
+	} else {
+		v.Limits = map[string]int64{"partDecodedBytes": int64(cut)}
+	}
+	var parts []string
+	for i, start := 0, 0; start < len(raw); i, start = i+1, start+cut {
+		chunk := raw[start:min(start+cut, len(raw))]
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		if _, err := gz.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+		stored := buf.Bytes()
+		if alter != nil {
+			stored = alter(stored)
+		}
+		sum := vectorHash(stored)
+		v.Parts = append(v.Parts, vectorPart{fmt.Sprintf("snapshots/s1/manifest-parts/%06d-%s.bin", i, sum), stored})
+		parts = append(parts, fmt.Sprintf(`{"ordinal":%d,"bytes":%d,"decodedBytes":%d,"sha256":"%s"}`, i, len(stored), len(chunk), sum))
+	}
+	v.Root = fmt.Appendf(nil, "{\"id\":\"s1\",\"formatVersion\":4,\"files\":{\"encoding\":\"gzip-snapshot-json-v1\",\"entries\":%d,\"decodedBytes\":%d,\"decodedSha256\":\"%s\",\"parts\":[%s]}}\n", entries, len(raw), vectorHash(raw), strings.Join(parts, ","))
+	return v
+}
+
+func makeVectors(t *testing.T) []vector {
+	const head = `{"id":"s1","formatVersion":3,"backupIdentity":"device","timestamp":"2026-12-01T00:00:00Z","files":`
+	const a = `{"sourcePath":"/a","backupPath":"snapshots/s1/files/a.gz","size":1}`
+	const b = `{"sourcePath":"/a","backupPath":"snapshots/s0/files/b.gz","size":1}`
+	doc := head + "[" + a + "]}\n"
+	one := segmentVector(t, "one", doc, 1, 0, nil)
+	three := strings.Replace(doc, "device", "device-name-with-é", 1)
+	vs := []vector{one, segmentVector(t, "three", three, 1, strings.Index(three, "é")+1, nil), segmentVector(t, "null", head+"null}\n", 0, 0, nil), segmentVector(t, "duplicate", head+"["+a+","+b+"]}\n", 2, 0, nil)}
+	single := one
+	single.Name = "single"
+	single.Root = one.Logical
+	single.Parts = []vectorPart{}
+	vs = append(vs, single)
+	bad := func(v vector, name, kind string) {
+		v.Name = name
+		v.Expect = map[string]any{"ok": false, "kind": kind}
+		vs = append(vs, v)
+	}
+	single.Limits = map[string]int64{"singleBytes": 10}
+	bad(single, "too_large", "too_large")
+	v := one
+	v.Limits = map[string]int64{"totalDecodedBytes": 10}
+	bad(v, "over_limit", "over_limit")
+	v = one
+	v.Parts = []vectorPart{}
+	bad(v, "missing", "segment_missing")
+	for _, tc := range []struct {
+		name, kind string
+		change     func([]byte) []byte
+	}{
+		{"second_member", "segment_decode", func(b []byte) []byte { return append(b, b...) }},
+		{"trailing", "segment_decode", func(b []byte) []byte { return append(b, 0) }},
+		{"mtime", "segment_decode", func(b []byte) []byte { b[4] = 1; return b }},
+	} {
+		bad(segmentVector(t, tc.name, doc, 1, 0, tc.change), tc.name, tc.kind)
+	}
+	for _, tc := range []struct{ name, kind, from, to string }{
+		{"unknown", "root_invalid", `"id"`, `"x":0,"id"`},
+		{"ordinal", "root_invalid", `"ordinal":0`, `"ordinal":1`},
+		{"fraction", "root_invalid", `"entries":1`, `"entries":1.0`},
+		{"entries", "logical_mismatch", `"entries":1`, `"entries":2`},
+		{"logical_digest", "logical_mismatch", vectorHash(one.Logical), strings.Repeat("0", 64)},
+	} {
+		v = one
+		v.Root = bytes.Replace(one.Root, []byte(tc.from), []byte(tc.to), 1)
+		bad(v, tc.name, tc.kind)
+	}
+	v = segmentVector(t, "size", doc, 1, 0, nil)
+	v.Parts[0].Stored = append(v.Parts[0].Stored, 0)
+	bad(v, "size", "segment_size_mismatch")
+	v = segmentVector(t, "digest", doc, 1, 0, nil)
+	v.Parts[0].Stored[0] ^= 1
+	bad(v, "digest", "segment_digest_mismatch")
+	for _, delta := range []int{-1, 1} {
+		v = one
+		v.Root = bytes.ReplaceAll(one.Root, fmt.Appendf(nil, `"decodedBytes":%d`, len(one.Logical)), fmt.Appendf(nil, `"decodedBytes":%d`, len(one.Logical)+delta))
+		bad(v, fmt.Sprintf("decoded_size_%+d", delta), "segment_decode")
+	}
+	v = vs[1]
+	v.Limits = map[string]int64{"partDecodedBytes": v.Limits["partDecodedBytes"], "partCount": 2}
+	bad(v, "part_count", "over_limit")
+	return vs
+}
+
+func TestManifestVectorGolden(t *testing.T) {
+	const file = "testdata/manifest-v4-vectors.json"
+	data, err := json.MarshalIndent(makeVectors(t), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, '\n')
+	if len(data) >= 2<<20 {
+		t.Fatal("oversized vectors")
+	}
+	if os.Getenv("UPDATE_MANIFEST_VECTORS") == "1" {
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("vector drift: %v", err)
+	}
+}
+
+type vectorStore map[string][]byte
+
+func (s vectorStore) Download(k, p string) error {
+	b, ok := s[k]
+	if !ok {
+		return providers.ErrObjectNotFound
+	}
+	return os.WriteFile(p, b, 0600)
+}
+
+func (s vectorStore) List(string) ([]string, error) {
+	var keys []string
+	for k := range s {
+		keys = append(keys, k)
+	}
+	return keys, nil
+}
+
+func (s vectorStore) Upload(p, k string) error { b, e := os.ReadFile(p); s[k] = b; return e }
+
+func (s vectorStore) Delete(k string) error { delete(s, k); return nil }
+
+func (v vector) store() vectorStore {
+	s := vectorStore{vectorKey: v.Root}
+	for _, p := range v.Parts {
+		s[p.Key] = p.Stored
+	}
+	return s
+}
+
+func TestSingleManifestGolden(t *testing.T) { checkManifestReaders(t, false) }
+
+func checkManifestReaders(t *testing.T, segmented bool) {
+	t.Helper()
+	for _, v := range makeVectors(t) {
+		if v.Name != "duplicate" && v.Name != "one" {
+			continue
+		}
+		t.Run(v.Name, func(t *testing.T) {
+			var want Snapshot
+			if err := json.Unmarshal(v.Logical, &want); err != nil {
+				t.Fatal(err)
+			}
+			store := v.store()
+			if !segmented {
+				store = vectorStore{vectorKey: v.Logical}
+			}
+			for i, f := range want.Files {
+				store[f.BackupPath] = []byte{byte('a' + i)}
+			}
+			root := digestBytes(store[vectorKey])
+			att := &BaseAttestation{ManifestKey: vectorKey, ManifestSHA256: root.SHA256, ManifestSize: root.Size}
+			base, reason := fetchServerOwnedBase(t.Context(), store, "s1", "device", att)
+			if reason != "" || !reflect.DeepEqual(base, &want) {
+				t.Fatalf("base %+v %s", base, reason)
+			}
+			if v.Name == "duplicate" && buildPreviousIndex(base)["/a"].BackupPath != "snapshots/s0/files/b.gz" {
+				t.Fatal("last duplicate lost")
+			}
+			prev, reason := previousManifest(t.Context(), store, "device")
+			if reason != "" || !reflect.DeepEqual(prev, &want) {
+				t.Fatalf("previous %+v %s", prev, reason)
+			}
+			list, err := ListSnapshots(store)
+			if err != nil || !reflect.DeepEqual(list, []Snapshot{want}) {
+				t.Fatalf("list %+v %v", list, err)
+			}
+			resume, digest, err := fetchPublishedManifestWithDigest(t.Context(), store, "snapshots/s1")
+			if err != nil || !reflect.DeepEqual(resume, &want) || digest != root {
+				t.Fatalf("resume %+v %v %v", resume, digest, err)
+			}
+			report, err := VerifyIntegrity(store, "s1")
+			if err != nil || report.Status != "passed" || report.FilesVerified != len(want.Files) || report.FilesSizeOnly != len(want.Files) {
+				t.Fatalf("verify %+v %v", report, err)
+			}
+			vault := vectorStore{}
+			manager := VaultManager{vault: vault}
+			result, err := manager.syncSnapshotFrom(store, "s1")
+			if err != nil || result.FileCount != len(store) || !reflect.DeepEqual(store, vault) {
+				t.Fatalf("vault %+v %v", result, err)
+			}
+			for _, source := range []vectorStore{store, vault} {
+				dst := t.TempDir()
+				restored, err := RestoreFromSnapshot(source, RestoreConfig{SnapshotID: "s1", WorkRoot: t.TempDir(), TargetPath: dst}, nil)
+				if err != nil || restored.FilesRestored != len(want.Files) {
+					t.Fatalf("restore %+v %v", restored, err)
+				}
+				if data, err := os.ReadFile(filepath.Join(dst, "a")); err != nil || string(data) != string(store[want.Files[len(want.Files)-1].BackupPath]) {
+					t.Fatalf("restored %q %v", data, err)
+				}
+			}
+		})
+	}
+}
+
+func TestManifestV4Vectors(t *testing.T) {
+	raw, err := os.ReadFile("testdata/manifest-v4-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vs []vector
+	if err := json.Unmarshal(raw, &vs); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		t.Run(v.Name, func(t *testing.T) {
+			var limits manifestsource.Limits
+			data, err := json.Marshal(v.Limits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(data, &limits); err != nil {
+				t.Fatal(err)
+			}
+			check := func(kind string) {
+				src, err := manifestsource.OpenManifest(v.store(), "s1", manifestsource.Options{Limits: limits})
+				var got []byte
+				if err == nil {
+					defer src.Close()
+					got, err = io.ReadAll(src)
+				}
+				if kind != "" {
+					if manifestsource.Kind(err) != kind || kind != "too_large" && !errors.Is(err, manifestsource.ErrInvalid) {
+						t.Fatalf("want %s, got %v", kind, err)
+					}
+					return
+				}
+				if err != nil || !bytes.Equal(got, v.Logical) || src.Root != digestBytes(v.Root) || src.RootKey != vectorKey || len(src.SegmentKeys) != len(v.Parts) || vectorHash(got) != v.Expect["decodedSha256"] {
+					t.Fatalf("read: %v %q", err, got)
+				}
+				if (src.Format == "single") != (v.Name == "single") {
+					t.Fatal(src.Format)
+				}
+				for i, p := range v.Parts {
+					if src.SegmentKeys[i] != p.Key {
+						t.Fatal(p.Key)
+					}
+				}
+			}
+			kind, _ := v.Expect["kind"].(string)
+			check(kind)
+			if v.Name == "three" {
+				if len(v.Parts) != 3 {
+					t.Fatal(len(v.Parts))
+				}
+				for _, p := range v.Parts {
+					p.Stored[0] ^= 1
+					check("segment_digest_mismatch")
+					p.Stored[0] ^= 1
+				}
+			}
+		})
+	}
+}
+
+func TestSegmentedReaders(t *testing.T) { checkManifestReaders(t, true) }
+
+func TestMissingSegmentFailsClosed(t *testing.T) {
+	v := makeVectors(t)[0]
+	s := vectorStore{vectorKey: v.Root}
+	root := digestBytes(v.Root)
+	att := &BaseAttestation{ManifestKey: vectorKey, ManifestSHA256: root.SHA256, ManifestSize: root.Size}
+	if got, why := fetchServerOwnedBase(t.Context(), s, "s1", "device", att); got != nil || !strings.Contains(why, "manifest_v4_invalid") {
+		t.Errorf("base %v %s", got, why)
+	}
+	if _, _, err := fetchPublishedManifestWithDigest(t.Context(), s, "snapshots/s1"); !errors.Is(err, manifestsource.ErrInvalid) {
+		t.Errorf("resume %v", err)
+	}
+	if _, err := downloadManifest(s, "s1", t.TempDir()); !errors.Is(err, manifestsource.ErrInvalid) {
+		t.Errorf("restore %v", err)
+	}
+	if r, err := VerifyIntegrity(s, "s1"); err != nil || r.Status != "failed" || !strings.Contains(r.Error, "manifest_v4_invalid") {
+		t.Errorf("verify %+v %v", r, err)
+	}
+}
+
+func TestSegmentedRescan(t *testing.T) {
+	v := makeVectors(t)[3]
+	s := v.store()
+	snap, _, m, err := downloadVerifiedManifestRetained(t.Context(), s, "s1", t.TempDir(), nil, func(*SnapshotFile) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.release()
+	clear(s)
+	var keys []string
+	err = m.rescan(func(f *SnapshotFile) { keys = append(keys, f.BackupPath) })
+	if err != nil || len(snap.Files) != 0 || !reflect.DeepEqual(keys, []string{"snapshots/s1/files/a.gz", "snapshots/s0/files/b.gz"}) {
+		t.Fatal(keys, err)
+	}
+}
+
+func TestSegmentedRestoreFailureCode(t *testing.T) {
+	v := makeVectors(t)[0]
+	r, err := RestoreFromSnapshot(vectorStore{vectorKey: v.Root}, RestoreConfig{SnapshotID: "s1", WorkRoot: t.TempDir(), TargetPath: t.TempDir()}, nil)
+	if err == nil || r.Code != "manifest_v4_invalid" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestV4LegacyReadersRejectRoot(t *testing.T) {
+	v := makeVectors(t)[0]
+	dst := filepath.Join(t.TempDir(), "manifest.json")
+	if err := os.WriteFile(dst, v.Root, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeSnapshotManifestFile(dst, nil); err == nil || !strings.Contains(err.Error(), `"files" is {, not an array`) {
+		t.Fatalf("legacy decoder returned %v", err)
+	}
+	var snap Snapshot
+	err := json.Unmarshal(v.Root, &snap)
+	if e, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok || e.Field != "files" {
+		t.Fatalf("legacy unmarshal returned %v", err)
+	}
+}

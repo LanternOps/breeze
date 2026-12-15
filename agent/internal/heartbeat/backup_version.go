@@ -365,7 +365,8 @@ func (h *Heartbeat) backupProtocols() (backupipc.ProtocolInfo, bool) {
 				"read", v.BackupReadProtocolVersion,
 				"integrity", v.BackupIntegrityProtocolVersion,
 				"write", v.BackupWriteProtocolVersion,
-				"hypervCheckpoint", v.BackupHypervCheckpointProtocolVersion)
+				"hypervCheckpoint", v.BackupHypervCheckpointProtocolVersion,
+				"manifest", v.BackupManifestProtocolVersion)
 		} else {
 			log.Warn("backup helper protocols unknown; heartbeat reports them as unknown and retries",
 				"reason", strings.TrimPrefix(state, "unknown:"),
@@ -391,7 +392,7 @@ func backupProtocolRetryDelay(n int) time.Duration {
 }
 
 // setBackupProtocols fills the heartbeat's helper-protocol fields: numbers
-// when the helper answered (0 included), JSON null for all three when it did
+// when the helper answered (0 included), JSON null for all fields when it did
 // not (see HeartbeatPayload.BackupReadProtocolVersion).
 func (p *HeartbeatPayload) setBackupProtocols(v backupipc.ProtocolInfo, known bool) {
 	if !known {
@@ -399,21 +400,24 @@ func (p *HeartbeatPayload) setBackupProtocols(v backupipc.ProtocolInfo, known bo
 		p.BackupIntegrityProtocolVersion = nil
 		p.BackupWriteProtocolVersion = nil
 		p.BackupHypervCheckpointProtocolVersion = nil
+		p.BackupManifestProtocolVersion = nil
 		return
 	}
 	read, integrity, write := v.BackupReadProtocolVersion, v.BackupIntegrityProtocolVersion, v.BackupWriteProtocolVersion
 	checkpoint := v.BackupHypervCheckpointProtocolVersion
+	manifest := v.BackupManifestProtocolVersion
 	p.BackupReadProtocolVersion = &read
 	p.BackupIntegrityProtocolVersion = &integrity
 	p.BackupWriteProtocolVersion = &write
 	p.BackupHypervCheckpointProtocolVersion = &checkpoint
+	p.BackupManifestProtocolVersion = &manifest
 }
 
 // validProtocols reports whether every version is non-negative. The same
 // rule holds for every field: a negative version is not an answer.
 func validProtocols(v backupipc.ProtocolInfo) bool {
 	return v.BackupReadProtocolVersion >= 0 && v.BackupIntegrityProtocolVersion >= 0 && v.BackupWriteProtocolVersion >= 0 &&
-		v.BackupHypervCheckpointProtocolVersion >= 0
+		v.BackupHypervCheckpointProtocolVersion >= 0 && v.BackupManifestProtocolVersion >= 0
 }
 
 // unknownFlagMarker is what cobra prints to stderr when a helper is run with a
@@ -469,8 +473,8 @@ func (h *Heartbeat) readInstalledBackupProtocols() backupProtocolProbe {
 // server last stored, so output that merely decodes to zeros is not one. Every
 // field follows the same rule: a present field must be a non-negative
 // integer, and a negative or null one makes the whole output unreadable
-// (unknown). An absent integrity, write or Hyper-V checkpoint field (a
-// helper that predates it) is 0.
+// (unknown). An absent integrity, write, Hyper-V checkpoint or manifest
+// field (a helper that predates it) is 0.
 func parseBackupProtocols(out string) (backupipc.ProtocolInfo, bool) {
 	trimmed := []byte(strings.TrimSpace(out))
 	var fields map[string]json.RawMessage
@@ -480,7 +484,7 @@ func parseBackupProtocols(out string) (backupipc.ProtocolInfo, bool) {
 	if _, present := fields["backupReadProtocolVersion"]; !present {
 		return backupipc.ProtocolInfo{}, false
 	}
-	for _, key := range []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupHypervCheckpointProtocolVersion"} {
+	for _, key := range []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupHypervCheckpointProtocolVersion", "backupManifestProtocolVersion"} {
 		if raw, present := fields[key]; present && string(raw) == "null" {
 			return backupipc.ProtocolInfo{}, false
 		}

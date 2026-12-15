@@ -9,8 +9,10 @@ import (
 	"path"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/bmr"
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -62,30 +64,22 @@ func fetchLayout(ctx context.Context, provider providers.BackupProvider, snapsho
 // In attested mode (e) the bytes must match the attested manifest object
 // before they are parsed; a mismatch is a RefusalError.
 func fetchManifest(ctx context.Context, provider providers.BackupProvider, snapshotID string, e *integrity.Expectation) (*backup.Snapshot, error) {
-	var data []byte
-	if e.Attested() {
-		verified, err := fetchAttestedControlObject(ctx, provider, e, integrity.RoleManifest, snapshotID)
-		if err != nil {
+	src, _, err := bmr.OpenRecoveryManifest(ctx, provider, snapshotID, e)
+	if err != nil {
+		if errors.Is(err, manifestsource.ErrInvalid) {
 			return nil, err
 		}
-		data = verified
-	} else {
-		tmp, err := os.CreateTemp("", "breeze-manifest-*.json")
-		if err != nil {
-			return nil, err
+		if code := integrity.FailureCode(err); code != "" {
+			return nil, &RefusalError{Reason: fmt.Sprintf("snapshot manifest failed its integrity check (%s): %v", code, err)}
 		}
-		tmpPath := tmp.Name()
-		_ = tmp.Close()
-		defer func() { _ = os.Remove(tmpPath) }()
-		if err := provider.Download(path.Join("snapshots", snapshotID, "manifest.json"), tmpPath); err != nil {
+		if !e.Attested() || errors.Is(err, providers.ErrObjectNotFound) {
 			return nil, &RefusalError{Reason: "snapshot manifest not found for " + snapshotID}
 		}
-		if data, err = os.ReadFile(tmpPath); err != nil {
-			return nil, err
-		}
+		return nil, err
 	}
+	defer src.Close()
 	var s backup.Snapshot
-	if err := json.Unmarshal(data, &s); err != nil {
+	if err := manifestsource.Decode(src, &s, &s.Files); err != nil {
 		return nil, fmt.Errorf("decode manifest.json: %w", err)
 	}
 	return &s, nil

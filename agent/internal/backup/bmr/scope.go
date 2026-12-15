@@ -2,11 +2,7 @@ package bmr
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
@@ -160,40 +156,13 @@ func WidenScopeFromManifestVerified(ctx context.Context, provider providers.Back
 		return fmt.Errorf("bmr: WidenScopeFromManifest: bootstrap missing snapshot")
 	}
 	snapshotID := bs.Snapshot.SnapshotID
-	manifestKey := "snapshots/" + snapshotID + "/manifest.json"
 
 	if err := e.CheckSnapshot(snapshotID); err != nil {
 		return err
 	}
-	var data []byte
-	if e.Attested() {
-		verified, _, err := integrity.FetchControlObject(ctx, provider, e, integrity.RoleManifest, manifestKey, "")
-		if err != nil {
-			return fmt.Errorf("bmr: manifest integrity check: %w", err)
-		}
-		data = verified
-	} else {
-		tmp, err := os.CreateTemp("", "bmr-scope-manifest-*.json")
-		if err != nil {
-			return fmt.Errorf("bmr: create temp file: %w", err)
-		}
-		tmpPath := tmp.Name()
-		_ = tmp.Close()
-		defer func() { _ = os.Remove(tmpPath) }()
-
-		if err := provider.Download(manifestKey, tmpPath); err != nil {
-			return fmt.Errorf("bmr: download manifest for scope check: %w", err)
-		}
-		if data, err = os.ReadFile(tmpPath); err != nil {
-			return fmt.Errorf("bmr: read manifest for scope check: %w", err)
-		}
-	}
-	sum := sha256.Sum256(data)
-	sha := hex.EncodeToString(sum[:])
-
-	var manifest snapshotManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return fmt.Errorf("bmr: decode manifest for scope check: %w", err)
+	manifest, sha, _, err := downloadManifest(ctx, snapshotID, provider, e)
+	if err != nil {
+		return err
 	}
 	paths := make([]string, 0, len(manifest.Files))
 	for _, f := range manifest.Files {

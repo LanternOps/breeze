@@ -21,13 +21,16 @@ func TestPrintProtocolInfoReportsAllProtocols(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
 		t.Fatalf("output %q is not a JSON object of integers: %v", buf.String(), err)
 	}
-	for _, k := range []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupHypervCheckpointProtocolVersion"} {
+	for _, k := range []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupHypervCheckpointProtocolVersion", "backupManifestProtocolVersion"} {
 		if _, ok := got[k]; !ok {
 			t.Fatalf("missing %s in %s", k, buf.String())
 		}
 	}
-	if len(got) != 4 {
+	if len(got) != 5 {
 		t.Fatalf("unexpected keys in %s", buf.String())
+	}
+	if got["backupManifestProtocolVersion"] != 1 {
+		t.Fatalf("manifest = %d, want 1", got["backupManifestProtocolVersion"])
 	}
 	if got["backupReadProtocolVersion"] != storagesession.ProtocolVersion {
 		t.Fatalf("read = %d, want %d", got["backupReadProtocolVersion"], storagesession.ProtocolVersion)
