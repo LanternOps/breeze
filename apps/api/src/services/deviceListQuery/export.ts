@@ -61,10 +61,9 @@ import {
   type DeviceAttentionCounts,
 } from '../deviceAttentionCounts';
 import {
-  assertCompiledGroupsReadable,
   boundedRead,
-  compileDeviceListQuery,
   narrowBranches,
+  prepareDeviceListQuery,
   readDeviceListRows,
   withoutProjectionValues,
 } from './run';
@@ -306,10 +305,8 @@ export async function runDeviceListExport(
   const columns = exportableColumns(body.columns);
   const clock = options.clock ?? Date.now;
   const deadline = clock() + DEVICE_LIST_EXPORT_DEADLINE_MS;
-  let compiled = withoutProjectionValues(compileDeviceListQuery(auth, permissions, body.query));
+  let compiled = withoutProjectionValues(await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock));
   if (body.rowIds) compiled = narrowBranches(compiled, rowIdConditions(body.rowIds));
-
-  await assertCompiledGroupsReadable(compiled, auth, permissions, deadline, clock);
 
   const fields: DeviceListField[] = columns.includes('warranty') ? ['warranty'] : [];
   const rows = await readDeviceListRows(compiled, { fields }, { limit: DEVICE_LIST_EXPORT_MAX_ROWS + 1, offset: 0 }, deadline, clock, DEVICE_LIST_EXPORT_STATEMENT_MS);

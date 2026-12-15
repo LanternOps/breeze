@@ -5,6 +5,7 @@ import {
   DEVICE_STANDARD_BULK_ACTION_IDS,
   isDevicePageBulkActionId,
 } from './deviceBulkActions';
+import { MAX_GROUP_ADMISSION_DEVICE_IDS } from '../types/deviceGroupExecution';
 
 describe('DEVICE_BULK_ACTIONS', () => {
   it('every action has 1 <= minTargets <= maxTargets and at least one class', () => {
@@ -33,13 +34,22 @@ describe('DEVICE_BULK_ACTIONS', () => {
       expect(limits.minTargets, id).toBe(1);
     }
   });
+  it('group admit and dismiss resolve all matching agents in a state the decision applies to', () => {
+    expect(DEVICE_BULK_ACTIONS['group-admit']).toEqual({
+      minTargets: 1, maxTargets: MAX_GROUP_ADMISSION_DEVICE_IDS, classes: ['agent'], excludeStatuses: ['decommissioned'], matching: true,
+      admissionStates: ['proposed', 'pinned_unmatched', 'dismissed'],
+    });
+    expect(DEVICE_BULK_ACTIONS['group-dismiss'].admissionStates).toEqual(['proposed', 'pinned_unmatched']);
+    const withStates = Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.admissionStates).map(([id]) => id);
+    expect(withStates.sort()).toEqual(['group-admit', 'group-dismiss']);
+  });
   it('patch install takes at most 100 devices; patch scan keeps 500', () => {
     expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(100);
     expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(500);
   });
 
-  it('page-only ids are exactly the patch actions and stay out of the standard set', () => {
-    expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['patch-install', 'patch-scan']);
+  it('page-only ids are exactly the patch and group review actions and stay out of the standard set', () => {
+    expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['group-admit', 'group-dismiss', 'patch-install', 'patch-scan']);
     for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {
       expect(isDevicePageBulkActionId(id), id).toBe(true);
       expect(DEVICE_STANDARD_BULK_ACTION_IDS, id).not.toContain(id);

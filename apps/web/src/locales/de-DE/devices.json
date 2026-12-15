@@ -5807,8 +5807,10 @@
         "notAgent": "Keine Agent-Geräte: {{formatted}}",
         "notManual": "Keine manuellen Assets: {{formatted}}",
         "decommissioned": "Entfernt: {{formatted}}",
-        "status": "In einem Status, den diese Aktion überspringt: {{formatted}}"
+        "status": "In einem Status, den diese Aktion überspringt: {{formatted}}",
+        "admissionState": "Prüfstatus lässt diese Aktion nicht zu: {{formatted}}"
       },
+      "devices": "Geräte, für die diese Entscheidung gilt",
       "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",
       "groupHidden": "Ausgewählt durch eine Gerätegruppe, deren Regel Werte verwenden kann, die Geräte selbst melden.",
       "projectionFields": {
@@ -5847,6 +5849,7 @@
       "remove": "Entfernen",
       "keep": "Zugelassen lassen",
       "undismiss": "Verwerfen rückgängig machen",
+      "notInState": "Diese Entscheidung passt nicht zum Prüfstatus des Geräts.",
       "confirmAdmitTitle_one": "{{count}} Gerät zu {{group}} zulassen?",
       "confirmAdmitTitle_other": "{{count}} Geräte zu {{group}} zulassen?",
       "confirmAdmitMessage_one": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",

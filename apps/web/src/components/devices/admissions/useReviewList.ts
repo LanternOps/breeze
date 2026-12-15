@@ -12,6 +12,7 @@ import {
   type FilterConditionGroup,
   type GroupAdmissionCounts,
   type GroupAdmissionDevice,
+  type GroupAdmissionOrgCounts,
   type GroupAdmissionState,
 } from '@breeze/shared';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
@@ -19,6 +20,7 @@ import { referencedGroupId } from '../deviceGroupMenuData';
 import {
   AdmissionAccessDeniedError,
   fetchAdmissionPage,
+  fetchAdmissionSummary,
   fetchAllAdmissions,
   fetchReviewGroupOrgId,
   type AllAdmissions,
@@ -27,12 +29,6 @@ import {
 export const EMPTY_ADMISSION_COUNTS: GroupAdmissionCounts = {
   admitted: 0, proposed: 0, removalProposed: 0, dismissed: 0, pinnedUnmatched: 0,
 };
-
-export interface OrgAdmissionCounts {
-  orgId: string;
-  orgName: string;
-  counts: GroupAdmissionCounts;
-}
 
 const COUNT_KEY: Record<GroupAdmissionState, keyof GroupAdmissionCounts> = {
   admitted: 'admitted', proposed: 'proposed', removal_proposed: 'removalProposed',
@@ -56,7 +52,7 @@ export interface ReviewList {
   idsByState: Record<GroupAdmissionState, Set<string>>;
   counts: GroupAdmissionCounts;
   /** A partner-wide group's counts per organization; empty when only part of the list was read. */
-  orgCounts: OrgAdmissionCounts[];
+  orgCounts: GroupAdmissionOrgCounts[];
   /** The caller may review this partner-wide group, once all organizations are selected. */
   needsAllOrgs: boolean;
   /** With one organization selected, that check failed. */
@@ -86,6 +82,11 @@ export function useReviewList(
   advancedFilter: FilterConditionGroup | null | undefined,
   groups: ReadonlyArray<{ id: string; name: string; orgId?: string | null }> | undefined,
   allOrgsSelected: boolean,
+  /**
+   * `devices`: read every device of the list (`byId`, `idsByState`). `summary`:
+   * read the counts and the revision only.
+   */
+  read: 'devices' | 'summary' = 'devices',
 ): ReviewList {
   const groupId = referencedGroupId(advancedFilter ?? null);
   const group = groupId ? groups?.find(g => g.id === groupId) : undefined;
@@ -102,7 +103,7 @@ export function useReviewList(
     const mine = generation.current;
     if (!groupId || !reviewed) return;
     let partnerWide = orgId === null;
-    const read = async (): Promise<Pick<Loaded, 'data' | 'needsAllOrgs'> | null> => {
+    const readList = async (): Promise<Pick<Loaded, 'data' | 'needsAllOrgs'> | null> => {
       if (orgId === undefined) {
         const owner = await fetchReviewGroupOrgId(groupId);
         if (mine !== generation.current) return null;
@@ -118,13 +119,13 @@ export function useReviewList(
         if (partnerWide && !allOrgsSelected) {
           return { data: null, needsAllOrgs: (await fetchAdmissionPage(groupId, { limit: 1 })) !== null };
         }
-        return { data: await fetchAllAdmissions(groupId) };
+        return { data: await (read === 'summary' ? fetchAdmissionSummary : fetchAllAdmissions)(groupId) };
       } catch (err) {
         if (partnerWide && err instanceof AdmissionAccessDeniedError) return { data: null };
         throw err;
       }
     };
-    read()
+    readList()
       .then((answer) => {
         if (answer && mine === generation.current) {
           setLoaded({ groupId, ...answer, error: null, done: true, partnerWide, allOrgs: allOrgsSelected });
@@ -142,7 +143,7 @@ export function useReviewList(
         }));
       });
     return () => { generation.current += 1; };
-  }, [groupId, orgId, reviewed, allOrgsSelected, tick]);
+  }, [groupId, orgId, reviewed, allOrgsSelected, read, tick]);
 
   const reload = useCallback(() => {
     setLoaded((prev) => (prev ? { ...prev, done: false, error: null } : prev));
@@ -172,7 +173,8 @@ export function useReviewList(
 
   const orgCounts = useMemo(() => {
     if (!mine?.partnerWide || !data || data.truncated) return [];
-    const byOrg = new Map<string, OrgAdmissionCounts>();
+    if (data.orgCounts) return data.orgCounts;
+    const byOrg = new Map<string, GroupAdmissionOrgCounts>();
     for (const d of data.devices) {
       let row = byOrg.get(d.orgId);
       if (!row) byOrg.set(d.orgId, row = { orgId: d.orgId, orgName: d.orgName, counts: { ...EMPTY_ADMISSION_COUNTS } });

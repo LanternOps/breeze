@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { RowFacts } from './types';
 import { useListSelection, type UseListSelectionArgs } from './useListSelection';
@@ -46,6 +47,22 @@ describe('useListSelection', () => {
     expect(result.current.pageState(page1)).toBe('all');
     act(() => result.current.togglePage(page1));
     expect(result.current.selectedCount).toBe(1);
+    expect(result.current.isSelected('f5')).toBe(true);
+  });
+
+  it('a new filter clears the selection with the render that shows it: a tick on its rows is kept', () => {
+    const args: UseListSelectionArgs<Fruit> = { getRowId: (row) => row.id, getRowFacts: factsOf, resetKey: 'filter-a' };
+    const { result, rerender } = renderHook((props: UseListSelectionArgs<Fruit>) => {
+      const selection = useListSelection<Fruit, Query>(props);
+      // The first moment the new rows can be ticked.
+      useLayoutEffect(() => {
+        if (props.resetKey === 'filter-b') selection.toggleRow(page2[0]!);
+      }, [props.resetKey]);
+      return selection;
+    }, { initialProps: args });
+    act(() => result.current.toggleRow(page1[0]!));
+    rerender({ ...args, resetKey: 'filter-b' });
+    expect(result.current.isSelected('f1')).toBe(false);
     expect(result.current.isSelected('f5')).toBe(true);
   });
 

@@ -19,6 +19,7 @@ import {
   type GroupAdmissionAction,
   type GroupAdmissionCounts,
   type GroupAdmissionDevice,
+  type GroupAdmissionOrgCounts,
   type GroupAdmissionOutcome,
   type GroupAdmissionPage,
   type GroupAdmissionState,
@@ -86,6 +87,7 @@ export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQu
     data: body.data as GroupAdmissionDevice[],
     nextCursor: typeof body.nextCursor === 'string' ? body.nextCursor : null,
     counts: body.counts as GroupAdmissionCounts,
+    ...(Array.isArray(body.orgCounts) ? { orgCounts: body.orgCounts as GroupAdmissionOrgCounts[] } : {}),
     groupRevision: body.groupRevision,
   };
 }
@@ -96,6 +98,17 @@ export interface AllAdmissions {
   groupRevision: number;
   /** True when the list held more devices than `maxDevices`; `devices` is then the first `maxDevices`. */
   truncated: boolean;
+  /** The server's counts per organization (a partner-wide group, {@link fetchAdmissionSummary}). */
+  orgCounts?: GroupAdmissionOrgCounts[];
+}
+
+/**
+ * The counts and the revision of the review list, without its devices: for a
+ * list that reads each row's state with the row (`admission` projection).
+ */
+export async function fetchAdmissionSummary(groupId: string): Promise<AllAdmissions | null> {
+  const page = await fetchAdmissionPage(groupId, { limit: 1 });
+  return page && { devices: [], counts: page.counts, orgCounts: page.orgCounts ?? [], groupRevision: page.groupRevision, truncated: false };
 }
 
 /**
