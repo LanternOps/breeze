@@ -82,11 +82,32 @@ describe('policy predicate checks over the real catalog', () => {
   }, 600_000);
 
   it('a table list limits the sweep to those tables', async () => {
-    const report = await roundTripEveryPolicy(owner, { tables: ['public.devices', 'public.organizations'] });
-    expect(report.tables).toBe(2);
+    const report = await roundTripEveryPolicy(owner, {
+      tables: ['public.devices', 'public.organizations', 'public.device_custom_field_values'],
+    });
+    expect(report.tables).toBe(3);
+    expect(report.policies).toBe(12);
     expect(report.failures).toEqual([]);
     expect(report.converted).toBe(report.policies);
   });
+
+  it('every table the start-up pass lists survives old -> new -> old byte for byte', async () => {
+    const before = await catalogState(owner);
+    const rows = await owner<{ t: string }[]>`
+      SELECT format('%I.%I', n.nspname, c.relname) AS t
+        FROM unnest(public.breeze_policy_predicate_canary_tables()) AS l(oid)
+        JOIN pg_catalog.pg_class c ON c.oid = l.oid
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       ORDER BY 1`;
+    const listed = rows.map((r) => r.t);
+    expect(listed).toEqual(expect.arrayContaining(['public.organizations', 'public.device_custom_field_values']));
+    const report = await roundTripEveryPolicy(owner, { tables: listed });
+    expect(report.tables).toBe(listed.length);
+    expect(report.failures).toEqual([]);
+    expect(report.unsupported).toEqual([]);
+    expect(report.converted).toBe(report.policies);
+    expect(await catalogState(owner)).toEqual(before);
+  }, 120_000);
 
   it('a table list naming a relation that does not exist is refused', async () => {
     const refusal = roundTripEveryPolicy(owner, { tables: ['public.no_such_table_here'] });
