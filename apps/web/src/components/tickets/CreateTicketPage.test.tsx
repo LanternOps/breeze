@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CreateTicketPage from './CreateTicketPage';
@@ -258,6 +258,37 @@ describe('CreateTicketPage', () => {
       const body = await submittedBody();
       expect(body.orgId).toBe('org-a');
       expect(body).not.toHaveProperty('deviceId');
+    });
+
+    it('a later link to a device the organization does not have clears the earlier selection', async () => {
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
+      mockDeviceInOrgB();
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
+      const other = '00000000-0000-4000-8000-0000000000ff';
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${other}`);
+      act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(other))).toBe(true));
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(''));
+      expect(await submittedBody()).not.toHaveProperty('deviceId');
+    });
+
+    it('keeps the device field locked while the linked device is being checked', async () => {
+      window.history.replaceState(null, '', `#orgId=org-b&deviceId=${DEVICE}`);
+      mockDeviceInOrgB();
+      const base = fetchMock.getMockImplementation()!;
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).includes(`includeIds=${DEVICE}`)) await held;
+        return base(input, init);
+      });
+      render(<CreateTicketPage />);
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`includeIds=${DEVICE}`))).toBe(true));
+      expect(screen.getByTestId('create-ticket-device-input')).toBeDisabled();
+      release();
+      await waitFor(() => expect(screen.getByTestId('create-ticket-device-input')).toHaveValue(DEVICE));
+      expect(screen.getByTestId('create-ticket-device-input')).not.toBeDisabled();
     });
 
     it('lets the user clear the prefilled device', async () => {

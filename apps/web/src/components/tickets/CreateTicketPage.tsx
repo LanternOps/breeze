@@ -165,8 +165,11 @@ export default function CreateTicketPage() {
   }, [orgId]);
 
   // Select the linked device once the options for the current organization
-  // contain it; drop it when they do not. Submit stays blocked until then,
-  // because the options hook reports an unresolved id as 'truncated'.
+  // contain it. The options hook reports an id it could not find as
+  // 'truncated' (which also keeps submit blocked until then): the device is
+  // then not in this organization, and the field is cleared rather than left
+  // on an earlier choice. Other states may still describe the previous query,
+  // so they decide nothing.
   const linkedDeviceOrg = useRef(orgId);
   useEffect(() => {
     if (linkedDeviceOrg.current !== orgId) {
@@ -175,8 +178,9 @@ export default function CreateTicketPage() {
       return;
     }
     if (!orgId || !linkedDeviceId) return;
-    if (!['ready', 'empty', 'truncated'].includes(deviceOptions.state)) return;
-    if (deviceOptions.options.some((d) => d.id === linkedDeviceId)) setDeviceId(linkedDeviceId);
+    const found = deviceOptions.options.some((d) => d.id === linkedDeviceId);
+    if (!found && deviceOptions.state !== 'truncated') return;
+    setDeviceId(found ? linkedDeviceId : '');
     setLinkedDeviceId('');
   }, [orgId, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
 
@@ -439,7 +443,7 @@ export default function CreateTicketPage() {
             placeholder="Search devices"
             className={`${selectCls} mb-1`}
           />
-          <select id="ct-device" value={deviceId} onChange={(e) => { setLinkedDeviceId(''); setDeviceId(e.target.value); }} disabled={!orgId} className={selectCls} data-testid="create-ticket-device-input">
+          <select id="ct-device" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={!orgId || !!linkedDeviceId} className={selectCls} data-testid="create-ticket-device-input">
             <option value="">{t('common:labels.none')}</option>
             {deviceOptions.options.map((d) => <option key={d.id} value={d.id}>{d.displayName ?? d.hostname}</option>)}
           </select>
