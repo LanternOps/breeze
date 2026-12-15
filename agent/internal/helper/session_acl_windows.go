@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -33,7 +34,9 @@ const (
 	//
 	//   - On the folder: read, traverse and add files (0x2). Not delete-child,
 	//     so the user cannot remove or replace the config; not add-subfolder;
-	//     not delete or change permissions.
+	//     not delete or change permissions; not write attributes or extended
+	//     attributes. Adding files is the same right as writing data, so it also
+	//     lets the user attach named streams to the folder: see replaceFolder.
 	//   - Inherited by files only: read, write and delete, so the user can
 	//     rewrite and rename the files Assist creates. The config never inherits
 	//     it: configFileSDDL is protected and in place from its creation, and
@@ -43,6 +46,10 @@ const (
 	configFileSDDL    = `D:P(A;;FA;;;SY)(A;;FA;;;BA)`
 	configReaderACE   = `(A;;FR;;;%s)`
 	sessionConfigName = "helper_config.yaml"
+
+	// retiredSuffix names a session folder on its way out, next to the new one.
+	// It is never a session key, so a process is never matched to it.
+	retiredSuffix = ".old"
 )
 
 var errNotUserAccount = errors.New("not a user account SID")
@@ -78,36 +85,120 @@ func (windowsSessionACL) userSID(sessionKey string) (string, error) {
 	return user.User.Sid.String(), nil
 }
 
-// prepare leaves the folder closed, and not open to sid yet, unless it is
-// already open to exactly sid with a config in it. The user may then add files
-// only while the folder holds a config they cannot remove; an empty folder a
-// user can add files to could be turned into a link.
+// prepare leaves a new folder in place, closed and not open to sid yet, unless
+// the folder is already open to exactly sid with a config in it. The user may
+// then add files only while the folder holds a config they cannot remove; an
+// empty folder a user can add files to could be turned into a link.
 func (windowsSessionACL) prepare(dir, sid string) error {
+	ready, err := closeUnlessOpenTo(dir, sid)
+	if err != nil || ready {
+		return err
+	}
+	return replaceFolder(dir)
+}
+
+// closeUnlessOpenTo reports whether the folder is open to exactly sid and holds
+// a config. If not, it closes the folder to everyone but SYSTEM and
+// Administrators. It keeps no handle, which would stand in the way of
+// replaceFolder.
+func closeUnlessOpenTo(dir, sid string) (ready bool, err error) {
 	h, err := openSessionFolder(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 
 	if sid != "" {
 		want, err := openFolderSDDL(sid)
 		if err != nil {
-			return err
+			return false, err
 		}
 		// An unreadable access list counts as a wrong one: it is replaced.
 		if open, err := hasSecurity(h, want); err == nil && open {
 			if fi, err := os.Lstat(filepath.Join(dir, sessionConfigName)); err == nil && fi.Mode().IsRegular() {
-				return nil
+				return true, nil
 			}
 		}
 	}
-	if err := setSecurity(h, closedFolderSDDL); err != nil {
+	return false, setSecurity(h, closedFolderSDDL)
+}
+
+// replaceFolder puts a new, closed folder with the same config in place of the
+// closed folder at dir, and deletes the old one with everything an earlier user
+// left: files, which they still own, and named streams on the folder itself,
+// which no directory listing shows. It also cuts off any handle to the old
+// folder that is still open.
+//
+// The old folder is moved away whole. Emptying it in place first would let such
+// a handle turn it into a link. The config is copied by content, because the
+// agent stores the branding nowhere else. On failure the old folder is put
+// back, closed, and the next write tries again; no one is granted access until
+// the old folder is gone.
+func replaceFolder(dir string) error {
+	retired := dir + retiredSuffix
+	if err := os.RemoveAll(retired); err != nil {
+		return fmt.Errorf("remove retired folder: %w", err)
+	}
+	config, err := readUntrustedFile(filepath.Join(dir, sessionConfigName))
+	hasConfig := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read config: %w", err)
+	}
+	if hasConfig {
+		// A folder with an open file in it cannot be moved, but the file can be
+		// deleted if its holder allows that.
+		if err := removeLeftovers(dir); err != nil {
+			return err
+		}
+	}
+	if err := moveFolder(dir, retired); err != nil {
+		return fmt.Errorf("retire folder: %w", err)
+	}
+	err = createClosedFolder(dir)
+	if err == nil && hasConfig {
+		err = replaceHelperConfig(filepath.Join(dir, sessionConfigName), config, 0o600)
+	}
+	if err != nil {
+		return errors.Join(err, os.RemoveAll(dir), moveFolder(retired, dir))
+	}
+	if err := os.RemoveAll(retired); err != nil {
+		return fmt.Errorf("remove retired folder: %w", err)
+	}
+	return nil
+}
+
+// moveFolder renames a folder, waiting a moment for a scanner that has it or a
+// file in it open.
+func moveFolder(from, to string) error {
+	for try := 0; ; try++ {
+		err := os.Rename(from, to)
+		if err == nil || try == busyRetries ||
+			!errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return err
+		}
+		time.Sleep(busyWait)
+	}
+}
+
+// createClosedFolder creates dir with its closed access list from the first
+// moment. An existing one is the agent's own, made by a write that started
+// while replaceFolder was running late: no one else can add to the folder above.
+func createClosedFolder(dir string) error {
+	sd, err := windows.SecurityDescriptorFromString(closedFolderSDDL)
+	if err != nil {
+		return fmt.Errorf("parse access list: %w", err)
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
 		return err
 	}
-	if sid == "" {
-		return nil
+	if err := windows.CreateDirectory(name, &sa); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return &os.PathError{Op: "mkdir", Path: dir, Err: err}
 	}
-	return removeLeftovers(dir)
+	_, err = closeUnlessOpenTo(dir, "")
+	return err
 }
 
 func (windowsSessionACL) grant(dir, sid string) error {
@@ -146,9 +237,7 @@ func grantConfigReader(path, sid string) error {
 	return setSecurity(h, configFileSDDL+fmt.Sprintf(configReaderACE, sid))
 }
 
-// removeLeftovers deletes everything but the config from a folder about to be
-// opened to a new user: an earlier user still owns the files they created, and
-// with that the right to change their permissions.
+// removeLeftovers deletes every file but the config from a closed folder.
 func removeLeftovers(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

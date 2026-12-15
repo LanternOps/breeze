@@ -2,7 +2,10 @@
 
 package helper
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
 // newSessionFolderACL is nil here: writeSessionConfig hands the folder to the
 // session's user by ownership.
@@ -17,3 +20,7 @@ func configReaderSID(string) (string, error) { return "", nil }
 func grantConfigReader(string, string) error { return nil }
 
 func configReplaceable(string) error { return nil }
+
+// heldByAnotherProcess reports whether err came from a file or folder someone
+// else has open. Off Windows an open file does not stop a write.
+func heldByAnotherProcess(err error) bool { return errors.Is(err, errFolderBusy) }

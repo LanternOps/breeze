@@ -588,9 +588,10 @@ func (m *Manager) Apply(settings *Settings) {
 			configChanged := !state.configUnchanged(cfg)
 			if configChanged || state.grantDue() {
 				if err := m.writeSessionConfig(state, cfg, si); err != nil {
-					log.Error("failed to write per-session config", "session", si.Key, "error", err.Error())
+					state.noteWriteFailure(err)
 					continue
 				}
+				state.noteWriteWorked()
 				if !m.helperSupportsConfigFlag() {
 					// The legacy file is shared by all sessions, so it carries no branding.
 					legacyCfg := *cfg

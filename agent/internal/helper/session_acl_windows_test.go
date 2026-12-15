@@ -289,6 +289,55 @@ func TestWindowsSessionFolderClosingDropsFolderStreams(t *testing.T) {
 	assertSecurity(t, state.configPath, configEntries(""))
 }
 
+// A folder that cannot be replaced stays closed with its config, nobody is
+// granted access, and the next write succeeds once it is let go.
+func TestWindowsSessionFolderHandoverFailsClosed(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, testUserSID)
+	// Sharing no delete is what keeps the folder from being moved.
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() { _ = windows.CloseHandle(h) })
+	defer release()
+
+	if err := (windowsSessionACL{}).prepare(dir, testOtherUserSID); err == nil {
+		t.Fatal("prepare replaced a folder that cannot be moved")
+	}
+	assertFolder(t, dir, closedFolderEntries())
+	assertFileBytes(t, state.configPath, helperConfigFixture)
+	state.userSID = testOtherUserSID
+	if err := mgr.writeSessionConfig(state, helperConfigFixtureValue(), SessionInfo{Key: state.key}); err != nil {
+		t.Fatal(err)
+	}
+	if state.grantedSID != "" {
+		t.Fatalf("granted %q on a folder that was not replaced", state.grantedSID)
+	}
+	assertFolder(t, dir, closedFolderEntries())
+	assertSecurity(t, state.configPath, configEntries(""))
+
+	release()
+	// The config survives the replacement itself, not only the write after it:
+	// the stored branding lives there.
+	if err := (windowsSessionACL{}).prepare(dir, testOtherUserSID); err != nil {
+		t.Fatal(err)
+	}
+	assertFolder(t, dir, closedFolderEntries())
+	assertFileBytes(t, state.configPath, helperConfigFixture)
+	assertSecurity(t, state.configPath, configEntries(""))
+	writeFor(t, mgr, state, testOtherUserSID)
+	assertFolder(t, dir, openFolderEntries(testOtherUserSID))
+	if entries, err := os.ReadDir(filepath.Dir(dir)); err != nil || len(entries) != 1 {
+		t.Errorf("sessions folder = %v, %v; want only the session", entries, err)
+	}
+}
+
 // The status file Assist wrote must survive a settings change for the same
 // user: it says whether a chat is active.
 func TestWindowsSessionFolderKeepsStatusForTheSameUser(t *testing.T) {
@@ -438,7 +487,12 @@ func TestWindowsSessionFolderAsTheSessionUser(t *testing.T) {
 			_ = windows.CloseHandle(h)
 		}
 		refused("change the folder's access list", err)
-
+		for what, access := range map[string]uint32{
+			"extended attributes": windows.FILE_WRITE_EA,
+			"attributes":          windows.FILE_WRITE_ATTRIBUTES,
+		} {
+			refused("write the folder's "+what, openFolderFor(dir, access))
+		}
 	})
 
 	assertFileBytes(t, state.configPath, helperConfigFixture)
@@ -455,6 +509,19 @@ func TestWindowsSessionFolderAsTheSessionUser(t *testing.T) {
 	if _, err := os.Lstat(state.statusPath); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("status file of the previous user remains: %v", err)
 	}
+}
+
+// openFolderFor opens the folder itself with the given access and closes it.
+func openFolderFor(dir string, access uint32) error {
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	h, err := windows.CreateFile(name, access, shareAll, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return err
+	}
+	return windows.CloseHandle(h)
 }
 
 // lockDown makes a file the caller owns inaccessible to everyone else.

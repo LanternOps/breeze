@@ -115,7 +115,7 @@ func TestApplyGrantsNothingForUnresolvedUserThenRecovers(t *testing.T) {
 	if *spawns != 1 {
 		t.Fatalf("spawns = %d, want Assist started with its defaults", *spawns)
 	}
-	if len(mgr.sessions["1"].aclWarned) != 1 {
+	if len(mgr.sessions["1"].logged) != 1 {
 		t.Fatal("the missing grant was not logged")
 	}
 	apply(mgr, nil)
@@ -124,7 +124,7 @@ func TestApplyGrantsNothingForUnresolvedUserThenRecovers(t *testing.T) {
 	acl.sid, acl.sidErr = testUserSID, nil
 	apply(mgr, nil)
 	wantCalls(t, acl, "prepare:"+testUserSID, "grant:"+testUserSID)
-	if len(mgr.sessions["1"].aclWarned) != 0 {
+	if len(mgr.sessions["1"].logged) != 0 {
 		t.Fatal("the warning must be armed again after a grant")
 	}
 }
@@ -161,11 +161,11 @@ func TestNoGrantWarnsOncePerReason(t *testing.T) {
 	acl := &fakeSessionACL{sidErr: errors.New("no token"), prepareErr: errors.New("denied")}
 	mgr, _ := aclHarness(t, acl)
 	apply(mgr, nil)
-	if got := len(mgr.sessions["1"].aclWarned); got != 2 {
+	if got := len(mgr.sessions["1"].logged); got != 2 {
 		t.Fatalf("%d reasons logged, want both", got)
 	}
 	apply(mgr, setDecision("s1", "Acme IT"))
-	if got := len(mgr.sessions["1"].aclWarned); got != 2 {
+	if got := len(mgr.sessions["1"].logged); got != 2 {
 		t.Fatalf("%d reasons logged after a second write, want the same two", got)
 	}
 }

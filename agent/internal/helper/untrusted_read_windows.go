@@ -24,6 +24,12 @@ const (
 	busyWait    = 50 * time.Millisecond
 )
 
+// heldByAnotherProcess reports whether err came from a file or folder someone
+// else has open.
+func heldByAnotherProcess(err error) bool {
+	return errors.Is(err, errFolderBusy) || errors.Is(err, errFileBusy) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+}
+
 // openUntrustedFile opens path read-only. The session's user can add files to
 // the folder (#14048), so a link is opened as itself, never followed, and
 // readUntrustedFile then rejects it by type; and the open never waits for an

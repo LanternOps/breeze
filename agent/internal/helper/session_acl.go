@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 )
@@ -13,9 +14,10 @@ type sessionFolderACL interface {
 	// identity Assist is launched as.
 	userSID(sessionKey string) (string, error)
 	// prepare runs before the config is written. Unless the folder already
-	// grants exactly sid and holds a config, it closes the folder to everyone
-	// but SYSTEM and Administrators and removes what an earlier user left
-	// there. An empty sid always closes it.
+	// grants exactly sid and holds a config, it puts a new one in its place,
+	// closed to everyone but SYSTEM and Administrators and holding nothing but
+	// the config, so nothing of an earlier user remains. An empty sid always
+	// does that.
 	prepare(dir, sid string) error
 	// grant lets sid read the config and opens the folder to it. It runs only
 	// once the config is in place.
@@ -63,7 +65,15 @@ func (m *Manager) prepareSessionFolder(state *sessionState, dir string) string {
 		state.warnNoGrant("the session user could not be identified", state.userSIDErr)
 	}
 	sid := state.userSID
+	if state.openTo != sid {
+		state.openTo = "" // from here on the folder may be closed to that user
+	}
 	if err := runInFolder(dir, func() error { return m.sessionACL.prepare(dir, sid) }); err != nil {
+		if errors.Is(err, errFolderBusy) && state.openTo != "" {
+			state.logOnce("the Breeze Assist session folder is busy; the previous settings stay in use", err)
+			return ""
+		}
+		state.openTo = ""
 		state.warnNoGrant("the session folder could not be secured", err)
 		return ""
 	}
@@ -79,23 +89,27 @@ func (m *Manager) grantSessionFolder(state *sessionState, dir, sid string) {
 		state.warnNoGrant("the session folder could not be opened to its user", err)
 		return
 	}
-	state.grantedSID = sid
-	state.aclWarned = nil
+	state.grantedSID, state.openTo = sid, sid
+	state.logged = nil
 }
 
-// warnNoGrant logs one WARN per reason until the next successful grant, so a
-// later, different failure is not hidden behind the first.
 func (s *sessionState) warnNoGrant(reason string, err error) {
-	if s.aclWarned[reason] {
+	s.logOnce("Breeze Assist cannot read its settings and will use defaults: "+reason, err)
+}
+
+// logOnce logs one WARN per message until the next successful grant, so a
+// later, different failure is not hidden behind the first.
+func (s *sessionState) logOnce(msg string, err error) {
+	if s.logged[msg] {
 		return
 	}
-	if s.aclWarned == nil {
-		s.aclWarned = make(map[string]bool)
+	if s.logged == nil {
+		s.logged = make(map[string]bool)
 	}
-	s.aclWarned[reason] = true
+	s.logged[msg] = true
 	detail := ""
 	if err != nil {
 		detail = err.Error()
 	}
-	log.Warn("Breeze Assist cannot read its settings and will use defaults: "+reason, "session", s.key, "error", detail)
+	log.Warn(msg, "session", s.key, "error", detail)
 }
