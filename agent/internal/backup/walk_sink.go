@@ -2,8 +2,6 @@ package backup
 
 import (
 	"cmp"
-	"errors"
-	"path/filepath"
 	"slices"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
@@ -82,29 +80,4 @@ func (s *walkSink) finish() error {
 		return s.sorted.Flush()
 	}
 	return nil
-}
-
-// openWalkSpool is only for spill-enabled walks. The caller projects the
-// working set before scanning and must close the workspace on every exit.
-func openWalkSpool(staging string, projected uint64) (*extsort.Dir, error) {
-	journal, ok := resolveJournalDir(staging)
-	if !ok || !filepath.IsAbs(journal) {
-		return nil, errors.New("no trusted backup journal location")
-	}
-	parent := filepath.Dir(journal)
-	if _, err := TrustedStateDir(parent); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(parent, "backup-walk-spool")
-	if _, err := TrustedStateDir(path); err != nil {
-		return nil, err
-	}
-	d, err := extsort.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := extsort.CheckSpace(path, projected, nil); err != nil {
-		return nil, errors.Join(err, d.Close())
-	}
-	return d, nil
 }
