@@ -70,8 +70,9 @@ async function referencingGroupsOf(plan: DeviceMembershipPlan): Promise<{ reache
 export async function deferReferencingGroups(plan: DeviceMembershipPlan): Promise<DeviceMembershipPlan> {
   const { reached, rows, more } = await referencingGroupsOf(plan);
   if (more) {
-    console.warn(`[groupMembership] device ${plan.device.id}: more than ${MAX_DEPENDENT_GROUP_WALK} groups reference `
-      + `groups whose membership this job changes; the nearest ${MAX_DEPENDENT_GROUP_WALK} are re-evaluated`);
+    console.warn(`[groupMembership] device ${plan.device.id} (org ${plan.device.orgId}): more than ${MAX_DEPENDENT_GROUP_WALK} `
+      + `groups reference groups whose membership this job changes; the nearest ${MAX_DEPENDENT_GROUP_WALK} are re-evaluated, `
+      + 'the rest on their next evaluation for the device');
   }
   if (reached.length === 0) return plan;
   const planned = new Set(plan.groups.map((g) => g.id));

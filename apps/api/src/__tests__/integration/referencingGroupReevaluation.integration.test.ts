@@ -13,23 +13,25 @@
  *
  * Coverage:
  *   1. B = "member of A": the device joins A and B in one job, then leaves both.
- *   2. A field candidate that references a group added by reference is
+ *   2. B = "not a member of A": leaving A adds the device to B.
+ *   3. The write phase finds the plan stale (A saved meanwhile): B still follows.
+ *   4. A field candidate that references a group added by reference is
  *      evaluated after that group is written.
- *   3. A chain of MAX_DEPENDENT_GROUP_WALK groups, each referencing the one
+ *   5. A chain of MAX_DEPENDENT_GROUP_WALK groups, each referencing the one
  *      before it, all follow in one job; a group one past the bound does not,
  *      and the job logs that it stopped.
- *   4. A stored reference cycle among referencing groups terminates.
- *   5. An organization group whose stored rule references a partner-wide
+ *   6. A stored reference cycle among referencing groups terminates.
+ *   7. An organization group whose stored rule references a partner-wide
  *      group follows that group; a partner-wide group is never added by
  *      reference.
- *   6. Statement-count pin: a job that changes no membership issues the same
+ *   8. Statement-count pin: a job that changes no membership issues the same
  *      statements whether or not a group references the field candidate.
  */
 import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PostgresJsPreparedQuery } from 'drizzle-orm/postgres-js/session';
 
 import { db, withSystemDbAccessContext } from '../../db';
@@ -37,8 +39,10 @@ import { deviceGroupMemberships, deviceGroups, devices } from '../../db/schema';
 import { runDeviceGroupReevaluationJob, shutdownDeviceGroupJobs } from '../../jobs/deviceGroupJobs';
 import { extractFieldsFromFilter, type FilterConditionGroup } from '../../services/filterEngine';
 import { MAX_DEPENDENT_GROUP_WALK } from '../../services/groupFilterRefs';
+import * as ownership from '../../services/deviceGroupOwnership';
 import { closeRedis } from '../../services/redis';
 import { setupTestEnvironment } from './db-utils';
+import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 afterEach(() => vi.restoreAllMocks());
@@ -115,6 +119,51 @@ describe('groups that reference a group follow its membership changes (#13918)',
     expect(await memberships(deviceId, [a, b])).toEqual(new Set());
   }, 30_000);
 
+  runDb('B = not a member of A: leaving A adds the device to B, and joining A removes it', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    const b = await seedGroup({ orgId }, {
+      operator: 'AND', conditions: [{ field: 'groupId', operator: 'notEquals', value: a }],
+    });
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [a, b])).toEqual(new Set([a]));
+
+    await setHostname(deviceId, 'wks-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [a, b])).toEqual(new Set([b]));
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [a, b])).toEqual(new Set([a]));
+  }, 30_000);
+
+  runDb('a group added by reference follows when the plan is stale under the export lock', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    const b = await seedGroup({ orgId }, memberOf(a));
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+    // A save of A (same rule, new revision) commits after the read phase,
+    // before the job's export lock: the recheck finds A changed.
+    const realExportLock = ownership.acquireMembershipExportOrgLock;
+    let stale = 0;
+    vi.spyOn(ownership, 'acquireMembershipExportOrgLock').mockImplementation(async (lockedOrgId) => {
+      if (stale++ === 0) {
+        await getTestDb().execute(sql`UPDATE device_groups SET filter_revision = filter_revision + 1 WHERE id = ${a}`);
+      }
+      await realExportLock(lockedOrgId);
+    });
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(stale).toBeGreaterThan(0);
+    expect(await memberships(deviceId, [a, b])).toEqual(new Set([a, b]));
+  }, 30_000);
+
   runDb('a field candidate that references a group added by reference is evaluated after that group', async () => {
     const env = await setupTestEnvironment();
     const orgId = env.organization.id;
@@ -159,7 +208,8 @@ describe('groups that reference a group follow its membership changes (#13918)',
     const env = await setupTestEnvironment();
     const orgId = env.organization.id;
     const a = await seedGroup({ orgId }, HOSTNAME_SRV);
-    const [b, c] = [randomUUID(), randomUUID()];
+    // A cycle is entered at its lowest id; B < C makes the order B, then C.
+    const [b, c] = [randomUUID(), randomUUID()].sort();
     // B = member of A or C; C = member of B. Saves refuse a cycle; a stored one can exist.
     await seedGroup({ orgId }, memberOf(a, c), b);
     await seedGroup({ orgId }, memberOf(b), c);
@@ -167,9 +217,7 @@ describe('groups that reference a group follow its membership changes (#13918)',
 
     await setHostname(deviceId, 'srv-1');
     await runHostnameJob(deviceId, orgId);
-    const joined = await memberships(deviceId, [a, b, c]);
-    expect(joined.has(a)).toBe(true);
-    expect(joined.has(b)).toBe(true);
+    expect(await memberships(deviceId, [a, b, c])).toEqual(new Set([a, b, c]));
   }, 30_000);
 
   runDb('an organization group referencing a partner-wide group follows it; a partner-wide group is never added by reference', async () => {
