@@ -168,6 +168,23 @@ func TestBaseSpoolReaders(t *testing.T) {
 }
 
 func TestBaseSpoolRepeatedFiles(t *testing.T) {
+	for _, reset := range []string{"[]", "null"} {
+		t.Run("invalid before "+reset, func(t *testing.T) {
+			cfg := baseSpoolOptions{dir: testSpool(t), budget: 1}
+			p := newMockProvider()
+			p.files["snapshots/base/manifest.json"] = []byte(`{"id":"base","backupIdentity":"mine","files":[{}],"files":[{"size":"bad"}],"files":` + reset + `,"files":[{"sourcePath":"last"}]}`)
+			att := attestationOfStored(t, p, "base")
+			prev, want := fetchServerOwnedBase(t.Context(), p, "base", "mine", att)
+			if prev != nil || want == "" {
+				t.Fatal("legacy reader accepted invalid size")
+			}
+			s, why, err := cfg.server(t.Context(), p, "base", "mine", att)
+			if s != nil || why != want || err != nil {
+				t.Fatalf("got base=%t reason=%q err=%v, want fallback %q", s != nil, why, err, want)
+			}
+		})
+	}
+
 	const first = `{"id":"base","backupIdentity":"mine","files":[{"sourcePath":"a","size":1},{"sourcePath":"b","size":2}],"Files":`
 	for _, tc := range []struct{ name, second string }{
 		{"null", "null"}, {"empty", "[]"}, {"replace", `[{"sourcePath":"c","size":3}]`},
@@ -249,7 +266,7 @@ func TestBaseSpoolLegacyReasons(t *testing.T) {
 			p.listResult[snapshotRootDir] = keys
 			p.files[keys[0]] = []byte("{")
 			p.files[keys[1]] = []byte(`{"files":[`)
-			p.files[keys[2]] = []byte(`{"files":[{"size":"bad"}]}`)
+			p.files[keys[2]] = []byte(`{"files":[{},{"size":"bad"}]}`)
 			p.files[keys[3]] = []byte(`{"files":true}`)
 			_, want := previousManifest(t.Context(), p, "mine")
 			s, why, err := cfg.legacy(t.Context(), p, "mine")

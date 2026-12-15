@@ -417,6 +417,10 @@ func (o baseSpoolOptions) decodeSingleBase(src *manifestsource.ManifestSource, b
 		if sorted != nil {
 			b.spilled = b.spilled || sorted.Spilled()
 			if count == 0 {
+				// A reset discards the slots, but not earlier decode errors.
+				if err := replayBaseFiles(sorted, b, 0); err != nil {
+					return nil, err
+				}
 				if err := sorted.Close(); err != nil {
 					return nil, err
 				}
@@ -441,21 +445,25 @@ func (o baseSpoolOptions) decodeSingleBase(src *manifestsource.ManifestSource, b
 	if sorted == nil {
 		return &s, nil
 	}
+	return &s, replayBaseFiles(sorted, b, count)
+}
+
+func replayBaseFiles(sorted *extsort.Sorter, b *baseBuilder, count uint64) error {
 	var i uint64
 	var entry SnapshotFile
-	err = sorted.Drain(func(raw []byte) error {
+	err := sorted.Drain(func(raw []byte) error {
 		if next := walkOrder.Uint64(raw); next != i {
 			if i < count {
 				b.keep(&entry)
 			}
 			i, entry = next, SnapshotFile{}
 		}
-		return json.Unmarshal(raw[8:], &entry)
+		return decodeBaseFile(raw[8:], i, &entry)
 	})
 	if err == nil && i < count {
 		b.keep(&entry)
 	}
-	return &s, err
+	return err
 }
 
 func decodeBaseFiles(d *json.Decoder, b *baseBuilder, sorted *extsort.Sorter) (uint64, error) {
@@ -478,22 +486,18 @@ func decodeBaseFiles(d *json.Decoder, b *baseBuilder, sorted *extsort.Sorter) (u
 		return 0, json.Unmarshal(raw, &Snapshot{})
 	}
 	var count uint64
+	var raw json.RawMessage
 	for d.More() {
+		if err := d.Decode(&raw); err != nil {
+			return 0, manifestTokenError(err)
+		}
 		if sorted != nil {
-			var raw json.RawMessage
-			if err := d.Decode(&raw); err != nil {
-				return 0, manifestTokenError(err)
-			}
 			if err := sorted.Add(append(walkOrder.AppendUint64(nil, count), raw...)); err != nil {
 				return 0, err
 			}
 		} else {
 			var entry SnapshotFile
-			if err := d.Decode(&entry); err != nil {
-				if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-					e.Struct = "Snapshot"
-					e.Field = strings.TrimSuffix(fmt.Sprintf("files.%d.%s", count, e.Field), ".")
-				}
+			if err := decodeBaseFile(raw, count, &entry); err != nil {
 				return 0, manifestTokenError(err)
 			}
 			if b != nil {
@@ -506,4 +510,21 @@ func decodeBaseFiles(d *json.Decoder, b *baseBuilder, sorted *extsort.Sorter) (u
 		return 0, manifestTokenError(err)
 	}
 	return count, nil
+}
+
+func decodeBaseFile(raw []byte, index uint64, entry *SnapshotFile) error {
+	err := json.Unmarshal(raw, entry)
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok {
+		return err
+	}
+
+	// Decode just the failing record in its original container. encoding/json
+	// versions differ on the enclosing struct and whether paths include indices.
+	data := append([]byte(`{"files":[`), raw...)
+	err = json.Unmarshal(append(data, ']', '}'), &Snapshot{})
+	if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && index != 0 {
+		// Only adjust an index if the decoder emitted one.
+		e.Field = strings.Replace(e.Field, ".0", fmt.Sprintf(".%d", index), 1)
+	}
+	return err
 }

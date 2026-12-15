@@ -311,7 +311,17 @@ func TestStreamWalkParity(t *testing.T) {
 						for _, entry := range gotBase.Files {
 							k := journalEntryKey(entry)
 							want, ok := expected[k]
-							if !ok || !reflect.DeepEqual(entry, want) {
+							gotJSON, gotErr := json.Marshal(entry)
+							wantJSON, wantErr := json.Marshal(want)
+							if !ok || gotErr != nil || wantErr != nil || !bytes.Equal(gotJSON, wantJSON) {
+								t.Fatalf("base entry %q serialized as %s (%v), want %s (%v)", k, gotJSON, gotErr, wantJSON, wantErr)
+							}
+							// JSON can round-trip a zero offset from time.Local to time.UTC.
+							if !entry.ModTime.Equal(want.ModTime) {
+								t.Fatalf("wrong base mod time for %q", k)
+							}
+							entry.ModTime = want.ModTime
+							if !reflect.DeepEqual(entry, want) {
 								t.Fatalf("wrong base entry for %q", k)
 							}
 							delete(expected, k)
