@@ -133,6 +133,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_HYPERV_CHECKPOINT_ORG_IDS: 'comma-separated org UUIDs allowed the Hyper-V checkpoint backup method when BACKUP_HYPERV_CHECKPOINT=canary',
   BACKUP_MANIFEST_SEGMENTS: 'segmented manifest writes rollout switch: off (default) | canary | on',
   BACKUP_MANIFEST_SEGMENTS_ORG_IDS: 'comma-separated org UUIDs allowed the segmented manifest writes when BACKUP_MANIFEST_SEGMENTS=canary',
+  BACKUP_FILE_INDEX_SPOOL_MAX_BYTES: 'compressed byte limit per v4 file index spool',
   BACKUP_LOCAL_ROOT: 'filesystem path (operator root for API-side local backup storage)',
   BACKUP_PROGRESSIVE_SEEDING: 'Progressive backup seeding rollout switch: off (default) | canary | on',
   BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: 'comma-separated org UUIDs allowed to seed backups when BACKUP_PROGRESSIVE_SEEDING=canary',

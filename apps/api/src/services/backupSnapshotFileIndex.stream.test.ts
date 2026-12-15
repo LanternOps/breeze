@@ -598,6 +598,64 @@ describe('index publication from attested manifest bytes', () => {
     },
   }));
 
+  it.each([
+    [undefined, 2 ** 31], ['0', 2 ** 31], ['-1', 2 ** 31], ['3000000000oops', 2 ** 31],
+    ['1e10', 2 ** 31], [' 123 ', 123], ['20000000000', 512 * (33 << 20)],
+  ] as const)('parses the v4 spool limit %s', async (value, expected) => {
+    vi.stubEnv('BACKUP_FILE_INDEX_SPOOL_MAX_BYTES', value);
+    try {
+      const { fileIndexSpoolMaxBytes } = await import('./backupManifestSource');
+      expect(fileIndexSpoolMaxBytes()).toBe(expected);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('rejects a declared v4 total over the spool cap before opening any part', async () => {
+    loadSnapshot();
+    vi.stubEnv('BACKUP_FILE_INDEX_SPOOL_MAX_BYTES', String(part.length - 1));
+    const open = vi.fn(async ({ key: path }: { key: string }) => stream(path === key ? part : root));
+    try {
+      const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, { deps: deps(open) });
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(outcome).toMatchObject({ status: 'failed', failure: 'manifest_too_large', retryable: false });
+      expect(await spoolDirs()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['stream', 'provider'])('rejects a part crossing the spool cap via %s', async (mode) => {
+    loadSnapshot();
+    const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, {
+      deps: deps(async (args) => {
+        if (args.key !== key) return stream(root);
+        if (mode === 'provider') throw new BackupObjectTooLargeError(key, part.length + 1, part.length);
+        return Readable.from([part, Buffer.alloc(1)]);
+      }, { spoolMaxBytes: part.length }),
+    });
+    expect(outcome).toMatchObject({ status: 'failed', failure: 'manifest_too_large', retryable: false });
+    expect(await spoolDirs()).toEqual([]);
+  });
+
+  it('retries v4 hydration when storage exhausts the manifest time budget', async () => {
+    loadSnapshot();
+    const now = vi.spyOn(Date, 'now');
+    try {
+      const outcome = await hydrateSnapshotFileIndex(SNAPSHOT_DB_ID, {
+        deps: deps(async (args) => {
+          if (args.key !== key) return stream(root);
+          now.mockReturnValue(Date.now() + 3_600_001);
+          return stream(part);
+        }),
+      });
+      expect(outcome).toMatchObject({ status: 'failed', failure: 'provider_error', retryable: true });
+      expect(await spoolDirs()).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('v4 publishes the same rows, spooling only compressed bytes and binding to the root', async () => {
     loadSnapshot({ attestation: { status: 'pending', manifestSha256: sha(root) } });
     const opened: string[] = [];
@@ -632,7 +690,7 @@ describe('index publication from attested manifest bytes', () => {
           return stream(mode === 'altered' ? Buffer.alloc(part.length) : part);
         }),
       });
-      expect(outcome).toMatchObject({ status: 'failed', failure });
+      expect(outcome).toMatchObject({ status: 'failed', failure, retryable: failure === 'provider_error' });
       expect(fetched).toBe(mode === 'budget' ? 0 : 1);
       expect(committed.deletes).toBe(0);
       expect(committed.rows).toEqual([]);

@@ -1723,7 +1723,6 @@ async function applyBackupCommandResult(params: {
   // lineage, size, manifests and file index) would leave that attestation and
   // its projection describing a row that is no longer the attested run, so
   // refuse, like the sibling-device claim above.
-  let preserveAttestedFormat = false;
   if (existingSnapshot) {
     const attestedJobId = await attestedJobIdForSnapshot(existingSnapshot.id);
     if (attestedJobId && attestedJobId !== jobId) {
@@ -1735,7 +1734,6 @@ async function applyBackupCommandResult(params: {
       captureException(new Error(msg));
       return { applied: true, snapshotDbId: null, providerSnapshotId };
     }
-    preserveAttestedFormat = attestedJobId === jobId && snapshotMetadata.manifestFormatVersion !== 4;
   }
 
   // Provenance and the integrity projection are written once, when the row is
@@ -1789,14 +1787,15 @@ async function applyBackupCommandResult(params: {
     : existingSnapshot
     ? await db
         .update(backupSnapshots)
-        // The verifier may have supplied a missing marker after the first
-        // result. Keep it atomically when replaying that same attested job.
-        .set(preserveAttestedFormat ? {
+        // Only the verifier can revise a recorded format. Preserve it
+        // atomically on replay even when there is no attestation row.
+        .set({
           ...snapshotValues,
           metadata: sql`${JSON.stringify(snapshotMetadata)}::jsonb ||
-            CASE WHEN ${backupSnapshots.metadata}->'manifestFormatVersion' = '4'::jsonb
-              THEN '{"manifestFormatVersion":4}'::jsonb ELSE '{}'::jsonb END`,
-        } : snapshotValues)
+            CASE WHEN jsonb_typeof(${backupSnapshots.metadata}->'manifestFormatVersion') = 'number'
+              THEN jsonb_build_object('manifestFormatVersion', ${backupSnapshots.metadata}->'manifestFormatVersion')
+              ELSE '{}'::jsonb END`,
+        })
         .where(eq(backupSnapshots.id, existingSnapshot.id))
         .returning()
     : await (async () => {
@@ -1861,8 +1860,9 @@ async function applyBackupCommandResult(params: {
 
   if (publishing && !snapshot) return { applied: true, snapshotDbId: null, providerSnapshotId };
   // The protection update below also replaces metadata.
-  if (preserveAttestedFormat && (snapshot?.metadata as Record<string, unknown> | null)?.manifestFormatVersion === 4) {
-    snapshotMetadata.manifestFormatVersion = 4;
+  const recordedFormat = (snapshot?.metadata as Record<string, unknown> | null)?.manifestFormatVersion;
+  if (existingSnapshot && typeof recordedFormat === 'number') {
+    snapshotMetadata.manifestFormatVersion = recordedFormat;
   }
 
   // Snapshot attestation (agent results only). A row this call updated rather

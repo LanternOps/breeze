@@ -22,7 +22,7 @@ import { asRecord, getStringValue, resolveSnapshotProviderConfig } from './recov
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { backupSnapshotManifestKey, isBackupObjectNotFound, isBackupObjectTooLarge, MANIFEST_STREAM_MAX_BYTES, openBackupObjectStream } from './backupSnapshotStorage';
 import { ManifestScanError, scanManifest } from './backupManifestScanner';
-import { ManifestBudgetError, ManifestSourceError, manifestReadOptions, openManifestSource } from './backupManifestSource';
+import { ManifestBudgetError, ManifestSourceError, fileIndexSpoolMaxBytes, manifestReadOptions, openManifestSource } from './backupManifestSource';
 import { spoolManifest, type ManifestSpool } from './backupManifestSpool';
 import { parseBackupObjectKey } from './backupObjectKey';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
@@ -541,6 +541,7 @@ async function* storedSegments(
   keys: string[],
   parts: StoredPart[],
   deadline: number,
+  spoolRemaining: number,
 ) {
   for (const [ordinal, key] of keys.entries()) {
     const part = parts[ordinal]!;
@@ -552,21 +553,27 @@ async function* storedSegments(
         if (Date.now() >= deadline) throw new ManifestBudgetError('manifest_time');
         const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         remaining -= bytes.length;
+        if (part.bytes - remaining > spoolRemaining) throw new ManifestSourceError('too_large');
         if (remaining < 0) throw new ManifestSourceError('segment_size_mismatch');
         hash.update(bytes);
         yield bytes;
       }
     } catch (err) {
       if (isBackupObjectNotFound(err)) throw new ManifestSourceError('segment_missing', err);
-      if (isBackupObjectTooLarge(err)) throw new ManifestSourceError('segment_size_mismatch', err);
+      if (isBackupObjectTooLarge(err)) {
+        if (err.sizeBytes > spoolRemaining) throw err;
+        throw new ManifestSourceError('segment_size_mismatch', err);
+      }
       throw err;
     }
+    spoolRemaining -= part.bytes;
     if (remaining !== 0) throw new ManifestSourceError('segment_size_mismatch');
     if (hash.digest('hex') !== part.sha256) throw new ManifestSourceError('segment_digest_mismatch');
   }
 }
 
 function sourceFailure(err: ManifestSourceError): HydrationFailure {
+  if (err instanceof ManifestBudgetError && err.reason === 'manifest_time') return 'provider_error';
   switch (err.kind) {
     case 'too_large':
     case 'over_limit': return 'manifest_too_large';
@@ -579,7 +586,7 @@ function sourceFailure(err: ManifestSourceError): HydrationFailure {
 /**
  * Phase 2a (no DB context held): copy the manifest to disk, hashing as it
  * arrives. This is the network round trip, sized only by
- * MANIFEST_STREAM_MAX_BYTES for a single object or the validated part sizes
+ * MANIFEST_STREAM_MAX_BYTES for a single object or the compressed spool cap
  * for v4, and it must not pin a pooled connection for however long it takes.
  */
 async function spoolManifestForHydration(
@@ -637,8 +644,10 @@ async function spoolManifestForHydration(
     const { files } = JSON.parse(root.bytes.toString()) as { files: { parts: StoredPart[]; decodedBytes: number } };
     if (files.decodedBytes > options.budget.maxBytes) throw new ManifestBudgetError('manifest_bytes');
     const total = files.parts.reduce((n, part) => n + part.bytes, 0);
-    const spool = await spoolManifest(Readable.from(storedSegments(open, source.segmentKeys, files.parts, deadline)), {
-      ...spoolOptions, maxBytes: Math.min(total, deps.spoolMaxBytes ?? total),
+    const maxBytes = deps.spoolMaxBytes ?? fileIndexSpoolMaxBytes();
+    if (total > maxBytes) throw new ManifestSourceError('too_large');
+    const spool = await spoolManifest(Readable.from(storedSegments(open, source.segmentKeys, files.parts, deadline, maxBytes)), {
+      ...spoolOptions, maxBytes,
     });
     return { spool: { ...spool, root } };
   } catch (err) {

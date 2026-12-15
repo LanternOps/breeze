@@ -1112,15 +1112,18 @@ describe('storage session authentication', () => {
 describe('storage session object resolution', () => {
   it('grants manifest segments only under the snapshot bound to this read session', async () => {
     const state = makeState();
-    const { row: single } = await mintSession(state);
+    const { row: single, deps: singleDeps } = await mintSession(state);
     const budgetFor = (count: number) => storageSessionBudgets(count, (single.deadline.getTime() - NOW.getTime()) / 1000);
     expect(single).toMatchObject(budgetFor(7)); // 3 control keys, 4 indexed files
+    const key = `snapshots/${SNAP}/manifest-parts/000511-${'a'.repeat(64)}.bin`;
+    await expect(resolveStorageSessionObjects(single, [key], singleDeps))
+      .resolves.toMatchObject({ status: 200, body: { objects: [], denied: [key] } });
+    expect(singleDeps.presignGet).not.toHaveBeenCalled();
     state.snapshots = [makeSnapshot({ metadata: { manifestFormatVersion: 4 } })];
     const deps = makeDeps(state);
     const out = await deliverBrokeredReadCommand(restorePayload(), ctx({ reportedBackupManifestProtocolVersion: 1 }), deps);
     const row = state.sessions.get((out.storageSession as SessionDescriptor).sessionId)!;
     expect.soft(row).toMatchObject(budgetFor(7 + 512));
-    const key = `snapshots/${SNAP}/manifest-parts/000511-${'a'.repeat(64)}.bin`;
     const denied = [
       key.replace(SNAP, 'snap-older'), key.replace(SNAP, 'snap-foreign'), key.replace('000511', '00511'),
       key.replace('000511', '000512'), key.replace('aa', 'AA'), key + '.gz', key + '\n',

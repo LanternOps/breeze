@@ -1262,7 +1262,7 @@ export async function resolveStorageSessionObjects(
     // Manifest parts are control objects. Even a verified external origin
     // in the file index cannot authorize another snapshot's segments.
     if (/^snapshots\/[^/]+\/manifest-parts\//.test(key)) {
-      if (manifestSegmentSnapshotId(key) === snapshot.snapshotId) granted.add(key);
+      if (hasSegmentedManifest(snapshot) && manifestSegmentSnapshotId(key) === snapshot.snapshotId) granted.add(key);
     } else if (control.has(key)) {
       granted.add(key);
     } else if (session.useFileIndex) {

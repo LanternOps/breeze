@@ -3126,18 +3126,24 @@ describe('snapshot key root at publish (#7081)', () => {
     expect(written()).toMatchObject({ keyLayout: 'prefixed_flat', keyPrefix: PREFIX, location: `${PREFIX}/snapshots/provider-snap-1` });
   });
 
-  it('keeps a verified v4 marker when the same attested job republishes without it', async () => {
+  it.each([
+    { attestedJobId: 'job-1', recorded: 4, reported: undefined },
+    { attestedJobId: null, recorded: 4, reported: undefined },
+    { attestedJobId: null, recorded: 3, reported: 4 },
+  ])('preserves numeric format on replay (%j)', async ({ attestedJobId, recorded, reported }) => {
     arrange({
       id: 'snapshot-db-1', jobId: 'job-1', deviceId: 'device-1', resultProvenance: 'agent_result',
-      metadata: { manifestFormatVersion: 4 },
+      metadata: { manifestFormatVersion: recorded },
     });
-    attestedJobIdForSnapshotMock.mockResolvedValueOnce('job-1');
-    await publish();
+    attestedJobIdForSnapshotMock.mockResolvedValueOnce(attestedJobId);
+    await publish({ metadata: { manifestFormatVersion: reported } });
     const sets = vi.mocked(db.update).mock.results
       .flatMap(r => r.value?.set?.mock?.calls.map(([values]: [Record<string, unknown>]) => values) ?? []);
     const update = sets.find(v => 'snapshotId' in v && 'metadata' in v);
-    expect(sets.find(v => 'legalHold' in v).metadata.manifestFormatVersion).toBe(4);
-    expect(new PgDialect().sqlToQuery(update.metadata).sql).toContain("->'manifestFormatVersion' = '4'::jsonb");
+    expect(sets.find(v => 'legalHold' in v).metadata.manifestFormatVersion).toBe(recorded);
+    const query = new PgDialect().sqlToQuery(update.metadata).sql;
+    expect(query).toContain("->'manifestFormatVersion') = 'number'");
+    expect(query).toContain("jsonb_build_object('manifestFormatVersion',");
   });
 
   it('never writes the root when it updates an existing row', async () => {
