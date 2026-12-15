@@ -170,6 +170,21 @@ describe('processPortalDirectoryJob — recover', () => {
     await expect(processPortalDirectoryJob({ name: 'recover', data: {} }, NOW)).rejects.toThrow(/recover/);
     expect(h.pruneDirectoryRuns).toHaveBeenCalled();
   });
+
+  it('logs the cause of a failed leg, never the wrapper message with its parameters or quoted values', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    h.retryPendingPurges.mockRejectedValueOnce(new Error('Failed query: select 1\nparams: row-secret', {
+      cause: new Error('invalid input syntax for type uuid: "row-value"'),
+    }));
+    h.pruneDirectoryRuns.mockRejectedValueOnce(new Error('unwrapped row-secret'));
+    await expect(processPortalDirectoryJob({ name: 'recover', data: {} }, NOW)).rejects.toThrow(/purges, prune/);
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      leg: 'purges', cause: 'invalid input syntax for type uuid: "<redacted>"',
+    }));
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ leg: 'prune', cause: null }));
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/row-secret|row-value/);
+  });
 });
 
 describe('processPortalDirectoryJob — Google', () => {
