@@ -1878,7 +1878,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	if filter != "" {
 		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
 	}
-	return seedinventory.Run(req.ctx, seedinventory.Options{
+	return seedinventory.RunDetailed(req.ctx, seedinventory.Options{
 		Dir: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: m.config.Paths, StateDirs: append(dirs, shadows...), Exclude: newExcludeMatcher(excludes).matches,
 		Done: req.done, Progress: req.progress, EnterWalk: m.enterBackupWalk,
@@ -2048,16 +2048,24 @@ func skipBackupDataFile(path string, info os.FileInfo) (skippedReparsePoint, boo
 // unhydrated cloud placeholders are skipped without being read (#7326,
 // placeholder.go). The returned *reparseSkips is never nil.
 func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
+	sink := &walkSink{}
+	skips, err := m.walkBackupFiles(ctx, paths, excl, journalDirs, sink)
+	if errors.Is(err, errBackupStopped) {
+		return sink.files, skips, err
+	}
+	return sink.sortedFiles(), skips, err
+}
+
+func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink) (*reparseSkips, error) {
 	skips := newReparseSkips()
 	release := m.enterBackupWalk()
 	defer release()
-	var files []backupFile
+
 	var errs []error
-	seen := make(map[string]struct{})
 
 	for idx, root := range paths {
 		if err := ctx.Err(); err != nil {
-			return files, skips, errBackupStopped
+			return skips, errBackupStopped
 		}
 		if root == "" {
 			errs = append(errs, fmt.Errorf("backup path at index %d is empty", idx))
@@ -2085,12 +2093,7 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				continue
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
-			if _, exists := seen[snapshotPath]; exists {
-				log.Debug("duplicate backup path skipped", "snapshotPath", snapshotPath)
-				continue
-			}
-			seen[snapshotPath] = struct{}{}
-			files = append(files, backupFile{
+			if err := sink.add(backupFile{
 				sourcePath:   cleanRoot,
 				snapshotPath: snapshotPath,
 				size:         info.Size(),
@@ -2100,14 +2103,16 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
 				sd:           m.captureSD(cleanRoot),
-			})
+			}); err != nil {
+				return skips, err
+			}
 			continue
 		}
 
 		// walkedDir/dirs/childCount defer the "does this directory need its
-		// own manifest entry" decision until after the walk: emptiness is
+		// own manifest entry" decision until leaving each directory: emptiness is
 		// only known once every child has been visited (see dirNeedsEntry).
-		// childCount is keyed by the ABSOLUTE parent path and counts only
+		// childCount on each active parent counts only
 		// children that actually make it into the backup (non-excluded
 		// files/symlinks/subdirs) — an excluded child, file or directory,
 		// does NOT count. That matters two ways (#5493):
@@ -2135,12 +2140,17 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 			// resulting backupFile/SnapshotFile as Placeholder, which
 			// restore uses to avoid re-permissioning an already-existing
 			// directory (review fix, #5493).
-			forced bool
+			forced     bool
+			childCount int
 		}
 		var dirs []walkedDir
-		childCount := map[string]int{}
+		countChild := func(path string, delta int) {
+			if n := len(dirs); n > 0 && dirs[n-1].path == filepath.Dir(path) {
+				dirs[n-1].childCount += delta
+			}
+		}
 
-		err = filepath.WalkDir(cleanRoot, func(path string, entry fs.DirEntry, walkErr error) error {
+		err = walkTree(cleanRoot, sink.options, func(path string, entry fs.DirEntry, walkErr error) error {
 			if err := ctx.Err(); err != nil {
 				return errBackupStopped
 			}
@@ -2198,19 +2208,15 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 						return fs.SkipDir
 					}
 				}
+				countChild(path, 1)
 				dirs = append(dirs, walkedDir{path: path, rel: slashRel})
-				childCount[filepath.Dir(path)]++
 				return nil
 			}
 			if excl.matches(slashRel) || isWithinAnyDir(path, journalDirs) {
 				return nil
 			}
-			childCount[filepath.Dir(path)]++
+			countChild(path, 1)
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
-			if _, exists := seen[snapshotPath]; exists {
-				log.Debug("duplicate backup path skipped", "snapshotPath", snapshotPath)
-				return nil
-			}
 			info, err := entry.Info() // Lstat semantics: never follows the link
 			if err != nil {
 				errs = append(errs, fmt.Errorf("failed to read info for %s: %w", path, err))
@@ -2222,18 +2228,16 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 					errs = append(errs, fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
 					return nil
 				}
-				seen[snapshotPath] = struct{}{}
-				files = append(files, backupFile{
+				return sink.add(backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), winAttrs: winFileAttrs(info),
 				})
-				return nil
 			}
 			if sp, skip := skipBackupDataFile(path, info); skip {
 				// A skipped entry cannot make its parent non-empty. Junctions
 				// have their own manifest array ignored by older readers, so
 				// preserve their parent directory entry as well (#7325).
-				childCount[filepath.Dir(path)]--
+				countChild(path, -1)
 				if sp.kind == reparseKindNotLocal {
 					skips.addNotLocal(sp)
 				} else if sp.kind != "" {
@@ -2245,8 +2249,7 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				}
 				return nil
 			}
-			seen[snapshotPath] = struct{}{}
-			files = append(files, backupFile{
+			return sink.add(backupFile{
 				sourcePath:   path,
 				snapshotPath: snapshotPath,
 				size:         info.Size(),
@@ -2257,19 +2260,15 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				winAttrs:     winFileAttrs(info),
 				sd:           m.captureSD(path),
 			})
-			return nil
-		})
-		if err != nil {
-			if errors.Is(err, errBackupStopped) {
-				return files, skips, errBackupStopped
+		}, func(path string) error {
+			if len(dirs) == 0 || dirs[len(dirs)-1].path != path {
+				return nil
 			}
-			errs = append(errs, fmt.Errorf("backup walk failed for %s: %w", cleanRoot, err))
-		}
-
-		for _, d := range dirs {
+			d := dirs[len(dirs)-1]
+			dirs = dirs[:len(dirs)-1]
 			info, statErr := os.Lstat(d.path)
 			if statErr != nil {
-				continue
+				return nil
 			}
 			owner := fileOwner(info)
 			// A forced (pattern-excluded — never the journal dir, see the
@@ -2283,30 +2282,26 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 			// apply its mode/owner when creating it fresh, never re-apply
 			// them over a directory a customer may have deliberately
 			// reconfigured since the backup — see SnapshotFile.Placeholder.
-			if !d.forced && !dirNeedsEntry(info, owner, childCount[d.path] == 0, m.config.CaptureSecurityDescriptors) {
-				continue
+			if !d.forced && !dirNeedsEntry(info, owner, d.childCount == 0, m.config.CaptureSecurityDescriptors) {
+				return nil
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, d.rel))
-			if _, exists := seen[snapshotPath]; exists {
-				continue
-			}
-			seen[snapshotPath] = struct{}{}
-			files = append(files, backupFile{
+			return sink.add(backupFile{
 				sourcePath: d.path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 				kind: KindDir, modeBits: fullModeBits(info.Mode()), owner: owner, placeholder: d.forced,
 				winAttrs: winFileAttrs(info), sd: m.captureSD(d.path),
 			})
+		})
+		if err != nil {
+			if errors.Is(err, errBackupStopped) {
+				return skips, errBackupStopped
+			}
+			// Filesystem errors are handled by the callback. A spool failure
+			// cannot be downgraded to a partial scan.
+			return skips, err
 		}
 	}
-
-	sort.Slice(files, func(i, j int) bool {
-		return files[i].snapshotPath < files[j].snapshotPath
-	})
-
-	if len(files) == 0 && len(errs) > 0 {
-		return nil, skips, errors.Join(errs...)
-	}
-	return files, skips, errors.Join(errs...)
+	return skips, errors.Join(errs...)
 }
 
 // extractVolumes returns unique volume roots from a list of paths.

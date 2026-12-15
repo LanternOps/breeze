@@ -12,10 +12,11 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
-var ErrDiskFull = errors.New("disk_full")
+var ErrDiskFull = extsort.ErrDiskFull
 
 type Record struct {
 	Path        string
@@ -67,7 +68,7 @@ func (s *stream) Write(p []byte) (int, error) {
 	}
 	n, err := s.File.Write(p)
 	s.hash.Write(p[:n])
-	return n, err
+	return n, extsort.WriteError(filepath.Dir(s.Name()), uint64(len(p)-n), err)
 }
 
 type store struct {
@@ -83,9 +84,19 @@ type store struct {
 // Run requires exclusive ownership of the checked state files until visit
 // returns. It streams pending files in order and stops on the first error.
 func Run(ctx context.Context, o Options, visit func(Record) error) (err error) {
+	err = RunDetailed(ctx, o, visit)
+	// Preserve the inventory API's exact sentinel for existing callers.
+	if errors.Is(err, ErrDiskFull) {
+		return ErrDiskFull
+	}
+	return err
+}
+
+// RunDetailed retains the operator-facing space diagnostic for backup runs.
+func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err error) {
 	defer func() {
-		if isFull(err) {
-			err = ErrDiskFull
+		if isFull(err) && !errors.Is(err, ErrDiskFull) {
+			err = extsort.WriteError(o.Dir, 1, err)
 		}
 	}()
 	if o.LayoutFingerprint == "" || o.FilterFingerprint == "" || len(o.Roots) == 0 || visit == nil {
@@ -173,28 +184,10 @@ func Run(ctx context.Context, o Options, visit func(Record) error) (err error) {
 	return s.merge(visit)
 }
 
-const (
-	reserveBytes   = 1 << 30
-	reservePercent = 2
-)
-
-func spendable(free, total uint64) uint64 {
-	floor := max(uint64(reserveBytes), total/(100/reservePercent))
-	if free <= floor {
-		return 0
-	}
-	return free - floor
-}
+func spendable(free, total uint64) uint64 { return extsort.Spendable(free, total) }
 
 func (s *store) checkSpace(n int) error {
-	free, total, err := s.free(s.Dir)
-	if err != nil {
-		return err
-	}
-	if spendable(free, total) <= uint64(n) {
-		return ErrDiskFull
-	}
-	return nil
+	return extsort.CheckSpace(s.Dir, uint64(n), s.free)
 }
 
 func (s *store) report() {
