@@ -27,6 +27,7 @@ import { CORE_AGENT_ACTION_INDEX, isCoreAgentPath } from './agentCorePath';
 import { isParkedAllowedAgentPath, PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { agentAuthNegativeCache, type AgentAuthTerminalRejection } from './agentAuthNegativeCache';
 import { staleAgentCredentialRejection, terminalAgentAuthRejection } from './agentAuthRejection';
+import { withPoolLane } from './poolLane';
 
 export { staleAgentCredentialRejection };
 import { bufferAgentRequestBody } from './agentRequestBody';
@@ -717,6 +718,10 @@ function isDrainAllowedAgentPath(
  * Sets agent context (deviceId, agentId, orgId, siteId) for route handlers.
  */
 export async function agentAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'agent', () => agentAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function agentAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   const authHeader = c.req.header('Authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     throw new HTTPException(401, { message: 'Missing or invalid Authorization header' });

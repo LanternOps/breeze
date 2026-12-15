@@ -21,6 +21,7 @@ import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
 import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
+import { publicAuthPoolLane } from './middleware/poolLane';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
@@ -533,6 +534,11 @@ app.use('*', requestPathLogger());
 // and any body read. O(1), no I/O, never inside a DB context. A pass-through
 // until the admission controller starts, and in BREEZE_ADMISSION_MODE=off.
 app.use('*', agentAdmission());
+// #8840: pre-auth console routes (/api/v1/auth/*: login, refresh, MFA) take
+// the interactive lane, sub-capped, so console login still works while agent
+// ingest saturates the DB pool. Authenticated routes get their lane from their
+// auth middleware; anything else is background (middleware/poolLane.ts).
+app.use('*', publicAuthPoolLane());
 // Network Proxy host mode (spec 2026-10-06 §3): classify by Host + the Caddy
 // tunnel-site assertion. Runs after metrics/logging (they cover tunnel traffic)
 // and before every app header/CORS middleware (those skip tunnel surfaces).

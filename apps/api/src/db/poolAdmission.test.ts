@@ -5,9 +5,13 @@ import {
   createPoolAdmission,
   DbPoolAdmissionCancelledError,
   getRequestPoolAdmission,
+  interactiveReserveFor,
   nestedReserveFor,
   registerRequestPoolAdmission,
+  resolvePoolLaneConfig,
   __resetRequestPoolAdmissionForTests,
+  type AcquireOptions,
+  type PoolLane,
   type PoolSlot,
 } from './poolAdmission';
 import { DbAccessContextPrologueAbortedError } from './prologueDeadline';
@@ -59,7 +63,21 @@ describe('createPoolAdmission', () => {
     const gate = createPoolAdmission({ permits: 3 });
     const a = await gate.acquire('t');
     const b = await gate.acquire('t');
-    expect(gate.snapshot()).toEqual({ permits: 3, nestedReserve: 1, inUse: 2, waiting: 0, abandoned: 0, effectivePermits: 3 });
+    expect(gate.snapshot()).toEqual({
+      permits: 3,
+      nestedReserve: 1,
+      interactiveReserve: 0,
+      sharedCapacity: 2,
+      inUse: 2,
+      waiting: 0,
+      abandoned: 0,
+      effectivePermits: 3,
+      lanes: {
+        interactive: { inUse: 0, waiting: 0 },
+        agent: { inUse: 0, waiting: 0 },
+        background: { inUse: 2, waiting: 0 },
+      },
+    });
     a.release('resolved');
     b.release('resolved');
     expect(gate.snapshot().inUse).toBe(0);
@@ -247,5 +265,348 @@ describe('waitStats (W08)', () => {
     expect(gate.waitStats()).toMatchObject({ grantWaitP95Ms: 500, grantsInWindow: 2 });
     nowMs += 1;
     expect(gate.waitStats()).toEqual({ oldestWaitMs: 0, grantWaitP95Ms: 0, grantsInWindow: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #8840 PR-A: lanes and the interactive reserve.
+// permits 10 -> N (nested reserve) 1, R (interactive reserve) 2, S (shared) 7.
+// ---------------------------------------------------------------------------
+
+type Granted = { slot: PoolSlot | null; label: string };
+
+function track(gate: ReturnType<typeof createPoolAdmission>, label: string, options?: AcquireOptions): Granted {
+  const entry: Granted = { slot: null, label };
+  void gate.acquire(label, options).then((slot) => { entry.slot = slot; });
+  return entry;
+}
+
+describe('interactiveReserveFor (#8840)', () => {
+  it('interactiveReserveFor sizes the reserve from the permit count', () => {
+    const cases: Array<[number, number]> = [[35, 7], [30, 6], [10, 2], [9, 1], [5, 1], [4, 0], [1, 0]];
+    for (const [permits, reserve] of cases) {
+      expect(interactiveReserveFor(permits), `permits ${permits}`).toBe(reserve);
+    }
+  });
+});
+
+describe('pool lanes (#8840)', () => {
+  it('agent and background acquirers never take the interactive reserve', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    expect(gate.snapshot()).toMatchObject({ nestedReserve: 1, interactiveReserve: 2, sharedCapacity: 7 });
+    for (let i = 0; i < 7; i += 1) await gate.acquire(`agent-${i}`, { lane: 'agent' });
+    const eighthAgent = track(gate, 'agent-7', { lane: 'agent' });
+    const background = track(gate, 'background');
+    await flush();
+    expect(eighthAgent.slot).toBeNull();
+    expect(background.slot).toBeNull();
+    const a = await gate.acquire('ui-1', { lane: 'interactive' });
+    const b = await gate.acquire('ui-2', { lane: 'interactive' });
+    expect(a.lane).toBe('interactive');
+    expect(b.lane).toBe('interactive');
+    expect(gate.snapshot().lanes.interactive.inUse).toBe(2);
+    expect(gate.snapshot().lanes).toMatchObject({
+      agent: { inUse: 7, waiting: 1 },
+      background: { inUse: 0, waiting: 1 },
+    });
+  });
+
+  it('interactive can use idle shared capacity', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    for (let i = 0; i < 9; i += 1) await gate.acquire(`ui-${i}`, { lane: 'interactive' });
+    const tenth = track(gate, 'ui-9', { lane: 'interactive' });
+    await flush();
+    // The nested reserve is kept.
+    expect(tenth.slot).toBeNull();
+    expect(gate.snapshot()).toMatchObject({ inUse: 9, waiting: 1 });
+  });
+
+  it('a released permit goes to a waiting interactive acquirer before a waiting agent acquirer', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 9; i += 1) held.push(await gate.acquire(`ui-${i}`, { lane: 'interactive' }));
+    const agent = track(gate, 'agent', { lane: 'agent' });
+    const ui = track(gate, 'ui-late', { lane: 'interactive' });
+    await flush();
+    held[0]!.release('resolved');
+    await flush();
+    expect(ui.slot).not.toBeNull();
+    expect(agent.slot).toBeNull();
+  });
+
+  it('agent-lane nested escalations borrow only the nested reserve, never the interactive reserve', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    for (let i = 0; i < 7; i += 1) await gate.acquire(`agent-${i}`, { lane: 'agent' });
+    const firstNested = await gate.acquire('agent-nested-1', { lane: 'agent', nested: true });
+    expect(firstNested.lane).toBe('agent');
+    const secondNested = track(gate, 'agent-nested-2', { lane: 'agent', nested: true });
+    await flush();
+    expect(gate.snapshot().inUse).toBe(8);
+    expect(secondNested.slot).toBeNull();
+    const ui = await gate.acquire('ui', { lane: 'interactive' });
+    expect(ui.lane).toBe('interactive');
+  });
+
+  it('a nested acquisition is granted from the nested reserve even when its lane is at cap', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    // Shared lane at its cap S, and the whole top-level capacity in use.
+    for (let i = 0; i < 7; i += 1) await gate.acquire(`agent-${i}`, { lane: 'agent' });
+    for (let i = 0; i < 2; i += 1) await gate.acquire(`ui-${i}`, { lane: 'interactive' });
+    expect(gate.snapshot().inUse).toBe(9);
+    const nestedAgent = await gate.acquire('agent-nested', { lane: 'agent', nested: true });
+    expect(nestedAgent.nested).toBe(true);
+    expect(gate.snapshot().inUse).toBe(10);
+  });
+
+  it('interactiveReserve 0 restores today\'s single-lane behaviour', async () => {
+    const gate = createPoolAdmission({ permits: 4, interactiveReserve: 0 });
+    expect(gate.snapshot()).toMatchObject({ nestedReserve: 1, interactiveReserve: 0, sharedCapacity: 3 });
+    const held = [
+      await gate.acquire('h1', { lane: 'agent' }),
+      await gate.acquire('h2', { lane: 'background' }),
+      await gate.acquire('h3', { lane: 'interactive' }),
+    ];
+    const order: string[] = [];
+    const arrivals: Array<[string, AcquireOptions]> = [
+      ['agent-1', { lane: 'agent' }],
+      ['ui-1', { lane: 'interactive' }],
+      ['bg-1', { lane: 'background' }],
+      ['ui-2', { lane: 'interactive' }],
+      ['agent-2', { lane: 'agent' }],
+      ['ui-3', { lane: 'interactive', unauthenticated: true }],
+    ];
+    const slots: PoolSlot[] = [];
+    for (const [label, options] of arrivals) {
+      void gate.acquire(label, options).then((slot) => { order.push(label); slots.push(slot); });
+    }
+    await flush();
+    expect(order).toEqual([]);
+    held.shift()!.release('resolved');
+    held.shift()!.release('resolved');
+    held.shift()!.release('resolved');
+    await flush();
+    for (let i = 0; i < 3; i += 1) {
+      slots.shift()!.release('resolved');
+      await flush();
+    }
+    expect(order).toEqual(arrivals.map(([label]) => label));
+
+    // The existing "keeps top-level acquirers out of the nested reserve" scenario, unchanged.
+    const small = createPoolAdmission({ permits: 3, interactiveReserve: 0 });
+    await small.acquire('t', { lane: 'interactive' });
+    await small.acquire('t', { lane: 'agent' });
+    const third = track(small, 't', { lane: 'interactive' });
+    await flush();
+    expect(third.slot).toBeNull();
+    expect(small.snapshot().waiting).toBe(1);
+  });
+
+  it('a sustained interactive queue cannot starve the shared lane', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 9; i += 1) held.push(await gate.acquire(`ui-held-${i}`, { lane: 'interactive' }));
+    const order: string[] = [];
+    void gate.acquire('agent', { lane: 'agent' }).then((slot) => { order.push('agent'); held.push(slot); });
+    for (let i = 0; i < 12; i += 1) {
+      void gate.acquire(`ui-${i}`, { lane: 'interactive' }).then((slot) => { order.push(`ui-${i}`); held.push(slot); });
+    }
+    await flush();
+    for (let i = 0; i < 9; i += 1) {
+      held.shift()!.release('resolved');
+      await flush();
+    }
+    expect(order).toEqual(['ui-0', 'ui-1', 'ui-2', 'ui-3', 'ui-4', 'ui-5', 'ui-6', 'ui-7', 'agent']);
+  });
+
+  it('unauthenticated interactive slots are capped at floor(R/2)', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const first = await gate.acquire('login-1', { lane: 'interactive', unauthenticated: true });
+    expect(first.lane).toBe('interactive');
+    const second = track(gate, 'login-2', { lane: 'interactive', unauthenticated: true });
+    await flush();
+    expect(second.slot).toBeNull();
+    const authed = await gate.acquire('ui', { lane: 'interactive' });
+    expect(authed.lane).toBe('interactive');
+    expect(second.slot).toBeNull();
+    first.release('resolved');
+    await flush();
+    expect(second.slot).not.toBeNull();
+  });
+
+  it('the fast path does not jump an eligible queued waiter', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 9; i += 1) held.push(await gate.acquire(`ui-${i}`, { lane: 'interactive' }));
+    const queuedUi = track(gate, 'ui-queued', { lane: 'interactive' });
+    await flush();
+    // Release and acquire in the same turn: the queued waiter is served, the newcomer waits.
+    held[0]!.release('resolved');
+    const newcomer = track(gate, 'ui-newcomer', { lane: 'interactive' });
+    await flush();
+    expect(queuedUi.slot).not.toBeNull();
+    expect(newcomer.slot).toBeNull();
+  });
+
+  it('rejects an interactive reserve that leaves the shared lanes no permit', () => {
+    expect(() => createPoolAdmission({ permits: 10, nestedReserve: 1, interactiveReserve: 9 })).toThrow(RangeError);
+    expect(() => createPoolAdmission({ permits: 10, nestedReserve: 1, interactiveReserve: -1 })).toThrow(RangeError);
+    expect(() => createPoolAdmission({ permits: 10, nestedReserve: 1, interactiveReserve: 1.5 })).toThrow(RangeError);
+    expect(createPoolAdmission({ permits: 10, nestedReserve: 1, interactiveReserve: 8 }).snapshot().sharedCapacity).toBe(1);
+  });
+
+  it('laneWaitStats reports each lane\'s oldest waiter and grant-wait p95', async () => {
+    let nowMs = 0;
+    const gate = createPoolAdmission({ permits: 10, now: () => nowMs });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 7; i += 1) held.push(await gate.acquire(`agent-${i}`, { lane: 'agent' }));
+    const agent = gate.acquire('agent-late', { lane: 'agent' });
+    nowMs += 300;
+    expect(gate.laneWaitStats().agent.oldestWaitMs).toBe(300);
+    expect(gate.laneWaitStats().interactive).toEqual({ grantWaitP95Ms: 0, oldestWaitMs: 0 });
+    held[0]!.release('resolved');
+    await agent;
+    expect(gate.laneWaitStats().agent).toEqual({ grantWaitP95Ms: 300, oldestWaitMs: 0 });
+  });
+});
+
+describe('pool lanes: cancellation, abandonment and ordering (#8840)', () => {
+  it('an aborted waiter leaves its own lane queue and its lane waiting count, in every queue', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    for (let i = 0; i < 9; i += 1) await gate.acquire(`ui-${i}`, { lane: 'interactive' });
+    // The whole pool: the shared parents' nested escalations wait too.
+    await gate.acquire('nested-fill', { lane: 'interactive', nested: true });
+    const queued: Array<[string, AcquireOptions]> = [
+      ['ui', { lane: 'interactive' }],
+      ['login', { lane: 'interactive', unauthenticated: true }],
+      ['agent', { lane: 'agent' }],
+      ['bg', { lane: 'background' }],
+      ['nested-agent', { lane: 'agent', nested: true }],
+    ];
+    const controllers = queued.map(([label, options]) => {
+      const controller = new AbortController();
+      void gate.acquire(label, { ...options, signal: controller.signal }).catch(() => {});
+      return controller;
+    });
+    await flush();
+    expect(gate.snapshot().lanes).toMatchObject({
+      interactive: { waiting: 2 },
+      agent: { waiting: 2 },
+      background: { waiting: 1 },
+    });
+    for (const controller of controllers) controller.abort();
+    await flush();
+    expect(gate.snapshot()).toMatchObject({
+      waiting: 0,
+      lanes: { interactive: { waiting: 0 }, agent: { waiting: 0 }, background: { waiting: 0 } },
+    });
+    expect(gate.totals().cancelledWaiters).toBe(5);
+  });
+
+  it('an abandoned slot keeps its lane counts until it is released', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const login = await gate.acquire('login', { lane: 'interactive', unauthenticated: true });
+    const agents: PoolSlot[] = [];
+    for (let i = 0; i < 7; i += 1) agents.push(await gate.acquire(`agent-${i}`, { lane: 'agent' }));
+    login.abandon(new Error('prologue expired'));
+    agents[0]!.abandon(new Error('prologue expired'));
+    const nextLogin = track(gate, 'login-2', { lane: 'interactive', unauthenticated: true });
+    const nextAgent = track(gate, 'agent-7', { lane: 'agent' });
+    await flush();
+    // Still charged: the sub-cap and the shared cap both hold.
+    expect(nextLogin.slot).toBeNull();
+    expect(nextAgent.slot).toBeNull();
+    expect(gate.snapshot().lanes).toMatchObject({ interactive: { inUse: 1 }, agent: { inUse: 7 } });
+    login.release('connection-closed');
+    agents[0]!.release('rollback');
+    await flush();
+    expect(nextLogin.slot).not.toBeNull();
+    expect(nextAgent.slot).not.toBeNull();
+  });
+
+  it('with a reserve of 1, one pre-auth slot may run', async () => {
+    const gate = createPoolAdmission({ permits: 6 });
+    expect(gate.snapshot().interactiveReserve).toBe(1);
+    await gate.acquire('login-1', { lane: 'interactive', unauthenticated: true });
+    const second = track(gate, 'login-2', { lane: 'interactive', unauthenticated: true });
+    await flush();
+    expect(second.slot).toBeNull();
+  });
+
+  it('pre-auth and authenticated interactive waiters are served in arrival order when both may go', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 9; i += 1) held.push(await gate.acquire(`agent-or-ui-${i}`, { lane: 'interactive' }));
+    const order: string[] = [];
+    void gate.acquire('login', { lane: 'interactive', unauthenticated: true }).then((slot) => { order.push('login'); held.push(slot); });
+    void gate.acquire('ui', { lane: 'interactive' }).then((slot) => { order.push('ui'); held.push(slot); });
+    await flush();
+    held.shift()!.release('resolved');
+    await flush();
+    expect(order).toEqual(['login']);
+    held.shift()!.release('resolved');
+    await flush();
+    expect(order).toEqual(['login', 'ui']);
+  });
+
+  it('an interactive-parent escalation passes a shared-parent escalation blocked at S + N', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    for (let i = 0; i < 7; i += 1) await gate.acquire(`agent-${i}`, { lane: 'agent' });
+    await gate.acquire('agent-nested-1', { lane: 'agent', nested: true }); // borrows N
+    const blocked = track(gate, 'agent-nested-2', { lane: 'agent', nested: true });
+    const interactiveNested = track(gate, 'ui-nested', { lane: 'interactive', nested: true });
+    await flush();
+    expect(blocked.slot).toBeNull();
+    expect(interactiveNested.slot).not.toBeNull();
+  });
+
+  it('interactive grants with no shared waiter queued do not count toward the starvation streak', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 9; i += 1) held.push(await gate.acquire(`ui-held-${i}`, { lane: 'interactive' }));
+    const order: string[] = [];
+    const acquire = (label: string, lane: PoolLane) =>
+      void gate.acquire(label, { lane }).then((slot) => { order.push(label); held.push(slot); });
+    for (let i = 0; i < 20; i += 1) acquire(`ui-${i}`, 'interactive');
+    await flush();
+    // 9 queued interactive grants, no shared waiter at any of them.
+    for (let i = 0; i < 9; i += 1) {
+      held.shift()!.release('resolved');
+      await flush();
+    }
+    expect(order).toHaveLength(9);
+    // A shared arrival now waits the full 8 interactive grants.
+    acquire('agent', 'agent');
+    await flush();
+    for (let i = 0; i < 9; i += 1) {
+      held.shift()!.release('resolved');
+      await flush();
+    }
+    expect(order.slice(9)).toEqual(['ui-9', 'ui-10', 'ui-11', 'ui-12', 'ui-13', 'ui-14', 'ui-15', 'ui-16', 'agent']);
+  });
+});
+
+describe('resolvePoolLaneConfig (#8840)', () => {
+  it('resolvePoolLaneConfig: \'\' and garbage fall back to the default with a warning naming DB_POOL_INTERACTIVE_RESERVE; \'0\' is honoured', () => {
+    expect(resolvePoolLaneConfig({}, 35, 1)).toEqual({ interactiveReserve: 7, warnings: [] });
+    expect(resolvePoolLaneConfig({ DB_POOL_INTERACTIVE_RESERVE: '' }, 35, 1)).toEqual({ interactiveReserve: 7, warnings: [] });
+    for (const raw of ['abc', '-1', '2.5', '34', '1e3']) {
+      const resolved = resolvePoolLaneConfig({ DB_POOL_INTERACTIVE_RESERVE: raw }, 35, 1);
+      expect(resolved.interactiveReserve, raw).toBe(7);
+      expect(resolved.warnings).toHaveLength(1);
+      expect(resolved.warnings[0]).toContain('DB_POOL_INTERACTIVE_RESERVE');
+    }
+    expect(resolvePoolLaneConfig({ DB_POOL_INTERACTIVE_RESERVE: '0' }, 35, 1)).toEqual({ interactiveReserve: 0, warnings: [] });
+    expect(resolvePoolLaneConfig({ DB_POOL_INTERACTIVE_RESERVE: ' 12 ' }, 35, 1)).toEqual({ interactiveReserve: 12, warnings: [] });
+    // The largest legal value leaves the shared lanes one permit.
+    expect(resolvePoolLaneConfig({ DB_POOL_INTERACTIVE_RESERVE: '33' }, 35, 1).interactiveReserve).toBe(33);
+  });
+
+  it('a worker-role process keeps no interactive reserve: it serves no console traffic', () => {
+    expect(resolvePoolLaneConfig({ BREEZE_ROLE: 'worker' }, 35, 1)).toEqual({ interactiveReserve: 0, warnings: [] });
+    const explicit = resolvePoolLaneConfig({ BREEZE_ROLE: ' Worker ', DB_POOL_INTERACTIVE_RESERVE: '5' }, 35, 1);
+    expect(explicit.interactiveReserve).toBe(0);
+    expect(explicit.warnings[0]).toContain('DB_POOL_INTERACTIVE_RESERVE');
+    expect(resolvePoolLaneConfig({ BREEZE_ROLE: 'api' }, 35, 1).interactiveReserve).toBe(7);
+    expect(resolvePoolLaneConfig({ BREEZE_ROLE: 'all' }, 35, 1).interactiveReserve).toBe(7);
   });
 });

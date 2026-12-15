@@ -486,6 +486,7 @@ vi.mock('../services/sentry', async (importOriginal) => {
 });
 
 import { db, runOutsideDbContext, withSystemDbAccessContext, withDbAccessContext } from '../db';
+import { getPoolLaneStore, type PoolLaneStore } from '../db/poolLane';
 import { devices, deviceCommands, discoveryJobs, scriptExecutions, supportSessions } from '../db/schema';
 import { captureException, captureMessage } from '../services/sentry';
 import { dispatchBackupCatchUpJobs } from '../jobs/backupCatchUp';
@@ -9896,5 +9897,124 @@ describe('#4757: restore-point outcome ingest after the WS terminal CAS', () => 
       errorSpy.mockRestore();
     }
     expect(captureException).toHaveBeenCalled();
+  });
+});
+
+describe('#8840 pool lanes on the agent WebSocket', () => {
+  const snapshot = (store: PoolLaneStore | undefined) =>
+    store ? { lane: store.lane, tenantKey: store.tenantKey } : undefined;
+
+  afterEach(() => {
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => fn());
+    vi.mocked(withDbAccessContext).mockImplementation((_ctx: any, fn: any) => fn());
+  });
+
+  it('the pre-upgrade validator and the upgrade run on the agent lane, with no tenant', async () => {
+    const TOKEN = 'brz_pool_lane_token';
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn(() => ({
+        innerJoin: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue([{
+              id: 'device-lane',
+              orgId: 'org-lane',
+              partnerId: 'partner-lane',
+              agentId: 'agent-lane',
+              siteId: 'site-lane',
+              installIncarnation: 1,
+              agentTokenHash: createHash('sha256').update(TOKEN).digest('hex'),
+              previousTokenHash: null,
+              previousTokenExpiresAt: null,
+              watchdogTokenHash: null,
+              previousWatchdogTokenHash: null,
+              previousWatchdogTokenExpiresAt: null,
+              status: 'online',
+              agentTokenSuspendedAt: null,
+              organizationType: 'customer',
+            }]),
+          })),
+        })),
+      })),
+    } as any);
+    const lookups: Array<ReturnType<typeof snapshot>> = [];
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => {
+      lookups.push(snapshot(getPoolLaneStore()));
+      return fn();
+    });
+    let upgradeStore: ReturnType<typeof snapshot>;
+    const app = createAgentWsRoutes((() => async (c: any) => {
+      upgradeStore = snapshot(getPoolLaneStore());
+      return c.text('upgraded');
+    }) as any);
+
+    const res = await app.request('/agent-lane/ws', { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+    expect(res.status).toBe(200);
+    expect(lookups.length).toBeGreaterThan(0);
+    expect(lookups.every((store) => store?.lane === 'agent' && store.tenantKey === null)).toBe(true);
+    expect(upgradeStore).toEqual({ lane: 'agent', tenantKey: null });
+  });
+
+  it('every handler createAgentWsHandlers returns runs on the agent lane, charged to the agent org', async () => {
+    const seen: Record<string, ReturnType<typeof snapshot>> = {};
+    let current = '';
+    vi.mocked(withDbAccessContext).mockImplementation((_ctx: any, fn: any) => {
+      seen[current] ??= snapshot(getPoolLaneStore());
+      return fn();
+    });
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult() as any);
+    const socket = (agentId: string) => ({
+      handlers: createAgentWsHandlers(agentId, {
+        agentId,
+        siteId: 'site-test',
+        installIncarnation: 1,
+        deviceId: `device-${agentId}`,
+        orgId: 'org-lane-handlers',
+        partnerId: 'partner-lane-handlers',
+      }, { release: vi.fn() } as any),
+      ws: wsMock(),
+    });
+    // onError and onClose each mark the socket offline once, so one socket each.
+    const closing = socket('agent-lane-close');
+    const erroring = socket('agent-lane-error');
+
+    expect(getPoolLaneStore()).toBeUndefined();
+    current = 'onOpen';
+    await closing.handlers.onOpen({}, closing.ws as any);
+    await erroring.handlers.onOpen({}, erroring.ws as any);
+    current = 'onClose';
+    await closing.handlers.onClose({}, closing.ws as any);
+    current = 'onError';
+    erroring.handlers.onError({}, erroring.ws as any);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const expected = { lane: 'agent', tenantKey: 'org-lane-handlers' };
+    expect(seen).toEqual({ onOpen: expected, onError: expected, onClose: expected });
+    expect(getPoolLaneStore()).toBeUndefined();
+  });
+
+  it('the credential re-check runs on the agent lane with no tenant, so a tenant ceiling can never block it', async () => {
+    const rechecks: Array<ReturnType<typeof snapshot>> = [];
+    vi.mocked(withSystemDbAccessContext).mockImplementation((fn: any) => {
+      rechecks.push(snapshot(getPoolLaneStore()));
+      return fn();
+    });
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult() as any);
+    const handlers = createAgentWsHandlers('agent-lane-recheck', {
+      agentId: 'agent-lane-recheck',
+      siteId: 'site-test',
+      installIncarnation: 1,
+      deviceId: 'device-lane-recheck',
+      orgId: 'org-lane-recheck',
+      partnerId: 'partner-lane-recheck',
+      credentialTokenHash: createHash('sha256').update('brz_recheck').digest('hex'),
+    });
+
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, wsMock() as any);
+
+    expect(rechecks.length).toBeGreaterThan(0);
+    expect(rechecks[0]).toEqual({ lane: 'agent', tenantKey: null });
   });
 });
