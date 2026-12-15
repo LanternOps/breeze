@@ -36,7 +36,8 @@ const (
 	//     not delete or change permissions.
 	//   - Inherited by files only: read, write and delete, so the user can
 	//     rewrite and rename the files Assist creates. The config never inherits
-	//     it: configFileSDDL is protected and in place from its creation.
+	//     it: configFileSDDL is protected and in place from its creation, and
+	//     grantConfigReader adds read only.
 	userFolderACEs = `(A;;0x1200ab;;;%[1]s)(A;OIIO;0x13019f;;;%[1]s)`
 
 	configFileSDDL    = `D:P(A;;FA;;;SY)(A;;FA;;;BA)`
@@ -94,13 +95,13 @@ func (windowsSessionACL) prepare(dir, sid string) error {
 			return err
 		}
 		// An unreadable access list counts as a wrong one: it is replaced.
-		if open, err := hasFolderSecurity(h, want); err == nil && open {
+		if open, err := hasSecurity(h, want); err == nil && open {
 			if fi, err := os.Lstat(filepath.Join(dir, sessionConfigName)); err == nil && fi.Mode().IsRegular() {
 				return nil
 			}
 		}
 	}
-	if err := setFolderSecurity(h, closedFolderSDDL); err != nil {
+	if err := setSecurity(h, closedFolderSDDL); err != nil {
 		return err
 	}
 	if sid == "" {
@@ -114,15 +115,35 @@ func (windowsSessionACL) grant(dir, sid string) error {
 	if err != nil {
 		return err
 	}
+	if err := grantConfigReader(filepath.Join(dir, sessionConfigName), sid); err != nil {
+		return err
+	}
 	h, err := openSessionFolder(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
-	if same, err := hasFolderSecurity(h, want); err != nil || same {
+	if same, err := hasSecurity(h, want); err != nil || same {
 		return err
 	}
-	return setFolderSecurity(h, want)
+	return setSecurity(h, want)
+}
+
+// grantConfigReader lets sid read a config replaceHelperConfig has just put in
+// place. Until it returns, the user cannot read the new file: a few calls on a
+// local file after the rename. An Assist that reloads in that moment shows its
+// defaults until its next reload a minute later, or until the restart that
+// follows every settings change.
+func grantConfigReader(path, sid string) error {
+	if !isUserAccountSID(sid) {
+		return errNotUserAccount
+	}
+	h, err := openForSecurity(path, false)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	return setSecurity(h, configFileSDDL+fmt.Sprintf(configReaderACE, sid))
 }
 
 // removeLeftovers deletes everything but the config from a folder about to be
@@ -145,18 +166,10 @@ func removeLeftovers(dir string) error {
 	return errors.Join(errs...)
 }
 
-// createConfigTemp creates the config's temp file with its final access list
-// from the first moment, so the user never holds a writable handle to it. The
-// rename keeps the list. readerSID gets read only; "" adds nobody.
-func createConfigTemp(dir, readerSID string) (*os.File, error) {
-	sddl := configFileSDDL
-	if readerSID != "" {
-		if !isUserAccountSID(readerSID) {
-			return nil, errNotUserAccount
-		}
-		sddl += fmt.Sprintf(configReaderACE, readerSID)
-	}
-	sd, err := windows.SecurityDescriptorFromString(sddl)
+// createConfigTemp creates the config's temp file, closed from the first moment
+// to everyone but SYSTEM and Administrators. The rename keeps its access list.
+func createConfigTemp(dir string) (*os.File, error) {
+	sd, err := windows.SecurityDescriptorFromString(configFileSDDL)
 	if err != nil {
 		return nil, fmt.Errorf("parse config access list: %w", err)
 	}
@@ -202,7 +215,7 @@ func configReaderSID(dir string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if same, err := hasFolderSecurity(h, want); err != nil || !same {
+		if same, err := hasSecurity(h, want); err != nil || !same {
 			return "", err
 		}
 		return e.sid, nil
@@ -217,27 +230,31 @@ func openFolderSDDL(sid string) (string, error) {
 	return closedFolderSDDL + fmt.Sprintf(userFolderACEs, sid), nil
 }
 
-// openSessionFolder opens dir itself, refusing a link or a file in its place.
-// Everything after it works on the handle.
-func openSessionFolder(dir string) (windows.Handle, error) {
-	name, err := windows.UTF16PtrFromString(dir)
+func openSessionFolder(dir string) (windows.Handle, error) { return openForSecurity(dir, true) }
+
+// openForSecurity opens the folder or file at path itself to read and change
+// its security, refusing a link or the other kind in its place. Everything
+// after it works on the handle.
+func openForSecurity(path string, folder bool) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return windows.InvalidHandle, err
 	}
 	h, err := windows.CreateFile(name,
-		windows.FILE_LIST_DIRECTORY|windows.FILE_TRAVERSE|windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER,
+		windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER,
 		shareAll, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
-		return windows.InvalidHandle, &os.PathError{Op: "open", Path: dir, Err: err}
+		return windows.InvalidHandle, &os.PathError{Op: "open", Path: path, Err: err}
 	}
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
 		_ = windows.CloseHandle(h)
-		return windows.InvalidHandle, &os.PathError{Op: "stat", Path: dir, Err: err}
+		return windows.InvalidHandle, &os.PathError{Op: "stat", Path: path, Err: err}
 	}
-	if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+	isFolder := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
+	if isFolder != folder || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 		_ = windows.CloseHandle(h)
-		return windows.InvalidHandle, &os.PathError{Op: "open", Path: dir, Err: errors.New("not a real folder")}
+		return windows.InvalidHandle, &os.PathError{Op: "open", Path: path, Err: errors.New("a link or not the expected kind")}
 	}
 	return h, nil
 }
@@ -248,45 +265,45 @@ type aclEntry struct {
 	sid         string
 }
 
-type folderSecurity struct {
+type objectSecurity struct {
 	owner     string
 	protected bool
 	entries   []aclEntry
 }
 
-func securityOf(h windows.Handle) (folderSecurity, error) {
+func securityOf(h windows.Handle) (objectSecurity, error) {
 	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
-		return folderSecurity{}, fmt.Errorf("read folder security: %w", err)
+		return objectSecurity{}, fmt.Errorf("read security: %w", err)
 	}
 	return describeSecurity(sd)
 }
 
-func describeSecurity(sd *windows.SECURITY_DESCRIPTOR) (folderSecurity, error) {
-	var sec folderSecurity
+func describeSecurity(sd *windows.SECURITY_DESCRIPTOR) (objectSecurity, error) {
+	var sec objectSecurity
 	owner, _, err := sd.Owner()
 	if err != nil {
-		return sec, fmt.Errorf("read folder owner: %w", err)
+		return sec, fmt.Errorf("read owner: %w", err)
 	}
 	if owner != nil {
 		sec.owner = owner.String()
 	}
 	control, _, err := sd.Control()
 	if err != nil {
-		return sec, fmt.Errorf("read folder security control: %w", err)
+		return sec, fmt.Errorf("read security control: %w", err)
 	}
 	sec.protected = control&windows.SE_DACL_PROTECTED != 0
 	dacl, _, err := sd.DACL()
 	if err != nil {
-		return sec, fmt.Errorf("read folder access list: %w", err)
+		return sec, fmt.Errorf("read access list: %w", err)
 	}
 	if dacl == nil {
-		return sec, errors.New("folder has no access list")
+		return sec, errors.New("no access list")
 	}
 	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			return sec, fmt.Errorf("read folder access entry: %w", err)
+			return sec, fmt.Errorf("read access entry: %w", err)
 		}
 		e := aclEntry{kind: ace.Header.AceType, flags: ace.Header.AceFlags, mask: uint32(ace.Mask)}
 		// Other entry types keep the SID elsewhere; "" never matches ours.
@@ -298,12 +315,12 @@ func describeSecurity(sd *windows.SECURITY_DESCRIPTOR) (folderSecurity, error) {
 	return sec, nil
 }
 
-// hasFolderSecurity reports whether the folder already carries exactly sddl's
-// owner and protected access list.
-func hasFolderSecurity(h windows.Handle, sddl string) (bool, error) {
+// hasSecurity reports whether h already carries exactly sddl's protected access
+// list, and its owner when sddl names one.
+func hasSecurity(h windows.Handle, sddl string) (bool, error) {
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
-		return false, fmt.Errorf("parse folder access list: %w", err)
+		return false, fmt.Errorf("parse access list: %w", err)
 	}
 	want, err := describeSecurity(sd)
 	if err != nil {
@@ -313,32 +330,35 @@ func hasFolderSecurity(h windows.Handle, sddl string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return got.owner == want.owner && got.protected == want.protected && slices.Equal(got.entries, want.entries), nil
+	return (want.owner == "" || got.owner == want.owner) && got.protected == want.protected && slices.Equal(got.entries, want.entries), nil
 }
 
-// setFolderSecurity replaces the folder's owner and access list, and reads them
-// back. The owner is set too because an owner can always change the list back.
+// setSecurity replaces the access list of h, and its owner when sddl names one,
+// and reads them back. Folders name one because an owner can always change the
+// list back; the config needs none, as the agent creates it.
 //
 // SetKernelObjectSecurity changes this one object. SetSecurityInfo would also
-// rewrite the entries inside, which may still be an earlier user's. Nothing
-// here needs that: the config carries its own list, and every other file is
-// either created later or removed.
-func setFolderSecurity(h windows.Handle, sddl string) error {
+// rewrite the entries inside a folder, which may still be an earlier user's.
+// Nothing here needs that: the config carries its own list, and every other
+// file is either created later or removed.
+func setSecurity(h windows.Handle, sddl string) error {
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
-		return fmt.Errorf("parse folder access list: %w", err)
+		return fmt.Errorf("parse access list: %w", err)
 	}
-	if err := windows.SetKernelObjectSecurity(h,
-		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		sd); err != nil {
-		return fmt.Errorf("set folder owner and access list: %w", err)
+	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
+	if owner, _, err := sd.Owner(); err == nil && owner != nil {
+		info |= windows.OWNER_SECURITY_INFORMATION
 	}
-	same, err := hasFolderSecurity(h, sddl)
+	if err := windows.SetKernelObjectSecurity(h, info, sd); err != nil {
+		return fmt.Errorf("set access list: %w", err)
+	}
+	same, err := hasSecurity(h, sddl)
 	if err != nil {
 		return err
 	}
 	if !same {
-		return errors.New("folder access list is not the one just set")
+		return errors.New("access list is not the one just set")
 	}
 	return nil
 }

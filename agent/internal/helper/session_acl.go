@@ -17,7 +17,8 @@ type sessionFolderACL interface {
 	// but SYSTEM and Administrators and removes what an earlier user left
 	// there. An empty sid always closes it.
 	prepare(dir, sid string) error
-	// grant gives sid its access. It runs only once the config is in place.
+	// grant lets sid read the config and opens the folder to it. It runs only
+	// once the config is in place.
 	grant(dir, sid string) error
 }
 
@@ -49,8 +50,8 @@ func (s *sessionState) grantDue() bool {
 	return s.userSID != "" && s.grantedSID != s.userSID
 }
 
-// prepareSessionFolder readies dir for a config write and returns the SID that
-// may read the config, or "" to grant nobody. A failure leaves Assist on its
+// prepareSessionFolder readies dir for a config write and returns the SID to
+// grant access to afterwards, or "" for nobody. A failure leaves Assist on its
 // defaults, so it is logged rather than returned: the config is still written
 // and Assist still starts.
 func (m *Manager) prepareSessionFolder(state *sessionState, dir string) string {
@@ -61,11 +62,12 @@ func (m *Manager) prepareSessionFolder(state *sessionState, dir string) string {
 	if state.userSID == "" {
 		state.warnNoGrant("the session user could not be identified", state.userSIDErr)
 	}
-	if err := m.sessionACL.prepare(dir, state.userSID); err != nil {
+	sid := state.userSID
+	if err := runInFolder(dir, func() error { return m.sessionACL.prepare(dir, sid) }); err != nil {
 		state.warnNoGrant("the session folder could not be secured", err)
 		return ""
 	}
-	return state.userSID
+	return sid
 }
 
 // grantSessionFolder opens dir to sid after the config write.
@@ -73,7 +75,7 @@ func (m *Manager) grantSessionFolder(state *sessionState, dir, sid string) {
 	if m.sessionACL == nil || sid == "" {
 		return
 	}
-	if err := m.sessionACL.grant(dir, sid); err != nil {
+	if err := runInFolder(dir, func() error { return m.sessionACL.grant(dir, sid) }); err != nil {
 		state.warnNoGrant("the session folder could not be opened to its user", err)
 		return
 	}

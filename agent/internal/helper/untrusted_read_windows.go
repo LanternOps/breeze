@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -36,9 +37,9 @@ func openUntrustedFile(path string) (*os.File, error) {
 }
 
 // configReplaceable reports errFileBusy when renaming over path would wait for
-// a process holding an oplock on it. It is a check beforehand, so a process that
-// takes one right after it can still delay the rename. Every other condition is
-// the rename's to judge.
+// a process holding an oplock on it. It is a check beforehand, which spares the
+// common case a blocked rename; runInFolder bounds one that is held right after
+// it. Every other condition is the rename's to judge.
 func configReplaceable(path string) error {
 	h, err := openWithoutWaiting(path, windows.DELETE|windows.FILE_READ_ATTRIBUTES)
 	if errors.Is(err, errFileBusy) {
@@ -62,28 +63,22 @@ func openWithoutWaiting(path string, access uint32) (windows.Handle, error) {
 	}
 }
 
-// tryOpen opens an existing file relative to a handle on its folder.
-// FILE_COMPLETE_IF_OPLOCKED exists only in the native call, not in CreateFile.
+// tryOpen opens an existing file through the native call, because only that has
+// FILE_COMPLETE_IF_OPLOCKED. It opens the file by its whole path: opening the
+// folder first could itself wait for whoever has the folder open.
 func tryOpen(path string, access uint32) (windows.Handle, error) {
 	fail := func(err error) (windows.Handle, error) {
 		return windows.InvalidHandle, &os.PathError{Op: "open", Path: path, Err: err}
 	}
-	dir, err := windows.UTF16PtrFromString(filepath.Dir(path))
+	abs, err := filepath.Abs(path)
 	if err != nil {
 		return fail(err)
 	}
-	parent, err := windows.CreateFile(dir, windows.FILE_LIST_DIRECTORY|windows.FILE_TRAVERSE, shareAll, nil,
-		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	name, err := windows.NewNTUnicodeString(ntPath(abs))
 	if err != nil {
 		return fail(err)
 	}
-	defer func() { _ = windows.CloseHandle(parent) }()
-
-	name, err := windows.NewNTUnicodeString(filepath.Base(path))
-	if err != nil {
-		return fail(err)
-	}
-	attrs := windows.OBJECT_ATTRIBUTES{RootDirectory: parent, ObjectName: name, Attributes: windows.OBJ_CASE_INSENSITIVE}
+	attrs := windows.OBJECT_ATTRIBUTES{ObjectName: name, Attributes: windows.OBJ_CASE_INSENSITIVE}
 	attrs.Length = uint32(unsafe.Sizeof(attrs))
 	var (
 		h    windows.Handle
@@ -104,4 +99,15 @@ func tryOpen(path string, access uint32) (windows.Handle, error) {
 		return fail(err)
 	}
 	return h, nil
+}
+
+// ntPath is an absolute Win32 path in the form the native calls take.
+func ntPath(abs string) string {
+	if rest, ok := strings.CutPrefix(abs, `\\?\`); ok {
+		return `\??\` + rest
+	}
+	if rest, ok := strings.CutPrefix(abs, `\\`); ok {
+		return `\??\UNC\` + rest
+	}
+	return `\??\` + abs
 }

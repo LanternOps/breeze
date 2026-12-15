@@ -267,6 +267,9 @@ type Manager struct {
 	// TOCTOU (#2531) — never split the identity check and the kill back into
 	// two separate isOurProcess()+stopByPID() opens.
 	stopIfOursFunc func(pid int, binaryPath string) (bool, error)
+	// pinProcessFunc returns the session key a process runs under and keeps its
+	// PID from being reused until release. See stopStatusPIDLocked.
+	pinProcessFunc func(pid int) (sessionKey string, release func(), err error)
 
 	// keptBackup is the pre-update backup a failed rollback kept because it
 	// is the only good copy of the helper (#7357); the zero value means none.
@@ -371,6 +374,7 @@ func New(ctx context.Context, serverURL func() string, authToken *secmem.SecureS
 		sessionACL:        newSessionFolderACL(),
 		isOurProcessFunc:  isOurProcess,
 		stopIfOursFunc:    stopByPIDIfOurs,
+		pinProcessFunc:    pinProcess,
 		binaryVersionFunc: readBinaryVersion,
 		readWebView2Func:  readInstalledWebView2,
 	}
@@ -721,7 +725,7 @@ func (m *Manager) uninstallLocked() {
 	}
 
 	sessionsDir := filepath.Join(m.baseDir, "sessions")
-	if err := os.RemoveAll(sessionsDir); err != nil {
+	if err := removeSessionFolders(sessionsDir); err != nil {
 		log.Warn("uninstall: remove sessions dir failed", "path", sessionsDir, "error", err.Error())
 	}
 
@@ -870,17 +874,17 @@ func (m *Manager) writeSessionConfig(state *sessionState, cfg *Config, si Sessio
 	if runtime.GOOS != "windows" && si.UID > 0 && si.UID <= math.MaxInt32 {
 		_ = os.Chown(dir, int(si.UID), -1)
 	}
-	readerSID := m.prepareSessionFolder(state, dir)
+	grantee := m.prepareSessionFolder(state, dir)
 
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
-	if err := writeHelperConfigFileFor(state.configPath, data, 0600, readerSID); err != nil {
+	if err := runInFolder(dir, func() error { return replaceHelperConfig(state.configPath, data, 0600) }); err != nil {
 		return err
 	}
-	m.grantSessionFolder(state, dir, readerSID)
+	m.grantSessionFolder(state, dir, grantee)
 
 	copied := *cfg
 	if cfg.Branding != nil {
@@ -1048,18 +1052,23 @@ func semverCoreAtLeast(v, target [3]int) bool {
 func (m *Manager) ensureStoppedSession(state *sessionState) error {
 	// The exits this causes are the agent's doing, not crashes.
 	m.dropAssistExitProbesLocked(state)
-	// Kill by spawned PID (authoritative) and status-file PID if different.
-	// stopIfOursFunc verifies helper identity on the same handle it terminates
-	// with, so PID reuse can't redirect the kill (#2531).
+	// Kill by spawned PID (authoritative), then by status-file PID if different,
+	// which its user writes and stopStatusPIDLocked checks. stopIfOursFunc
+	// verifies helper identity on the same handle it terminates with, so PID
+	// reuse can't redirect the kill (#2531).
 	stopped := make(map[int]bool, 2)
-	for _, pid := range []int{state.spawnedPID, state.pid} {
-		if pid <= 0 {
-			continue
-		}
-		if _, err := m.stopIfOursFunc(pid, m.binaryPath); err != nil {
+	if state.spawnedPID > 0 {
+		if _, err := m.stopIfOursFunc(state.spawnedPID, m.binaryPath); err != nil {
 			return err
 		}
-		stopped[pid] = true
+		stopped[state.spawnedPID] = true
+	}
+	if state.pid > 0 && !stopped[state.pid] {
+		done, err := m.stopStatusPIDLocked(state)
+		if err != nil {
+			return err
+		}
+		stopped[state.pid] = done
 	}
 	// Then every helper still running in the session, whoever started it
 	// (#6251). The tracked PIDs above are frequently unknown: a helper launched
@@ -1087,7 +1096,7 @@ func (m *Manager) allSessionsIdle() bool {
 		if err != nil {
 			continue
 		}
-		if status.ChatActive && time.Since(status.LastActivity) < idleTimeout {
+		if status.chatting() {
 			return false
 		}
 	}

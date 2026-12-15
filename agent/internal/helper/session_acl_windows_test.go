@@ -56,7 +56,7 @@ func configEntries(reader string) []aclEntry {
 	return entries
 }
 
-func readSecurity(t *testing.T, path string) folderSecurity {
+func readSecurity(t *testing.T, path string) objectSecurity {
 	t.Helper()
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
@@ -90,14 +90,14 @@ func assertFolder(t *testing.T, path string, want []aclEntry) {
 	}
 }
 
-func setSecurity(t *testing.T, path, sddl string) {
+func applySecurity(t *testing.T, path, sddl string) {
 	t.Helper()
 	h, err := openSessionFolder(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
-	if err := setFolderSecurity(h, sddl); err != nil {
+	if err := setSecurity(h, sddl); err != nil {
 		t.Fatalf("set security of %s: %v", path, err)
 	}
 }
@@ -106,7 +106,7 @@ func setSecurity(t *testing.T, path, sddl string) {
 func windowsSession(t *testing.T) (*Manager, *sessionState, string) {
 	t.Helper()
 	mgr, base := brandingHarness(t, "7")
-	setSecurity(t, base, hardenedRootSDDL)
+	applySecurity(t, base, hardenedRootSDDL)
 	state := newSessionState("7", base)
 	return mgr, state, filepath.Dir(state.configPath)
 }
@@ -152,7 +152,7 @@ func TestWindowsSessionFolderRepairsExistingInstall(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(dir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	setSecurity(t, filepath.Dir(dir), `O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)`)
+	applySecurity(t, filepath.Dir(dir), `O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)`)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -268,12 +268,47 @@ func TestWindowsSessionFolderRefusesGroups(t *testing.T) {
 		if err := (windowsSessionACL{}).grant(dir, sid); !errors.Is(err, errNotUserAccount) {
 			t.Errorf("grant(%s) = %v", sid, err)
 		}
-		if f, err := createConfigTemp(dir, sid); !errors.Is(err, errNotUserAccount) {
-			_ = f.Close()
-			t.Errorf("createConfigTemp(%s) = %v", sid, err)
+		if err := grantConfigReader(state.configPath, sid); !errors.Is(err, errNotUserAccount) {
+			t.Errorf("grantConfigReader(%s) = %v", sid, err)
 		}
 	}
 	assertFolder(t, dir, closedFolderEntries())
+	assertSecurity(t, state.configPath, configEntries(""))
+}
+
+// The rename must work on a file the user was never given: the temp file is
+// closed to them, and only the finished config is opened, read only.
+func TestWindowsSessionTempConfigIsClosedToTheUser(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	user := processUserSID(t)
+	writeFor(t, mgr, state, user)
+
+	f, err := createConfigTemp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := f.Name()
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertSecurity(t, tmp, configEntries(""))
+	asSessionUser(t, func() {
+		if _, err := os.ReadFile(tmp); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("the user reads the temp file: %v, want access denied", err)
+		}
+	})
+	if err := os.Remove(tmp); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := replaceHelperConfig(state.configPath, []byte(helperConfigFixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertSecurity(t, state.configPath, configEntries(""))
+	if err := grantConfigReader(state.configPath, user); err != nil {
+		t.Fatal(err)
+	}
+	assertSecurity(t, state.configPath, configEntries(user))
 }
 
 func TestWindowsSessionUserSIDNeedsASignedInUser(t *testing.T) {
@@ -428,6 +463,59 @@ func TestWindowsSessionFilesNeverWaitForAnOplock(t *testing.T) {
 			}
 			assertNoTempLeftovers(t, filepath.Dir(path))
 		})
+	}
+}
+
+// What the check before the rename cannot cover, the time limit does. Here a
+// process holds a file of the previous user, which the folder cleanup deletes.
+func TestWindowsSessionWriteIsBoundedByAnOplock(t *testing.T) {
+	shortFolderWait(t, 2*time.Second)
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, testUserSID)
+	if err := os.WriteFile(state.statusPath, []byte("pid: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release := holdOplock(t, state.statusPath)
+	defer release()
+
+	state.userSID = testOtherUserSID
+	done := make(chan error, 1)
+	go func() {
+		done <- mgr.writeSessionConfig(state, helperConfigFixtureValue(), SessionInfo{Key: state.key})
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errFolderBusy) {
+			t.Fatalf("err = %v, want errFolderBusy", err)
+		}
+	case <-time.After(20 * time.Second):
+		release()
+		<-done
+		t.Fatal("blocked on an oplock holder")
+	}
+	if state.grantedSID != "" {
+		t.Fatalf("granted %q while the folder was busy", state.grantedSID)
+	}
+
+	release()
+	waitFolderFree(t, dir)
+	writeFor(t, mgr, state, testOtherUserSID)
+	assertFolder(t, dir, openFolderEntries(testOtherUserSID))
+}
+
+func TestWindowsSessionReadsMissingAndLongPaths(t *testing.T) {
+	for in, want := range map[string]string{
+		`C:\ProgramData\Breeze\x`: `\??\C:\ProgramData\Breeze\x`,
+		`\\?\C:\x`:                `\??\C:\x`,
+		`\\server\share\x`:        `\??\UNC\server\share\x`,
+	} {
+		if got := ntPath(in); got != want {
+			t.Errorf("ntPath(%s) = %s, want %s", in, got, want)
+		}
+	}
+	missing := filepath.Join(t.TempDir(), "no", "such", "file")
+	if _, err := readUntrustedFile(missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing folder: %v, want not exist", err)
 	}
 }
 

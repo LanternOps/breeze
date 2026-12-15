@@ -75,6 +75,7 @@ func TestApplyDisabledStopsRunningHelperAfterRestart(t *testing.T) {
 		}
 		return true, nil
 	}
+	mgr.pinProcessFunc = pinAs("501", nil) // the status file's PID runs in its own session
 	mgr.isOurProcessFunc = func(pid int, binaryPath string) bool { return pid == 4242 }
 	mgr.sessions["501"] = newSessionState("501", tmpDir)
 
@@ -118,6 +119,7 @@ func TestApplyRestartsHelperOnConfigChangeWhenIdle(t *testing.T) {
 	mgr.sessionEnumerator = &mockEnumerator{
 		sessions: []SessionInfo{{Key: "501", Username: "alice", UID: 501}},
 	}
+	mgr.pinProcessFunc = pinAs("501", nil) // the status file's PID runs in its own session
 	mgr.isOurProcessFunc = func(pid int, binaryPath string) bool { return pid == 4242 }
 	mgr.stopIfOursFunc = func(pid int, binaryPath string) (bool, error) { stopped++; return true, nil }
 	mgr.spawnFunc = func(sessionKey, binaryPath string, args ...string) (int, error) {
@@ -438,6 +440,7 @@ func TestApplyReapsOnDiskSessionNotSurfacedByEnumerator(t *testing.T) {
 	mgr.sessionEnumerator = &mockEnumerator{
 		sessions: []SessionInfo{{Key: "501", Username: "alice", UID: 501}},
 	}
+	mgr.pinProcessFunc = pinAs("999", nil) // the status file's PID runs in its own session
 	mgr.isOurProcessFunc = func(pid int, binaryPath string) bool { return false }
 	mgr.stopIfOursFunc = func(pid int, binaryPath string) (bool, error) {
 		stoppedPIDs = append(stoppedPIDs, pid)
