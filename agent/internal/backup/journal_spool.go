@@ -13,7 +13,6 @@ import (
 // dedicated private workspace under the journal's parent. The returned spool
 // owns its directory lock until Close, including when Drain is stopped early.
 type journalSpool struct {
-	evidenceSeq  *uint64 // set when attached to a writable journal
 	ownedDir     *extsort.Dir
 	dir          *extsort.Dir
 	budget       int
@@ -166,13 +165,17 @@ func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 		if err := json.Unmarshal(b[start:], &e); err != nil {
 			return err
 		}
-		if s.tornAt != noTornTail || walkOrder.Uint64(b[start-8:]) != s.epoch {
+		if walkOrder.Uint64(b[start-8:]) != s.epoch {
+			e.Verification = nil
+		} else if s.tornAt != noTornTail {
+			// Never reuse evidence across a tear. An unsuccessful repair
+			// still needs to know which lines have evidence on disk.
+			e.maskedVerification = e.Verification != nil
 			e.Verification = nil
 		}
 		e.tainted = s.tainted.has(ordinal)
-		if s.evidenceSeq != nil {
-			e.joinedSeq = *s.evidenceSeq
-		}
+		// The spool always describes sequence zero. Re-draining it after
+		// a replacement must not promote the old metadata to that write.
 		ordinal++
 		return visit(e)
 	})

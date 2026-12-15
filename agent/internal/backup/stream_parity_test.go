@@ -60,6 +60,8 @@ func (*parityIssuer) ResumeSnapshot(context.Context, string) (providers.ResumeMo
 }
 
 type passTrace struct {
+	beforeUploads   []byte
+	keys            []string // exact object paths before JSON replaces invalid UTF-8
 	puts            []parityUpload
 	plan            []providers.PlannedUpload
 	journal, result []byte
@@ -84,20 +86,7 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 				t.Fatal(err)
 			}
 			var resumed bool
-			if budget == 0 {
-				j, resumed, err = openSnapshotJournalAt(path, "corpus", time.Hour)
-			} else {
-				workspace, openErr := openWalkSpool(dir, 0)
-				if openErr != nil {
-					t.Fatal(openErr)
-				}
-				defer func() {
-					if e := workspace.Close(); e != nil {
-						t.Error(e)
-					}
-				}()
-				j, resumed, err = openSpoolingJournal(path, "corpus", time.Hour, workspace, budget)
-			}
+			j, resumed, err = openSnapshotJournalAt(path, "corpus", time.Hour)
 			if err != nil || !resumed {
 				t.Fatalf("opening parity journal: resumed=%v err=%v", resumed, err)
 			}
@@ -106,28 +95,6 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 					j.Abandon()
 				}
 			}()
-			if budget != 0 {
-				if !j.appendOnly || j.entries != nil || j.verifications != nil || j.replay == nil {
-					t.Fatal("expected append-only replay")
-				}
-				// Test-only bridge for the compiled oracle's random-access
-				// lookup. All writes still use the real append-only journal.
-				j.entries = make(map[string]SnapshotFile)
-				j.verifications = make(map[string]journalVerification)
-				if err := j.replay.Drain(func(line journalEntryLine) error {
-					key := journalEntryKey(line.SnapshotFile)
-					j.entries[key] = line.SnapshotFile
-					if line.Verification != nil {
-						j.verifications[key] = *line.Verification
-					}
-					return nil
-				}); err != nil {
-					t.Fatal(err)
-				}
-				if err := j.closeReplay(); err != nil {
-					t.Fatal(err)
-				}
-			}
 			defer setJournalRemoveFnForTest(func(name string) error {
 				var readErr error
 				out.journal, readErr = os.ReadFile(name)
@@ -152,6 +119,15 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 			live = func(string) error { return errSourceSnapshotGone }
 		}
 		progress := func(f RunProgress) {
+			// No virtual time elapses during verification, so registration
+			// is the first progress emission and precedes every upload.
+			if j != nil && len(out.progress) == 0 {
+				var readErr error
+				out.beforeUploads, readErr = os.ReadFile(path)
+				if readErr != nil {
+					t.Error(readErr)
+				}
+			}
 			out.progress = append(out.progress, f)
 			if state == "stop at registration" {
 				cancel()
@@ -161,6 +137,11 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 			withRunIdentity("corpus"), withRunWarning(func(w string) { out.warnings = append(out.warnings, w) }))
 		out.failure = fmt.Sprint(runErr)
 		out.puts, out.plan = store.puts, p.plan
+		if snap != nil {
+			for _, f := range snap.Files {
+				out.keys = append(out.keys, f.BackupPath)
+			}
+		}
 		if budget != 0 && snap != nil {
 			for _, put := range out.puts {
 				if !strings.HasSuffix(put.Key, "/manifest.json") {
@@ -199,7 +180,8 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 }
 
 // Exercise the spool boundaries and manifest encoder independently. Both
-// traces still use the compiled oracle for upload scheduling and decisions.
+// traces still use the compiled oracle for upload scheduling. The join's
+// decisions and claims are independently checked against its output below.
 func TestStreamWalkParity(t *testing.T) {
 	defer setUploadConcurrencyForTest(1)()
 	dir := filepath.Join(t.TempDir(), "spool")
@@ -238,11 +220,30 @@ func TestStreamWalkParity(t *testing.T) {
 			}
 			var base *Snapshot
 			if c.base != nil {
-				base = &Snapshot{ID: "base", Files: c.base}
+				base = &Snapshot{ID: "base", BackupIdentity: "corpus", Timestamp: time.Unix(1, 0), Files: slices.Clone(c.base)}
+				if seed > 0 && seed%3 == 0 {
+					base = nil
+				}
 			}
 			states := corpusJournals(t, int64(seed))
 			if seed != 0 {
-				states = map[string][]byte{"verified": states["verified"]}
+				var b bytes.Buffer
+				b.Write(states["verified"])
+				for i, f := range files {
+					if f.kind != "" || i%7 != 0 {
+						continue
+					}
+					e := SnapshotFile{SourcePath: f.sourcePath, ModTime: f.modTime, Size: f.size, Checksum: digestBytes([]byte("data")).SHA256, BackupPath: fmt.Sprintf("snapshots/%d/files/resume%d", seed, i)}
+					if i%2 == 1 {
+						e.Size++
+					}
+					for range 3 {
+						if err := json.NewEncoder(&b).Encode(e); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				states = map[string][]byte{"mixed": b.Bytes()}
 			} else if c.name == "single" {
 				f := files[0]
 				line := SnapshotFile{SourcePath: f.sourcePath, ModTime: f.modTime, Size: f.size, Checksum: digestBytes([]byte("data")).SHA256, BackupPath: "snapshots/0/files/resume"}
@@ -333,6 +334,7 @@ func TestStreamWalkParity(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
+					checkJoinTrace(t, files, base, initial, planner, state, budget, seed, want)
 					got := tracePass(t, gotFiles, gotBase, initial, planner, state, budget)
 					if !reflect.DeepEqual(want, got) {
 						t.Fatalf("seed %d %s %s budget %d: unequal trace (puts=%v plan=%v journal=%v result=%v progress=%v warnings=%v error=%q/%q)", seed, c.name, state, budget, reflect.DeepEqual(want.puts, got.puts), reflect.DeepEqual(want.plan, got.plan), bytes.Equal(want.journal, got.journal), bytes.Equal(want.result, got.result), reflect.DeepEqual(want.progress, got.progress), reflect.DeepEqual(want.warnings, got.warnings), want.failure, got.failure)
@@ -895,5 +897,149 @@ func TestReplayLookaheadFailure(t *testing.T) {
 	})
 	if !errors.Is(err, os.ErrInvalid) || len(p.trace.windows) != 0 || j.current != nil || v.nextReplay != nil {
 		t.Fatalf("failed replay used for HEAD or left cursor open: %v, %d requests", err, len(p.trace.windows))
+	}
+}
+
+// The oracle's actual PUTs distinguish an upload from reuse even when
+// reuse would give exactly the same manifest key.
+func checkJoinTrace(t *testing.T, files []backupFile, base *Snapshot, initial []byte, planner bool, state string, budget, seed int, want passTrace) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		compareJoinedDecisions(t, files, base, initial, planner, state, budget, seed, want)
+	})
+}
+
+func compareJoinedDecisions(t *testing.T, files []backupFile, base *Snapshot, initial []byte, planner bool, state string, budget, seed int, want passTrace) {
+	t.Helper()
+	dir := t.TempDir()
+	w, err := openWalkSpool(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, w)
+	p := &parityPlanner{parityStore: &parityStore{mockProvider: newMockProvider()}}
+	pass := streamPass{dir: w.Dir, budget: budget, id: "partial", provider: p.parityStore}
+	if planner {
+		pass.provider = p
+	}
+	if initial != nil {
+		name := filepath.Join(dir, "journal")
+		if err := os.WriteFile(name, initial, 0600); err != nil {
+			t.Fatal(err)
+		}
+		j, resumed, err := openSpoolingJournal(name, "corpus", time.Hour, w, budget)
+		if err != nil || !resumed || !j.appendOnly || j.entries != nil || j.verifications != nil || j.replay == nil {
+			t.Fatalf("expected append-only replay: %v", err)
+		}
+		defer j.Abandon()
+		pass.journal, pass.id = j, j.snapshotID
+	}
+	var prev *baseSpool
+	if base != nil {
+		cfg := baseSpoolOptions{dir: w.Dir, budget: budget}
+		storeManifest(t, p.mockProvider, base)
+		var why string
+		if seed%3 == 1 {
+			prev, why, err = cfg.server(t.Context(), p, base.ID, "corpus", attestationOfStored(t, p.mockProvider, base.ID))
+		} else {
+			prev, why, err = cfg.legacy(t.Context(), p, "corpus")
+		}
+		if err != nil || why != "" || prev == nil {
+			t.Fatalf("base: %v %s", err, why)
+		}
+		defer closeDecisionTest(t, prev)
+	}
+	walk := newWalkSink(w.Dir, budget)
+	defer closeDecisionTest(t, walk.sorted)
+	for _, f := range files {
+		if err := walk.add(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if state == "stop at registration" {
+		cancel()
+	}
+	s, err := pass.join(ctx, walk, prev)
+	if state == "stop at registration" {
+		if !errors.Is(err, errBackupStopped) {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, s)
+	var snap Snapshot
+	if err := json.Unmarshal(want.result, &snap); err != nil {
+		t.Fatal(err)
+	}
+	puts := want.puts
+	i := 0
+	var bytesPlanned int64
+	err = s.emit(ctx, func(d fileDecision) error {
+		if i >= len(files) || files[i].snapshotPath != d.file.snapshotPath {
+			return fmt.Errorf("wrong emission at %d", i)
+		}
+		i++
+		if i > len(snap.Files) {
+			if state == "source gone" && d.kind == slotUpload {
+				return nil
+			}
+			return fmt.Errorf("unexpected decision %d", i)
+		}
+		e := snap.Files[i-1]
+		e.BackupPath = want.keys[i-1]
+		kind := slotResumed
+		switch {
+		case !e.HasContent():
+			kind = slotContentless
+		case len(puts) > 0 && puts[0].Key == e.BackupPath:
+			kind = slotUpload
+			puts = puts[1:]
+			bytesPlanned += max(0, d.file.size)
+		case isReferenceEntry(e, pass.id):
+			kind = slotReference
+		}
+		if d.kind != kind || d.key != e.BackupPath {
+			return fmt.Errorf("file %d got %d %q want %d %q", i, d.kind, d.key, kind, e.BackupPath)
+		}
+		if kind == slotReference || kind == slotResumed {
+			got, err := json.Marshal(d.entry)
+			if err != nil {
+				return err
+			}
+			expected, err := json.Marshal(e)
+			if err != nil || !bytes.Equal(got, expected) {
+				return fmt.Errorf("entry %s want %s (%v)", got, expected, err)
+			}
+		}
+		return nil
+	})
+	if err != nil || i != len(files) || !reflect.DeepEqual(p.plan, want.plan) || planner && bytesPlanned != s.plannedBytes {
+		t.Fatalf("seed %d %s: %v count %d/%d plan equal %t bytes %d/%d", seed, state, err, i, len(files), reflect.DeepEqual(p.plan, want.plan), s.plannedBytes, bytesPlanned)
+	}
+	if pass.journal != nil {
+		if pass.journal.entries != nil || pass.journal.verifications != nil || pass.journal.current != nil {
+			t.Fatal("join retained journal state")
+		}
+		if want.beforeUploads != nil {
+			data, err := os.ReadFile(pass.journal.path)
+			if err != nil || !bytes.Equal(data, want.beforeUploads) {
+				t.Fatalf("seed %d %s: journal at registration differs: %v\n%s\nwant\n%s", seed, state, err, data, want.beforeUploads)
+			}
+		}
+		if _, err := readJournal(pass.journal.path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func closeDecisionTest(t *testing.T, c interface{ Close() error }) {
+	t.Helper()
+	if err := c.Close(); err != nil {
+		t.Error(err)
 	}
 }

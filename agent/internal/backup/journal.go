@@ -104,15 +104,17 @@ const journalFormatVersion = 2
 // for concurrent use — createSnapshotWithProgress calls it serially from the
 // single-goroutine upload loop.
 type snapshotJournal struct {
-	appendOnly  bool
-	evidenceSeq uint64            // successful evidence appends in this run
-	current     *journalEntryLine // one joined key, including new evidence written during its visit
-	replay      *journalSpool
-	file        *os.File
-	writer      *bufio.Writer
-	path        string
-	snapshotID  string
-	identity    string
+	appendOnly     bool
+	evidenceSeq    uint64               // successful appends in this run, including plain replacements
+	replacementSeq uint64               // last append that could have changed metadata
+	recent         [2]*journalEntryLine // last write and the write it displaced, newest first
+	current        *journalEntryLine    // one joined key, including new evidence written during its visit
+	replay         *journalSpool
+	file           *os.File
+	writer         *bufio.Writer
+	path           string
+	snapshotID     string
+	identity       string
 
 	// entries holds the resumed state loaded at open time: sourcePath -> the
 	// last recorded SnapshotFile for it (last-entry-wins, matching how a
@@ -263,9 +265,6 @@ func openSpoolingJournal(path, identity string, maxAge time.Duration, workspace 
 		return nil, false, err
 	}
 	j.appendOnly = true
-	if j.replay != nil {
-		j.replay.evidenceSeq = &j.evidenceSeq
-	}
 	j.entries = nil
 	j.verifications = nil
 	return j, resumed, nil
@@ -721,6 +720,7 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 	j.entries = nil
 	j.verifications = nil
 	j.current = nil
+	j.recent = [2]*journalEntryLine{}
 	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
@@ -747,6 +747,7 @@ func (j *snapshotJournal) clearResumeState(snapshotID string) {
 	j.entries = nil
 	j.verifications = nil
 	j.current = nil
+	j.recent = [2]*journalEntryLine{}
 	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
@@ -918,8 +919,9 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 		return err
 	}
 	if j.appendOnly {
+		j.rememberAppend(journalEntryLine{SnapshotFile: f}, true)
 		if j.currentFor(journalEntryKey(f)) != nil {
-			*j.current = journalEntryLine{SnapshotFile: f}
+			j.current = j.recent[0]
 		}
 		return nil
 	}

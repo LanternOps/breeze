@@ -542,3 +542,36 @@ func TestSpoolHelperProcesses(t *testing.T) {
 		t.Fatal("other helper removed live run", err)
 	}
 }
+
+func TestSpoolFirstSlotWipeFailure(t *testing.T) {
+	staging := t.TempDir()
+	leaf := filepath.Join(staging, ".breeze-file-spool")
+	if _, err := TrustedStateDir(leaf); err != nil {
+		t.Fatal(err)
+	}
+	// A leftover that is unsafe to wipe must not prevent opening slot 1.
+	run := filepath.Join(leaf, "run")
+	if err := os.WriteFile(run, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := openWalkSpool(staging, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.name != "run-1" {
+		t.Errorf("claimed %q, want run-1", s.name)
+	}
+	// Even while slot 1 is active the abandoned slot must be unlocked.
+	release, err := acquireFileLockInRoot(s.leaf, "run.lock", run+".lock")
+	if err != nil {
+		t.Error(err)
+	} else {
+		release()
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if contents, err := os.ReadFile(run); err != nil || string(contents) != "keep" {
+		t.Fatalf("untrusted slot changed: %q %v", contents, err)
+	}
+}
