@@ -106,15 +106,12 @@ describe('UnassignedDevicesPage on the shared list: which list is shown', () => 
     expect(tableRow('d1')).toBeNull();
   });
 
-  it('draws neither list until the preview answer is known', async () => {
+  it('shows the page table, not the shared list, until the preview answer is known', async () => {
     preview.available = false;
     preview.settled = false;
     fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1')]));
     render(<UnassignedDevicesPage />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await act(async () => {});
-    expect(screen.getByTestId('parked-devices-loading')).toBeInTheDocument();
-    expect(screen.queryByTestId('parked-device-row-d1')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeInTheDocument());
     expect(tableRow('d1')).toBeNull();
   });
 });
@@ -246,6 +243,23 @@ describe('UnassignedDevicesPage on the shared list: assigning', () => {
     await waitFor(() => expect(screen.getByTestId('dialog-devices')).toHaveTextContent(/^d1$/));
   });
 
+  it('follows the URL when it changes: back to a device opens it, list keys alone open nothing, the key tab swaps', async () => {
+    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1'), row('d2', 'LAPTOP-2')]));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    const go = (hash: string) => act(() => {
+      window.history.replaceState(null, '', `/devices/unassigned${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    go('#d1&sort=hostname.desc');
+    await waitFor(() => expect(screen.getByTestId('dialog-devices')).toHaveTextContent(/^d1$/));
+    expect(rowOrder()).toEqual(['d2', 'd1']);
+    go('#sort=hostname.desc');
+    await waitFor(() => expect(screen.queryByTestId('dialog-stub')).toBeNull());
+    go('#deploy-keys&sort=hostname.desc');
+    await waitFor(() => expect(screen.getByTestId('deploy-keys-panel-stub')).toBeInTheDocument());
+  });
+
   it('bulk assign needs two ticked devices and passes exactly those', async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(async () => list([row('d1', 'A'), row('d2', 'B'), row('d3', 'C')]));
@@ -347,6 +361,18 @@ describe('UnassignedDevicesPage on the shared list: partner and tabs', () => {
     await act(async () => lateA(list([row('a1', 'A-HOST')])));
     expect(rowOrder()).toEqual(['b1']);
     expect(screen.queryByTestId('parked-devices-bulk')).toBeNull();
+  });
+
+  it('a read still in flight when the partner goes away changes nothing', async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    partnerState.current = { status: 'ready', partnerId: PARTNER_A };
+    const { rerender } = render(<UnassignedDevicesPage />);
+    partnerState.current = { status: 'pending' };
+    rerender(<UnassignedDevicesPage />);
+    await act(async () => answer(json({ error: 'Permission denied' }, 403)));
+    expect(screen.queryByTestId('unassigned-devices-denied')).toBeNull();
+    expect(screen.getByTestId('unassigned-devices-pending')).toBeInTheDocument();
   });
 
   it('asks for an organization, and sends nothing, when no partner is in context', () => {

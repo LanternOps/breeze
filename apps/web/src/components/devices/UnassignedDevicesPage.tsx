@@ -109,6 +109,7 @@ function UnassignedDevicesContent() {
   // Bumped when an assignment completes: the shared list starts again with nothing ticked.
   const [listGeneration, setListGeneration] = useState(0);
   const [tab, setTab] = useHashState<UnassignedTab>('devices', parseHashTab);
+  // The page table stays until the preview answer says otherwise (`available` is false while unknown).
   const preview = useDeviceListPreview();
   // A 403 is a permission (or MFA) state, not a transient failure: show it
   // instead of the page chrome and a raw server error.
@@ -123,8 +124,9 @@ function UnassignedDevicesContent() {
   // Only the latest read may change the page: an answer for an earlier partner is dropped.
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
-    if (partner.status !== 'ready') return;
+    // Bumped also when there is no partner to read for, so a read still in flight is dropped.
     const seq = ++loadSeq.current;
+    if (partner.status !== 'ready') return;
     const current = () => seq === loadSeq.current;
     setLoading(true);
     setLoadError(null);
@@ -190,7 +192,7 @@ function UnassignedDevicesContent() {
     writeHash(chosen === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : null);
   };
 
-  const onDevicesTab = partner.status === 'ready' && tab !== DEPLOY_KEYS_TAB && preview.settled;
+  const onDevicesTab = partner.status === 'ready' && tab !== DEPLOY_KEYS_TAB;
 
   if (denial) {
     return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;
@@ -223,9 +225,7 @@ function UnassignedDevicesContent() {
         <OrgRequiredState description={t('unassignedDevices.partnerRequired')} />
       ) : partner.status === 'pending' ? (
         <p className="text-sm text-muted-foreground" data-testid="unassigned-devices-pending">{t('unassignedDevices.loading')}</p>
-      ) : tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : !preview.settled ? (
-        <p className="text-sm text-muted-foreground" data-testid="parked-devices-loading">{t('unassignedDevices.loading')}</p>
-      ) : preview.available ? (
+      ) : tab === DEPLOY_KEYS_TAB ? <DeployKeysPanel partnerId={partnerId} /> : preview.available ? (
       <>
       <p className="text-xs text-muted-foreground" data-testid="parked-devices-reported-caption">
         {t('unassignedDevices.reportedCaption')}

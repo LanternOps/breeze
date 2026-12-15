@@ -140,6 +140,13 @@ describe('UnassignedDevicesPage', () => {
     await waitFor(() => expect(screen.getByTestId('dialog-devices').textContent).toBe('d2'));
   });
 
+  it('opens the dialog for a device named in the hash ahead of other keys', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#d2&size=25');
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1'), row('d2', 'LAPTOP-2')]));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('dialog-devices').textContent).toBe('d2'));
+  });
+
   it('bulk assign needs two selected devices and passes exactly the selection', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(list([row('d1', 'A'), row('d2', 'B'), row('d3', 'C')]));
