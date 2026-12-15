@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { DeviceCell } from '../shared/list';
 import type { ComplianceEntry } from './types';
 
 const severityBadge: Record<string, string> = {
@@ -40,7 +41,12 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
             <ChevronRight className="h-4 w-4 text-muted-foreground" />
           )}
         </td>
-        <td className="px-4 py-3 font-medium" title={device.hostname}>{device.displayName || device.hostname}</td>
+        <td className="px-4 py-3 font-medium" title={device.hostname}>
+          <DeviceCell
+            device={{ id: device.id, name: device.displayName || device.hostname, status: device.status }}
+            showOrg={false}
+          />
+        </td>
         <td className="px-4 py-3">{baseline.name}</td>
         <td className="px-4 py-3 uppercase text-muted-foreground">{device.osType}</td>
         <td className="px-4 py-3">

@@ -39,6 +39,11 @@ describe('ComplianceDashboard — Recent Violations spacing (#9638)', () => {
     });
   });
 
+  it('links the device of a violation to its record', async () => {
+    render(<ComplianceDashboard />);
+    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/d1');
+  });
+
   it('separates the labels from their values', async () => {
     render(<ComplianceDashboard />);
     await waitFor(() => expect(screen.getByText('host-1')).toBeInTheDocument());

@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Contacts de l’organisation",
+    "saveContact": "Enregistrer le demandeur comme contact de l’organisation",
+    "saveContactHint": "Une adresse e-mail est requise. Aucun compte de portail ni aucune invitation ne sont créés. Si le contact est lié à un compte de portail existant, ce compte peut voir ce ticket.",
+    "limitHint": "Jusqu’à 100 contacts de l’organisation sont affichés. Pour un autre contact, saisissez son nom et son e-mail manuellement.",
+    "notLinked": "Ticket enregistré, mais le demandeur n’a pas pu être associé à un contact accessible unique. Sélectionnez explicitement le contact si nécessaire."
+  },
   "ticketReply": {
     "osAccount": "Compte système",
     "closeLive": "Quitter le direct et fermer « Réponse au ticket » ?",
