@@ -153,4 +153,46 @@ describe('scrollWithinNearest (#14036)', () => {
     expect(scrollWithinNearest(message)).toBe(false);
     expect(frame.scrollTop).toBe(0);
   });
+
+  it('puts the element at the top of the scroller with block "start", under the sticky top and its scroll-margin (#14038)', () => {
+    const main = box(el({ overflowY: 'auto', scrollPaddingTop: '40px' }), { top: 0, height: 700, scrollHeight: 3000 });
+    const section = box(el({ scrollMarginTop: '16px' }, main), { top: 1200, height: 100 });
+    expect(scrollWithinNearest(section, { block: 'start' })).toBe(true);
+    // 1200 into the content, less the sticky 40px and the 16px margin.
+    expect(main.scrollTop).toBe(1144);
+  });
+
+  it('scrolls smoothly with scrollTo when asked, and jumps under reduced motion (#14038)', () => {
+    const main = box(el({ overflowY: 'auto' }), { top: 0, height: 700, scrollHeight: 3000 });
+    const target = box(el({}, main), { top: 1200, height: 100 });
+    const scrollTo = vi.fn();
+    main.scrollTo = scrollTo as unknown as typeof main.scrollTo;
+
+    scrollWithinNearest(target, { block: 'start', behavior: 'smooth' });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: 'smooth' });
+
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q })) as unknown as typeof window.matchMedia;
+    try {
+      scrollTo.mockClear();
+      scrollWithinNearest(target, { block: 'start', behavior: 'smooth' });
+      expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: 'auto' });
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+
+  it('falls back to the document when no element ancestor scrolls (a page outside the app frame)', () => {
+    // jsdom has no document.scrollingElement; browsers give the root element.
+    const root = box(document.documentElement, { top: 0, height: 800, scrollHeight: 3000 });
+    Object.defineProperty(document, 'scrollingElement', { configurable: true, get: () => root });
+    const target = box(el(), { top: 1500, height: 100 });
+    try {
+      expect(scrollWithinNearest(target, { block: 'start' })).toBe(true);
+      expect(root.scrollTop).toBe(1500);
+    } finally {
+      delete (document as unknown as Record<string, unknown>).scrollingElement;
+      for (const k of ['clientHeight', 'scrollHeight', 'scrollTop', 'getClientRects']) delete (root as unknown as Record<string, unknown>)[k];
+    }
+  });
 });

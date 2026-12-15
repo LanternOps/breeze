@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flag, Plus } from 'lucide-react';
@@ -299,7 +300,7 @@ export default function WispHomeThread({
         .find((node) => node.dataset.checkInId === wanted && node.dataset.testid === 'wisp-post');
       if (!el) return;
       scrolledToCheckIn.current = wanted;
-      el.scrollIntoView({ block: 'center' });
+      scrollWithinNearest(el, { block: 'center' });
     });
     return () => cancelAnimationFrame(frame);
   }, [timeline.posts, hashCheckIn]);

@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { overflowTabId } from "../shared/OverflowTabs";
 
 // DeviceDetails renders its tab bar with `testIdPrefix="device-tab-"`, so a
@@ -8,10 +9,6 @@ const DEVICE_TAB_PREFIX = "device-tab-";
 
 /** DOM id of the Details tab's "Warranty & purchase" section (DeviceWarrantyCard). */
 export const DEVICE_WARRANTY_SECTION_ID = "device-warranty";
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
 
 /**
  * Switches the device page to `tab` and makes the switch visible.
@@ -39,10 +36,6 @@ export function revealDeviceTab(tab: string, sectionId?: string): void {
     // Focus first without scrolling: a plain focus() jumps instantly and
     // would cancel the smooth scroll.
     target.focus({ preventScroll: true });
-    target.scrollIntoView?.({
-      block: "start",
-      inline: "nearest",
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
+    scrollWithinNearest(target, { block: 'start', behavior: 'smooth' });
   });
 }
