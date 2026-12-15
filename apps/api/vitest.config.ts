@@ -36,6 +36,16 @@ class ApiUnitSequencer extends BaseSequencer {
 }
 
 export default defineConfig({
+  plugins: [{
+    name: 'api-unit-shards',
+    configureVitest({ vitest }) {
+      // Let Vitest resolve explicit file shuffling or a custom sequencer first.
+      const { sequence, shard } = vitest.config;
+      if (shard?.count === unitShardWeights.length && sequence.sequencer === BaseSequencer) {
+        sequence.sequencer = ApiUnitSequencer;
+      }
+    }
+  }],
   resolve: {
     alias: {
       '@breeze/shared': path.resolve(import.meta.dirname, '../../packages/shared/src'),
@@ -45,7 +55,6 @@ export default defineConfig({
     // explicit: vitest 5 flips the default to true; flip per package in a follow-up
     clearMocks: false,
     globals: true,
-    sequence: { sequencer: ApiUnitSequencer },
     environment: 'node',
     maxWorkers: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2))),
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],

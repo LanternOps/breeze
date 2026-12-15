@@ -501,6 +501,23 @@ test('the API unit split lightens shards 1 and 6 and keeps every spec exactly on
   }
 });
 
+test('API unit runs preserve Vitest’s file shuffle option', async () => {
+  const root = join(REPO_ROOT, 'apps/api');
+  const apiRequire = createRequire(join(root, 'package.json'));
+  const { createVitest } = await import(pathToFileURL(apiRequire.resolve('vitest/node')).href);
+  for (const shard of [undefined, '1/8']) {
+    const vitest = await createVitest('test', {
+      root, config: join(root, 'vitest.config.ts'), watch: false, shard,
+      sequence: { shuffle: { files: true }, seed: 42 },
+    });
+    try {
+      assert.equal(vitest.config.sequence.sequencer.name, 'RandomSequencer');
+    } finally {
+      await vitest.close();
+    }
+  }
+});
+
 // ── Wiring ──────────────────────────────────────────────────────────────────
 
 test('the integration config shards with the timing sequencer', () => {
