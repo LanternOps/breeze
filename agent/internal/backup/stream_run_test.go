@@ -644,7 +644,9 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 					}()
 				}
 				var command string
+				var fellBack bool
 				job, err := runStreamingBackup(ctx, m, nil, 1, func(j *BackupJob, runErr error, index ResultFileIndex) {
+					fellBack = index == nil
 					if fail == -3 {
 						panic("consuming")
 					}
@@ -656,11 +658,27 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 					}
 				})
 				switch {
+				case fail == -4:
+					// The same persistent fault also hits the in-memory resume
+					// check, which must refuse to guess whether we published.
+					t.Setenv("BREEZE_BACKUP_FILE_PASS", "inmemory")
+					oracle, want := m.RunBackupContext(ctx, nil)
+					if !fellBack || want == nil || oracle.Status != jobStatusFailed || job.Status != oracle.Status || fmt.Sprint(err) != want.Error() || command != want.Error() {
+						t.Fatalf("probe %d: fallback=%v, got %v, want %v", fail, fellBack, err, want)
+					}
+					if _, err := readJournal(filepath.Join(stage, journalFileName(identity))); err != nil {
+						t.Fatal(err)
+					}
+					for _, put := range p.puts {
+						if strings.HasSuffix(put.Key, "/manifest.json") {
+							t.Fatal("published on resume failure")
+						}
+					}
 				case early:
 					if err != nil || job.Snapshot == nil || len(job.Snapshot.Files) == 0 {
 						t.Fatalf("probe %d: expected pre-walk fallback: %v", fail, err)
 					}
-				case fail > 0 || fail == -4:
+				case fail > 0:
 					if !errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ") || command != err.Error() || job.Status != jobStatusFailed {
 						t.Fatalf("probe %d: %v command %q", fail, err, command)
 					}
@@ -930,12 +948,9 @@ func TestStreamFallbackDecision(t *testing.T) {
 		{nil, false}, {errors.New("no trusted backup journal location"), true},
 		{os.ErrPermission, true}, {ErrLockBusy, true}, {extsort.ErrLockBusy, true},
 		{fmt.Errorf("wipe limit: %w", os.ErrPermission), true},
-		{baseStagingError{extsort.ErrDiskFull}, false}, {extsort.ErrDiskFull, true}, {errors.Join(ErrLockBusy, extsort.ErrDiskFull), true},
+		{baseStagingError{extsort.ErrDiskFull}, true}, {context.Canceled, false}, {context.DeadlineExceeded, false}, {extsort.ErrDiskFull, true}, {errors.Join(ErrLockBusy, extsort.ErrDiskFull), true},
 	} {
-		if fallbackOnWorkspaceError(tc.reason, true) {
-			t.Errorf("mid-run fallback on %v", tc.reason)
-		}
-		if got := fallbackOnWorkspaceError(tc.reason, false); got != tc.fallback {
+		if got := fallbackOnWorkspaceError(tc.reason); got != tc.fallback {
 			t.Errorf("%v: fallback=%v", tc.reason, got)
 		}
 	}

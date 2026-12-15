@@ -2678,7 +2678,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	// flush. A full local disk must stop the pass before publication.
 	if journal != nil && journal.writer != nil {
 		if err := journal.writer.Flush(); localDiskFull(err) {
-			return nil, err
+			return nil, localWriteError(err)
 		}
 	}
 	markDone(decisions.resumedCount, decisions.resumedBytes)
@@ -2766,11 +2766,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		expected := providers.UploadDigest{SHA256: hex.EncodeToString(written.Sum(nil)), Size: int64(manifest.written)}
 		// Only the probe is used by the private temp copy.
 		staging := fileSpool{free: sortSpace(workspace.free)}
-		err := staging.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
+		return staging.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
 			_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, upload)
 			return err
 		})
-		return workspace.spoolError(err)
 	}
 	workers := max(uploadConcurrency, 1)
 	window := workers * uploadWindowPerWorker
@@ -2920,7 +2919,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 			if journal != nil {
 				if err := journal.Record(entry); localDiskFull(err) {
-					return err
+					return localWriteError(err)
 				}
 			}
 			if result.checkpoint != nil {

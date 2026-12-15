@@ -632,7 +632,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if selectionErr == nil {
 			selectionErr = stream.prepare(runCtx, m)
 		}
-		if fallback = fallbackOnWorkspaceError(selectionErr, false); fallback {
+		if err := runCtx.Err(); err != nil {
+			selectionErr = err
+		}
+		if fallback = fallbackOnWorkspaceError(selectionErr); fallback {
 			// Release the projection and any temporary base before the fallback
 			// starts, including the process-wide limit installed on first spill.
 			warnWorkspaceFallback(selectionErr, owner.close())
@@ -645,7 +648,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}
 	log.Info("selected backup file pass", "pass", pass, "reason", reason)
 	if selectionErr != nil && !fallback {
-		return failRun(selectionErr)
+		return stopBackupRun()
 	}
 	var journalDirsForExclude []string
 	if journalDir, ok := resolveJournalDir(m.GetStagingDir()); !ok {
@@ -656,7 +659,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		journal, resumedJournal, journalErr = openRunJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
 		if journalErr != nil {
 			if stream != nil && (errors.Is(journalErr, extsort.ErrDiskFull) || localDiskFull(journalErr)) {
-				return failRun(journalErr)
+				return failRun(localWriteError(journalErr))
 			}
 			// A journal is a best-effort checkpoint, never a correctness
 			// requirement: degrade to a journal-less run rather than failing

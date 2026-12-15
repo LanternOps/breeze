@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -231,7 +232,8 @@ const baseFallbackIndexFailed = "base_index_failed"
 
 func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider, id, identity string, att *BaseAttestation) (*baseSpool, string, error) {
 	b := o.builder()
-	candidate, why, err := readServerOwnedBase(ctx, p, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	download := &baseDownload{BackupProvider: p}
+	candidate, why, err := readServerOwnedBase(ctx, download, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		return o.decodeBase(src, b, true)
 	})
 	// keep cannot return an error through the manifest visitor. An unusable
@@ -243,28 +245,71 @@ func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider
 		}
 		b.err = baseDiskError(b.err)
 	}
-	return b.finish(candidate, why, baseDiskError(err))
+	return b.finish(candidate, why, download.stagingError(err))
 }
 
-// Remote read failures fall back to a full backup. A full local volume
-// must stop the run instead. Never echo a provider's raw diagnostics.
-// A full workspace already reports its run directory (extsort). A full
-// manifest staging volume reports manifestsource's own directory, or, for a
-// bare ENOSPC from a provider write, no path at all.
+// Distinguish a failed read from a failed write to the exact staging file.
+// ManifestSource creates that file before calling Download and can translate
+// a part download error into a space diagnostic. Keep the original source
+// across that translation, without changing provider errors or logging them.
+type baseDownload struct {
+	providers.BackupProvider
+	called bool
+	remote bool
+	local  error
+}
+
+func (d *baseDownload) Download(key, dst string) error {
+	return d.record(dst, d.BackupProvider.Download(key, dst))
+}
+
+func (d *baseDownload) DownloadLimited(ctx context.Context, key, dst string, limit int64) error {
+	// Mirror DownloadPlain. ManifestSource checks the staged size in either case.
+	if limited, ok := d.BackupProvider.(providers.LimitedDownloader); ok {
+		return d.record(dst, limited.DownloadLimited(ctx, key, dst, limit))
+	}
+	return d.Download(key, dst)
+}
+
+func (d *baseDownload) record(dst string, err error) error {
+	d.called = true
+	if pe, ok := errors.AsType[*os.PathError](err); ok && pe.Path == dst {
+		d.local = pe.Err
+	} else if err != nil && !providers.IsManifestDiskFull(err) {
+		d.remote = true
+	}
+	return err
+}
+
+func (d *baseDownload) stagingError(err error) error {
+	if d.remote {
+		return nil
+	}
+	if !d.called && err != nil {
+		// No provider call yet: creating or closing the root temp file failed.
+		d.local = err
+	}
+	if d.local != nil {
+		return baseStagingError{fmt.Errorf("base manifest staging: %w", localWriteError(d.local))}
+	}
+	return baseDiskError(err)
+}
+
+// Remote read failures fall back to a full backup. A local staging failure
+// selects the in-memory pass before journal replay. Never echo provider diagnostics.
 type baseStagingError struct{ error }
 
 func (e baseStagingError) Unwrap() error { return e.error }
 
 func baseDiskError(err error) error {
+	_, staging := errors.AsType[baseStagingError](err)
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, extsort.ErrDiskFull):
+	case staging, errors.Is(err, extsort.ErrDiskFull):
 		return err
-	case strings.HasPrefix(err.Error(), "disk_full: "):
-		return baseStagingError{fmt.Errorf("%w: base manifest staging: %s; nothing was published and the next run resumes", extsort.ErrDiskFull, strings.TrimPrefix(err.Error(), "disk_full: "))}
-	case extsort.IsFull(err):
-		return baseStagingError{fmt.Errorf("%w: the base manifest download ran out of local disk space; nothing was published and the next run resumes", extsort.ErrDiskFull)}
+	case providers.IsManifestDiskFull(err):
+		return baseStagingError{fmt.Errorf("%w: base manifest staging: %s", extsort.ErrDiskFull, strings.TrimPrefix(err.Error(), "disk_full: "))}
 	}
 	return nil
 }
@@ -348,9 +393,10 @@ func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, exp
 	// Staged like every live reader, not in the run workspace. Moving it there
 	// needs a writer-based provider download (DownloadTo(ctx, key, io.Writer)
 	// into a file created through the run root), not a pathname.
-	src, err := manifestsource.OpenManifest(p, path.Base(path.Dir(key)), manifestsource.Options{Key: key, Expected: expected})
+	download := &baseDownload{BackupProvider: p}
+	src, err := manifestsource.OpenManifest(download, path.Base(path.Dir(key)), manifestsource.Options{Key: key, Expected: expected})
 	if err != nil {
-		if diskErr := baseDiskError(err); diskErr != nil {
+		if diskErr := download.stagingError(err); diskErr != nil {
 			return out, diskErr
 		}
 		return out, fmt.Errorf("failed to download manifest %s: %w", key, err)
@@ -366,7 +412,7 @@ func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, exp
 	}
 	s, err := o.decodeBase(src, b, false)
 	if err != nil {
-		if diskErr := baseDiskError(err); diskErr != nil {
+		if diskErr := download.stagingError(err); diskErr != nil {
 			return out, diskErr
 		}
 		if errors.Is(err, io.ErrUnexpectedEOF) || err.Error() == "unexpected end of JSON input" {

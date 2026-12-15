@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -65,10 +66,8 @@ type fileSpool struct {
 // Before journal replay and the walk, any workspace failure (including
 // projection plus min(1 GiB, 2% of volume) not fitting) selects in-memory.
 // After that boundary, never switch passes: a shortfall aborts with disk_full.
-func fallbackOnWorkspaceError(err error, started bool) bool {
-	// A failed provider download is not a workspace projection.
-	_, download := errors.AsType[baseStagingError](err)
-	return !started && err != nil && !download
+func fallbackOnWorkspaceError(err error) bool {
+	return err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // openWalkSpool is only for spill-enabled walks. The caller projects the
@@ -337,7 +336,7 @@ func sortSpace(probe extsort.FreeSpace) extsort.FreeSpace {
 	return func(dir string) (uint64, uint64, error) {
 		n, reserve, err := fileSpace(dir, probe)
 		if err != nil || n < reserve {
-			return n, 0, err
+			return n, 0, localWriteError(err)
 		}
 		const offset = 1<<30 + 1
 		return min(n-reserve, uint64(math.MaxUint64-offset)) + offset, 0, nil
@@ -486,10 +485,15 @@ func localDiskFull(err error) bool {
 // Preserve the contract's leading token across stage and cleanup wrappers.
 // Only classify workspace errors. A provider can report a full destination
 // independently of our local disk.
-func (s *fileSpool) spoolError(err error) error {
+func localWriteError(err error) error {
 	if !errors.Is(err, extsort.ErrDiskFull) && localDiskFull(err) {
 		return fmt.Errorf("%w: %w", extsort.ErrDiskFull, err)
 	}
+	return err
+}
+
+// Run errors include provider failures. Only normalize an already classified shortfall.
+func (s *fileSpool) spoolError(err error) error {
 	if !errors.Is(err, extsort.ErrDiskFull) {
 		return err
 	}

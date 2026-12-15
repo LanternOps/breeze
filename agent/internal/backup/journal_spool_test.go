@@ -212,7 +212,7 @@ func forbiddenPassReferences(file *ast.File, name string) []token.Pos {
 				if id == "RunBackupContext" && render(x.Cond) == `os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory"` {
 					override = x.Body
 				}
-				if id == "runWithPass" && boundary == 0 && x.Init != nil && render(x.Init) == "fallback = fallbackOnWorkspaceError(selectionErr, false)" && render(x.Cond) == "fallback" {
+				if id == "runWithPass" && boundary == 0 && x.Init != nil && render(x.Init) == "fallback = fallbackOnWorkspaceError(selectionErr)" && render(x.Cond) == "fallback" {
 					fallback = x.Body
 				}
 				if id == "runWithPass" && render(x.Cond) == "stream == nil" {
@@ -277,34 +277,46 @@ func TestProductionPassGuardFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mutation := range [][2]string{
-		{"var fileCount int", "var fileCount int;stream=nil"},
-		{`os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory"`, "true"},
-		{"m.runWithPass(ctx, excludes, run)", "m.runWithPass(ctx, excludes, nil)"},
-	} {
-		mutated := strings.Replace(string(src), mutation[0], mutation[1], 1)
-		file, err := parser.ParseFile(token.NewFileSet(), "backup.go", mutated, 0)
+	// Each @ marks the exact source position the guard must reject.
+	check := func(marked string) {
+		t.Helper()
+		parts := strings.Split(marked, "@")
+		var want []token.Pos
+		code := parts[0]
+		for _, part := range parts[1:] {
+			want = append(want, token.Pos(len(code)+1))
+			code += part
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), "backup.go", code, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(forbiddenPassReferences(file, "backup.go")) == 0 {
-			t.Fatalf("accepted mutation %q", mutation[1])
+		got := forbiddenPassReferences(file, "backup.go")
+		slices.Sort(got)
+		if len(want) == 0 {
+			t.Fatal("fixture has no marked violation")
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("guard violations %v, want %v near %.90s", got, want, marked[strings.Index(marked, "@"):])
 		}
 	}
-
-	for _, stmt := range []string{
-		"_ = streamRun{open:openSpoolingJournal}", "_=m.runWithPass", "_=(*BackupManager).runWithPass",
-		"m.runWithPass(ctx, excludes, stream)", "m.runWithPass(ctx,excludes,nil)", "openSnapshotJournalAt(path,id,age,spool)",
-		"_=createStreamingSnapshot", "_=runStreamingBackup", "_=createSnapshotWithProgress", "_=CreateSnapshotContext",
-		"stream=nil", "openRunJournal(); if fallback=fallbackOnWorkspaceError(selectionErr,false);fallback{stream=nil}",
+	for _, mutation := range [][2]string{
+		{"var fileCount int", "var fileCount int;@stream=nil"},
+		{`os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory" {` + "\n\t\treturn m.runWithPass", "true { return m.@runWithPass"},
+		{"m.runWithPass(ctx, excludes, run)", "m.@runWithPass(ctx, excludes, nil)"},
 	} {
-		file, err := parser.ParseFile(token.NewFileSet(), "backup.go", "package backup; func runWithPass(){"+stmt+"}", 0)
-		if err != nil {
-			t.Fatal(err)
+		if !strings.Contains(string(src), mutation[0]) {
+			t.Fatalf("missing mutation target %q", mutation[0])
 		}
-		if len(forbiddenPassReferences(file, "backup.go")) == 0 {
-			t.Errorf("guard missed %s", stmt)
-		}
+		check(strings.Replace(string(src), mutation[0], mutation[1], 1))
+	}
+	for _, stmt := range []string{
+		"_ = streamRun{open:@openSpoolingJournal}", "_=m.@runWithPass", "_=(*BackupManager).@runWithPass",
+		"m.@runWithPass(ctx, excludes, stream)", "m.@runWithPass(ctx,excludes,nil)", "@openSnapshotJournalAt(path,id,age,spool)",
+		"_=@createStreamingSnapshot", "_=@runStreamingBackup", "_=@createSnapshotWithProgress", "_=@CreateSnapshotContext",
+		"@stream=nil", "openRunJournal(); if fallback=@fallbackOnWorkspaceError(selectionErr);fallback{@stream=nil}",
+	} {
+		check("package backup; func runWithPass(){" + stmt + "}")
 	}
 }
 
