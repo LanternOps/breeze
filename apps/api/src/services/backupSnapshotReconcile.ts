@@ -16,7 +16,7 @@ import {
   BACKUP_SNAPSHOT_ROOT_DIR,
   backupSnapshotRootPrefix,
 } from './backupSnapshotStorage';
-import { scanManifest } from './backupManifestScanner';
+import { ManifestScanError, scanManifest } from './backupManifestScanner';
 import { ManifestBudgetError, manifestReadOptions, openManifestSource, type ManifestSource } from './backupManifestSource';
 import {
   keyRootForNewSnapshot,
@@ -172,6 +172,7 @@ export type ReconcileSkipReason =
   | 'ambiguous-job-match'
   /** The owning job is cancelled/partial, or went terminal underneath us. */
   | 'job-not-adoptable'
+  | 'invalid-coverage-kind'
   | 'seed-checkpoint'
   | 'seed-series-job'
   /** The owning job belongs to a different destination than the one scanned. */
@@ -325,7 +326,7 @@ export const reconcileManifestFieldsSchema = z.object({
   size: z.number().nonnegative().optional(),
   formatVersion: z.number().optional(),
   baseSnapshotId: z.string().optional(),
-  coverageKind: z.enum(['seed_checkpoint', 'selection_complete']).optional().catch(undefined),
+  coverageKind: z.enum(['seed_checkpoint', 'selection_complete']).optional(),
   // Unlike the fields above (a bare `.optional()` still rejects a wrong
   // type), a malformed value here is dropped rather than failing the parse
   // and stranding the snapshot.
@@ -810,6 +811,9 @@ export async function readReconcileManifest(params: Parameters<typeof manifestTo
   }
   const checkedFields = reconcileManifestFieldsSchema.safeParse(scanned.fields ?? {});
   if (!checkedFields.success) {
+    if (checkedFields.error.issues.some(issue => issue.path[0] === 'coverageKind')) {
+      throw new ManifestScanError('malformed', 'manifest coverageKind is invalid', 'coverageKind');
+    }
     const issues = checkedFields.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
     throw new Error(`manifest fields are invalid: ${issues}`);
   }
@@ -1270,6 +1274,11 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     } catch (error) {
       // The cut may be the last candidate, with no next iteration to report it.
       if (error instanceof ManifestBudgetError && error.reason === 'run_deadline') budgetExhausted = true;
+      if (error instanceof ManifestScanError && error.field === 'coverageKind') {
+        candidate.skipReason = 'invalid-coverage-kind';
+        candidates.push(candidate);
+        continue;
+      }
       candidate.skipReason = 'manifest-unreadable';
       candidate.error = error instanceof Error ? error.message : String(error);
       console.warn(

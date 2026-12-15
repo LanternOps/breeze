@@ -60,7 +60,7 @@ const TOKEN_CHARGE = 8;
  *   integrity failure.
  */
 export class ManifestScanError extends Error {
-  constructor(public readonly kind: 'malformed' | 'limit', message: string) {
+  constructor(public readonly kind: 'malformed' | 'limit', message: string, public readonly field?: string) {
     super(message);
     this.name = 'ManifestScanError';
   }
@@ -286,7 +286,7 @@ export function createManifestScanner(handlers: ManifestScanHandlers, options: M
             fields[key] = token.value as ManifestScalar;
             mode = 'top';
           } else {
-            throw new ManifestScanError('malformed', `manifest ${key} is not a string, number, boolean or null`);
+            throw new ManifestScanError('malformed', `manifest ${key} is not a string, number, boolean or null`, key);
           }
           return null;
         }
@@ -320,7 +320,7 @@ export function createManifestScanner(handlers: ManifestScanHandlers, options: M
           const chunk = token.value as string;
           fieldLength += chunk.length;
           if (fieldLength > MANIFEST_FIELD_MAX_CHARS) {
-            throw new ManifestScanError('limit', `manifest ${key} is longer than ${MANIFEST_FIELD_MAX_CHARS} characters`);
+            throw new ManifestScanError('limit', `manifest ${key} is longer than ${MANIFEST_FIELD_MAX_CHARS} characters`, key);
           }
           fieldChars.push(chunk);
         } else if (token.name === 'endString' || token.name === 'endNumber') {

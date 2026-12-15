@@ -884,6 +884,7 @@ describe('reconcileOrphanedBackupSnapshots', () => {
 
   describe.each(['job-snapshot-id', 'time-window'])('seed refusals by %s', matchedBy => {
     it.each([
+      [undefined, null, null],
       ['seed_checkpoint', null, 'seed-checkpoint'],
       ['seed_checkpoint', 'series', 'seed-checkpoint'],
       ['selection_complete', 'series', 'seed-series-job'],
@@ -1027,6 +1028,30 @@ describe('reconcileOrphanedBackupSnapshots', () => {
     function opened() {
       return openBackupObjectStreamMock.mock.calls.filter(([{ key }]) => key.endsWith('/manifest.json')).length;
     }
+
+    it.each([
+      { name: 'unknown string', value: 'future_kind' },
+      { name: 'number', value: 1 },
+      { name: 'null', value: null },
+      { name: 'object', value: {} },
+      { name: 'oversized string', value: 'x'.repeat(4097) },
+    ])('refuses coverageKind ($name) without spending the adoption limit', async ({ value }) => {
+      for (const dryRun of [true, false]) {
+        setup(2, false);
+        openBackupObjectStreamMock.mockResolvedValueOnce(Readable.from([Buffer.from(JSON.stringify({
+          ...JSON.parse(manifest('snap-0')), coverageKind: value,
+        }))]));
+        const result = await reconcileOrphanedBackupSnapshots({ ...request, dryRun, limit: 1 });
+        expect(result).toMatchObject({
+          skippedByReason: { 'invalid-coverage-kind': 1 },
+          candidates: [
+            { snapshotId: 'snap-0', adopted: false, skipReason: 'invalid-coverage-kind' },
+            { snapshotId: 'snap-1', adopted: !dryRun, skipReason: null },
+          ],
+        });
+        expect(applyBackupCommandResultToJobMock).toHaveBeenCalledTimes(Number(!dryRun));
+      }
+    });
 
     it.each([false, true])('single objects only spend the adoption limit on success (dryRun=%s)', async dryRun => {
       setup(3, false);

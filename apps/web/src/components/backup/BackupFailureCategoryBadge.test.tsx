@@ -57,6 +57,13 @@ describe('BackupFailureCategoryBadge (#11027)', () => {
     expect(badge.getAttribute('title')).toBe(EN_COPY[category].hint);
   });
 
+  it.each(['staging_volume_low', 'device_disk_low'] as const)('uses the destructive tone for %s', category => {
+    render(<BackupFailureCategoryBadge category={category} />);
+    expect([...screen.getByTestId('backup-failure-category').classList]).toEqual(
+      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive']),
+    );
+  });
+
   it('keeps the hint out of the visible text unless showHint is set', () => {
     render(<BackupFailureCategoryBadge category="storage" />);
 

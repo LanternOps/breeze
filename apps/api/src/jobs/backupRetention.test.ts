@@ -857,9 +857,10 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     id: 'next', fileIndexStatus: 'complete', seedPromotedAt: new Date(),
     seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 1 },
   };
-  it.each(['incomplete', 'mismatch', 'pinned'])('an older %s slice blocks only for a pin', async state => {
+  // backupGcReclamation.integration.test.ts exercises real rows in
+  // "an older %s checkpoint and a releasable second slice" (incomplete, mismatch, held).
+  it('checks all pin sources before releasing a slice with no older pinned checkpoint', async () => {
     const row = checkpoint({ seedOrdinal: 2 });
-    const older = checkpoint({ id: 'first', fileIndexStatus: state === 'incomplete' ? 'none' : 'complete' });
     const select = mockDb.select.getMockImplementation()!;
     const olderRead: unknown[] = [];
     const predicates: string[] = [];
@@ -869,7 +870,6 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
       if (isOlder) query.where = (condition: Parameters<PgDialect['sqlToQuery']>[0]) => {
         const predicate = new PgDialect().sqlToQuery(condition).sql;
         predicates.push(predicate);
-        if (state === 'pinned' || !predicate.includes('restore_jobs')) olderRead.push(older);
         return query;
       };
       return query;
@@ -877,10 +877,9 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     selectQueue.push([row], [], [row], [{ base: 'third' }], olderRead, [{ ...successor, seedOrdinal: 3 }]);
     mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: '2' }]);
     try {
-      const pinned = Number(state === 'pinned');
       const result = await cleanupExpiredSnapshots('org-1');
-      expect(result.deleted).toBe(1 - pinned);
-      expect(result.seedRetained?.olderCheckpoint ?? 0).toBe(pinned);
+      expect(result.deleted).toBe(1);
+      expect(result.seedRetained?.olderCheckpoint ?? 0).toBe(0);
       for (const column of ['legal_hold', 'restore_jobs', 'recovery_tokens', 'backup_chains', 'publish_lease_expires_at']) {
         expect(predicates[0]).toContain(column);
       }
