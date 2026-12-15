@@ -1,13 +1,30 @@
 ---
 title: Where device metrics live, and in what shape
 tracking_issue: LanternOps/breeze#14168
-status: decision needed
+status: approved (all eight decisions in section 9, as recommended, 2026-12-15)
 date: 2026-12-15
 base: main @ e738a5ff63
 related: [13031, 14166, 14168, 7531, 4341, 2827, 10977]
 ---
 
 # Where device metrics live, and in what shape
+
+## Decisions (approved 2026-12-15)
+
+The owner approved all eight decisions in section 9 as recommended. The wave plan is `docs/superpowers/plans/platform-ci/2026-12-15-metrics-storage-plan.md`; the partitioning spec beside this file is revised to match section 6.2.
+
+| # | Decision | Outcome |
+|---|---|---|
+| 9.1 | Five-minute detail | Kept **30 days** in the new layout. `METRIC_ROLLUP_5M_RETENTION_DAYS` stays, so an operator can keep longer. The shorter default goes in the release notes |
+| 9.2 | Series | All **16 read series** at five minutes; hourly and daily for the **10 device series** only; **SNMP rollups stopped** until a screen reads them |
+| 9.3 | One-minute raw | Stays **30 days**. Seven days is a later follow-up, not part of this work |
+| 9.4 | Precision | **Option B:** averages stay eight-byte (`double precision`); minimum, maximum and p95 are four-byte `real`; counts stay integers |
+| 9.5 | Order | Paced deletes (#14166, PR #14173, merged) → rollup layout (steps 2a–2c) → raw partitioning (step 3) |
+| 9.6 | Separate store | **No** until the 1 TB trigger in 6.1; ClickHouse evaluated first if it is reached |
+| 9.7 | Interface detail | Full per-minute interface detail **kept** until a slimmer version is measured |
+| 9.8 | Trigger | **1 TB of metric tables** now; a recovery objective later |
+
+The rest of this document is the review as it was approved; the "decision needed" wording in the summary and section 9 is kept as the record of what was asked.
 
 ## Summary
 
