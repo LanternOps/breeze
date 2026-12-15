@@ -92,7 +92,7 @@ const flag = (on: boolean): SQL => sql.raw(on ? 'true' : 'false');
 // ---------------------------------------------------------------------------
 
 const alias = sql.raw(OEM_UPDATE_PROJECTION_ALIAS);
-const listedDevice: OemDevice = { id: sql`${devices.id}`, orgId: sql`${devices.orgId}` };
+const listedDevice = (): OemDevice => ({ id: sql`${devices.id}`, orgId: sql`${devices.orgId}` });
 
 function lateral({ evaluation }: OemUpdateArgs): SQL {
   return sql`LEFT JOIN LATERAL (
@@ -105,7 +105,7 @@ function lateral({ evaluation }: OemUpdateArgs): SQL {
            COALESCE(${deviceOemUpdateStatus.reason} = ${OEM_RELEASE_GAVE_UP}, false) AS schedule_not_handed_back,
            (${flag(evaluation.flagOn)} AND ${oemFleetPendingSql()}) AS pending_refresh
       FROM (SELECT 1) list_oem_one
-      ${bothJoins(evaluation, listedDevice)}
+      ${bothJoins(evaluation, listedDevice())}
   ) ${alias} ON true`;
 }
 
@@ -227,10 +227,11 @@ function cutoff(field: string, operator: string, value: unknown): SQL {
 }
 
 /** A `timestamptz` of the status row; a device without one is blank. */
-function timeField(field: string, value: SQL, deviceReported: boolean): DeviceListProjectionFilterField {
+function timeField(field: string, column: () => SQL, deviceReported: boolean): DeviceListProjectionFilterField {
   return {
     deviceReported,
-    compile: (operator, input, args) => {
+    compile: (operator, input) => {
+      const value = column();
       let predicate: SQL;
       switch (operator) {
         case 'before': predicate = sql`${value} < ${instant(field, operator, input)}`; break;
@@ -298,8 +299,8 @@ export const oemUpdateProjection: DeviceListProjection & {
     'oemUpdate.state': enumField('oemUpdate.state', OEM_DISPLAY_STATES, (evaluation) => oemFleetStateSql(evaluation), false),
     'oemUpdate.lane': enumField('oemUpdate.lane', OEM_LANES, () => oemFleetLaneSql(), true),
     // Stamped by the server when it sends a run.
-    'oemUpdate.lastAttemptAt': timeField('oemUpdate.lastAttemptAt', sql`${deviceOemUpdateStatus.lastAttemptAt}`, false),
+    'oemUpdate.lastAttemptAt': timeField('oemUpdate.lastAttemptAt', () => sql`${deviceOemUpdateStatus.lastAttemptAt}`, false),
     // Set when a run's result reports success.
-    'oemUpdate.lastSuccessAt': timeField('oemUpdate.lastSuccessAt', sql`${deviceOemUpdateStatus.lastSuccessAt}`, true),
+    'oemUpdate.lastSuccessAt': timeField('oemUpdate.lastSuccessAt', () => sql`${deviceOemUpdateStatus.lastSuccessAt}`, true),
   },
 };
