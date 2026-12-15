@@ -1,0 +1,185 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+import { DEVICE_LIST_PROJECTION_SORT_KEYS } from '@breeze/shared';
+
+vi.mock('../../../db', () => ({ db: {} }));
+
+import { FilterValueError } from '../../filterEngine';
+import { DEVICE_LIST_PROJECTIONS } from './index';
+import { ONEDRIVE_PROJECTION_ALIAS, ONEDRIVE_PROJECTION_EMPTY, ONEDRIVE_SORT_KEY_TYPES, onedriveProjection } from './onedrive';
+
+const dialect = new PgDialect();
+const render = (query: SQL) => dialect.sqlToQuery(query);
+const fields = onedriveProjection.filterFields!;
+
+const BOOLEAN_FIELDS = ['onedrive.reported', 'onedrive.signedIn', 'onedrive.filesOnDemandOn', 'onedrive.kfmProtected'];
+const COUNT_FIELDS = ['onedrive.kfmFolders', 'onedrive.kfmRedirected', 'onedrive.mountedCount', 'onedrive.entitledCount', 'onedrive.driftCount'];
+const COUNT_OPERATORS = ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals'];
+const TIME_FIELD = 'onedrive.lastReportedAt';
+
+/** Every leaf the projection can compile, with a value it takes. */
+function everyLeaf(): Array<[string, SQL]> {
+  const leaves: Array<[string, SQL]> = [];
+  for (const field of BOOLEAN_FIELDS) {
+    for (const operator of ['equals', 'notEquals']) {
+      for (const value of [true, false]) leaves.push([`${field} ${operator} ${value}`, fields[field]!.compile(operator, value, {})]);
+    }
+  }
+  for (const field of COUNT_FIELDS) {
+    for (const operator of COUNT_OPERATORS) {
+      for (const value of [0, 3]) leaves.push([`${field} ${operator} ${value}`, fields[field]!.compile(operator, value, {})]);
+    }
+  }
+  const time = fields[TIME_FIELD]!;
+  leaves.push(['before', time.compile('before', '2026-12-01T00:00:00Z', {})]);
+  leaves.push(['after', time.compile('after', '2026-12-01', {})]);
+  leaves.push(['withinLast', time.compile('withinLast', { amount: 7, unit: 'days' }, {})]);
+  leaves.push(['notWithinLast', time.compile('notWithinLast', { amount: 2, unit: 'weeks' }, {})]);
+  leaves.push(['isNull', time.compile('isNull', null, {})]);
+  leaves.push(['isNotNull', time.compile('isNotNull', null, {})]);
+  return leaves;
+}
+
+describe('onedrive projection: registry and args', () => {
+  it('is registered under its own name', () => {
+    expect(DEVICE_LIST_PROJECTIONS.onedrive).toBe(onedriveProjection);
+    expect(onedriveProjection.name).toBe('onedrive');
+  });
+
+  it('takes no args: absent and {} are the same, anything else is refused', () => {
+    expect(onedriveProjection.argsSchema.safeParse(undefined)).toMatchObject({ success: true, data: {} });
+    expect(onedriveProjection.argsSchema.safeParse({})).toMatchObject({ success: true, data: {} });
+    for (const args of [{ orgId: 'x' }, { deviceId: '1' }, 'all', 3, null, []]) {
+      expect(onedriveProjection.argsSchema.safeParse(args).success, JSON.stringify(args)).toBe(false);
+    }
+  });
+
+  it('declares no args check: it reads nothing the list does not already scope', () => {
+    expect(onedriveProjection.verifyArgs).toBeUndefined();
+  });
+});
+
+describe('onedrive projection: the lateral', () => {
+  it('reads at most the one state row of the listed device, pinned to the device and its organization', () => {
+    const { sql } = render(onedriveProjection.lateral({}));
+    expect(sql).toMatch(/^LEFT JOIN LATERAL \(/);
+    expect(sql).toMatch(new RegExp(`\\) ${ONEDRIVE_PROJECTION_ALIAS} ON true$`));
+    // The table's key is device_id: no aggregate, no GROUP BY, no LIMIT needed.
+    expect(sql).not.toMatch(/GROUP BY|LIMIT/i);
+    expect((sql.match(/"onedrive_device_state" ods\b/g) ?? []).length).toBe(1);
+    expect(sql).toContain('ods.device_id = "devices"."id" AND ods.org_id IS NOT DISTINCT FROM "devices"."org_id"');
+  });
+
+  it('never selects the signed-in accounts or the raw library and drift lists', () => {
+    const { sql } = render(onedriveProjection.lateral({}));
+    expect(sql).not.toContain('signed_in_upns');
+    const select = Object.values(onedriveProjection.select).map((part) => render(part).sql).join(' ');
+    expect(select).not.toContain('signed_in_upns');
+  });
+
+  it('selects every field of the shared shape, and the empty value has each of them', () => {
+    const keys = ['reported', 'signedIn', 'filesOnDemandOn', 'oneDriveVersion', 'kfmFolders', 'kfmRedirected', 'kfmProtected',
+      'mountedCount', 'entitledCount', 'driftCount', 'lastReportedAt'];
+    expect(Object.keys(onedriveProjection.select).sort()).toEqual([...keys].sort());
+    expect(Object.keys(ONEDRIVE_PROJECTION_EMPTY).sort()).toEqual([...keys].sort());
+    expect(ONEDRIVE_PROJECTION_EMPTY).toEqual({
+      reported: false, signedIn: null, filesOnDemandOn: null, oneDriveVersion: null, kfmFolders: null, kfmRedirected: null,
+      kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null, lastReportedAt: null,
+    });
+    expect(onedriveProjection.empty).toBe(ONEDRIVE_PROJECTION_EMPTY);
+  });
+
+  it('declares every onedrive sort key the shared whitelist lists, each read without the lateral and typed', () => {
+    const shared = DEVICE_LIST_PROJECTION_SORT_KEYS.filter((key) => key.startsWith('onedrive.'));
+    expect(shared.length).toBeGreaterThan(0);
+    expect(onedriveProjection.sortKeys).toBeUndefined();
+    expect(Object.keys(onedriveProjection.candidateSortKeys!).sort()).toEqual([...shared].sort());
+    expect(Object.keys(ONEDRIVE_SORT_KEY_TYPES).sort()).toEqual([...shared].sort());
+    expect(onedriveProjection.sortKeyTypes).toBe(ONEDRIVE_SORT_KEY_TYPES);
+    expect(ONEDRIVE_SORT_KEY_TYPES).toEqual({
+      'onedrive.signedIn': 'boolean', 'onedrive.filesOnDemandOn': 'boolean', 'onedrive.kfmRedirected': 'integer',
+      'onedrive.mountedCount': 'integer', 'onedrive.entitledCount': 'integer', 'onedrive.driftCount': 'integer',
+      'onedrive.lastReportedAt': 'timestamp',
+    });
+  });
+});
+
+describe('onedrive projection: sort values', () => {
+  it('each is one join over the matching devices, pinned to each device and its organization, never the lateral', () => {
+    for (const [key, value] of Object.entries(onedriveProjection.candidateSortKeys!)) {
+      const { sql } = render(value({}));
+      expect(sql, key).toMatch(/^SELECT c\.id, .* AS sort_value\s+FROM list_candidates c LEFT JOIN "onedrive_device_state" ods ON /s);
+      // A device with no state row sorts as blank, never as a count of 0.
+      expect(sql, key).toMatch(/^SELECT c\.id, \(CASE WHEN ods\.device_id IS NULL THEN NULL ELSE /);
+      expect(sql, key).not.toContain('"devices"');
+      expect(sql, key).not.toContain(ONEDRIVE_PROJECTION_ALIAS);
+      expect(sql, key).not.toMatch(/GROUP BY|LATERAL/i);
+      expect(sql, key).toContain('ods.device_id = c.id AND ods.org_id IS NOT DISTINCT FROM c.org_id');
+      expect((sql.match(/"onedrive_device_state"/g) ?? []).length, key).toBe(1);
+    }
+  });
+});
+
+describe('onedrive projection: filter fields', () => {
+  it('marks every field device-reported except the last report time, which the server stamps', () => {
+    const all = [...BOOLEAN_FIELDS, ...COUNT_FIELDS, TIME_FIELD];
+    expect(Object.keys(fields).sort()).toEqual([...all].sort());
+    const reported = Object.entries(fields).filter(([, f]) => f.deviceReported).map(([name]) => name).sort();
+    expect(reported).toEqual(all.filter((f) => f !== TIME_FIELD).sort());
+  });
+
+  it('each leaf is self-contained and reads the state row pinned to the listed device and its organization', () => {
+    for (const [name, leaf] of everyLeaf()) {
+      const { sql } = render(leaf);
+      expect(sql, name).not.toContain(ONEDRIVE_PROJECTION_ALIAS);
+      if (sql === 'TRUE' || sql === 'FALSE') continue;
+      const reads = (sql.match(/"onedrive_device_state" ods\b/g) ?? []).length;
+      const pinned = (sql.match(/ods\.device_id = "devices"\."id" AND ods\.org_id IS NOT DISTINCT FROM "devices"\."org_id"/g) ?? []).length;
+      expect(reads, name).toBe(1);
+      expect(pinned, name).toBe(1);
+    }
+  });
+
+  it('reported is EXISTS or NOT EXISTS; every other value matches only a device with a reported state', () => {
+    const reported = fields['onedrive.reported']!;
+    expect(render(reported.compile('equals', true, {})).sql).toMatch(/^EXISTS \(/);
+    expect(render(reported.compile('notEquals', false, {})).sql).toMatch(/^EXISTS \(/);
+    expect(render(reported.compile('equals', false, {})).sql).toMatch(/^NOT EXISTS \(/);
+    expect(render(reported.compile('notEquals', true, {})).sql).toMatch(/^NOT EXISTS \(/);
+    for (const [name, leaf] of everyLeaf()) {
+      if (name.startsWith('onedrive.reported') || name === 'isNull' || name.endsWith('lessThan 0')) continue;
+      expect(render(leaf).sql, name).toMatch(/^EXISTS \(/);
+    }
+    // The report time is never blank on a reported device: isNull is "no state reported".
+    expect(render(fields[TIME_FIELD]!.compile('isNull', null, {})).sql).toMatch(/^NOT EXISTS \(/);
+  });
+
+  it('binds each value as a parameter, never as SQL text', () => {
+    const out = render(fields['onedrive.driftCount']!.compile('greaterThan', 7, {}));
+    expect(out.params).toContain(7);
+    expect(out.sql).not.toMatch(/\b7\b/);
+    const at = render(fields[TIME_FIELD]!.compile('after', '2026-12-01T00:00:00Z', {}));
+    expect(at.params).toContain('2026-12-01T00:00:00.000Z');
+  });
+
+  it('refuses operators and values it cannot compare', () => {
+    const refusals: Array<[string, string, unknown]> = [
+      ['onedrive.reported', 'equals', 'yes'], ['onedrive.reported', 'greaterThan', 1], ['onedrive.signedIn', 'in', [true]],
+      ['onedrive.kfmProtected', 'equals', 1], ['onedrive.filesOnDemandOn', 'isNull', null],
+      ['onedrive.driftCount', 'equals', -1], ['onedrive.driftCount', 'equals', 1.5], ['onedrive.driftCount', 'equals', '2'],
+      ['onedrive.driftCount', 'contains', 1], ['onedrive.mountedCount', 'greaterThan', 2 ** 31],
+      [TIME_FIELD, 'after', 'yesterday'], [TIME_FIELD, 'before', '0000-01-01'], [TIME_FIELD, 'withinLast', { amount: 0, unit: 'days' }],
+      [TIME_FIELD, 'withinLast', { amount: 3, unit: 'years' }], [TIME_FIELD, 'notWithinLast', { amount: 40_000, unit: 'days' }],
+      [TIME_FIELD, 'equals', '2026-12-01'],
+    ];
+    for (const [field, operator, value] of refusals) {
+      expect(() => fields[field]!.compile(operator, value, {}), `${field} ${operator} ${JSON.stringify(value)}`).toThrow(FilterValueError);
+    }
+  });
+
+  it('a count bound that holds or fails for every reported device still requires a reported state', () => {
+    expect(render(fields['onedrive.driftCount']!.compile('greaterThanOrEquals', 0, {})).sql).toMatch(/^EXISTS \(/);
+    expect(render(fields['onedrive.driftCount']!.compile('lessThan', 0, {})).sql).toBe('FALSE');
+  });
+});

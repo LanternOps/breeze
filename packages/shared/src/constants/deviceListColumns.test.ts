@@ -38,6 +38,13 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'onedrive.signedIn',
+      'onedrive.filesOnDemandOn',
+      'onedrive.kfmRedirected',
+      'onedrive.mountedCount',
+      'onedrive.entitledCount',
+      'onedrive.driftCount',
+      'onedrive.lastReportedAt',
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
       expect(isDeviceListSortKey(key)).toBe(true);

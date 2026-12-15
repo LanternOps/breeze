@@ -68,6 +68,34 @@ export interface DeviceListPatchProjection {
   lastActivity: string | null;
 }
 
+/**
+ * `projections.onedrive` of a row: the device's reported OneDrive state
+ * (`onedrive_device_state`, one row per device), as the OneDrive page shows it.
+ * The `onedrive` projection takes no args. A device with no reported state has
+ * `reported: false` and every other field null.
+ */
+export interface DeviceListOneDriveProjection {
+  /** The device has reported a OneDrive state. */
+  reported: boolean;
+  signedIn: boolean | null;
+  filesOnDemandOn: boolean | null;
+  oneDriveVersion: string | null;
+  /** Known Folder Move folders the device reports. */
+  kfmFolders: number | null;
+  /** Of those, the folders reported as redirected. */
+  kfmRedirected: number | null;
+  /** At least one folder reported and every one redirected. */
+  kfmProtected: boolean | null;
+  /** Libraries mounted on the device. */
+  mountedCount: number | null;
+  /** Libraries the device's user is entitled to. */
+  entitledCount: number | null;
+  /** Mount drift entries. */
+  driftCount: number | null;
+  /** When the state was last reported (ISO 8601, UTC). */
+  lastReportedAt: string | null;
+}
+
 export interface DeviceListQuery {
   scope: { orgIds?: string[]; siteIds?: string[]; groupIds?: string[] };
   class: DeviceListClass; // W1a accepts 'agent' only; W3a1 adds the rest
