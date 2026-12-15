@@ -538,6 +538,8 @@ recording p50, p95, max, statement count and response bytes:
 | W6a: `patch` projection sorted by `patch.attention`, page 1, all orgs | p95 ≤ 600 ms, each statement under 500 ms |
 | W6a: filter `patch.failed greaterThan 0` with the count | p95 ≤ 600 ms |
 | W6a: site-restricted organization user, `ringId`, `patch.compliant equals false` | p95 ≤ 600 ms |
+| W6b: `securityStatus` projection sorted by `securityStatus.status desc`, page 1, all orgs | p95 ≤ 600 ms |
+| W6b: filter `securityStatus.passwordPolicyCompliant equals false` with the count | p95 ≤ 600 ms |
 
 `evaluateDeviceListBenchmark(results): { pass: boolean; misses: string[] }` pins these thresholds; the
 `.lib.test.ts` asserts each threshold fails one millisecond above.
@@ -1590,6 +1592,35 @@ table. Order and treatment (amended 2026-12-12, #13867):
 3. `security/{Encryption,Firewall,PasswordPolicy,Antivirus}Page`: one `securityStatus` API PR first
    (with recovery-key escrow for Encryption), then one PR per page. Today these pages filter and page
    in memory; on the list they filter and sort in SQL.
+
+   **As built (`securityStatus`, #13868).** `projections/securityStatus.ts` (the projection) and
+   `projections/securityStatusValues.ts` (its values in SQL); the shared shape is
+   `DeviceListSecurityStatusProjection`, the sort keys `DEVICE_LIST_SECURITY_STATUS_SORT_KEYS`. No args.
+   - Values: what `/security/encryption`, `/security/firewall`, `/security/password-policy` and
+     `/security/status` return for the device, the never-reported defaults included. The endpoints'
+     parsers (`routes/security/helpers.ts`) stay the definition; an integration test compares every value
+     with the endpoints' over a corpus of reports, for partner, organization, site-restricted and
+     out-of-scope callers. Not repeated: the firewall page's `profiles` and `rulesCount`, which are a
+     function of the OS and `firewallEnabled`, and `tpmPresent`, which no agent reports. One known
+     difference: a numeric string in hexadecimal, octal or binary reads as no value in SQL.
+   - Read permission: `devices:read`, which the list route and all four endpoints require. Escrow is a
+     yes/no, as the Encryption page shows it; no key column or id is read.
+   - Sort keys, all read over the matching devices in one pass: `status` and `riskLevel` (healthiest
+     first), `provider`, `realTimeProtection`, `threatsDetected`, `lastScanAt`, `definitionsUpdatedAt`,
+     `firewallEnabled`, `encryptionStatus`, `encryptionMethod`, `recoveryKeyEscrowed`,
+     `passwordPolicyCompliant`, `localAccounts`, `adminAccounts`.
+   - Filter fields: the same less the two dates, each one `EXISTS` or `NOT EXISTS` over the device's
+     report row. All are `deviceReported: true`: the agent reports them, escrowed keys included. The OS
+     select is the catalog's `osType`; the list search matches the device, not the provider name or the
+     device id that the Antivirus page's search also matches.
+   - Population: the endpoints list Quick Support devices and the list never does. For every
+     organization and partner caller, parked devices are in neither.
+
+   | Table | RLS shape | How the projection reaches it |
+   |---|---|---|
+   | `security_status` | org axis, forced; unique per device | `device_id = devices.id AND org_id = devices.org_id` |
+   | `device_recovery_keys` | org axis, forced | the same, `status = 'active'`, existence only |
+   | `devices` | org axis, forced | the base row; a posture sort joins the candidate's own row for its status |
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's

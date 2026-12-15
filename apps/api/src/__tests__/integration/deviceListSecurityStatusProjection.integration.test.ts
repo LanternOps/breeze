@@ -37,7 +37,7 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
-import { insertDevices, listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
+import { insertDevices, insertNetworkAssets, listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -49,17 +49,22 @@ type Row = { id: string; projections: { securityStatus: Value } };
 interface Client {
   list(body?: Record<string, unknown>): Promise<Response>;
   get(path: string): Promise<Response>;
+  post(path: string, body: unknown): Promise<Response>;
 }
+
+const withProjection = (body: Record<string, unknown> = {}) => listQuery({ include: [{ name: 'securityStatus' }], ...body });
+const where = (field: string, operator: string, value?: unknown) =>
+  ({ filter: { operator: 'AND' as const, conditions: [{ field, operator, value }] } });
 
 function client(token: string): Client {
   const headers = { Authorization: `Bearer ${token}` };
+  const post = (path: string, body: unknown) => Promise.resolve(app.request(path, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }));
   return {
-    list: (body = {}) => app.request('/devices/query', {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify(listQuery({ include: [{ name: 'securityStatus' }], ...body })),
-    }),
-    get: (path) => app.request(path, { headers }),
+    list: (body = {}) => post('/devices/query', withProjection(body)),
+    get: (path) => Promise.resolve(app.request(path, { headers })),
+    post,
   };
 }
 
@@ -381,13 +386,70 @@ describe('POST /devices/query: the securityStatus projection', () => {
     const c = await partnerClient(s.f.p1.id);
     const rows = await listRows(c);
     for (const [field, operator, value, matches] of FILTER_CASES) {
-      const got = (await listRows(c, { filter: { operator: 'AND', conditions: [{ field, operator, value }] } })).map((r) => r.id);
+      const got = (await listRows(c, where(field, operator, value))).map((r) => r.id);
       const expected = rows.filter((r) => matches(r.projections.securityStatus)).map((r) => r.id);
       expect({ field, operator, value, got: sorted(got) }).toEqual({ field, operator, value, got: sorted(expected) });
     }
     // Every case keeps some rows and drops some, except where the corpus has one value only.
     const kept = FILTER_CASES.map(([, , , m]) => rows.filter((r) => m(r.projections.securityStatus)).length);
     expect(kept.filter((n) => n > 0 && n < rows.length).length).toBeGreaterThan(FILTER_CASES.length - 4);
+  });
+
+  runDb('a filter or a sort adds no device: each caller gets only its own', async () => {
+    const callers: Array<[Client, string[]]> = [
+      [await partnerClient(s.f.p1.id), [...Object.values(s.corpus), s.siteA2, s.orgB]],
+      [await orgClient(s.f.p1.id, s.f.p1.orgA, [s.f.p1.siteA2]), [s.siteA2]],
+      [await orgClient(s.f.p1.id, s.f.p1.orgA, []), []],
+      [await partnerClient(s.f.p2.id), [s.otherPartner]],
+    ];
+    for (const [c, own] of callers) {
+      // Each pair of conditions splits the devices in two: together they are the caller's own, once each.
+      for (const [field, operator, value, opposite] of [
+        ['securityStatus.recoveryKeyEscrowed', 'equals', true, 'notEquals'],
+        ['securityStatus.status', 'equals', 'protected', 'notEquals'],
+        ['securityStatus.encryptionStatus', 'equals', 'unencrypted', 'notEquals'],
+        ['securityStatus.passwordPolicyCompliant', 'equals', true, 'notEquals'],
+      ] as const) {
+        const split = [...(await listRows(c, where(field, operator, value))), ...(await listRows(c, where(field, opposite, value)))].map((r) => r.id);
+        expect({ field, split: sorted(split) }).toEqual({ field, split: sorted(own) });
+      }
+      for (const key of ['securityStatus.recoveryKeyEscrowed', 'securityStatus.riskLevel', 'securityStatus.adminAccounts']) {
+        expect(sorted((await listRows(c, { sort: { key, dir: 'desc' } })).map((r) => r.id)), key).toEqual(sorted(own));
+      }
+    }
+  });
+
+  runDb('"select all matching" and the export use the same filter and order, and name the fields as device-reported', async () => {
+    const c = await partnerClient(s.f.p1.id);
+    const query = withProjection({ ...where('securityStatus.threatsDetected', 'greaterThan', 0), sort: { key: 'securityStatus.threatsDetected', dir: 'desc' } });
+    const targets = await c.post('/devices/query/targets', { query, excluded: [], action: 'run-script' });
+    expect(targets.status).toBe(200);
+    const resolution = await targets.json() as { eligibleIds: string[]; skipped: Record<string, number>; deviceReportedFields: string[] };
+    expect(resolution.deviceReportedFields).toEqual(['securityStatus.threatsDetected']);
+    // Every matching device is eligible or counted as skipped.
+    const matching = (await listRows(c, where('securityStatus.threatsDetected', 'greaterThan', 0))).map((r) => r.id);
+    expect(matching.length).toBeGreaterThan(resolution.eligibleIds.length - 1);
+    for (const id of resolution.eligibleIds) expect(matching).toContain(id);
+    expect(resolution.eligibleIds.length + Object.values(resolution.skipped).reduce((a, b) => a + b, 0)).toBe(matching.length);
+
+    const file = await c.post('/devices/query/export', { query, columns: ['hostname'] });
+    expect(file.status).toBe(200);
+    const lines = (await file.text()).replace(/^\uFEFF/, '').trim().split(/\r?\n/).map((line) => line.replace(/^"|"$/g, ''));
+    const order = (await listRows(c, { ...where('securityStatus.threatsDetected', 'greaterThan', 0), sort: { key: 'securityStatus.threatsDetected', dir: 'desc' } }))
+      .map((r) => (r as unknown as { hostname: string }).hostname);
+    expect(lines.slice(1)).toEqual(order);
+  });
+
+  runDb('a network row carries what an offline Linux device that never reported does, and sorts last both ways', async () => {
+    const [asset] = await insertNetworkAssets([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1 }]);
+    const [bare] = await insertDevices([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1, status: 'offline', osType: 'linux' }]);
+    const c = await partnerClient(s.f.p1.id);
+    for (const dir of ['asc', 'desc'] as const) {
+      const rows = await listRows(c, { class: 'all', sort: { key: 'securityStatus.threatsDetected', dir } });
+      expect(rows.at(-1)!.id).toBe(asset);
+      const value = (id: string) => rows.find((r) => r.id === id)!.projections.securityStatus;
+      expect(value(asset!)).toEqual(value(bare!));
+    }
   });
 
   runDb('a filter value of the wrong type or an operator the field does not take is a 400', async () => {
@@ -401,7 +463,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
       ['securityStatus.encryptionMethod', 'in', []],
       ['securityStatus.recoveryKeyEscrowed', 'isNull', undefined],
     ] as const) {
-      const res = await c.list({ filter: { operator: 'AND', conditions: [{ field, operator, value }] } });
+      const res = await c.list(where(field, operator, value));
       expect({ field, operator, status: res.status }).toEqual({ field, operator, status: 400 });
     }
     // Without the projection in include the field is unknown.
