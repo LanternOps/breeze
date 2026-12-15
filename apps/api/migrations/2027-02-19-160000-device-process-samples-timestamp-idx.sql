@@ -18,8 +18,8 @@
 --   btree                342,673        0.04 s       158 MB
 --
 -- The refilled BRIN matched 878,931 heap pages to find the last 1,278 rows. A
--- btree batch seeks straight to the expired rows. The sample interval is 3 minutes, so
--- the extra index entry is one insert per device per 3 minutes.
+-- btree batch seeks straight to the expired rows. The default sample interval is
+-- 3 minutes, so the index takes one insert per device per 3 minutes.
 --
 -- CREATE INDEX CONCURRENTLY: agents insert into this table continuously.
 -- IF NOT EXISTS keeps re-application a no-op. An interrupted CONCURRENTLY build

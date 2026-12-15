@@ -432,7 +432,7 @@ Breeze Assist becomes a first-class app for the people at managed computers. End
 
 ## Migrations
 
-- `2027-02-19-140000-device-process-samples-timestamp-idx.sql` (#14166): builds a btree index on `device_process_samples ("timestamp")` with `CREATE INDEX CONCURRENTLY`, so agents keep reporting during the build. It reads the whole table once: about 15 seconds for 7.4 million rows (9.6 GB) on a fast local disk, longer on slow storage, and the index took 158 MB there. If the build is interrupted, drop the index with `DROP INDEX CONCURRENTLY device_process_samples_timestamp_idx` and start again.
+- `2027-02-19-160000-device-process-samples-timestamp-idx.sql` (#14166): builds a btree index on `device_process_samples ("timestamp")` with `CREATE INDEX CONCURRENTLY`, so agents keep reporting during the build. It reads the whole table once: about 15 seconds for 7.4 million rows (9.6 GB) on a fast local disk, longer on slow storage, and the index took 158 MB there. If the build is interrupted, drop the index with `DROP INDEX CONCURRENTLY device_process_samples_timestamp_idx` and start again.
 
 - `2027-02-19-110000-ai-agents-tool-capabilities-chosen.sql` (#13236 W02): adds `ai_agents.tool_capabilities_chosen text[] NOT NULL DEFAULT '{}'`. DDL only, writes no rows, idempotent. Excluded from tenant data exports.
 
