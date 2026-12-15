@@ -653,22 +653,24 @@ export default function ReportPreview({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  aria-label={t('common:actions.previousPage')}
                   onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                   disabled={currentPage === 1}
                   className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-50"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <span className="px-3 text-sm">
                   {t('reports.reportPreview.pagination.page', { current: currentPage, total: totalPages })}
                 </span>
                 <button
                   type="button"
+                  aria-label={t('common:actions.nextPage')}
                   onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                   disabled={currentPage === totalPages}
                   className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-50"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
