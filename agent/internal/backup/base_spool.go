@@ -251,6 +251,10 @@ func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider
 // A full workspace already reports its run directory (extsort). A full
 // manifest staging volume reports manifestsource's own directory, or, for a
 // bare ENOSPC from a provider write, no path at all.
+type baseStagingError struct{ error }
+
+func (e baseStagingError) Unwrap() error { return e.error }
+
 func baseDiskError(err error) error {
 	switch {
 	case err == nil:
@@ -258,9 +262,9 @@ func baseDiskError(err error) error {
 	case errors.Is(err, extsort.ErrDiskFull):
 		return err
 	case strings.HasPrefix(err.Error(), "disk_full: "):
-		return fmt.Errorf("%w: base manifest staging: %s; nothing was published and the next run resumes", extsort.ErrDiskFull, strings.TrimPrefix(err.Error(), "disk_full: "))
+		return baseStagingError{fmt.Errorf("%w: base manifest staging: %s; nothing was published and the next run resumes", extsort.ErrDiskFull, strings.TrimPrefix(err.Error(), "disk_full: "))}
 	case extsort.IsFull(err):
-		return fmt.Errorf("%w: the base manifest download ran out of local disk space; nothing was published and the next run resumes", extsort.ErrDiskFull)
+		return baseStagingError{fmt.Errorf("%w: the base manifest download ran out of local disk space; nothing was published and the next run resumes", extsort.ErrDiskFull)}
 	}
 	return nil
 }

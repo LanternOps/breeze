@@ -1307,7 +1307,7 @@ func TestStreamingPreflightAndManifestFailure(t *testing.T) {
 			provider := &parityStore{mockProvider: newMockProvider()}
 			free := func(string) (uint64, uint64, error) {
 				if stage == "projection" {
-					return (1 << 30) + 500, 1 << 32, nil
+					return (1<<32)/50 + 500, 1 << 32, nil
 				}
 				if len(provider.puts) > 0 {
 					return 0, 1 << 32, nil
@@ -1421,6 +1421,22 @@ func TestStreamPublishParity(t *testing.T) {
 	defer setUploadConcurrencyForTest(1)()
 	dir := t.TempDir()
 	local := createTempFile(t, dir, "live", "data")
+	// Exercise publication via the selector as well as the synthetic cases
+	// below, which inject records that cannot be represented by a live walk.
+	for _, mode := range []string{"", "cached", "resume", "adopt", "legacy", "attested"} {
+		t.Run("production_"+mode, func(t *testing.T) {
+			roots := []string{local}
+			if mode == "cached" {
+				roots = append(roots, createTempFile(t, t.TempDir(), "other", "data"))
+			}
+			var pair resultPair
+			want := traceRun(t, roots, mode, -1, &pair)
+			got := traceRun(t, roots, mode, 4096, &pair)
+			if !reflect.DeepEqual(want, got) {
+				t.Fatal("production publication differs")
+			}
+		})
+	}
 	first := backupFile{sourcePath: local, snapshotPath: "a", size: 4, modTime: time.Unix(10, 0)}
 	lost := backupFile{sourcePath: filepath.Join(dir, "lost"), snapshotPath: "z", size: 4}
 	for _, state := range []string{"shared", "cached", "source gone", "retained", "refused", "skipped"} {
