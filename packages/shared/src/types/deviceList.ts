@@ -1,4 +1,5 @@
 import type { FilterConditionGroup } from './filters';
+import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -66,6 +67,37 @@ export interface DeviceListPatchProjection {
   lastScannedAt: string | null;
   /** The later of lastInstalledAt and lastScannedAt (ISO 8601, UTC). */
   lastActivity: string | null;
+}
+
+/** Args of the `admission` projection: the reviewed device group whose review list the rows' states come from. */
+export interface DeviceListAdmissionProjectionArgs {
+  groupId: string;
+}
+
+/**
+ * `projections.admission` of a row: the device in the group's review list
+ * (`GET /groups/:id/admissions`). `state` is null, and nothing else is set, for
+ * a device that is not in it, and for every device when the caller has no
+ * review list for the group.
+ */
+export interface DeviceListAdmissionProjection {
+  state: GroupAdmissionState | null;
+  decidedBy: { id: string; name: string } | null;
+  decidedAt: string | null;
+  /** The group's rule matches the device now. */
+  ruleMatches: boolean;
+  /** The group's `filter_revision` the state was read at: send it back with a decision. */
+  groupRevision: number | null;
+}
+
+/** One device an admission decision was resolved to, with what a person checks before deciding (`POST /devices/query/targets`). */
+export interface DeviceListReviewTarget {
+  id: string;
+  name: string;
+  orgName: string;
+  siteName: string | null;
+  enrolledAt: string | null;
+  state: GroupAdmissionState;
 }
 
 export interface DeviceListQuery {
