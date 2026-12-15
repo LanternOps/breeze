@@ -103,7 +103,7 @@ async function insertDevice(
 function mountRoutes(orgId: string, agentId: string): Hono {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('agent', { orgId, agentId, role: 'agent' } as never);
+    c.set('agent', { orgId, agentId, partnerId: null, role: 'agent' } as never);
     await next();
   });
   app.route('/agents', patchesRoutes);
@@ -118,10 +118,10 @@ function request(app: Hono, path: string, body: unknown): Promise<Response> {
   }));
 }
 
-/** One agent request in its own request transaction, as agentAuthMiddleware runs it. */
+/** One agent report, as agentAuthMiddleware passes it on: the route opens its own contexts (#13958). */
 function report(orgId: string, agentId: string, path: string, body: unknown): Promise<Response> {
   const app = mountRoutes(orgId, agentId);
-  return withDbAccessContext(agentRequestContext(orgId), () => request(app, `/agents/${agentId}${path}`, body));
+  return request(app, `/agents/${agentId}${path}`, body);
 }
 
 function uniqueKey(label: string): string {
@@ -254,9 +254,9 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     const before = await catalogRow(key);
     expect(before).not.toBeNull();
 
-    // The second device reports the same, unchanged patch. Its request
-    // transaction is held open after the handler returns, as the agent request
-    // transaction is until the whole request commits.
+    // The second device reports the same, unchanged patch. An outer context,
+    // which the route's own context joins, keeps the report's transaction open
+    // after the handler returns, so the probe runs while it is uncommitted.
     let finishRequest!: () => void;
     const held = new Promise<void>((resolve) => { finishRequest = resolve; });
     let handlerDone!: (res: Response) => void;
