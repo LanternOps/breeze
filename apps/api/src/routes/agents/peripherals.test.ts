@@ -131,14 +131,13 @@ describe('agent peripheral ingest', () => {
     vi.clearAllMocks();
     app = new Hono();
     app.use('*', async (c: any, next: any) => {
-      c.set('agent', { orgId: 'org-1', agentId: 'agent-1', role: 'agent' });
+      c.set('agent', { deviceId: 'device-1', orgId: 'org-1', agentId: 'agent-1', role: 'agent' });
       await next();
     });
     app.route('/agents', peripheralRoutes);
   });
 
   it('rejects policy IDs outside device org scope', async () => {
-    mockDeviceLookup({ id: 'device-1', orgId: 'org-1', hostname: 'host-1' });
     mockPolicyLookup([]);
 
     const res = await app.request('/agents/agent-1/peripherals/events', {
@@ -164,8 +163,8 @@ describe('agent peripheral ingest', () => {
   });
 
   it('reports deduplicated count when onConflictDoNothing skips duplicates', async () => {
-    mockDeviceLookup({ id: 'device-1', orgId: 'org-1', hostname: 'host-1' });
     mockPolicyLookup([{ id: '11111111-1111-1111-1111-111111111111' }]);
+    mockDeviceLookup({ id: 'device-1', orgId: 'org-1', hostname: 'host-1' });
 
     vi.mocked(db.insert).mockReturnValue({
       values: vi.fn().mockReturnValue({
@@ -225,7 +224,7 @@ describe('agent peripheral ingest', () => {
     // Agent has orgId 'org-A' but device belongs to 'org-B'
     const orgMismatchApp = new Hono();
     orgMismatchApp.use('*', async (c: any, next: any) => {
-      c.set('agent', { orgId: 'org-A', agentId: 'agent-1', role: 'agent' });
+      c.set('agent', { deviceId: 'device-1', orgId: 'org-A', agentId: 'agent-1', role: 'agent' });
       await next();
     });
     orgMismatchApp.route('/agents', peripheralRoutes);
@@ -343,7 +342,7 @@ describe('peripheral-event ingest — daily budget per device', () => {
     vi.mocked(db.select).mockReturnValue(storedEventsLookup([]));
     app = new Hono();
     app.use('*', async (c: any, next: any) => {
-      c.set('agent', { orgId: 'org-1', agentId: 'agent-1', role: 'agent' });
+      c.set('agent', { deviceId: 'device-1', orgId: 'org-1', agentId: 'agent-1', role: 'agent' });
       await next();
     });
     app.route('/agents', peripheralRoutes);
@@ -382,7 +381,6 @@ describe('peripheral-event ingest — daily budget per device', () => {
     const limit = (mod as Record<string, unknown>).PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY;
     expect(typeof limit).toBe('number');
     quota.counters.set(deviceRowsKey(), limit as number);
-    mockDeviceLookup({ id: 'device-1', orgId: 'org-1', hostname: 'host-1' });
     mockInsert([{ id: 'inserted-1' }]);
 
     const res = await app.request('/agents/agent-1/peripherals/events', {
@@ -400,7 +398,6 @@ describe('peripheral-event ingest — daily budget per device', () => {
     const mod = await import('./peripherals');
     const limit = (mod as Record<string, unknown>).PERIPHERAL_EVENTS_MAX_ROWS_PER_DEVICE_PER_DAY as number;
     quota.counters.set(deviceRowsKey(), limit);
-    mockDeviceLookup({ id: 'device-1', orgId: 'org-1', hostname: 'host-1' });
     mockInsert([]);
 
     const res = await app.request('/agents/agent-1/peripherals/events', {

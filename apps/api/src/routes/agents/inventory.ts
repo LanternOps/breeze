@@ -44,40 +44,7 @@ inventoryRoutes.put('/:id/hardware', bodyLimit({ maxSize: 5 * 1024 * 1024, onErr
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
 
-  const [device] = await db
-    .select()
-    .from(devices)
-    .where(eq(devices.agentId, agentId))
-    .limit(1);
-
-  if (!device) {
-    return c.json({ error: 'Device not found' }, 404);
-  }
-
-  // Capture the prior warranty-relevant identity so we can detect the
-  // empty -> populated transition after the upsert. Warranty sync at
-  // enrollment time runs before the first inventory report, so it hits the
-  // "no serial/manufacturer" early-return and skips; nothing re-fires it once
-  // hardware arrives, leaving the device with no warranty row until the next
-  // 6-hour batch sweep or a manual refresh (issue #1732).
-  //
-  // #13916: the same read also returns every column a dynamic group rule can
-  // use (HARDWARE_GROUP_FILTER_COLUMNS), so the report can tell which of them
-  // it changes without a statement of its own.
-  const [priorHw] = await db
-    .select({
-      manufacturer: deviceHardware.manufacturer,
-      model: deviceHardware.model,
-      serialNumber: deviceHardware.serialNumber,
-      cpuModel: deviceHardware.cpuModel,
-      cpuCores: deviceHardware.cpuCores,
-      ramTotalMb: deviceHardware.ramTotalMb,
-      diskTotalGb: deviceHardware.diskTotalGb,
-      gpuModel: deviceHardware.gpuModel,
-    } satisfies Record<HardwareGroupFilterColumn, unknown>)
-    .from(deviceHardware)
-    .where(eq(deviceHardware.deviceId, device.id))
-    .limit(1);
+  const agent = c.get('agent');
 
   // #5351: the optional `memory` block is pulled out BEFORE the upsert (the
   // hardware columns are spread from the body) and validated on its own. An
@@ -93,22 +60,68 @@ inventoryRoutes.put('/:id/hardware', bodyLimit({ maxSize: 5 * 1024 * 1024, onErr
     } else {
       const issues = parsed.error.issues.slice(0, 3)
         .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ');
-      console.warn(`[agents.hardware] ignored invalid memory block for device ${device.id}: ${issues}`);
+      console.warn(`[agents.hardware] ignored invalid memory block for device ${agent.deviceId}: ${issues}`);
     }
   }
 
-  // One short transaction: the hardware upsert, the memory_* summary columns
-  // and the per-slot rows commit together (services/inventoryChildSync.ts).
-  await db.transaction((tx) => writeHardwareReport(tx, device, hardware, memory, new Date()));
+  // Self-managed (#13958): one short org-scoped context around the device
+  // read, the prior-row read and the write. Everything below it runs once
+  // that transaction has committed and its connection is back in the pool.
+  const saved = await withDbAccessContext(agentOrgDbContext(agent), async () => {
+    const [device] = await db
+      .select()
+      .from(devices)
+      .where(eq(devices.agentId, agentId))
+      .limit(1);
+
+    if (!device) {
+      return null;
+    }
+
+    // Capture the prior warranty-relevant identity so we can detect the
+    // empty -> populated transition after the upsert. Warranty sync at
+    // enrollment time runs before the first inventory report, so it hits the
+    // "no serial/manufacturer" early-return and skips; nothing re-fires it once
+    // hardware arrives, leaving the device with no warranty row until the next
+    // 6-hour batch sweep or a manual refresh (issue #1732).
+    //
+    // #13916: the same read also returns every column a dynamic group rule can
+    // use (HARDWARE_GROUP_FILTER_COLUMNS), so the report can tell which of them
+    // it changes without a statement of its own.
+    const [priorHw] = await db
+      .select({
+        manufacturer: deviceHardware.manufacturer,
+        model: deviceHardware.model,
+        serialNumber: deviceHardware.serialNumber,
+        cpuModel: deviceHardware.cpuModel,
+        cpuCores: deviceHardware.cpuCores,
+        ramTotalMb: deviceHardware.ramTotalMb,
+        diskTotalGb: deviceHardware.diskTotalGb,
+        gpuModel: deviceHardware.gpuModel,
+      } satisfies Record<HardwareGroupFilterColumn, unknown>)
+      .from(deviceHardware)
+      .where(eq(deviceHardware.deviceId, device.id))
+      .limit(1);
+
+    // One short transaction: the hardware upsert, the memory_* summary columns
+    // and the per-slot rows commit together (services/inventoryChildSync.ts).
+    await db.transaction((tx) => writeHardwareReport(tx, device, hardware, memory, new Date()));
+    return { device, priorHw };
+  });
+
+  if (!saved) {
+    return c.json({ error: 'Device not found' }, 404);
+  }
+  const { device, priorHw } = saved;
 
   // #13916: dynamic groups on hardware.* fields. Only the fields whose value
   // this report changed, and nothing at all for an unchanged report (the
-  // usual case). The request goes to Redis only after the request's
-  // transaction commits; a failed enqueue is logged and reported there and
-  // never fails the report. As for the other inventory writers, a request
-  // lost that way is not retried by later identical reports: the device's
-  // groups catch up on the next value change or a full evaluation of the
-  // group (a save or a refresh).
+  // usual case). The write has committed by now, so the request goes to Redis
+  // at once; a failed enqueue is logged and reported there and never fails the
+  // report. As for the other inventory writers, a request lost that way
+  // is not retried by later identical reports: the device's groups catch up on
+  // the next value change or a full evaluation of the group (a save or a
+  // refresh).
   const changedHardwareFields = changedHardwareFilterFields(priorHw, hardware);
   if (changedHardwareFields.length > 0) {
     requestDeviceGroupReevaluationAfterCommit({
@@ -121,9 +134,9 @@ inventoryRoutes.put('/:id/hardware', bodyLimit({ maxSize: 5 * 1024 * 1024, onErr
   }
 
   // #8318 §7.3: a report that carries hardware evidence may reveal (or
-  // upgrade) a probable reinstall. Registered to run only once the request's
-  // transaction has COMMITTED, so the search sees this report's values; it
-  // runs in its own system contexts and never throws.
+  // upgrade) a probable reinstall. The write above has COMMITTED, so the
+  // search starts at once and sees this report's values; it runs in its own
+  // system contexts and never throws.
   if (shouldDetectAfterHardwareReport(hardware, device)) {
     runAfterDbContextCommit('reinstall-candidates', () =>
       detectReinstallCandidates({ sourceDeviceId: device.id, trigger: 'hardware_report' }));
