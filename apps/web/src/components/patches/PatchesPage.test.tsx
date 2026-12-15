@@ -17,6 +17,8 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  // No /users/me answer: canManagePartnerWide is absent, so writes stay enabled (#14047).
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }),
 }));
 
 // Mutable org-shell state so individual tests can model an org-scoped user

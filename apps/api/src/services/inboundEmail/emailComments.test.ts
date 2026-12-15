@@ -7,6 +7,9 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
+const touchMock = vi.hoisted(() => vi.fn());
+vi.mock('../ticketReplyActivity', () => ({ touchTicketForPublicReply: touchMock }));
+
 const replyMock = vi.hoisted(() => vi.fn());
 const { insertReturningMock, selectLimitMock, announceMock, noteActivity } = vi.hoisted(() => ({
   insertReturningMock: vi.fn(),
@@ -57,6 +60,13 @@ describe('insertEmailAuthoredComment', () => {
       { id: 'comment-1', originPrincipalKind: 'user', originPrincipalId: null },
     ]);
     selectLimitMock.mockResolvedValue([{ orgId: ORG_ID }]);
+  });
+
+  it.each([true, false])('#14083: touches the email ticket with emitEvent=%s', async (emitEvent) => {
+    await insertEmailAuthoredComment({
+      ticketId: TICKET_ID, authorRole: 'requester', authorName: 'Jane', content: 'Reply', emitEvent,
+    });
+    expect(touchMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), TICKET_ID);
   });
 
   // #8326 / #4176 W02: a customer's emailed reply raises the inbound event and

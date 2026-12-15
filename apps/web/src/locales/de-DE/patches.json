@@ -352,6 +352,10 @@
     "title": "Patch-Management",
     "description": "Updateringe, Freigaben, Compliance und Patch-Bereitstellungen verwalten.",
     "ringScopeHint": "Updateringe werden auf Partnerebene verwaltet",
+    "partnerWideAccess": {
+      "approvals": "Zum Genehmigen, Ablehnen oder Zurückstellen von Patches ist Zugriff auf alle Organisationen erforderlich.",
+      "rings": "Zum Erstellen, Bearbeiten oder Löschen von Updateringen ist Zugriff auf alle Organisationen erforderlich."
+    },
     "loadingRings": "Updateringe werden geladen...",
     "tabs": {
       "compliance": "Compliance",

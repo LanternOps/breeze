@@ -175,6 +175,17 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
     expect(await outboxRowsFor(s.ticketId)).toEqual([]);
   }, T);
 
+  runDb('#14083: the reply moves the ticket updated time', async () => {
+    const s = await seed();
+    await all(sql`UPDATE tickets SET updated_at = now() - interval '1 hour' WHERE id = ${s.ticketId}::uuid`);
+    const updatedAt = async () =>
+      (await all<{ at: string }>(sql`SELECT updated_at::text AS at FROM tickets WHERE id = ${s.ticketId}::uuid`))[0]!.at;
+    const before = await updatedAt();
+
+    expect((await postComment(s, s.ticketId, 'Still broken this morning')).status).toBe(201);
+    expect(await updatedAt() > before).toBe(true);
+  }, T);
+
   runDb('writes ticket.commented then ticket.requester_replied and emits the inbound event', async () => {
     const s = await seed();
     const res = await postComment(s, s.ticketId, 'Still broken after the restart');

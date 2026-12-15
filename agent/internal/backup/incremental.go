@@ -2,13 +2,12 @@ package backup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"strings"
 
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -160,18 +159,16 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 	if att.ManifestKey != manifestKey {
 		return nil, fmt.Sprintf("%s: the base attestation names %q, not %q", BaseFallbackKeyMismatch, att.ManifestKey, manifestKey)
 	}
-	tempFile, err := os.CreateTemp("", "base-manifest-*.json")
+	// Compared before decoding: nothing in bytes the server did not attest
+	// is interpreted.
+	src, err := manifestsource.OpenManifest(provider, baseSnapshotID, manifestsource.Options{Key: manifestKey, Expected: &providers.UploadDigest{Size: att.ManifestSize, SHA256: att.ManifestSHA256}})
 	if err != nil {
-		return nil, fmt.Sprintf("failed to create temp file for base manifest: %v", err)
-	}
-	tempPath := tempFile.Name()
-	_ = tempFile.Close()
-	// Best-effort: tempPath is an OS temp file already read (or about to
-	// fail trying) — a leftover on Remove failure is harmless temp-dir
-	// clutter, not a correctness issue worth surfacing.
-	defer func() { _ = os.Remove(tempPath) }()
-
-	if err := provider.Download(manifestKey, tempPath); err != nil {
+		if errors.Is(err, manifestsource.ErrRootMismatch) {
+			return nil, fmt.Sprintf("%s: base %v", BaseFallbackAttestationMismatch, err)
+		}
+		if errors.Is(err, manifestsource.ErrInvalid) {
+			return nil, fmt.Sprintf("failed to decode base manifest %s: manifest_v4_invalid (%s)", manifestKey, manifestsource.Kind(err))
+		}
 		// Deliberately do NOT format the provider error's message (%v/
 		// .Error()) into this reason: it is logged verbatim by the caller
 		// (backup.go), and a storage-provider error can echo back request/
@@ -186,18 +183,20 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 		}
 		return nil, fmt.Sprintf("failed to download server-selected base manifest %s (%T)", manifestKey, err)
 	}
-	data, err := os.ReadFile(tempPath)
-	if err != nil {
-		return nil, fmt.Sprintf("failed to read downloaded base manifest: %v", err)
-	}
-	// Compared before decoding: nothing in bytes the server did not attest
-	// is interpreted.
-	if got := digestBytes(data); got.Size != att.ManifestSize || got.SHA256 != att.ManifestSHA256 {
-		return nil, fmt.Sprintf("%s: base manifest %s is %d bytes with SHA-256 %s, attested as %d bytes with %s",
-			BaseFallbackAttestationMismatch, manifestKey, got.Size, got.SHA256, att.ManifestSize, att.ManifestSHA256)
-	}
+	defer src.Close()
 	var candidate Snapshot
-	if err := json.Unmarshal(data, &candidate); err != nil {
+	if err := manifestsource.Decode(src, &candidate, &candidate.Files); err != nil {
+		if errors.Is(err, manifestsource.ErrInvalid) {
+			return nil, fmt.Sprintf("failed to decode base manifest %s: manifest_v4_invalid (%s)", manifestKey, manifestsource.Kind(err))
+		}
+		if src.Format == "v4" {
+			// Segment transport failures can include signed URLs. Log only the kind.
+			kind := manifestsource.Kind(err)
+			if kind == "" {
+				kind = "decode"
+			}
+			return nil, fmt.Sprintf("failed to decode base manifest %s: %s", manifestKey, kind)
+		}
 		return nil, fmt.Sprintf("failed to decode base manifest %s: %v", manifestKey, err)
 	}
 	if candidate.ID != baseSnapshotID {
