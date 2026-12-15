@@ -1,4 +1,5 @@
-import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, useStartChat } from "./startChat/useStartChat";
+import { useStartChat } from "./startChat/useStartChat";
+import { DeviceActionMenuItems } from "./DeviceActionMenuItems";
 import { Fragment, useMemo, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { usePermissions } from "../../lib/permissions";
 import { ENABLE_ENDPOINT_MESSAGING } from "../../lib/featureFlags";
@@ -14,13 +15,7 @@ import {
   MoreHorizontal,
   MoreVertical,
   Filter,
-  Terminal,
-  FileCode,
-  RotateCcw,
-  Pencil,
-  Shield,
   Trash2,
-  Zap,
   Network,
   Package,
   Cpu,
@@ -29,7 +24,6 @@ import {
   BatteryWarning,
   Plug,
   Link2,
-  MapPin,
   Download,
 } from "lucide-react";
 import type {
@@ -65,15 +59,11 @@ import ConnectDesktopButton, { type RemoteToolOption } from "../remote/ConnectDe
 // premise got copied three times (DeviceActions -> row menu -> bulk bar). The
 // verified API contract lives next to it — read that before changing this.
 import {
-  actionGateHint,
   BULK_GROUP_MEMBERSHIP_CAP,
   BULK_SITE_MOVE_CAP,
   bulkGroupMembershipBlock,
   bulkMoveSiteBlock,
   classifyBulkSelection,
-  isCommandQueueable,
-  notOnlineTitle,
-  notQueueableTitle,
 } from "./bulkActionGating";
 import { widthPercentClass, formatUptime } from "@/lib/utils";
 import { formatLastSeen } from "@/lib/formatTime";
@@ -182,8 +172,7 @@ export type OSType = "windows" | "macos" | "linux";
 export type WarrantyStatus = "active" | "expiring" | "expired" | "unknown" | "subscription_active";
 
 /**
- * Server-decided Wake-on-LAN button availability (#10838). The client only
- * honours an explicit `show: false`; an absent field (older API) keeps Wake.
+ * Row menus require a server answer before offering Wake-on-LAN.
  */
 export type WakeAvailability = {
   show: boolean;
@@ -199,11 +188,6 @@ export type WakeAvailability = {
  * scrolled out of reach. Same treatment as `ListTable` on the new list.
  */
 const PINNED_ACTIONS = "sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]";
-
-/** Wake is offered unless the server said otherwise. */
-export function wakeAllowedByServer(device: { wakeAvailability?: WakeAvailability }): boolean {
-  return device.wakeAvailability?.show !== false;
-}
 
 /**
  * Presentation-level discriminator for the unified Devices list (#1322, #4622).
@@ -724,37 +708,6 @@ const statusFullLabelKeys: Record<DeviceStatus, string> = {
   unknown: "deviceList.statuses.full.unknown",
 };
 
-// Row-menu action gating (#2426). Two categories, and conflating them is the
-// bug this fixes. In THIS menu the members are:
-//
-//   LIVE SESSION — Remote Terminal. Hands off a socket, so it needs an
-//   actively-connected agent. `terminalWs` (and its desktop/tunnel siblings)
-//   reject anything but `online` with "Device is not online".
-//   → gate on `status !== 'online'`.
-//
-//   QUEUED COMMAND — Run Script, Reboot. Inserted as a `device_commands` row
-//   with `status:'pending'` (no TTL) and claimed on the agent's NEXT
-//   poll/heartbeat. The only status the API refuses is `decommissioned`:
-//   `routes/devices/commands.ts` (:89, :157, :268, :437) and the shared
-//   `executeScriptOnDevices` service (`services/scriptExecution.ts:118`, which
-//   drops `status === 'decommissioned'` devices from the target set and returns
-//   `status:'queued'` for the rest). Running a script against an OFFLINE device
-//   is a working, intentional feature: it executes on reconnect. Gating a
-//   queued command on `!== 'online'` does not prevent a doomed request, it
-//   REMOVES that capability.
-//   → gate on `status === 'decommissioned'` (an agent-less machine that can
-//     never claim the command).
-//
-// Reboot is a queued command like Run Script, so it uses `isCommandQueueable`
-// too: rebooting an offline box on reconnect is a working feature, not a doomed
-// request.
-//
-// NOT yet aligned: DeviceActions.tsx (device detail page) still gates Reboot on
-// `!== 'online'`, so the detail page remains stricter than this menu.
-//
-// The tooltip helpers live in bulkActionGating.ts beside `isCommandQueueable`,
-// so the row menu and the grid card render the same reason for the same status.
-
 // Cap visible tag chips per row; the rest collapse into a +N chip, with the
 // full comma-joined list on the cell's title attribute (same overflow trick
 // as the status pill). Keeps row height and column width bounded.
@@ -1025,15 +978,12 @@ export default function DeviceList({
   };
   const { can } = usePermissions();
   const startChat = useStartChat();
-  const canStartChat = useCanStartChat();
   const canSendMessage = ENABLE_ENDPOINT_MESSAGING && can("endpoint_messages", "send"); // UX gate; POST /endpoint-messages requires endpoint_messages.send; #8968: hidden until the build enables messaging
   const canWake = can("devices", "execute"); // UX gate; POST /devices/:id/commands requires devices.execute
   // UX gate; PATCH /devices/:id and POST /devices/bulk/site (#9796) both require devices.write (+ MFA).
   const canMoveSite = can("devices", "write");
   // UX gate; POST /device-groups/:id/devices and .../devices/remove (#9866) require devices.write (+ MFA).
   const canEditGroupMembership = can("devices", "write");
-  // UX gate; the terminal session (routes/remote) requires remote.access.
-  const canRemoteTerminal = can("remote", "access");
   // Use provided timezone or browser default
   const effectiveTimezone =
     timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -3943,233 +3893,12 @@ export default function DeviceList({
                                   }}
                                   className="z-50 w-48 rounded-md border bg-card shadow-lg"
                                 >
-                                  {/* Live session — needs a connected agent. */}
-                                  {canRemoteTerminal && (
-                                    <button
-                                      type="button"
-                                      disabled={device.status !== "online"}
-                                      title={notOnlineTitle(
-                                        device.status,
-                                        t,
-                                      )}
-                                      aria-describedby={
-                                        device.status !== "online"
-                                          ? `device-${device.id}-action-gate-hint`
-                                          : undefined
-                                      }
-                                      onClick={() => {
-                                        onAction?.("terminal", device);
-                                        setRowMenuOpenId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                                    >
-                                      <Terminal className="h-4 w-4" />
-                                      {t("deviceList.remoteTerminal")}{" "}
-                                    </button>
-                                  )}
-                                  {/* Queued command — an offline device runs it
-                                      on reconnect, so only a decommissioned
-                                      (agent-less) device is refused. */}
-                                  <button
-                                    type="button"
-                                    disabled={!isCommandQueueable(device.status)}
-                                    title={notQueueableTitle(
-                                      device.status,
-                                      t,
-                                    )}
-                                    aria-describedby={
-                                      !isCommandQueueable(device.status)
-                                        ? `device-${device.id}-action-gate-hint`
-                                        : undefined
-                                    }
-                                    onClick={() => {
-                                      onAction?.("run-script", device);
-                                      setRowMenuOpenId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                                  >
-                                    <FileCode className="h-4 w-4" />
-                                    {t("deviceList.runScript")}{" "}
-                                  </button>
-                                  {canStartChat && device.status !== "decommissioned" && (
-                                    <StartChatMenuItem
-                                      gate={startChat.gateFor(device.id)}
-                                      onSelect={() => {
-                                        startChat.open(startChatDeviceFrom(device));
-                                        setRowMenuOpenId(null);
-                                      }}
-                                    />
-                                  )}
-                                  {/* Reboot is ALSO a queued command, so it is
-                                      gated like Run Script: the API refuses only
-                                      decommissioned, and an offline box reboots
-                                      on reconnect. */}
-                                  <button
-                                    type="button"
-                                    disabled={!isCommandQueueable(device.status)}
-                                    title={notQueueableTitle(
-                                      device.status,
-                                      t,
-                                    )}
-                                    aria-describedby={
-                                      !isCommandQueueable(device.status)
-                                        ? `device-${device.id}-action-gate-hint`
-                                        : undefined
-                                    }
-                                    onClick={() => {
-                                      onAction?.("reboot", device);
-                                      setRowMenuOpenId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                                  >
-                                    <RotateCcw className="h-4 w-4" />
-                                    {t("deviceList.reboot")}{" "}
-                                  </button>
-                                  {canWake && device.status === "offline" && wakeAllowedByServer(device) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        onAction?.("wake", device);
-                                        setRowMenuOpenId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                                      title={t(
-                                        "deviceList.sendAWakeOnLanPacket",
-                                      )}
-                                    >
-                                      <Zap className="h-4 w-4" />
-                                      {t("deviceList.wake")}{" "}
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onAction?.("edit-details", device);
-                                      setRowMenuOpenId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                    {t("deviceList.editDetails")}{" "}
-                                  </button>
-                                  {/* #9796: a site move is a DB write, not an
-                                      agent command — not gated on status (the
-                                      API refuses none). Agent rows only: this
-                                      menu never renders for network/manual. */}
-                                  {canMoveSite && (
-                                    <button
-                                      type="button"
-                                      data-testid="device-row-move-site"
-                                      onClick={() => {
-                                        onAction?.("move-site", device);
-                                        setRowMenuOpenId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                                    >
-                                      <MapPin className="h-4 w-4" />
-                                      {t("deviceList.moveToSite")}
-                                    </button>
-                                  )}
-                                  {/* #4936: maintenance mode was reachable only
-                                      through Bulk Actions, so acting on ONE
-                                      device meant ticking its checkbox and
-                                      opening a bulk menu. This dispatches the
-                                      same `maintenance` action the page already
-                                      handled — a per-device POST for one id.
-
-                                      Gating: maintenance is a DB flag, not an
-                                      agent command, so it is NOT gated on
-                                      `online` (bulkActionGating.ts lists
-                                      `maintenance-*` as intentionally ungated) —
-                                      suppressing monitoring on a box that has
-                                      already gone dark is the point of it. The
-                                      API does refuse a REMOVED device
-                                      (commands.ts: "Cannot change maintenance
-                                      mode for a decommissioned device"), which
-                                      is exactly the set `isCommandQueueable`
-                                      excludes, so the shared predicate and its
-                                      tooltip are correct here rather than
-                                      borrowed (#3994: no surface should offer an
-                                      action the API rejects). */}
-                                  <button
-                                    type="button"
-                                    data-testid={`device-${device.id}-action-maintenance`}
-                                    disabled={!isCommandQueueable(device.status)}
-                                    title={notQueueableTitle(device.status, t)}
-                                    aria-describedby={
-                                      !isCommandQueueable(device.status)
-                                        ? `device-${device.id}-action-gate-hint`
-                                        : undefined
-                                    }
-                                    onClick={() => {
-                                      onAction?.("maintenance", device);
-                                      setRowMenuOpenId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                                  >
-                                    <Shield className="h-4 w-4" />
-                                    {device.status === "maintenance"
-                                      ? t("deviceList.exitMaintenance")
-                                      : t("deviceList.enterMaintenance")}{" "}
-                                  </button>
-                                  <hr className="my-1" />
-                                  {device.status === "decommissioned" ? (
-                                    <>
-                                      <button
-                                        type="button"
-                                        data-testid={`device-${device.id}-action-restore`}
-                                        onClick={() => {
-                                          onAction?.("restore", device);
-                                          setRowMenuOpenId(null);
-                                        }}
-                                        className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-success hover:bg-success/10"
-                                      >
-                                        <RotateCcw className="h-4 w-4" />
-                                        {t("deviceList.restore")}{" "}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        data-testid={`device-${device.id}-action-permanent-delete`}
-                                        onClick={() => {
-                                          onAction?.("permanent-delete", device);
-                                          setRowMenuOpenId(null);
-                                        }}
-                                        className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-                                      >
-                                        <Trash2 className="h-4 w-4" />
-                                        {t("deviceList.permanentlyDelete")}
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      data-testid={`device-${device.id}-action-remove`}
-                                      onClick={() => {
-                                        onAction?.("decommission", device);
-                                        setRowMenuOpenId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                      {t("deviceList.decommission")}{" "}
-                                    </button>
-                                  )}
-                                  {actionGateHint(device.status, t) && (
-                                    /* Visible reason: `title` never renders on
-                                       touch, and a disabled button cannot be
-                                       focused, so AT has no other way to reach
-                                       it. Pattern: QuoteActions (#1975). */
-                                    <>
-                                      <hr className="my-1" />
-                                      <p
-                                        id={`device-${device.id}-action-gate-hint`}
-                                        data-testid={`device-${device.id}-action-gate-hint`}
-                                        className="px-4 py-2 text-xs text-muted-foreground"
-                                      >
-                                        {actionGateHint(device.status, t)}
-                                      </p>
-                                    </>
-                                  )}
+                                  <DeviceActionMenuItems
+                                    device={device}
+                                    onAction={onAction}
+                                    startChat={startChat}
+                                    onClose={() => setRowMenuOpenId(null)}
+                                  />
                                 </div>,
                                 document.body,
                               )}

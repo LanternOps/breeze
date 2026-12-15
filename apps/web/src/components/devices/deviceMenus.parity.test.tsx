@@ -19,7 +19,10 @@ import DeviceList, { type Device } from './DeviceList';
 import { DeviceListView } from './list/DeviceListView';
 import { DEVICE_ACTION_IDS } from './list/deviceActions';
 
-const state = vi.hoisted(() => ({ granted: (_r: string, _a: string) => true }));
+const state = vi.hoisted(() => ({
+  phone: false,
+  granted: (_r: string, _a: string): boolean => true,
+}));
 vi.mock('@/lib/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/permissions')>()),
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => state.granted(r, a) }),
@@ -29,7 +32,7 @@ vi.mock('@/lib/featureFlags', async (importOriginal) => ({
   ENABLE_ENDPOINT_MESSAGING: true,
 }));
 vi.mock('@/lib/assistRecipients', () => ({ getAssistRecipients: vi.fn() }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => false }));
+vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => state.phone }));
 vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => false }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -77,7 +80,8 @@ function cardActions(device: Device): string[] {
 }
 
 function legacyRowActions(device: Device): string[] {
-  render(<DeviceList devices={[device]} onAction={vi.fn()} />);
+  // A removed device is listed only while the page shows removed devices.
+  render(<DeviceList devices={[device]} onAction={vi.fn()} includeDecommissioned={device.status === 'decommissioned'} />);
   fireEvent.click(screen.getByTestId(`device-${device.id}-actions-menu`));
   const ids = actionIds(document.body);
   cleanup();
@@ -100,6 +104,7 @@ function pageActions(device: Device): string[] {
 }
 
 beforeEach(() => {
+  state.phone = false;
   state.granted = ALL;
   vi.mocked(getAssistRecipients).mockReset().mockResolvedValue({ available: true, recipients: [] } as never);
   useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: '*', action: '*' }] } } as never);
@@ -144,6 +149,19 @@ describe('one registry for the device menus (#14030)', () => {
     const shared = row.filter((id) => !ROW_ONLY.includes(id));
     expect(page).toEqual(expect.arrayContaining(shared));
     expect(page.filter((id) => ROW_ONLY.includes(id))).toEqual([]);
+  });
+
+  describe.each(['compact', 'phone'])('%s device page', variant => {
+    it.each(['online', 'offline', 'maintenance', 'decommissioned'] as const)('offers every shared action for a %s device', status => {
+      const device = { ...base, status };
+      const shared = legacyRowActions(device).filter(id => !ROW_ONLY.includes(id));
+      state.phone = variant === 'phone';
+      render(<DeviceActions device={device} compact={variant === 'compact'} onAction={vi.fn()} />);
+      fireEvent.click(screen.getByTestId(state.phone ? 'device-actions-sheet-trigger' : 'device-actions-menu'));
+      const page = actionIds(document.body);
+      expect(page).toEqual(expect.arrayContaining(shared));
+      expect(page.filter(id => ROW_ONLY.includes(id))).toEqual([]);
+    });
   });
 
   it('offers Wake on the device page when the row offers it', () => {
