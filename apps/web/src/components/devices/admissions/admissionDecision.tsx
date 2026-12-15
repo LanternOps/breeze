@@ -7,7 +7,7 @@
 // where the deployment requires it, MFA. A 403 that is not about one device
 // (session, MFA, permission, site) is kept as `blockedReason`: the caller keeps
 // its actions visible but disabled, with the server's reason.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAX_GROUP_ADMISSION_DEVICE_IDS, type GroupAdmissionAction, type GroupAdmissionOutcome } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
@@ -51,11 +51,14 @@ function isSessionRefusal(err: ActionError): boolean {
 
 /**
  * `decide` sends one decision for `groupId` at the revision its devices were
- * read at. It settles when the decision has, and never throws.
+ * read at. It settles when the decision has, and never throws. One decision at
+ * a time: one asked for while another is being saved is not sent, also from a
+ * dialog opened before that one started.
  */
 export function useAdmissionDecision({ groupId, onDecided, onRevisionChanged }: AdmissionDecisionOptions) {
   const { t, i18n } = useTranslation('devices');
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
   // A refusal is about this session and this group: another group may allow it.
   const [refusal, setRefusal] = useState<{ groupId: string; reason: string } | null>(null);
 
@@ -75,10 +78,11 @@ export function useAdmissionDecision({ groupId, onDecided, onRevisionChanged }: 
 
   const decide = async (action: GroupAdmissionAction, deviceIds: readonly string[], groupRevision: number) => {
     if (deviceIds.length === 0) return;
-    if (busy) {
+    if (saving.current) {
       showToast({ type: 'warning', message: t('devicesPage.toasts.matchingBusy') });
       return;
     }
+    saving.current = true;
     setBusy(true);
     try {
       const result = await decideAdmissions(
@@ -110,6 +114,7 @@ export function useAdmissionDecision({ groupId, onDecided, onRevisionChanged }: 
       showToast({ type: 'error', message: t('admissions.bulk.errorFallback') });
       if (batched) onRevisionChanged();
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };

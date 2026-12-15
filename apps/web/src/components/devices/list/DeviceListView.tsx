@@ -426,7 +426,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       },
       load: async (query, signal) => {
         const page = await loadDevicePage(query, signal);
-        reviewRef.current.onRows(query, page.rows);
+        // A superseded read is not on screen.
+        if (!signal?.aborted) reviewRef.current.onRows(query, page.rows);
         if (page.classCounts) setClassCounts(page.classCounts as Record<DeviceRowClass, number>);
         for (const row of page.rows) seenRows.current.set(row.rowId, row);
         // The server's rows are newer than any live change to them.
@@ -505,6 +506,8 @@ export function DeviceListView(props: DeviceListViewProps) {
     decision: MatchingDecision | null;
   } | null>(null);
   const matchingSeq = useRef(0);
+  // A group decision is asked about the group on screen: it goes when the list moves to another.
+  useEffect(() => setPendingMatching((prev) => (prev?.decision ? null : prev)), [review.selectionKey]);
 
   const resolveMatching = async (action: DeviceAction, query: DeviceListQuery, excluded: string[]) => {
     // A review decision is this list's own; any other action needs the page's handler.

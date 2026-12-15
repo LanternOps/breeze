@@ -590,6 +590,56 @@ describe('DeviceListView: review decisions on all matching', () => {
     expect(decisions(server)).toHaveLength(0);
   });
 
+  it('a question about one group closes when the list moves to another, and does not come back with the group', async () => {
+    everyGroupReviewed = true;
+    resolutionAnswer = () => resolved();
+    const server = serve();
+    renderView([ORG_GROUP, { ...ORG_GROUP, id: OTHER_GROUP, name: 'Other laptops' }]);
+    const moveTo = async (groupId: string) => {
+      fireEvent.click(screen.getByTestId(`toolbar-group-${groupId === GROUP ? 1 : 2}`));
+      await waitFor(() => expect(admissionOf(lastQuery(server))).toEqual({ name: 'admission', args: { groupId } }));
+      await settle();
+    };
+    await selectAllMatching();
+    const dismiss = await bulk('group-dismiss');
+    await waitFor(() => expect(dismiss).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(dismiss);
+    await screen.findByRole('dialog');
+    await moveTo(OTHER_GROUP);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await moveTo(GROUP);
+    await reviewed(2);
+    openMenu(2);
+    fireEvent.click(await screen.findByTestId(`${LIST}-action-group-admit-${agent(2)}`));
+    await screen.findByRole('dialog');
+    await moveTo(OTHER_GROUP);
+    await moveTo(GROUP);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(decisions(server)).toHaveLength(0);
+  });
+
+  it('a decision confirmed while another one is being saved is not sent', async () => {
+    resolutionAnswer = () => resolved();
+    let save!: () => void;
+    const answer = decisionAnswer;
+    decisionAnswer = ((b: never) => new Promise<Response>((resolve) => { save = () => resolve(answer(b)); })) as never;
+    const server = serve();
+    renderView();
+    await selectAllMatching();
+    const dismiss = await bulk('group-dismiss');
+    await waitFor(() => expect(dismiss).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(dismiss);
+    await screen.findByRole('dialog');
+    openMenu(2);
+    fireEvent.click(await screen.findByTestId(`${LIST}-action-group-dismiss-${agent(2)}`));
+    await waitFor(() => expect(decisions(server)).toHaveLength(1));
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+    expect(decisions(server)).toHaveLength(1);
+    await act(async () => { save(); });
+  });
+
   it('a set resolved under another revision than the rows shown is not offered: the list is read again', async () => {
     resolutionAnswer = () => resolved({ groupRevision: 5 });
     const server = serve();

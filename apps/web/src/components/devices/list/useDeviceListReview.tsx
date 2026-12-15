@@ -17,7 +17,7 @@
  *   under different revisions, or a set resolved under another one than the
  *   rows on screen, are never decided: the list is read again.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   GROUP_ADMISSION_ACTION_STATES,
@@ -123,6 +123,8 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
   };
   const { busy, blockedReason, decide } = useAdmissionDecision({ groupId: groupId ?? '', onDecided: reload, onRevisionChanged: reload });
   const [confirming, setConfirming] = useState<{ groupId: string; action: ConfirmedAction; ids: string[]; revision: number } | null>(null);
+  // Asked about one group: the question goes when the list moves to another.
+  useEffect(() => setConfirming(null), [groupId]);
   const outdated = () => {
     showToast({ type: 'warning', message: t('errors:GROUP_REVISION_CHANGED') });
     reload();
@@ -268,7 +270,7 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
     </div>
   ) : null;
 
-  // Asked about one group: gone when the list has moved to another.
+  // Also for the render before the effect has closed it.
   const asked = confirming?.groupId === groupId ? confirming : null;
   const dialog = (
     <AdmissionConfirmDialog
