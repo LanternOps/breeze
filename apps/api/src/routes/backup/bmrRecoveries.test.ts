@@ -1159,6 +1159,41 @@ describe('bare-metal recoveries routes', () => {
       expect(updateMock.mock.calls.some((c: any[]) => c[0]?.codeUsedAt)).toBe(false);
     });
 
+    it('exchange refuses v4 before index hydration or code consumption', async () => {
+      const code = 'ABCDEFGHJ';
+      selectMock
+        .mockReturnValueOnce(chainMock([{
+          id: RECOVERY_ID, orgId: ORG_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, identity: 'original',
+          status: 'created', codeHash: hashRecoveryCode(code), codeExpiresAt: new Date(Date.now() + 60_000),
+          codeUsedAt: null, nonceHash: 'x'.repeat(64), createdBy: 'user-123',
+        }]))
+        .mockReturnValueOnce(chainMock([{
+          status: 'none', manifestSha256: null, externalCount: null, error: null,
+          jobId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', storageIdentity: 's3::::my-bucket',
+        }]))
+        .mockReturnValueOnce(chainMock([{ referencedFiles: 8 }]))
+        .mockReturnValueOnce(chainMock([{
+          id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, jobId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          configId: null, snapshotId: 'snap-ext-1', label: null, location: null, timestamp: new Date(),
+          size: 1, fileCount: 1, metadata: { manifestFormatVersion: 4, providerType: 's3', providerConfig: { bucket: 'my-bucket' } },
+          hardwareProfile: null, systemStateManifest: null, backupType: 'full', isIncremental: true,
+          storageIdentity: 's3::::my-bucket',
+        }]));
+
+      const res = await publicApp.request('/backup/bmr/recover/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: 'abc-def-ghj', capabilities: ['snapshot-file-membership-v1'] }),
+      });
+
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.error).toBe('client_manifest_segments_required');
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(enqueueSnapshotFileIndexHydrationMock).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
     it('exchange R3: referenced snapshot, index pending — 409 snapshot_index_pending, enqueues hydration, code not consumed', async () => {
       const code = 'ABCDEFGHJ';
       selectMock

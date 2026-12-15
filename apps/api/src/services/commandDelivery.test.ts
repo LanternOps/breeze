@@ -52,6 +52,7 @@ const { deviceAgentRowsMock, deviceWhereArgs, executionUpdateMock } = vi.hoisted
 }));
 vi.mock('../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../db')>()),
+  withSystemDbAccessContextIsolated: (fn: () => Promise<unknown>) => fn(),
   db: {
     select: () => ({
       from: () => ({
@@ -543,6 +544,33 @@ describe('storage-destination delivery refreshers', () => {
     ]) {
       expect(typeof deliveryRefreshers[type], type).toBe('function');
     }
+  });
+
+  const vaultClaim = {
+    id: 'cmd-vault', type: 'vault_sync', deviceId: CLAIM_DEVICE, executedAt: claimedAt,
+    payload: { vaultId: 'vault', snapshotId: 'selected', vaultPath: '/vault' },
+  };
+
+  it('delivers an existing single-object vault sync unchanged', async () => {
+    deviceAgentRowsMock.mockResolvedValue([]);
+    const delivered = await prepareClaimedCommandsForDelivery([vaultClaim]);
+    expect(delivered.map(cmd => cmd.payload)).toEqual([vaultClaim.payload]);
+  });
+
+  it.each([
+    { stored: 1, reported: 0, outcome: 'refuse' },
+    { stored: 1, reported: null, outcome: 'defer' },
+    { stored: 0, reported: undefined, outcome: 'refuse' },
+    { stored: 0, reported: 1, outcome: 'deliver' },
+    { stored: 1, reported: undefined, outcome: 'deliver' },
+  ])('checks v4 vault delivery with stored $stored and reported $reported', async ({ stored, reported, outcome }) => {
+    deviceAgentRowsMock.mockResolvedValue([{ version: stored }]);
+    const delivered = await prepareClaimedCommandsForDelivery(
+      [vaultClaim], { reportedBackupManifestProtocolVersion: reported },
+    );
+    expect(delivered).toHaveLength(outcome === 'deliver' ? 1 : 0);
+    expect(expireRefusedClaimedCommandDeliveryMock).toHaveBeenCalledTimes(outcome === 'refuse' ? 1 : 0);
+    expect(releaseClaimedCommandDeliveryMock).toHaveBeenCalledTimes(outcome === 'defer' ? 1 : 0);
   });
 
   // #11858: vault_sync persists a destination reference; only the plain

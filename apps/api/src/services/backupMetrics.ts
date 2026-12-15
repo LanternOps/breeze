@@ -171,7 +171,7 @@ export function recordBackupReadDispatch(
 }
 
 /** Backup-helper protocols a device reports (routes/agents/heartbeat.ts). */
-export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint';
+export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint' | 'manifest_segments';
 
 /**
  * A device's backup helper reported a LOWER protocol version than the one

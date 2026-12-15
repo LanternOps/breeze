@@ -135,7 +135,7 @@ export type AttestationVerifyDeps = {
    * Rechecks a verified binding or an exhausted retry under lock. Exhaustion
    * leaves the status pending but settles the seed just like a verdict.
    */
-  finish: (args: { attestationId: string; snapshotDbId: string } & (
+  finish: (args: { attestationId: string; snapshotDbId: string; manifestFormatVersion?: 4 } & (
     | { status: 'verified' | 'mismatch'; verifyError: string | null }
     | { status: 'pending'; verifyError: string; charge: number }
   )) => Promise<'verified' | 'mismatch' | 'pending' | null>;
@@ -194,6 +194,7 @@ async function checkManifestObject(
   object: { sha256: string; size: number },
   snapshotId: string,
   fullRun: boolean,
+  onV4Root: () => void,
   coverageKind?: string | null,
 ): Promise<ManifestCheck> {
   let problem: string | null = null;
@@ -226,6 +227,9 @@ async function checkManifestObject(
       }),
     }, snapshotId, { ...manifestReadOptions(deadlineMs), expected: object });
     v4 = source.format === 'v4';
+    // The root already matched the attested size and digest. Its format
+    // remains known even if part verification exhausts the retry budget.
+    if (v4) onV4Root();
     // Incrementals must also drain the source: v4 checks its logical document
     // and count at EOF, independently of a full run's reference check.
     for await (const chunk of source.stream) {
@@ -295,8 +299,11 @@ export async function verifySnapshotAttestation(
   if ((attestation.attemptCount ?? 0) >= MAX_VERIFY_ATTEMPTS) return { outcome: 'skipped', reason: 'parked' };
   if (!snapshot) return { outcome: 'skipped', reason: 'snapshot_gone' };
 
+  const binding: { attestationId: string; snapshotDbId: string; manifestFormatVersion?: 4 } = {
+    attestationId: attestation.id, snapshotDbId,
+  };
   const finish = async (status: 'verified' | 'mismatch', verifyError: string | null): Promise<AttestationVerifyResult> => {
-    const written = await deps.finish({ attestationId: attestation.id, snapshotDbId, status, verifyError });
+    const written = await deps.finish({ ...binding, status, verifyError });
     if (!written || written === 'pending') return { outcome: 'skipped', reason: 'already_decided' };
     recordBackupAttestation(written);
     // The write-time re-check may have turned a match into binding_changed.
@@ -309,7 +316,7 @@ export async function verifySnapshotAttestation(
     const scheduled = await deps.defer({ attestationId: attestation.id, reason, ...(manifestCharge && { charge: manifestCharge }), ...options });
     if (!scheduled) {
       const written = await deps.finish({
-        attestationId: attestation.id, snapshotDbId, status: 'pending', verifyError: reason, charge: manifestCharge ?? 1,
+        ...binding, status: 'pending', verifyError: reason, charge: manifestCharge ?? 1,
       });
       if (!written) return { outcome: 'skipped', reason: 'already_decided' };
       recordBackupAttestation('verify_parked');
@@ -369,6 +376,7 @@ export async function verifySnapshotAttestation(
         object,
         attestation.providerSnapshotId,
         attestation.parentProviderSnapshotId === null,
+        () => { binding.manifestFormatVersion = 4; },
         snapshot.coverageKind,
       );
       switch (checked.result) {
@@ -549,16 +557,6 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
           console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId, error});
         }
       };
-      if (args.status === 'pending') {
-        // defer cannot spend the last slot. Recheck under both locks so an
-        // overlapping job cannot replace a verdict or settle the seed twice.
-        if (row.attemptCount + args.charge < MAX_VERIFY_ATTEMPTS) return null;
-        await db.update(backupSnapshotAttestations)
-          .set({ attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError })
-          .where(activeAttestation(attestationId));
-        await settleSeed();
-        return 'pending';
-      }
       const bound =
         snapshot.jobId === row.jobId
         && snapshot.deviceId === row.deviceId
@@ -569,6 +567,25 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         // are immutable — DB trigger — so it is the root read before the
         // fetch; re-checked here so the dependency is explicit.)
         && snapshotKeyRootOf(snapshot) !== null;
+      const marker = bound && args.manifestFormatVersion === 4
+        ? { metadata: sql`coalesce(${backupSnapshots.metadata}, '{}'::jsonb) || '{"manifestFormatVersion":4}'::jsonb` }
+        : null;
+      if (args.status === 'pending') {
+        // defer cannot spend the last slot. Recheck under both locks so an
+        // overlapping job cannot replace a verdict or settle the seed twice.
+        if (row.attemptCount + args.charge < MAX_VERIFY_ATTEMPTS) return null;
+        await db.update(backupSnapshotAttestations)
+          .set({ attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError })
+          .where(activeAttestation(attestationId));
+        if (marker) {
+          await db.update(backupSnapshots).set(marker).where(and(
+            eq(backupSnapshots.id, snapshotDbId),
+            sql`${backupSnapshots.metadata}->'manifestFormatVersion' IS DISTINCT FROM '4'::jsonb`,
+          ));
+        }
+        await settleSeed();
+        return 'pending';
+      }
       const written: 'verified' | 'mismatch' = args.status === 'verified' && !bound ? 'mismatch' : args.status;
       const moved = await db
         .update(backupSnapshotAttestations)
@@ -582,7 +599,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       if (moved.length === 0) return null;
       await db
         .update(backupSnapshots)
-        .set({ integrityStatus: written === 'verified' ? 'attested' : 'attestation_failed' })
+        .set({ integrityStatus: written === 'verified' ? 'attested' : 'attestation_failed', ...marker })
         .where(eq(backupSnapshots.id, snapshotDbId));
       // The snapshot's file index follows the decision, under the same row
       // lock hydration publishes under (backupSnapshotFileIndex.ts): a

@@ -116,7 +116,7 @@ const BMR_AUTHENTICATE_REFUSED_TOKEN_LIMIT = BMR_AUTHENTICATE_TOKEN_LIMIT;
 // integrity gate: the token itself is proven valid, so not counting them as
 // first sign-ins tells the caller nothing a token holder does not already
 // know. A guessed or unknown token never gets this far.
-const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required']);
+const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required', 'client_manifest_segments_required']);
 // D13: getAuthenticatedRecoveryDownloadTarget is fetched ONE OBJECT PER FILE, so
 // a legitimate bare-metal recovery of a 10,000+-file snapshot makes that many
 // requests against this per-token limit in the course of a normal restore — a
@@ -1497,6 +1497,7 @@ bmrPublicRoutes.post(
         ? normalizeStorageIdentity(resolvedSnapshot.providerType, asRecord(resolvedSnapshot?.providerConfig))
         : null;
       const negotiation = negotiateRecoveryCapabilities({
+        manifestFormatVersion: asRecord(snapshot.metadata).manifestFormatVersion === 4 ? 4 : null,
         clientCapabilities,
         previouslyNegotiated: row.negotiatedCapabilities ?? null,
         referencedFiles: indexState?.referencedFiles ?? null,
