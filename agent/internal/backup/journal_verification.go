@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log/slog"
 	"time"
 
@@ -97,6 +98,7 @@ type journalVerification struct {
 // one. Journal-only: SnapshotFile itself goes into manifests.
 type journalEntryLine struct {
 	SnapshotFile
+	tainted      bool                 // replay only, never serialized
 	Verification *journalVerification `json:"verification,omitempty"`
 }
 
@@ -142,6 +144,7 @@ func (j *snapshotJournal) recordVerification(entry SnapshotFile, v journalVerifi
 		return err
 	}
 	if j.appendOnly {
+		j.current = &journalEntryLine{SnapshotFile: entry, Verification: &v}
 		return nil
 	}
 	if j.verifications == nil {
@@ -151,60 +154,56 @@ func (j *snapshotJournal) recordVerification(entry SnapshotFile, v journalVerifi
 	return nil
 }
 
+func (j *snapshotJournal) currentFor(key string) *journalEntryLine {
+	if j.current != nil && journalEntryKey(j.current.SnapshotFile) == key {
+		return j.current
+	}
+	return nil
+}
+
 // clearVerification retracts key's record. The caller is about to upload over
 // the object it vouched for, which must happen only after the retraction: if
 // that upload dies before Record, nothing may vouch for the object it left.
-// The streaming pass supplies the current joined line. A key-only caller
-// without maps must recover the last line, never assume there is no trust.
+// The streaming pass supplies the current joined line. A newer record
+// written during this key's visit supersedes the replay, even if a plain
+// upload for another key intervened. Never search the journal by key.
 func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLine) {
 	if j == nil {
 		return
 	}
-	entry := j.entries[key]
-	if j.appendOnly {
-		var prior journalEntryLine
-		// A replay line is a snapshot at open. Once data was appended
-		// it cannot prove the absence of a newer verification.
-		if !j.replayChanged && len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
-			prior = joined[0]
-		} else {
-			var err error
-			prior, err = j.lastEvidence(key)
-			if err != nil {
-				j.poisonEvidence(err)
-				return
-			}
+	var entry SnapshotFile
+	// The compiled snapshot oracle still supplies a test-only map for
+	// random access. A streaming journal never populates it.
+	if j.appendOnly && j.entries == nil {
+		prior := j.currentFor(key)
+		if prior == nil && len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
+			prior = &joined[0]
+		}
+		// A failed tail repair masks every proof for reuse, but cannot
+		// guarantee that a retraction reached disk. Fail closed here too.
+		if prior == nil || j.tailUnrepaired {
+			j.poisonEvidence(errors.New("cannot safely retract backup verification without a writable joined record"))
+			return
 		}
 		if prior.Verification == nil {
 			return
 		}
 		entry = prior.SnapshotFile
-	} else if _, ok := j.verifications[key]; !ok {
-		return
+	} else {
+		if _, ok := j.verifications[key]; !ok {
+			return
+		}
+		entry = j.entries[key]
 	}
 	// A plain line supersedes the record, here and in any older reader.
 	if err := j.appendEvidenceLine(key, journalEntryLine{SnapshotFile: entry}); err != nil {
 		return
 	}
+	if j.appendOnly {
+		j.current = &journalEntryLine{SnapshotFile: entry}
+		return
+	}
 	delete(j.verifications, key)
-}
-
-func (j *snapshotJournal) lastEvidence(key string) (journalEntryLine, error) {
-	var prior journalEntryLine
-	var epoch uint64
-	r, err := scanJournal(j.path, func(line journalEntryLine, _ []byte, generation uint64) error {
-		if journalEntryKey(line.SnapshotFile) == key {
-			prior, epoch = line, generation
-		}
-		return nil
-	})
-	if err != nil {
-		return journalEntryLine{}, err
-	}
-	if r.tornAt != noTornTail || r.epoch != epoch {
-		prior.Verification = nil
-	}
-	return prior, nil
 }
 
 // appendEvidenceLine writes a line that changes key's record. If the line
@@ -239,21 +238,20 @@ func (j *snapshotJournal) poisonEvidence(err error) {
 // later job skip: the whole record (a plain line), its upload evidence, or
 // its stored "ok". Other changes leave the read-back owing either way.
 func (j *snapshotJournal) retractsTrust(key string, line journalEntryLine) bool {
-	old, ok := j.verifications[key]
+	var old journalVerification
+	var ok bool
 	if j.appendOnly {
-		// Plain lines here always retract existing evidence. For a failed
-		// replacement recover the prior evidence only on the error path.
-		if line.Verification == nil {
-			return true
-		}
-		prior, err := j.lastEvidence(key)
-		if err != nil {
+		// Unknown prior evidence cannot justify keeping a failed replacement.
+		prior := j.currentFor(key)
+		if prior == nil || j.tailUnrepaired || line.Verification == nil {
 			return true
 		}
 		if prior.Verification == nil {
 			return false
 		}
 		old, ok = *prior.Verification, true
+	} else {
+		old, ok = j.verifications[key]
 	}
 	if !ok {
 		return false
@@ -308,6 +306,8 @@ type resumeVerifier struct {
 	checker         digestChecker
 	seed            bool
 	pending         []backupFile
+	nextReplay      func() (journalEntryLine, bool)
+	replayErr       error
 	matches         map[string]bool
 	openSource      func(string) (io.ReadCloser, error)
 	journal         *snapshotJournal
@@ -345,12 +345,43 @@ func newResumeVerifier(journal *snapshotJournal, provider providers.BackupProvid
 	}
 }
 
+func (v *resumeVerifier) verification(key string) (journalVerification, bool) {
+	if v.journal.appendOnly {
+		if line := v.journal.currentFor(key); line != nil && line.Verification != nil {
+			return *line.Verification, true
+		}
+		return journalVerification{}, false
+	}
+	rec, ok := v.journal.verifications[key]
+	return rec, ok
+}
+
+func (v *resumeVerifier) uploadProof(key string) *uploadEvidence {
+	rec, _ := v.verification(key)
+	return rec.Upload
+}
+
+func (v *resumeVerifier) clearVerification(key string) {
+	if line := v.journal.currentFor(key); line != nil {
+		v.journal.clearVerification(key, *line)
+		return
+	}
+	v.journal.clearVerification(key)
+}
+
+func (v *resumeVerifier) collides(key, path string) bool {
+	if line := v.journal.currentFor(key); line != nil {
+		return line.tainted
+	}
+	return v.tainted[path]
+}
+
 // standingRecord returns entry's record if it can stand in for hashing the
 // source. Anything else gets the whole check: no record, one from another base
 // generation, one whose stored check failed, and any Volatile entry (it kept
 // changing while uploaded, so size and modification time say nothing about it).
 func (v *resumeVerifier) standingRecord(key string, entry SnapshotFile) (journalVerification, bool) {
-	rec, ok := v.journal.verifications[key]
+	rec, ok := v.verification(key)
 	if !ok || entry.Volatile || rec.BaseGeneration != v.generation || rec.VerifiedAt.IsZero() {
 		return journalVerification{}, false
 	}
@@ -370,9 +401,98 @@ func storedCheckFresh(rec journalVerification, now time.Time) bool {
 	return age >= 0 && age <= storedCheckMaxAge
 }
 
+// visitReplay walks the matching journal records in join order. A second
+// cursor over the same sorted records plans reads without holding skipped
+// entries in memory or touching the original journal. Both cursors stop on
+// an early return, including a provider error or cancellation.
+func (v *resumeVerifier) visitReplay(ctx context.Context, provider providers.BackupProvider, replay func(func(journalEntryLine) error) error, visit func(journalEntryLine) error) (err error) {
+	v.replayErr = nil
+	stopped := errors.New("stop journal lookahead")
+	next, stop := iter.Pull(func(yield func(journalEntryLine) bool) {
+		v.replayErr = replay(func(line journalEntryLine) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !yield(line) {
+				return stopped
+			}
+			return nil
+		})
+	})
+	defer func() {
+		stop()
+		v.nextReplay = nil
+		v.journal.current = nil
+		if v.replayErr != nil && v.replayErr != stopped && !errors.Is(err, v.replayErr) {
+			err = errors.Join(err, v.replayErr)
+		}
+		v.replayErr = nil
+	}()
+	if v.seed {
+		v.nextReplay = next
+	}
+	// Count replay positions as well as requested objects. Files skipped
+	// on standing evidence must not advance the authorization window.
+	const maxKeys, maxBytes = 2000, 4 << 30
+	var carry *journalEntryLine
+	remaining := 0
+	return replay(func(line journalEntryLine) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !v.seed && v.verifyStored && v.canVerifyStored && remaining == 0 {
+			var keys []string
+			var size int64
+			now := time.Now()
+			for len(keys) < maxKeys && size < maxBytes {
+				var ahead journalEntryLine
+				if carry != nil {
+					ahead, carry = *carry, nil
+				} else {
+					var more bool
+					ahead, more = next()
+					if !more {
+						break
+					}
+				}
+				remaining++
+				v.journal.current = &ahead
+				key := journalEntryKey(ahead.SnapshotFile)
+				if ahead.BackupPath == "" || v.checker != nil && v.uploadProof(key) != nil {
+					continue
+				}
+				if rec, ok := v.standingRecord(key, ahead.SnapshotFile); ok && storedCheckFresh(rec, now) {
+					continue
+				}
+				// A single oversized file still needs its own window.
+				if len(keys) > 0 && ahead.Size > maxBytes-size {
+					carry = &ahead
+					remaining--
+					break
+				}
+				keys = append(keys, ahead.BackupPath)
+				size += max(0, ahead.Size)
+			}
+			if v.replayErr != nil {
+				return v.replayErr
+			}
+			providers.PrepareDownloads(unwrapProvider(provider), keys)
+		}
+		if remaining > 0 {
+			remaining--
+		}
+		v.journal.current = &line
+		return visit(line)
+	})
+}
+
 // prepareReadBacks lets a batching provider authorize, ahead of the pass, the
 // reads it will actually have to make.
 func (v *resumeVerifier) prepareReadBacks(provider providers.BackupProvider, files []backupFile) {
+	// visitReplay plans rolling windows for append-only journals.
+	if v.journal.appendOnly {
+		return
+	}
 	if v.seed {
 		// Consume a bounded window at a time, inside the caller's slice context.
 		v.pending = files
@@ -392,7 +512,7 @@ func (v *resumeVerifier) prepareReadBacks(provider providers.BackupProvider, fil
 		if rec, standing := v.standingRecord(key, entry); standing && storedCheckFresh(rec, now) {
 			continue
 		}
-		if v.checker != nil && v.journal.verifications[key].Upload != nil {
+		if v.checker != nil && v.uploadProof(key) != nil {
 			continue
 		}
 		keys = append(keys, entry.BackupPath)
@@ -417,10 +537,13 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 	key := journalLookupKey(file)
 	if v.seed {
 		if !v.seedCandidate(key, entry) {
-			v.journal.clearVerification(key)
+			v.clearVerification(key)
 			return false, true, nil
 		}
 		match, err := v.metadataMatch(ctx, key, entry)
+		if v.replayErr != nil {
+			return false, false, v.replayErr
+		}
 		if ctx.Err() != nil {
 			return false, false, errBackupStopped
 		}
@@ -428,7 +551,7 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 			return false, false, err
 		}
 		if !match {
-			v.journal.clearVerification(key)
+			v.clearVerification(key)
 		}
 		return match, true, nil
 	}
@@ -452,7 +575,7 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 				"snapshotId", v.snapshotID,
 				"error", err.Error(),
 			)
-			v.journal.clearVerification(key)
+			v.clearVerification(key)
 			return false, false, nil
 		}
 	}
@@ -461,10 +584,10 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 			"path", file.sourcePath,
 			"snapshotId", v.snapshotID,
 		)
-		v.journal.clearVerification(key)
+		v.clearVerification(key)
 		return false, true, nil
 	}
-	if v.tainted[entry.BackupPath] {
+	if v.collides(key, entry.BackupPath) {
 		// A pre-#5582 journal stored this file and a case twin at keys one
 		// object answers to; re-upload rather than resume a
 		// possibly-overwritten object.
@@ -473,7 +596,7 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 			"backupPath", entry.BackupPath,
 			"snapshotId", v.snapshotID,
 		)
-		v.journal.clearVerification(key)
+		v.clearVerification(key)
 		return false, true, nil
 	}
 	if !v.verifyStored {
@@ -482,13 +605,13 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 		}
 		return true, true, nil
 	}
-	if v.checker != nil && v.journal.verifications[key].Upload != nil && !isReferenceEntry(entry, v.snapshotID) {
+	if v.checker != nil && v.uploadProof(key) != nil && !isReferenceEntry(entry, v.snapshotID) {
 		match, err := v.metadataMatch(ctx, key, entry)
 		if err != nil && endsRun(err) {
 			return false, false, err
 		}
 		if !match {
-			v.journal.clearVerification(key)
+			v.clearVerification(key)
 		}
 		return match, err == nil, nil
 	}
@@ -500,7 +623,7 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 			"backupPath", entry.BackupPath,
 			"snapshotId", v.snapshotID,
 		)
-		v.journal.clearVerification(key)
+		v.clearVerification(key)
 		return false, true, nil
 	}
 	if standing && storedCheckFresh(rec, time.Now()) {
@@ -551,12 +674,12 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 // everywhere: a lost record costs a re-verify next time.
 func (v *resumeVerifier) recordEvidence(file backupFile, entry SnapshotFile, check storedObjectCheck, checksStarted time.Time) {
 	if entry.Volatile || checksStarted.Sub(file.modTime) < racyModTimeMargin {
-		v.journal.clearVerification(journalEntryKey(entry))
+		v.clearVerification(journalEntryKey(entry))
 		return
 	}
 	var upload *uploadEvidence
 	if check == storedCheckOK || check == storedCheckNone {
-		upload = v.journal.verifications[journalEntryKey(entry)].Upload
+		upload = v.uploadProof(journalEntryKey(entry))
 	}
 	_ = v.journal.recordVerification(entry, journalVerification{
 		Upload:            upload,
@@ -605,6 +728,9 @@ func (v *resumeVerifier) confirmStoredBeforePublish(provider providers.BackupPro
 	if err != nil {
 		return fmt.Errorf("could not confirm the objects of snapshot %s are stored, nothing was published: %w", snapshot.ID, err)
 	}
+	if v.journal.appendOnly {
+		return v.confirmReplayObjects(items, snapshot)
+	}
 	listed := make(map[string]struct{}, len(items))
 	for _, item := range items {
 		listed[item] = struct{}{}
@@ -640,9 +766,12 @@ func (v *resumeVerifier) confirmStoredBeforePublish(provider providers.BackupPro
 
 // Apply the same filters to lookahead so unstable files never cost a HEAD.
 func (v *resumeVerifier) seedCandidate(key string, e SnapshotFile) bool {
+	return v.eligibleSeed(e, v.collides(key, e.BackupPath), v.uploadProof(key))
+}
+
+func (v *resumeVerifier) eligibleSeed(e SnapshotFile, tainted bool, proof *uploadEvidence) bool {
 	return stableDigestSource(e) && e.Checksum != "" && e.BackupPath != "" &&
-		!v.tainted[e.BackupPath] && !isReferenceEntry(e, v.snapshotID) &&
-		v.journal.verifications[key].Upload != nil
+		!tainted && !isReferenceEntry(e, v.snapshotID) && proof != nil
 }
 
 // metadataMatch never reads a source or a stored body. The upload evidence
@@ -657,22 +786,40 @@ func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e Snapsh
 		size   int64
 		proof  *uploadEvidence
 	}
-	want := map[string]request{e.BackupPath: {key, e.Size, v.journal.verifications[key].Upload}}
+	want := map[string]request{e.BackupPath: {key, e.Size, v.uploadProof(key)}}
 	keys := []string{e.BackupPath}
 	// Four batches at the current broker limit. The provider splits
 	// further when the session advertises a smaller maxBatch.
 	const window = 400
-	for len(v.pending) > 0 && len(keys) < window {
+	for (len(v.pending) > 0 || v.nextReplay != nil) && len(keys) < window {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		f := v.pending[0]
-		v.pending = v.pending[1:]
-		k := journalLookupKey(f)
-		entry, ok := v.journal.Lookup(k, f.size, f.modTime)
-		proof := v.journal.verifications[k].Upload
-		if !ok || !v.seedCandidate(k, entry) {
-			continue
+		var k string
+		var entry SnapshotFile
+		var proof *uploadEvidence
+		if v.nextReplay != nil {
+			line, more := v.nextReplay()
+			if v.replayErr != nil {
+				return false, v.replayErr
+			}
+			if !more {
+				break
+			}
+			if line.Verification == nil || !v.eligibleSeed(line.SnapshotFile, line.tainted, line.Verification.Upload) {
+				continue
+			}
+			entry, k, proof = line.SnapshotFile, journalEntryKey(line.SnapshotFile), line.Verification.Upload
+		} else {
+			f := v.pending[0]
+			v.pending = v.pending[1:]
+			k = journalLookupKey(f)
+			var ok bool
+			entry, ok = v.journal.Lookup(k, f.size, f.modTime)
+			if !ok || !v.seedCandidate(k, entry) {
+				continue
+			}
+			proof = v.uploadProof(k)
 		}
 		if _, seen := want[entry.BackupPath]; !seen {
 			keys = append(keys, entry.BackupPath)

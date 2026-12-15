@@ -104,15 +104,14 @@ const journalFormatVersion = 2
 // for concurrent use — createSnapshotWithProgress calls it serially from the
 // single-goroutine upload loop.
 type snapshotJournal struct {
-	appendOnly    bool
-	replayChanged bool // a successful data append may have superseded a replay line
-	workspace     *fileSpool
-	replay        *journalSpool
-	file          *os.File
-	writer        *bufio.Writer
-	path          string
-	snapshotID    string
-	identity      string
+	appendOnly bool
+	current    *journalEntryLine // one joined key, including new evidence written during its visit
+	replay     *journalSpool
+	file       *os.File
+	writer     *bufio.Writer
+	path       string
+	snapshotID string
+	identity   string
 
 	// entries holds the resumed state loaded at open time: sourcePath -> the
 	// last recorded SnapshotFile for it (last-entry-wins, matching how a
@@ -233,32 +232,18 @@ func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJ
 	return j, resumed, nil
 }
 
-type journalMode int
-
-// Production callers must not pass appendOnly yet. In this mode verifications
+// openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
+// holds the lock of. Passing the run's workspace selects append-only mode.
+// Production callers must not pass it yet. In this mode verifications
 // and digest uploads are not held in memory: a retraction is written to the
-// journal, and resumed bytes come from the replay. A caller without a
-// current record must rescan the journal. Keep the production guard
+// journal, and resumed bytes come from the replay. Keep the production guard
 // (TestNoProductionAppendOnly) until every verifier passes the current joined
 // record. TestAppendOnlyOverwriteCrash covers the overwrite-then-crash case.
-const appendOnly journalMode = 1
-
-// openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
-// holds the lock of.
-func openSnapshotJournalAt(path, identity string, maxAge time.Duration, mode ...journalMode) (*snapshotJournal, bool, error) {
-	if len(mode) == 0 || mode[0] != appendOnly {
+func openSnapshotJournalAt(path, identity string, maxAge time.Duration, workspace ...*fileSpool) (*snapshotJournal, bool, error) {
+	if len(workspace) == 0 {
 		return openJournalFile(path, identity, maxAge, nil)
 	}
-	workspace, err := openWalkSpool(filepath.Dir(path), 0)
-	if err != nil {
-		return nil, false, err
-	}
-	j, resumed, err := openSpoolingJournal(path, identity, maxAge, workspace, 0)
-	if err != nil || j == nil {
-		return nil, false, errors.Join(err, workspace.Close())
-	}
-	j.workspace = workspace
-	return j, resumed, nil
+	return openSpoolingJournal(path, identity, maxAge, workspace[0], 0)
 }
 
 // openSpoolingJournal borrows the run workspace. Closing or restarting the
@@ -452,8 +437,11 @@ func readJournal(path string) (*journalRead, error) { return scanJournal(path, n
 
 type journalConsumer func(journalEntryLine, []byte, uint64) error
 
+// Test seam for counting complete journal reads across a resume pass.
+var openJournalReader = os.Open
+
 func scanJournal(path string, consume journalConsumer) (*journalRead, error) {
-	f, err := os.Open(path)
+	f, err := openJournalReader(path)
 	if err != nil {
 		return nil, err
 	}
@@ -728,6 +716,7 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 	j.createdAt = fresh.createdAt
 	j.entries = nil
 	j.verifications = nil
+	j.current = nil
 	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
@@ -753,6 +742,7 @@ func (j *snapshotJournal) clearResumeState(snapshotID string) {
 	j.createdAt = j.header.CreatedAt
 	j.entries = nil
 	j.verifications = nil
+	j.current = nil
 	j.discardReplay()
 	j.resumedBytesTotal = 0
 	j.resumed = false
@@ -924,6 +914,9 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 		return err
 	}
 	if j.appendOnly {
+		if j.currentFor(journalEntryKey(f)) != nil {
+			*j.current = journalEntryLine{SnapshotFile: f}
+		}
 		return nil
 	}
 	if j.entries == nil {
@@ -959,9 +952,6 @@ func (j *snapshotJournal) appendLine(line any) error {
 		slog.Warn("failed to flush backup journal entry", "path", j.path, "error", err.Error())
 		return err
 	}
-	if j.appendOnly {
-		j.replayChanged = true
-	}
 	return nil
 }
 
@@ -974,7 +964,13 @@ func (j *snapshotJournal) Lookup(key string, size int64, modTime time.Time) (Sna
 	if j == nil {
 		return SnapshotFile{}, false
 	}
-	entry, ok := j.entries[key]
+	var entry SnapshotFile
+	var ok bool
+	if line := j.currentFor(key); line != nil {
+		entry, ok = line.SnapshotFile, true
+	} else {
+		entry, ok = j.entries[key]
+	}
 	if !ok || entry.Size != size || !entry.ModTime.Equal(modTime) {
 		return SnapshotFile{}, false
 	}
@@ -1053,7 +1049,7 @@ func (j *snapshotJournal) Complete() error {
 		return nil
 	}
 	defer j.lock.release()
-	defer j.closeWorkspace()
+	defer j.discardReplay()
 	var closeErr error
 	if j.file != nil {
 		closeErr = j.file.Close()
@@ -1085,7 +1081,7 @@ func (j *snapshotJournal) Abandon() {
 		return
 	}
 	defer j.lock.release()
-	defer j.closeWorkspace()
+	defer j.discardReplay()
 	if j.file == nil {
 		return
 	}
@@ -1106,15 +1102,5 @@ func (j *snapshotJournal) closeReplay() error {
 func (j *snapshotJournal) discardReplay() {
 	if err := j.closeReplay(); err != nil {
 		slog.Warn("failed to remove journal replay runs", "error", err.Error())
-	}
-}
-
-func (j *snapshotJournal) closeWorkspace() {
-	j.discardReplay()
-	if j.workspace != nil {
-		if err := j.workspace.Close(); err != nil {
-			slog.Warn("failed to close backup journal spool", "error", err.Error())
-		}
-		j.workspace = nil
 	}
 }
