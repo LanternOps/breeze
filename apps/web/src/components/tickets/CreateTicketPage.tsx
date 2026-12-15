@@ -11,6 +11,7 @@ import { buildResponseValidator, coerceFormResponses, type TicketFormField } fro
 import { useHashState } from '@/lib/useHashState';
 import TicketFormFields from './TicketFormFields';
 import type { TicketPriority } from './ticketConfig';
+import { isUuid } from './ticketsPageHash';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgScope } from '../../hooks/useOrgScope';
@@ -40,6 +41,14 @@ function parseOrgIdHash(hash: string): string | undefined {
   return new URLSearchParams(hash).get('orgId') || undefined;
 }
 
+/** `#deviceId=<id>` beside the organization (Start chat links here with both).
+ *  A malformed id is dropped here: the options route answers 400 to one, which
+ *  would leave the form unable to submit. */
+function parseDeviceIdHash(hash: string): string | undefined {
+  const id = new URLSearchParams(hash).get('deviceId')?.toLowerCase();
+  return id && isUuid(id) ? id : undefined;
+}
+
 export default function CreateTicketPage() {
   const { t } = useTranslation('tickets');
   const orgScope = useOrgScope();
@@ -51,6 +60,9 @@ export default function CreateTicketPage() {
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [deviceId, setDeviceId] = useState('');
+  // The device a link asked for, until the selected organization's options say
+  // whether it belongs there. It is never submitted from here.
+  const [linkedDeviceId, setLinkedDeviceId] = useHashState('', parseDeviceIdHash);
   const [categoryId, setCategoryId] = useState('');
   const [priority, setPriority] = useState<TicketPriority>('normal');
   // Routing rules fill fields the caller did not choose, so priority is only
@@ -74,7 +86,7 @@ export default function CreateTicketPage() {
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
     orgId: orgId || undefined,
-    includeIds: deviceId ? [deviceId] : [],
+    includeIds: [deviceId, linkedDeviceId].filter(Boolean),
     enabled: !!orgId,
   });
 
@@ -151,6 +163,22 @@ export default function CreateTicketPage() {
     // submit a cross-org device (the select only LOOKS cleared once options swap).
     setDeviceId('');
   }, [orgId]);
+
+  // Select the linked device once the options for the current organization
+  // contain it; drop it when they do not. Submit stays blocked until then,
+  // because the options hook reports an unresolved id as 'truncated'.
+  const linkedDeviceOrg = useRef(orgId);
+  useEffect(() => {
+    if (linkedDeviceOrg.current !== orgId) {
+      // In this pass the options are still those of the previous organization.
+      linkedDeviceOrg.current = orgId;
+      return;
+    }
+    if (!orgId || !linkedDeviceId) return;
+    if (!['ready', 'empty', 'truncated'].includes(deviceOptions.state)) return;
+    if (deviceOptions.options.some((d) => d.id === linkedDeviceId)) setDeviceId(linkedDeviceId);
+    setLinkedDeviceId('');
+  }, [orgId, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
 
   // Contacts and portal users follow the organization. Reset
   // the selection on org change so a stale requester from the previous org can't
@@ -411,7 +439,7 @@ export default function CreateTicketPage() {
             placeholder="Search devices"
             className={`${selectCls} mb-1`}
           />
-          <select id="ct-device" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} disabled={!orgId} className={selectCls} data-testid="create-ticket-device-input">
+          <select id="ct-device" value={deviceId} onChange={(e) => { setLinkedDeviceId(''); setDeviceId(e.target.value); }} disabled={!orgId} className={selectCls} data-testid="create-ticket-device-input">
             <option value="">{t('common:labels.none')}</option>
             {deviceOptions.options.map((d) => <option key={d.id} value={d.id}>{d.displayName ?? d.hostname}</option>)}
           </select>

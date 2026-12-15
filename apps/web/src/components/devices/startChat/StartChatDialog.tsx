@@ -183,7 +183,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
           <EmptyState size="sm" variant="plain" title={t('startChat.noAccount')}
             action={
               <a data-testid="start-chat-create-ticket" className="underline underline-offset-4"
-                href={`/tickets/new#orgId=${encodeURIComponent(device.orgId)}`}>{t('startChat.createTicket')}</a>
+                href={`/tickets/new#orgId=${encodeURIComponent(device.orgId)}&deviceId=${encodeURIComponent(device.id)}`}>{t('startChat.createTicket')}</a>
             }
             secondary={ENABLE_ENDPOINT_MESSAGING && can('endpoint_messages', 'send') && (
               <button type="button" className={secondary} data-testid="start-chat-send-message" onClick={onMessage}>
