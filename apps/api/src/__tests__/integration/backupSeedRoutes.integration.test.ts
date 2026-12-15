@@ -67,7 +67,7 @@ describe('seed operator control under request RLS', () => {
     });
 
     expect((await router(other.id, siteId, userId).request(url + '/pause', post)).status).toBe(404);
-    expect((await router(orgId, randomUUID(), userId).request(url + '/pause', post)).status).toBe(403);
+    expect((await router(orgId, randomUUID(), userId).request(url + '/pause', post)).status).toBe(404);
     expect(stop).not.toHaveBeenCalled();
     const app = router(orgId, siteId, userId);
     const res = await app.request(url + '/pause', post);
