@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Contactos de la organización",
+    "saveContact": "Guardar al solicitante como contacto de la organización",
+    "saveContactHint": "Requiere un correo electrónico. No se crea una cuenta del portal ni se envía una invitación. Si se vincula a una cuenta existente del portal, esa cuenta puede ver este ticket.",
+    "limitHint": "Se muestran hasta 100 contactos de la organización. Para otro contacto, ingresa su nombre y correo manualmente.",
+    "notLinked": "Ticket guardado, pero no se pudo vincular al solicitante con un único contacto accesible. Selecciona el contacto explícitamente si es necesario."
+  },
   "ticketReply": {
     "osAccount": "Cuenta del sistema operativo",
     "closeLive": "¿Salir de la sesión en vivo y cerrar «Respuesta al ticket»?",
