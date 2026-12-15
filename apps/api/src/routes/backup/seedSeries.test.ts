@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono, type Context, type Next } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { finishOutstandingRead, seedSeriesRoutes } from './seedSeries';
@@ -14,6 +15,10 @@ const url = '/seed-series/' + id;
 const { select, update, stop, audit, open, resolve } = vi.hoisted(() => ({
   select: vi.fn(), update: vi.fn(), stop: vi.fn(), audit: vi.fn(), open: vi.fn(), resolve: vi.fn(),
 }));
+const { rateLimiter, removeDispatch } = vi.hoisted(() => ({ rateLimiter: vi.fn(), removeDispatch: vi.fn() }));
+vi.mock('../../services/rate-limit', () => ({ rateLimiter }));
+vi.mock('../../services/redis', () => ({ getRedis: () => ({}) }));
+vi.mock('../../jobs/backupEnqueue', () => ({ removeQueuedBackupDispatch: removeDispatch }));
 vi.mock('../../db', () => ({
   db: { select, update },
   withDbTransaction: (fn: () => Promise<unknown>) => fn(),
@@ -54,7 +59,10 @@ function chain(rows: unknown[]) {
   return q;
 }
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  rateLimiter.mockResolvedValue({ allowed: true });
+});
 
 describe('seed series', () => {
   it('lists only the requested device and omits storage internals', async () => {
@@ -110,6 +118,29 @@ describe('seed series', () => {
     if (!ok) expect(await res.json()).toHaveProperty('warning');
   });
 
+  it.each([
+    { removed: false, catchUpUntil: null, sent: true },
+    { removed: true, catchUpUntil: null, sent: false },
+    { removed: false, catchUpUntil: new Date(), sent: false },
+  ])('pauses pending slices with job-cancel stop rules, case %#', async ({ removed, catchUpUntil, sent }) => {
+    const jobs = chain([{ id: 'job', status: 'pending', catchUpUntil }]);
+    select.mockReturnValueOnce(chain([{ series, siteId }])).mockReturnValueOnce(jobs);
+    const settled = chain([]);
+    update.mockReturnValueOnce(chain([{ ...series, hold: 'paused' }])).mockReturnValueOnce(settled);
+    removeDispatch.mockResolvedValue(removed);
+    stop.mockResolvedValue({});
+    const res = await post('pause');
+    expect(res.status).toBe(200);
+    const query = new PgDialect().sqlToQuery(jobs.where.mock.calls[0]![0]);
+    expect(query.params).toEqual(expect.arrayContaining(['pending', 'running']));
+    expect(removeDispatch).toHaveBeenCalledWith('job');
+    if (removed) expect(settled.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled' }));
+    else expect(settled.set).not.toHaveBeenCalled();
+    if (sent) expect(stop).toHaveBeenCalledWith(deviceId, { jobId: 'job', userId: 'operator' });
+    else expect(stop).not.toHaveBeenCalled();
+    expect(await res.json()).not.toHaveProperty('warning');
+  });
+
   it.each(['stalled', 'paused', 'unsupported_destination'])('resumes %s', async hold => {
     select.mockReturnValueOnce(chain([{ series: { ...series, hold }, siteId }]));
     const q = chain([series]);
@@ -124,6 +155,16 @@ describe('seed series', () => {
     expect(audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'backup.seed.resume' }));
   });
 
+  it('resets both stall counters after an intervening operator pause', async () => {
+    select.mockReturnValueOnce(chain([{series: {...series, hold: 'paused', stalledSince: new Date()}, siteId}]));
+    const q = chain([series]);
+    update.mockReturnValue(q);
+    expect((await post('resume')).status).toBe(200);
+    expect(q.set).toHaveBeenCalledWith(expect.objectContaining({
+      stalledSince: null, windowSecondsSinceAdvance: 0, reconcileAttempts: 0,
+    }));
+  });
+
   it('rejects a concurrent close without sending a stop', async () => {
     select.mockReturnValueOnce(chain([{ series, siteId }]));
     update.mockReturnValueOnce(chain([]));
@@ -131,8 +172,8 @@ describe('seed series', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
-  function manifest(bytes: Buffer, sha256 = createHash('sha256').update(bytes).digest('hex')) {
-    select.mockReturnValueOnce(chain([{ series, siteId }])).mockReturnValueOnce(chain([{
+  function manifest(bytes: Buffer, sha256 = createHash('sha256').update(bytes).digest('hex'), count: number | null = 1) {
+    select.mockReturnValueOnce(chain([{ series: { ...series, outstandingFiles: count }, siteId }])).mockReturnValueOnce(chain([{
       keyLayout: 'prefixed_flat', keyPrefix: 'original', snapshotId: 'snap', manifestSha256: sha256,
     }]));
     resolve.mockResolvedValue({ providerType: 's3', providerConfig: { bucket: 'bucket', prefix: 'changed' } });
@@ -143,6 +184,48 @@ describe('seed series', () => {
       })());
     });
   }
+
+  it('fails closed without the post-transaction reader', async () => {
+    const bare = new Hono();
+    bare.use('*', async (c, next) => {
+      c.set('auth', { scope: 'organization', orgId, accessibleOrgIds: [orgId], user: { id: 'operator' } } as never);
+      await next();
+    });
+    bare.route('/', seedSeriesRoutes);
+    manifest(Buffer.from('{"id":"snap","files":[]}'));
+    const res = await bare.request(url + '/outstanding', { headers: { grant: 'backup:read' } });
+    expect(res.status).toBe(503);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it.each([{ formatVersion: 4, files: [] }, { files: null }, { files: {} }, {}])(
+    'refuses unsupported root manifests, case %#', async fields => {
+      manifest(Buffer.from(JSON.stringify({ id: 'snap', ...fields })));
+      const res = await get(url + '/outstanding');
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ error: expect.stringMatching(/not supported yet/i) });
+    },
+  );
+
+  it.each([null, 0])('does not infer completeness from a count of %s', async count => {
+    manifest(Buffer.from('{"id":"snap","files":[],"coverage":{"outstanding":[]}}'), undefined, count);
+    const res = await get(url + '/outstanding');
+    expect(await res.json()).toEqual({ data: [], truncated: true });
+  });
+
+  it('limits bucket reads per org and user outside the request transaction', async () => {
+    manifest(Buffer.from('{"id":"snap","files":[]}'));
+    rateLimiter.mockImplementation(async () => {
+      if (inRequest) throw Error('limiter in request transaction');
+      return { allowed: false, resetAt: new Date(Date.now() + 30000) };
+    });
+    const res = await get(url + '/outstanding');
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBeTruthy();
+    expect(rateLimiter).toHaveBeenCalledWith(expect.anything(), 'backup-seed-outstanding:' + orgId + ':operator',
+      2, 300, 1, { refundOnReject: true });
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it('verifies the original key and full digest, returning bounded file paths and reasons only', async () => {
     const entry = { path: 'home/✔', reason: 'unreadable' };
@@ -170,6 +253,12 @@ describe('seed series', () => {
   ])('rejects ambiguous or invalid coverage fields, case %#', async raw => {
     manifest(Buffer.from('{"id":"snap","files":[],' + raw.slice(1)));
     expect((await get(url + '/outstanding')).status).toBe(502);
+  });
+
+  it('cannot report an empty list for a promoted checkpoint whose base disappeared', async () => {
+    select.mockReturnValueOnce(chain([{ series: { ...series, epoch: 1, baseSnapshotDbId: null, outstandingFiles: null }, siteId }]));
+    expect((await get(url + '/outstanding')).status).toBe(409);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('never reads an ordinary first-slice base as a checkpoint', async () => {

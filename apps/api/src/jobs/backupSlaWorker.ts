@@ -423,19 +423,34 @@ export async function seedGraceDays(orgId: string, deviceId: string): Promise<nu
   return row?.days ?? 30;
 }
 
+// The closing transaction already released the hold. Retry delivery without
+// depending on a successor or holding any selection/series locks.
+export async function deliverClosedSeedBreaches() {
+  const pending = await runWithSystemDbAccess(() => db.execute<{orgId: string; deviceId: string}>(sql`
+    select distinct org_id as "orgId", device_id as "deviceId" from backup_sla_events
+    where resolved_at is null and device_id is not null and event_type = 'rpo_breach'
+      and details @> '{"seedReleasePending":true}'::jsonb
+  `));
+  for (const row of pending) {
+    await runWithSystemDbAccess(() => releaseHeldSeedBreaches(row.orgId, row.deviceId, true));
+  }
+}
+
 // The first stalled or overdue selection releases the device's held RPO
 // events. UPDATE RETURNING serializes concurrent selections. Let a failed
 // publish abort the monitor transaction so the next pass can retry by id.
-export async function releaseHeldSeedBreaches(orgId: string, deviceId: string): Promise<void> {
+export async function releaseHeldSeedBreaches(orgId: string, deviceId: string, closed = false): Promise<void> {
   const claimed = await db.execute<{
     id: string; slaConfigId: string; slaConfigName: string; eventType: string;
     details: unknown; alertOnBreach: boolean;
   }>(sql`
-    update backup_sla_events e set notification_held = false
+    update backup_sla_events e set notification_held = false,
+      details = ${closed ? sql`e.details - 'seedReleasePending'` : sql`e.details`}
     from backup_sla_configs c
     where c.id = e.sla_config_id and c.org_id = e.org_id
       and e.org_id = ${orgId}::uuid and e.device_id = ${deviceId}::uuid
-      and e.notification_held and e.resolved_at is null and e.event_type = 'rpo_breach'
+      and ${closed ? sql`e.details @> '{"seedReleasePending":true}'::jsonb` : sql`e.notification_held`}
+      and e.resolved_at is null and e.event_type = 'rpo_breach'
     returning e.id, e.sla_config_id as "slaConfigId", c.name as "slaConfigName",
       e.event_type as "eventType", e.details, c.alert_on_breach as "alertOnBreach"
   `);

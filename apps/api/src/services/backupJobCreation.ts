@@ -127,9 +127,19 @@ export function scheduledBackupSkipReason(active: Pick<Row, 'startedAt'>): strin
     + 'It keeps running, and the next scheduled backup runs as usual.';
 }
 
+type ManualJobResult = { job: Row; created: boolean } | null;
+type SeedNotDue = { job: null; created: false; reason: 'seed_not_due' };
+
+// Only callers that can report a per-selection conflict opt into this result.
+export function createManualBackupJobIfIdle(
+  input: CreateManualBackupJobInput & { reportSeedNotDue?: false }
+): Promise<ManualJobResult>;
+export function createManualBackupJobIfIdle(
+  input: CreateManualBackupJobInput & { reportSeedNotDue?: boolean }
+): Promise<ManualJobResult | SeedNotDue>;
 export async function createManualBackupJobIfIdle(
-  input: CreateManualBackupJobInput
-): Promise<{ job: Row; created: boolean } | null> {
+  input: CreateManualBackupJobInput & { reportSeedNotDue?: boolean }
+): Promise<ManualJobResult | SeedNotDue> {
   const createdAt = input.createdAt ?? new Date();
 
   // The server only deduplicates repeated requests for the same selection (see
@@ -162,8 +172,8 @@ export async function createManualBackupJobIfIdle(
     }
 
     if (gate && !await gate.due()) {
-      // Use the existing no-new-job response so manual fan-out does not
-      // fail or cancel unrelated selections while this one is waiting.
+      if (input.reportSeedNotDue) return {job: null, created: false, reason: 'seed_not_due'} as const;
+      // Preserve the existing no-new-job response for legacy callers.
       const [previous] = await tx.select().from(backupJobs).where(and(
         eq(backupJobs.orgId, input.orgId), eq(backupJobs.deviceId, input.deviceId),
         eq(backupJobs.seedSeriesId, gate.id),

@@ -101,7 +101,7 @@ it('does not build from a held or pending series', async () => {
 
 it('distinguishes an epoch-zero retry of a later run from a first backup', async () => {
   const {tx} = fakeTx([{ ...seedFingerprints(layout), id: 'series', storageIdentity: layout.storageIdentity,
-    epoch: 0, nextOrdinal: 1, baseSnapshotDbId: 'prior-complete' }]);
+    epoch: 0, nextOrdinal: 1, baseSnapshotDbId: 'prior-complete' }], [], {seedSeriesId: 'series'});
   const plan = await prepareSeedDispatch(tx, input);
   expect(plan).toMatchObject({seriesId: 'series', priorCompleteBase: 'prior-complete'});
   await expect(stampSeedDispatch(tx, plan!, null)).rejects.toThrow('base_unavailable');
@@ -139,7 +139,7 @@ it('bounds the seed command by the policy close including seconds already elapse
 });
 
 it.each([null, 'unsupported_destination'])('supersedes layout changes, including hold %s', async hold => {
-  const {tx, set, values} = fakeTx([{...openSeries, layoutFingerprint: 'old', hold}]);
+  const {tx, set, values} = fakeTx([{...openSeries, layoutFingerprint: 'old', hold}], [], {seedSeriesId: 'series'});
   const plan = await prepareSeedDispatch(tx, input);
   expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'layout_changed'}));
   expect(values).toHaveBeenCalledWith(expect.objectContaining({...seedFingerprints(layout), restartedFromBytes: 512}));
@@ -147,7 +147,7 @@ it.each([null, 'unsupported_destination'])('supersedes layout changes, including
 });
 
 it('updates only filters and keeps the existing checkpoint', async () => {
-  const {tx, set, values} = fakeTx([{...openSeries, filterFingerprint: 'old'}]);
+  const {tx, set, values} = fakeTx([{...openSeries, filterFingerprint: 'old'}], [], {seedSeriesId: 'series'});
   expect(await prepareSeedDispatch(tx, input)).toMatchObject({seriesId: 'series', ordinal: 2, baseEpoch: 1});
   expect(values).not.toHaveBeenCalled();
   expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, updatedAt: expect.any(Date)});
@@ -166,4 +166,60 @@ it('supersedes an epoch-zero first attempt after an ordinary completion and clea
 it('rechecks backoff at dispatch', async () => {
   const {tx} = fakeTx([{...openSeries, nextEligibleAt: new Date(Date.now() + 60_000)}], [], {seedSeriesId: 'series'});
   await expect(prepareSeedDispatch(tx, input)).rejects.toThrow('seed_not_due');
+});
+
+vi.mock('./featureConfigResolver', () => ({
+  resolveBackupConfigForDevice: async () => ({
+    featureLinkId: 'link', configId: 'c', resolvedTimezone: 'UTC',
+    settings: {schedule: {windowStart: '22:00', windowEnd: '06:00'}},
+  }),
+}));
+
+it.each(['catch-up', 'run now'])('keeps an unstamped %s ordinary outside the window with an unsupported destination', async type => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+    const {tx} = fakeTx([{...openSeries, hold: 'unsupported_destination'}], [],
+      {featureLinkId: 'link', type: type === 'catch-up' ? 'scheduled' : 'manual'});
+    await expect(prepareSeedDispatch(tx, input)).resolves.toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('checks a stamped slice’s operator pause before reporting a closed window', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+    const {tx} = fakeTx([{...openSeries, hold: 'paused'}], [], {featureLinkId: 'link', seedSeriesId: 'series'});
+    await expect(prepareSeedDispatch(tx, input)).rejects.toThrow('seed_not_due');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([null, 'unsupported_destination', 'paused', 'stalled', 'waiting_for_window', 'helper_downgraded'])(
+  'never adopts an ordinary job into an existing series with hold %s', async hold => {
+    const {tx, set} = fakeTx([{...openSeries, hold}]);
+    await expect(prepareSeedDispatch(tx, input)).resolves.toBeUndefined();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+it('keeps an unstamped downgrade job ordinary when capability returns during backoff', async () => {
+  const {tx} = fakeTx([{...openSeries, nextEligibleAt: new Date(Date.now() + 60_000)}]);
+  await expect(prepareSeedDispatch(tx, input)).resolves.toBeUndefined();
+});
+
+it('carries the original grace start through a layout restart', async () => {
+  const openedAt = new Date('2026-01-01');
+  const {tx, values} = fakeTx([{...openSeries, openedAt, layoutFingerprint: 'old'}], [], {seedSeriesId: 'series'});
+  await prepareSeedDispatch(tx, input);
+  expect(values).toHaveBeenCalledWith(expect.objectContaining({openedAt}));
+});
+
+it('releases held breaches when superseded without a successor', async () => {
+  const {tx, set} = fakeTx([{...openSeries, epoch: 0, baseSnapshotDbId: null}],
+    [{id: 'complete'}], {seedSeriesId: 'series'});
+  await prepareSeedDispatch(tx, input);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({notificationHeld: false}));
 });

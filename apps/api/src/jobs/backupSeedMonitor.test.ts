@@ -7,14 +7,16 @@ const {selectRows, settle, create, enqueue} = vi.hoisted(() => ({
 }));
 vi.mock('../db', () => ({
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  db: {select: () => ({from: () => ({innerJoin: () => ({where: selectRows})})})},
+  db: {update: () => ({set: () => ({where: vi.fn()})}), select: () => ({from: () => ({innerJoin: () => ({where: selectRows})})})},
 }));
 vi.mock('../services/backupJobCreation', () => ({createSeedContinuation: create}));
 vi.mock('../services/backupSeedPromotion', () => ({settlePendingSeedSnapshot: settle}));
 vi.mock('./backupEnqueue', () => ({enqueueBackupDispatch: enqueue}));
-vi.mock('./backupSlaWorker', () => ({}));
-vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
-vi.mock('../services/eventBus', () => ({}));
+const alerts = vi.hoisted(() => ({publish: vi.fn(), capture: vi.fn(), drain: vi.fn()}));
+vi.mock('../services/sentry', () => ({captureException: alerts.capture}));
+vi.mock('./backupSlaWorker', () => ({deliverClosedSeedBreaches: alerts.drain, seedGraceDays: async () => 1, releaseHeldSeedBreaches: vi.fn()}));
+vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}), getRedisConnection: () => ({expire: vi.fn(), set: async () => 'OK', eval: vi.fn()}) }));
+vi.mock('../services/eventBus', () => ({getEventBus: () => ({publish: alerts.publish})}));
 const lifecycle = vi.hoisted(() => ({
   attach: vi.fn(), schedule: vi.fn(), workerClose: vi.fn(), queueClose: vi.fn(),
 }));
@@ -54,4 +56,31 @@ it('registers one bounded five-minute scheduler and shuts down consumer before q
   expect(lifecycle.workerClose).toHaveBeenCalledOnce();
   expect(lifecycle.queueClose).toHaveBeenCalledOnce();
   expect(lifecycle.workerClose.mock.invocationCallOrder[0]).toBeLessThan(lifecycle.queueClose.mock.invocationCallOrder[0]!);
+});
+
+it('commits and enqueues before failed publication and retries the overdue alert next pass', async () => {
+  const order: string[] = [];
+  const error = new Error('Redis unavailable');
+  const row = {id: 'seed', openedAt: new Date(0), updatedAt: new Date(), windowSecondsSinceAdvance: 0, hold: null, orgId: 'org', deviceId: 'device'};
+  selectRows.mockResolvedValue([row]);
+  create.mockImplementation(async (_, now, check) => {
+    await check(row, now, true);
+    order.push('commit');
+    return {id: 'slice'};
+  });
+  enqueue.mockImplementation(() => order.push('enqueue'));
+  alerts.publish.mockImplementationOnce(() => { order.push('publish'); throw error; });
+  await processSeedMonitor();
+  expect(order).toEqual(['commit', 'enqueue', 'publish']);
+  expect(alerts.capture).toHaveBeenCalledWith(error, undefined, expect.objectContaining({seriesId: row.id}));
+  await processSeedMonitor();
+  expect(alerts.publish).toHaveBeenCalledTimes(2);
+  expect(alerts.publish.mock.calls[0]![4].eventId).toBe(alerts.publish.mock.calls[1]![4].eventId);
+});
+
+it('delivers already released SLA notifications even with no open selections', async () => {
+  selectRows.mockResolvedValue([]);
+  alerts.drain.mockClear();
+  await processSeedMonitor();
+  expect(alerts.drain).toHaveBeenCalledOnce();
 });

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { __testOnly } from '../jobs/backupWorker';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import { applyBackupCommandResultToJob } from './backupResultPersistence';
+import { getEventBus } from './eventBus';
 import { processSeedMonitor } from '../jobs/backupSeedMonitor';
 import * as enqueue from '../jobs/backupEnqueue';
 import { cleanupExpiredSnapshots } from '../jobs/backupRetention';
@@ -438,6 +439,48 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         .where(eq(backupSnapshots.id, id)))).toHaveLength(0);
     });
 
+    it('retires a six-hour pending snapshot with a mismatched job ordinal and preserves the base', async () => {
+      const f = await open();
+      const first = await slice(f);
+      const base = (await first.publish()).snapshotDbId!;
+      await decide(base, 'verified');
+      const next = await slice(f, first.snapshotId);
+      const id = (await next.publish()).snapshotDbId!;
+      await withSystemDbAccessContext(async () => {
+        await db.update(backupJobs).set({seedOrdinal: 3}).where(eq(backupJobs.id, next.jobId));
+        await db.update(backupSeedSeries).set({pendingSince: new Date(Date.now() - 7 * 3600_000)})
+          .where(eq(backupSeedSeries.id, f.seriesId));
+      });
+      await processSeedMonitor();
+      expect(await series(f)).toMatchObject({epoch: 1, pendingSnapshotDbId: null, pendingSince: null, baseSnapshotDbId: base});
+      expect(await withSystemDbAccessContext(() => db.select().from(backupSnapshots)
+        .where(eq(backupSnapshots.id, id)))).toMatchObject([{seedDroppedAt: expect.any(Date)}]);
+    });
+
+    it('commits an overdue slice even if alert publication fails and retries the same event', async () => {
+      const f = await open();
+      const dispatch = await enable(f);
+      const publish = vi.spyOn(getEventBus(), 'publish').mockRejectedValueOnce(Error('offline')).mockResolvedValue('sent');
+      try {
+        await withSystemDbAccessContext(() => db.update(backupSeedSeries).set({openedAt: new Date(0)})
+          .where(eq(backupSeedSeries.id, f.seriesId)));
+        await processSeedMonitor();
+        expect(await jobsFor(f)).toMatchObject([{status: 'pending'}]);
+        expect(dispatch).toHaveBeenCalledOnce();
+        expect(publish).toHaveBeenCalledOnce();
+        await processSeedMonitor();
+        await processSeedMonitor();
+        expect(await jobsFor(f)).toHaveLength(1);
+        expect(publish).toHaveBeenCalledTimes(2);
+        expect(publish.mock.calls[0]![0]).toBe('backup.seed_overdue');
+        expect(publish.mock.calls[0]![4]?.eventId).toBe(publish.mock.calls[1]![4]?.eventId);
+      } finally {
+        publish.mockRestore();
+        dispatch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+
     it('only the monitor continues after promotion and recovers an enqueue failure with the same job', async () => {
       const f = await open();
       const dispatch = await enable(f);
@@ -571,6 +614,26 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
           dispatch: {orgId, payload: {paths: ['/data']}},
         }));
         expect(pin.seed).toMatchObject({sliceMaxSeconds: 870, windowClosesAt: '2026-12-14T02:00:00.000Z'});
+        vi.setSystemTime(new Date('2026-12-14T10:00:00Z'));
+        const {featureLinkId} = await row(jobId);
+        await withSystemDbAccessContext(async () => {
+          await db.update(backupJobs).set({status: 'cancelled'}).where(eq(backupJobs.id, jobId));
+          await db.update(backupSeedSeries).set({hold: 'unsupported_destination'})
+            .where(eq(backupSeedSeries.id, pin.seed!.seriesId!));
+        });
+        for (const type of ['manual', 'scheduled'] as const) {
+          const ordinary = await seedJob(f, 'pending', null, type);
+          await withSystemDbAccessContext(async () => {
+            await db.update(backupJobs).set({featureLinkId}).where(eq(backupJobs.id, ordinary));
+            const result = await __testOnly.stampDispatchPinAndIdentity({
+              deviceId, configId, jobId: ordinary, mode: 'file', provider: 's3',
+              providerConfig: {bucket: 'seed-test', endpoint: 'https://s3.example.test', region: 'us-east-1'},
+              dispatch: {orgId, payload: {paths: ['/data']}},
+            });
+            expect(result.seed).toBeUndefined();
+            await db.update(backupJobs).set({status: 'cancelled'}).where(eq(backupJobs.id, ordinary));
+          });
+        }
       } finally {
         vi.useRealTimers();
         vi.unstubAllEnvs();
@@ -585,9 +648,10 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         await withSystemDbAccessContext(() => db.update(devices).set({
           backupSeedProtocolVersion: 1, backupIntegrityProtocolVersion: 1,
         }).where(eq(devices.id, deviceId)));
-        const pin = async (path: string, excludes: string[]) => {
+        const pin = async (path: string, excludes: string[], seedSeriesId?: string | null) => {
           const jobId = await seedJob(f, 'pending', null);
           return withSystemDbAccessContext(async () => {
+            if (seedSeriesId) await db.update(backupJobs).set({seedSeriesId}).where(eq(backupJobs.id, jobId));
             const result = await __testOnly.stampDispatchPinAndIdentity({
               deviceId, configId, jobId, mode: 'file', provider: 's3',
               providerConfig: {bucket: 'seed-test', endpoint: 'https://s3.example.test', region: 'us-east-1'},
@@ -598,18 +662,18 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
           });
         };
         const first = await pin('/data', []);
-        const edited = await pin('/data', ['cache']);
+        const edited = await pin('/data', ['cache'], first.seriesId);
         expect(edited.seriesId).toBe(first.seriesId);
         const key = {...f, seriesId: first.seriesId!};
         expect((await series(key)).filterFingerprint).toBe(edited.filterFingerprint);
         expect(edited.filterFingerprint).not.toBe(first.filterFingerprint);
         await withSystemDbAccessContext(() => db.update(backupSeedSeries).set({bytesCovered: 512})
           .where(eq(backupSeedSeries.id, key.seriesId)));
-        const replacement = await pin('/other', ['cache']);
+        const replacement = await pin('/other', ['cache'], first.seriesId);
         expect(replacement.ordinal).toBe(1);
         expect(replacement.seriesId).not.toBe(first.seriesId);
         expect(await series(key)).toMatchObject({phase: 'superseded', closeReason: 'layout_changed'});
-        expect(await series({...f, seriesId: replacement.seriesId!})).toMatchObject({restartedFromBytes: 512});
+        expect(await series({...f, seriesId: replacement.seriesId!})).toMatchObject({restartedFromBytes: 512, openedAt: (await series(key)).openedAt});
       } finally {
         vi.unstubAllEnvs();
       }
@@ -650,7 +714,7 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
           });
           if (why === 'lost') {
             await db.update(backupSeedSeries).set({epoch: 1, nextOrdinal: 2}).where(eq(backupSeedSeries.id, seriesId));
-            await db.update(backupJobs).set({seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'seed'})
+            await db.update(backupJobs).set({seedSeriesId: seriesId, seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'seed'})
               .where(eq(backupJobs.id, next));
           } else {
             await db.update(backupJobs).set({seedSeriesId: seriesId}).where(eq(backupJobs.id, next));
@@ -718,6 +782,8 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
         if (checkpoint) expect((await series(selection)).baseSnapshotDbId).toBeNull();
         for (let run = 0; run < 2; run++) {
           const jobId = await seedJob(f, 'pending', null, 'scheduled');
+          if (run === 0) await withSystemDbAccessContext(() => db.update(backupJobs).set({seedSeriesId: seriesId})
+            .where(eq(backupJobs.id, jobId)));
           expect(await pin(jobId)).toEqual({baseSnapshotId: '', publishLeaseExpiresAt: expect.any(Date), baseAttestation: null});
           expect(await row(jobId)).toMatchObject({status: 'pending', seedSeriesId: null, seedOrdinal: null,
             seedBaseEpoch: null, seedSliceKind: null, seedResult: null});

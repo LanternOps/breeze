@@ -47,7 +47,7 @@ import { recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import { attachWorkerObservability } from './workerObservability';
 import { recordBackupWriteDispatch } from '../services/backupMetrics';
 import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../services/backupStorageWriteDelivery';
-import { prepareSeedDispatch, stampSeedDispatch, type SeedBlock } from '../services/backupSeedBlock';
+import { prepareSeedDispatch, stampSeedDispatch, supersedeSeed, type SeedBlock } from '../services/backupSeedBlock';
 import { checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
@@ -1323,10 +1323,7 @@ async function stampDispatchPinAndIdentity(params: {
     // base in this transaction, including on a retention race below.
     const lostBase = async () => {
       if (!seriesId || !plan || ordinary) throw new Error('base_unavailable');
-      const now = new Date();
-      await tx.update(backupSeedSeries).set({
-        phase: 'superseded', closedAt: now, closeReason: 'base_lost', updatedAt: now,
-      }).where(and(eq(backupSeedSeries.id, seriesId), isNull(backupSeedSeries.closedAt)));
+      await supersedeSeed(tx, seriesId, plan.orgId, params.deviceId, new Date(), 'base_lost');
       if (job.seedSeriesId || job.seedOrdinal != null) {
         await tx.update(backupJobs).set({
           seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,

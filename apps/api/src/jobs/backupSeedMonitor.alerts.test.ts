@@ -8,9 +8,10 @@ const mocks = vi.hoisted(() => ({
   set: vi.fn(() => ({ where: vi.fn() })),
   markers: new Set<string>(),
 }));
-vi.mock('../db', () => ({ db: { update: () => ({ set: mocks.set }) } }));
+vi.mock('../db', () => ({ withSystemDbAccessContext: (run: () => unknown) => run(), db: { update: () => ({ set: mocks.set }) } }));
 vi.mock('../services/redis', () => ({
   getRedisConnection: () => ({
+    eval: vi.fn(),
     expire: async (key: string) => Number(mocks.markers.has(key)),
     set: async (key: string) => { mocks.markers.add(key); return 'OK'; },
   }),
@@ -23,7 +24,12 @@ vi.mock('../services/featureConfigResolver', () => ({}));
 vi.mock('./backupEnqueue', () => ({}));
 vi.mock('./workerObservability', () => ({}));
 
-import { checkSeedAlerts } from './backupSeedMonitor';
+import { checkSeedAlerts as decide } from './backupSeedMonitor';
+
+async function checkSeedAlerts(...args: Parameters<typeof decide>) {
+  const deliver = await decide(...args);
+  await deliver?.();
+}
 
 const day = 86_400_000;
 const now = new Date('2026-12-14T10:00:00Z');
@@ -33,7 +39,7 @@ const series = {
   deviceId: '00000000-0000-4000-8000-000000000003',
   configId: '00000000-0000-4000-8000-000000000004',
   windowSecondsSinceAdvance: 72 * 3600 - 300, reconcileAttempts: 0,
-  openedAt: new Date(now.getTime() - 3 * day), hold: null, closedAt: null,
+  updatedAt: new Date(+now - 300_000), openedAt: new Date(now.getTime() - 3 * day), hold: null, closedAt: null,
 } as typeof backupSeedSeries.$inferSelect;
 
 describe('monitor seed alerts under the series lock', () => {
@@ -63,7 +69,7 @@ describe('monitor seed alerts under the series lock', () => {
     const stalled = { ...series, windowSecondsSinceAdvance: 0, reconcileAttempts: 3 };
     mocks.grace.mockResolvedValue(3);
     await checkSeedAlerts(stalled, now, true);
-    await checkSeedAlerts({ ...stalled, hold: 'stalled', holdReason: 'not_converging' }, now, false);
+    await checkSeedAlerts({ ...stalled, hold: 'stalled', stalledSince: now, holdReason: 'not_converging' }, now, false);
     await checkSeedAlerts(stalled, now, true);
     expect(mocks.publish.mock.calls.map(call => call[0]).sort()).toEqual(['backup.seed_overdue', 'backup.seed_stalled']);
     expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({ hold: 'stalled', holdReason: 'not_converging' }));
@@ -95,4 +101,29 @@ it('attributes a stall event to the device site for site-restricted operators', 
   await checkSeedAlerts(located, now, true);
   expect(mocks.publish).toHaveBeenCalledWith('backup.seed_stalled', series.orgId, expect.anything(),
     'backup-seed-monitor', expect.objectContaining({siteId: located.siteId}));
+});
+
+it('counts only ten seconds when another replica counted ten seconds ago', async () => {
+  mocks.set.mockClear();
+  await checkSeedAlerts({...series, updatedAt: new Date(+now - 10_000), windowSecondsSinceAdvance: 300}, now, true);
+  expect(mocks.set).toHaveBeenCalledWith(expect.objectContaining({windowSecondsSinceAdvance: 310}));
+});
+
+it('alerts once for each distinct stall after resume', async () => {
+  mocks.publish.mockClear();
+  mocks.markers.clear();
+  mocks.grace.mockResolvedValue(30);
+  for (const stalledSince of [now, new Date(+now + day)]) {
+    const episode = {...series, hold: 'stalled', stalledSince};
+    await checkSeedAlerts(episode, stalledSince, false);
+    await checkSeedAlerts(episode, new Date(+stalledSince + 1000), false);
+  }
+  expect(mocks.publish).toHaveBeenCalledTimes(2);
+  expect(new Set(mocks.publish.mock.calls.map(call => call[4].eventId)).size).toBe(2);
+});
+
+it('does not rewind the last counted time when an older pass gets the lock last', async () => {
+  mocks.set.mockClear();
+  await checkSeedAlerts({...series, updatedAt: now, windowSecondsSinceAdvance: 300}, new Date(+now - 10_000), true);
+  expect(mocks.set).not.toHaveBeenCalled();
 });

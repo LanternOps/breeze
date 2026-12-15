@@ -5,6 +5,7 @@ import { Hono, type Context, type Next } from 'hono';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { closeDb, db, withDbAccessContext } from '../../db';
 import { backupConfigs, backupJobs, backupSeedSeries } from '../../db/schema';
+import { checkSeedAlerts } from '../../jobs/backupSeedMonitor';
 import { seedSeriesRoutes } from '../../routes/backup/seedSeries';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -78,5 +79,20 @@ describe('seed operator control under request RLS', () => {
     expect(await admin.select().from(backupJobs).where(eq(backupJobs.id, job!.id))).toMatchObject([{ status: 'running' }]);
     expect((await app.request(url + '/resume', post)).status).toBe(200);
     expect(await read()).toMatchObject([{ hold: null, holdReason: null }]);
+    await admin.update(backupSeedSeries).set({
+      hold: 'stalled', stalledSince: new Date(), windowSecondsSinceAdvance: 72 * 3600, reconcileAttempts: 3,
+    }).where(eq(backupSeedSeries.id, series!.id));
+    expect((await app.request(url + '/pause', post)).status).toBe(200);
+    expect((await app.request(url + '/resume', post)).status).toBe(200);
+    const [resumed] = await read();
+    expect(resumed).toMatchObject({stalledSince: null, windowSecondsSinceAdvance: 0, reconcileAttempts: 0});
+    const tick = new Date(+resumed!.updatedAt + 300_000);
+    await withDbAccessContext({scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId},
+      () => checkSeedAlerts(resumed!, tick, true));
+    const [counted] = await read();
+    expect(counted).toMatchObject({hold: null, windowSecondsSinceAdvance: 300});
+    await withDbAccessContext({scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId},
+      () => checkSeedAlerts(counted!, new Date(+tick + 10_000), true));
+    expect(await read()).toMatchObject([{hold: null, windowSecondsSinceAdvance: 310}]);
   });
 });

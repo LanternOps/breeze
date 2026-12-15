@@ -1737,6 +1737,9 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
           attestedRows = [];
         }
         expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledTimes(capability ? 2 : 1);
+        if (capability) {
+          expect(updateLog.filter(u => u.payload.notificationHeld === false)).toHaveLength(1);
+        }
         if (capability) expect(seedDispatch.prepareSeedDispatch).toHaveBeenCalledTimes(2);
         else expect(seedDispatch.prepareSeedDispatch).not.toHaveBeenCalled();
       } finally {

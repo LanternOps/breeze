@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { db } from '../db';
-import { backupJobs, backupSeedSeries, backupSnapshots, devices, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
+import { backupJobs, backupSlaEvents, backupSeedSeries, backupSnapshots, devices, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
 import type { SnapshotKeyRoot } from './backupKeyLayout';
 import { selectionLockKey } from './backupJobCreation';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
@@ -140,6 +140,27 @@ async function priorComplete(tx: Tx, selection: Selection, since?: Date) {
   return prior;
 }
 
+// Close and release atomically. A restart always inserts its successor in
+// this same transaction, so only that case keeps the original grace period.
+// The event itself records delivery work, even if no open selection remains.
+export async function supersedeSeed(
+  tx: Tx, id: string, orgId: string, deviceId: string, now: Date,
+  closeReason: 'base_lost' | 'ordinary_backup_completed' | 'layout_changed',
+  restarting = false,
+) {
+  await tx.update(backupSeedSeries).set({
+    phase: 'superseded', closedAt: now, updatedAt: now, closeReason,
+  }).where(and(eq(backupSeedSeries.id, id), eq(backupSeedSeries.orgId, orgId),
+    eq(backupSeedSeries.deviceId, deviceId), isNull(backupSeedSeries.closedAt)));
+  if (restarting) return;
+  await tx.update(backupSlaEvents).set({
+    notificationHeld: false,
+    details: sql`coalesce(${backupSlaEvents.details}, '{}'::jsonb) || jsonb_build_object('seedReleasePending', true)`,
+  }).where(and(eq(backupSlaEvents.orgId, orgId), eq(backupSlaEvents.deviceId, deviceId),
+    eq(backupSlaEvents.eventType, 'rpo_breach'), eq(backupSlaEvents.notificationHeld, true),
+    isNull(backupSlaEvents.resolvedAt)));
+}
+
 export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   jobId: string; deviceId: string; orgId: string; configId: string;
 }) {
@@ -161,8 +182,17 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     sql`${backupSeedSeries.backupMode} IS NOT DISTINCT FROM ${job.backupMode}`,
     isNull(backupSeedSeries.closedAt),
   )).for('update');
+  // An unstamped job may start a first series, but cannot be adopted by
+  // one it bypassed at creation (e.g. a downgraded helper).
+  if (series && !job.seedSeriesId) return undefined;
   const fingerprints = seedFingerprints(input);
   if (job.seedSeriesId && job.seedSeriesId !== series?.id) throw new Error('base_unavailable');
+  const layoutChanged = series && (series.layoutFingerprint !== fingerprints.layoutFingerprint ||
+    series.storageIdentity !== storageIdentity);
+  const recovered = series && (series.hold === 'helper_downgraded' || series.hold === 'waiting_for_window' ||
+    (series.hold === 'paused' && series.holdReason === 'seeding_disabled') ||
+    (series.hold === 'unsupported_destination' && layoutChanged));
+  if (series && (series.pendingSnapshotDbId || (series.hold && !recovered))) throw new Error('seed_not_due');
   const policy = job.featureLinkId
     ? await (await import('./featureConfigResolver')).resolveBackupConfigForDevice(deviceId)
     : null;
@@ -176,20 +206,11 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const first = { ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
     priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
   if (close && close <= now) {
-    if (series || job.seedSeriesId) throw new Error('seed_window_closed');
+    if (job.seedSeriesId) throw new Error('seed_window_closed');
     return undefined;
   }
   if (!series) return first;
 
-  const layoutChanged = series.layoutFingerprint !== fingerprints.layoutFingerprint ||
-    series.storageIdentity !== storageIdentity;
-  const recovered = series.hold === 'helper_downgraded' || series.hold === 'waiting_for_window' ||
-    (series.hold === 'paused' && series.holdReason === 'seeding_disabled') ||
-    (series.hold === 'unsupported_destination' && layoutChanged);
-  if (series.pendingSnapshotDbId || (series.hold && !recovered)) {
-    if (job.seedSeriesId) throw new Error('seed_not_due');
-    return undefined;
-  }
   if (series.nextEligibleAt && series.nextEligibleAt > now) throw new Error('seed_not_due');
 
   // An ordinary backup can finish while seeding is disabled. Limit this to
@@ -197,10 +218,8 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const stale = !layoutChanged && series.epoch === 0 && !series.baseSnapshotDbId &&
     await priorComplete(tx, selection, series.openedAt);
   if (layoutChanged || stale) {
-    await tx.update(backupSeedSeries).set({
-      phase: 'superseded', closedAt: now, updatedAt: now,
-      closeReason: layoutChanged ? 'layout_changed' : 'ordinary_backup_completed',
-    }).where(eq(backupSeedSeries.id, series.id));
+    await supersedeSeed(tx, series.id, orgId, deviceId, now,
+      layoutChanged ? 'layout_changed' : 'ordinary_backup_completed', layoutChanged);
     if (stale) {
       await tx.update(backupJobs).set({
         seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
@@ -209,6 +228,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     }
     const [opened] = await tx.insert(backupSeedSeries).values({
       ...selection, storageIdentity, ...fingerprints, phase: 'inventorying', restartedFromBytes: series.bytesCovered,
+      openedAt: series.openedAt,
     }).returning({id: backupSeedSeries.id});
     if (!opened) throw new Error('base_unavailable');
     return {...first, seriesId: opened.id};

@@ -74,3 +74,9 @@ it.each([
     .mockReturnValueOnce(lookup({backupVersion: '0.110.0'}));
   await expect(seedCatchUpDue({...selection, jobId: 'waiting'})).resolves.toBe(expected);
 });
+
+it('distinguishes a series that is not due and has no prior job from a failed insert', async () => {
+  const values = fixture({hold: 'paused'});
+  await expect(createManualBackupJobIfIdle({...selection, reportSeedNotDue: true})).resolves.toEqual({created: false, reason: 'seed_not_due', job: null});
+  expect(values).not.toHaveBeenCalled();
+});
