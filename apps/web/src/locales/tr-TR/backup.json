@@ -1277,6 +1277,10 @@
       "label": "Depolama sorunu",
       "hint": "Breeze yedekleme hedefine yazamadı veya yükleme yetkisinin süresi doldu. Depolama yapılandırmasını test edin; kimlik bilgilerini ve boş alanı kontrol edin."
     },
+    "device_disk_low": {
+      "label": "Cihazda disk alanı yetersiz",
+      "hint": "Cihazda yedeklemenin çalışma dosyaları için disk alanı kalmadı. Mesajda belirtilen sürücüde yer açın. Yedekleme bir sonraki çalıştırmada kaldığı yerden devam edecek."
+    },
     "staging_volume_low": {
       "label": "Hazırlama sürücüsünde yer azaldı",
       "hint": "Hyper-V ana bilgisayarında, karşıya yüklemeden önce her VM için oluşturduğu geçici kopyaya yer kalmadı. İletide adı geçen birimde yer açın veya hazırlama konumunu daha fazla yeri olan bir birime taşıyın (Hyper-V yedekleme belgelerine bakın)."

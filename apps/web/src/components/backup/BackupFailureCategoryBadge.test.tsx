@@ -21,6 +21,10 @@ const EN_COPY: Record<BackupFailureCategory, { label: string; hint: string }> = 
     label: 'Staging drive low on space',
     hint: 'The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs).',
   },
+  device_disk_low: {
+    label: 'Device low on disk space',
+    hint: "The device ran out of disk space for the backup's working files. Free up space on the drive named in the message. The next backup will resume.",
+  },
   agent: {
     label: 'Agent problem',
     hint: "The backup component on the device stopped unexpectedly. Update the agent and run the backup again. If it keeps happening, check the device's agent logs.",

@@ -444,6 +444,20 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       expect(openBackupObjectStreamMock).toHaveBeenCalledWith(expect.objectContaining({ key: MANIFEST_KEY, maxBytes: 2 ** 31 }));
     });
 
+    it.each([false, true])('reads coverage separately from the command result (v4=%s)', async segmented => {
+      const { openManifestSource } = await import('./backupManifestSource');
+      const { readReconcileManifest } = await import('./backupSnapshotReconcile');
+      const logical = Buffer.from(JSON.stringify({ ...JSON.parse(manifest('snap-1')), coverageKind: 'seed_checkpoint' }));
+      const fixture = v4Fixture('snap-1', logical, 2);
+      const source = await openManifestSource({
+        open: async key => Readable.from([key === MANIFEST_KEY ? (segmented ? fixture.root : logical) : fixture.segments.get(key)!]),
+      }, 'snap-1');
+      const parsed = await readReconcileManifest({ snapshotId: 'snap-1', manifest: source, matchedBy: 'job-snapshot-id' });
+      expect(parsed.coverageKind).toBe('seed_checkpoint');
+      expect(parsed.result).not.toHaveProperty('coverageKind');
+      expect(parsed.result.snapshot).not.toHaveProperty('coverageKind');
+    });
+
     it('never adopts an over-budget v4 manifest', async ({ onTestFinished }) => {
       onTestFinished(() => { vi.unstubAllEnvs(); });
       vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1');
@@ -867,6 +881,28 @@ describe('reconcileOrphanedBackupSnapshots', () => {
   });
 
   // --- time-window attribution ----------------------------------------------
+
+  describe.each(['job-snapshot-id', 'time-window'])('seed refusals by %s', matchedBy => {
+    it.each([
+      ['seed_checkpoint', null, 'seed-checkpoint'],
+      ['seed_checkpoint', 'series', 'seed-checkpoint'],
+      ['selection_complete', 'series', 'seed-series-job'],
+      ['selection_complete', null, null],
+    ] as const)('%s, series=%s, reason=%s', async (coverageKind, seedSeriesId, skipReason) => {
+      for (const dryRun of [true, false]) {
+        oneManifest();
+        const job = claimingJob({
+          seedSeriesId, startedAt: new Date('2026-08-01T08:00:00Z'), completedAt: new Date('2026-08-01T11:00:00Z'),
+        });
+        queueSelects(matchedBy === 'job-snapshot-id' ? baseSelects([job]) : [...baseSelects(), [job], []]);
+        fetchBackupObjectTextMock.mockResolvedValue(JSON.stringify({ ...JSON.parse(manifest('snap-1')), coverageKind }));
+        const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID, dryRun });
+        const adopted = !dryRun && skipReason === null;
+        expect(result.candidates[0]).toMatchObject({ matchedBy, skipReason, adopted });
+        expect(applyBackupCommandResultToJobMock).toHaveBeenCalledTimes(Number(adopted));
+      }
+    });
+  });
 
   it('adopts an unclaimed snapshot into the single job whose run window covers it', async () => {
     listBackupObjectsUnderPrefixMock.mockResolvedValue([
