@@ -1031,6 +1031,7 @@
       "backup_provider_connection": "Connexion du fournisseur de sauvegarde",
       "backup_provider_customer": "Client du fournisseur de sauvegarde",
       "backup_provider_device": "Appareil du fournisseur de sauvegarde",
+      "backup_seed_series": "Série de sauvegarde initiale",
       "backup_sla_config": "SLA de sauvegarde",
       "backup_snapshot": "Instantané de sauvegarde",
       "backup_storage_credential": "Identifiants de stockage de sauvegarde",

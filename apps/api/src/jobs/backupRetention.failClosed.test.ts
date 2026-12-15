@@ -168,6 +168,10 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     documents.set(root, raw);
     await check([], { blocked: 1 });
   });
+  it('blocks the whole unit on excessive nesting outside files', async () => {
+    documents.set(root, `{"files":[],"extra":${'['.repeat(32)}${']'.repeat(32)}}`);
+    await check([], { blocked: 1 });
+  });
   it('F5 entry over limit', async () => {
     documents.set(root, body('x'.repeat(1024 ** 2)));
     await check([], { blocked: 1 });
