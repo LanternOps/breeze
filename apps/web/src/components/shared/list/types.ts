@@ -66,7 +66,16 @@ export type ListSource<Row, Q> =
       toServerQuery(state: ListQueryState): Q;
       load(q: Q, signal: AbortSignal): Promise<Page<Row>>;
     }
-  | { kind: 'static'; rows: Row[] };
+  | {
+      kind: 'static';
+      /** Every row: the list sorts and pages them in the browser. */
+      rows: Row[];
+      /** The page is fetching the rows. With no rows yet the list shows its loading state; otherwise it dims them. */
+      loading?: boolean;
+      /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
+      error?: ListLoadError | null;
+      onRetry?(): void;
+    };
 
 /** The facts actions gate on, kept for a ticked row after its page is gone. */
 export interface RowFacts {
