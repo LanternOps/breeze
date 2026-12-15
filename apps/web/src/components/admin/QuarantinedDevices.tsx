@@ -28,6 +28,8 @@ const QUARANTINED_PRESET: FilterConditionGroup = {
 
 /** When and why each device was quarantined (`POST /devices/query` projection). */
 const QUARANTINE_INCLUDE = [{ name: 'quarantine' }];
+/** Newest quarantine first, as the table before it. */
+const QUARANTINED_DEFAULT_SORT = { key: 'quarantine.at', dir: 'desc' } as const;
 
 const QUARANTINED_AT_COLUMN_ID = 'quarantine.at';
 const QUARANTINE_REASON_COLUMN_ID = 'quarantine.reason';
@@ -187,6 +189,7 @@ function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; 
         context={{ scope: 'all' }}
         preset={{ filter: QUARANTINED_PRESET, label: t('devices:deviceList.statuses.full.quarantined') }}
         include={QUARANTINE_INCLUDE}
+        defaultSort={QUARANTINED_DEFAULT_SORT}
         extraColumns={extraColumns}
         defaultColumns={QUARANTINED_DEFAULT_COLUMNS}
         handlers={{}}

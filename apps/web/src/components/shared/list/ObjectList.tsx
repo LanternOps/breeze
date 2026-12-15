@@ -63,6 +63,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   toolbar?: ReactNode | ((api: ListToolbarApi) => ReactNode);
   /** A locked preset filter, shown as a chip the user cannot remove. */
   presetChip?: { label: string };
+  /** The order a list opens in when the URL and the user's saved preferences name none. */
+  defaultSort?: ListSort;
   states?: ListStateOverrides;
   requiresOrg?: boolean;
   /**
@@ -123,6 +125,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     actions = [],
     toolbar,
     presetChip,
+    defaultSort,
     states,
     requiresOrg = false,
     onMatchingPreflight,
@@ -158,7 +161,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
-  const sort: ListSort | null = hash.sort ?? prefs.preferences.sort ?? null;
+  const sort: ListSort | null = hash.sort ?? prefs.preferences.sort ?? defaultSort ?? null;
 
   const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
   const { shown, chooserItems } = useMemo(

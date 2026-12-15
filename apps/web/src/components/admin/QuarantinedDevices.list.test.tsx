@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import QuarantinedDevices from './QuarantinedDevices';
+import QuarantinedDevices, { QUARANTINED_DEVICES_LIST_ID } from './QuarantinedDevices';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -76,6 +76,7 @@ describe('QuarantinedDevices on the shared device list (device_list_v2 on)', () 
   beforeEach(() => {
     vi.clearAllMocks();
     window.location.hash = '';
+    window.localStorage.clear();
     preview.available = true;
     preview.settled = true;
     perms.write = true;
@@ -96,6 +97,36 @@ describe('QuarantinedDevices on the shared device list (device_list_v2 on)', () 
     expect(screen.getAllByText('agent-abc').length).toBeGreaterThan(0);
     expect(screen.getAllByText(formatDateTime('2026-09-01T10:30:00.000Z')).length).toBeGreaterThan(0);
     expect(fetchMock.mock.calls.some(([url]) => url === '/agents/quarantined')).toBe(false);
+  });
+
+  it('opens newest quarantine first', async () => {
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+
+    expect(server.queries[0]!.sort).toEqual({ key: 'quarantine.at', dir: 'desc' });
+    expect(server.queries.every((q) => q.sort?.key === 'quarantine.at' && q.sort.dir === 'desc')).toBe(true);
+  });
+
+  it('a sort in the URL wins over the default order', async () => {
+    window.location.hash = '#sort=hostname.asc';
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+
+    expect(server.queries[0]!.sort).toEqual({ key: 'hostname', dir: 'asc' });
+  });
+
+  it("a user's saved sort wins over the default order", async () => {
+    window.localStorage.setItem(
+      `breeze.list.u1.${QUARANTINED_DEVICES_LIST_ID}`,
+      JSON.stringify({ v: 1, columns: [], pageSize: 50, sort: { key: 'hostname', dir: 'desc' } }),
+    );
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+
+    expect(server.queries[0]!.sort).toEqual({ key: 'hostname', dir: 'desc' });
   });
 
   it('the Quarantined At column sorts by the quarantine time on the server', async () => {

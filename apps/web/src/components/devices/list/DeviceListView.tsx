@@ -130,6 +130,8 @@ export interface DeviceListViewProps {
    * whatever group the URL names. A group's member list sets it.
    */
   scopeGroupIds?: readonly string[];
+  /** The order the list opens in when the URL and the user's saved preferences name none. */
+  defaultSort?: { key: string; dir: 'asc' | 'desc' };
   /** A locked filter: ANDed with the user's filter and shown as a chip. */
   preset?: {
     filter: FilterConditionGroup;
@@ -286,6 +288,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     hashPrefix,
     context,
     scopeGroupIds,
+    defaultSort,
     preset,
     handlers: pageHandlers,
     pageActions,
@@ -788,6 +791,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       actions={actions}
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}
+      defaultSort={defaultSort}
       states={emptyState ? { empty: emptyState } : undefined}
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}
