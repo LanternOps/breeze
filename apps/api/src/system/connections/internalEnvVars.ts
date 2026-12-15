@@ -214,6 +214,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DB_POOL_HEALTH_WINDOW_MS: 'database pool/watchdog tuning',
   DB_REQUEST_STATEMENT_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_MAX: 'database pool/watchdog tuning',
+  DB_POOL_INTERACTIVE_RESERVE: 'database pool: permits reserved for console/API requests (#8840); 0 disables',
   DB_AUTO_PREPARE: 'database pool tuning: automatic statement preparation (#13913), off by default',
   DB_AUTO_PREPARE_MIN_HITS: 'database pool tuning: automatic statement preparation threshold (#13913)',
   DB_AUTO_PREPARE_MAX_STATEMENTS: 'database pool tuning: automatic statement preparation cap (#13913)',

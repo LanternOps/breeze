@@ -4,6 +4,8 @@ vi.mock('../services/jwt', () => ({
   verifyToken: vi.fn(),
 }));
 
+/** The lane store each system context of the guard was opened under (#8840). */
+const contextStores: Array<PoolLaneStore | undefined> = [];
 const limitMock = vi.fn();
 const updateReturningMock = vi.fn().mockResolvedValue([{ id: 'p-1' }]);
 const updateWhereMock = vi.fn(() => ({ returning: updateReturningMock }));
@@ -23,7 +25,10 @@ vi.mock('../db', () => ({
   // Passthrough — production wraps the partner lookup so that RLS doesn't
   // shadow the row under `breeze_app` (the guard fires before authMiddleware
   // sets a request-scoped context). The test exercises the same call shape.
-  withSystemDbAccessContext: <T>(fn: () => Promise<T>) => fn(),
+  withSystemDbAccessContext: <T>(fn: () => Promise<T>) => {
+    contextStores.push(getPoolLaneStore());
+    return fn();
+  },
 }));
 
 vi.mock('../db/schema', () => ({
@@ -41,6 +46,7 @@ vi.mock('../db/schema', () => ({
 import { Hono } from 'hono';
 import { isPartnerGuardExemptPath, partnerGuard, partnerGuardWithExemptions } from './partnerGuard';
 import { verifyToken } from '../services/jwt';
+import { getPoolLaneStore, type PoolLaneStore } from '../db/poolLane';
 
 function makeApp() {
   const app = new Hono();
@@ -288,6 +294,59 @@ describe('partnerGuard — wrapper shape (regression for #781 wrapper-discards-R
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ok?: boolean };
     expect(body.ok).toBe(true);
+  });
+});
+
+describe('partnerGuard — pool lane (#8840)', () => {
+  const lanes = () => contextStores.map((store) => store && { lane: store.lane, unauthenticated: store.unauthenticated });
+  let downstream: PoolLaneStore | undefined;
+  const request = () => {
+    const app = new Hono();
+    app.use('*', partnerGuard);
+    app.get('/protected', (c) => {
+      downstream = getPoolLaneStore();
+      return c.json({ ok: true });
+    });
+    return app.request('/protected', { headers: { Authorization: 'Bearer some-token' } });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    contextStores.length = 0;
+    downstream = undefined;
+  });
+
+  it('looks the partner up on the interactive lane once the token is verified, and lends that lane to nobody downstream', async () => {
+    vi.mocked(verifyToken).mockResolvedValueOnce({ partnerId: 'p-1' } as never);
+    limitMock.mockResolvedValueOnce([{ status: 'active', settings: {} }]);
+    expect((await request()).status).toBe(200);
+    expect(lanes()).toEqual([{ lane: 'interactive', unauthenticated: false }]);
+    expect(downstream).toBeUndefined();
+  });
+
+  it('runs the activation reconciliation on the interactive lane too', async () => {
+    vi.mocked(verifyToken).mockResolvedValueOnce({ partnerId: 'p-1' } as never);
+    limitMock.mockResolvedValueOnce([{
+      status: 'pending', settings: {}, emailVerifiedAt: new Date(), paymentMethodAttachedAt: new Date(), deletedAt: null,
+    }]);
+    updateReturningMock.mockResolvedValueOnce([{ id: 'p-1' }]);
+    expect((await request()).status).toBe(200);
+    expect(lanes()).toEqual([
+      { lane: 'interactive', unauthenticated: false },
+      { lane: 'interactive', unauthenticated: false },
+    ]);
+  });
+
+  it('an unverified token (forged, or an agent token) opens no context and is on no lane', async () => {
+    const seen: Array<PoolLaneStore | undefined> = [];
+    vi.mocked(verifyToken).mockImplementationOnce(async () => {
+      seen.push(getPoolLaneStore());
+      return null;
+    });
+    expect((await request()).status).toBe(200);
+    expect(seen).toEqual([undefined]);
+    expect(contextStores).toEqual([]);
+    expect(downstream).toBeUndefined();
   });
 });
 

@@ -189,6 +189,26 @@ groups:
       # Until then, mass closes are only visible as a drop in
       # breeze_agent_ws_connections.
 
+      # --- #8840 A ---
+      # Pool lanes: agent and background work never take the interactive
+      # reserve, and interactive work may also use idle shared capacity. An
+      # interactive request therefore waits only when (a) the top-level capacity
+      # is full and console load exceeds the reserve, or (b) pre-auth sign-in
+      # requests are held by their sub-cap (max(1, floor(reserve / 2)) permits).
+      # Nested interactive escalations count as interactive waiters too. Agent
+      # waiting is expected under load and is not alerted here. breeze-worker is
+      # excluded by the job matcher (it runs with no reserve and serves no
+      # console traffic). Tests:
+      # monitoring/rules/tests/breeze-tenant-isolation-alerts.test.yml.
+      - alert: ApiDbPoolInteractiveWaiting
+        expr: max by (job, instance) (breeze_db_pool_lane_waiting{job=~"breeze-api.*",lane="interactive"}) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Console requests are queueing for DB permits on {{ $labels.instance }}"
+          description: "{{ $value }} interactive (console/API) request(s) have waited for a transaction permit for 2m on {{ $labels.job }}. Either the pool is full and console load exceeds the interactive reserve (breeze_db_pool_interactive_reserve; 0 means the reserve is disabled), or pre-auth sign-in requests are held by their sub-cap. Split breeze_db_pool_lane_in_use by lane: interactive well above the reserve means console/API load itself fills the pool; interactive at or below the reserve points at a sign-in flood."
+
   - name: breeze-infrastructure-alerts
     interval: 30s
     rules:

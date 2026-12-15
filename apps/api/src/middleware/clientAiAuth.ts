@@ -14,6 +14,7 @@ import {
   CLIENT_AI_SESSION_TTL_SECONDS,
   type ClientAiSessionPayload,
 } from '../routes/clientAi/schemas';
+import { withPoolLane } from './poolLane';
 
 /**
  * Auth middleware for the /client-ai surface (Excel add-in end-users).
@@ -30,6 +31,10 @@ import {
  * transaction is never held across slow I/O (#1105).
  */
 export async function clientAiAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => clientAiAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function clientAiAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   const authHeader = c.req.header('Authorization');
   let token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   if (!token && c.req.method === 'GET') {
