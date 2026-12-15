@@ -160,9 +160,20 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
   // rests with anything in it, and never in the dock (compact).
   const [focused, setFocused] = useState(false);
   const pressing = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
   const atRest = !compact && !focused && !content.trim() && chips.length === 0
     && missingNames.length === 0 && !pending?.length && !overLimit;
   const restHidden = atRest && 'max-sm:hidden';
+  // A press inside can leave nothing focused (Safari never focuses a pressed
+  // button), so no later blur would fold it: a press outside does.
+  useEffect(() => {
+    if (!focused) return;
+    const onOutside = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node | null)) setFocused(false);
+    };
+    document.addEventListener('pointerdown', onOutside, true);
+    return () => document.removeEventListener('pointerdown', onOutside, true);
+  }, [focused]);
   const readyIds = chips.filter((c) => c.status === 'done' && c.id).map((c) => c.id!);
 
   // Splice canned text in at the caret (append when there's no selection) so an
@@ -316,6 +327,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
 
   return (
     <div
+      ref={root}
       hidden={hidden}
       data-at-rest={atRest}
       onFocus={() => setFocused(true)}
@@ -328,7 +340,14 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
       }}
       onPointerDown={() => {
         pressing.current = true;
-        window.addEventListener('pointerup', () => { pressing.current = false; }, { once: true });
+        // pointercancel: a touch that turned into a scroll never sends pointerup.
+        const release = () => {
+          pressing.current = false;
+          window.removeEventListener('pointerup', release);
+          window.removeEventListener('pointercancel', release);
+        };
+        window.addEventListener('pointerup', release);
+        window.addEventListener('pointercancel', release);
       }}
       className={cn(
         'border-t',

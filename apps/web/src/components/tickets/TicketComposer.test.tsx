@@ -452,6 +452,54 @@ describe('TicketComposer', () => {
       expect(atRest()).toBe(false);
     });
 
+    it('a cancelled press (a touch that became a scroll) does not keep it open (review)', () => {
+      render(<><TicketComposer requesterName="Pat" onSend={onSend} /><button type="button">elsewhere</button></>);
+      const input = screen.getByTestId('ticket-composer-input');
+      fireEvent.focus(input);
+      fireEvent.pointerDown(input);
+      fireEvent(window, new Event('pointercancel'));
+      fireEvent.blur(input, { relatedTarget: screen.getByText('elsewhere') });
+      expect(atRest()).toBe(true);
+    });
+
+    it('after a press inside left nothing focused (Safari), a press outside folds it (review)', () => {
+      render(<><TicketComposer requesterName="Pat" onSend={onSend} /><button type="button">elsewhere</button></>);
+      const input = screen.getByTestId('ticket-composer-input');
+      fireEvent.focus(input);
+      fireEvent.pointerDown(screen.getByTestId('ticket-composer-tab-internal'));
+      fireEvent.blur(input, { relatedTarget: null });
+      fireEvent(window, new Event('pointerup'));
+      expect(atRest()).toBe(false);
+      fireEvent.pointerDown(screen.getByText('elsewhere'));
+      expect(atRest()).toBe(true);
+    });
+
+    it('a press outside never folds one that holds text', () => {
+      render(<><TicketComposer requesterName="Pat" onSend={onSend} /><button type="button">elsewhere</button></>);
+      const input = screen.getByTestId('ticket-composer-input');
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: 'Half' } });
+      fireEvent.pointerDown(screen.getByText('elsewhere'));
+      expect(atRest()).toBe(false);
+    });
+
+    it('a host focus request (r / n) opens a resting composer', () => {
+      const { rerender } = render(<TicketComposer requesterName="Pat" onSend={onSend} />);
+      expect(atRest()).toBe(true);
+      rerender(<TicketComposer requesterName="Pat" onSend={onSend} focusRequest={{ mode: 'internal', token: 1 }} />);
+      expect(document.activeElement).toBe(screen.getByTestId('ticket-composer-input'));
+      expect(atRest()).toBe(false);
+    });
+
+    it('stays open while an attachment is on it, even unfocused', async () => {
+      const upload = vi.fn().mockResolvedValue({ id: 'att-1' });
+      render(<><TicketComposer requesterName="Pat" onSend={onSend} onUploadAttachment={upload} /><button type="button">elsewhere</button></>);
+      fireEvent.change(screen.getByTestId('ticket-composer-file-input'), { target: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } });
+      await waitFor(() => expect(upload).toHaveBeenCalled());
+      fireEvent.pointerDown(screen.getByText('elsewhere'));
+      expect(atRest()).toBe(false);
+    });
+
     it('is never at rest in the dock (compact)', () => {
       render(<TicketComposer compact requesterName="Pat" onSend={onSend} />);
       expect(atRest()).toBe(false);

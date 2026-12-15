@@ -244,8 +244,14 @@ describe('TicketComposerZone Join live', () => {
     expect(text.className).not.toContain('basis-48');
   });
 
-  it('a live sentence keeps its room beside the button', () => {
-    renderLiveZone(liveState({ joined: true }));
+  it.each([
+    ['joined', { joined: true }],
+    ['an ended session', { error: 'connection' }],
+    ['live on another ticket', { elsewhere: { id: 'tk-2', number: 'T-2' } }],
+    ['held by someone else', { heldBy: 'Sam' }],
+  ] as const)('a live sentence (%s) keeps its room beside the button', (_name, overrides) => {
+    renderLiveZone(liveState(overrides as Partial<AssistLive>));
+    expect(screen.getByTestId('ticket-assist-live-status').textContent?.trim()).not.toBe('');
     expect(screen.getByTestId('ticket-assist-live-text').className).toContain('basis-48');
   });
 

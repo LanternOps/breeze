@@ -194,7 +194,10 @@ export default function ToastContainer() {
                   ? 'bg-card border-warning/50'
                   : 'bg-card'
             }`}
-            style={{ minWidth: 'min(280px, 100%)', maxWidth: 400 }}
+            // 280px, or what the screen leaves beside the stack's right edge (a
+            // phone-width dock moves that edge in). Not a percentage: the
+            // shrink-wrapped stack would resolve it against itself.
+            style={{ minWidth: 'min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))', maxWidth: 400 }}
           >
             {isError ? (
               <XCircle className="h-4 w-4 shrink-0" />
