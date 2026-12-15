@@ -280,6 +280,16 @@ export function DeviceListView(props: DeviceListViewProps) {
   const [ready, setReady] = useState(false);
   useIsomorphicLayoutEffect(() => {
     if (legacyList) adoptLegacyDeviceHash({ prefix: hashPrefix });
+    // A list fixed to groups ignores a group the URL names; drop it so the list
+    // does not count it as a filter of the user's ("no match", Clear filters).
+    if (scopeGroupIds?.length) {
+      const hash = window.location.hash;
+      const named = parseListHash(hash, { hashPrefix });
+      if (named.groupIds.length > 0) {
+        const next = writeListHash(hash, { ...named, groupIds: [] }, { hashPrefix });
+        replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+      }
+    }
     seedLegacyPreferences(useAuthStore.getState().user?.id, listId);
     setReady(true);
     // Once per mount: later hash changes are the list's own.

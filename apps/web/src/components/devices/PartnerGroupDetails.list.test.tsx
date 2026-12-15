@@ -86,6 +86,31 @@ describe('partner group members on the shared device list', () => {
     for (const query of server.queries) expect(query.scope).toEqual({ groupIds: [GROUP] });
   });
 
+  it('an empty group says so, not "no match", when the link names another group', async () => {
+    const prefix = partnerGroupMembersHashPrefix(GROUP);
+    window.history.replaceState(null, '', `/devices/groups#${prefix}.group=${OTHER_GROUP}`);
+    const server = serveDeviceList(listFetch, () => ({ rows: [], total: 0 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    expect(await screen.findByText('No devices in this group.')).toBeInTheDocument();
+    expect(screen.queryByTestId(`partner-group-members-${GROUP}-state-clear-filters`)).toBeNull();
+    expect(window.location.hash).not.toContain(`${prefix}.group=`);
+    for (const query of server.queries) expect(query.scope).toEqual({ groupIds: [GROUP] });
+  });
+
+  it('shows a member by its display name, and reads every organization while the switcher names one', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never);
+    const server = serveDeviceList(listFetch, () => ({
+      rows: [summary(1, { hostname: 'pc-1', displayName: 'Front Desk' })],
+      total: 1,
+    }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
+    expect((await within(list).findAllByText('Front Desk')).length).toBeGreaterThan(0);
+    for (const query of server.queries) expect(query.scope).toEqual({ groupIds: [GROUP] });
+  });
+
   it('applies the filter in its own hash keys and writes no Devices page keys', async () => {
     const prefix = partnerGroupMembersHashPrefix(GROUP);
     window.history.replaceState(null, '', `/devices/groups#review=needs&${prefix}.filters=${encodeListFilter(ONLINE)}`);
