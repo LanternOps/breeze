@@ -34,6 +34,11 @@
  * Inserts first, CAS second (the sweeper's jobId-then-claim order): a crash
  * between them re-fires the same occurrence next tick, which dedupe absorbs.
  *
+ * A v2 document (#13824) has up to three schedules. Each is evaluated, fired and
+ * stamped on its own: its dedupe key is `schedule:<trigger id>:<key>` and the
+ * cursor column holds one key per trigger (scheduleCursor.ts). A v1 flow keeps
+ * the keys above.
+ *
  * Flag off ⇒ the tick does nothing (the worker still runs, so flipping
  * FLOWS_ENABLED back on resumes without a restart).
  *
@@ -82,9 +87,11 @@ import { organizations } from '../db/schema/orgs';
 import { CronOccurrenceCache, SWEEP_OCCURRENCE_LOOKBACK_MINUTES } from '../services/aiAgents/sweepOccurrence';
 import { isFlowAdmissionRefusal, occurrenceKey, type FlowConversionState } from '@breeze/shared';
 import { claimOccurrence, legacyPrefers, newestParentScheduleClaim } from '../services/flows/conversion/claims';
+import { hasScheduleTrigger } from '../services/flows/definitionSql';
 import { recordFlowScheduleAdmissionRefused } from '../services/flows/flowTriggerMetrics';
 import { nullFlowInputs } from '../services/flows/inputDefaults';
 import { createFlowRun } from '../services/flows/runService';
+import { advanceScheduleCursor, readScheduleCursor, scheduleCursorHolds } from '../services/flows/scheduleCursor';
 import { liveOrgCondition } from '../services/partnerFanoutOrgs';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
@@ -113,7 +120,7 @@ const occurrences = new CronOccurrenceCache();
 export interface FlowScheduleTickResult {
   /** Runs created this tick. */
   fired: number;
-  /** Flows with nothing to fire (no occurrence in 24 h, already fired, before enable, malformed trigger). */
+  /** Schedules (a v1 flow has one) with nothing to fire (no occurrence in 24 h, already fired, before enable, malformed trigger). */
   skipped: number;
 }
 
@@ -123,7 +130,10 @@ interface ScheduleFlowRow {
   partnerId: string | null;
   enabledAt: Date | null;
   scheduleLastOccurrenceKey: string | null;
+  /** v1: the document's one trigger. */
   trigger: unknown;
+  /** v2 (#13824): the document's triggers; null on a v1 document. */
+  triggers: unknown;
   inputs: unknown;
   /** #5221 B5: the flow's conversion (one per flow, `flow_automation_conversions_flow_uq`); all null for a plain flow. */
   conversionId: string | null;
@@ -189,6 +199,7 @@ function loadScheduleFlows(afterId: string | null): Promise<ScheduleFlowRow[]> {
         enabledAt: flows.enabledAt,
         scheduleLastOccurrenceKey: flows.scheduleLastOccurrenceKey,
         trigger: sql<unknown>`${flowVersions.definition}->'trigger'`,
+        triggers: sql<unknown>`${flowVersions.definition}->'triggers'`,
         inputs: sql<unknown>`${flowVersions.definition}->'inputs'`,
         conversionId: flowAutomationConversions.id,
         conversionState: flowAutomationConversions.state,
@@ -202,7 +213,7 @@ function loadScheduleFlows(afterId: string | null): Promise<ScheduleFlowRow[]> {
       .leftJoin(flowAutomationConversions, eq(flowAutomationConversions.flowId, flows.id))
       .where(and(
         eq(flows.status, 'enabled'),
-        sql`${flowVersions.definition}->'trigger'->>'type' = 'schedule'`,
+        hasScheduleTrigger(flowVersions.definition),
         afterId ? gt(flows.id, afterId) : undefined,
       ))
       .orderBy(asc(flows.id))
@@ -216,6 +227,23 @@ function scheduleOf(trigger: unknown): { cron: string; timezone: string } | null
   const t = trigger as { type?: unknown; cron?: unknown; timezone?: unknown };
   if (t.type !== 'schedule' || typeof t.cron !== 'string' || typeof t.timezone !== 'string') return null;
   return { cron: t.cron, timezone: t.timezone };
+}
+
+/** One schedule of a flow: its id (null for the single trigger of a v1 document) and its rule (null when malformed). */
+interface FlowSchedule {
+  triggerId: string | null;
+  rule: { cron: string; timezone: string } | null;
+}
+
+/** Every schedule trigger of the flow, in document order. */
+function schedulesOf(flow: Pick<ScheduleFlowRow, 'trigger' | 'triggers'>): FlowSchedule[] {
+  if (!Array.isArray(flow.triggers)) return [{ triggerId: null, rule: scheduleOf(flow.trigger) }];
+  return (flow.triggers as unknown[]).flatMap((t): FlowSchedule[] => {
+    if (!t || typeof t !== 'object' || (t as { kind?: unknown }).kind !== 'schedule') return [];
+    const { id, cron, timezone } = t as { id?: unknown; cron?: unknown; timezone?: unknown };
+    if (typeof id !== 'string') return [];
+    return [{ triggerId: id, rule: scheduleOf({ type: 'schedule', cron, timezone }) }];
+  });
 }
 
 async function targetOrgs(flow: ScheduleFlowRow): Promise<string[]> {
@@ -272,35 +300,46 @@ async function claimParentOccurrence(flow: ScheduleFlowRow, conversion: FlowConv
   return false;
 }
 
-/** CAS the cursor from the key that was read (`IS NOT DISTINCT FROM`): a concurrent stamp wins. */
-async function stampOccurrence(flow: ScheduleFlowRow, key: string): Promise<void> {
+/**
+ * CAS the cursor from the value that was read (`IS NOT DISTINCT FROM`): a
+ * concurrent stamp wins. A v2 flow's other triggers keep their keys
+ * (scheduleCursor.ts), and the next trigger of this pass starts from the value
+ * just written.
+ */
+async function stampOccurrence(flow: ScheduleFlowRow, triggerId: string | null, key: string): Promise<void> {
   const previous = flow.scheduleLastOccurrenceKey;
+  const next = advanceScheduleCursor(previous, triggerId, key);
   await system(
     async () => db
       .update(flows)
-      .set({ scheduleLastOccurrenceKey: key })
+      .set({ scheduleLastOccurrenceKey: next })
       .where(and(eq(flows.id, flow.id), sql`${flows.scheduleLastOccurrenceKey} IS NOT DISTINCT FROM ${previous}`)),
     'flowScheduleTick.stamp',
   );
+  flow.scheduleLastOccurrenceKey = next;
 }
 
 /**
- * Fire one flow's latest occurrence across its orgs. Returns runs created and whether the key was advanced.
+ * Fire one schedule's latest occurrence across the flow's orgs. Returns the runs created.
  * `parentHeld`: the occurrence's parent claim is already this generation's
  * (a reverted flow finishing what it admitted) — never claim again.
  */
 async function fireFlow(
   flow: ScheduleFlowRow,
+  triggerId: string | null,
   occurrence: { at: Date; key: string },
   conversion: FlowConversion | null,
   opts: { parentHeld?: boolean } = {},
 ): Promise<number> {
   if (conversion && !opts.parentHeld && !(await claimParentOccurrence(flow, conversion, occurrence))) {
-    await stampOccurrence(flow, occurrence.key);
+    await stampOccurrence(flow, triggerId, occurrence.key);
     return 0;
   }
   const orgIds = await targetOrgs(flow);
   const inputs = nullFlowInputs(flow.inputs);
+  // A converted flow's child is keyed by its parent claim verbatim, whichever
+  // trigger fired (createFlowRun looks the claim up by it).
+  const dedupeKey = triggerId === null || conversion ? `schedule:${occurrence.key}` : `schedule:${triggerId}:${occurrence.key}`;
   let created = 0;
   let allHandled = true;
   for (const orgId of orgIds) {
@@ -309,9 +348,9 @@ async function fireFlow(
         triggerKind: 'schedule',
         flowId: flow.id,
         orgId,
-        scope: { firedAt: occurrence.at.toISOString() },
+        scope: { firedAt: occurrence.at.toISOString(), ...(triggerId === null ? {} : { id: triggerId }) },
         inputs,
-        dedupeKey: `schedule:${occurrence.key}`,
+        dedupeKey,
       });
       if (result.created) {
         created += 1;
@@ -351,7 +390,7 @@ async function fireFlow(
   }
   if (!allHandled) return created;
 
-  await stampOccurrence(flow, occurrence.key);
+  await stampOccurrence(flow, triggerId, occurrence.key);
   return created;
 }
 
@@ -379,11 +418,12 @@ async function finishRevertedOccurrence(
     'flowScheduleTick.revertedParentClaim',
   );
   const key = held ? held.key.slice(CLAIM_KEY_PREFIX.length) : null;
-  if (!held || !key || key === flow.scheduleLastOccurrenceKey) {
+  if (!held || !key || scheduleCursorHolds(flow.scheduleLastOccurrenceKey, key)) {
     result.skipped += 1;
     return 0;
   }
-  return fireFlow(flow, { at: held.at, key }, conversion, { parentHeld: true });
+  // The claim names the minute, not the trigger; any schedule of the flow may stamp it.
+  return fireFlow(flow, schedulesOf(flow)[0]?.triggerId ?? null, { at: held.at, key }, conversion, { parentHeld: true });
 }
 
 export async function processFlowScheduleTick(now: Date = new Date()): Promise<FlowScheduleTickResult> {
@@ -409,7 +449,7 @@ export async function processFlowScheduleTick(now: Date = new Date()): Promise<F
   return result;
 }
 
-/** One flow of the tick: evaluate its schedule and fire what is due. Never throws for a per-flow fault. */
+/** One flow of the tick: evaluate each of its schedules and fire what is due. Never throws for a per-flow fault. */
 async function evaluateFlow(flow: ScheduleFlowRow, now: Date, result: FlowScheduleTickResult): Promise<void> {
   const conversion = conversionOf(flow);
   if (conversion && conversion.state !== 'switched') {
@@ -423,7 +463,17 @@ async function evaluateFlow(flow: ScheduleFlowRow, now: Date, result: FlowSchedu
     }
     return;
   }
-  const schedule = scheduleOf(flow.trigger);
+  for (const schedule of schedulesOf(flow)) await evaluateSchedule(flow, schedule, conversion, now, result);
+}
+
+/** One schedule: independent of the flow's others, so a fault in one never holds back or re-fires another. */
+async function evaluateSchedule(
+  flow: ScheduleFlowRow,
+  { triggerId, rule: schedule }: FlowSchedule,
+  conversion: FlowConversion | null,
+  now: Date,
+  result: FlowScheduleTickResult,
+): Promise<void> {
   let occurrence: { at: Date; key: string } | null = null;
   let unevaluable: unknown = schedule ? null : new Error('malformed schedule trigger');
   if (schedule) {
@@ -449,7 +499,7 @@ async function evaluateFlow(flow: ScheduleFlowRow, now: Date, result: FlowSchedu
   if (occurrence && conversion) occurrence = { at: occurrence.at, key: utcOccurrenceKey(occurrence.at) };
   if (
     !occurrence
-    || occurrence.key === flow.scheduleLastOccurrenceKey
+    || occurrence.key === readScheduleCursor(flow.scheduleLastOccurrenceKey, triggerId)
     || (flow.enabledAt && occurrence.at.getTime() < new Date(flow.enabledAt).getTime())
     // #5221 B5: an occurrence legacy prefers (before switch_at) is legacy's
     // alone — not claimed, not run, not stamped.
@@ -459,9 +509,9 @@ async function evaluateFlow(flow: ScheduleFlowRow, now: Date, result: FlowSchedu
     return;
   }
   try {
-    result.fired += await fireFlow(flow, occurrence, conversion);
+    result.fired += await fireFlow(flow, triggerId, occurrence, conversion);
   } catch (err) {
-    // One flow's org enumeration or stamp failing never starves the others.
+    // One schedule's org enumeration or stamp failing never starves the others.
     console.error(`${LOG} flow ${flow.id} occurrence ${occurrence.key} failed; retried next tick`, err);
     report(err, 'schedule_tick.fire_flow', flow);
   }

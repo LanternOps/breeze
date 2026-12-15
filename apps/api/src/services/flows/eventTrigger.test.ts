@@ -44,12 +44,15 @@ vi.mock('./runService', () => ({ createFlowRun: vi.fn() }));
 vi.mock('./triggerScope', () => ({ buildTriggerScope: vi.fn() }));
 vi.mock('./flowTriggerMetrics', () => ({
   recordFlowChainDepthRefused: vi.fn(), recordFlowScheduleAdmissionRefused: vi.fn(), recordFlowEventAdmissionRefused: vi.fn(),
+  recordFlowEventCovered: vi.fn(), recordFlowEventRateLimited: vi.fn(),
 }));
+vi.mock('./quietPeriod', () => ({ claimFlowDevices: vi.fn(), takeFlowEventRunSlot: vi.fn() }));
 
 import { flowsEnabled } from '../../config/env';
 import { createFlowRun, type OccurrenceClaimedResult } from './runService';
 import { buildTriggerScope } from './triggerScope';
-import { recordFlowChainDepthRefused, recordFlowEventAdmissionRefused } from './flowTriggerMetrics';
+import { recordFlowChainDepthRefused, recordFlowEventAdmissionRefused, recordFlowEventCovered, recordFlowEventRateLimited } from './flowTriggerMetrics';
+import { claimFlowDevices, takeFlowEventRunSlot } from './quietPeriod';
 import { eventMatchesFilter, flowEventTriggerSubscriber } from './eventTrigger';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -104,6 +107,8 @@ beforeEach(() => {
   }));
   vi.mocked(recordFlowChainDepthRefused).mockReset();
   vi.mocked(recordFlowEventAdmissionRefused).mockReset();
+  vi.mocked(claimFlowDevices).mockReset().mockImplementation(async (i) => ({ allowed: [...i.deviceIds], covered: [], release: async () => {} }));
+  vi.mocked(takeFlowEventRunSlot).mockReset().mockResolvedValue(true);
 });
 
 describe('flowEventTriggerSubscriber', () => {
@@ -419,5 +424,132 @@ describe('eventMatchesFilter', () => {
     expect(eventMatchesFilter({}, null)).toBe(true);
     expect(eventMatchesFilter({ a: null }, 'str')).toBe(true);
     expect(eventMatchesFilter({ a: 1 }, [1])).toBe(false);
+  });
+});
+
+describe('flowEventTriggerSubscriber — document v2 (#13824)', () => {
+  const DEVICE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const TRIGGER = '11111111-1111-4111-8111-000000000001';
+  const v2 = (over: Record<string, unknown> = {}) => candidate({
+    trigger: null,
+    triggers: [
+      { id: '11111111-1111-4111-8111-000000000002', kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' },
+      { id: '11111111-1111-4111-8111-000000000003', kind: 'event', eventType: 'device.offline', filter: {} },
+      { id: TRIGGER, kind: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } },
+    ],
+    quietPeriodMinutes: 60,
+    ...over,
+  });
+  const inScope = () => vi.mocked(buildTriggerScope).mockImplementation(async ({ kind, orgId, event: e }) => ({
+    kind, orgId, firedAt: '2026-10-25T10:00:00.000Z', event: { id: e!.id, type: e!.type }, device: { id: DEVICE, hostname: 'h', siteId: null },
+  }));
+  const claimMock = (over: Record<string, unknown>) => {
+    const release = vi.fn(async () => {});
+    vi.mocked(claimFlowDevices).mockResolvedValue({ allowed: [DEVICE], covered: [], release, ...over } as never);
+    return release;
+  };
+
+  it('event discovery finds v1 and v2 flows', async () => {
+    selects.push([candidate({ id: FLOW_B }), v2()], LIVE);
+    inScope();
+    await handle(event());
+    expect(vi.mocked(createFlowRun).mock.calls.map(([i]) => i.flowId)).toEqual([FLOW_B, FLOW_A]);
+    // The candidate read names the event type for both document shapes.
+    const where = selectCalls[0]!.find((o) => o.op === 'where')!.args[0];
+    const bound = sqlValues(where).filter((v) => typeof v === 'string');
+    expect(bound).toContain('alert.triggered');
+    expect(bound).toContain(JSON.stringify([{ kind: 'event', eventType: 'alert.triggered' }]));
+  });
+
+  it('uses the filter of the trigger for this event type and records which trigger fired', async () => {
+    selects.push([v2()], LIVE);
+    inScope();
+    await handle(event());
+    const input = vi.mocked(createFlowRun).mock.calls[0]![0];
+    expect(input).toMatchObject({ dedupeKey: `event:${EVENT_ID}`, scope: { id: TRIGGER } });
+
+    vi.mocked(createFlowRun).mockClear();
+    selects.push([v2()], LIVE);
+    await handle(event({ payload: { deviceId: DEVICE, severity: 'low' } }));
+    expect(createFlowRun).not.toHaveBeenCalled();
+  });
+
+  it('a v1 flow takes no quiet period and no rate limit, and its run scope names no trigger', async () => {
+    selects.push([candidate()], LIVE);
+    inScope();
+    await handle(event());
+    expect(createFlowRun).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createFlowRun).mock.calls[0]![0].scope).not.toHaveProperty('id');
+    expect(claimFlowDevices).not.toHaveBeenCalled();
+    expect(takeFlowEventRunSlot).not.toHaveBeenCalled();
+  });
+
+  it('claims the event\'s device under the run\'s own dedupe key before the run is created', async () => {
+    selects.push([v2({ quietPeriodMinutes: 15 })], LIVE);
+    inScope();
+    await handle(event());
+    expect(claimFlowDevices).toHaveBeenCalledWith({
+      flowId: FLOW_A, orgId: ORG, token: `event:${EVENT_ID}`, deviceIds: [DEVICE], quietMinutes: 15,
+    });
+    expect(vi.mocked(claimFlowDevices).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(createFlowRun).mock.invocationCallOrder[0]!);
+  });
+
+  it('a covered device starts no run and is counted', async () => {
+    selects.push([v2()], LIVE);
+    inScope();
+    claimMock({ allowed: [], covered: [{ deviceId: DEVICE, by: 'schedule:x' }] });
+    await handle(event());
+    expect(createFlowRun).not.toHaveBeenCalled();
+    expect(takeFlowEventRunSlot).not.toHaveBeenCalled();
+    expect(recordFlowEventCovered).toHaveBeenCalledTimes(1);
+  });
+
+  it('an event with no device in the org claims nothing and still starts the run', async () => {
+    selects.push([v2()], LIVE);
+    await handle(event());
+    expect(claimFlowDevices).not.toHaveBeenCalled();
+    expect(createFlowRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('past the rate limit the event is dropped, counted, its claim given back, and not retried', async () => {
+    selects.push([v2()], LIVE);
+    inScope();
+    const release = claimMock({});
+    vi.mocked(takeFlowEventRunSlot).mockResolvedValue(false);
+    await expect(handle(event())).resolves.toBeUndefined();
+    expect(createFlowRun).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(recordFlowEventRateLimited).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['created', { created: true, runId: RUN_X, preApprovalsHonored: true }, 0],
+    ['duplicate', { created: false, reason: 'duplicate', runId: RUN_X, preApprovalsHonored: true }, 0],
+    ['refused at admission', { created: false, reason: 'flow_queue_full' }, 1],
+    ['not enabled any more', { created: false, reason: 'not_enabled' }, 1],
+  ])('run %s: the claim is given back only when no run has the device', async (_name, result, releases) => {
+    selects.push([v2()], LIVE);
+    inScope();
+    const release = claimMock({});
+    vi.mocked(createFlowRun).mockResolvedValue(result as never);
+    await handle(event());
+    expect(release).toHaveBeenCalledTimes(releases);
+  });
+
+  it('a failed creation gives the claim back and is retried', async () => {
+    selects.push([v2()], LIVE);
+    inScope();
+    const release = claimMock({});
+    vi.mocked(createFlowRun).mockRejectedValue(new Error('db down'));
+    await expect(handle(event())).rejects.toThrow('db down');
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('a claim that cannot be decided is retried, and the other flows still run', async () => {
+    selects.push([v2(), candidate({ id: FLOW_B })], LIVE);
+    inScope();
+    vi.mocked(claimFlowDevices).mockRejectedValue(new Error('Redis is unavailable'));
+    await expect(handle(event())).rejects.toThrow('Redis');
+    expect(vi.mocked(createFlowRun).mock.calls.map(([i]) => i.flowId)).toEqual([FLOW_B]);
   });
 });

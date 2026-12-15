@@ -43,7 +43,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   FLOW_RUN_LIMITS,
   FLOW_WEBHOOK_HEADERS,
-  flowDocumentV1Schema,
+  flowDocumentSchema,
+  flowWebhookTriggerOf,
   isFlowAdmissionRefusal,
   type FlowAdmissionRefusal,
   type FlowValue,
@@ -71,7 +72,7 @@ import {
   recordNonAcceptedDelivery,
   type DeliveryFacts,
 } from './deliveries';
-import { resolveWebhookOrg } from './orgResolver';
+import { readWebhookBodyPath, resolveWebhookOrg } from './orgResolver';
 import { decryptFlowWebhookSecret } from './secret';
 import { verifyFlowWebhook } from './verify';
 import { webhookOccurrenceInstant, webhookOccurrenceKeys } from '../conversion/webhookOccurrence';
@@ -138,16 +139,29 @@ async function loadLiveWebhookFlow(flowId: string) {
       .from(flowVersions)
       .where(and(eq(flowVersions.flowId, flow.id), eq(flowVersions.publicationSeq, seq)))
       .limit(1);
-    const doc = pub ? flowDocumentV1Schema.safeParse(pub.definition) : null;
+    const doc = pub ? flowDocumentSchema.safeParse(pub.definition) : null;
     if (!doc?.success) {
       // An enabled flow whose live publication is gone or unreadable: the
       // sender gets the uniform 401, the operator gets a report.
       report(new Error(pub ? 'live publication does not parse' : 'live publication missing'), 'flows.webhook.publication', flow.id);
       return null;
     }
-    if (doc.data.trigger.type !== 'webhook') return null;
-    return { flow: { ...flow, enabledPublicationSeq: seq }, doc: doc.data, trigger: doc.data.trigger };
+    const trigger = flowWebhookTriggerOf(doc.data);
+    if (!trigger) return null;
+    return { flow: { ...flow, enabledPublicationSeq: seq }, doc: doc.data, trigger };
   }, 'flows.webhook.loadFlow');
+}
+
+/**
+ * The device ids the body names at `path` (one id or a list), lower-case and
+ * without repeats. Null when there is nothing there: the run is not narrowed.
+ * A value that is there but names no device id narrows it to none.
+ */
+function namedDeviceIds(path: string, body: Record<string, unknown>): string[] | null {
+  const value = readWebhookBodyPath(path, body);
+  if (value === undefined) return null;
+  const ids = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && UUID_RE.test(v));
+  return [...new Set(ids.map((v) => v.toLowerCase()))];
 }
 
 async function limited(key: string): Promise<WebhookIngestResult | null> {
@@ -250,11 +264,18 @@ export async function ingestFlowWebhook(i: {
   const orgId = resolved.orgId;
 
   const redacted = redactPersistedToolInput(body) as Record<string, FlowValue>;
-  const { kind: _kind, orgId: _org, ...scope } = await buildTriggerScope({
+  const { kind: _kind, orgId: _org, ...built } = await buildTriggerScope({
     kind: 'webhook',
     orgId,
     webhook: { body: redacted, deliveryId: facts.deliveryId, receivedAt: i.receivedAt.toISOString() },
   });
+  // #13824 (v2): which trigger fired, and the devices the delivery names. Read
+  // from the verified body, stored with the run, and only ever used to leave
+  // devices out of a step's own target (deviceGate.ts).
+  const onlyDeviceIds = trigger.devicePath ? namedDeviceIds(trigger.devicePath, body) : null;
+  const scope = doc.version === 2
+    ? { ...built, id: trigger.id, ...(built.webhook && onlyDeviceIds ? { webhook: { ...built.webhook, onlyDeviceIds } } : {}) }
+    : built;
   if (Buffer.byteLength(JSON.stringify(scope), 'utf8') > FLOW_RUN_LIMITS.maxStoredOutputBytes + ENVELOPE_SLACK_BYTES) {
     const id = await recordNonAcceptedDelivery({ ...facts, orgId, status: 'refused', refusalCode: 'payload_too_large', resolverValue: resolved.value });
     return { http: 413, body: { error: 'payload_too_large', deliveryId: id } };

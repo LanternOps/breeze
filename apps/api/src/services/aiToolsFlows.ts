@@ -76,7 +76,7 @@ const EXPECTED_VERSION_WARNING = {
 
 const DOCUMENT_PROP = {
   type: 'object',
-  description: 'Flow document v1: version 1, name, optional description, trigger, inputs, and steps (id, tool, input, optional when/forEach).',
+  description: "Flow document v2: version 2, name, optional description, triggers, quietPeriodMinutes, inputs, and steps (id, tool, input, optional when/forEach). triggers holds 0-5 items: {kind:'schedule',cron,timezone} (max 3), {kind:'event',eventType,filter?} (one per event type), {kind:'webhook',auth?} (max 1); [] runs on demand only. A device runs at most once per quietPeriodMinutes (0-1440, default 60) whichever trigger fires; use 0 when every event must run. Version 1 documents (one trigger, no quiet period) are still accepted.",
 } as const;
 
 export function registerFlowTools(aiTools: Map<string, AiTool>): void {

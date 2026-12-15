@@ -45,7 +45,7 @@ import {
   parseExpr,
   renderTemplates,
   type FlowBuiltinName,
-  type FlowDocumentV1,
+  type FlowDocument,
   type FlowScope,
   type FlowStepErrorCode,
   type FlowValue,
@@ -72,6 +72,7 @@ import { withFlowExecutionContext } from './flowExecutionContext';
 import { FLOW_OUTPUT_PREVIEW_BYTES, toStoredFlowOutput } from './storedOutput';
 import { FLOW_IGNORED_RUN_SCRIPT_KEYS, preApprovalMaterialFromSnapshot, type ActAssetPreApprovalBinding, type FlowPreApprovalBinding } from './preApproval';
 import { executeFleetStep, fleetTargetNote } from './fleetStep';
+import { deviceGateFailure, deviceGateRule, gateRunDevices } from './deviceGate';
 import type { RunScriptOnTargetsInput } from './builtins/runScriptOnTargets';
 import { classifyToolResult } from './runLedger';
 
@@ -107,7 +108,7 @@ export type StepOutcome =
 export interface StepExecutionInput {
   run: FlowRunRow;
   version: FlowVersionRow;
-  step: FlowDocumentV1['steps'][number];
+  step: FlowDocument['steps'][number];
   pin: FlowStepPin;
   itemIndex: number | null;
   item: FlowValue | undefined;
@@ -622,6 +623,19 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
     rendered = Object.fromEntries(Object.entries(rendered).filter(([key]) => !FLOW_IGNORED_RUN_SCRIPT_KEYS.has(key)));
   }
 
+  // #13824: a step that changes something on named devices leaves out the ones
+  // another run of a v2 flow has, and those a webhook delivery does not name.
+  // Before either approval path, so the approver sees exactly what will run.
+  let groupNote: string | undefined;
+  let releaseDevices = async (): Promise<void> => {};
+  if (i.pin.source === 'core' && check.tier >= 2 && deviceGateRule(i.run, i.version.definition)) {
+    const gated = await gateStepDevices(i, rendered);
+    if (gated.kind === 'outcome') return gated.outcome;
+    rendered = gated.rendered;
+    groupNote = gated.note;
+    releaseDevices = gated.release;
+  }
+
   // 5. tier 3
   if (check.tier === 3) {
     const lookup = bindingFor(i.version, i.step.id);
@@ -649,7 +663,9 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
         },
       });
     }
-    return parkForApproval(i, rendered);
+    const parked = await parkForApproval(i, rendered, groupNote ? { note: groupNote } : {});
+    if (parked.kind === 'failed') await releaseDevices();
+    return parked;
   }
 
   // 6. tier 1 / 2
@@ -688,6 +704,62 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
         : executeTool(tool, rendered, i.auth)))));
     },
   }, sleep);
+}
+
+/** The arguments that name the devices a core tool acts on. */
+const DEVICE_ID_ARG = 'deviceId';
+const DEVICE_IDS_ARG = 'deviceIds';
+
+/**
+ * #13824 — the rendered input of a core step without the devices this run must
+ * leave alone (deviceGate.ts). A list loses them; a step whose only device, or
+ * whose whole list, is left out is skipped. A run_script device group is
+ * resolved to its devices first, by the function the approval request uses.
+ */
+async function gateStepDevices(
+  i: StepExecutionInput,
+  input: Record<string, FlowValue>,
+): Promise<{ kind: 'input'; rendered: Record<string, FlowValue>; note?: string; release: () => Promise<void> } | { kind: 'outcome'; outcome: StepOutcome }> {
+  let rendered = input;
+  let note: string | undefined;
+  if (i.pin.tool === 'run_script' && rendered.groupId !== undefined && rendered.groupId !== null) {
+    const { normalizeRunScriptGroupTarget } = await import('../actionIntents/runScriptGroupTarget');
+    try {
+      const resolved = await normalizeRunScriptGroupTarget(i.auth, rendered, i.run.orgId);
+      rendered = resolved.args as Record<string, FlowValue>;
+      note = resolved.note;
+    } catch (err) {
+      // The same answer parkForApproval gives when the group cannot be resolved there.
+      return { kind: 'outcome', outcome: failedPolicy('step_failed', `The approval request could not be created: ${messageOf(err)}`, { renderedInput: input }) };
+    }
+  }
+  const declared = aiTools.get(i.pin.tool)?.deviceArgs ?? [];
+  const single = declared.includes(DEVICE_ID_ARG) && typeof rendered[DEVICE_ID_ARG] === 'string' ? [rendered[DEVICE_ID_ARG]] : [];
+  const list = rendered[DEVICE_IDS_ARG];
+  const many = declared.includes(DEVICE_IDS_ARG) && Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string') : [];
+  const named = [...new Set([...single, ...many])];
+  if (named.length === 0) return { kind: 'input', rendered, ...(note ? { note } : {}), release: async () => {} };
+
+  let gate: Awaited<ReturnType<typeof gateRunDevices>>;
+  try {
+    gate = await gateRunDevices(i.run, i.version.definition, named);
+  } catch (err) {
+    return { kind: 'outcome', outcome: { ...deviceGateFailure(err), renderedInput: rendered } };
+  }
+  const allowed = new Set(gate.allowed);
+  const keptMany = many.filter((id) => allowed.has(id));
+  if (single.some((id) => !allowed.has(id)) || (many.length > 0 && keptMany.length === 0)) {
+    await gate.release();
+    console.log(`[flows] step ${i.step.id} skipped (run=${i.run.id}): ${gate.warnings.join(' ')}`);
+    return { kind: 'outcome', outcome: { kind: 'skipped' } };
+  }
+  if (gate.warnings.length > 0) note = [note, ...gate.warnings].filter(Boolean).join(' ');
+  return {
+    kind: 'input',
+    rendered: keptMany.length === many.length ? rendered : { ...rendered, [DEVICE_IDS_ARG]: keptMany },
+    ...(note ? { note } : {}),
+    release: gate.release,
+  };
 }
 
 /**
