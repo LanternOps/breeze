@@ -63,7 +63,11 @@ export function manifestReadOptions(deadlineMs?: number) {
   };
 }
 
-type Reader = { open(key: string, maxBytes: number): Promise<NodeJS.ReadableStream> };
+type Reader = {
+  open(key: string, maxBytes: number): Promise<NodeJS.ReadableStream>;
+  /** Attestation checks upload completeness before decoding any part. */
+  partSize?(key: string): Promise<number | null>;
+};
 type Digest = { size: number; sha256: string };
 type Part = { ordinal: number; bytes: number; decodedBytes: number; sha256: string };
 type Files = { entries: number; decodedBytes: number; decodedSha256: string; parts: Part[] };
@@ -392,9 +396,28 @@ export async function openManifestSource(
       if (now - started >= budget.maxMs) throw new ManifestBudgetError('manifest_time');
       if (length > budget.maxBytes) throw new ManifestBudgetError('manifest_bytes');
     }
+    if (read.partSize) {
+      for (const part of doc.parts) {
+        checkBudget();
+        let size: number | null;
+        try {
+          size = await read.partSize(segmentKeys[part.ordinal]!);
+        } catch (error) {
+          checkBudget();
+          throw storageError(error, true);
+        }
+        checkBudget();
+        if (size === null) throw new ManifestSourceError('segment_missing');
+        if (size !== part.bytes) throw new ManifestSourceError('segment_size_mismatch');
+      }
+    }
     for (const part of doc.parts) {
       checkBudget();
-      const stored = await fetchPart(read, segmentKeys[part.ordinal]!, part);
+      const stored = await fetchPart(read, segmentKeys[part.ordinal]!, part).catch(error => {
+        // A failed GET after preflight can also exhaust the attestation deadline.
+        if (read.partSize) checkBudget();
+        throw error;
+      });
       checkBudget();
       for await (const chunk of inflate(stored, part.decodedBytes)) {
         length += chunk.length;

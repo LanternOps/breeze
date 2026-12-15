@@ -1,8 +1,9 @@
+import * as presign from './backupStoragePresign';
 import * as source from './backupManifestSource';
 import { v4Fixture } from './backupManifestSource.testFixture';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
   db: {select: vi.fn(), update: vi.fn()},
@@ -18,7 +19,7 @@ import { BackupObjectTooLargeError, MANIFEST_STREAM_MAX_BYTES } from './backupSn
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { RESERVATION_CLEANUP_EVERY_MS } from './backupSnapshotIdReservations';
 import {
-  defaultVerifyDeps, verifySnapshotAttestation,
+  defaultVerifyDeps, MAX_VERIFY_ATTEMPTS, verifySnapshotAttestation,
   type AttestationUnderVerification,
   type AttestationVerifyDeps,
 } from './backupAttestationVerify';
@@ -83,6 +84,7 @@ function deps(opts: {
     return Readable.from([Buffer.from(bytes)]);
   });
   const readKeys = () => [...fetchObject.mock.calls, ...openObject.mock.calls].map((c) => c[0].key);
+  const partSize = vi.fn(async (key: string) => objects[key]?.byteLength ?? null);
   const d: AttestationVerifyDeps = {
     load: vi.fn(async () => ({
       attestation: opts.attestation ?? attestation(),
@@ -95,10 +97,11 @@ function deps(opts: {
     })),
     fetchObject,
     openObject,
+    createPartSizeReader: () => partSize,
     finish,
     defer,
   };
-  return { d, finish, fetchObject, openObject, readKeys, defer };
+  return { d, finish, fetchObject, openObject, readKeys, defer, partSize };
 }
 
 /** A manifest of exactly `size` bytes, streamed in 1 MiB chunks, and its digest. */
@@ -127,26 +130,115 @@ function manifestOnly(object: { sha256: string; size: number }, parentProviderSn
 describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
   beforeEach(() => recordBackupAttestationMock.mockReset());
 
-  it.each([null, 'parent'])('retries over-budget v4 (parent=%s)', async parent => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each(['success', 'failure'])('parks a slow v4 read once across two jobs (late part %s)', async response => {
+    const { db, runOutsideDbContext, withSystemDbAccessContext } = await import('../db');
+    const { root, segments } = v4Fixture(SID, manifest, 1);
+    const row = { ...manifestOnly({ sha256: sha(root), size: root.length }, null), attemptCount: 0, verifyError: null };
+    const { d, finish, openObject } = deps({ attestation: row });
+    d.defer = defaultVerifyDeps.defer;
+    vi.mocked(runOutsideDbContext).mockImplementation(fn => fn());
+    vi.mocked(withSystemDbAccessContext).mockImplementation(async fn => fn());
+    vi.mocked(db.update).mockImplementation(() => ({
+      set: (values: object) => ({ where: () => ({ returning: () => [Object.assign(row, values)] }) }),
+    }) as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', '10');
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const objects = new Map(segments).set(`snapshots/${SID}/manifest.json`, root);
+    d.createPartSizeReader = () => async key => objects.get(key)!.length;
+    openObject.mockImplementation(async ({ key }) => {
+      if (segments.has(key)) {
+        now += 11;
+        if (response === 'failure') throw new Error('timeout');
+      }
+      return Readable.from([objects.get(key)!]);
+    });
+    const first = await verifySnapshotAttestation('snap-db-1', d);
+    const second = await verifySnapshotAttestation('snap-db-1', d);
+    const reason = 'manifest_budget_exceeded:BACKUP_ATTESTATION_TIME_BUDGET_MS';
+    expect(openObject).toHaveBeenCalledTimes(2); // one root and one part across both passes
+    expect(row).toMatchObject({ status: 'pending', attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError: reason });
+    expect(first).toEqual({ outcome: 'skipped', reason });
+    expect(second.outcome).toBe('skipped');
+    expect(finish).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(reason));
+    expect(recordBackupAttestationMock).toHaveBeenCalledWith('verify_parked');
+  });
+
+  it.each(['missing', 'unreadable'])('opens no part bodies when the last part is %s, then verifies after recovery', async failure => {
+    // Use a smaller format cut so two valid parts fit in a unit test.
+    const cut = Math.ceil(manifest.length / 2);
+    const options = source.manifestReadOptions();
+    vi.spyOn(source, 'manifestReadOptions').mockReturnValue({
+      ...options, limits: Object.assign({}, options.limits, { partDecodedBytes: cut }),
+    });
+    const { root, segments } = v4Fixture(SID, manifest, 1, cut);
+    const key = `snapshots/${SID}/manifest.json`;
+    const objects: Record<string, Buffer> = { [key]: root, ...Object.fromEntries(segments) };
+    const { d, finish, openObject, partSize } = deps({
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, 'parent'), objects,
+    });
+    const [last, stored] = [...segments][1]!;
+    if (failure === 'missing') delete objects[last];
+    else partSize.mockResolvedValueOnce([...segments.values()][0]!.length).mockRejectedValueOnce(new Error('offline'));
+    const result = await verifySnapshotAttestation('snap-db-1', d);
+    expect(openObject.mock.calls.map(([args]) => args.key)).toEqual([key]);
+    expect(result).toEqual({ outcome: 'retry', reason: failure === 'missing' ? 'object_missing:manifest_part' : 'fetch_failed:manifest_part' });
+    expect(finish).not.toHaveBeenCalled();
+    objects[last] = stored;
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+    expect(partSize.mock.calls.flat()).toEqual([...segments.keys(), ...segments.keys()]);
+  });
+
+  it.each([null, 'parent'])('parks over-budget v4 (parent=%s)', async parent => {
     vi.stubEnv('BACKUP_MANIFEST_MAX_DECODED_BYTES', '1');
     const { root, segments } = v4Fixture(SID, manifest, 1);
-    const { d } = deps({
+    const { d, defer } = deps({
       attestation: manifestOnly({ sha256: sha(root), size: root.length }, parent),
       objects: { [`snapshots/${SID}/manifest.json`]: root, ...Object.fromEntries(segments) },
     });
     const result = await verifySnapshotAttestation('snap-db-1', d).finally(() => vi.unstubAllEnvs());
-    expect(result).toEqual({ outcome: 'retry', reason: 'manifest_over_server_limit' });
+    const reason = 'manifest_budget_exceeded:BACKUP_MANIFEST_MAX_DECODED_BYTES';
+    expect(result).toEqual({ outcome: 'skipped', reason });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason, park: true });
+  });
+
+  it('keeps single-object reads and retries independent of the v4 deadline', async () => {
+    vi.stubEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', '1');
+    let now = 100;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { d, defer, openObject, partSize } = deps({
+      attestation: manifestOnly({ sha256: sha(manifest), size: manifest.length }, null),
+    });
+    openObject.mockImplementationOnce(async () => {
+      now += 10;
+      throw new Error('timeout');
+    }).mockImplementationOnce(async () => {
+      now += 10;
+      return Readable.from([manifest]);
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'retry', reason: 'fetch_failed:manifest' });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason: 'fetch_failed:manifest' });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+    expect(partSize).not.toHaveBeenCalled();
   });
 
   it.each([null, 'parent'])('manifest characterization parent=%s', async parent => {
     const fixture = v4Fixture(SID, manifest, 1);
     for (const bytes of [manifest, fixture.root]) {
       const key = `snapshots/${SID}/manifest.json`;
-      const { d, openObject, readKeys } = deps({
+      const { d, openObject, readKeys, partSize } = deps({
         attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }, parent),
         objects: { [key]: bytes, ...Object.fromEntries(fixture.segments) },
       });
       expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+      expect(partSize).toHaveBeenCalledTimes(bytes === fixture.root ? 1 : 0);
       expect(readKeys()).toEqual(bytes === fixture.root ? [key, ...fixture.segments.keys()] : [key]);
       expect(openObject).toHaveBeenCalledWith(expect.objectContaining({ key, maxBytes: bytes.length }));
     }
@@ -213,8 +305,12 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
       snapshot: { keyLayout: 'prefixed_flat', keyPrefix: 'vault' },
       objects: { [`vault/snapshots/${SID}/manifest.json`]: root, [`vault/${part}`]: stored },
     });
+    delete d.createPartSizeReader;
+    const head = vi.fn(async () => ({ size: stored.length, etag: null, sha256: null }));
+    vi.spyOn(presign, 'createHeadReader').mockReturnValue(head);
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(parent
       ? { outcome: 'verified' } : { outcome: 'mismatch', reason: 'unexpected_references' });
+    expect(head).toHaveBeenCalledWith(`vault/${part}`);
     expect(openObject).toHaveBeenCalledWith(expect.objectContaining({ key: `vault/${part}`, maxBytes: stored.length }));
   });
 

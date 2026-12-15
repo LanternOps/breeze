@@ -15,7 +15,7 @@
  * short system-scoped contexts), the same rule as backupSnapshotFileIndex.ts.
  */
 import { createHash } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { RESERVATION_CLEANUP_EVERY_MS, readSnapshotWriteState } from './backupSnapshotIdReservations';
 import { backupSnapshots } from '../db/schema/backup';
@@ -29,7 +29,10 @@ import {
   MANIFEST_STREAM_MAX_BYTES,
   openBackupObjectStream,
 } from './backupSnapshotStorage';
-import { ManifestBindingError, manifestReadOptions, ManifestSourceError, openManifestSource } from './backupManifestSource';
+import { positiveIntEnv } from '../config/env';
+import { createHeadReader } from './backupStoragePresign';
+import { openApiLocalBackupObject } from './apiLocalBackupStorage';
+import { ManifestBindingError, ManifestBudgetError, manifestReadOptions, ManifestSourceError, openManifestSource } from './backupManifestSource';
 import { createManifestScanner, ManifestScanError } from './backupManifestScanner';
 import { expectedControlKey, type AttestationObjectRole } from './backupAttestation';
 import { attestedKeyLayoutFor, physicalKeyFor, snapshotKeyRootOf, type SnapshotKeyRoot } from './backupKeyLayout';
@@ -61,6 +64,7 @@ export type AttestationUnderVerification = {
   snapshotDbId: string;
   status: string;
   verificationMode: string;
+  attemptCount?: number;
   deviceId: string;
   jobId: string;
   providerSnapshotId: string;
@@ -82,12 +86,29 @@ export type SnapshotUnderVerification = {
   keyPrefix: string | null;
 };
 
+type Provider = { configId?: string; type: string; config: Record<string, unknown> };
+
+function createPartSizeReader(provider: Provider, orgId?: string) {
+  if (provider.type === 's3') {
+    const head = createHeadReader(provider.config);
+    return async (key: string) => (await head(key))?.size ?? null;
+  }
+  if (provider.type === 'local') {
+    return async (key: string) => {
+      const object = await openApiLocalBackupObject(key, orgId, provider.configId);
+      await object.handle.close();
+      return object.size;
+    };
+  }
+  throw new Error('Unsupported manifest storage provider');
+}
+
 export type AttestationVerifyDeps = {
   /** Loads the attestation row and its snapshot (system scope). */
   load: (snapshotDbId: string) => Promise<{
     attestation: AttestationUnderVerification;
     snapshot: SnapshotUnderVerification | null;
-    provider: { configId?: string; type: string; config: Record<string, unknown> } | null;
+    provider: Provider | null;
     /**
      * A brokered write of the snapshot may still change its bytes (its id
      * reservation is sealing, or a completion or delete is in flight): the
@@ -97,6 +118,7 @@ export type AttestationVerifyDeps = {
     /** While the reservation is sealing: its sealed_until. Absent = unknown. */
     sealedUntil?: Date | null;
   } | null>;
+  createPartSizeReader?: typeof createPartSizeReader;
   /** A sidecar (layout, system-state manifest): small enough to hold. */
   fetchObject: (args: { orgId?: string; configId?: string; provider: string; providerConfig: Record<string, unknown>; key: string; maxBytes: number }) => Promise<Uint8Array>;
   /**
@@ -115,9 +137,9 @@ export type AttestationVerifyDeps = {
   /**
    * Schedules another attempt for a still-pending row: at `retryAt` when it
    * is given and still ahead (bounded by the maximum backoff), otherwise
-   * after the exponential backoff. Every deferral counts as an attempt.
+   * after the exponential backoff. A budget cut parks immediately at MAX_VERIFY_ATTEMPTS.
    */
-  defer: (args: { attestationId: string; reason: string; retryAt?: Date }) => Promise<{ attemptCount: number; parked: boolean } | null>;
+  defer: (args: { attestationId: string; reason: string; park?: boolean; retryAt?: Date }) => Promise<{ attemptCount: number; parked: boolean } | null>;
 };
 
 export type AttestationVerifyResult = { outcome: AttestationVerifyOutcome; reason?: string };
@@ -146,7 +168,7 @@ function fullRunReferenceProblem(file: unknown, providerSnapshotId: string): str
 }
 
 type ManifestCheck =
-  | { result: 'part_retry' | 'invalid'; reason: string }
+  | { result: 'part_retry' | 'budget' | 'invalid'; reason: string }
   | { result: 'size_mismatch' | 'digest_mismatch' | 'over_server_limit' | 'missing' | 'fetch_failed' }
   /** The bytes are the attested ones; `problem` is a coverage or full-run reference failure. */
   | { result: 'match'; problem: string | null };
@@ -161,7 +183,7 @@ type ManifestCheck =
  */
 async function checkManifestObject(
   deps: AttestationVerifyDeps,
-  provider: { configId?: string; type: string; config: Record<string, unknown> },
+  provider: Provider,
   orgId: string | undefined,
   keyRoot: SnapshotKeyRoot,
   object: { sha256: string; size: number },
@@ -180,14 +202,19 @@ async function checkManifestObject(
     : null;
 
   try {
-    // Bounded by the attested size: a larger stored object is a mismatch
-    // without reading it all.
+    // 5M entries × 616 B at 2 MB/s takes 1,540 s. Allow 260 s for metadata and overhead (30 min total).
+    const deadlineMs = Date.now() + positiveIntEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', 1_800_000, 1, Number.MAX_SAFE_INTEGER);
+    let sizeReader: ReturnType<typeof createPartSizeReader> | undefined;
     const source = await openManifestSource({
+      partSize: (key) => {
+        sizeReader ??= (deps.createPartSizeReader ?? createPartSizeReader)(provider, orgId);
+        return sizeReader(physicalKeyFor(keyRoot, key));
+      },
       open: (key, maxBytes) => deps.openObject({
         orgId, configId: provider.configId, provider: provider.type, providerConfig: provider.config,
         key: physicalKeyFor(keyRoot, key), maxBytes,
       }),
-    }, snapshotId, { ...manifestReadOptions(), expected: object });
+    }, snapshotId, { ...manifestReadOptions(deadlineMs), expected: object });
     // Incrementals must also drain the source: v4 checks its logical document
     // and count at EOF, independently of a full run's reference check.
     for await (const chunk of source.stream) {
@@ -209,6 +236,10 @@ async function checkManifestObject(
   } catch (err) {
     if (err instanceof ManifestBindingError) {
       return { result: err.mismatch === 'size' ? 'size_mismatch' : 'digest_mismatch' };
+    }
+    if (err instanceof ManifestBudgetError) {
+      const setting = err.reason === 'run_deadline' ? 'BACKUP_ATTESTATION_TIME_BUDGET_MS' : err.setting;
+      return { result: 'budget', reason: `manifest_budget_exceeded:${setting}` };
     }
     if (err instanceof ManifestSourceError) {
       switch (err.kind) {
@@ -244,6 +275,8 @@ export async function verifySnapshotAttestation(
   const { attestation, snapshot, provider } = loaded;
   if (attestation.verificationMode !== 'server_fetched') return { outcome: 'skipped', reason: 'not_server_fetched' };
   if (attestation.status !== 'pending') return { outcome: 'skipped', reason: 'already_decided' };
+  // A publication job can already be queued when another job parks the row.
+  if ((attestation.attemptCount ?? 0) >= MAX_VERIFY_ATTEMPTS) return { outcome: 'skipped', reason: 'parked' };
   if (!snapshot) return { outcome: 'skipped', reason: 'snapshot_gone' };
 
   const finish = async (status: 'verified' | 'mismatch', verifyError: string | null): Promise<AttestationVerifyResult> => {
@@ -254,14 +287,17 @@ export async function verifySnapshotAttestation(
     const error = written === status ? verifyError : 'binding_changed';
     return error ? { outcome: written, reason: error } : { outcome: written };
   };
-  const retry = async (reason: string, retryAt: Date | null = null): Promise<AttestationVerifyResult> => {
-    const scheduled = await deps.defer({ attestationId: attestation.id, reason, ...(retryAt ? { retryAt } : {}) });
-    // No longer pending: another verification of the snapshot decided it
-    // after this one read it.
+  const defer = async (reason: string, options: { retryAt?: Date; park?: boolean } = {}): Promise<AttestationVerifyResult> => {
+    const scheduled = await deps.defer({ attestationId: attestation.id, reason, ...options });
+    // Another verification may have decided or parked the row after this one read it.
     if (!scheduled) return { outcome: 'skipped', reason: 'already_decided' };
     recordBackupAttestation('verify_unavailable');
-    if (scheduled.parked) {
+    if (options.park || scheduled.parked) {
       recordBackupAttestation('verify_parked');
+      if (options.park) {
+        console.warn(`[BackupAttestationVerify] Snapshot ${snapshotDbId} parked pending (${reason}). Raise the named budget for future reads.`);
+        return { outcome: 'skipped', reason };
+      }
       console.warn(
         `[BackupAttestationVerify] Snapshot ${snapshotDbId} stays pending after ${scheduled.attemptCount} attempts ` +
           `(${reason}); it is no longer retried automatically.`,
@@ -287,13 +323,16 @@ export async function verifySnapshotAttestation(
   if (!keyRoot) return finish('mismatch', 'key_root_invalid');
 
   // Bytes that may still change are never read, let alone decided on.
-  if (loaded.writeInFlight) return retry('snapshot_sealing', sealingRetryAt(loaded.sealedUntil));
+  if (loaded.writeInFlight) {
+    const retryAt = sealingRetryAt(loaded.sealedUntil);
+    return defer('snapshot_sealing', retryAt ? { retryAt } : {});
+  }
 
   // The destination must still resolve to the attested storage identity; an
   // edited or missing configuration cannot be read on the snapshot's behalf.
-  if (!provider) return retry('provider_unresolved');
+  if (!provider) return defer('provider_unresolved');
   if (normalizeStorageIdentity(provider.type, provider.config) !== attestation.storageIdentity) {
-    return retry('storage_identity_changed');
+    return defer('storage_identity_changed');
   }
 
   let manifestSeen = false;
@@ -305,7 +344,7 @@ export async function verifySnapshotAttestation(
     if (object.role === 'manifest') {
       // A manifest this server will not read is not evidence of tampering
       // (#11026, D7): the row stays pending instead of failing for good.
-      if (object.size > MANIFEST_STREAM_MAX_BYTES) return retry('manifest_over_server_limit');
+      if (object.size > MANIFEST_STREAM_MAX_BYTES) return defer('manifest_over_server_limit');
       const checked = await checkManifestObject(
         deps,
         provider,
@@ -319,18 +358,20 @@ export async function verifySnapshotAttestation(
       switch (checked.result) {
         case 'invalid':
           return finish('mismatch', checked.reason);
+        case 'budget':
+          return defer(checked.reason, { park: true });
         case 'part_retry':
-          return retry(checked.reason);
+          return defer(checked.reason);
         case 'size_mismatch':
           return finish('mismatch', 'manifest_size_mismatch');
         case 'digest_mismatch':
           return finish('mismatch', 'manifest_digest_mismatch');
         case 'over_server_limit':
-          return retry('manifest_over_server_limit');
+          return defer('manifest_over_server_limit');
         case 'missing':
-          return retry('object_missing:manifest');
+          return defer('object_missing:manifest');
         case 'fetch_failed':
-          return retry('fetch_failed:manifest');
+          return defer('fetch_failed:manifest');
         case 'match':
           manifestSeen = true;
           manifestProblem = checked.problem;
@@ -356,8 +397,8 @@ export async function verifySnapshotAttestation(
       if (isBackupObjectTooLarge(err)) return finish('mismatch', `${object.role}_size_mismatch`);
       // A missing object is reported on its own but, like any storage
       // failure, never decides the row.
-      if (isBackupObjectNotFound(err)) return retry(`object_missing:${object.role}`);
-      return retry(`fetch_failed:${object.role}`);
+      if (isBackupObjectNotFound(err)) return defer(`object_missing:${object.role}`);
+      return defer(`fetch_failed:${object.role}`);
     }
     if (bytes.byteLength !== object.size) return finish('mismatch', `${object.role}_size_mismatch`);
     const digest = createHash('sha256').update(bytes).digest('hex');
@@ -392,6 +433,15 @@ function objectsOf(row: typeof backupSnapshotAttestations.$inferSelect): Attesta
 const systemContext = <T>(fn: () => Promise<T>): Promise<T> =>
   runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
+// An overlapping verification must not overwrite a parked row or its reason.
+function activeAttestation(attestationId: string) {
+  return and(
+    eq(backupSnapshotAttestations.id, attestationId),
+    eq(backupSnapshotAttestations.status, 'pending'),
+    lt(backupSnapshotAttestations.attemptCount, MAX_VERIFY_ATTEMPTS),
+  );
+}
+
 export const defaultVerifyDeps: AttestationVerifyDeps = {
   load: (snapshotDbId) =>
     systemContext(async () => {
@@ -416,7 +466,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         .from(backupSnapshots)
         .where(eq(backupSnapshots.id, snapshotDbId))
         .limit(1);
-      let provider: { configId?: string; type: string; config: Record<string, unknown> } | null = null;
+      let provider: Provider | null = null;
       if (snapshot && row.status === 'pending' && row.verificationMode === 'server_fetched') {
         const resolved = await resolveSnapshotProviderConfig(snapshotDbId);
         // Only the destination's own configuration row — never provider
@@ -433,6 +483,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
           id: row.id,
           snapshotDbId: row.snapshotDbId,
           status: row.status,
+          attemptCount: row.attemptCount,
           verificationMode: row.verificationMode,
           deviceId: row.deviceId,
           jobId: row.jobId,
@@ -477,7 +528,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
           manifestSha256: backupSnapshotAttestations.manifestSha256,
         })
         .from(backupSnapshotAttestations)
-        .where(and(eq(backupSnapshotAttestations.id, attestationId), eq(backupSnapshotAttestations.status, 'pending')))
+        .where(activeAttestation(attestationId))
         .for('update');
       if (!snapshot || !row) return null;
       const bound =
@@ -498,7 +549,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
           verifyError: written === status ? verifyError : 'binding_changed',
           verifiedAt: new Date(),
         })
-        .where(and(eq(backupSnapshotAttestations.id, attestationId), eq(backupSnapshotAttestations.status, 'pending')))
+        .where(activeAttestation(attestationId))
         .returning({ id: backupSnapshotAttestations.id });
       if (moved.length === 0) return null;
       await db
@@ -550,7 +601,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       }
       return written;
     }),
-  defer: ({ attestationId, reason, retryAt }) =>
+  defer: ({ attestationId, reason, retryAt, park }) =>
     systemContext(async () => {
       const backoff = sql`now() + least(
         ${RETRY_BASE_MS}::bigint * power(2, least(${backupSnapshotAttestations.attemptCount}, 30))::bigint,
@@ -567,11 +618,11 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       const [row] = await db
         .update(backupSnapshotAttestations)
         .set({
-          attemptCount: sql`${backupSnapshotAttestations.attemptCount} + 1`,
-          nextAttemptAt,
+          attemptCount: park ? MAX_VERIFY_ATTEMPTS : sql`${backupSnapshotAttestations.attemptCount} + 1`,
+          nextAttemptAt: park ? null : nextAttemptAt,
           verifyError: reason,
         })
-        .where(and(eq(backupSnapshotAttestations.id, attestationId), eq(backupSnapshotAttestations.status, 'pending')))
+        .where(activeAttestation(attestationId))
         .returning({ attemptCount: backupSnapshotAttestations.attemptCount });
       if (!row) return null;
       return { attemptCount: row.attemptCount, parked: row.attemptCount >= MAX_VERIFY_ATTEMPTS };
