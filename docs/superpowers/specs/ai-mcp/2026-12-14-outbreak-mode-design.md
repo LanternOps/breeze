@@ -177,7 +177,7 @@ Reusing Operator tasks, targets, events and intents leaves two tables.
 | Device lists, org move | No `device_id`. Frozen targets live in `ai_operator_task_targets`, which already detaches on device move and delete. | No `device_id`. |
 | Retention | Low volume; kept with its incident, not a #11586 high-volume table. | One row per tenant; history goes to the audit log. |
 
-Existing tables change: `ai_unattended_exposure` gains the `incident_mission` source, `ai_operator_task_events` gains event types, `action_intents` gains the `incident_mission` value of `decided_via`. None adds a column to an org-cascade table.
+Existing tables change: `ai_unattended_exposure` gains the `incident_mission` source, `ai_operator_task_events` gains event types, `action_intents` gains the `incident_mission` value of `decided_via` and one column, `policy_tenant_stop_epoch`, which pins the tenant stop epoch beside `policy_kill_epoch` (export class `included`).
 
 ### Constraints the design works within
 
@@ -199,6 +199,8 @@ Hosted first: a feature flag, off by default, enabled for a canary partner on ho
 3. **Investigate-only mission, batch approval and the stop fence.** The evidence rule, unattended reads, waiting isolation requests, `decideApprovalBatch` over them, the delivery deadline, stop and expiry cancellation (also on org merge) and the measurement. Prove zero deliveries after the stop commits, including a request filed at the last minute for an offline device, and that stale feeds and contradictory telemetry pause expansion.
 4. **Mission decision for isolation. Gated** on #10088 W07, its canary and an agreed field period, and on the measurement from increment 3 showing per-action approval is the bottleneck. The `policyDecide` mission branch, the exposure source and release revalidation. Test pause, stop, expiry, policy change, device move, duplicate workers and in-flight ambiguity at every boundary, and that a non-qualifying device is never decided.
 5. **Pilot.** The four-device example on an authorized test tenant, including a stopped in-flight command, a failed provider, missing evidence and a protected server. Measure declaration-to-first-action, declaration-to-verified-containment, notification lag, denied effects, impact and stop latency. Require complete event reconstruction and an independent recovery rehearsal before expanding actions or customer scope.
+
+The wave plan is [`2026-12-14-outbreak-mode.md`](../../plans/ai-mcp/2026-12-14-outbreak-mode.md). Planning found ten places where shipped code differs from the wording above, listed in the plan under "Spec deviations found in the code". Where the two differ, the plan governs.
 
 ## Decisions · settled 2026-12-14
 

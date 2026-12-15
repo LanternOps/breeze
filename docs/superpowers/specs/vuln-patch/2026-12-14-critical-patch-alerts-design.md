@@ -210,6 +210,8 @@ Paths are relative to `apps/api/src` unless noted. Each increment is independent
 
 Throughout: web mutations use `runAction`, the selected customer lives in hash state, and every org table is tested for same-partner cross-org writes, site filtering, 401/403, stale revisions and duplicate submissions.
 
+The wave plan is [`2026-12-14-critical-patch-alerts.md`](../../plans/vuln-patch/2026-12-14-critical-patch-alerts.md). Planning found nine places where shipped code differs from the wording above, listed in the plan under "Spec deviations found while planning", and added a seventh, mirror-only table for the change stream (`advisory_stream_entries`). Where the two differ, the plan governs.
+
 ## Decisions · settled 2026-12-14
 
 1. **Where advisory intake runs: the hosted service mirrors the feeds; self-hosted instances pull from it.** Intake is one curated mirror with a signed change stream, and self-hosted instances show a stale state when they cannot reach it.
