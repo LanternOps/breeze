@@ -209,7 +209,7 @@ describe('groups that reference a group follow its membership changes (#13918)',
     const orgId = env.organization.id;
     const a = await seedGroup({ orgId }, HOSTNAME_SRV);
     // A cycle is entered at its lowest id; B < C makes the order B, then C.
-    const [b, c] = [randomUUID(), randomUUID()].sort();
+    const [b, c] = [randomUUID(), randomUUID()].sort() as [string, string];
     // B = member of A or C; C = member of B. Saves refuse a cycle; a stored one can exist.
     await seedGroup({ orgId }, memberOf(a, c), b);
     await seedGroup({ orgId }, memberOf(b), c);
