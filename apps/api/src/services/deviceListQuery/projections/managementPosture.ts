@@ -59,13 +59,17 @@ const argsSchema = z
 const parsed = (args: unknown): DeviceListManagementPostureProjectionArgs =>
   args as DeviceListManagementPostureProjectionArgs;
 
-/** The status order of the detection shown and of the status sort (the drill-down's `CASE`). */
+/**
+ * The status order of the detection shown and of the status sort. The
+ * drill-down's `CASE` ranks these three the same way; it ranks any other
+ * status with `unknown`, where the sort here puts it after.
+ */
 export const MANAGEMENT_POSTURE_STATUS_RANK: Readonly<Record<string, number>> = Object.freeze({
   active: 0,
   installed: 1,
   unknown: 2,
 });
-/** Any other status ranks after these, as the drill-down's `ELSE`. */
+/** Any other status sorts after these. */
 const OTHER_STATUS_RANK = 3;
 
 /** The category's entries on the outer device; none when never scanned or the category is absent. */
@@ -82,8 +86,11 @@ function categoryEntries(category: string): SQL {
  */
 export function postureEntrySql(args: DeviceListManagementPostureProjectionArgs): SQL {
   const entries = categoryEntries(args.category);
+  // Strict: no unwrapping, so a nested array or an array-valued name never
+  // matches; silent: a category that is not an array, or an entry without a
+  // name or status, matches nothing instead of raising an error.
   const first = (path: string, vars: SQL): SQL =>
-    sql`jsonb_path_query_first(${entries}, ${path}::jsonpath, ${vars})`;
+    sql`jsonb_path_query_first(${entries}, ${`strict ${path}`}::jsonpath, ${vars}, true)`;
   if (args.status !== undefined) {
     return first('$[*] ? (@.name == $p && @.status == $s)', sql`jsonb_build_object('p', ${args.product}::text, 's', ${args.status}::text)`);
   }
@@ -94,10 +101,17 @@ export function postureEntrySql(args: DeviceListManagementPostureProjectionArgs)
     ${first('$[*] ? (@.name == $p)', vars)})`;
 }
 
-/** When the device's scan was collected, or NULL when never scanned or not a timestamp (never an error). */
+/**
+ * `collectedAt` as ingest writes it: an ISO 8601 date-time with a zone. The
+ * pattern also keeps out the inputs Postgres accepts that are no instant of a
+ * scan (`infinity`, `now`, `epoch`, BC dates).
+ */
+const ISO_DATE_TIME = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)$';
+
+/** When the device's scan was collected, or NULL when never scanned or not such a date-time (never an error). */
 function scannedAtSql(): SQL {
   const text = sql`(${devices.managementPosture}->>'collectedAt')`;
-  return sql`(CASE WHEN pg_input_is_valid(${text}, 'timestamptz') THEN ${text}::timestamptz END)`;
+  return sql`(CASE WHEN ${text} ~ ${ISO_DATE_TIME}::text AND pg_input_is_valid(${text}, 'timestamptz') THEN ${text}::timestamptz END)`;
 }
 
 function statusRankSql(entry: SQL): SQL {
@@ -137,11 +151,14 @@ const INTERVAL_UNITS: Readonly<Record<string, { interval: string; max: number }>
 
 const SCANNED_AT = 'managementPosture.scannedAt';
 
+/** A date (UTC midnight) or a date-time with its zone; never a local time of the API server. */
+const ISO_VALUE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2}))?$/;
+
 function instant(operator: string, value: unknown): SQL {
-  const time = typeof value === 'string' && value.length <= 64 ? Date.parse(value) : Number.NaN;
+  const time = typeof value === 'string' && ISO_VALUE.test(value) ? Date.parse(value) : Number.NaN;
   const year = Number.isFinite(time) ? new Date(time).getUTCFullYear() : Number.NaN;
   if (!(year >= 1 && year <= 9_999)) {
-    throw new FilterValueError(`${SCANNED_AT} ${operator} takes a date between the years 1 and 9999, for example 2026-12-01`);
+    throw new FilterValueError(`${SCANNED_AT} ${operator} takes a date, or a date and time with its zone, between the years 1 and 9999, for example 2026-12-01`);
   }
   return sql`${new Date(time).toISOString()}::timestamptz`;
 }

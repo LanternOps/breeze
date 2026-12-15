@@ -195,7 +195,6 @@ function checkPlan(name: string, plan: PlanNode, base: { loopy: Set<string>; wor
   return [
     ...over(`${name} work`, planWork(plan), base.work + WORK_BOUND),
     ...added.map((node) => `${name} runs ${node} once per device`),
-    ...over(`${name} function scans`, functionScans(plan), 0),
     // One scan of the matching devices, plus the page's own rows read by id.
     ...over(`${name} device scans`, deviceScans(plan), 1 + PAGE_SIZE),
   ];

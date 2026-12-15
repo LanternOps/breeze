@@ -37,7 +37,7 @@ export interface DeviceListManagementPostureProjectionArgs {
 export interface DeviceListManagementPostureProjection {
   /** The device's last scan reports the product in the category (with the status, when the args name one). */
   detected: boolean;
-  /** The status of the detection shown: active before installed before any other. Null when not detected. */
+  /** The status of the detection shown: active before installed before any other. Null when not detected or not reported. */
   status: string | null;
   /** The version that detection reports. Null when not detected or not reported. */
   version: string | null;

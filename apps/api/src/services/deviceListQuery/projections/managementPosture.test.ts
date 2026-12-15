@@ -89,6 +89,21 @@ describe('managementPosture projection SQL', () => {
     expect(render(postureEntrySql(args)).sql.match(/jsonb_path_query_first/g)).toHaveLength(3);
   });
 
+  it('matches in strict, silent jsonpath mode: no unwrapping, and odd stored entries match nothing instead of raising', () => {
+    const out = render(postureEntrySql(args));
+    for (const path of out.params.filter((p): p is string => typeof p === 'string' && p.includes('$[*]'))) {
+      expect(path.startsWith('strict ')).toBe(true);
+    }
+    expect(out.sql.match(/::jsonpath, jsonb_build_object\([^)]*\), true\)/g)).toHaveLength(3);
+  });
+
+  it('the status sort is the rank (active, installed, unknown, then any other), not the status text', () => {
+    const out = render(managementPostureProjection.sortKeys!['managementPosture.status']!);
+    expect(out.sql).toMatch(/WHEN \$\d+ THEN \$\d+::int WHEN \$\d+ THEN \$\d+::int WHEN \$\d+ THEN \$\d+::int ELSE /);
+    expect(out.sql).toMatch(/ELSE \$\d+::int END\) END\)$/);
+    expect(out.params).toEqual(['active', 0, 'installed', 1, 'unknown', 2, 3]);
+  });
+
   it('detected equals true / notEquals false is "has an entry"; the other two are "has none"', () => {
     expect(render(detected.compile('equals', true, args)).sql).toMatch(/IS NOT NULL\)$/);
     expect(render(detected.compile('notEquals', false, args)).sql).toMatch(/IS NOT NULL\)$/);
@@ -103,6 +118,9 @@ describe('managementPosture projection SQL', () => {
       () => detected.compile('in', [true], args),
       () => scannedAt.compile('equals', '2026-12-01', args),
       () => scannedAt.compile('before', 'not a date', args),
+      () => scannedAt.compile('before', '1', args),
+      () => scannedAt.compile('before', '2026-12-01T10:00:00', args),
+      () => scannedAt.compile('after', 'December 1, 2026', args),
       () => scannedAt.compile('after', '10000-01-01', args),
       () => scannedAt.compile('withinLast', { amount: 0, unit: 'days' }, args),
       () => scannedAt.compile('withinLast', { amount: 7, unit: 'years' }, args),
@@ -114,5 +132,8 @@ describe('managementPosture projection SQL', () => {
   it('an unparseable collectedAt reads as never scanned, never as an error', () => {
     const out = render(scannedAt.compile('isNull', undefined, args)).sql;
     expect(out).toContain(`pg_input_is_valid(("devices"."management_posture"->>'collectedAt'), 'timestamptz')`);
+    for (const value of ['2026-12-01', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00.250+02:00']) {
+      expect(() => scannedAt.compile('before', value, args), value).not.toThrow();
+    }
   });
 });

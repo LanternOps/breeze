@@ -268,7 +268,9 @@ describe('POST /devices/query: managementPosture projection', () => {
     const scanned = await order('managementPosture.scannedAt', 'asc');
     expect(scanned[0]).toBe(d.installed);
     expect(scanned.at(-1)).toBe(d.never);
-    expect((await order('managementPosture.scannedAt', 'desc')).at(-1)).toBe(d.never);
+    const scannedDesc = await order('managementPosture.scannedAt', 'desc');
+    expect(scannedDesc.slice(-2)).toEqual([d.installed, d.never]);
+    expect(scannedDesc.slice(0, 5).sort()).toEqual([d.both, d.unknown, d.other, d.absent, d.empty].sort());
 
     const res = await partner.post(listQuery({ sort: { key: 'managementPosture.version', dir: 'asc' } }));
     expect(res.status).toBe(400);
@@ -303,15 +305,47 @@ describe('POST /devices/query: managementPosture projection', () => {
     expect((await partner.post(listQuery({ include: include(), filter: where({ field: 'managementPosture.detected', operator: 'equals', value: 'yes' }) }))).status).toBe(400);
   });
 
-  runDb('an unparseable collectedAt is never scanned, not an error', async () => {
+  runDb('a collectedAt that is not an ISO date-time is never scanned, not an error', async () => {
     const f = await seedTwoPartners();
-    const [bad] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1,
-      managementPosture: { collectedAt: 'not a time', categories: { rmm: [{ name: PRODUCT, status: 'active' }] } } }]);
+    const bad = await insertDevices(['not a time', 'infinity', 'now', 'epoch', '2026-12-01 10:00:00 BC'].map((collectedAt) => ({
+      orgId: f.p1.orgA, siteId: f.p1.siteA1, managementPosture: { collectedAt, categories: { rmm: [{ name: PRODUCT, status: 'active' }] } } })));
     const partner = await partnerCaller(f.p1.id);
     const page = await list(partner, { include: include(), sort: { key: 'managementPosture.scannedAt', dir: 'desc' },
       filter: where({ field: 'managementPosture.scannedAt', operator: 'isNull' }) });
-    expect(page.ids).toEqual([bad]);
-    expect(page.value[bad!]).toEqual({ detected: true, status: 'active', version: null, scannedAt: null });
+    expect([...page.ids].sort()).toEqual([...bad].sort());
+    for (const id of bad) expect(page.value[id]).toEqual({ detected: true, status: 'active', version: null, scannedAt: null });
+    expect((await list(partner, { include: include(), filter: where({ field: 'managementPosture.scannedAt', operator: 'isNotNull' }) })).total).toBe(0);
+  });
+
+  runDb('odd stored entries match nothing and never fail the request; equal statuses show the first the scan lists', async () => {
+    const f = await seedTwoPartners();
+    const odd = await insertDevices([
+      { rmm: { name: PRODUCT, status: 'active' } },
+      { rmm: PRODUCT },
+      { rmm: [1, null, [{ name: PRODUCT, status: 'active' }]] },
+      { rmm: [{ name: [PRODUCT, 'x'], status: 'active' }] },
+      { rmm: [{ status: 'active' }, { name: PRODUCT }] },
+      { rmm: [{ name: 5, status: 'active' }] },
+    ].map((categories) => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1, managementPosture: { collectedAt: '2026-12-01T10:00:00Z', categories } })));
+    const [first] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, managementPosture: posture('2026-12-01T10:00:00Z', { rmm: [
+      { name: PRODUCT, status: 'installed', version: '1.0' }, { name: PRODUCT, status: 'installed', version: '2.0' },
+    ] }) }]);
+    const partner = await partnerCaller(f.p1.id);
+    for (const key of ['managementPosture.status', 'managementPosture.version', 'managementPosture.scannedAt']) {
+      const page = await list(partner, { include: include(), sort: { key, dir: 'asc' } });
+      expect(page.total).toBe(7);
+      if (key !== 'managementPosture.scannedAt') expect(page.ids[0], key).toBe(first); // every scan here has one time
+      const [oddWithoutName] = odd.slice(4);
+      for (const id of odd) {
+        // An entry without a status still matches by name, as the drill-down's `ELSE` does.
+        if (id === oddWithoutName) expect(page.value[id]).toMatchObject({ detected: true, status: null });
+        else expect(page.value[id], `${key} ${id}`).toMatchObject({ detected: false, status: null, version: null });
+      }
+      expect(page.value[first!]).toMatchObject({ detected: true, status: 'installed', version: '1.0' });
+    }
+    const detected = await list(partner, { include: include(), filter: where(detectedTrue) });
+    expect([...detected.ids].sort()).toEqual([first!, odd[4]!].sort());
+    expect(detected.total).toBe(2);
   });
 
   runDb('class all: network and manual rows carry the empty value and sort last; targets name the device-reported fields', async () => {
