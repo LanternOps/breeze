@@ -61,8 +61,14 @@
  * to wait. When the response it was queued under finishes, the caller names that
  * request's lane store (`demoteLaneOwner`) and its top-level interactive waiters
  * still in the queue move to the shared queue as background, at the place their
- * arrival gives them. Permits already held are not touched, and a nested waiter
- * keeps its parent's lane.
+ * arrival gives them. Permits already held are not touched.
+ *
+ * A NESTED interactive waiter keeps its parent's lane while any ancestor still
+ * holds a permit, because that ancestor may be waiting for it. Once every
+ * ancestor has released AND the response has finished, in either order, nobody
+ * live needs it (un-awaited audit writes, for example). It is then what a context
+ * opened at that moment would be: top-level background work. It joins the shared
+ * queue by arrival and, if granted, counts as a top-level slot.
  *
  * Pre-auth interactive slots (`unauthenticated`: login, refresh, MFA) are
  * sub-capped at max(1, floor(R / 2)), so a credential-stuffing flood never takes
@@ -241,8 +247,13 @@ export interface AcquireOptions {
   lane?: PoolLane;
   /** #8840: a pre-auth interactive request (sub-capped). Ignored unless lane is 'interactive' and top-level. */
   unauthenticated?: boolean;
-  /** #8840: the request's lane store, so `demoteLaneOwner` can find this waiter. Ignored when nested. */
+  /** #8840: the request's lane store, so `demoteLaneOwner` can find this waiter. Ignored when nested: see `parent`. */
   laneOwner?: object;
+  /**
+   * #8840: nested only, the permit this acquisition was opened under. The waiter
+   * inherits its lane owner, and keeps its lane while it or an ancestor of it is held.
+   */
+  parent?: PoolSlot;
   /** #8229's `acquisition.signal`: aborting it removes the waiter. */
   signal?: AbortSignal;
 }
@@ -281,8 +292,9 @@ export interface PoolLaneWaitStats {
 export interface PoolAdmission {
   acquire(label: string, options?: AcquireOptions): Promise<PoolSlot>;
   /**
-   * #8840: the response behind `owner` has finished. Its top-level interactive
-   * waiters still queued become background, in arrival order.
+   * #8840: the response behind `owner` has finished. Its interactive waiters
+   * still queued become background, in arrival order: top-level ones now, nested
+   * ones once no ancestor holds a permit.
    */
   demoteLaneOwner(owner: object): void;
   snapshot(): PoolAdmissionSnapshot;
@@ -294,12 +306,15 @@ export interface PoolAdmission {
 
 interface Waiter {
   label: string;
+  /** Turns false if the waiter is orphaned and joins the shared queue. */
   nested: boolean;
   lane: PoolLane;
   /** Pre-auth interactive, top-level only. */
   unauthenticated: boolean;
-  /** The request's lane store; top-level only. */
+  /** The request's lane store (nested: the parent slot's). */
   laneOwner: object | undefined;
+  /** Nested only. */
+  parent: PoolSlot | undefined;
   queue: Waiter[];
   resolve: (slot: PoolSlot) => void;
   detach: () => void;
@@ -370,6 +385,16 @@ export function createPoolAdmission(input: {
   let abandonedCount = 0;
   let nextId = 1;
   let nextSeq = 1;
+  /** Lane owners whose response has finished. */
+  const settledOwners = new WeakSet<object>();
+  /** Where each slot came from: its lane owner, and its parent while that (or an ancestor) is held. */
+  const origins = new WeakMap<PoolSlot, { laneOwner: object | undefined; parent: PoolSlot | undefined }>();
+  /** `slot` if it is still held, else its nearest held ancestor. */
+  const nearestHeld = (slot: PoolSlot | undefined): PoolSlot | undefined => {
+    let current = slot;
+    while (current?.released) current = origins.get(current)?.parent;
+    return current;
+  };
   const totals: PoolAdmissionTotals = {
     abandoned: 0,
     abandonedReturned: { rollback: 0, 'connection-closed': 0 },
@@ -449,7 +474,7 @@ export function createPoolAdmission(input: {
     },
   });
 
-  function makeSlot(label: string, nested: boolean, lane: PoolLane, unauthenticated: boolean): PoolSlot {
+  function makeSlot({ label, nested, lane, unauthenticated, laneOwner, parent }: Waiter): PoolSlot {
     inUse += 1;
     if (!nested) topInUse += 1;
     laneInUse[lane] += 1;
@@ -464,7 +489,7 @@ export function createPoolAdmission(input: {
     });
     abandonment.catch(() => {});
 
-    return {
+    const slot: PoolSlot = {
       id: nextId++,
       label,
       nested,
@@ -499,9 +524,16 @@ export function createPoolAdmission(input: {
           abandonedCount -= 1;
           totals.abandonedReturned[settlement === 'connection-closed' ? 'connection-closed' : 'rollback'] += 1;
         }
+        // Drop released ancestors, so a chain of overlapping contexts is not retained.
+        origin.parent = nearestHeld(origin.parent);
+        // Before drain(): an orphan must not be granted as nested by this release.
+        demoteOrphans();
         drain();
       },
     };
+    const origin = { laneOwner, parent: nested ? parent : undefined };
+    origins.set(slot, origin);
+    return slot;
   }
 
   /** The waiter to serve next, or undefined. Never mutates. */
@@ -536,7 +568,7 @@ export function createPoolAdmission(input: {
     waiter.detach();
     // Fast-path grants count as 0 (W08's grant-wait p95 has always read them so).
     recordGrant(waiter.lane, waiter === arriving ? 0 : now() - waiter.enqueuedAtMs);
-    waiter.resolve(makeSlot(waiter.label, waiter.nested, waiter.lane, waiter.unauthenticated));
+    waiter.resolve(makeSlot(waiter));
   }
 
   function drain(): void {
@@ -553,27 +585,45 @@ export function createPoolAdmission(input: {
     return unauthenticated ? unauthenticatedWaiters : interactiveWaiters;
   }
 
+  /** Turns a queued interactive waiter into top-level background work, at the place its arrival gives it. */
+  function demote(waiter: Waiter): void {
+    laneWaiting[waiter.lane] -= 1;
+    waiter.lane = 'background';
+    laneWaiting[waiter.lane] += 1;
+    waiter.unauthenticated = false;
+    // R = 0 is the gate before lanes: relabel only, never move anyone.
+    if (!lanesActive) return;
+    waiter.queue.splice(waiter.queue.indexOf(waiter), 1);
+    waiter.nested = false;
+    waiter.parent = undefined;
+    const later = sharedWaiters.findIndex((other) => other.seq > waiter.seq);
+    sharedWaiters.splice(later === -1 ? sharedWaiters.length : later, 0, waiter);
+    waiter.queue = sharedWaiters;
+  }
+
+  /** Demotes nested interactive waiters whose response has finished and whose ancestors have all released. */
+  function demoteOrphans(): void {
+    if (nestedWaiters.length === 0) return;
+    const orphans = nestedWaiters.filter((waiter) =>
+      waiter.lane === 'interactive'
+      && waiter.laneOwner !== undefined
+      && settledOwners.has(waiter.laneOwner)
+      && nearestHeld(waiter.parent) === undefined);
+    for (const waiter of orphans) demote(waiter);
+  }
+
   function demoteLaneOwner(owner: object): void {
-    let moved = false;
-    // With R = 0 interactive waiters are in the shared queue already: only relabel.
+    settledOwners.add(owner);
+    // With R = 0 interactive waiters are in the shared queue already.
     for (const queue of lanesActive ? [interactiveWaiters, unauthenticatedWaiters] : [sharedWaiters]) {
-      const settled = queue.filter((waiter) => waiter.laneOwner === owner && waiter.lane === 'interactive');
-      for (const waiter of settled) {
-        laneWaiting[waiter.lane] -= 1;
-        waiter.lane = 'background';
-        laneWaiting[waiter.lane] += 1;
-        waiter.unauthenticated = false;
-        if (queue === sharedWaiters) continue;
-        queue.splice(queue.indexOf(waiter), 1);
-        const later = sharedWaiters.findIndex((other) => other.seq > waiter.seq);
-        sharedWaiters.splice(later === -1 ? sharedWaiters.length : later, 0, waiter);
-        waiter.queue = sharedWaiters;
-        moved = true;
+      for (const waiter of queue.filter((entry) => entry.laneOwner === owner && entry.lane === 'interactive')) {
+        demote(waiter);
       }
     }
+    demoteOrphans();
     // Only after every move: a pre-auth waiter leaves its sub-cap and may go now,
     // and no waiter of this owner may be granted as interactive any more.
-    if (moved) drain();
+    drain();
   }
 
   function acquire(label: string, options: AcquireOptions = {}): Promise<PoolSlot> {
@@ -595,7 +645,8 @@ export function createPoolAdmission(input: {
         nested,
         lane,
         unauthenticated,
-        laneOwner: nested ? undefined : options.laneOwner,
+        laneOwner: nested ? options.parent && origins.get(options.parent)?.laneOwner : options.laneOwner,
+        parent: nested ? options.parent : undefined,
         queue,
         resolve: (slot) => {
           granted = true;

@@ -517,7 +517,7 @@ describe('pool lanes: cancellation, abandonment and ordering (#8840)', () => {
     expect(nextAgent.slot).toBeNull();
     expect(gate.snapshot().lanes).toMatchObject({ interactive: { inUse: 1 }, agent: { inUse: 7 } });
     login.release('connection-closed');
-    agents[0]!.release('rollback');
+    agents[0]!.release('rejected');
     await flush();
     expect(nextLogin.slot).not.toBeNull();
     expect(nextAgent.slot).not.toBeNull();
@@ -744,8 +744,9 @@ describe('pool lanes: randomized load (#8840)', () => {
           const nested = random() < 0.25;
           const lane = (['interactive', 'agent', 'background'] as const)[Math.floor(random() * 3)]!;
           const label = `${step}:${lane}${nested ? ':nested' : ''}`;
+          const parent = nested ? held[Math.floor(random() * held.length)] : undefined;
           void gate.acquire(label, {
-            lane, nested, unauthenticated: random() < 0.5, laneOwner: owners[Math.floor(random() * owners.length)],
+            lane, nested, parent, unauthenticated: random() < 0.5, laneOwner: owners[Math.floor(random() * owners.length)],
           }).then((slot) => { order.push(label); held.push(slot); });
           before.acquire(label, nested);
         } else {
@@ -832,11 +833,13 @@ describe('pool lanes: queued work that outlives its response (#8840)', () => {
     expect(detached.slot?.lane).toBe('background');
   });
 
-  it('leaves nested work of the same owner on its parent\'s lane', async () => {
-    const { gate, acquire } = await fullGate();
+  it('leaves nested work of the same owner on its live parent\'s lane', async () => {
+    const { gate, acquire, releaseOne } = await fullGate();
     const owner = {};
+    await releaseOne();
+    const parent = await gate.acquire('parent', { lane: 'interactive', laneOwner: owner });
     await gate.acquire('nested-held', { lane: 'interactive', nested: true });
-    acquire('nested', { lane: 'interactive', nested: true, laneOwner: owner });
+    acquire('nested', { lane: 'interactive', nested: true, parent });
     await flush();
     gate.demoteLaneOwner(owner);
     expect(gate.snapshot().lanes).toMatchObject({ interactive: { waiting: 1 }, background: { waiting: 0 } });
@@ -860,6 +863,184 @@ describe('pool lanes: queued work that outlives its response (#8840)', () => {
     await releaseOne();
     expect(order).toEqual(['agent']);
   });
+});
+
+describe('pool lanes: orphaned nested waiters (#8840)', () => {
+  /**
+   * The review's sequence at P 5 (N 1, R 1, S 3). Three agents, one nested agent
+   * and an interactive bulk request hold every permit. The request fired two audit
+   * writes it does not await, and a live console request waits.
+   */
+  async function bulkRequest() {
+    const gate = createPoolAdmission({ permits: 5 });
+    const agents: PoolSlot[] = [];
+    for (let i = 0; i < 3; i += 1) agents.push(await gate.acquire(`agent-${i}`, { lane: 'agent' }));
+    const agentNested = await gate.acquire('agent-nested', { lane: 'agent', nested: true, parent: agents[0] });
+    const response = {};
+    const parent = await gate.acquire('bulk', { lane: 'interactive', laneOwner: response });
+    const nested = { lane: 'interactive', nested: true, parent } as const;
+    const auditOne = track(gate, 'audit-1', nested);
+    const auditTwo = track(gate, 'audit-2', nested);
+    const consoleRequest = track(gate, 'console', { lane: 'interactive', laneOwner: {} });
+    await flush();
+    expect(gate.snapshot()).toMatchObject({ inUse: 5, waiting: 3, lanes: { interactive: { waiting: 3 } } });
+    return { gate, agents, agentNested, response, parent, auditOne, auditTwo, consoleRequest };
+  }
+
+  it('P=5, parent released, then response settled: the live console goes before the second audit', async () => {
+    const { gate, agents, response, parent, auditOne, auditTwo, consoleRequest } = await bulkRequest();
+    parent.release('resolved');
+    await flush();
+    // Granted while the response was live: the accepted race.
+    expect(auditOne.slot?.lane).toBe('interactive');
+    gate.demoteLaneOwner(response);
+    expect(gate.snapshot().lanes).toMatchObject({ interactive: { waiting: 1 }, background: { waiting: 1 } });
+    auditOne.slot!.release('resolved');
+    await flush();
+    expect(consoleRequest.slot?.lane).toBe('interactive');
+    expect(auditTwo.slot).toBeNull();
+    // It runs as ordinary shared work, on a top-level permit.
+    agents[1]!.release('resolved');
+    await flush();
+    expect(auditTwo.slot).toBeNull(); // shared occupancy 3 = S: one agent nested, two agents
+    agents[2]!.release('resolved');
+    await flush();
+    expect(auditTwo.slot).toMatchObject({ lane: 'background', nested: false });
+  });
+
+  it('P=5, response settled, then parent released: both audits wait behind the live console', async () => {
+    const { gate, agents, agentNested, response, parent, auditOne, auditTwo, consoleRequest } = await bulkRequest();
+    gate.demoteLaneOwner(response);
+    // The parent still runs, and may be waiting for them.
+    expect(gate.snapshot().lanes).toMatchObject({ interactive: { waiting: 3 }, background: { waiting: 0 } });
+    parent.release('resolved');
+    await flush();
+    expect(consoleRequest.slot?.lane).toBe('interactive');
+    expect([auditOne.slot, auditTwo.slot]).toEqual([null, null]);
+    expect(gate.snapshot().lanes).toMatchObject({ interactive: { inUse: 1, waiting: 0 }, background: { waiting: 2 } });
+    for (const slot of [...agents, agentNested]) slot.release('resolved');
+    await flush();
+    expect(auditOne.slot?.lane).toBe('background');
+    expect(auditTwo.slot?.lane).toBe('background');
+    for (const entry of [auditOne, auditTwo, consoleRequest]) entry.slot!.release('resolved');
+    expect(gate.snapshot()).toMatchObject({
+      inUse: 0,
+      waiting: 0,
+      lanes: { interactive: { inUse: 0, waiting: 0 }, agent: { inUse: 0, waiting: 0 }, background: { inUse: 0, waiting: 0 } },
+    });
+  });
+
+  it('keeps the lane while the response is live, although the parent has released', async () => {
+    const { gate, parent, auditOne } = await bulkRequest();
+    parent.release('resolved');
+    await flush();
+    auditOne.slot!.release('resolved');
+    await flush();
+    expect(gate.snapshot().lanes.background.waiting).toBe(0);
+  });
+
+  it('keeps the lane while any ancestor still holds a permit: it may be waiting for this waiter', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const response = {};
+    const root = await gate.acquire('root', { lane: 'interactive', laneOwner: response });
+    for (let i = 0; i < 8; i += 1) await gate.acquire(`ui-${i}`, { lane: 'interactive' });
+    const middle = await gate.acquire('middle', { lane: 'interactive', nested: true, parent: root });
+    const console1 = track(gate, 'console', { lane: 'interactive' });
+    const leaf = track(gate, 'leaf', { lane: 'interactive', nested: true, parent: middle });
+    const leafTwo = track(gate, 'leaf-2', { lane: 'interactive', nested: true, parent: middle });
+    await flush();
+    gate.demoteLaneOwner(response);
+    middle.release('resolved');
+    await flush();
+    expect(leaf.slot).toMatchObject({ lane: 'interactive', nested: true });
+    expect(gate.snapshot().lanes.background.waiting).toBe(0);
+    // The root goes too: the one still queued has nobody waiting for it.
+    root.release('resolved');
+    await flush();
+    expect(console1.slot?.lane).toBe('interactive');
+    expect(leafTwo.slot).toBeNull();
+    expect(gate.snapshot().lanes.background.waiting).toBe(1);
+  });
+
+  it('a reclassified waiter whose acquire budget expires leaves the shared queue and its counts', async () => {
+    const { gate, response, parent } = await bulkRequest();
+    const controller = new AbortController();
+    void gate.acquire('audit-3', { lane: 'interactive', nested: true, parent, signal: controller.signal }).catch(() => {});
+    gate.demoteLaneOwner(response);
+    parent.release('resolved');
+    expect(gate.snapshot().lanes.background.waiting).toBe(3);
+    controller.abort();
+    expect(gate.snapshot()).toMatchObject({ waiting: 2, lanes: { background: { waiting: 2 } } });
+  });
+
+  // Requests that await one child and fire others, with the parent release and the
+  // response settlement in random order.
+  it.each([5, 6, 10, 30, 35])('P=%i: no awaited escalation stalls and no permit is lost when orphans are reclassified at random', async (permits) => {
+    let reclassified = 0;
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const random = seeded(seed * 4_241 + permits);
+      const gate = createPoolAdmission({ permits });
+      const { interactiveReserve: reserve, nestedReserve } = gate.snapshot();
+      interface Request { owner: object; settled: boolean; top: Granted; awaited?: Granted; done: boolean }
+      const requests: Request[] = [];
+      const loose: Granted[] = [];
+      const total = permits * 6;
+      for (let step = 0; ; step += 1) {
+        const where = `P=${permits}, seed ${seed}, step ${step}`;
+        const actions: Array<() => void> = [];
+        for (const request of requests) {
+          if (!request.settled && request.top.slot) {
+            actions.push(() => { request.settled = true; gate.demoteLaneOwner(request.owner); });
+          }
+          const slot = request.top.slot;
+          if (!slot || request.done) continue;
+          const nested = { lane: slot.lane, nested: true, parent: slot };
+          if (!request.awaited) {
+            actions.push(() => {
+              const fire = () => {
+                for (let i = Math.floor(random() * 3); i > 0; i -= 1) loose.push(track(gate, 'fired', nested));
+              };
+              fire();
+              request.awaited = track(gate, 'awaited', nested);
+              fire(); // behind the awaited one, so these can outlive the request in the queue
+            });
+          } else if (request.awaited.slot) {
+            actions.push(() => {
+              request.awaited!.slot!.release('resolved');
+              slot.release('resolved');
+              request.done = true;
+            });
+          }
+        }
+        for (const entry of loose) {
+          if (entry.slot && !entry.slot.released) actions.push(() => entry.slot!.release('resolved'));
+        }
+        if (requests.length < total && (actions.length === 0 || random() < 0.4)) {
+          const lane = (['interactive', 'interactive', 'agent', 'background'] as const)[Math.floor(random() * 4)]!;
+          const owner = {};
+          requests.push({ owner, settled: false, top: track(gate, 'top', { lane, laneOwner: owner }), done: false });
+        } else if (actions.length > 0) {
+          actions[Math.floor(random() * actions.length)]!();
+        } else {
+          break;
+        }
+        await flush();
+        const held = [...requests.flatMap((request) => [request.top, request.awaited]), ...loose]
+          .flatMap((entry) => (entry?.slot && !entry.slot.released ? [entry.slot] : []));
+        const { inUse, lanes } = gate.snapshot();
+        expect(inUse, where).toBe(held.length);
+        expect(inUse, where).toBeLessThanOrEqual(permits);
+        expect(held.filter((slot) => !slot.nested).length, where).toBeLessThanOrEqual(permits - nestedReserve);
+        expect(lanes.agent.inUse + lanes.background.inUse, where).toBeLessThanOrEqual(permits - reserve);
+        expect(lanes.interactive.inUse, where).toBe(held.filter((slot) => slot.lane === 'interactive').length);
+      }
+      expect(requests.length, `seed ${seed}: ${JSON.stringify(gate.snapshot())}`).toBe(total);
+      expect(requests.every((request) => request.done), `deadlock, seed ${seed}: ${JSON.stringify(gate.snapshot())}`).toBe(true);
+      expect(gate.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
+      reclassified += loose.filter((entry) => entry.slot && !entry.slot.nested).length;
+    }
+    expect(reclassified).toBeGreaterThan(0); // or the run exercised nothing
+  }, 60_000);
 });
 
 describe('pool lanes: anti-starvation streak after a cancel (#8840)', () => {

@@ -27,7 +27,8 @@
  * (the Node response's `close`), so a streaming handler keeps the interactive
  * lane for the stream's lifetime. Settling also reaches work that is still
  * QUEUED for a permit: the gate moves it to the shared queue as background
- * (`onPoolLaneSettled`). Accepted race: fire-and-forget work that is GRANTED a
+ * (`onPoolLaneSettled`); nested work moves once no ancestor context still holds a
+ * permit either. Accepted race: fire-and-forget work that is GRANTED a
  * permit while its request is still in flight (e.g. `void writeAuditEvent()`)
  * is charged interactive until it releases it. That is bounded by the gate's
  * normal caps. An agent store keeps its lane (and, from PR-B, its tenant)

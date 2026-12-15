@@ -50,7 +50,8 @@ function reusableStore(
  * The store is settled when the RESPONSE finishes: on the Node response's
  * `close` (after the last byte of a stream, or when the client disconnects),
  * so `streamSSE`/`stream` handlers keep the interactive lane for the stream's
- * lifetime. Without a Node response (tests, app.request) it settles right
+ * lifetime. On a response that is already closed it is settled before `run`
+ * starts. Without a Node response (tests, app.request) it settles right
  * after `run` resolves. A settled interactive store is charged as background.
  */
 export function withPoolLane<T>(
@@ -64,8 +65,11 @@ export function withPoolLane<T>(
   return runWithPoolLane(lane, async () => {
     const store = getPoolLaneStore()!;
     storeResponse.set(store, outgoing);
-    if (outgoing && outgoing.closed !== true) {
-      outgoing.once('close', () => markPoolLaneSettled(store));
+    if (outgoing) {
+      // Already closed (the client went away during earlier middleware): `close`
+      // will not fire again, and what starts now has no claim on the reserve.
+      if (outgoing.closed === true) markPoolLaneSettled(store);
+      else outgoing.once('close', () => markPoolLaneSettled(store));
       return run();
     }
     try {

@@ -571,6 +571,58 @@ describe('#8143 pool admission wiring', () => {
       expect(order).toEqual(['nested', 'live', 'agent', 'detached']);
     });
 
+    it.each(['parent commits first', 'response closes first'])('un-awaited nested work left queued by a finished request goes behind the live console (%s)', async (first) => {
+      process.env.DB_POOL_MAX = '5';
+      transactionImpl.mockImplementation(runCallback(okTx()));
+      const db = await import('./index');
+      const { runWithPoolLane, markPoolLaneSettled, getPoolLaneStore } = await import('./poolLane');
+      const gate = db.getRequestPoolAdmission()!;
+      const order: string[] = [];
+      let finishAudit!: () => void;
+      const auditGo = new Promise<void>((resolve) => { finishAudit = resolve; });
+
+      const agents = [];
+      for (let i = 0; i < 3; i += 1) agents.push(await gate.acquire(`agent-${i}`, { lane: 'agent' }));
+      agents.push(await gate.acquire('agent-nested', { lane: 'agent', nested: true }));
+      // A bulk route: one audit write per device, none awaited, each opening its own nested context.
+      let store: ReturnType<typeof getPoolLaneStore>;
+      let commit!: () => void;
+      const commitGo = new Promise<void>((resolve) => { commit = resolve; });
+      const audits: Promise<void>[] = [];
+      const bulk = runWithPoolLane('interactive', () => {
+        store = getPoolLaneStore();
+        return db.withSystemDbAccessContext(async () => {
+          for (const label of ['audit-1', 'audit-2']) {
+            audits.push(db.runOutsideDbContext(() => db.withSystemDbAccessContext(async () => {
+              order.push(label);
+              await auditGo;
+            })));
+          }
+          await commitGo;
+        });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const live = runWithPoolLane('interactive', () => db.withSystemDbAccessContext(async () => { order.push('console'); }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gate.snapshot()).toMatchObject({ inUse: 5, lanes: { interactive: { waiting: 3 } } });
+
+      if (first === 'response closes first') markPoolLaneSettled(store);
+      commit();
+      await bulk;
+      await vi.advanceTimersByTimeAsync(0);
+      if (first === 'parent commits first') markPoolLaneSettled(store);
+      finishAudit();
+      await vi.advanceTimersByTimeAsync(0);
+      await live;
+      expect(order).toEqual(first === 'parent commits first' ? ['audit-1', 'console'] : ['console']);
+
+      for (const slot of agents) slot.release('resolved');
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all(audits);
+      expect(order).toHaveLength(3);
+      expect(gate.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
+    });
+
     it('sizes the interactive reserve from DB_POOL_INTERACTIVE_RESERVE, warning on a bad value', async () => {
       process.env.DB_POOL_MAX = '35';
       process.env.DB_POOL_INTERACTIVE_RESERVE = 'lots';

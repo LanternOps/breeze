@@ -691,6 +691,7 @@ function runInPoolSlot<T>(
     async (acquisition) => {
       const slot = await requestPoolAdmission.acquire(label, {
         nested,
+        parent: nested ? parent : undefined,
         lane,
         unauthenticated,
         laneOwner: laneStore,

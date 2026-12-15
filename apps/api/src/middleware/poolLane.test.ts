@@ -118,6 +118,40 @@ describe('withPoolLane (#8840)', () => {
     ]);
   });
 
+  it('work started after the client disconnected never regains the interactive lane', async () => {
+    const app = new Hono();
+    let entered = false;
+    let lane: PoolLane | undefined;
+    let preAuthLane: PoolLane | undefined;
+    // Earlier middleware (the partner lookup) is still waiting when the client goes away.
+    app.use('*', async (c, next) => {
+      const { outgoing } = c.env as unknown as { outgoing: { closed: boolean } };
+      entered = true;
+      await waitFor(() => outgoing.closed);
+      await withPoolLane(c, 'interactive', async () => { preAuthLane = chargedLane(); }, { unauthenticated: true });
+      await next();
+    });
+    app.use('*', (c, next) => withPoolLane(c, 'interactive', () => next()));
+    app.get('/x', (c) => {
+      lane = chargedLane();
+      return c.text('ok');
+    });
+    const base = await listen(app);
+    const controller = new AbortController();
+    const request = fetch(`${base}/x`, { signal: controller.signal }).catch(() => undefined);
+    await waitFor(() => entered);
+    controller.abort();
+    await request;
+    await waitFor(() => lane !== undefined);
+    expect([preAuthLane, lane]).toEqual(['background', 'background']);
+  });
+
+  it('an agent store on an already-closed response settles and stays on the agent lane', async () => {
+    const c = { env: { outgoing: { once: () => undefined, closed: true } } } as any;
+    const seen = await withPoolLane(c, 'agent', async () => [chargedLane(), getPoolLaneStore()!.settled]);
+    expect(seen).toEqual(['agent', true]);
+  });
+
   it('publicAuthPoolLane marks /api/v1/auth/login interactive+unauthenticated and leaves /api/v1/agents/x/heartbeat untouched', async () => {
     const app = new Hono();
     const seen: Record<string, ReturnType<typeof getPoolLaneStore>> = {};
@@ -208,15 +242,17 @@ describe('withPoolLane (#8840)', () => {
 
   it('public SSO sign-in and portal login are interactive and pre-auth; their authenticated and webhook neighbours are not', async () => {
     const app = new Hono();
-    let store: ReturnType<typeof getPoolLaneStore>;
+    const seen: Array<ReturnType<typeof getPoolLaneStore>> = [];
     app.use('*', publicAuthPoolLane());
     app.all('*', (c) => {
-      store = getPoolLaneStore();
+      seen.push(getPoolLaneStore());
       return c.text('ok');
     });
     const laneOf = async (method: string, path: string) => {
-      store = undefined;
+      seen.length = 0;
       await app.request(path, { method });
+      expect(seen, `${method} ${path}`).toHaveLength(1);
+      const [store] = seen;
       return store && { lane: store.lane, unauthenticated: store.unauthenticated };
     };
     const preAuth = { lane: 'interactive', unauthenticated: true };
