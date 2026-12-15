@@ -1,0 +1,460 @@
+//go:build windows
+
+package helper
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"testing"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// These tests read real access lists back. They set owners and need an
+// elevated runner, so the CI step that runs them asserts zero skips.
+
+const (
+	// hardenedRootSDDL is the shape of the agent's config folder: protected,
+	// with a Users entry that is not inherited (config/permissions_windows.go).
+	hardenedRootSDDL = `O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FRFX;;;BU)`
+
+	systemSIDString = "S-1-5-18"
+	adminsSIDString = "S-1-5-32-544"
+
+	inheritToAll   = uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
+	inheritToFiles = uint8(windows.OBJECT_INHERIT_ACE | windows.INHERIT_ONLY_ACE)
+)
+
+func allow(sid string, flags uint8, mask uint32) aclEntry {
+	return aclEntry{kind: windows.ACCESS_ALLOWED_ACE_TYPE, flags: flags, mask: mask, sid: sid}
+}
+
+func closedFolderEntries() []aclEntry {
+	return []aclEntry{allow(systemSIDString, inheritToAll, 0x1f01ff), allow(adminsSIDString, inheritToAll, 0x1f01ff)}
+}
+
+func openFolderEntries(sid string) []aclEntry {
+	return append(closedFolderEntries(), allow(sid, 0, 0x1200ab), allow(sid, inheritToFiles, 0x13019f))
+}
+
+func configEntries(reader string) []aclEntry {
+	entries := []aclEntry{allow(systemSIDString, 0, 0x1f01ff), allow(adminsSIDString, 0, 0x1f01ff)}
+	if reader != "" {
+		entries = append(entries, allow(reader, 0, 0x120089))
+	}
+	return entries
+}
+
+func readSecurity(t *testing.T, path string) folderSecurity {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("read security of %s: %v", path, err)
+	}
+	sec, err := describeSecurity(sd)
+	if err != nil {
+		t.Fatalf("describe security of %s: %v", path, err)
+	}
+	return sec
+}
+
+func assertSecurity(t *testing.T, path string, want []aclEntry) {
+	t.Helper()
+	sec := readSecurity(t, path)
+	if !sec.protected {
+		t.Errorf("%s still inherits from its parent", path)
+	}
+	if !slices.Equal(sec.entries, want) {
+		t.Errorf("%s access list = %+v, want %+v", path, sec.entries, want)
+	}
+}
+
+func setSecurity(t *testing.T, path, sddl string) {
+	t.Helper()
+	h, err := openSessionFolder(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	if err := setFolderSecurity(h, sddl); err != nil {
+		t.Fatalf("set security of %s: %v", path, err)
+	}
+}
+
+// windowsSession is a hardened base folder with a Manager and one session.
+func windowsSession(t *testing.T) (*Manager, *sessionState, string) {
+	t.Helper()
+	mgr, base := brandingHarness(t, "7")
+	setSecurity(t, base, hardenedRootSDDL)
+	state := newSessionState("7", base)
+	return mgr, state, filepath.Dir(state.configPath)
+}
+
+func writeFor(t *testing.T, mgr *Manager, state *sessionState, sid string) {
+	t.Helper()
+	state.userSID = sid
+	if err := mgr.writeSessionConfig(state, helperConfigFixtureValue(), SessionInfo{Key: state.key}); err != nil {
+		t.Fatal(err)
+	}
+	assertFileBytes(t, state.configPath, helperConfigFixture)
+	assertNoTempLeftovers(t, filepath.Dir(state.configPath))
+	if state.grantedSID != sid {
+		t.Fatalf("granted %q, want %q", state.grantedSID, sid)
+	}
+}
+
+func TestWindowsSessionFolderOpensToItsUserOnly(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	base := filepath.Dir(filepath.Dir(dir))
+	rootBefore := readSecurity(t, base)
+
+	for range 2 { // a repeated write must settle on the same lists
+		writeFor(t, mgr, state, testUserSID)
+		assertSecurity(t, dir, openFolderEntries(testUserSID))
+		assertSecurity(t, state.configPath, configEntries(testUserSID))
+	}
+
+	if after := readSecurity(t, base); !slices.Equal(after.entries, rootBefore.entries) || after.owner != rootBefore.owner {
+		t.Errorf("config root changed: %+v, was %+v", after, rootBefore)
+	}
+	for _, e := range readSecurity(t, filepath.Dir(dir)).entries {
+		if e.sid != systemSIDString && e.sid != adminsSIDString {
+			t.Errorf("sessions folder grants %s", e.sid)
+		}
+	}
+}
+
+// Installs from before this change, and ones where an administrator granted
+// Users read on the sessions folder by hand, are repaired by one write.
+func TestWindowsSessionFolderRepairsExistingInstall(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setSecurity(t, filepath.Dir(dir), `O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)`)
+	if err := os.WriteFile(state.configPath, []byte("show_open_portal: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	writeFor(t, mgr, state, testUserSID)
+
+	assertSecurity(t, dir, openFolderEntries(testUserSID))
+	assertSecurity(t, state.configPath, configEntries(testUserSID))
+}
+
+func TestWindowsSessionFolderPassesToTheNextUser(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, testUserSID)
+	for _, name := range []string{"helper_status.yaml", "helper_status.yaml.tmp"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("pid: 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeFor(t, mgr, state, testOtherUserSID)
+
+	assertSecurity(t, dir, openFolderEntries(testOtherUserSID))
+	assertSecurity(t, state.configPath, configEntries(testOtherUserSID))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != sessionConfigName {
+		t.Errorf("files of the previous user remain: %v", entries)
+	}
+}
+
+func TestWindowsSessionFolderUnresolvedUserGrantsNothing(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, "")
+	assertSecurity(t, dir, closedFolderEntries())
+	assertSecurity(t, state.configPath, configEntries(""))
+
+	writeFor(t, mgr, state, testUserSID)
+	writeFor(t, mgr, state, "")
+	assertSecurity(t, dir, closedFolderEntries())
+	assertSecurity(t, state.configPath, configEntries(""))
+}
+
+// The status file Assist wrote must survive a settings change for the same
+// user: it says whether a chat is active.
+func TestWindowsSessionFolderKeepsStatusForTheSameUser(t *testing.T) {
+	mgr, state, _ := windowsSession(t)
+	writeFor(t, mgr, state, testUserSID)
+	if err := os.WriteFile(state.statusPath, []byte("pid: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeFor(t, mgr, state, testUserSID)
+	assertFileBytes(t, state.statusPath, "pid: 1\n")
+}
+
+// A folder whose config is gone is closed before the next write.
+func TestWindowsSessionFolderWithoutConfigIsClosedFirst(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, testUserSID)
+	if err := os.Remove(state.configPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := (windowsSessionACL{}).prepare(dir, testUserSID); err != nil {
+		t.Fatal(err)
+	}
+	assertSecurity(t, dir, closedFolderEntries())
+}
+
+func TestWindowsSessionFolderRefusesGroups(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, "")
+	for _, sid := range []string{"S-1-1-0", "S-1-5-4", "S-1-5-11", "S-1-5-32-545", "BU"} {
+		if err := (windowsSessionACL{}).prepare(dir, sid); !errors.Is(err, errNotUserAccount) {
+			t.Errorf("prepare(%s) = %v", sid, err)
+		}
+		if err := (windowsSessionACL{}).grant(dir, sid); !errors.Is(err, errNotUserAccount) {
+			t.Errorf("grant(%s) = %v", sid, err)
+		}
+		if f, err := createConfigTemp(dir, sid); !errors.Is(err, errNotUserAccount) {
+			_ = f.Close()
+			t.Errorf("createConfigTemp(%s) = %v", sid, err)
+		}
+	}
+	assertSecurity(t, dir, closedFolderEntries())
+}
+
+func TestWindowsSessionUserSIDNeedsASignedInUser(t *testing.T) {
+	for _, key := range []string{"65000", "0", "", "x"} {
+		if sid, err := (windowsSessionACL{}).userSID(key); err == nil || sid != "" {
+			t.Errorf("userSID(%q) = %q, %v; want an error", key, sid, err)
+		}
+	}
+}
+
+// Re-enrollment rewrites the config outside the heartbeat.
+func TestWindowsSessionFolderClearBrandingKeepsTheReader(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, testUserSID)
+	if err := ClearBranding(filepath.Dir(filepath.Dir(dir))); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := readBranding(state.configPath); err != nil || b != nil {
+		t.Fatalf("branding = %+v, %v", b, err)
+	}
+	assertSecurity(t, dir, openFolderEntries(testUserSID))
+	assertSecurity(t, state.configPath, configEntries(testUserSID))
+}
+
+// The end-to-end check: with the real access lists, a non-administrator token
+// can do exactly what Assist does in the folder and nothing to the config.
+func TestWindowsSessionFolderAsTheSessionUser(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFor(t, mgr, state, user.User.Sid.String())
+
+	asSessionUser(t, func() {
+		if got, err := os.ReadFile(state.configPath); err != nil || string(got) != helperConfigFixture {
+			t.Errorf("read config: %q, %v", got, err)
+		}
+		// write_status_file: temp file, then rename, on every refresh.
+		tmp := state.statusPath + ".tmp"
+		for i := range 2 {
+			body := fmt.Sprintf("version: 1.2.3\nchat_active: false\npid: %d\n", i+1)
+			if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
+				t.Errorf("write status temp: %v", err)
+			}
+			if err := os.Rename(tmp, state.statusPath); err != nil {
+				t.Errorf("rename status: %v", err)
+			}
+		}
+
+		if err := os.WriteFile(state.configPath, []byte("x: 1\n"), 0o600); err == nil {
+			t.Error("the user can write the config")
+		}
+		if err := os.WriteFile(tmp, []byte("x: 1\n"), 0o600); err != nil {
+			t.Errorf("write status temp: %v", err)
+		}
+		if err := os.Rename(tmp, state.configPath); err == nil {
+			t.Error("the user can replace the config")
+		}
+		if err := os.Rename(state.configPath, filepath.Join(dir, "moved")); err == nil {
+			t.Error("the user can move the config")
+		}
+		if err := os.Remove(state.configPath); err == nil {
+			t.Error("the user can delete the config")
+		}
+		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err == nil {
+			t.Error("the user can create folders")
+		}
+		if err := os.Rename(dir, dir+"-moved"); err == nil {
+			t.Error("the user can move the session folder")
+		}
+		for _, above := range []string{filepath.Dir(dir), filepath.Dir(filepath.Dir(dir))} {
+			if err := os.WriteFile(filepath.Join(above, "user.txt"), []byte("x"), 0o600); err == nil {
+				t.Errorf("the user can write to %s", above)
+			}
+		}
+		if h, err := openSessionFolder(dir); err == nil {
+			_ = windows.CloseHandle(h)
+			t.Error("the user can change the folder's access list")
+		}
+	})
+
+	assertFileBytes(t, state.configPath, helperConfigFixture)
+	status, err := ReadStatus(state.configPath)
+	if err != nil || status.PID != 2 || status.Version != "1.2.3" {
+		t.Fatalf("agent reads status %+v, %v", status, err)
+	}
+	// And the agent can still replace the config in the opened folder.
+	writeFor(t, mgr, state, user.User.Sid.String())
+}
+
+// The user can add files to the folder, so the agent must not follow a link
+// planted there.
+func TestWindowsUntrustedReadsRefuseSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "elsewhere.yaml")
+	if err := os.WriteFile(target, []byte("pid: 7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "helper_status.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := ReadStatus(filepath.Join(dir, sessionConfigName)); !errors.Is(err, errNotRegularFile) {
+		t.Fatalf("ReadStatus = %+v, %v; want a refused link", s, err)
+	}
+}
+
+// The reads and the config write run with Manager.mu held, so a process that
+// holds an oplock and never releases it must not stall them.
+func TestWindowsSessionFilesNeverWaitForAnOplock(t *testing.T) {
+	for name, call := range map[string]func(path string) error{
+		"read":  func(path string) error { _, err := readUntrustedFile(path); return err },
+		"write": func(path string) error { return writeHelperConfigFile(path, []byte("a: 2\n"), 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), sessionConfigName)
+			if err := os.WriteFile(path, []byte("a: 1\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			release := holdOplock(t, path)
+			defer release()
+
+			done := make(chan error, 1)
+			go func() { done <- call(path) }()
+			select {
+			case err := <-done:
+				if !errors.Is(err, errFileBusy) {
+					t.Fatalf("err = %v, want errFileBusy", err)
+				}
+			case <-time.After(5 * time.Second):
+				release()
+				<-done
+				t.Fatal("blocked on an oplock holder")
+			}
+			assertNoTempLeftovers(t, filepath.Dir(path))
+		})
+	}
+}
+
+const fsctlRequestBatchOplock = 0x00090008
+
+// holdOplock takes a batch oplock on path and never acknowledges a break until
+// the returned function closes the handle.
+func holdOplock(t *testing.T, path string) func() {
+	t.Helper()
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, shareAll, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		t.Fatal(err)
+	}
+	ov := &windows.Overlapped{HEvent: event}
+	var n uint32
+	if err := windows.DeviceIoControl(h, fsctlRequestBatchOplock, nil, 0, nil, 0, &n, ov); !errors.Is(err, windows.ERROR_IO_PENDING) {
+		_ = windows.CloseHandle(h)
+		_ = windows.CloseHandle(event)
+		t.Fatalf("oplock not granted: %v", err)
+	}
+	released := false
+	return func() {
+		if released {
+			return
+		}
+		released = true
+		_ = windows.CloseHandle(h)
+		// The request completes on the break or the close; ov stays in use
+		// until then.
+		_, _ = windows.WaitForSingleObject(event, 5000)
+		runtime.KeepAlive(ov)
+		_ = windows.CloseHandle(event)
+	}
+}
+
+var procCreateRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")
+
+// asSessionUser runs fn on this OS thread with a filtered copy of the process
+// token: Administrators is deny-only and every privilege except
+// SeChangeNotify is gone, as for a user's unelevated processes.
+func asSessionUser(t *testing.T, fn func()) {
+	t.Helper()
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proc windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(),
+		windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_IMPERSONATE, &proc); err != nil {
+		t.Fatalf("open process token: %v", err)
+	}
+	defer func() { _ = proc.Close() }()
+
+	const disableMaxPrivilege = 0x1
+	disable := []windows.SIDAndAttributes{{Sid: admins}}
+	var restricted windows.Token
+	r, _, callErr := procCreateRestrictedToken.Call(
+		uintptr(proc), disableMaxPrivilege,
+		uintptr(len(disable)), uintptr(unsafe.Pointer(&disable[0])),
+		0, 0, 0, 0,
+		uintptr(unsafe.Pointer(&restricted)),
+	)
+	if r == 0 {
+		t.Fatalf("CreateRestrictedToken: %v", callErr)
+	}
+	defer func() { _ = restricted.Close() }()
+
+	var imp windows.Token
+	if err := windows.DuplicateTokenEx(restricted, windows.TOKEN_IMPERSONATE|windows.TOKEN_QUERY,
+		nil, windows.SecurityImpersonation, windows.TokenImpersonation, &imp); err != nil {
+		t.Fatalf("duplicate impersonation token: %v", err)
+	}
+	defer func() { _ = imp.Close() }()
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := windows.SetThreadToken(nil, imp); err != nil {
+		t.Fatalf("impersonate filtered token: %v", err)
+	}
+	defer func() {
+		if err := windows.RevertToSelf(); err != nil {
+			panic("RevertToSelf failed; the test thread would keep the filtered token: " + err.Error())
+		}
+	}()
+	if member, err := windows.Token(0).IsMember(admins); err != nil || member {
+		t.Fatalf("impersonation did not take effect: member=%v err=%v", member, err)
+	}
+	fn()
+}

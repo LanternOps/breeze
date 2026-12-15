@@ -2,13 +2,85 @@
 
 package helper
 
-import "os"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"unsafe"
 
-// openUntrustedFile: syscall.O_NOFOLLOW does not exist on Windows, and creating
-// a symlink there normally requires a privilege standard users lack (Developer
-// Mode relaxes this), so this is a plain open. Windows has no FIFO that lives at
-// a filesystem path, so the open has nothing to wait on. readUntrustedFile's
-// type check and size cap still apply.
+	"golang.org/x/sys/windows"
+)
+
+// errFileBusy is returned for a file whose holder must first release an oplock.
+// An ordinary open would wait for that, for as long as the holder likes.
+var errFileBusy = errors.New("held by another process")
+
+// openUntrustedFile opens path read-only. The session's user can add files to
+// the folder (#14048), so a link is opened as itself, never followed, and
+// readUntrustedFile then rejects it by type; and the open never waits for an
+// oplock holder.
 func openUntrustedFile(path string) (*os.File, error) {
-	return os.Open(path)
+	h, err := openWithoutWaiting(path, windows.GENERIC_READ)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
+// configReplaceable reports errFileBusy when renaming over path would wait for
+// a process holding an oplock on it. Every other condition is the rename's to
+// judge.
+func configReplaceable(path string) error {
+	h, err := openWithoutWaiting(path, windows.DELETE|windows.FILE_READ_ATTRIBUTES)
+	if errors.Is(err, errFileBusy) {
+		return err
+	}
+	if err == nil {
+		_ = windows.CloseHandle(h)
+	}
+	return nil
+}
+
+// openWithoutWaiting opens an existing file relative to a handle on its folder.
+// FILE_COMPLETE_IF_OPLOCKED exists only in the native call, not in CreateFile.
+func openWithoutWaiting(path string, access uint32) (windows.Handle, error) {
+	fail := func(err error) (windows.Handle, error) {
+		return windows.InvalidHandle, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	dir, err := windows.UTF16PtrFromString(filepath.Dir(path))
+	if err != nil {
+		return fail(err)
+	}
+	parent, err := windows.CreateFile(dir, windows.FILE_LIST_DIRECTORY|windows.FILE_TRAVERSE, shareAll, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return fail(err)
+	}
+	defer func() { _ = windows.CloseHandle(parent) }()
+
+	name, err := windows.NewNTUnicodeString(filepath.Base(path))
+	if err != nil {
+		return fail(err)
+	}
+	attrs := windows.OBJECT_ATTRIBUTES{RootDirectory: parent, ObjectName: name, Attributes: windows.OBJ_CASE_INSENSITIVE}
+	attrs.Length = uint32(unsafe.Sizeof(attrs))
+	var (
+		h    windows.Handle
+		iosb windows.IO_STATUS_BLOCK
+	)
+	err = windows.NtCreateFile(&h, access|windows.SYNCHRONIZE, &attrs, &iosb, nil, 0, shareAll, windows.FILE_OPEN,
+		windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_COMPLETE_IF_OPLOCKED, 0, 0)
+	if errors.Is(err, windows.STATUS_OPLOCK_BREAK_IN_PROGRESS) {
+		// A success status that still returns a handle, whose reads would wait.
+		_ = windows.CloseHandle(h)
+		return fail(errFileBusy)
+	}
+	var status windows.NTStatus
+	if errors.As(err, &status) {
+		return fail(status.Errno())
+	}
+	if err != nil {
+		return fail(err)
+	}
+	return h, nil
 }

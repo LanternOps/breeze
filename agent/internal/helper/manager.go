@@ -259,6 +259,7 @@ type Manager struct {
 	spawnFunc         SpawnFunc
 	sessionEnumerator SessionEnumerator
 	sessions          map[string]*sessionState
+	sessionACL        sessionFolderACL // nil off Windows
 	isOurProcessFunc  func(pid int, binaryPath string) bool
 	// stopIfOursFunc terminates a helper by PID only after confirming, on the
 	// SAME OS process handle it kills with, that the PID is a Breeze helper.
@@ -367,6 +368,7 @@ func New(ctx context.Context, serverURL func() string, authToken *secmem.SecureS
 		agentID:           agentID,
 		sessionEnumerator: NewPlatformEnumerator(),
 		sessions:          make(map[string]*sessionState),
+		sessionACL:        newSessionFolderACL(),
 		isOurProcessFunc:  isOurProcess,
 		stopIfOursFunc:    stopByPIDIfOurs,
 		binaryVersionFunc: readBinaryVersion,
@@ -576,7 +578,11 @@ func (m *Manager) Apply(settings *Settings) {
 			// Each session keeps its own branding, read from its own file so a
 			// missing decision keeps the last-known value across restarts.
 			cfg := m.sessionConfig(state, baseCfg, settings.Branding)
-			if !state.configUnchanged(cfg) {
+			m.identifySessionUserLocked(state)
+			// #14048: the folder also needs a write when its user has no access
+			// yet, e.g. the key went to another user with the same settings.
+			configChanged := !state.configUnchanged(cfg)
+			if configChanged || state.grantDue() {
 				if err := m.writeSessionConfig(state, cfg, si); err != nil {
 					log.Error("failed to write per-session config", "session", si.Key, "error", err.Error())
 					continue
@@ -591,8 +597,11 @@ func (m *Manager) Apply(settings *Settings) {
 				}
 				// The new config is on disk, but a helper that's already running
 				// only read its config at spawn — flag it for a restart so the
-				// updated tray settings actually take effect (#1382).
-				state.pendingConfigRestart = true
+				// updated tray settings actually take effect (#1382). A retried
+				// grant that failed again changed nothing for Assist.
+				if configChanged || !state.grantDue() {
+					state.pendingConfigRestart = true
+				}
 			}
 
 			state.refreshPID()
@@ -861,15 +870,17 @@ func (m *Manager) writeSessionConfig(state *sessionState, cfg *Config, si Sessio
 	if runtime.GOOS != "windows" && si.UID > 0 && si.UID <= math.MaxInt32 {
 		_ = os.Chown(dir, int(si.UID), -1)
 	}
+	readerSID := m.prepareSessionFolder(state, dir)
 
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
-	if err := writeHelperConfigFile(state.configPath, data, 0600); err != nil {
+	if err := writeHelperConfigFileFor(state.configPath, data, 0600, readerSID); err != nil {
 		return err
 	}
+	m.grantSessionFolder(state, dir, readerSID)
 
 	copied := *cfg
 	if cfg.Branding != nil {

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/breeze-rmm/agent/internal/atomicrename"
 )
 
 const helperConfigTempPattern = "helper_config.*.yaml.tmp"
@@ -19,8 +21,17 @@ var chownConfigFile = func(f *os.File, uid int) error { return f.Chown(uid, -1) 
 // because Assist runs as that user and must read it (#13233). If that chown
 // fails, the file stays the Agent's and is still written: Assist then starts
 // with its defaults rather than not at all.
-func writeHelperConfigFile(path string, data []byte, mode os.FileMode) (err error) {
-	f, err := os.CreateTemp(filepath.Dir(path), helperConfigTempPattern)
+//
+// On Windows the file instead carries its own access list: SYSTEM and
+// Administrators, plus read for the user the folder is already open to (#14048).
+func writeHelperConfigFile(path string, data []byte, mode os.FileMode) error {
+	return writeHelperConfigFileFor(path, data, mode, configReaderSID(filepath.Dir(path)))
+}
+
+// writeHelperConfigFileFor is writeHelperConfigFile with the Windows reader
+// named by the caller ("" for none).
+func writeHelperConfigFileFor(path string, data []byte, mode os.FileMode, readerSID string) (err error) {
+	f, err := createConfigTemp(filepath.Dir(path), readerSID)
 	if err != nil {
 		return fmt.Errorf("create temp config: %w", err)
 	}
@@ -49,7 +60,11 @@ func writeHelperConfigFile(path string, data []byte, mode os.FileMode) (err erro
 	if err = f.Close(); err != nil {
 		return fmt.Errorf("close temp config: %w", err)
 	}
-	if err = os.Rename(tmp, path); err != nil {
+	if err = configReplaceable(path); err != nil {
+		return fmt.Errorf("replace config: %w", err)
+	}
+	// Assist reads this file while it runs; Replace does not fail on a reader.
+	if err = atomicrename.Replace(tmp, path); err != nil {
 		return fmt.Errorf("rename config: %w", err)
 	}
 	return nil

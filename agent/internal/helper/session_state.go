@@ -90,6 +90,15 @@ type sessionState struct {
 	brandingRejectLogged bool
 	// brandingReadLogged dedupes the WARN for an unreadable stored branding.
 	brandingReadLogged bool
+
+	// userSID is the session's user as of the last heartbeat, "" when
+	// userSIDErr kept it from being identified. grantedSID is the user the
+	// session folder was last opened to. Both stay empty where
+	// Manager.sessionACL is nil. aclWarned dedupes the "no grant" WARN.
+	userSID    string
+	userSIDErr error
+	grantedSID string
+	aclWarned  bool
 }
 
 func newSessionState(key, baseDir string) *sessionState {
