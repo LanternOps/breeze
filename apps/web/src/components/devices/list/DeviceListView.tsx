@@ -524,7 +524,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       return;
     }
     if (seq !== matchingSeq.current) return;
-    const decision = reviewRef.current.matchingDecision(action.id, resolution);
+    const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
     if (decision === 'outdated') return;
     setPendingMatching({ action, resolution, decision });
   };

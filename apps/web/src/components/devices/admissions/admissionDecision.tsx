@@ -74,7 +74,11 @@ export function useAdmissionDecision({ groupId, onDecided, onRevisionChanged }: 
   };
 
   const decide = async (action: GroupAdmissionAction, deviceIds: readonly string[], groupRevision: number) => {
-    if (busy || deviceIds.length === 0) return;
+    if (deviceIds.length === 0) return;
+    if (busy) {
+      showToast({ type: 'warning', message: t('devicesPage.toasts.matchingBusy') });
+      return;
+    }
     setBusy(true);
     try {
       const result = await decideAdmissions(

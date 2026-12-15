@@ -338,6 +338,10 @@ describe('POST /devices/query: who reads the admission projection', () => {
     const limited = await orgActor(f.p1.id, orgA, { siteIds: [siteA1] });
     const review = await expectAgreement(limited, g.id);
     expect(review.data.map((row) => row.id)).toEqual([mine]);
+    const resolution = await resolve(limited, { query: listQuery({ include: include(g.id), filter: stateIs(...GROUP_ADMISSION_STATES) }), action: 'group-admit' });
+    expect(resolution.eligibleIds).toEqual([mine]);
+    expect(resolution.reviewDevices!.map((row) => row.id)).toEqual([mine]);
+    expect(resolution.skipped).toEqual({});
   });
 
   it('a read-only user reads the states the review list gives it', async () => {
@@ -357,6 +361,7 @@ describe('POST /devices/query: who reads the admission projection', () => {
     const limited = await orgActor(f.p1.id, f.p1.orgA, { siteIds: [f.p1.siteA1] });
     const selected = await partnerActor(f.p1.id, { orgIds: [f.p1.orgA] });
     const otherPartner = await partnerActor(f.p2.id);
+    await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'kiosk-other-partner' }]);
 
     const answer = async (actor: Actor, groupId: string) => {
       const res = await call(actor, 'POST', '/devices/query', listQuery({ include: include(groupId) }));
@@ -369,6 +374,8 @@ describe('POST /devices/query: who reads the admission projection', () => {
         filteredStatus: filtered.status, filteredBody, targetStatus: target.status, target: await target.json(),
       };
     };
+    // The same user reads the states of a group it reviews.
+    expect((await list(orgUser, { include: include(s.g.id), filter: stateIs(...GROUP_ADMISSION_STATES) })).total).toBe(10);
     for (const [actor, ids] of [
       [orgUser, { partnerWide: p.g.id, siblingOrg: siblingOrg.id, foreign: foreign.id, notReviewed: ordinary.id }],
       // An organization-wide group is outside a site-restricted user's groups.
@@ -378,7 +385,9 @@ describe('POST /devices/query: who reads the admission projection', () => {
     ] as const) {
       const unknown = await answer(actor, randomUUID());
       expect(unknown.status).toBe(200);
-      expect(unknown.values.every((value) => value === JSON.stringify(NO_STATE) || JSON.parse(value).state === null)).toBe(true);
+      // The callers do see devices: having no state is not for lack of rows.
+      expect(unknown.total).toBeGreaterThan(0);
+      for (const value of unknown.values) expect(JSON.parse(value)).toEqual(NO_STATE);
       expect(unknown).toMatchObject({ filteredStatus: 200, filteredBody: { data: [], pagination: { total: 0 } }, targetStatus: 200, target: { eligibleIds: [], eligibleCount: 0 } });
       for (const [reason, id] of Object.entries(ids)) expect(await answer(actor, id), reason).toEqual(unknown);
     }

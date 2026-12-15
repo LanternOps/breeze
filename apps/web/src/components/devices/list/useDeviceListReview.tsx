@@ -76,9 +76,10 @@ export interface DeviceListReviewState {
   /**
    * The decision a resolved "all matching" selection stands for; null when the
    * action is no group decision. Says so and reads the list again (`'outdated'`)
-   * when the set was resolved under another revision than the rows on screen.
+   * when the set was resolved for another group, or under another revision, than
+   * the rows on screen. `query` is the one that was resolved.
    */
-  matchingDecision(actionId: string, resolution: MatchingResolution): MatchingDecision | 'outdated' | null;
+  matchingDecision(actionId: string, query: DeviceListQuery, resolution: MatchingResolution): MatchingDecision | 'outdated' | null;
   /** The counts, the state filter and the notes; drawn above the list. */
   bar: ReactNode;
   dialog: ReactNode;
@@ -86,6 +87,10 @@ export interface DeviceListReviewState {
 
 const ACTION_ID_PREFIX = 'group-';
 const AGENT_ROW_PREFIX = 'agent:';
+
+/** The group whose review states a query reads; null when it reads none. */
+const reviewedGroupOf = (query: DeviceListQuery): string | null =>
+  (query.include?.find((p) => p.name === 'admission')?.args as { groupId: string } | undefined)?.groupId ?? null;
 
 const admissionValue = (row: DeviceRow): DeviceListAdmissionProjection | null =>
   (row.projections?.admission as DeviceListAdmissionProjection | undefined) ?? null;
@@ -117,7 +122,7 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
     onChanged();
   };
   const { busy, blockedReason, decide } = useAdmissionDecision({ groupId: groupId ?? '', onDecided: reload, onRevisionChanged: reload });
-  const [confirming, setConfirming] = useState<{ action: ConfirmedAction; ids: string[]; revision: number } | null>(null);
+  const [confirming, setConfirming] = useState<{ groupId: string; action: ConfirmedAction; ids: string[]; revision: number } | null>(null);
   const outdated = () => {
     showToast({ type: 'warning', message: t('errors:GROUP_REVISION_CHANGED') });
     reload();
@@ -129,8 +134,7 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
   const [rowsGroupId, setRowsGroupId] = useState<string | null>(null);
   const rowsRevision = useRef<number | null>(null);
   const onRows = (query: DeviceListQuery, rows: readonly DeviceRow[]) => {
-    const args = query.include?.find((p) => p.name === 'admission')?.args as { groupId: string } | undefined;
-    setRowsGroupId(args?.groupId ?? null);
+    setRowsGroupId(reviewedGroupOf(query));
     rowsRevision.current = rows.map(admissionValue).find((v) => v?.groupRevision != null)?.groupRevision ?? null;
   };
   const rowsReviewed = active && rowsGroupId === groupId;
@@ -144,7 +148,7 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
 
   /** A decision on ticked rows (or one row): only those in a state it applies to, all read under one revision. */
   const decideRows = async (action: GroupAdmissionAction, targets: ActionTargets<DeviceListQuery>) => {
-    if (targets.mode !== 'ids') return;
+    if (targets.mode !== 'ids' || !groupId) return;
     const ids: string[] = [];
     const revisions = new Set<number | null>();
     targets.ids.forEach((rowId, i) => {
@@ -153,13 +157,16 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
       ids.push(rowId.slice(AGENT_ROW_PREFIX.length));
       revisions.add(admission.groupRevision);
     });
-    if (ids.length === 0) return;
+    if (ids.length === 0) {
+      showToast({ type: 'warning', message: t('admissions.bulk.notInState') });
+      return;
+    }
     const [revision] = revisions;
     if (revisions.size !== 1 || revision == null) {
       outdated();
       return;
     }
-    if (isConfirmedAdmission(action)) setConfirming({ action, ids, revision });
+    if (isConfirmedAdmission(action)) setConfirming({ groupId, action, ids, revision });
     else await decide(action, ids, revision);
   };
   const decideRowsRef = useRef(decideRows);
@@ -229,11 +236,17 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
     return next;
   };
 
-  const matchingDecision = (actionId: string, resolution: MatchingResolution): MatchingDecision | 'outdated' | null => {
+  const matchingDecision = (actionId: string, query: DeviceListQuery, resolution: MatchingResolution): MatchingDecision | 'outdated' | null => {
     const action = ADMISSION_ACTION_ORDER.find((a) => `${ACTION_ID_PREFIX}${a}` === actionId);
     if (!action) return null;
     const revision = resolution.groupRevision;
-    if (!mayDecide || revision === undefined || (rowsRevision.current !== null && rowsRevision.current !== revision)) {
+    if (!mayDecide || revision === undefined) {
+      // The viewer can no longer review this group (or decide on it): the list says so when read again.
+      showToast({ type: 'warning', message: t('deviceListV2.matchingNotAvailable') });
+      reload();
+      return 'outdated';
+    }
+    if (reviewedGroupOf(query) !== groupId || rowsRevision.current !== revision) {
       outdated();
       return 'outdated';
     }
@@ -255,16 +268,18 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
     </div>
   ) : null;
 
+  // Asked about one group: gone when the list has moved to another.
+  const asked = confirming?.groupId === groupId ? confirming : null;
   const dialog = (
     <AdmissionConfirmDialog
-      action={confirming?.action ?? null}
-      count={confirming?.ids.length ?? 0}
+      action={asked?.action ?? null}
+      count={asked?.ids.length ?? 0}
       groupName={groupName}
       busy={busy}
       onClose={() => setConfirming(null)}
       onConfirm={() => {
-        if (!confirming) return;
-        void decide(confirming.action, confirming.ids, confirming.revision).then(() => setConfirming(null));
+        if (!asked) return;
+        void decide(asked.action, asked.ids, asked.revision).then(() => setConfirming(null));
       }}
     />
   );
