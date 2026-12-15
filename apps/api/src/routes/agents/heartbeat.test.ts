@@ -11,6 +11,7 @@ const insertMock = vi.fn();
 const executeMock = vi.fn(async (_query: unknown) => [] as unknown[]);
 const runOutsideDbContextMock = vi.fn(async (fn: () => unknown) => fn());
 const ingestRollbackObservationMock = vi.hoisted(() => vi.fn());
+const ingestRestartBitLockerEventMock = vi.hoisted(() => vi.fn());
 
 // Records the order of key lifecycle events so a test can assert the
 // manifest-trust-keyset fetch happens AFTER the org DB context closes
@@ -330,6 +331,11 @@ vi.mock('../../services/eventBus', () => ({
 
 vi.mock('../../services/agentRollbackResult', () => ({
   ingestRollbackObservation: ingestRollbackObservationMock,
+}));
+
+vi.mock('../../services/restartBitLockerEvents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/restartBitLockerEvents')>()),
+  ingestRestartBitLockerEvent: ingestRestartBitLockerEventMock,
 }));
 
 const { promotePendingAgentCredentialsMock } = vi.hoisted(() => ({
@@ -1349,6 +1355,64 @@ describe('POST /agents/:id/heartbeat — manifestTrustKeys delivery (#639)', () 
     expect(callOrder.indexOf('dbContext:released')).toBeLessThan(callOrder.lastIndexOf('dbContext:opened'));
     await expect(resp.json()).resolves.toMatchObject({
       acknowledgedRollbackObservationId: rollbackObservation.observationId,
+    });
+  });
+
+  describe('BitLocker restart events (#12321)', () => {
+    const bitLockerEvent = (id: string, outcome = 'suspended') => ({
+      id: id.repeat(32), operation: 'b'.repeat(32), outcome, atUnixMs: 1796431784663, source: 'reboot',
+    });
+
+    it('records each event in its own transaction and acknowledges the recorded ones', async () => {
+      getActiveTrustKeysetMock.mockResolvedValue([]);
+      ingestRestartBitLockerEventMock.mockImplementation(async (_ctx, parsed) => ({
+        ack: parsed.kind === 'valid' ? parsed.event.id : null,
+      }));
+
+      const resp = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...minimalHeartbeatBody, restartBitLockerEvents: [bitLockerEvent('1'), bitLockerEvent('2', 'resumed_after_restart')] }),
+      });
+
+      expect(resp.status).toBe(200);
+      expect(ingestRestartBitLockerEventMock).toHaveBeenCalledTimes(2);
+      expect(ingestRestartBitLockerEventMock.mock.calls[0]![0]).toMatchObject({ deviceId: 'device-1', agentId: 'device-1' });
+      await expect(resp.json()).resolves.toMatchObject({
+        acknowledgedRestartBitLockerEventIds: ['1'.repeat(32), '2'.repeat(32)],
+      });
+    });
+
+    it('keeps acknowledging the other events when one fails', async () => {
+      getActiveTrustKeysetMock.mockResolvedValue([]);
+      ingestRestartBitLockerEventMock
+        .mockResolvedValueOnce({ ack: '1'.repeat(32) })
+        .mockRejectedValueOnce(new Error('receipt insert failed'))
+        .mockResolvedValueOnce({ ack: '3'.repeat(32) });
+
+      const resp = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...minimalHeartbeatBody, restartBitLockerEvents: [bitLockerEvent('1'), bitLockerEvent('2'), bitLockerEvent('3')] }),
+      });
+
+      expect(resp.status).toBe(200);
+      expect(ingestRestartBitLockerEventMock).toHaveBeenCalledTimes(3);
+      await expect(resp.json()).resolves.toMatchObject({
+        acknowledgedRestartBitLockerEventIds: ['1'.repeat(32), '3'.repeat(32)],
+      });
+    });
+
+    it('omits the acknowledgement when no event was sent', async () => {
+      getActiveTrustKeysetMock.mockResolvedValue([]);
+      const resp = await buildApp().request('/agents/device-1/heartbeat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(minimalHeartbeatBody),
+      });
+      expect(resp.status).toBe(200);
+      expect(ingestRestartBitLockerEventMock).not.toHaveBeenCalled();
+      expect(await resp.json()).not.toHaveProperty('acknowledgedRestartBitLockerEventIds');
     });
   });
 
@@ -10309,6 +10373,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
     'onedriveHelper',
     'recoveryMarkerAck',
     'acknowledgedRollbackObservationId',
+    'acknowledgedRestartBitLockerEventIds',
   ];
 
   // Every ingest branch of the normal path would fire on this body, so "no
@@ -10329,6 +10394,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       driftEntries: [],
     },
     healthStatus: { schemaVersion: 1, deviceId: 'device-1', overall: 'healthy' },
+    restartBitLockerEvents: [{ id: 'c'.repeat(32), outcome: 'suspended', atUnixMs: 1 }],
   };
 
   // Credential state that makes BOTH rotation signals due: the certificate is
@@ -10462,6 +10528,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       expect(publishEvent).not.toHaveBeenCalled();
       expect(recordAgentHealthObservationMock).not.toHaveBeenCalled();
       expect(ingestRollbackObservationMock).not.toHaveBeenCalled();
+      expect(ingestRestartBitLockerEventMock).not.toHaveBeenCalled();
       expect(requestDeviceGroupReevaluationMock).not.toHaveBeenCalled();
       expect(loadTopologyFlagsMock).not.toHaveBeenCalled();
       expect(withResolvedTopologyFlagsMock).not.toHaveBeenCalled();
