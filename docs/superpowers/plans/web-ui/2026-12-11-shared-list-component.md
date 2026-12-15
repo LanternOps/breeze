@@ -1594,6 +1594,49 @@ table. Order and treatment (amended 2026-12-12, #13867):
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
    organization and the caller's site and device limits).
+
+   **As built (API, #13868).** `services/deviceListQuery/projections/fleetFinding.ts`. Args
+   `{ findingId: uuid }`, strict. `projections.fleetFinding = { member, sourceKind, firstSeenAt,
+   lastSeenAt }` (`DeviceListFleetFindingProjection`); a non-member, network or manual row carries
+   `{ member: false, sourceKind: null, firstSeenAt: null, lastSeenAt: null }`.
+   - **Membership** is `getFleetFinding`'s rule: a `fleet_finding_devices` row of the finding whose
+     organization is the finding's (`ff.org_id = ffd.org_id`), paired with a listed device of that
+     organization. The list's `WHERE` already holds the device to the caller's organizations and
+     site allowlist; RLS (org axis, forced) holds both finding tables. Device limits: the device-axis
+     allowlist is set only for device-bound AI agent runs, which reach tools, not this route, so the
+     list's scope is the population. A finding in another organization, one whose members are all
+     outside the caller's sites, and an id that names nothing read the same: no member on any row,
+     no error, no `verifyArgs` read (pinned: the response for each equals the unknown-id response).
+   - **Filter fields** (both `deviceReported: true`; membership is decided by metrics, event logs
+     and reliability the device reports): `fleetFinding.member` (`equals`, `notEquals`, boolean) and
+     `fleetFinding.sourceKind` (`equals`, `in` up to 20, each 1–40 characters). Anything else is a 400.
+   - **Sort keys** (`DEVICE_LIST_PROJECTION_SORT_KEYS`): `fleetFinding.lastSeenAt` (the drawer's
+     order, desc), `fleetFinding.firstSeenAt` (timestamp), `fleetFinding.sourceKind` (text), all
+     `candidateSortKeys`; non-members sort last both ways.
+   - **Query shape.** Filters and sort values read the finding's member rows once per statement as
+     an uncorrelated subquery (an InitPlan): an `ARRAY` of `device/org` keys for the filters, a
+     `jsonb` map from key to value for the sort. A correlated `EXISTS`, and a join to an `OFFSET 0`
+     subquery, were both planned as one lookup per matching device on the test stack
+     (`deviceListFleetFindingQueryWork.integration.test.ts` red on both); the InitPlan cannot be.
+     The lateral runs for the page's rows only, one keyed lookup each.
+   - **Population vs. `GET /fleet/findings/:id`.** The drawer's endpoint lists Quick Support and
+     decommissioned members; the list does not (decommissioned with `includeDecommissioned`).
+     Neither shows a parked device. Otherwise the members, their source and times, and their order
+     are equal for partner, organization and site-restricted callers
+     (`deviceListFleetFindingProjection.integration.test.ts`).
+   - **Tenancy: what it reads.**
+
+     | Table | RLS shape | How the projection reaches it |
+     |---|---|---|
+     | `devices` | org axis (forced) | the base statement; the projection adds no `devices` row |
+     | `fleet_findings` | org axis, `breeze_has_org_access(org_id)`, forced (`migrations/2026-08-16-fleet-hygiene-findings.sql`) | by `ff.id = findingId`, only to pin a member row to the finding's organization |
+     | `fleet_finding_devices` | org axis, forced (same migration) | rows of `findingId` with `ffd.org_id = ff.org_id`, paired with a listed device by `(device_id, org_id)` |
+
+     Every value is paired with a device the list's `WHERE` already chose; the lateral yields at
+     most one row per device (primary key `(finding_id, device_id)`), and the filter and sort
+     subqueries add no row. `memberEvidence` (jsonb) is not read.
+   - No table, column, index, policy or registration change. No C6 benchmark case in this PR (the
+     plan-work test bounds each sort and filter); the owner decides whether the O1 run needs one.
 7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to
    SQL: `monitoring/MonitorDevicesTable`, `configurationPolicies/featureTabs/WakeStatusPanel`,
    `devices/time/DomainGroupView`.
