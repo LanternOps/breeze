@@ -763,7 +763,7 @@ All group endpoints require authentication and one of the following scopes: `org
 | `POST` | `/:id/devices/:deviceId/pin` | Pin a device in a dynamic group |
 | `DELETE` | `/:id/devices/:deviceId/pin` | Unpin a device from a dynamic group |
 | `GET` | `/:id/membership-log` | Query the membership change audit log |
-| `GET` | `/:id/admissions` | The [review list](#the-review-list) of a reviewed group. Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`; needs `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }`; each row is a device with `admission: { state, decidedBy, decidedAt, ruleMatches }`. |
+| `GET` | `/:id/admissions` | The [review list](#the-review-list) of a reviewed group. Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`; needs `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }`, and for a partner-wide group `orgCounts` (the counts of each organization the caller can access); each row is a device with `admission: { state, decidedBy, decidedAt, ruleMatches }`. |
 | `POST` | `/:id/admissions` | Decide devices of a reviewed group. Body `{ action: 'admit' \| 'dismiss' \| 'remove' \| 'undismiss' \| 'keep', deviceIds (1 to 1000), groupRevision }`. Returns `{ results: [{ deviceId, outcome }] }`, where `outcome` is `ok`, `not_member`, `no_access`, `not_admitted` or `not_dismissed`. A stale `groupRevision` answers `409` `GROUP_REVISION_CHANGED`; a group that is not reviewed answers `409` `GROUP_NOT_REVIEWED`. |
 
 ### Partner ownership and visibility

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '../../../lib/i18n/format';
 import type { ActionTargets, RowFacts, Selection } from './types';
+
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /** A ticked row as it was when ticked: the row itself and the facts actions gate on. */
 export interface TickedRow<Row> {
@@ -87,7 +89,8 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
   );
 
   const firstResetKey = useRef(resetKey);
-  useEffect(() => {
+  // In the commit that shows the new rows: later, it would also drop a tick made on them meanwhile.
+  useIsomorphicLayoutEffect(() => {
     if (firstResetKey.current === resetKey) return;
     firstResetKey.current = resetKey;
     anchorRef.current = null;
