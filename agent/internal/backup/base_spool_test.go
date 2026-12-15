@@ -302,7 +302,11 @@ func TestBaseSpoolLegacyWriteFailure(t *testing.T) {
 			}
 		}
 		check(cfg.legacy(t.Context(), p, "mine"))
-		check(cfg.server(t.Context(), p, "base", "mine", attestationOfStored(t, p, "base")))
+		s, why, err := cfg.server(t.Context(), p, "base", "mine", attestationOfStored(t, p, "base"))
+		check(s, why, err)
+		if !full && (why != "base_index_failed: failed to index server-selected base manifest base" || isBaseAttestationFallback(why)) {
+			t.Errorf("unexpected indexing fallback %q", why)
+		}
 		if closeErr := dir.Close(); closeErr != nil {
 			t.Fatal(closeErr)
 		}

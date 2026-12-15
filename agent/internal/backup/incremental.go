@@ -304,7 +304,16 @@ func decideFileHashed(f backupFile, prev map[string]SnapshotFile) (referenceDeci
 		return decideUpload, SnapshotFile{}, false
 	}
 	entry, ok := prev[journalLookupKey(f)]
-	if !ok || entry.Size != f.size {
+	if !ok {
+		return decideUpload, SnapshotFile{}, false
+	}
+	return decideMatchedFile(f, entry)
+}
+
+// decideMatchedFile is the regular-file row shared by indexed and
+// streaming lookups. Both have already matched the exact join key.
+func decideMatchedFile(f backupFile, entry SnapshotFile) (referenceDecision, SnapshotFile, bool) {
+	if entry.Size != f.size {
 		return decideUpload, SnapshotFile{}, false
 	}
 	if entry.ModTime.Equal(f.modTime) {

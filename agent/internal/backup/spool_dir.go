@@ -125,6 +125,11 @@ func (s *fileSpool) claimRun(leafPath string) error {
 		if errors.Is(err, ErrLockBusy) {
 			continue
 		}
+		// Failure to create a lock can affect every subsequent slot. In
+		// contrast a failed wipe leaves just this locked slot unusable.
+		if err != nil && s.release == nil {
+			return err
+		}
 		if err == nil {
 			err = wipeSpoolRun(s.leaf, name)
 			if err != nil {
@@ -132,9 +137,6 @@ func (s *fileSpool) claimRun(leafPath string) error {
 			}
 		}
 		if err != nil {
-			if s.release == nil {
-				return err
-			}
 			slog.Warn("failed to reclaim backup spool slot", "slot", name, "error", err)
 			continue
 		}

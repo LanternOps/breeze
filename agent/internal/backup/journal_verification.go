@@ -98,9 +98,10 @@ type journalVerification struct {
 // one. Journal-only: SnapshotFile itself goes into manifests.
 type journalEntryLine struct {
 	SnapshotFile
-	joinedSeq    uint64               // evidence sequence at visit start, never serialized
-	tainted      bool                 // replay only, never serialized
-	Verification *journalVerification `json:"verification,omitempty"`
+	maskedVerification bool                 // proof suppressed by a torn tail, never valid for reuse
+	joinedSeq          uint64               // evidence sequence at visit start, never serialized
+	tainted            bool                 // replay only, never serialized
+	Verification       *journalVerification `json:"verification,omitempty"`
 }
 
 // journalBaseGeneration identifies what a record was verified against: the
@@ -145,7 +146,7 @@ func (j *snapshotJournal) recordVerification(entry SnapshotFile, v journalVerifi
 		return err
 	}
 	if j.appendOnly {
-		j.current = &journalEntryLine{SnapshotFile: entry, Verification: &v}
+		j.current = j.recent[0]
 		return nil
 	}
 	if j.verifications == nil {
@@ -162,6 +163,40 @@ func (j *snapshotJournal) currentFor(key string) *journalEntryLine {
 	return nil
 }
 
+// Keep the last write and its immediate predecessor so a displaced
+// visit can still retract the newest metadata without a per-file index.
+// Plain uploads also count because they replace an entry and its proof.
+func (j *snapshotJournal) rememberAppend(line journalEntryLine, replacement bool) {
+	j.evidenceSeq++
+	if replacement {
+		j.replacementSeq = j.evidenceSeq
+	}
+	line.joinedSeq = j.evidenceSeq
+	j.recent[1], j.recent[0] = j.recent[0], &line
+}
+
+// If an older write is unaccounted for, a stale replay cannot safely
+// supersede it. The caller must poison instead of appending that replay.
+func (j *snapshotJournal) latestForClear(key string, prior *journalEntryLine) *journalEntryLine {
+	if prior == nil {
+		return nil
+	}
+	for _, line := range j.recent {
+		if line == nil || line.joinedSeq <= prior.joinedSeq {
+			return prior
+		}
+		if journalEntryKey(line.SnapshotFile) == key {
+			return line
+		}
+	}
+	// Clears alone can neither introduce new metadata nor add trust.
+	// A drain of arbitrarily many retractions therefore needs no history.
+	if j.replacementSeq > prior.joinedSeq && j.evidenceSeq-prior.joinedSeq > uint64(len(j.recent)) {
+		return nil
+	}
+	return prior
+}
+
 // clearVerification retracts key's record. The caller is about to upload over
 // the object it vouched for, which must happen only after the retraction: if
 // that upload dies before Record, nothing may vouch for the object it left.
@@ -173,24 +208,23 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 		return
 	}
 	var entry SnapshotFile
-	// The compiled snapshot oracle still supplies a test-only map for
-	// random access. A streaming journal never populates it.
-	if j.appendOnly && j.entries == nil {
+	// Only the default journal supports random access by key.
+	if j.appendOnly {
 		prior := j.currentFor(key)
-		stale := false
 		if prior == nil && len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
-			prior = &joined[0]
 			// Another evidence write may have displaced this key's newer
-			// proof. A redundant plain line is cheaper than losing the journal.
-			stale = prior.joinedSeq != j.evidenceSeq
+			// proof. A redundant plain line is cheaper than losing the journal,
+			// but only when we can recover its latest metadata.
+			prior = &joined[0]
 		}
 		// A failed tail repair masks every proof for reuse, but cannot
 		// guarantee that a retraction reached disk. Fail closed here too.
-		if prior == nil || j.tailUnrepaired {
+		prior = j.latestForClear(key, prior)
+		if prior == nil || (j.tailUnrepaired && (prior.maskedVerification || prior.Verification != nil)) {
 			j.poisonEvidence(errors.New("cannot safely retract backup verification without a writable joined record"))
 			return
 		}
-		if !stale && prior.Verification == nil {
+		if prior.Verification == nil {
 			return
 		}
 		entry = prior.SnapshotFile
@@ -205,7 +239,7 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 		return
 	}
 	if j.appendOnly {
-		j.current = &journalEntryLine{SnapshotFile: entry}
+		j.current = j.recent[0]
 		return
 	}
 	delete(j.verifications, key)
@@ -222,7 +256,7 @@ func (j *snapshotJournal) appendEvidenceLine(key string, line journalEntryLine) 
 	err := j.appendLine(line)
 	if err == nil {
 		if j.appendOnly {
-			j.evidenceSeq++
+			j.rememberAppend(line, line.Verification != nil)
 		}
 		return nil
 	}
@@ -251,7 +285,7 @@ func (j *snapshotJournal) retractsTrust(key string, line journalEntryLine) bool 
 	if j.appendOnly {
 		// Unknown prior evidence cannot justify keeping a failed replacement.
 		prior := j.currentFor(key)
-		if prior == nil || j.tailUnrepaired || line.Verification == nil {
+		if prior == nil || (j.tailUnrepaired && prior.maskedVerification) || line.Verification == nil {
 			return true
 		}
 		if prior.Verification == nil {
@@ -390,7 +424,7 @@ func (v *resumeVerifier) collides(key, path string) bool {
 		return line.tainted
 	}
 	// The streaming join is the only source of collision information.
-	if v.journal.appendOnly && v.journal.entries == nil {
+	if v.journal.appendOnly {
 		return true
 	}
 	return v.tainted[path]
@@ -426,6 +460,12 @@ func storedCheckFresh(rec journalVerification, now time.Time) bool {
 // entries in memory or touching the original journal. Both cursors stop on
 // an early return, including a provider error or cancellation.
 func (v *resumeVerifier) visitReplay(ctx context.Context, provider providers.BackupProvider, replay func(func(journalEntryLine) error) error, visit func(journalEntryLine) error) (err error) {
+	return v.visitJoinedReplay(ctx, provider, replay, replay, visit)
+}
+
+// The join supplies a read-only lookahead and a separate driver for
+// evidence writes. Only walk matches consume authorization positions.
+func (v *resumeVerifier) visitJoinedReplay(ctx context.Context, provider providers.BackupProvider, replay, drive func(func(journalEntryLine) error) error, visit func(journalEntryLine) error) (err error) {
 	v.replayErr = nil
 	stopped := errors.New("stop journal lookahead")
 	next, stop := iter.Pull(func(yield func(journalEntryLine) bool) {
@@ -456,7 +496,7 @@ func (v *resumeVerifier) visitReplay(ctx context.Context, provider providers.Bac
 	const maxKeys, maxBytes = 2000, 4 << 30
 	var carry *journalEntryLine
 	remaining := 0
-	return replay(func(line journalEntryLine) error {
+	return drive(func(line journalEntryLine) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -501,6 +541,9 @@ func (v *resumeVerifier) visitReplay(ctx context.Context, provider providers.Bac
 		if remaining > 0 {
 			remaining--
 		}
+		// Only an ordered visit can advance the replay stamp. The
+		// lookahead cursor never writes evidence for a future key.
+		line.joinedSeq = v.journal.evidenceSeq
 		v.journal.current = &line
 		return visit(line)
 	})
