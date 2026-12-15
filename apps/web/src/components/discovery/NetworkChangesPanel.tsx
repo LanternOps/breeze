@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { DeviceCell } from '../shared/list';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import {
@@ -450,6 +451,12 @@ export default function NetworkChangesPanel({
     </div>
   );
 
+  const renderLinkedDevice = (change: NetworkChangeEvent) => {
+    const id = change.linkedDeviceId;
+    if (!id) return t('networkChangesPanel.notLinked');
+    return <DeviceCell device={{ id, name: deviceById.get(id)?.label ?? id }} showOrg={false} />;
+  };
+
   const genericEmptyState = (
     <span className="text-sm text-muted-foreground">{t('networkChangesPanel.empty.filtered')}</span>
   );
@@ -687,9 +694,6 @@ export default function NetworkChangesPanel({
                 ) : (
                   changes.map((change) => {
                     const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
-                    const linkedDeviceLabel = change.linkedDeviceId
-                      ? (deviceById.get(change.linkedDeviceId)?.label ?? change.linkedDeviceId)
-                      : t('networkChangesPanel.notLinked');
 
                     return (
                       <tr key={change.id} className="transition hover:bg-muted/40">
@@ -698,7 +702,7 @@ export default function NetworkChangesPanel({
                         <td className="px-4 py-3 text-sm">{profileName}</td>
                         <td className="px-4 py-3 text-sm">{formatDateTime(change.detectedAt, timezone)}</td>
                         <td className="px-4 py-3">{renderStatusBadge(change)}</td>
-                        <td className="px-4 py-3 text-sm">{linkedDeviceLabel}</td>
+                        <td className="px-4 py-3 text-sm">{renderLinkedDevice(change)}</td>
                         <td className="px-4 py-3">{renderActions(change)}</td>
                       </tr>
                     );
@@ -719,9 +723,6 @@ export default function NetworkChangesPanel({
             ) : (
               changes.map((change) => {
                 const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
-                const linkedDeviceLabel = change.linkedDeviceId
-                  ? (deviceById.get(change.linkedDeviceId)?.label ?? change.linkedDeviceId)
-                  : t('networkChangesPanel.notLinked');
 
                 return (
                   <DataCard key={change.id}>
@@ -733,7 +734,7 @@ export default function NetworkChangesPanel({
                       <CardField label={t('networkChangesPanel.fields.profile')}>{profileName}</CardField>
                       <CardField label={t('networkChangesPanel.columns.detected')}>{formatDateTime(change.detectedAt, timezone)}</CardField>
                       <CardField label={t('common:labels.status')}>{renderStatusBadge(change)}</CardField>
-                      <CardField label={t('networkChangesPanel.columns.linkedDevice')}>{linkedDeviceLabel}</CardField>
+                      <CardField label={t('networkChangesPanel.columns.linkedDevice')}>{renderLinkedDevice(change)}</CardField>
                     </div>
                     <CardActions>{renderActions(change)}</CardActions>
                   </DataCard>

@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import NetworkChangesPanel from './NetworkChangesPanel';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
 }));
 
 vi.mock('./NetworkChangeDetailModal', () => ({
@@ -325,3 +326,41 @@ describe('NetworkChangesPanel empty state', () => {
   });
 });
 import '@/lib/i18n';
+
+describe('NetworkChangesPanel linked device', () => {
+  const change = {
+    id: 'change-1',
+    orgId: 'org-1',
+    siteId: 'site-1',
+    eventType: 'new_device',
+    ipAddress: '192.0.2.10',
+    detectedAt: '2026-02-08T10:00:00.000Z',
+    createdAt: '2026-02-08T10:00:00.000Z',
+    acknowledged: false
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+  });
+
+  it('links the linked device to its record in the table and the cards', async () => {
+    mockEndpoints({ profiles: [], changes: [{ ...change, linkedDeviceId: 'dev-1' }] });
+    render(<NetworkChangesPanel {...baseProps} />);
+
+    // The id stands in for the name while the device lookup has no match.
+    const link = await desktop().findByRole('link', { name: 'dev-1' });
+    expect(link).toHaveAttribute('href', '/devices/dev-1');
+    expect(
+      within(screen.getByTestId('responsive-table-cards')).getByRole('link', { name: 'dev-1' })
+    ).toHaveAttribute('href', '/devices/dev-1');
+  });
+
+  it('keeps plain text for a change with no linked device', async () => {
+    mockEndpoints({ profiles: [], changes: [{ ...change, linkedDeviceId: null }] });
+    render(<NetworkChangesPanel {...baseProps} />);
+
+    expect(await desktop().findByText('Not linked')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+});
