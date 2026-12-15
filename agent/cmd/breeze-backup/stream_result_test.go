@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,8 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backupipc"
 )
 
 // Go does not expose backup's _test.go entry point to package main.
@@ -85,7 +89,25 @@ func TestStreamingRunResult(t *testing.T) {
 		}
 		b := runBuilder{commandID: "run"}
 		oracle, stream := decode(pair.Oracle), decode(pair.Stream)
-		got := b.buildBackupRunResult(stream, failure, pair.Index).result
+		// The run's workspace goes away between consuming the index and
+		// scheduling vault sync. Invalidate the captured bytes at that point.
+		var got backupipc.BackupCommandResult
+		synctest.Test(t, func(t *testing.T) {
+			completion := runCompletion{builder: b}
+			idx := pair.Index
+			completion.consume(stream, failure, &idx)
+			idx.Data = nil
+			started := make(chan string, 2)
+			got = completion.finish(stream, failure, func(id string) { started <- id }).result
+			synctest.Wait()
+			if got.Success && stream.Snapshot != nil && stream.Snapshot.ID != "" {
+				if len(started) != 1 || <-started != stream.Snapshot.ID {
+					t.Fatalf("%s: expected one vault sync with the snapshot ID", pair.Name)
+				}
+			} else if len(started) != 0 {
+				t.Fatalf("%s: unexpected vault sync", pair.Name)
+			}
+		})
 		want := b.finishBackupRun(oracle, failure, nil).result
 		// An invalid Unix byte was written as a JSON escape by the oracle.
 		// Decoding it into a Go string and marshalling again emits literal
@@ -139,4 +161,50 @@ func TestStreamingRunResult(t *testing.T) {
 		t.Fatalf("incomplete comparison: %d runs, %d spills, %d disk errors", n, spills, disk)
 	}
 	t.Logf("%d comparisons, %d spills, %d disk errors", n, spills, disk)
+}
+
+// Characterize the dispatch boundary, including the built result retained
+// for IPC sizing and the no-job error returned before a run starts.
+func TestBackupCommandDelivery(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "sample")
+	if err := os.WriteFile(src, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		paths   []string
+		failure string
+	}{
+		{"success", []string{src}, ""},
+		{"no paths", nil, "backup paths are required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := backup.NewBackupManager(backup.BackupConfig{
+				Provider:   providers.NewLocalProvider(filepath.Join(t.TempDir(), "store")),
+				Paths:      tc.paths,
+				StagingDir: t.TempDir(),
+			})
+			delivery := new(runDelivery)
+			ctx := context.WithValue(t.Context(), runResultKey{}, delivery)
+			req := backupipc.BackupCommandRequest{CommandID: "fixture"}
+			got := runBackupRunCommand(ctx, req, mgr, nil, nil)
+			if got.CommandID != "fixture" || got.Success != (tc.failure == "") || got.Stderr != tc.failure ||
+				delivery.built == nil || delivery.built.result != got || delivery.built.stdoutBytes != int64(len(got.Stdout)) {
+				t.Fatalf("unexpected delivery: %+v, built %+v", got, delivery.built)
+			}
+			if !got.Success {
+				if got.Stdout != "" {
+					t.Fatalf("unexpected job: %q", got.Stdout)
+				}
+				return
+			}
+			var job backup.BackupJob
+			if err := json.Unmarshal([]byte(got.Stdout), &job); err != nil {
+				t.Fatal(err)
+			}
+			if job.Snapshot == nil || len(job.Snapshot.Files) != 1 || job.Snapshot.Files[0].SourcePath != src {
+				t.Fatalf("missing source in %s", got.Stdout)
+			}
+		})
+	}
 }

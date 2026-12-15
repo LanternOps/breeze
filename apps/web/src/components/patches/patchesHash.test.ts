@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { encodeListFilter } from '../shared/list/useListHashState';
 import {
   encodePatchesHash,
   mergePatchesHash,
@@ -131,5 +132,29 @@ describe('the Vendor updates tab (#11074)', () => {
   it('leaves the compliance status alone', () => {
     expect(parsePatchesHash('#compliance&status=failed').vendorState).toBeNull();
     expect(mergePatchesHash('#compliance', { status: 'failed' })).toBe('#compliance&status=failed');
+  });
+});
+
+describe('orgAgnosticPatchesHash with the compliance device list’s filter', () => {
+  const hashOf = (conditions: unknown[], rest = '') =>
+    `#compliance&devices.filters=${encodeListFilter({ operator: 'AND', conditions } as never)}${rest}`;
+  const failed = { field: 'patch.failed', operator: 'greaterThan', value: 0 };
+
+  it('keeps a filter on patch state, and drops the page and sort', () => {
+    const hash = hashOf([failed, { field: 'system.rebootRequired', operator: 'equals', value: true }], '&devices.page=3&devices.sort=hostname.asc');
+    expect(orgAgnosticPatchesHash(hash)).toBe(hash.slice(1, hash.indexOf('&devices.page')));
+  });
+
+  it('keeps it when the hash names no tab', () => {
+    const hash = hashOf([failed]).replace('compliance&', '');
+    expect(orgAgnosticPatchesHash(hash)).toBe(`compliance&${hash.slice(1)}`);
+  });
+
+  it('drops a filter that names something of the organization being left', () => {
+    expect(orgAgnosticPatchesHash(hashOf([failed, { field: 'siteId', operator: 'equals', value: 's1' }]))).toBe('compliance');
+  });
+
+  it('does not carry the filter to another tab', () => {
+    expect(orgAgnosticPatchesHash(hashOf([failed]).replace('compliance', 'jobs'))).toBe('jobs');
   });
 });

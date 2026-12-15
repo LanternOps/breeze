@@ -3123,7 +3123,8 @@
       "software": "Software",
       "hierarchy": "Hierarchy",
       "computed": "Computed",
-      "custom": "Custom Fields"
+      "custom": "Custom Fields",
+      "patches": "Patches"
     },
     "fields": {
       "hostname": "Hostname",
@@ -5746,7 +5747,8 @@
     "reload": "Reload",
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
-    "updateFailed": "Could not update the group"
+    "updateFailed": "Could not update the group",
+    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group"
   },
   "deviceListV2": {
     "label": "Devices",

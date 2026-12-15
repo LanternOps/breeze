@@ -318,7 +318,7 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 			job, err = m.RunBackupContext(t.Context(), nil)
 		} else {
 			before := debug.SetMemoryLimit(-1)
-			job, err = runStreamingBackup(t.Context(), m, nil, budget, func(j *BackupJob, runErr error, index manifestIndex) {
+			job, err = runStreamingBackup(t.Context(), m, nil, budget, func(j *BackupJob, runErr error, index ResultFileIndex) {
 				if runErr != nil {
 					pair.Failure = runErr.Error()
 				}
@@ -519,7 +519,7 @@ func TestStreamWholeRun(t *testing.T) {
 	}
 }
 
-func runStreamingBackup(ctx context.Context, m *BackupManager, excludes []string, budget int, consume func(*BackupJob, error, manifestIndex)) (*BackupJob, error) {
+func runStreamingBackup(ctx context.Context, m *BackupManager, excludes []string, budget int, consume func(*BackupJob, error, ResultFileIndex)) (*BackupJob, error) {
 	return m.runWithPass(ctx, excludes, &streamRun{budget: budget, open: openSpoolingJournal, emit: createStreamingSnapshot, consume: consume})
 }
 
@@ -570,7 +570,9 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 				}
 				var run string
 				fileSpoolFreeSpace = func(dir string) (uint64, uint64, error) {
-					run = dir
+					if dir != os.TempDir() {
+						run = dir
+					}
 					checks++
 					if checks == fail {
 						return 0, 1 << 34, nil
@@ -602,7 +604,7 @@ func testStreamingRunCleanup(t *testing.T, output *json.Encoder) {
 					}()
 				}
 				var command string
-				job, err := runStreamingBackup(ctx, m, nil, 1, func(j *BackupJob, runErr error, index manifestIndex) {
+				job, err := runStreamingBackup(ctx, m, nil, 1, func(j *BackupJob, runErr error, index ResultFileIndex) {
 					if fail == -3 {
 						panic("consuming")
 					}
@@ -688,7 +690,7 @@ func TestStreamVSSBeforeJoin(t *testing.T) {
 	original := filepath.Join(live, "file")
 	entry := SnapshotFile{SourcePath: "previous-shadow", OriginalPath: original, BackupPath: "snapshots/fixed/files/prior", Size: 4, ModTime: info.ModTime(), Checksum: digestBytes([]byte("data")).SHA256}
 	seedVerifiedJournal(t, stage, journalIdentity(p, paths), "fixed", "", journalEntryLine{SnapshotFile: entry})
-	_, err = runStreamingBackup(t.Context(), m, nil, 1, func(j *BackupJob, err error, index manifestIndex) {
+	_, err = runStreamingBackup(t.Context(), m, nil, 1, func(j *BackupJob, err error, index ResultFileIndex) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -751,7 +753,7 @@ func TestStreamAllFailedChain(t *testing.T) {
 			}
 			m := NewBackupManager(BackupConfig{Provider: p, Paths: []string{dir}, StagingDir: t.TempDir()})
 			delivered := false
-			job, err := runStreamingBackup(t.Context(), m, nil, 4096, func(j *BackupJob, runErr error, _ manifestIndex) {
+			job, err := runStreamingBackup(t.Context(), m, nil, 4096, func(j *BackupJob, runErr error, _ ResultFileIndex) {
 				delivered = true
 				check(runErr)
 				check(j.Error)
@@ -761,5 +763,125 @@ func TestStreamAllFailedChain(t *testing.T) {
 				t.Fatal("missing failed result")
 			}
 		})
+	}
+}
+
+func TestStreamWorkspaceFallback(t *testing.T) {
+	for _, reason := range []string{"relative", "unavailable", "privacy"} {
+		t.Run(reason, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			stage := t.TempDir()
+			switch reason {
+			case "relative":
+				stage = "relative"
+			case "unavailable":
+				home, data := journalHomeDirFn, journalDataDirFn
+				defer func() { journalHomeDirFn, journalDataDirFn = home, data }()
+				journalHomeDirFn = func() (string, error) { return "", os.ErrNotExist }
+				journalDataDirFn = func() string { return "" }
+				stage = ""
+			case "privacy":
+				createTempFile(t, stage, ".breeze-file-spool", "leave alone")
+			}
+			var logs bytes.Buffer
+			old := log
+			defer func() { log = old }()
+			log = slog.New(slog.NewJSONHandler(&logs, nil))
+			m := NewBackupManager(BackupConfig{Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}, StagingDir: stage, Provider: newMockProvider()})
+			delivered := 0
+			job, err := runStreamingBackup(t.Context(), m, nil, 1, func(j *BackupJob, e error, index ResultFileIndex) {
+				if index == nil && e == nil && j.Snapshot != nil && len(j.Snapshot.Files) == 1 {
+					delivered++
+				}
+			})
+			if err != nil || delivered != 1 || job.Status != jobStatusCompleted || strings.Count(logs.String(), "using in-memory backup pass") != 1 || !strings.Contains(logs.String(), `"reason":`) {
+				t.Fatalf("job=%+v, err=%v, delivered=%d logs=%s", job, err, delivered, logs.String())
+			}
+		})
+	}
+}
+
+func TestStreamTempPreflight(t *testing.T) {
+	old := fileSpoolFreeSpace
+	defer func() { fileSpoolFreeSpace = old }()
+	fileSpoolFreeSpace = func(dir string) (uint64, uint64, error) {
+		if dir == os.TempDir() {
+			return 1<<30 + 600, 1 << 34, nil
+		}
+		return 1 << 34, 1 << 34, nil
+	}
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{""}, StagingDir: t.TempDir()})
+	job, err := runStreamingBackup(t.Context(), m, nil, 1, func(*BackupJob, error, ResultFileIndex) {})
+	if !errors.Is(err, extsort.ErrDiskFull) || job.Status != jobStatusFailed || !strings.Contains(err.Error(), os.TempDir()+" needs 600 bytes") {
+		t.Fatalf("expected temp reserve failure before empty-path scan, got %v", err)
+	}
+}
+
+func TestStreamCloseAfterDelivery(t *testing.T) {
+	var logs bytes.Buffer
+	old := log
+	defer func() { log = old }()
+	log = slog.New(slog.NewJSONHandler(&logs, nil))
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}, StagingDir: t.TempDir()})
+	delivered := false
+	job, err := runStreamingBackup(t.Context(), m, nil, 1, func(j *BackupJob, e error, index ResultFileIndex) {
+		var b bytes.Buffer
+		if e != nil || index.WriteJSON(&b) != nil || !json.Valid(b.Bytes()) {
+			t.Fatalf("index unavailable: %v", e)
+		}
+		delivered = true
+		if err := index.(manifestIndex).reader.(*os.File).Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !delivered || err != nil || job.Error != nil || !strings.Contains(logs.String(), "failed to close backup workspace") {
+		t.Fatalf("delivered=%t err=%v logs=%s", delivered, err, logs.String())
+	}
+}
+
+func TestStreamVSSIdentityMapping(t *testing.T) {
+	dir := t.TempDir()
+	src := createTempFile(t, dir, "file", "data")
+	for _, root := range []string{dir, src, t.TempDir()} {
+		r := &streamRun{shadows: map[string]string{root: root}}
+		sink := new(walkSink)
+		m := NewBackupManager(BackupConfig{})
+		if _, err := m.walkBackupFiles(t.Context(), []string{src}, newExcludeMatcher(nil), nil, sink, r); err != nil {
+			t.Fatal(err)
+		}
+		want := []backupFile{{sourcePath: src}}
+		originalPathsForVSS(want, r.shadows)
+		if len(sink.files) != 1 || sink.files[0].originalPath != want[0].originalPath {
+			t.Fatalf("root %q: %+v, want %q", root, sink.files, want[0].originalPath)
+		}
+	}
+}
+
+func TestStreamFailedScanDetails(t *testing.T) {
+	defer SetUploadRetryDelaysForTest(0)()
+	src := createTempFile(t, t.TempDir(), "bad", "data")
+	p := &failSubstringUploadProvider{mockProvider: newMockProvider(), failSubstring: "bad"}
+	m := NewBackupManager(BackupConfig{Provider: p, Paths: append(make([]string, 7), src), StagingDir: t.TempDir()})
+	want := "7 file(s) could not be read during collection: backup path at index 0 is empty; backup path at index 1 is empty; backup path at index 2 is empty; backup path at index 3 is empty; backup path at index 4 is empty (+2 more)\nfailed to upload " + src + ": simulated persistent upload failure"
+	var delivered string
+	job, err := runStreamingBackup(t.Context(), m, nil, 1, func(_ *BackupJob, e error, _ ResultFileIndex) { delivered = fmt.Sprint(e) })
+	if job.Status != jobStatusFailed || fmt.Sprint(err) != want || fmt.Sprint(job.Error) != want || delivered != want {
+		t.Fatalf("status=%s returned=%v delivered=%s want=%s", job.Status, err, delivered, want)
+	}
+}
+
+func TestStreamFallbackDecision(t *testing.T) {
+	for _, tc := range []struct {
+		reason   error
+		fallback bool
+	}{
+		{nil, false}, {errors.New("no trusted backup journal location"), true},
+		{os.ErrPermission, true}, {ErrLockBusy, true}, {extsort.ErrLockBusy, true},
+		{fmt.Errorf("wipe limit: %w", os.ErrPermission), true},
+		{extsort.ErrDiskFull, false}, {errors.Join(ErrLockBusy, extsort.ErrDiskFull), false},
+	} {
+		if got := fallbackOnWorkspaceError(tc.reason); got != tc.fallback {
+			t.Errorf("%v: fallback=%v", tc.reason, got)
+		}
 	}
 }

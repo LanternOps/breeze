@@ -14,6 +14,7 @@ import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
 import type { DeviceListAuth, DeviceListPermissions } from '../scope';
 import { admissionProjection } from './admission';
+import { managementPostureProjection } from './managementPosture';
 import { patchProjection } from './patch';
 import { softwareProjection } from './software';
 
@@ -114,4 +115,5 @@ export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjecti
   software: softwareProjection,
   patch: patchProjection,
   admission: admissionProjection,
+  managementPosture: managementPostureProjection,
 });
