@@ -435,6 +435,7 @@ const EXEMPT: Record<string, string> = {
   'services/backupJobCreation.ts': 'derived: job creation keyed on devices from the guarded backup scheduler',
   'services/backupProgress.ts': 'agent self-service: agent-reported progress applied only for the calling agent\'s own device/job',
   'services/backupRecoveryCommandIntegrity.ts': 'agent self-service: delivery-time refresh reads the org of the device fetching its own queued command',
+  'services/backupStorageSessions.ts': 'delivery refresher: reads manifest capability only for the device of a claimed backup command. The claim gate excludes parked devices',
   'services/backupStorageSessionStore.ts': 'derived: loads one device already resolved by the command/session caller',
   'services/restoreTargetReadiness.ts': 'derived: reads the one device a restore route already resolved as its target, to refuse it before a step-up grant is consumed',
   'services/brainDeviceContext.ts': 'request path: all queries gated by auth.orgCondition from the request\'s auth context',
