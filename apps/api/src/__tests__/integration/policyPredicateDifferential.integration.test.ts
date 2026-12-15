@@ -326,6 +326,56 @@ const CUSTOM_FIELD_VALUES: Target = {
   ],
 };
 
+// The real device patches table: one row per device and patch, so every role
+// has its own patch, and a moved row takes the destination's device and the
+// "moved" patch. Patch scans write it by upserting on (device_id, patch_id),
+// so those statements are part of the script.
+type PatchRole = Role | 'moved' | 'multi' | 'upsert';
+const PATCH_ROLES: PatchRole[] = ['keep', 'move', 'update', 'delete', 'insert', 'moved', 'multi', 'upsert'];
+const patchOf = (r: PatchRole) => fixedId(11, PATCH_ROLES.indexOf(r) + 1);
+const PATCH_INSERT = '(id, device_id, org_id, patch_id, status, last_error)';
+const PATCH_COLS = 'id, device_id, org_id, patch_id, status, last_error';
+const patchRow = (t: Tenants, id: string, org: Tenant, device: Tenant, r: PatchRole, text: string) =>
+  `(${u(id)}, ${u(t.device[device])}, ${u(t.org[org])}, ${u(patchOf(r))}, 'pending', '${text}')`;
+const patchUpsert = (t: Tenants, n: number, org: Tenant, device: Tenant, r: PatchRole, set = 'last_error = excluded.last_error') =>
+  `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, fixedId(10, n), org, device, r, 'upserted')} `
+  + `ON CONFLICT (device_id, patch_id) DO UPDATE SET ${set} RETURNING ${PATCH_COLS}`;
+const DEVICE_PATCHES: Target = {
+  table: 'public.device_patches',
+  no: 10,
+  cols: PATCH_COLS,
+  policies: 4,
+  id: (tenant, role) => rowId(10, tenant, role),
+  tenantOf: ORG_TENANT,
+  seed: (t) => [
+    'INSERT INTO public.patches (id, source, external_id, title) VALUES '
+    + PATCH_ROLES.map((r) => `(${u(patchOf(r))}, 'microsoft', 'ppd-${r}', 'ppd ${r}')`).join(', '),
+    `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES `
+    + SEEDED.map(([k, r]) => patchRow(t, rowId(10, k, r), k, k, r, `${k} ${r}`)).join(', '),
+  ],
+  insert: (t, id, k) => `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, id, k, k, 'insert', `inserted ${k}`)}`,
+  moveSet: (t, to) => `org_id = ${u(t.org[to])}, device_id = ${u(t.device[to])}, patch_id = ${u(patchOf('moved'))}`,
+  inPlaceSet: `status = 'installed', last_error = 'updated'`,
+  extra: (t) => [
+    { name: 'upsert onto own A row', kind: 'upsert', sql: patchUpsert(t, 50, 'A', 'A', 'keep') },
+    { name: 'upsert with A values onto B row', kind: 'upsert', sql: patchUpsert(t, 51, 'A', 'B', 'keep') },
+    { name: 'upsert with B values onto B row', kind: 'upsert', sql: patchUpsert(t, 52, 'B', 'B', 'keep') },
+    { name: 'upsert moving A row to B', kind: 'upsert', sql: patchUpsert(t, 53, 'A', 'A', 'update', `org_id = ${u(t.org.B)}`) },
+    { name: 'upsert new A key', kind: 'upsert', sql: patchUpsert(t, 54, 'A', 'A', 'upsert') },
+    { name: 'upsert new B key', kind: 'upsert', sql: patchUpsert(t, 55, 'B', 'B', 'upsert') },
+    {
+      name: 'multi-row insert into A and B', kind: 'insert',
+      sql: `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES `
+        + `${patchRow(t, fixedId(10, 61), 'A', 'A', 'multi', 'multi A')}, ${patchRow(t, fixedId(10, 62), 'B', 'B', 'multi', 'multi B')} `
+        + `RETURNING ${PATCH_COLS}`,
+    },
+    {
+      name: 'multi-row update of every visible row', kind: 'update',
+      sql: `WITH u AS (UPDATE public.device_patches SET last_error = last_error || ' again' RETURNING ${PATCH_COLS}) SELECT * FROM u ORDER BY id`,
+    },
+  ],
+};
+
 // The real organizations table: its tenant column is its own id, so each
 // tenant has exactly one row, the committed organization itself. An insert
 // of an existing organization (ON CONFLICT DO NOTHING) is checked against the
@@ -392,7 +442,7 @@ const ORGANIZATIONS: Target = {
 };
 
 const TARGETS: Target[] = [
-  PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES, CUSTOM_FIELD_VALUES, ORGANIZATIONS,
+  PPD_DIRECT, PPD_RESTRICTIVE, PPD_ALL_USING_ONLY, PPD_UPSERT, PPD_CHILD, DEVICES, CUSTOM_FIELD_VALUES, DEVICE_PATCHES, ORGANIZATIONS,
 ];
 // The targets the generic script runs on.
 const GENERIC_TARGETS = TARGETS.filter((x) => x.steps === undefined);
@@ -479,6 +529,7 @@ const CONTROLS = {
   'wrong ppd_direct policy': installWrong('public.ppd_direct', 'ppd_direct', 'org_id'),
   'wrong device_custom_field_values policy':
     installWrong('public.device_custom_field_values', 'breeze_org_isolation', 'org_id'),
+  'wrong device_patches policy': installWrong('public.device_patches', 'breeze_org_isolation', 'org_id'),
   'wrong organizations policy': installWrong('public.organizations', 'breeze_org_isolation', 'id'),
 } as const;
 type Control = keyof typeof CONTROLS;
@@ -784,6 +835,7 @@ describe('org-access policy forms on two tenants', () => {
 
   it.each([
     ['device_custom_field_values', CUSTOM_FIELD_VALUES],
+    ['device_patches', DEVICE_PATCHES],
     ['organizations', ORGANIZATIONS],
   ] as const)('the comparison detects a wrong %s policy', async (name, target) => {
     const oldRun = await runScript('org A', { convert: false });
@@ -928,11 +980,15 @@ describe('org-access policy forms on two tenants', () => {
     expect(stepOf(both, PPD_RESTRICTIVE, 'update restricted row in place')).toMatchObject({ sqlstate: null, rowCount: 1 });
   });
 
-  it('an upsert onto a row the caller cannot see is refused', async () => {
+  it.each([
+    ['ppd_upsert', PPD_UPSERT],
+    ['device_patches', DEVICE_PATCHES],
+  ] as const)('%s: an upsert onto a row the caller cannot see is refused', async (_name, target) => {
     const run = await runScript('org A', { convert: false });
-    expect(stepOf(run, PPD_UPSERT, 'upsert onto own A row')).toMatchObject({ sqlstate: null, rowCount: 1 });
-    expect(stepOf(run, PPD_UPSERT, 'upsert with A values onto B row').sqlstate).toBe('42501');
-    expect(stepOf(run, PPD_UPSERT, 'upsert moving A row to B').sqlstate).toBe('42501');
-    expect(stepOf(run, PPD_UPSERT, 'upsert new B key').sqlstate).toBe('42501');
+    expect(stepOf(run, target, 'upsert onto own A row')).toMatchObject({ sqlstate: null, rowCount: 1 });
+    expect(stepOf(run, target, 'upsert new A key')).toMatchObject({ sqlstate: null, rowCount: 1 });
+    expect(stepOf(run, target, 'upsert with A values onto B row').sqlstate).toBe('42501');
+    expect(stepOf(run, target, 'upsert moving A row to B').sqlstate).toBe('42501');
+    expect(stepOf(run, target, 'upsert new B key').sqlstate).toBe('42501');
   });
 });
