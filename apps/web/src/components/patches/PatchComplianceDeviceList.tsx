@@ -152,7 +152,12 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
   const [install, setInstall] = useState<PatchInstallOutcome | null>(null);
   // Devices chosen in another organization's view, or by another ring's counts,
   // are not confirmed in this one; nor do the other view's job links open here.
-  useEffect(() => setPending(null), [currentOrgId, ringId]);
+  // A confirmed action can finish after the user has left its ring or organization.
+  const actionScope = useRef(0);
+  useIsomorphicLayoutEffect(() => {
+    setPending(null);
+    return () => { actionScope.current += 1; };
+  }, [currentOrgId, ringId]);
   useEffect(() => setInstall(null), [currentOrgId]);
 
   // One request at a time: the rows stay ticked until it answers, and a second
@@ -163,15 +168,17 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
       showToast({ type: 'warning', message: stableT('patchComplianceView.install.busy') });
       return;
     }
+    const scope = actionScope.current;
     runningRef.current = true;
     setRunning(true);
     try {
       if (id === 'patch-scan') {
-        if ((await queuePatchScan(deviceIds, t)) === 'queued') refresh();
+        const result = await queuePatchScan(deviceIds, t);
+        if (result === 'queued' && scope === actionScope.current) refresh();
         return;
       }
       const outcome = await queuePatchInstall(deviceIds, t);
-      if (!outcome) return;
+      if (!outcome || scope !== actionScope.current) return;
       setInstall(outcome);
       refresh();
     } catch (err) {

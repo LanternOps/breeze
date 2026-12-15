@@ -498,6 +498,32 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
     expect(callsTo(server, '/patches/install')).toHaveLength(0);
   });
 
+  it.each(['scan', 'install'])('keeps the new ring’s summary when a previous ring’s %s completes', async (action) => {
+    let finish: (res: Response) => void = () => {};
+    const endpoint = `/patches/${action}`;
+    const server = serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 300 }), (url, body) => {
+      if (url === endpoint) return new Promise<Response>((resolve) => { finish = resolve; });
+      return answer({ 'patch-scan': ok, 'patch-install': ok })(url, body)
+        ?? (url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] }));
+    });
+    const { rerender } = render(<PatchComplianceView ringId="ring-1" />);
+    await selectMatching();
+    const button = await screen.findByTestId(`${LIST}-bulk-action-patch-${action}`);
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(callsTo(server, endpoint)).toHaveLength(1));
+
+    rerender(<PatchComplianceView ringId="ring-2" />);
+    const lastSummary = () => server.calls.filter((c) => c.url.startsWith('/patches/compliance?')).at(-1)?.url;
+    await waitFor(() => expect(lastSummary()).toContain('ringId=ring-2'));
+    await act(async () => finish(json(action === 'install' ? installAnswer()
+      : { success: true, queuedCommandIds: ['c1', 'c2'], dispatchedCommandIds: [], failedDeviceIds: [] })));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(lastSummary()).toContain('ringId=ring-2');
+    expect(screen.queryByTestId('patch-install-result')).toBeNull();
+  });
+
   it('does not start a second install while one is being sent', async () => {
     let finish: (res: Response) => void = () => {};
     const sent = vi.fn();
