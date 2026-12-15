@@ -200,6 +200,9 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'patch.lastActivity',
   'patch.lastInstalledAt',
   'patch.lastScannedAt',
+  'fleetFinding.lastSeenAt',
+  'fleetFinding.firstSeenAt',
+  'fleetFinding.sourceKind',
 ] as const;
 export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];
 

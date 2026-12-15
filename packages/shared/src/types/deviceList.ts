@@ -68,6 +68,26 @@ export interface DeviceListPatchProjection {
   lastActivity: string | null;
 }
 
+/** Args of the `fleetFinding` projection: the fleet finding whose current member devices the row is tested against. */
+export interface DeviceListFleetFindingProjectionArgs {
+  findingId: string;
+}
+
+/**
+ * `projections.fleetFinding` of a row: whether the device is a current member
+ * of the finding (it is still in the finding's organization). A finding the
+ * caller cannot read, or that does not exist, reads as no member on every row.
+ */
+export interface DeviceListFleetFindingProjection {
+  member: boolean;
+  /** What put the device in the finding (`metric_anomaly_episode`, `log_correlation`, `device_reliability`); null when not a member. */
+  sourceKind: string | null;
+  /** When the device first joined the finding (ISO 8601, UTC); null when not a member. */
+  firstSeenAt: string | null;
+  /** When the device was last seen in the finding (ISO 8601, UTC); null when not a member. */
+  lastSeenAt: string | null;
+}
+
 export interface DeviceListQuery {
   scope: { orgIds?: string[]; siteIds?: string[]; groupIds?: string[] };
   class: DeviceListClass; // W1a accepts 'agent' only; W3a1 adds the rest

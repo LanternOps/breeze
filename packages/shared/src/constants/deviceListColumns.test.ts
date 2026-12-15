@@ -38,12 +38,16 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'fleetFinding.lastSeenAt',
+      'fleetFinding.firstSeenAt',
+      'fleetFinding.sourceKind',
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
       expect(isDeviceListSortKey(key)).toBe(true);
       expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
+    expect(isDeviceListSortKey('fleetFinding.member')).toBe(false);
     for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x']) {
       expect(isDeviceListSortKey(unknown)).toBe(false);
     }
