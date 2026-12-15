@@ -82,8 +82,7 @@ const command = (maxTargets = 500): DeviceBulkActionLimits => ({
 });
 
 const admission = (action: 'admit' | 'dismiss'): DeviceBulkActionLimits => ({
-  ...command(),
-  maxTargets: MAX_GROUP_ADMISSION_DEVICE_IDS,
+  ...command(MAX_GROUP_ADMISSION_DEVICE_IDS),
   admissionStates: GROUP_ADMISSION_ACTION_STATES[action],
 });
 
