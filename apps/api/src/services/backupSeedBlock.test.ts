@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import * as creation from './backupJobCreation';
+import { seedSelectionLock, buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
 
 const layout = {
   storageIdentity: 's3::bucket', root: {layout: 'legacy_flat', prefix: null} as const,
@@ -103,4 +105,22 @@ it('distinguishes an epoch-zero retry of a later run from a first backup', async
   const plan = await prepareSeedDispatch(tx, input);
   expect(plan).toMatchObject({seriesId: 'series', priorCompleteBase: 'prior-complete'});
   await expect(stampSeedDispatch(tx, plan!, null)).rejects.toThrow('base_unavailable');
+});
+
+it.each([null, '0.109.0', '0.110.0'])('shares the creation selection key for helper %s', version => {
+  const queues = version === '0.110.0';
+  for (const fields of [{featureLinkId: null, backupMode: null}, {featureLinkId: 'link', backupMode: 'file' as const}]) {
+    const selection = {...input, ...fields};
+    const query = new PgDialect().sqlToQuery(seedSelectionLock(selection, version));
+    const shared = vi.spyOn(creation, 'selectionLockKey');
+    try {
+      const key = creation.selectionLockKey(selection, queues);
+      expect(query.params).toEqual([key]);
+      shared.mockClear();
+      seedSelectionLock(selection, version);
+      expect(shared).toHaveBeenCalledWith(selection, queues);
+    } finally {
+      shared.mockRestore();
+    }
+  }
 });

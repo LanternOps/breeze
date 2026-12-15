@@ -746,7 +746,7 @@ async function reportBackupJobPredicateMiss(params: {
   jobId: string;
   deviceId: string;
   source: 'agent' | 'reconcile';
-}): Promise<void> {
+}): Promise<'seed_refused' | void> {
   const { jobId, deviceId, source } = params;
   try {
     const [row] = await db.transaction((tx) =>
@@ -755,6 +755,9 @@ async function reportBackupJobPredicateMiss(params: {
           deviceId: backupJobs.deviceId,
           orgId: backupJobs.orgId,
           status: backupJobs.status,
+          ...(source === 'reconcile' ? {
+            seedOrdinal: backupJobs.seedOrdinal, seedSeriesId: backupJobs.seedSeriesId, seedSliceKind: backupJobs.seedSliceKind,
+          } : {}),
         })
         .from(backupJobs)
         .where(eq(backupJobs.id, jobId))
@@ -786,6 +789,11 @@ async function reportBackupJobPredicateMiss(params: {
       console.error(msg);
       captureException(new Error(msg));
       return;
+    }
+
+    if (source === 'reconcile' && (row.seedOrdinal != null || row.seedSeriesId != null || row.seedSliceKind != null)) {
+      console.warn('[BackupPersistence] Skipping seed job reconciliation', {jobId, deviceId});
+      return 'seed_refused';
     }
 
     // Device matches ⇒ the status guard rejected this. Routine, so log-only —
@@ -1493,7 +1501,8 @@ async function applyBackupCommandResult(params: {
     // hide inside the pre-existing "not in an adoptable status" path. Diagnostic
     // only — the outcome (drop the result) is unchanged either way, and a
     // failure here must not mask the drop itself.
-    await reportBackupJobPredicateMiss({ jobId, deviceId, source });
+    const miss = await reportBackupJobPredicateMiss({ jobId, deviceId, source });
+    if (miss === 'seed_refused') return { applied: false, snapshotDbId: null, providerSnapshotId };
 
     if (isSuccessResult && providerSnapshotId) {
       // A late terminal-success we could NOT record: the job was user-cancelled,

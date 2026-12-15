@@ -516,8 +516,13 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         await settleVerificationsForFailedAttestation(snapshotDbId);
       }
       if (snapshot.seedSeriesId && snapshot.coverageKind) {
-        const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
-        await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
+        try {
+          const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
+          await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
+        } catch {
+          // Settlement has its own savepoint. Commit the decision and leave the pointer for the monitor.
+          console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId});
+        }
       } else if (snapshot.coverageKind === 'selection_complete' && written === 'verified') {
         // A later run that finished in one slice never opened a series.
         await db.update(backupSnapshots).set({seedPromotedAt: new Date()}).where(and(

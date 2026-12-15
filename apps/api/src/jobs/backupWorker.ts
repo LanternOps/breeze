@@ -51,6 +51,7 @@ import { prepareSeedDispatch, stampSeedDispatch, type SeedBlock } from '../servi
 import { checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
+import { isCommandDeliveryDeferral } from '../services/commandDeliveryRefusal';
 import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
 import {
   backupWriteHelperRefusal,
@@ -1300,7 +1301,25 @@ async function stampDispatchPinAndIdentity(params: {
       eq(backupSeedSeries.storageIdentity, storageIdentity),
       isNull(backupSeedSeries.closedAt),
     )).for('share') : [];
-    if (seriesId && (!series || (!series.base && series.ordinal !== 1))) throw new Error('base_unavailable');
+    // A selection can outlive its pinned snapshot. Never substitute another
+    // base for a slice. Close the locked series and dispatch an ordinary full
+    // backup in this transaction, including on a retention race below.
+    const lostBase = async (reason: 'no_verified_base' | 'base_deleted_race' | 'base_retired_race') => {
+      if (!seriesId || !plan) throw new Error('base_unavailable');
+      const now = new Date();
+      await tx.update(backupSeedSeries).set({
+        phase: 'superseded', closedAt: now, closeReason: 'base_lost', updatedAt: now,
+      }).where(and(eq(backupSeedSeries.id, seriesId), isNull(backupSeedSeries.closedAt)));
+      await tx.update(backupJobs).set({
+        storageIdentity, publishLeaseExpiresAt, baseSnapshotId: null, fullBackupReason: reason,
+        ...(job.seedSeriesId ? {
+          seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
+        } : {}),
+      }).where(eq(backupJobs.id, params.jobId));
+      pendingFallback = reason === 'no_verified_base' ? 'diagnose_attested' : reason;
+      return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
+    };
+    if (seriesId && (!series || (!series.base && series.ordinal !== 1))) return lostBase('no_verified_base');
     // Not reported yet (NULL) is not "older helper": the dispatch waits for
     // the report, and should this read still see NULL (a re-enrollment in
     // between), only an attested base is pinned — safe for either helper.
@@ -1440,8 +1459,9 @@ async function stampDispatchPinAndIdentity(params: {
       candidate = row ? { ...row, baseAttestation: null } : undefined;
     }
 
-    // A continuation must never turn into an unbased full upload.
-    if (series?.base && !candidate) throw new Error('base_unavailable');
+    if (series?.base && (candidate?.id !== series.base || !candidate.baseAttestation?.manifestSha256)) {
+      return lostBase('no_verified_base');
+    }
 
     // Lock order: JOB row first (this UPDATE stamps identity/lease/tentative
     // pin unconditionally — every dispatched backup_run job gets these).
@@ -1476,7 +1496,7 @@ async function stampDispatchPinAndIdentity(params: {
       .for('share');
 
     if (!locked) {
-      if (seriesId) throw new Error('base_unavailable');
+      if (seriesId) return lostBase('base_deleted_race');
       // Row already gone — a concurrent retention delete won the race.
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_deleted_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_deleted_race';
@@ -1495,7 +1515,7 @@ async function stampDispatchPinAndIdentity(params: {
       .limit(1);
 
     if (retirement) {
-      if (seriesId) throw new Error('base_unavailable');
+      if (seriesId) return lostBase('base_retired_race');
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_retired_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_retired_race';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
@@ -1620,6 +1640,7 @@ async function prepareBackupDispatchTargets(
       featureLinkId: backupJobs.featureLinkId,
       backupMode: backupJobs.backupMode,
       modeTargets: backupJobs.modeTargets,
+      ...(data.capabilityWaitAttempt ? {seedOrdinal: backupJobs.seedOrdinal} : {}),
     })
     .from(backupJobs)
     .where(dispatchJobRow(data))
@@ -1641,6 +1662,12 @@ async function prepareBackupDispatchTargets(
     captureException(new Error(message), undefined, {
       backup_dispatch_issue: 'job-row-not-visible',
     });
+    return { status: 'done', result: { dispatched: false } };
+  }
+
+  // A retry after the pre-relay check still owns its stamp, even when a
+  // later run has no series yet. Don't rebuild it as an ordinary command.
+  if (job.seedOrdinal != null && await checkSeedDelivery(data.jobId, data.deviceId)) {
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -2064,6 +2091,7 @@ async function processDispatchBackup(
         precheck.backupHypervCheckpointProtocolVersion,
       ));
   } catch (err) {
+    if (isCommandDeliveryDeferral(err)) return holdForHelperReport(data);
     if (!(err instanceof TransientWriteSessionError)) throw err;
     // Nothing was committed and nothing was sent: try the dispatch again.
     if (data.catchUpDispatch) return { dispatched: false }; // the rollback left it waiting
@@ -2129,7 +2157,15 @@ async function processDispatchBackup(
       // Worker backup_run goes straight to the relay, bypassing the queued
       // command refresher. Recheck the capability after preparation here too.
       if (target.commandType === 'backup_run' && target.command.payload.seed) {
-        const reason = await checkSeedDelivery(target.commandJobId, data.deviceId);
+        let reason;
+        try {
+          reason = await checkSeedDelivery(target.commandJobId, data.deviceId);
+        } catch (error) {
+          // File backups have a single target and nothing has been sent.
+          if (!isCommandDeliveryDeferral(error)) throw error;
+          // Phase 3 already claimed any catch-up window.
+          return holdForHelperReport({...data, catchUpDispatch: undefined});
+        }
         if (reason) {
           sendState.set(target.commandJobId, 'failed');
           dispatchRefusal = reason;

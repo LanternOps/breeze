@@ -1,6 +1,8 @@
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db, withSystemDbAccessContextIsolated } from '../db';
 import { backupJobs, backupSeedSeries, devices, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
+import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE } from './backupHelperProtocols';
+import { CommandDeliveryDeferredError } from './commandDeliveryRefusal';
 import { PG_UUID_REGEX } from '../utils/uuid';
 
 /** Gates dispatch only. An unknown setting or an empty canary list enables no organizations. */
@@ -35,7 +37,9 @@ export function checkSeedDelivery(
     )).where(liveStamp).limit(1);
     if (!job) return 'seed_job_unavailable';
     const enabled = progressiveSeedingEnabledForOrg(job.orgId);
-    if (enabled && (reported === undefined ? job.capability : reported) === 1) return null;
+    const capability = reported === undefined ? job.capability : reported;
+    if (enabled && capability === null) throw new CommandDeliveryDeferredError(BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE);
+    if (enabled && capability === 1) return null;
 
     const reason = enabled ? 'helper_downgraded' : 'seeding_disabled';
     const now = new Date();

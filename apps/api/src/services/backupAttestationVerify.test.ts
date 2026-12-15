@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
-  db: {},
+  db: {select: vi.fn(), update: vi.fn()},
   runOutsideDbContext: vi.fn(),
   withSystemDbAccessContext: vi.fn(),
   runAfterDbContextExit: vi.fn(),
@@ -16,7 +16,7 @@ import { BackupObjectTooLargeError, MANIFEST_STREAM_MAX_BYTES } from './backupSn
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { RESERVATION_CLEANUP_EVERY_MS } from './backupSnapshotIdReservations';
 import {
-  verifySnapshotAttestation,
+  defaultVerifyDeps, verifySnapshotAttestation,
   type AttestationUnderVerification,
   type AttestationVerifyDeps,
 } from './backupAttestationVerify';
@@ -504,5 +504,45 @@ it.each([null, 'parent'])('requires the attested coverage kind even for a base o
     });
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(kind === 'seed_checkpoint'
       ? {outcome: 'verified'} : {outcome: 'mismatch', reason: 'seed_coverage_mismatch'});
+  }
+});
+
+vi.mock('./backupSeedPromotion', () => ({settlePendingSeedSnapshot: vi.fn()}));
+
+it('commits verification with the seed still pending when settlement throws', async () => {
+  const {db, runOutsideDbContext, withSystemDbAccessContext} = await import('../db');
+  const {settlePendingSeedSnapshot} = await import('./backupSeedPromotion');
+  const binding = {jobId: 'job', deviceId: 'device', storageIdentity: IDENTITY, keyLayout: 'legacy_flat'};
+  const rows = [
+    {...binding, keyPrefix: null, snapshotId: SID, coverageKind: 'seed_checkpoint', seedSeriesId: 'series'},
+    {...binding, providerSnapshotId: SID},
+  ];
+  const state = {status: 'pending', integrityStatus: 'pending', pendingSnapshotDbId: 'snap'};
+  const staged = {...state};
+  vi.mocked(runOutsideDbContext).mockImplementation(fn => fn());
+  vi.mocked(withSystemDbAccessContext).mockImplementation(async fn => {
+    const result = await fn();
+    Object.assign(state, staged);
+    return result;
+  });
+  vi.mocked(db.select).mockImplementation(() => ({
+    from: () => ({where: () => ({for: () => [rows.shift()]})}),
+  }) as never);
+  vi.mocked(db.update).mockImplementation(() => ({
+    set: (values: object) => ({where: () => {
+      Object.assign(staged, values);
+      return {returning: () => [{id: 'att'}]};
+    }}),
+  }) as never);
+  vi.mocked(settlePendingSeedSnapshot).mockRejectedValueOnce(new Error('sensitive query'));
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(await defaultVerifyDeps.finish({attestationId: 'att', snapshotDbId: 'snap', status: 'verified', verifyError: null}))
+      .toBe('verified');
+    expect(settlePendingSeedSnapshot).toHaveBeenCalledWith('series', 'snap');
+    expect(state).toMatchObject({status: 'verified', integrityStatus: 'attested', pendingSnapshotDbId: 'snap'});
+    expect(warn).toHaveBeenCalledWith('[BackupAttestation] Seed settlement deferred', {seriesId: 'series', snapshotDbId: 'snap'});
+  } finally {
+    warn.mockRestore();
   }
 });

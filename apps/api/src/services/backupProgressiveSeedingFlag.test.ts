@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { backupSeedProtocolColumnWrite } from './backupHelperProtocols';
+import { CommandDeliveryDeferredError } from './commandDeliveryRefusal';
 import { checkSeedDelivery, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 
 const { read, updateJob, updateSeries } = vi.hoisted(() => ({
@@ -42,11 +44,28 @@ describe('progressive seed rollout', () => {
     expect(progressiveSeedingEnabledForOrg('bad')).toBe(false);
   });
 
-  it.each([0, 2, null])('cancels on a downgrade beat %p even if the stored report is 1', async (reported) => {
+  it.each([null, undefined])('defers an unknown capability (reported %p) without cancelling or holding', async reported => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    read.mockResolvedValue([{ orgId, capability: reported === null ? 1 : null }]);
+    updateJob.mockResolvedValue([{ seriesId }]);
+    await expect(checkSeedDelivery(jobId, deviceId, reported)).rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(updateJob).not.toHaveBeenCalled();
+    expect(updateSeries).not.toHaveBeenCalled();
+  });
+
+  it('accepts a version one beat over a stored downgrade', async () => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    read.mockResolvedValue([{ orgId, capability: 0 }]);
+    expect(await checkSeedDelivery(jobId, deviceId, 1)).toBeNull();
+    expect(updateJob).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 2, undefined])('cancels on a downgrade beat %p even if the stored report is 1', async (reported) => {
     vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
     read.mockResolvedValue([{ orgId, capability: 1 }]);
     updateJob.mockResolvedValue([{ seriesId }]);
-    expect(await checkSeedDelivery(jobId, deviceId, reported)).toBe('helper_downgraded');
+    const beat = reported === undefined ? backupSeedProtocolColumnWrite(reported) : reported;
+    expect(await checkSeedDelivery(jobId, deviceId, beat)).toBe('helper_downgraded');
     expect(updateJob).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled', errorLog: 'helper_downgraded' }));
     expect(updateSeries).toHaveBeenCalledWith(expect.objectContaining({ hold: 'helper_downgraded' }));
   });

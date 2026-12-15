@@ -1502,6 +1502,30 @@ describe('backup result persistence', () => {
     expect(errorLogSql).toContain('[reconciled-from-storage] prior failure: %');
   });
 
+  it.each([{seedOrdinal: 1}, {seedSeriesId: 'series'}, {seedSliceKind: 'seed'}])(
+    'quietly refuses storage reconciliation of a stamped job %o', async stamp => {
+      vi.mocked(db.update).mockReturnValue(chainMock([]) as never);
+      txSelect.mockReturnValueOnce(chainMock([{ deviceId: 'device-1', orgId: 'org-1', status: 'running', ...stamp }]));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const outcome = await applyBackupCommandResultToJob({
+          jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', source: 'reconcile',
+          resultStatus: 'completed', result: {snapshotId: 'snap', filesBackedUp: 4},
+        });
+        expect(outcome).toEqual({applied: false, snapshotDbId: null, providerSnapshotId: 'snap'});
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(captureExceptionMock).not.toHaveBeenCalled();
+        expect(error).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledExactlyOnceWith('[BackupPersistence] Skipping seed job reconciliation',
+          {jobId: 'job-1', deviceId: 'device-1'});
+      } finally {
+        warn.mockRestore();
+        error.mockRestore();
+      }
+    },
+  );
+
   it('FIX 7 fallback: logs + captureException when a late success cannot be recorded (user-cancelled / already-terminal job) so the snapshot is not silently orphaned', async () => {
     // The guarded UPDATE matches nothing (job is `cancelled` or a non-reaper
     // `failed`), so the snapshot in storage has no backup_snapshots row.

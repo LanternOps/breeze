@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { db } from '../db';
 import { backupJobs, backupSeedSeries, backupSnapshots, devices, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
 import type { SnapshotKeyRoot } from './backupKeyLayout';
+import { selectionLockKey } from './backupJobCreation';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -48,12 +49,8 @@ export function buildSeedBlock(stamp: Stamp, candidate: Candidate | null) {
 }
 export type SeedBlock = ReturnType<typeof buildSeedBlock>;
 
-// Keep in sync with the private selectionLockKey in backupJobCreation, including
-// the wider lock taken when the device cannot serialize its own workloads.
 export function seedSelectionLock(s: Selection, version: string | null) {
-  const key = backupHelperSupportsQueue(version)
-    ? `selection:${s.orgId}:${s.deviceId}:${s.configId}:${s.featureLinkId ?? 'legacy'}:${s.backupMode ?? 'legacy'}`
-    : `selection:${s.orgId}:${s.deviceId}:${s.backupMode ?? 'legacy'}`;
+  const key = selectionLockKey(s, backupHelperSupportsQueue(version));
   return sql`select pg_advisory_xact_lock(hashtext('backup-job'), hashtext(${key}))`;
 }
 
