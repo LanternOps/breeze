@@ -72,7 +72,10 @@
  *
  * Pre-auth interactive slots (`unauthenticated`: login, refresh, MFA) are
  * sub-capped at max(1, floor(R / 2)), so a credential-stuffing flood never takes
- * more than half the reserve, nor idle shared capacity beyond that.
+ * more than half the reserve, nor idle shared capacity beyond that. The cap
+ * counts top-level slots only: a nested child of a capped request (the SSO
+ * callback's MFA-policy read) is not counted, because refusing it would leave the
+ * parent waiting for a slot it holds itself.
  *
  * Drain order on every release: the first eligible nested waiter, then the
  * oldest eligible interactive waiter, then the shared queue (FIFO). Interactive
