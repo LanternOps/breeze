@@ -6,7 +6,8 @@ const { fetchWithAuth, showToastMock } = vi.hoisted(() => ({
   showToastMock: vi.fn(),
 }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
@@ -269,5 +270,22 @@ describe('ThreatList', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' }),
     ));
+  });
+});
+
+describe('ThreatList device cell', () => {
+  it('links the device without opening the threat detail', async () => {
+    routeFetch([threatFixture]);
+    const onSelectThreat = vi.fn();
+
+    render(<ThreatList onSelectThreat={onSelectThreat} />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      const link = await view.findByRole('link', { name: 'Workstation 1' });
+      expect(link).toHaveAttribute('href', '/devices/dev-1');
+      fireEvent.click(link);
+    }
+    expect(onSelectThreat).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -151,6 +153,29 @@ describe('HuntressIncidentList', () => {
         'Synced from an integration that is no longer connected',
       );
       expect(badges[0].parentElement).toHaveTextContent('Old incident');
+    }
+  });
+});
+
+describe('HuntressIncidentList device cell', () => {
+  it('links the device, without the click reaching the row, and keeps plain text with no device id', async () => {
+    routeFetch([
+      { id: 'i1', deviceId: 'dev-3', deviceHostname: 'SRV-2', title: 'Persistence', status: 'open' },
+      { id: 'i2', deviceId: null, deviceHostname: 'UNLINKED-1', title: 'Beacon', status: 'open' },
+    ]);
+
+    render(<HuntressIncidentList />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      const link = await view.findByRole('link', { name: 'SRV-2' });
+      expect(link).toHaveAttribute('href', '/devices/dev-3');
+      expect(view.getByText('UNLINKED-1')).toBeInTheDocument();
+      expect(view.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
+      navigateTo.mockClear();
+      fireEvent.click(link);
+      expect(navigateTo).toHaveBeenCalledTimes(1);
+      expect(navigateTo).toHaveBeenCalledWith('/devices/dev-3');
     }
   });
 });
