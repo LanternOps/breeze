@@ -2,6 +2,29 @@
 
 Tracking file for post-implementation feature verification results. Entries are logged most-recent-first.
 
+## Device-move IdP MFA: publication verification (#11880) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry; verified code rebased onto `88ed3d381`.
+**Tested by:** Copilot (automated); contributor (live Keycloak on the development-compatible backport).
+**Result:** PASS for the checks below. Upstream CI and maintainer approval remain separate gates.
+
+### What was tested
+- [x] API: 1,140 affected SSO, device-move, middleware and migration-scope tests passed (two opt-in real-Redis tests skipped in this run).
+- [x] Redis: all 58 device-move SSO tests passed with the real-Redis atomic handoff tests enabled against a private instance.
+- [x] Web: 515 provider-form, provider-list, move-dialog, popup-client, mutation-guard and settings-registry tests passed.
+- [x] Database: 28 cascade/merge/export-policy contracts and 117 RLS coverage checks passed on a fresh isolated database. All 1,545 migration files matched the ledger; replaying the new migration twice was idempotent.
+- [x] Static checks: API CI project-reference typecheck, changed web production-source typecheck, affected-file ESLint, migration naming, supply-chain and relay-edge hardening guards.
+- [x] Read-only independent code review: no significant issues reported in the contribution diff.
+- [x] Contributor reports the deployed warm-session Keycloak MFA feature is working well, after previously confirming successful moves and eliminating duplicate OTP prompts.
+
+### Notes
+- Live verification was contributor-reported on the older development-compatible backport, not an independently automated browser run against the refreshed contribution baseline. Expired-session and successive-move behavior are not separately claimed as observed.
+- Refreshed only the isolated contribution branch. The existing shared development application, database, Keycloak configuration and unrelated ticket work were not upgraded or changed for publication.
+- Renamed only the unpublished contribution migration to sort after current main. The development overlay retains its already-applied compatible migration.
+- The private verification PostgreSQL/Redis stack was removed. The existing shared development system remains running.
+- Scope remains device moves only. Provider ACR opt-in must enforce a fresh second factor on every ceremony; other sensitive actions and enrollment policy are unchanged.
+
 ## Reuse the IdP session for device-move MFA (#11880) — 2026-12-15
 
 **Branch:** `feat/11880-oidc-device-move-step-up`
