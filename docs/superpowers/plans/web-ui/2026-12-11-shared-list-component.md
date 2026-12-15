@@ -1614,11 +1614,12 @@ table. Order and treatment (amended 2026-12-12, #13867):
      order, desc), `fleetFinding.firstSeenAt` (timestamp), `fleetFinding.sourceKind` (text), all
      `candidateSortKeys`; non-members sort last both ways.
    - **Query shape.** Filters and sort values read the finding's member rows once per statement as
-     an uncorrelated subquery (an InitPlan): an `ARRAY` of `device/org` keys for the filters, a
-     `jsonb` map from key to value for the sort. A correlated `EXISTS`, and a join to an `OFFSET 0`
-     subquery, were both planned as one lookup per matching device on the test stack
-     (`deviceListFleetFindingQueryWork.integration.test.ts` red on both); the InitPlan cannot be.
-     The lateral runs for the page's rows only, one keyed lookup each.
+     an uncorrelated subquery: for the filters `coalesce((devices.id, devices.org_id) IN (…), false)`,
+     which Postgres keeps a hashed SubPlan (built once, probed per device; inside `coalesce` it is
+     never pulled up into a join); for the sort values an InitPlan `jsonb` map from `device/org` key
+     to value. A correlated `EXISTS`, and a join to an `OFFSET 0` subquery, were both planned as one
+     lookup per matching device on the test stack (`deviceListFleetFindingQueryWork.integration.test.ts`
+     red on both). The lateral runs for the page's rows only, one keyed lookup each.
    - **Population vs. `GET /fleet/findings/:id`.** The drawer's endpoint lists Quick Support and
      decommissioned members; the list does not (decommissioned with `includeDecommissioned`).
      Neither shows a parked device. Otherwise the members, their source and times, and their order

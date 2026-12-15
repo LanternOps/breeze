@@ -286,6 +286,14 @@ describe('POST /devices/query: fleetFinding projection', () => {
       const none = await page(caller, { include: include(unknown), sort: { key: 'fleetFinding.lastSeenAt', dir: 'desc' } });
       expect({ name, shown }).toEqual({ name, shown: none });
       for (const value of Object.values(shown.values)) expect(value).toEqual({ member: false, sourceKind: null, firstSeenAt: null, lastSeenAt: null });
+      // Every listed device is a non-member, as for an unknown id.
+      for (const nonMember of [{ ...isMember, value: false }, { ...isMember, operator: 'notEquals' }]) {
+        const outside = await page(caller, { include: include(findingId), filter: where(nonMember), sort: { key: 'hostname', dir: 'asc' } });
+        const unknownNon = await page(caller, { include: include(unknown), filter: where(nonMember), sort: { key: 'hostname', dir: 'asc' } });
+        const unfiltered = await page(caller, { include: include(unknown), sort: { key: 'hostname', dir: 'asc' } });
+        expect({ name, ids: outside.ids, total: outside.total }).toEqual({ name, ids: unknownNon.ids, total: unknownNon.total });
+        expect({ name, ids: outside.ids, total: outside.total }).toEqual({ name, ids: unfiltered.ids, total: unfiltered.total });
+      }
     }
   });
 

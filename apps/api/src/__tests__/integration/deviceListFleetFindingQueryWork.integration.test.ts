@@ -64,6 +64,7 @@ interface PlanNode {
   'Actual Loops'?: number;
   'Rows Removed by Filter'?: number;
   'Rows Removed by Index Recheck'?: number;
+  'Subplan Name'?: string;
   Plans?: PlanNode[];
 }
 
@@ -82,6 +83,18 @@ function scansOf(plan: PlanNode, table: string): number {
   return nodesOf(plan)
     .filter((node) => node['Relation Name'] === table && node['Node Type'] !== 'Bitmap Index Scan')
     .reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
+}
+
+/**
+ * The plan tests a device against a hash table of the member rows, built once:
+ * a subplan that reads `fleet_finding_devices` and that an expression names as
+ * `hashed <its name>` (EXPLAIN writes it so in the parent's condition).
+ */
+function hashesMembers(plan: PlanNode): boolean {
+  const text = JSON.stringify(plan);
+  return nodesOf(plan).some((node) => !!node['Subplan Name']
+    && nodesOf(node).some((inner) => inner['Relation Name'] === 'fleet_finding_devices')
+    && text.includes(`hashed ${node['Subplan Name']}`));
 }
 
 async function explain(statement: Captured): Promise<PlanNode> {
@@ -209,6 +222,8 @@ describe('POST /devices/query: the work of a fleetFinding sort and filter', () =
         const { result, page, count } = await listPlans(f, findingId, { ...filter(field, operator, value), ...(sort ? { sort } : {}) });
         expect({ label, total: result.pagination.total }).toEqual({ label, total });
         misses.push(...over(`${label} count scans`, scansOf(count, 'fleet_finding_devices'), COUNT_SCANS));
+        // A probe of a hash table per device, not a scan of the member list per device.
+        if (!hashesMembers(count)) misses.push(`${label} count: no hashed member set`);
         misses.push(...over(`${label} count rows`, rowsRead(count, 'fleet_finding_devices'), 2 * ROWS_OF_FINDING));
         misses.push(...over(`${label} page scans`, scansOf(page, 'fleet_finding_devices'), PAGE_SCANS + COUNT_SCANS));
         misses.push(...over(`${label} page rows`, rowsRead(page, 'fleet_finding_devices'), 3 * ROWS_OF_FINDING + PAGE_SIZE));

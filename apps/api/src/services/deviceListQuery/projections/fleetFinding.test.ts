@@ -90,24 +90,25 @@ describe('fleetFinding: filter fields', () => {
     expect(sourceKindField.deviceReported).toBe(true);
   });
 
-  it('member tests the listed device\'s key against the finding\'s member keys, read once; negated for false or notEquals', () => {
+  it('member tests the listed device against the finding\'s members in one uncorrelated IN, never NULL; negated for false or notEquals', () => {
     const yes = render(memberField.compile('equals', true, args));
-    expect(yes.sql).toMatch(/^\(\("devices"\."id"::text \|\| '\/' \|\| "devices"\."org_id"::text\) = ANY \(ARRAY\(SELECT \(ffd\.device_id::text/);
+    expect(yes.sql).toMatch(/^coalesce\(\("devices"\."id", "devices"\."org_id"\) IN \(SELECT ffd\.device_id, ffd\.org_id FROM /);
+    expect(yes.sql).toMatch(/, false\)$/);
     expect(yes.sql).not.toContain(FLEET_FINDING_PROJECTION_ALIAS);
-    // Uncorrelated: the member keys never read the outer device.
-    expect(yes.sql.slice(yes.sql.indexOf('ARRAY('))).not.toContain('"devices"');
+    // Uncorrelated: the member rows never read the outer device.
+    expect(yes.sql.slice(yes.sql.indexOf(' IN ('))).not.toContain('"devices"');
     expectMemberRule(yes.sql);
-    expect(render(memberField.compile('equals', false, args)).sql).toMatch(/^NOT \(/);
-    expect(render(memberField.compile('notEquals', true, args)).sql).toMatch(/^NOT \(/);
-    expect(render(memberField.compile('notEquals', false, args)).sql).toMatch(/^\(\(/);
+    expect(render(memberField.compile('equals', false, args)).sql).toMatch(/^NOT coalesce\(/);
+    expect(render(memberField.compile('notEquals', true, args)).sql).toMatch(/^NOT coalesce\(/);
+    expect(render(memberField.compile('notEquals', false, args)).sql).toMatch(/^coalesce\(/);
   });
 
   it('sourceKind equals and in test the member row\'s source', () => {
     const equals = render(sourceKindField.compile('equals', 'log_correlation', args));
-    expect(equals.sql).toMatch(/AND ffd\.source_kind = \$\d+\)\)\)$/);
+    expect(equals.sql).toMatch(/AND ffd\.source_kind = \$\d+\), false\)$/);
     expect(equals.params).toEqual([FINDING, 'log_correlation']);
     const inList = render(sourceKindField.compile('in', ['log_correlation', 'device_reliability'], args));
-    expect(inList.sql).toMatch(/AND ffd\.source_kind IN \(\$\d+, \$\d+\)\)\)\)$/);
+    expect(inList.sql).toMatch(/AND ffd\.source_kind IN \(\$\d+, \$\d+\)\), false\)$/);
     expect(inList.params).toEqual([FINDING, 'log_correlation', 'device_reliability']);
   });
 

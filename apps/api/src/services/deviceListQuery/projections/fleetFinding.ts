@@ -23,11 +23,12 @@
  *   `fleetFinding.sourceKind`. A device that is not a member has no value and
  *   sorts last both ways.
  *
- * Filters and sort values read the finding's member rows once per statement:
- * each is an uncorrelated subquery (an InitPlan, run once) over the finding's
- * rows, keyed by device and organization, that every matching device is
- * tested against. Only the page's rows look their member row up by key, in
- * the lateral. So no statement looks a member row up once per matching device.
+ * Filters and sort values read the finding's member rows once per statement,
+ * as an uncorrelated subquery that every matching device is tested against: a
+ * hashed `IN` for the filters, a map from member key to value (an InitPlan)
+ * for the sort values. Only the page's rows look their member row up by key,
+ * in the lateral. So no statement looks a member row up once per matching
+ * device.
  *
  * Whether a device is a member comes from what it reports (metrics, event
  * logs, reliability), so both filter fields are device-reported.
@@ -64,13 +65,18 @@ function memberRows(args: DeviceListFleetFindingProjectionArgs, extra: SQL = sql
      WHERE ffd.finding_id = ${args.findingId}::uuid${extra}`;
 }
 
-/** A device and its organization as one text key, the key a member row is matched on. */
+/** A device and its organization as one text key, the sort map's key. */
 const memberKey = (deviceId: SQL, orgId: SQL): SQL => sql`(${deviceId}::text || '/' || ${orgId}::text)`;
 const memberRowKey = (): SQL => memberKey(sql`ffd.device_id`, sql`ffd.org_id`);
 
-/** The listed device's key is one of the finding's member keys (whose rows pass `extra`); never NULL. */
+/**
+ * The listed device is one of the finding's members (whose rows pass `extra`);
+ * never NULL. The `IN` sits inside `coalesce`, so Postgres keeps it a hashed
+ * SubPlan: the member rows are read once into a hash table that each device
+ * probes, never turned into a join that looks a device's row up per device.
+ */
 function memberOfListedDevice(args: DeviceListFleetFindingProjectionArgs, extra: SQL = sql``): SQL {
-  return sql`(${memberKey(sql`${devices.id}`, sql`${devices.orgId}`)} = ANY (ARRAY(SELECT ${memberRowKey()} ${memberRows(args, extra)})))`;
+  return sql`coalesce((${devices.id}, ${devices.orgId}) IN (SELECT ffd.device_id, ffd.org_id ${memberRows(args, extra)}), false)`;
 }
 
 function compileMember(operator: string, value: unknown, args: DeviceListFleetFindingProjectionArgs): SQL {
