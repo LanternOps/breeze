@@ -17,7 +17,7 @@ import { bulkInstallSchema } from './schemas';
 export const installRoutes = new Hono();
 
 type DeviceResult =
-  | { deviceId: string; outcome: 'queued'; jobId: string; patchCount: number }
+  | { deviceId: string; outcome: 'queued'; jobId: string; patchCount: number; enqueued: boolean }
   | { deviceId: string; outcome: 'skipped'; reason: BulkInstallSkipReason };
 
 // POST /patches/install - Install the approved pending patches on several
@@ -37,7 +37,7 @@ installRoutes.post(
     const auth = c.get('auth');
     const requested = [...new Set(c.req.valid('json').deviceIds.map((id) => id.toLowerCase()))];
 
-    const { accessSkips, plan, jobIds } = await withAuthDbAccessContext(auth, async () => {
+    const { plan, jobIds, results } = await withAuthDbAccessContext(auth, async () => {
       const access = await getDevicesWithOrgAndSiteCheck(c, requested, auth);
       const accessSkips = new Map<string, BulkInstallSkipReason>();
       const reachable: BulkInstallDevice[] = [];
@@ -49,10 +49,25 @@ installRoutes.post(
       }
       const plan = await planBulkPatchInstall(reachable);
       const jobIds = await insertBulkPatchInstallJobs(plan.jobs, auth.user.id);
-      return { accessSkips, plan, jobIds };
+
+      // Mapped inside the block: a device without a verdict is a fault, and
+      // throwing here rolls the jobs back instead of leaving them committed.
+      const jobIdByOrg = new Map(plan.jobs.map((job, i) => [job.orgId, jobIds[i]!]));
+      const verdictByDevice = new Map(plan.verdicts.map((verdict) => [verdict.deviceId, verdict]));
+      const results = requested.map((deviceId) => {
+        const accessSkip = accessSkips.get(deviceId);
+        if (accessSkip) return { deviceId, outcome: 'skipped' as const, reason: accessSkip };
+        const verdict = verdictByDevice.get(deviceId);
+        if (!verdict) throw new Error(`patches/install: no verdict for device ${deviceId}`);
+        if (verdict.outcome === 'skipped') return verdict;
+        return { deviceId, outcome: 'queued' as const, jobId: jobIdByOrg.get(verdict.orgId)!, patchCount: verdict.patchIds.length };
+      });
+      return { plan, jobIds, results };
     });
 
-    // Strictly after the block above committed the patch_jobs rows.
+    // Strictly after the block above committed the patch_jobs rows. A job that
+    // fails to enqueue stays `scheduled`; the scheduler's reconcile sweep
+    // re-queues such rows (patchJobExecutor.ts, selectStaleScheduledJobIds).
     const jobs = [];
     for (const [i, job] of plan.jobs.entries()) {
       const jobId = jobIds[i]!;
@@ -61,25 +76,19 @@ installRoutes.post(
         await enqueuePatchJob(jobId);
       } catch (err) {
         enqueued = false;
-        console.error(`[patches/install] Failed to enqueue patch job ${jobId}:`, err);
+        console.error('[patches/install] Failed to enqueue patch job', {
+          jobId, orgId: job.orgId, deviceCount: job.deviceIds.length, error: err instanceof Error ? err.message : String(err),
+        });
         captureException(err, c);
       }
       jobs.push({ jobId, orgId: job.orgId, deviceCount: job.deviceIds.length, patchCount: job.patchIds.length, enqueued });
     }
-
-    const jobIdByOrg = new Map(jobs.map((job) => [job.orgId, job.jobId]));
-    const verdictByDevice = new Map(plan.verdicts.map((verdict) => [verdict.deviceId, verdict]));
-    const results: DeviceResult[] = requested.map((deviceId) => {
-      const accessSkip = accessSkips.get(deviceId);
-      if (accessSkip) return { deviceId, outcome: 'skipped', reason: accessSkip };
-      const verdict = verdictByDevice.get(deviceId);
-      if (!verdict) throw new Error(`patches/install: no verdict for device ${deviceId}`);
-      if (verdict.outcome === 'skipped') return verdict;
-      return { deviceId, outcome: 'queued', jobId: jobIdByOrg.get(verdict.orgId)!, patchCount: verdict.patchIds.length };
-    });
+    const enqueuedByJob = new Map(jobs.map((job) => [job.jobId, job.enqueued]));
+    const deviceResults: DeviceResult[] = results.map((result) =>
+      result.outcome === 'queued' ? { ...result, enqueued: enqueuedByJob.get(result.jobId) ?? false } : result);
 
     const skippedCounts: Partial<Record<BulkInstallSkipReason, number>> = {};
-    for (const result of results) {
+    for (const result of deviceResults) {
       if (result.outcome === 'skipped') skippedCounts[result.reason] = (skippedCounts[result.reason] ?? 0) + 1;
     }
     for (const job of jobs) {
@@ -106,10 +115,10 @@ installRoutes.post(
       ...(jobs.length === 0
         ? { error: 'No approved pending patches to install on the selected devices' }
         : notStarted > 0
-          ? { error: `${notStarted} of ${jobs.length} patch jobs were created but could not be queued to run` }
+          ? { error: `${notStarted} of ${jobs.length} patch jobs were created but not started; the scheduler retries a job left scheduled` }
           : {}),
       jobs,
-      results,
+      results: deviceResults,
     });
   }
 );

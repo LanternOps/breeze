@@ -1042,6 +1042,47 @@ describe('PatchesPage', () => {
     expect(batches.flat()).toEqual(ids);
   });
 
+  it('a refused or unreachable batch counts its devices as not queued and the rest still go', async () => {
+    const FLEET = 1201;
+    const ids = Array.from({ length: FLEET }, (_, i) => `device-${i + 1}`);
+    let scanCall = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') return makeJsonResponse({ data: [] });
+      const page = /^\/devices\?limit=100&page=(\d+)$/.exec(url);
+      if (page) {
+        const n = Number(page[1]);
+        return makeJsonResponse({
+          data: ids.slice((n - 1) * 100, n * 100).map((id) => ({ id, hostname: id })),
+          pagination: { page: n, limit: 100, total: FLEET },
+        });
+      }
+      if (url === '/patches/scan') {
+        scanCall += 1;
+        if (scanCall === 1) return makeJsonResponse({ error: 'Scan refused for this batch' }, false, 403);
+        if (scanCall === 2) throw new Error('Network down');
+        const { deviceIds } = JSON.parse(String((init as RequestInit).body)) as { deviceIds: string[] };
+        return makeJsonResponse({ queuedCommandIds: deviceIds.map((id) => `cmd-${id}`), dispatchedCommandIds: [] });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<PatchesPage />);
+    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
+    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('confirm-fleet-action');
+    fireEvent.click(screen.getByTestId('confirm-fleet-action'));
+
+    await waitFor(() => expect(scanCall).toBe(3));
+    await waitFor(() => {
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'error',
+        message: expect.stringMatching(/201[\s\S]*1201[\s\S]*1000[\s\S]*Scan refused for this batch/),
+      }));
+    });
+  });
+
   it('uses singular "device" when exactly 1 device is queued for scan', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);

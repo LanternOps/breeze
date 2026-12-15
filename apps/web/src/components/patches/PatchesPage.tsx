@@ -741,11 +741,21 @@ export default function PatchesPage() {
       let refusal: string | null = null;
       for (let start = 0; start < deviceIds.length; start += PATCH_SCAN_MAX_DEVICES) {
         const batch = deviceIds.slice(start, start + PATCH_SCAN_MAX_DEVICES);
-        // runaction-exempt: aggregate/partial-success — explicit breakdown toast below
-        const scanRes = await fetchWithAuth('/patches/scan', {
-          method: 'POST',
-          body: JSON.stringify({ deviceIds: batch }),
-        });
+        let scanRes: Response;
+        try {
+          // runaction-exempt: aggregate/partial-success — explicit breakdown toast below
+          scanRes = await fetchWithAuth('/patches/scan', {
+            method: 'POST',
+            body: JSON.stringify({ deviceIds: batch }),
+          });
+        } catch (err) {
+          // A batch that never reached the server queued nothing; the batches
+          // already sent keep their counts and the next ones still go.
+          console.error('[patches] scan batch request failed', { batchSize: batch.length, err });
+          refusal ??= err instanceof Error && err.message ? err.message : t('patchesPage.scan.failedFallback');
+          failed += batch.length;
+          continue;
+        }
         if (scanRes.status === 401) { void navigateTo('/login', { replace: true }); return; }
 
         const scanBody = (await scanRes.json().catch(() => null)) as {
@@ -757,6 +767,7 @@ export default function PatchesPage() {
 
         if (!scanRes.ok || !scanBody) {
           // A refused batch queued nothing: its devices count as not queued.
+          console.error('[patches] scan batch refused', { status: scanRes.status, batchSize: batch.length });
           refusal ??= extractApiError(scanBody, t('patchesPage.scan.failedFallback'));
           failed += batch.length;
           continue;
@@ -778,6 +789,8 @@ export default function PatchesPage() {
       const shortfall = [
         failed > 0 ? t('patchesPage.scan.failedToQueue', { count: failed }) : null,
         skipped > 0 ? t('patchesPage.scan.skipped', { count: skipped }) : null,
+        // The server's reason for a refused batch, as it sent it.
+        refusal,
       ].filter(Boolean).join(', ');
 
       if (queued === 0) {

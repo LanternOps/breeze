@@ -18,16 +18,23 @@ import {
 } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import { assignUserToOrganization, assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
+import { withSystemDbAccessContext } from '../../db';
+import { planBulkPatchInstall } from '../../services/patchBulkInstall';
 import { insertDevices, listQuery, partnerCaller, orgCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
 
 // The enqueue is BullMQ; the job row must be committed and readable from
 // another connection by the time it is called.
 const enqueued = vi.hoisted(() => [] as Array<{ jobId: string; committed: boolean }>);
+const enqueueFailures = vi.hoisted(() => ({ remaining: 0 }));
 vi.mock('../../jobs/patchJobExecutor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../jobs/patchJobExecutor')>();
   return {
     ...actual,
     enqueuePatchJob: vi.fn(async (jobId: string) => {
+      if (enqueueFailures.remaining > 0) {
+        enqueueFailures.remaining -= 1;
+        throw new Error('queue unavailable');
+      }
       const { getTestDb: testDb } = await import('./setup');
       const { patchJobs: jobs } = await import('../../db/schema');
       const { eq: equals } = await import('drizzle-orm');
@@ -103,7 +110,8 @@ async function approve(partnerId: string, patchId: string, status: 'approved' | 
 interface InstallBody {
   success: boolean;
   jobs: Array<{ jobId: string; orgId: string; deviceCount: number; patchCount: number; enqueued: boolean }>;
-  results: Array<{ deviceId: string; outcome: 'queued' | 'skipped'; reason?: string; jobId?: string; patchCount?: number }>;
+  results: Array<{ deviceId: string; outcome: 'queued' | 'skipped'; reason?: string; jobId?: string; patchCount?: number; enqueued?: boolean }>;
+  error?: string;
 }
 
 async function install(caller: PatchCaller, deviceIds: string[]): Promise<InstallBody> {
@@ -121,6 +129,7 @@ async function jobsFor(ids: string[]) {
 
 beforeEach(() => {
   enqueued.length = 0;
+  enqueueFailures.remaining = 0;
 });
 
 describe('POST /patches/install', () => {
@@ -265,9 +274,59 @@ describe('POST /patches/install', () => {
     expect(outcomeOf(body, live!)).toMatchObject({ outcome: 'queued' });
   });
 
+  runDb('a job that fails to enqueue stays scheduled and its devices say so; the other organization\'s job still starts', async () => {
+    const f = await seedTwoPartners();
+    const [a1] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [b1] = await insertDevices([{ orgId: f.p1.orgB, siteId: f.p1.siteB1 }]);
+    const patchId = await catalogPatch();
+    await approve(f.p1.id, patchId);
+    await pending(a1!, f.p1.orgA, patchId);
+    await pending(b1!, f.p1.orgB, patchId);
+    enqueueFailures.remaining = 1;
+
+    const body = await install(await patchCaller({ partnerId: f.p1.id }), [a1!, b1!]);
+    expect(body.success).toBe(false);
+    expect(body.error).toMatch(/1 of 2/);
+    const failedJob = body.jobs.find((j) => !j.enqueued)!;
+    const startedJob = body.jobs.find((j) => j.enqueued)!;
+    expect(failedJob).toBeDefined();
+    expect(startedJob).toBeDefined();
+    expect(enqueued.map((e) => e.jobId)).toEqual([startedJob.jobId]);
+    const [row] = await jobsFor([failedJob.jobId]);
+    expect(row!.status).toBe('scheduled');
+    for (const result of body.results) {
+      expect(result.outcome).toBe('queued');
+      expect(result.enqueued, result.deviceId).toBe(result.jobId === startedJob.jobId);
+    }
+  });
+
+  runDb('approvals are read per partner: each organization\'s job names only its own partner\'s approved patches', async () => {
+    const f = await seedTwoPartners();
+    const [p1Device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [p2Device] = await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1 }]);
+    const [onlyP1, onlyP2] = [await catalogPatch(), await catalogPatch()];
+    await approve(f.p1.id, onlyP1);
+    await approve(f.p2.id, onlyP2);
+    for (const deviceId of [p1Device!]) { await pending(deviceId, f.p1.orgA, onlyP1); await pending(deviceId, f.p1.orgA, onlyP2); }
+    for (const deviceId of [p2Device!]) { await pending(deviceId, f.p2.orgC, onlyP1); await pending(deviceId, f.p2.orgC, onlyP2); }
+
+    // A system-scope plan spans both partners.
+    const plan = await withSystemDbAccessContext(() => planBulkPatchInstall([
+      { id: p1Device!, orgId: f.p1.orgA, status: 'online' },
+      { id: p2Device!, orgId: f.p2.orgC, status: 'online' },
+    ]));
+    const byOrg = new Map(plan.jobs.map((job) => [job.orgId, job]));
+    expect(byOrg.get(f.p1.orgA)!.patchIds).toEqual([onlyP1]);
+    expect(byOrg.get(f.p2.orgC)!.patchIds).toEqual([onlyP2]);
+  });
+
   runDb('a caller without devices:execute is refused before anything is read', async () => {
     const f = await seedTwoPartners();
     const [device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    // Installable, so a missing gate would create a job.
+    const patchId = await catalogPatch();
+    await approve(f.p1.id, patchId);
+    await pending(device!, f.p1.orgA, patchId);
     const readOnly = await patchCaller({ partnerId: f.p1.id, permissions: [{ resource: 'devices', action: 'read' }] });
     const res = await readOnly.post('/install', { deviceIds: [device] });
     expect(res.status).toBe(403);

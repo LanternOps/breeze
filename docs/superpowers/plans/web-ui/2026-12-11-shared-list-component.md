@@ -591,7 +591,7 @@ registry (`bulkSpecs()`, `DEVICE_ACTION_PERMISSIONS`, C4/C5 `DeviceActionId`) is
 id is a page-only id as resolving through C7: its limits come from `DEVICE_BULK_ACTIONS`, its permission
 from `DEVICE_PAGE_ACTION_PERMISSIONS` (`devices:execute`), ticked rows go to its own `run`, and "all
 matching" goes through the resolution, `MatchingConfirmDialog` and `onMatchingTargets(id, …)`. The bulk
-endpoints are `POST /patches/scan` (now at most 500 `deviceIds`) and `POST /patches/install`
+endpoints are `POST /patches/scan` (at most 500 `deviceIds`) and `POST /patches/install`
 (`{ deviceIds }`, one patch job per organization; see `services/patchBulkInstall.ts`).
 
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
