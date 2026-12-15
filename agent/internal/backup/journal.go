@@ -105,6 +105,8 @@ const journalFormatVersion = 2
 // single-goroutine upload loop.
 type snapshotJournal struct {
 	appendOnly bool
+	workspace  *fileSpool
+	replay     *journalSpool
 	file       *os.File
 	writer     *bufio.Writer
 	path       string
@@ -232,28 +234,37 @@ func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJ
 
 type journalMode int
 
-// H2: Production callers must not pass appendOnly until journal_verification.go
-// is reworked. The key is never in j.verifications, so clearVerification
-// returns early, no retraction line is written and retractsTrust is false.
-// recordVerification and recordDigestUpload still grow the maps, and
-// resumedBytesTotal reads 0.
+// Production callers must not pass appendOnly yet. In this mode verifications
+// and digest uploads are not held in memory: a retraction is written to the
+// journal, and resumed bytes come from the replay. Two things are still open:
+// clearVerification trusts the joined line its caller passes, and a caller
+// that passes only a key rescans the whole journal. Keep the production guard
+// (TestNoProductionAppendOnly) until every verifier passes the current joined
+// record. TestAppendOnlyOverwriteCrash covers the overwrite-then-crash case.
 const appendOnly journalMode = 1
 
 // openSnapshotJournalAt is openSnapshotJournal for a journal path the caller
 // holds the lock of.
 func openSnapshotJournalAt(path, identity string, maxAge time.Duration, mode ...journalMode) (*snapshotJournal, bool, error) {
-	only := len(mode) > 0 && mode[0] == appendOnly
-	j, resumed, err := openJournalFile(path, identity, maxAge, only)
-	if only && j != nil {
-		j.appendOnly = true
-		j.entries = nil
-		j.verifications = nil
+	if len(mode) == 0 || mode[0] != appendOnly {
+		return openJournalFile(path, identity, maxAge, nil)
 	}
-	return j, resumed, err
+	workspace, err := openWalkSpool(filepath.Dir(path), 0)
+	if err != nil {
+		return nil, false, err
+	}
+	j, resumed, err := openJournalFile(path, identity, maxAge, newJournalReplay(workspace.Dir, 0))
+	if err != nil || j == nil {
+		return nil, false, errors.Join(err, workspace.Close())
+	}
+	j.workspace = workspace
+	j.appendOnly = true
+	j.entries = nil
+	j.verifications = nil
+	return j, resumed, nil
 }
 
-func openJournalFile(path, identity string, maxAge time.Duration, only bool) (*snapshotJournal, bool, error) {
-
+func openJournalFile(path, identity string, maxAge time.Duration, builder *journalReplay) (*snapshotJournal, bool, error) {
 	// Refuse to trust anything at the journal path that isn't a regular file
 	// (symlink, directory, device node, ...). The helper runs as root/SYSTEM:
 	// following a planted symlink would let an attacker feed us a forged
@@ -269,10 +280,14 @@ func openJournalFile(path, identity string, maxAge time.Duration, only bool) (*s
 	}
 
 	var consume journalConsumer
-	if only {
-		consume = func(journalEntryLine, []byte, uint64) error { return nil }
+	if builder != nil {
+		consume = builder.add
 	}
 	read, readErr := scanJournal(path, consume)
+	// Never mistake a spool write failure for a corrupt input journal.
+	if builder != nil && builder.writeErr != nil {
+		return nil, false, builder.writeErr
+	}
 	if readErr == nil {
 		header := read.header
 		identityMatches := header.Identity == identity
@@ -293,6 +308,14 @@ func openJournalFile(path, identity string, maxAge time.Duration, only bool) (*s
 			return j, resumed, err
 		}
 		if identityMatches && time.Since(header.CreatedAt) <= maxAge {
+			var replay *journalSpool
+			if builder != nil {
+				var err error
+				replay, err = builder.finish(read)
+				if err != nil {
+					return nil, false, err
+				}
+			}
 			writable := true
 			if read.tornAt != noTornTail {
 				if repairErr := journalTailRepairFn(path, read.tornAt, header); repairErr != nil {
@@ -313,6 +336,9 @@ func openJournalFile(path, identity string, maxAge time.Duration, only bool) (*s
 			}
 			if openErr == nil {
 				var resumedBytes int64
+				if replay != nil {
+					resumedBytes = replay.resumedBytes
+				}
 				for _, entry := range read.entries {
 					resumedBytes += entry.Size
 				}
@@ -324,6 +350,7 @@ func openJournalFile(path, identity string, maxAge time.Duration, only bool) (*s
 					entries:           read.entries,
 					verifications:     read.verifications,
 					resumedBytesTotal: resumedBytes,
+					replay:            replay,
 					resumed:           true,
 					createdAt:         header.CreatedAt,
 					header:            header,
@@ -678,6 +705,7 @@ func (j *snapshotJournal) restartFreshWithID(snapshotID string) error {
 	j.createdAt = fresh.createdAt
 	j.entries = nil
 	j.verifications = nil
+	j.replay = nil
 	j.resumedBytesTotal = 0
 	j.resumed = false
 	j.continuedFromOtherJob = false
@@ -702,6 +730,7 @@ func (j *snapshotJournal) clearResumeState(snapshotID string) {
 	j.createdAt = j.header.CreatedAt
 	j.entries = nil
 	j.verifications = nil
+	j.replay = nil
 	j.resumedBytesTotal = 0
 	j.resumed = false
 	j.continuedFromOtherJob = false
@@ -998,6 +1027,7 @@ func (j *snapshotJournal) Complete() error {
 		return nil
 	}
 	defer j.lock.release()
+	defer j.closeWorkspace()
 	var closeErr error
 	if j.file != nil {
 		closeErr = j.file.Close()
@@ -1029,10 +1059,21 @@ func (j *snapshotJournal) Abandon() {
 		return
 	}
 	defer j.lock.release()
+	defer j.closeWorkspace()
 	if j.file == nil {
 		return
 	}
 	if err := j.file.Close(); err != nil {
 		slog.Warn("failed to close backup journal", "path", j.path, "error", err.Error())
+	}
+}
+
+func (j *snapshotJournal) closeWorkspace() {
+	if j.workspace != nil {
+		if err := j.workspace.Close(); err != nil {
+			slog.Warn("failed to close backup journal spool", "error", err.Error())
+		}
+		j.workspace = nil
+		j.replay = nil
 	}
 }

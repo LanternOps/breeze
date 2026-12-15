@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
@@ -107,6 +108,8 @@ func TestRunDamageAndLock(t *testing.T) {
 	}
 	if other, err := Open(dir); err == nil {
 		t.Fatalf("second open took live runs: %v", other)
+	} else if !errors.Is(err, ErrLockBusy) || err.Error() != "lock is held by another run" {
+		t.Fatalf("unclassified lock contention: %v", err)
 	}
 	names, err := filepath.Glob(filepath.Join(dir, runPrefix+"*"))
 	if err != nil || len(names) != 1 {
@@ -186,5 +189,108 @@ func TestStableCompaction(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRetainedBatchBudget(t *testing.T) {
+	d, err := Open(privateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	const budget = 4096
+	s := d.New(budget, bytesLess)
+	for range 128 {
+		if err := s.Add(make([]byte, 1, 16)); err != nil {
+			t.Fatal(err)
+		}
+		retained := cap(s.batch) * int(unsafe.Sizeof(record{}))
+		for _, r := range s.batch {
+			retained += cap(r.data)
+		}
+		if retained > budget {
+			t.Fatalf("batch retained %d bytes with a %d byte budget", retained, budget)
+		}
+	}
+	if !s.Spilled() {
+		t.Fatal("small records never spilled")
+	}
+}
+
+func TestRunDiskCharge(t *testing.T) {
+	const size = headerSize + 1
+	d, err := Open(privateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	d.free = func(string) (uint64, uint64, error) { return 1<<30 + size + 1, 2 << 30, nil }
+	s := d.New(100, bytesLess)
+	if err := s.Add(make([]byte, 1, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.runs) != 1 || s.runs[0].size != size {
+		t.Fatalf("want a single %d-byte run, got %v", size, s.runs)
+	}
+}
+
+func TestNestedMergeDescriptors(t *testing.T) {
+	d, err := Open(privateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := d.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	s := d.New(1, bytesLess)
+	for i := range 24 {
+		if err := s.Add(bytes.Repeat([]byte{byte(i)}, 33<<10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int {
+		fds, err := os.ReadDir("/dev/fd")
+		if err != nil {
+			t.Skipf("descriptor counts unavailable: %v", err)
+		}
+		return len(fds)
+	}
+	start := count()
+	var descend func(int) error
+	descend = func(depth int) error {
+		if depth == 0 {
+			if extra := count() - start; extra > MaxRuns {
+				t.Fatalf("nested merges retained %d descriptors", extra)
+			}
+			return nil
+		}
+		n := 0
+		err := s.Drain(func(b []byte) error {
+			n++
+			if !bytes.Equal(b, bytes.Repeat([]byte{byte(n - 1)}, 33<<10)) {
+				t.Fatalf("damaged record %d", n)
+			}
+			if n == 1 {
+				return descend(depth - 1)
+			}
+			return nil
+		})
+		if err == nil && n != 24 {
+			t.Fatalf("got %d records", n)
+		}
+		return err
+	}
+	if err := descend(4); err != nil {
+		t.Fatal(err)
 	}
 }

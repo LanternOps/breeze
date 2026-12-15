@@ -420,7 +420,7 @@ func TestSeedScaleWalk(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			sink := newWalkSink(workspace, 0)
+			sink := newWalkSink(workspace.Dir, 0)
 			after := measureWalkHeap(t, sink, root, count)
 			if count >= 2000000 && after > uint64(count)*64 {
 				t.Fatalf("AfterWalk %d > 64 B/file", after)
