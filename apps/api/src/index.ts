@@ -21,6 +21,7 @@ import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
 import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
+import { publicAuthPoolLane } from './middleware/poolLane';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
@@ -537,6 +538,13 @@ app.use('*', agentAdmission());
 // tunnel-site assertion. Runs after metrics/logging (they cover tunnel traffic)
 // and before every app header/CORS middleware (those skip tunnel surfaces).
 app.use('*', tunnelHostClassifier());
+// #8840: pre-auth sign-in routes (/api/v1/auth/*: login, refresh, MFA; public
+// SSO; portal login) take the interactive lane, sub-capped, so sign-in still
+// works while agent ingest saturates the DB pool. Authenticated routes get their lane from their
+// auth middleware; anything else is background (middleware/poolLane.ts).
+// After the classifier, because it matches on method + path only: on a tunnel
+// host those are the device's own paths, and they stay background.
+app.use('*', exceptTunnelSurface(publicAuthPoolLane()));
 
 // The tunnel-http proxy route (routes/tunnelHttp.ts) sets its own response
 // headers on every request — a restrictive sandboxed CSP that intentionally
