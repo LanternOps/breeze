@@ -38,6 +38,9 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'managementPosture.status',
+      'managementPosture.version',
+      'managementPosture.scannedAt',
       'fleetFinding.lastSeenAt',
       'fleetFinding.firstSeenAt',
       'fleetFinding.sourceKind',
@@ -48,7 +51,7 @@ describe('DEVICE_LIST_SORT', () => {
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
     expect(isDeviceListSortKey('fleetFinding.member')).toBe(false);
-    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x']) {
+    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x', 'managementPosture.detected', 'managementPosture']) {
       expect(isDeviceListSortKey(unknown)).toBe(false);
     }
   });

@@ -11,6 +11,7 @@ import {
   planDeviceMembershipChanges, readEvaluationDevice, schedulePeripheralMembershipChanges,
   type CandidateGroup, type EvaluationDevice,
 } from './deviceMembershipDiff';
+import { deferReferencingGroups } from './deviceMembershipReferences';
 import { beginStatusGroupEvaluation } from './statusGroupPresence';
 
 export { schedulePeripheralMembershipChanges };
@@ -275,14 +276,17 @@ async function countGroupMemberships(groupId: string): Promise<number> {
 
 /**
  * Plan every candidate first (no export lock), then write only when some
- * group's membership changes. See applyDeviceMembershipPlan for the locked part.
+ * group's membership changes. A plan that changes membership also defers the
+ * organization's groups whose rules reference a changing group (#13918), so
+ * they are evaluated after it is written. See applyDeviceMembershipPlan for
+ * the locked part.
  */
 async function evaluateDeviceCandidates(
   device: EvaluationDevice, candidates: readonly CandidateGroup[], opts: { collectFailures: boolean },
 ): Promise<MembershipUpdateSummary> {
   const plan = await planDeviceMembershipChanges(device, candidates, opts);
   if (!plan.changed) return { evaluatedGroups: plan.evaluatedGroups, added: 0, removed: 0 };
-  return applyDeviceMembershipPlan(plan, opts);
+  return applyDeviceMembershipPlan(await deferReferencingGroups(plan), opts);
 }
 
 /** Single-group compatibility entry point; never backfills device_groups. Same lock order as evaluateDeviceGroupMemberships. */
@@ -573,6 +577,11 @@ export async function pruneGroupMembershipsOutsideSite(
  *    this job's candidates (#13917);
  * 3. the read phase: every candidate's filter and one membership read, with no
  *    export lock and no write, so jobs of one organization overlap here;
+ *    when it finds a change, the org's groups whose rules reference a changing
+ *    group join the plan, with their shared keys TRIED, never waited for; a
+ *    miss rolls the job back, and the job waits for those keys in a
+ *    transaction of its own and evaluates again (deviceMembershipReferences.ts,
+ *    runDeviceGroupReevaluationJob, #13918);
  * 4. only when some group's membership changes: this device org's export lock,
  *    BEFORE any membership row (the order org merge and moveDeviceOrgInTransaction
  *    use), a recheck of the device and the planned groups, and the set-based

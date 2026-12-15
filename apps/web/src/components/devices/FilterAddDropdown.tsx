@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
-import { getAllFilterFields, fieldCategoryLabel } from './filterFields';
+import { fieldCategoryLabel } from './filterFields';
+import { useFilterFieldLookup } from './pageFilterFields';
 import { useCustomFieldDefinitionsStore } from '../../stores/customFieldDefinitions';
 import { useClickOutside } from '../../hooks/useClickOutside';
 
@@ -48,10 +49,11 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
   // module cache with no signal of its own, so useMemo needs a reactive
   // dependency to know when to recompute.
   const customFieldCount = useCustomFieldDefinitionsStore((s) => s.definitions.length);
+  const fieldLookup = useFilterFieldLookup();
   const hiddenKey = (hiddenFields ?? []).join('\u0000');
   const groups = useMemo(() => {
     const hidden = new Set(hiddenFields ?? []);
-    const allFields = getAllFilterFields().filter((f) => !hidden.has(f.key));
+    const allFields = fieldLookup.all().filter((f) => !hidden.has(f.key));
     const lcq = q.toLowerCase().trim();
     const filtered = lcq
       ? allFields.filter(f =>
@@ -65,7 +67,7 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
       byCat.set(f.category, list);
     }
     return Array.from(byCat.entries());
-  }, [q, customFieldCount, hiddenKey]);
+  }, [q, customFieldCount, hiddenKey, fieldLookup]);
 
   return (
     <div className="relative inline-block" ref={containerRef}>

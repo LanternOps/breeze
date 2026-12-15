@@ -3123,7 +3123,8 @@
       "software": "Software",
       "hierarchy": "Hierarchie",
       "computed": "Berechnet",
-      "custom": "Benutzerdefinierte Felder"
+      "custom": "Benutzerdefinierte Felder",
+      "patches": "Patch-Status"
     },
     "fields": {
       "hostname": "Hostname",
@@ -5746,7 +5747,8 @@
     "reload": "Neu laden",
     "updateConfirm": "Gruppe aktualisieren",
     "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
-    "updateFailed": "Die Gruppe konnte nicht aktualisiert werden"
+    "updateFailed": "Die Gruppe konnte nicht aktualisiert werden",
+    "saveAsGroupPageFields": "Dieser Filter verwendet Felder, die nur diese Liste lesen kann, und kann daher keine Gerätegruppe sein"
   },
   "deviceListV2": {
     "label": "Geräte",

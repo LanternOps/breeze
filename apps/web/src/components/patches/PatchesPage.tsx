@@ -1,5 +1,4 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
 import { usePermissions } from '../../lib/permissions';
 import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +9,7 @@ import PatchList, {
 import PatchDetailsDrawer from './PatchDetailsDrawer';
 import PatchApprovalModal, { type PatchApprovalAction } from './PatchApprovalModal';
 import PatchComplianceView from './PatchComplianceView';
+import { queuePatchScan } from './patchBulkRequests';
 import VendorUpdatesView from './VendorUpdatesView';
 import PatchJobsList from './PatchJobsList';
 import PatchJobDetail from './PatchJobDetail';
@@ -23,7 +23,6 @@ import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '../../lib/authScope';
 import { normalizePatch, normalizeRing } from './patchHelpers';
-import { extractApiError } from '@/lib/apiError';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -74,6 +73,8 @@ function parsePatchIdFromHash(hash: string): string | null {
 
 function setTabInHash(tab: TabKey) {
   if (typeof window === 'undefined') return;
+  // Already there: keep the hash, which holds the compliance list's filter, sort and page.
+  if (tab === 'compliance' && getTabFromHash() === 'compliance') return;
   const url = new URL(window.location.href);
   url.hash = tab === 'compliance' ? '' : tab;
   replaceUrl(url.toString());
@@ -92,8 +93,6 @@ function resolveTab(tab: TabKey, canManageRings: boolean): TabKey {
 }
 
 const DEVICE_SCAN_PAGE_LIMIT = 100;
-/** Most ids one POST /patches/scan takes (the server's cap). */
-const PATCH_SCAN_MAX_DEVICES = DEVICE_BULK_ACTIONS['patch-scan'].maxTargets;
 
 // Page size used when walking the patch catalog. 200 is MAX_PAGE_LIMIT in
 // apps/api/src/routes/patches/helpers.ts — the API clamps anything larger, so
@@ -723,105 +722,8 @@ export default function PatchesPage() {
     setPendingScan(null);
     setScanLoading(true);
     try {
-      // /patches/scan is an AGGREGATE / partial-success endpoint: a body
-      // `success:false` can still mean "most devices were queued", and skipped
-      // (missing / inaccessible) devices do NOT flip `success` at all. runAction's
-      // binary failure gate would either hide skipped devices behind a clean
-      // success toast (false negative) or collapse a partial result into a
-      // generic "Patch scan failed". Handle the per-device breakdown explicitly
-      // so the user always sees the true outcome. Documented runAction exception
-      // — see runActionAllowlist.ts / no-silent-mutations.test.ts.
-      // The server takes at most PATCH_SCAN_MAX_DEVICES ids per request, so a
-      // larger fleet is sent in batches and reported as one total.
-      const requested = deviceIds.length;
-      let queued = 0;
-      let dispatched = 0;
-      let failed = 0;
-      let skipped = 0;
-      let refusal: string | null = null;
-      for (let start = 0; start < deviceIds.length; start += PATCH_SCAN_MAX_DEVICES) {
-        const batch = deviceIds.slice(start, start + PATCH_SCAN_MAX_DEVICES);
-        let scanRes: Response;
-        try {
-          // runaction-exempt: aggregate/partial-success — explicit breakdown toast below
-          scanRes = await fetchWithAuth('/patches/scan', {
-            method: 'POST',
-            body: JSON.stringify({ deviceIds: batch }),
-          });
-        } catch (err) {
-          // A batch that never reached the server queued nothing; the batches
-          // already sent keep their counts and the next ones still go.
-          console.error('[patches] scan batch request failed', { batchSize: batch.length, err });
-          refusal ??= err instanceof Error && err.message ? err.message : t('patchesPage.scan.failedFallback');
-          failed += batch.length;
-          continue;
-        }
-        if (scanRes.status === 401) { void navigateTo('/login', { replace: true }); return; }
-
-        const scanBody = (await scanRes.json().catch(() => null)) as {
-          queuedCommandIds?: string[];
-          dispatchedCommandIds?: string[];
-          failedDeviceIds?: string[];
-          skipped?: { missingDeviceIds?: string[]; inaccessibleDeviceIds?: string[] };
-        } | null;
-
-        if (!scanRes.ok || !scanBody) {
-          // A refused batch queued nothing: its devices count as not queued.
-          console.error('[patches] scan batch refused', { status: scanRes.status, batchSize: batch.length });
-          refusal ??= extractApiError(scanBody, t('patchesPage.scan.failedFallback'));
-          failed += batch.length;
-          continue;
-        }
-        queued += Array.isArray(scanBody.queuedCommandIds) ? scanBody.queuedCommandIds.length : 0;
-        dispatched += Array.isArray(scanBody.dispatchedCommandIds) ? scanBody.dispatchedCommandIds.length : 0;
-        failed += Array.isArray(scanBody.failedDeviceIds) ? scanBody.failedDeviceIds.length : 0;
-        skipped +=
-          (scanBody.skipped?.missingDeviceIds?.length ?? 0) +
-          (scanBody.skipped?.inaccessibleDeviceIds?.length ?? 0);
-      }
-
-      if (refusal !== null && failed === requested) {
-        showToast({ message: refusal, type: 'error' });
-        return;
-      }
-
-      const noun = (n: number) => t(/* i18n-dynamic */ n === 1 ? 'patchesPage.scan.deviceOne' : 'patchesPage.scan.deviceMany');
-      const shortfall = [
-        failed > 0 ? t('patchesPage.scan.failedToQueue', { count: failed }) : null,
-        skipped > 0 ? t('patchesPage.scan.skipped', { count: skipped }) : null,
-        // The server's reason for a refused batch, as it sent it.
-        refusal,
-      ].filter(Boolean).join(', ');
-
-      if (queued === 0) {
-        // Nothing was queued — a genuine failure even though HTTP is 200.
-        showToast({
-          message: shortfall
-            ? t('patchesPage.scan.failedZeroWithShortfall', { requested, noun: noun(requested), shortfall })
-            : t('patchesPage.scan.failedZero', { requested, noun: noun(requested) }),
-          type: 'error',
-        });
-        return;
-      }
-
-      if (shortfall) {
-        // Partial — be explicit about what did NOT happen. The toast component
-        // has no "warning" variant; use error styling so a partial run is not
-        // mistaken for a clean success.
-        showToast({
-          message: t('patchesPage.scan.queuedPartial', { queued, requested, noun: noun(requested), shortfall }),
-          type: 'error',
-        });
-      } else {
-        showToast({
-          message: t('patchesPage.scan.queuedSuccess', {
-            queued,
-            noun: noun(queued),
-            dispatchSuffix: dispatched > 0 ? t('patchesPage.scan.dispatchedSuffix', { count: dispatched }) : '',
-          }),
-          type: 'success',
-        });
-      }
+      const outcome = await queuePatchScan(deviceIds, t);
+      if (outcome !== 'queued') return;
       await fetchPatches();
     } catch (err) {
       // The scan call above surfaces its own outcome and never throws; a 401
@@ -1147,7 +1049,7 @@ export default function PatchesPage() {
       )}
 
       {/* Compliance tab — merged device view with summary */}
-      {activeTab === 'compliance' && <PatchComplianceView ringId={selectedRingId} />}
+      {activeTab === 'compliance' && <PatchComplianceView ringId={selectedRingId} onOpenJob={setSelectedJobId} />}
 
       {/* Vendor updates tab: the fleet view of each maker's own update tool (#11074) */}
       {activeTab === 'vendor-updates' && vendorUpdatesEnabled && <VendorUpdatesView />}
