@@ -22,19 +22,19 @@ import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 import {
   jobRetentionDays,
-  parseBatchPauseEnv,
-  parsePositiveIntEnv,
+  PACING_BOUNDS,
+  parseBoundedIntEnv,
   pruneInCtidBatches,
   warnOnRetentionBacklog,
 } from './retentionBatch';
 
 const QUEUE_NAME = 'process-sample-retention';
 const LOG_PREFIX = '[ProcessSampleRetention]';
-const BATCH_SIZE = parsePositiveIntEnv(LOG_PREFIX, 'PROCESS_SAMPLE_RETENTION_BATCH_SIZE', 10_000);
+const BATCH_SIZE = parseBoundedIntEnv(LOG_PREFIX, 'PROCESS_SAMPLE_RETENTION_BATCH_SIZE', 10_000, PACING_BOUNDS.batchSize);
 /** Batches per run (10,000,000 rows at the defaults); a larger backlog drains over later runs. */
-const MAX_BATCHES = parsePositiveIntEnv(LOG_PREFIX, 'PROCESS_SAMPLE_RETENTION_MAX_BATCHES', 1_000);
+const MAX_BATCHES = parseBoundedIntEnv(LOG_PREFIX, 'PROCESS_SAMPLE_RETENTION_MAX_BATCHES', 1_000, PACING_BOUNDS.maxBatches);
 /** Wait between batches, with no connection held. 0 runs them back to back. */
-const BATCH_PAUSE_MS = parseBatchPauseEnv(LOG_PREFIX, 'PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS', 1_000);
+const BATCH_PAUSE_MS = parseBoundedIntEnv(LOG_PREFIX, 'PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS', 1_000, PACING_BOUNDS.pauseMs);
 /**
  * A run ends here and the next day's run continues. One day of samples from
  * 2,200 devices is 106 batches, so this keeps up at up to about 33 s a batch.

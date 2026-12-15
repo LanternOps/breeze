@@ -100,6 +100,8 @@ export interface BatchedPruneResult {
    * `hasMore` is then true.
    */
   stoppedBy?: 'time_budget' | 'shutdown';
+  /** Mean time per batch, pauses excluded. Set when the time budget ended the run. */
+  avgBatchMs?: number;
 }
 
 /** Pacing of one batched sweep. Leave everything out to run batches back to back. */
@@ -128,30 +130,44 @@ export function parsePositiveIntEnv(logPrefix: string, name: string, fallback: n
   return parsed;
 }
 
-/** The longest pause between batches an operator can set. */
-export const MAX_BATCH_PAUSE_MS = 60_000;
-
 /**
- * Read a `<NAME>_RETENTION_BATCH_PAUSE_MS` knob: whole milliseconds, where `0`
- * means no pause. Unset or empty takes the default; anything else that is not a
- * whole number warns and takes the default. A pause above `MAX_BATCH_PAUSE_MS`
- * is lowered to it with a warning, because a run that mostly waits cannot keep
- * up with the table it prunes.
+ * Read a whole-number knob that must lie in `min..max`. Unset or empty takes
+ * the default. Anything that is not plain digits, or is below `min`, warns and
+ * takes the default; a value above `max` is lowered to it with a warning.
+ *
+ * Stricter than `parsePositiveIntEnv`, whose `parseInt` reads `1e4` as 1 and
+ * `10k` as 10: with a pause between batches, a batch size of 1 is a job that
+ * deletes next to nothing.
  */
-export function parseBatchPauseEnv(logPrefix: string, name: string, fallback: number): number {
+export function parseBoundedIntEnv(
+  logPrefix: string,
+  name: string,
+  fallback: number,
+  { min, max }: { min: number; max: number },
+): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;
-  if (!/^\d+$/.test(raw)) {
-    console.warn(`${logPrefix} Invalid ${name}="${raw}", using default ${fallback}`);
+  const parsed = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!(parsed >= min)) {
+    console.warn(`${logPrefix} Invalid ${name}="${raw}" (expected a whole number from ${min} to ${max}), using default ${fallback}`);
     return fallback;
   }
-  const parsed = Number(raw);
-  if (parsed > MAX_BATCH_PAUSE_MS) {
-    console.warn(`${logPrefix} ${name}="${raw}" is above the maximum; using ${MAX_BATCH_PAUSE_MS}`);
-    return MAX_BATCH_PAUSE_MS;
+  if (parsed > max) {
+    console.warn(`${logPrefix} ${name}="${raw}" is above the maximum; using ${max}`);
+    return max;
   }
   return parsed;
 }
+
+/**
+ * Bounds for the pacing knobs of a paced sweep. The batch ceiling keeps one
+ * transaction short; the pause ceiling keeps a run from mostly waiting.
+ */
+export const PACING_BOUNDS = {
+  batchSize: { min: 1, max: 100_000 },
+  maxBatches: { min: 1, max: 100_000 },
+  pauseMs: { min: 0, max: 60_000 },
+} as const;
 
 /**
  * Resolve a retention window, falling back on anything that is not a usable
@@ -533,6 +549,8 @@ async function runCtidBatches(
 ): Promise<BatchedPruneResult> {
   const { pauseMs = 0, maxRunMs = Number.POSITIVE_INFINITY, signal } = pacing;
   const startedAt = performance.now();
+  let pausedMs = 0;
+  let avgBatchMs: number | undefined;
   let stoppedBy: BatchedPruneResult['stoppedBy'];
   let deleted = 0;
   let batches = 0;
@@ -560,13 +578,22 @@ async function runCtidBatches(
     if (lastBatchAffected < batchSize || batches >= maxBatches) break;
 
     // The batch above has committed: nothing is held during the pause.
-    if (performance.now() - startedAt + pauseMs >= maxRunMs) {
+    const elapsedMs = performance.now() - startedAt;
+    if (elapsedMs + pauseMs >= maxRunMs) {
       stoppedBy = 'time_budget';
+      avgBatchMs = Math.round((elapsedMs - pausedMs) / batches);
       break;
     }
-    if (pauseMs > 0) await pauseBetweenBatches(pauseMs, signal);
+    if (pauseMs > 0) {
+      await pauseBetweenBatches(pauseMs, signal);
+      pausedMs += performance.now() - startedAt - elapsedMs;
+    }
     if (signal?.aborted) {
       stoppedBy = 'shutdown';
+      console.log(
+        `[retentionBatch] ${what}: stopped after ${batches} batch(es) affecting ${deleted} rows because the process is ` +
+        'shutting down; the remainder is left for the next run',
+      );
       break;
     }
   }
@@ -576,6 +603,7 @@ async function runCtidBatches(
     batches,
     hasMore: lastBatchAffected >= batchSize,
     ...(stoppedBy ? { stoppedBy } : {}),
+    ...(avgBatchMs !== undefined ? { avgBatchMs } : {}),
   };
 }
 
@@ -628,7 +656,10 @@ export function warnOnRetentionBacklog(
   if (!result.hasMore || result.stoppedBy === 'shutdown') return;
   const scope = detail ? `${target} (${detail})` : target;
   const [stop, advice] = result.stoppedBy === 'time_budget'
-    ? [`Used the run's time budget after ${result.batches} batches`, 'shorten the pause between batches or raise the batch size']
+    ? [
+        `Used the run's time budget after ${result.batches} batches averaging ${result.avgBatchMs} ms`,
+        'find out why batches are slow (a missing timestamp index, a busy disk) or, if they are fast, shorten the pause',
+      ]
     : [`Hit the ${result.batches}-batch cap`, 'raise the batch-size / max-batches limits'];
   const message =
     `${logPrefix} ${stop} on ${scope} with rows still eligible ` +

@@ -59,8 +59,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 
 import {
   __resetBacklogCaptureThrottle,
-  MAX_BATCH_PAUSE_MS,
-  parseBatchPauseEnv,
+  parseBoundedIntEnv,
   pruneInCtidBatches,
   warnOnRetentionBacklog,
 } from './retentionBatch';
@@ -78,6 +77,9 @@ async function drive<T>(promise: Promise<T>): Promise<T> {
 const prune = (over: Partial<Parameters<typeof pruneInCtidBatches>[0]> = {}) => pruneInCtidBatches({
   table: 'device_metrics', where: sql`true`, batchSize: 10, maxBatches: 100, label: 'test', ...over,
 });
+
+// Every sweep test re-imports its module, which can be slow on a loaded host.
+vi.setConfig({ testTimeout: 30_000 });
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
 
@@ -144,7 +146,7 @@ describe('run time budget', () => {
     // Batches start at 0, 500, 1000; the next would start at 1500.
     const result = await drive(prune({ pauseMs: 100, maxRunMs: 1500 }));
 
-    expect(result).toEqual({ deleted: 30, batches: 3, hasMore: true, stoppedBy: 'time_budget' });
+    expect(result).toEqual({ deleted: 30, batches: 3, hasMore: true, stoppedBy: 'time_budget', avgBatchMs: 400 });
   });
 
   it('always runs one batch, so a budget smaller than a batch still makes progress', async () => {
@@ -160,10 +162,12 @@ describe('run time budget', () => {
   });
 
   it('warns that the time budget, not the batch cap, stopped the run', () => {
-    warnOnRetentionBacklog('[T]', 'device_metrics', { deleted: 30, batches: 3, hasMore: true, stoppedBy: 'time_budget' });
+    warnOnRetentionBacklog('[T]', 'device_metrics', { deleted: 30, batches: 3, hasMore: true, stoppedBy: 'time_budget', avgBatchMs: 24_000 });
     const message = String(warnSpy.mock.calls[0]?.[0]);
     expect(message).toContain('time budget');
     expect(message).not.toContain('batch cap');
+    // Slow batches and a long pause need different fixes; the number tells them apart.
+    expect(message).toContain('24000 ms');
     expect(captureMessageMock).toHaveBeenCalledTimes(1);
   });
 
@@ -190,14 +194,27 @@ describe('stopping for shutdown', () => {
     warnOnRetentionBacklog('[T]', 'device_metrics', result);
     expect(warnSpy).not.toHaveBeenCalled();
     expect(captureMessageMock).not.toHaveBeenCalled();
+    // The only trace of rows left behind on purpose.
+    expect(vi.mocked(console.log).mock.calls.flat().join(' ')).toMatch(/device_metrics.*shut/);
+  });
+
+  it('does not start the pause when the abort arrives during a batch', async () => {
+    const stop = new AbortController();
+    executeMock.mockImplementation(async () => { stop.abort(); return { rowCount: 10 }; });
+    const t0 = Date.now();
+
+    const result = await drive(prune({ pauseMs: 60_000, signal: stop.signal }));
+
+    expect(Date.now()).toBe(t0);
+    expect(result).toMatchObject({ batches: 1, stoppedBy: 'shutdown' });
   });
 });
 
-describe('parseBatchPauseEnv', () => {
+describe('parseBoundedIntEnv', () => {
   const NAME = 'DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS';
-  const read = (raw: string | undefined) => {
+  const read = (raw: string | undefined, min = 0) => {
     if (raw !== undefined) vi.stubEnv(NAME, raw);
-    return parseBatchPauseEnv('[T]', NAME, 1_000);
+    return parseBoundedIntEnv('[T]', NAME, 1_000, { min, max: 60_000 });
   };
 
   it.each([['0', 0], ['250', 250], [' 250 ', 250]])('reads %o as %d', (raw, expected) => {
@@ -210,13 +227,19 @@ describe('parseBatchPauseEnv', () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  it.each(['-5', 'fast', '1.5', '5s', 'NaN'])('uses the default and warns for %o', (raw) => {
+  // parseInt would read 1e4 as 1 and 10k as 10: a job that deletes next to nothing.
+  it.each(['-5', 'fast', '1.5', '5s', 'NaN', '1e4', '10k', '10_000'])('uses the default and warns for %o', (raw) => {
     expect(read(raw)).toBe(1_000);
     expect(String(warnSpy.mock.calls[0]?.[0])).toContain(NAME);
   });
 
-  it('lowers a pause above the maximum, and says so', () => {
-    expect(read('99999999999')).toBe(MAX_BATCH_PAUSE_MS);
+  it('uses the default and warns below the minimum', () => {
+    expect(read('0', 1)).toBe(1_000);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('lowers a value above the maximum, and says so', () => {
+    expect(read('99999999999')).toBe(60_000);
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 });
@@ -233,6 +256,8 @@ type Sweep = {
    * so at most 600/25 = 24 s and 600/15 = 40 s each.
    */
   slowBatchMs: number;
+  /** Batches that fit in one run at `slowBatchMs`: the run's time budget. */
+  slowBatchesPerRun: number;
   load: () => Promise<{ create: () => unknown; shutdown: () => Promise<void> }>;
 };
 
@@ -243,6 +268,7 @@ const SWEEPS: Sweep[] = [
     envPrefix: 'DEVICE_METRICS_RETENTION',
     rowsPerDevicePerDay: 1_440, // one a minute
     slowBatchMs: 40_000,
+    slowBatchesPerRun: 44, // 30 min / 41 s, rounded up
     load: async () => {
       const m = await import('./deviceMetricsRetention');
       return { create: m.createDeviceMetricsRetentionWorker, shutdown: m.shutdownDeviceMetricsRetention };
@@ -254,6 +280,7 @@ const SWEEPS: Sweep[] = [
     envPrefix: 'PROCESS_SAMPLE_RETENTION',
     rowsPerDevicePerDay: 480, // one every 180 s
     slowBatchMs: 24_000,
+    slowBatchesPerRun: 144, // 60 min / 25 s
     load: async () => {
       const m = await import('./processSampleRetention');
       return { create: m.createProcessSampleRetentionWorker, shutdown: m.shutdownProcessSampleRetention };
@@ -283,17 +310,17 @@ describe.each(SWEEPS)('$name sweep', (sweep) => {
   });
 
   it('falls back to the defaults on unusable values', async () => {
-    vi.stubEnv(`${sweep.envPrefix}_BATCH_SIZE`, '0');
+    vi.stubEnv(`${sweep.envPrefix}_BATCH_SIZE`, '1e4');
     vi.stubEnv(`${sweep.envPrefix}_MAX_BATCHES`, 'lots');
     vi.stubEnv(`${sweep.envPrefix}_BATCH_PAUSE_MS`, '-1');
     const run = await processor();
-    executeMock.mockResolvedValueOnce({ rowCount: 10_000 }).mockResolvedValueOnce({ rowCount: 0 });
+    executeMock.mockResolvedValue({ rowCount: 10_000 });
     const t0 = Date.now();
 
     const result = await drive(run({ data: {} }));
 
-    expect(result).toMatchObject({ deleted: 10_000, batches: 2, hasMore: false });
-    expect(Date.now() - t0).toBe(1_000);
+    expect(result).toMatchObject({ deleted: 10_000_000, batches: 1_000, hasMore: true });
+    expect(Date.now() - t0).toBe(999 * 1_000);
     expect(new PgDialect().sqlToQuery(executeMock.mock.calls[0]![0]).params).toContain(10_000);
   });
 
@@ -309,6 +336,18 @@ describe.each(SWEEPS)('$name sweep', (sweep) => {
 
     expect(Date.now() - t0).toBe(2_500);
     expect(result).toMatchObject({ batches: 3, hasMore: true });
+    // Device metrics leaves a follow-up in Redis for the next process to run.
+    // Process samples has no chain: the next nightly run continues.
+    expect(addMock).toHaveBeenCalledTimes(sweep.queue === 'device-metrics-retention' ? 1 : 0);
+  });
+
+  it('ends a slow run at its time budget', async () => {
+    const run = await processor();
+    executeMock.mockImplementation(async () => { await sleep(sweep.slowBatchMs); return { rowCount: 10_000 }; });
+
+    const result = await drive(run({ data: {} }));
+
+    expect(result).toMatchObject({ batches: sweep.slowBatchesPerRun, hasMore: true });
   });
 
   // The statement that decides which rows go. Frozen from the version before

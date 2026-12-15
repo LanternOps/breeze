@@ -35,19 +35,19 @@ import { attachWorkerObservability } from './workerObservability';
 import {
   jobRetentionDays,
   nextRetentionFollowUp,
-  parseBatchPauseEnv,
-  parsePositiveIntEnv,
+  PACING_BOUNDS,
+  parseBoundedIntEnv,
   pruneInCtidBatches,
   warnOnRetentionBacklog,
 } from './retentionBatch';
 
 const QUEUE_NAME = 'device-metrics-retention';
 const LOG_PREFIX = '[DeviceMetricsRetention]';
-const BATCH_SIZE = parsePositiveIntEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_BATCH_SIZE', 10_000);
+const BATCH_SIZE = parseBoundedIntEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_BATCH_SIZE', 10_000, PACING_BOUNDS.batchSize);
 /** Batches per run (10,000,000 rows at the defaults); a larger backlog drains over later runs. */
-const MAX_BATCHES = parsePositiveIntEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_MAX_BATCHES', 1_000);
+const MAX_BATCHES = parseBoundedIntEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_MAX_BATCHES', 1_000, PACING_BOUNDS.maxBatches);
 /** Wait between batches, with no connection held. 0 runs them back to back. */
-const BATCH_PAUSE_MS = parseBatchPauseEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS', 1_000);
+const BATCH_PAUSE_MS = parseBoundedIntEnv(LOG_PREFIX, 'DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS', 1_000, PACING_BOUNDS.pauseMs);
 /**
  * A run ends here and a follow-up run continues. Short enough that a full chain
  * (24 runs with FOLLOW_UP_DELAY_MS between them) ends before the next scheduled run.
