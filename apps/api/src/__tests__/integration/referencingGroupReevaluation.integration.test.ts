@@ -29,8 +29,9 @@
  *   9. A field candidate whose answer changes and that references a group
  *      added by reference is deferred with it: its read-phase answer is not
  *      written. Also when the plan is stale under the export lock, when
- *      another group references that candidate, and when the candidate and
- *      the reached group form a stored cycle.
+ *      another group references that candidate, when the candidate and
+ *      the reached group form a stored cycle, when the group is reached two
+ *      references away, and when the walk stops at MAX_DEPENDENT_GROUP_WALK.
  * The keys a job holds for the groups it adds, and saves interleaved with it,
  * are covered in deviceGroupSaveJobOrdering.integration.test.ts.
  */
@@ -277,6 +278,48 @@ describe('groups that reference a group follow its membership changes (#13918)',
     // R joins through A; C, evaluated after R, then misses.
     expect(await memberships(deviceId, [a, r, c])).toEqual(new Set([a, r]));
   }, 30_000);
+
+  runDb('a changed field candidate that references a group reached two references away is deferred after it', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    const r1 = await seedGroup({ orgId }, memberOf(a));
+    const r2 = await seedGroup({ orgId }, memberOf(r1));
+    const c = await seedGroup({ orgId }, srvNotMemberOf(r2));
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [a, r1, r2, c])).toEqual(new Set([a, r1, r2]));
+  }, 30_000);
+
+  runDb(`a changed field candidate is deferred after a reached group when more than ${MAX_DEPENDENT_GROUP_WALK} groups reference the changed one`, async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    // One more group than the bound references A, so the walk stops while
+    // groups it reached are still to be scanned for the groups that reference them.
+    const fan: string[] = [];
+    for (let i = 0; i <= MAX_DEPENDENT_GROUP_WALK; i++) fan.push(await seedGroup({ orgId }, memberOf(a)));
+    // C misses when the device is in either of two of them: at least one is reached.
+    const c = await seedGroup({ orgId }, {
+      operator: 'AND',
+      conditions: [...HOSTNAME_SRV.conditions,
+        { field: 'groupId', operator: 'notEquals', value: fan[0]! },
+        { field: 'groupId', operator: 'notEquals', value: fan[1]! }],
+    });
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    const joined = await memberships(deviceId, [a, ...fan, c]);
+    expect(joined.has(a)).toBe(true);
+    expect(joined.has(fan[0]!) || joined.has(fan[1]!)).toBe(true);
+    expect(fan.filter((id) => joined.has(id))).toHaveLength(MAX_DEPENDENT_GROUP_WALK);
+    expect(joined.has(c)).toBe(false);
+    expect(warn.mock.calls.some(([message]) => String(message).includes(deviceId))).toBe(true);
+  }, 120_000);
 
   runDb(`a chain of ${MAX_DEPENDENT_GROUP_WALK} referencing groups follows in one job; one past the bound does not`, async () => {
     const env = await setupTestEnvironment();

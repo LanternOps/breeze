@@ -123,9 +123,11 @@ async function walkReferencingGroups(plan: DeviceMembershipPlan): Promise<Refere
   // either way. A changed candidate referencing another start was already
   // deferred by the read phase, which places it after that start, except in
   // a stored cycle among candidates, where the read phase's order stands.
+  // Past the bound no group is added, but every group already reached is
+  // still scanned for such candidates: it is deferred either way.
   const changed = new Set(plan.differing);
   const moved: string[] = [];
-  const result = (more: boolean): ReferenceWalk => ({ reached: [...reached, ...moved], rows: rules, more });
+  let more = false;
   for (let i = 0; i < queue.length; i++) {
     const fromStart = i < starts.length;
     for (const next of referencedBy.get(queue[i]!) ?? []) {
@@ -134,13 +136,16 @@ async function walkReferencingGroups(plan: DeviceMembershipPlan): Promise<Refere
         continue;
       }
       if (seen.has(next)) continue;
-      if (reached.length === MAX_DEPENDENT_GROUP_WALK) return result(true);
+      if (reached.length === MAX_DEPENDENT_GROUP_WALK) {
+        more = true;
+        continue;
+      }
       seen.add(next);
       reached.push(next);
       queue.push(next);
     }
   }
-  return result(false);
+  return { reached: [...reached, ...moved], rows: rules, more };
 }
 
 /**
