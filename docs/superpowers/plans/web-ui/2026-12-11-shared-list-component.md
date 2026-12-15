@@ -582,6 +582,18 @@ for filters and groups the user can read. Projection filter fields count when th
 `projections/compile.ts` returns only the leaf compilers today, so W3a1 makes it also return the flag
 of each projection field the filter uses.
 
+**W6a2 as built (#14080, additive).** `DeviceBulkActionId` gains `patch-scan` and `patch-install`
+(agent class, decommissioned skipped, `matching: true`, 500 each, pinned by
+`deviceBulkActions.parity.test.ts` to `PATCH_SCAN_MAX_DEVICES` and `PATCH_INSTALL_MAX_DEVICES` in
+`routes/patches/schemas.ts`). They are **page-only** (`DEVICE_PAGE_BULK_ACTION_IDS`): the web standard
+registry (`bulkSpecs()`, `DEVICE_ACTION_PERMISSIONS`, C4/C5 `DeviceActionId`) is keyed by
+`DeviceStandardBulkActionId` and never offers them, and `DeviceListView` treats a `pageActions` entry whose
+id is a page-only id as resolving through C7: its limits come from `DEVICE_BULK_ACTIONS`, its permission
+from `DEVICE_PAGE_ACTION_PERMISSIONS` (`devices:execute`), ticked rows go to its own `run`, and "all
+matching" goes through the resolution, `MatchingConfirmDialog` and `onMatchingTargets(id, …)`. The bulk
+endpoints are `POST /patches/scan` (at most 500 `deviceIds`) and `POST /patches/install`
+(`{ deviceIds }`, one patch job per organization; see `services/patchBulkInstall.ts`).
+
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
 most 10,001 rows inside the request's RLS transaction; more than 10,000 is 422 `EXPORT_TOO_LARGE`

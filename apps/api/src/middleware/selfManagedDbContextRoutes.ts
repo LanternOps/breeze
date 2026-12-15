@@ -716,6 +716,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // writes the job row(s) in a short withAuthDbAccessContext block and
   // enqueues each one strictly after that block commits.
   { method: 'POST', pattern: /^\/api\/v1\/configuration-policies\/[^/]+\/patch-job\/?$/ },
+  // Bulk patch install (#13852 W6a2): the same shape for the patch jobs it
+  // writes, one per organization, each enqueued strictly after the block that
+  // wrote it commits.
+  { method: 'POST', pattern: /^\/api\/v1\/patches\/install\/?$/ },
   // #6593 — Gmail inbound connect. createGmailConnection reads the org + Google
   // Workspace credential in short withSystemDbAccessContext blocks, then makes a
   // domain-wide-delegation probe to Google (Gmail history + OpenID identity, a

@@ -1153,6 +1153,7 @@
       "partner_service_principal": "Partner-Dienstprinzipal",
       "partner_service_principal_key": "Partner-Dienstprinzipal-Geheimnis",
       "patch": "Patch",
+      "patch_job": "Patch-Auftrag",
       "patch_compliance_report": "Patch-Compliance-Bericht",
       "pax8_company_mapping": "Pax8-Unternehmenszuordnung",
       "pax8_integration": "Pax8-Integration",

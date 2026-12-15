@@ -9,6 +9,10 @@
  *   a column the class cannot sort by loses its sort control with the reason.
  * - A `preset` is a locked filter ANDed with the user's (preset first), shown
  *   as a chip, with an "Open in Devices" link that carries both.
+ * - A
+ *   page action whose id is a page-only bulk action id (`patch-scan`,
+ *   `patch-install`) takes that id's limits from `DEVICE_BULK_ACTIONS` and
+ *   resolves an "all matching" selection on the server like a standard action.
  * - Actions are W2b's registry; `run` hands the page's handler the ticked rows.
  *   `pageActions` are added after the standard ones and cannot replace one.
  * - `staticRows` (spec §3.2 `staticSource`): a list bounded by construction and
@@ -25,7 +29,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed, isDevicePageBulkActionId } from '@breeze/shared';
 import type {
   DeviceBulkActionId,
   DeviceListClass,
@@ -58,7 +62,7 @@ import { DeviceClassSegment } from '../DeviceClassSegment';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from '../DeviceFilterToolbar';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
-import { buildDeviceActions, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
+import { buildDeviceActions, devicePageActionPermission, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
 import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
 import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportColumns } from './deviceListExport';
 import { isMatchingBulkAction, preflightMatchingTargets, resolveMatchingTargets } from './deviceListTargets';
@@ -155,7 +159,12 @@ export interface DeviceListViewProps {
    * here. Without it an action on such a selection only says it is not available.
    */
   onMatchingTargets?: DeviceMatchingHandler;
-  /** Page-specific actions, added after the standard ones. An id the standard set uses is ignored. */
+  /**
+   * Page-specific actions, added after the standard ones. An id the standard set uses is ignored.
+   * One whose id is a page-only bulk action id (`DEVICE_PAGE_BULK_ACTION_IDS`) runs on ticked
+   * rows through its own `run`, and on "all matching" through the server's resolution, the
+   * confirmation and `onMatchingTargets`, with the limits of `DEVICE_BULK_ACTIONS`.
+   */
   pageActions?: DeviceAction[];
   /** `ENABLE_ENDPOINT_MESSAGING`. */
   messagingEnabled: boolean;
@@ -542,11 +551,30 @@ export function DeviceListView(props: DeviceListViewProps) {
     const standard = buildDeviceActions({ t, can, handlers: wrapped, messagingEnabled });
     for (const action of standard) byId.set(action.id, action);
     const taken = new Set<string>(standard.map((a) => a.id));
-    const extra = (pageActions ?? []).filter((a) => {
-      if (!taken.has(a.id)) return true;
-      if (import.meta.env.DEV) console.warn(`[devices] page action "${a.id}" uses a standard action's id and is ignored.`);
-      return false;
-    });
+    const extra = (pageActions ?? [])
+      .filter((a) => {
+        if (!taken.has(a.id)) return true;
+        if (import.meta.env.DEV) console.warn(`[devices] page action "${a.id}" uses a standard action's id and is ignored.`);
+        return false;
+      })
+      .map((a): DeviceAction => {
+        if (!isDevicePageBulkActionId(a.id)) return a;
+        const { sameOrg: _sameOrg, ...rest } = a;
+        const limits = DEVICE_BULK_ACTIONS[a.id];
+        const action: DeviceAction = {
+          ...rest,
+          permission: devicePageActionPermission(a.id),
+          minTargets: limits.minTargets,
+          maxTargets: limits.maxTargets,
+          matching: limits.matching,
+          ...(limits.sameOrg ? { sameOrg: true } : {}),
+          run: async (targets) => {
+            if (targets.mode === 'ids') return a.run(targets);
+            await resolveMatchingRef.current(action, targets.query, targets.excluded);
+          },
+        };
+        return action;
+      });
     return [...standard, ...extra];
     // `can` is rebuilt every render; `permissions` is what it reads.
   }, [t, permissions, handlerKey, messagingEnabled, pageActions]);

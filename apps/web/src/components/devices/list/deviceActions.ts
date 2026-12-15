@@ -28,8 +28,11 @@
  */
 import {
   DEVICE_BULK_ACTIONS,
+  DEVICE_STANDARD_BULK_ACTION_IDS,
   type DeviceBulkActionId,
   type DeviceListQuery,
+  type DevicePageBulkActionId,
+  type DeviceStandardBulkActionId,
   type DeviceRowClass,
   type PermissionAction,
   type PermissionResource,
@@ -67,7 +70,10 @@ import {
 export const START_CHAT_ACTION_ID = 'start-chat';
 const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', START_CHAT_ACTION_ID, 'edit-details'] as const;
 export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
-export type DeviceActionId = DeviceBulkActionId | RowOnlyDeviceActionId;
+// The page-only bulk actions (patch scan and install, `DEVICE_PAGE_BULK_ACTION_IDS`)
+// are not in this registry: the page that offers them passes them to
+// `DeviceListView` as `pageActions`.
+export type DeviceActionId = DeviceStandardBulkActionId | RowOnlyDeviceActionId;
 export type DeviceAction = ObjectAction<DeviceRow, DeviceListQuery>;
 export type DeviceActionHandler = (targets: ActionTargets<DeviceListQuery>) => Promise<void>;
 
@@ -89,7 +95,7 @@ export interface DeviceActionOptions {
   messagingEnabled: boolean;
 }
 
-const BULK_ACTION_IDS = Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[];
+const BULK_ACTION_IDS = DEVICE_STANDARD_BULK_ACTION_IDS;
 
 /** The actions the device record page reads from this registry (the `record` surface). */
 export const DEVICE_RECORD_ACTION_IDS: readonly DeviceActionId[] = [
@@ -110,7 +116,7 @@ export const DEVICE_RECORD_ACTION_IDS: readonly DeviceActionId[] = [
 ];
 const RECORD_IDS: ReadonlySet<string> = new Set(DEVICE_RECORD_ACTION_IDS);
 
-function withRecord(id: DeviceBulkActionId, surfaces: DeviceAction['surfaces']): DeviceAction['surfaces'] {
+function withRecord(id: DeviceStandardBulkActionId, surfaces: DeviceAction['surfaces']): DeviceAction['surfaces'] {
   return RECORD_IDS.has(id) ? [...surfaces, 'record'] : surfaces;
 }
 
@@ -160,6 +166,24 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   edit: { resource: 'devices', action: 'write' },
 };
 
+/**
+ * The permission each page-only bulk action's API route requires (UX gate; the
+ * API re-checks): POST /patches/scan and POST /patches/install.
+ */
+export const DEVICE_PAGE_ACTION_PERMISSIONS: Record<
+  DevicePageBulkActionId,
+  { resource: PermissionResource; action: PermissionAction }
+> = {
+  'patch-scan': { resource: 'devices', action: 'execute' },
+  'patch-install': { resource: 'devices', action: 'execute' },
+};
+
+/** `resource:action` of a page-only bulk action, as `ObjectAction.permission` names it. */
+export function devicePageActionPermission(id: DevicePageBulkActionId): string {
+  const p = DEVICE_PAGE_ACTION_PERMISSIONS[id];
+  return `${p.resource}:${p.action}`;
+}
+
 /** `resource:action`, the form `ObjectAction.permission` and `ListContext.permissions` use. */
 export function deviceActionPermission(id: DeviceActionId): string {
   const p = DEVICE_ACTION_PERMISSIONS[id];
@@ -175,6 +199,9 @@ export function deviceListPermissions(can: Can): ReadonlySet<string> {
   for (const id of DEVICE_ACTION_IDS) {
     const p = DEVICE_ACTION_PERMISSIONS[id];
     if (can(p.resource, p.action)) set.add(deviceActionPermission(id));
+  }
+  for (const [id, p] of Object.entries(DEVICE_PAGE_ACTION_PERMISSIONS) as Array<[DevicePageBulkActionId, typeof DEVICE_PAGE_ACTION_PERMISSIONS[DevicePageBulkActionId]]>) {
+    if (can(p.resource, p.action)) set.add(devicePageActionPermission(id));
   }
   return set;
 }
@@ -293,7 +320,7 @@ interface Spec {
   primary?: boolean;
 }
 
-function bulkEligibility(id: DeviceBulkActionId, t: DeviceTranslation): (facts: RowFacts) => Verdict {
+function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): (facts: RowFacts) => Verdict {
   const classes: readonly DeviceRowClass[] = DEVICE_BULK_ACTIONS[id].classes;
   const gid = gatingActionId(id);
   const classReason = classes.includes('agent')
@@ -327,7 +354,7 @@ function bulkEligibility(id: DeviceBulkActionId, t: DeviceTranslation): (facts: 
 const isAgent = (row: DeviceMenuFacts) => row.class === 'agent';
 const isRemoved = (row: DeviceMenuFacts) => row.status === 'decommissioned';
 
-function bulkSpecs(t: DeviceTranslation): Record<DeviceBulkActionId, Spec> {
+function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spec> {
   const bulk: DeviceAction['surfaces'] = ['bulk'];
   const rowAndBulk: DeviceAction['surfaces'] = ['row', 'bulk'];
   return {
@@ -389,7 +416,7 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceBulkActionId, Spec> {
 }
 
 /** Destructive confirm: the commands that fire at once on the whole selection, plus the removals. */
-function confirmFor(id: DeviceBulkActionId): DeviceAction['confirm'] {
+function confirmFor(id: DeviceStandardBulkActionId): DeviceAction['confirm'] {
   if (CONFIRM_REQUIRED_BULK_COMMANDS.has(gatingActionId(id))) return 'destructive';
   return id === 'decommission' || id === 'permanent-delete' ? 'destructive' : 'none';
 }
@@ -496,11 +523,11 @@ function deploySoftwareHandoff(t: DeviceTranslation): DeviceActionHandler {
  * other action keeps its registry order in the menu, with the ones that ask
  * for a destructive confirmation (power commands, removals) grouped last.
  */
-const INLINE_BULK_IDS: readonly DeviceBulkActionId[] = ['run-script', 'add-to-group', 'move-site'];
+const INLINE_BULK_IDS: readonly DeviceStandardBulkActionId[] = ['run-script', 'add-to-group', 'move-site'];
 
 function placeBulkActions(actions: RegistryAction[]): RegistryAction[] {
   const rank = (a: DeviceAction): number => {
-    const inline = INLINE_BULK_IDS.indexOf(a.id as DeviceBulkActionId);
+    const inline = INLINE_BULK_IDS.indexOf(a.id as DeviceStandardBulkActionId);
     if (inline >= 0) return inline;
     return a.confirm === 'destructive' ? INLINE_BULK_IDS.length + 2 : INLINE_BULK_IDS.length + 1;
   };

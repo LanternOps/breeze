@@ -1153,6 +1153,7 @@
       "partner_service_principal": "İş ortağı hizmet sorumlusu",
       "partner_service_principal_key": "İş ortağı hizmet sorumlusu gizli anahtarı",
       "patch": "Yama",
+      "patch_job": "Yama işi",
       "patch_compliance_report": "Yama uyumluluk raporu",
       "pax8_company_mapping": "Pax8 şirket eşlemesi",
       "pax8_integration": "Pax8 entegrasyonu",
