@@ -5805,8 +5805,10 @@
         "notAgent": "Agent cihazı olmayan: {{formatted}}",
         "notManual": "Manuel varlık olmayan: {{formatted}}",
         "decommissioned": "Çıkarılan: {{formatted}}",
-        "status": "Bu işlemin atladığı bir durumda: {{formatted}}"
+        "status": "Bu işlemin atladığı bir durumda: {{formatted}}",
+        "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}"
       },
+      "devices": "Bu kararın kapsadığı cihazlar",
       "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
       "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
       "projectionFields": {
@@ -5845,6 +5847,7 @@
       "remove": "Kaldır",
       "keep": "Kabul edilmiş kalsın",
       "undismiss": "Reddi geri al",
+      "notInState": "Bu karar cihazın inceleme durumu için geçerli değil.",
       "confirmAdmitTitle_one": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
       "confirmAdmitTitle_other": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
       "confirmAdmitMessage_one": "Bu gruptaki işler bu cihazda çalışacak.",

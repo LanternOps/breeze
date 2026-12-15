@@ -9,11 +9,16 @@
  * - When fields devices report about themselves chose the set, it says which
  *   (field labels), or the generic note for a device group whose rule the
  *   user cannot read (owner answer 1, 2026-12-12).
+ * - A device group decision lists the exact devices it will be made on, each
+ *   with its organization, site and enrollment time: what a person checks a
+ *   proposal by, since the device reports none of them (#14079).
  */
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
+import { admissionStateLabel } from '../admissions/AdmissionCell';
 import type { MatchingResolution, MatchingSkipReason } from '../../shared/list/types';
 import { getFieldDef } from '../filterFields';
 import type { DeviceAction } from './deviceActions';
@@ -27,11 +32,15 @@ const PROJECTION_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
   'software.app.version': 'deviceListV2.matching.projectionFields.softwareVersion',
 };
 
-const SKIP_ORDER: readonly MatchingSkipReason[] = ['excluded', 'notAgent', 'notManual', 'decommissioned', 'status'];
+const SKIP_ORDER: readonly MatchingSkipReason[] = ['excluded', 'notAgent', 'notManual', 'decommissioned', 'status', 'admissionState'];
 
 export interface MatchingConfirmDialogProps {
   action: DeviceAction;
   resolution: MatchingResolution;
+  /** Replaces the generic title. */
+  title?: string;
+  /** What confirming changes, said first. */
+  effect?: string;
   onClose(): void;
   onConfirm(): void;
   testId: string;
@@ -58,7 +67,7 @@ function blockedReason(
   return null;
 }
 
-export function MatchingConfirmDialog({ action, resolution, onClose, onConfirm, testId }: MatchingConfirmDialogProps): JSX.Element {
+export function MatchingConfirmDialog({ action, resolution, title, effect, onClose, onConfirm, testId }: MatchingConfirmDialogProps): JSX.Element {
   const { t } = useTranslation('devices');
   const blocked = blockedReason(action, resolution, t);
   const skipped = SKIP_ORDER.filter((reason) => (resolution.skipped[reason] ?? 0) > 0);
@@ -71,13 +80,39 @@ export function MatchingConfirmDialog({ action, resolution, onClose, onConfirm, 
     });
 
   const message = (
+    <>
+    {effect && <span className="mb-1 block">{effect}</span>}
     <span data-testid={`${testId}-eligible`}>
       {t('deviceListV2.matching.included', { formatted: formatNumber(resolution.eligibleCount) })}
     </span>
+    </>
   );
 
+  const devices = resolution.reviewDevices ?? [];
   const details = (
     <div className="space-y-3 text-sm">
+      {devices.length > 0 && (
+        <ul
+          className="max-h-64 divide-y overflow-y-auto rounded-md border"
+          aria-label={t('deviceListV2.matching.devices')}
+          tabIndex={0}
+          data-testid={`${testId}-devices`}
+        >
+          {devices.map((device) => (
+            <li key={device.id} className="px-3 py-2">
+              <div className="font-medium">{device.name}</div>
+              <div className="text-xs text-muted-foreground">
+                {[
+                  device.orgName,
+                  device.siteName,
+                  device.enrolledAt && t('admissions.review.enrolled', { date: formatDateTime(device.enrolledAt) }),
+                  admissionStateLabel(t, device.state),
+                ].filter(Boolean).join(' · ')}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {skipped.length > 0 && (
         <div>
           <p className="font-medium">{t('deviceListV2.matching.skippedHeading')}</p>
@@ -112,7 +147,7 @@ export function MatchingConfirmDialog({ action, resolution, onClose, onConfirm, 
       open
       onClose={onClose}
       onConfirm={onConfirm}
-      title={t('deviceListV2.matching.title', { action: action.label })}
+      title={title ?? t('deviceListV2.matching.title', { action: action.label })}
       message={message}
       confirmLabel={action.label}
       variant={action.confirm === 'destructive' ? 'destructive' : 'warning'}

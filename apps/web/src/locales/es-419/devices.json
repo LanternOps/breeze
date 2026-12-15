@@ -5805,8 +5805,10 @@
         "notAgent": "No son dispositivos con agente: {{formatted}}",
         "notManual": "No son activos manuales: {{formatted}}",
         "decommissioned": "Quitados: {{formatted}}",
-        "status": "En un estado que esta acción omite: {{formatted}}"
+        "status": "En un estado que esta acción omite: {{formatted}}",
+        "admissionState": "El estado de revisión no permite esta acción: {{formatted}}"
       },
+      "devices": "Dispositivos que abarca esta decisión",
       "deviceReported": "Seleccionados por {{fields}}, valores que los dispositivos informan sobre sí mismos.",
       "groupHidden": "Seleccionados por un grupo de dispositivos cuya regla puede usar valores que los dispositivos informan sobre sí mismos.",
       "projectionFields": {
@@ -5845,6 +5847,7 @@
       "remove": "Quitar",
       "keep": "Mantener admitido",
       "undismiss": "Deshacer descarte",
+      "notInState": "Esta decisión no se aplica al estado de revisión del dispositivo.",
       "confirmAdmitTitle_one": "¿Admitir {{count}} dispositivo en {{group}}?",
       "confirmAdmitTitle_other": "¿Admitir {{count}} dispositivos en {{group}}?",
       "confirmAdmitMessage_one": "Los trabajos de este grupo se ejecutarán en él.",

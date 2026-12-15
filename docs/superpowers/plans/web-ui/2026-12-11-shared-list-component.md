@@ -125,6 +125,7 @@ another. "Merges after" is a merge-order gate, not a base branch.
 | O1b | Benchmark re-run with classes and the targets case | operator | — | W3a1 | targets p95 ≤ 500 ms; class cases within C6 targets |
 | W3a2 | Devices list completion behind the flag: select all matching, classes, grid on the source, CSV, live updates, test ports | web | L | W2c, W3a1 | merged; Playwright green with the preview on |
 | W3a4 | Default on, old list reachable for one release; C8 writers switch to new keys | web + shared key | S | W3a2, W3a3, O1b | merged |
+| W3a5 | Group review in the new device list (#14079): `admission` projection and filter, server-resolved Admit and Dismiss, column, state filter, counts and decisions on the Devices page | API + shared + web | M | W3a2, W3a3, #13833, #13834, #13835 | merged before W3a4 |
 | W3a3 | Action registry drives `DeviceActions.tsx`; org Devices tab (behind the flag); the whole deploy hand-off by reference (writer and reader) | web | M | W2c, W3a1 | merged |
 | W3b | Remove the old list, the Devices page's `fetchAllDevices` call and group-membership fetch, `DeviceFilterBar` and its switch; stop writing old hash keys | web | S | W3a4 in a release | merged one release after W3a4 |
 | W4a | `software` projection | API | M | W1a | merged |
@@ -401,6 +402,17 @@ export interface DeviceListProjection {
   sort keys choose and order their rows under the list's scope, and a ring the caller cannot read is
   the same 404 `PATCH_RING_NOT_FOUND` (pinned in `deviceListPatchProjection.integration.test.ts`).
 
+  W3a5 as built (#14079): projection `admission`, args `{ groupId }`, value
+  `{ state, decidedBy, decidedAt, ruleMatches, groupRevision }` (`GroupAdmissionState` or null), filter field
+  `admission.state` (`equals`, `in`), no sort key (the old list has none). The values are those of
+  `GET /groups/:id/admissions` and so is the check of who reads them (`services/groupAdmissionAccess.ts`,
+  used by both). A caller with no review list for the group gets 200 with no state on every row and a
+  filter that matches nothing, the same answer for every reason and for an unknown id. The group's rule is
+  part of the SQL, so `DeviceListProjection` gains an optional `resolveArgs(args, auth, permissions)`: it
+  runs in one bounded read of its own after the reference read, and the request is compiled again with its
+  answer (until then the projection compiles to "no state"). `run.ts` `prepareDeviceListQuery` does the
+  whole sequence for the list, the targets and the export.
+
 ### C3. Per-list preferences (W1b)
 
 `PATCH /users/me/preferences/lists/:listId` in `apps/api/src/routes/userListPreferences.ts` (create),
@@ -498,6 +510,11 @@ keys are the server's (`MatchingSkipReason`: `excluded`, `notAgent`, `notManual`
 `status`). The three CSV exports (this page, the ticked rows, all matching) all go through
 `/devices/query/export`, the page by its row ids, so every file has the one format of the owner ruling.
 
+W3a5 as built (additive): `ObjectList` gains `narrowKey` (the page's own narrowing outside the filter: a
+change goes to page one and clears the selection) and `selectionKey` (a change clears the selection);
+`ObjectAction` gains `blockedReason` (disabled everywhere with that reason); `RowFacts` gains
+`admission`. `DeviceListView` gains `groupReview` (`components/devices/list/useDeviceListReview.tsx`).
+
 Exports from `components/shared/list/index.ts`: `ObjectList`, `ColumnChooser`, `BulkBar`, `ListPager`,
 `ListStates`, `useListHashState`, `useListSelection`, `useListPreferences`, `DeviceCell` (W7).
 
@@ -593,6 +610,17 @@ from `DEVICE_PAGE_ACTION_PERMISSIONS` (`devices:execute`), ticked rows go to its
 matching" goes through the resolution, `MatchingConfirmDialog` and `onMatchingTargets(id, …)`. The bulk
 endpoints are `POST /patches/scan` (at most 500 `deviceIds`) and `POST /patches/install`
 (`{ deviceIds }`, one patch job per organization; see `services/patchBulkInstall.ts`).
+
+**W3a5 as built (#14079, additive).** `DeviceBulkActionId` gains the page-only `group-admit` and
+`group-dismiss` (agent class, decommissioned skipped, `matching: true`, at most
+`MAX_GROUP_ADMISSION_DEVICE_IDS`, with `admissionStates`: the review states each takes). They resolve
+against the query's `admission` projection (400 without one); a row in another state is skipped as
+`admissionState`. Their resolution adds `groupRevision` (sent back with the decision) and `reviewDevices`
+(the resolved devices with name, organization, site, enrollment time and state): the confirmation lists
+them and the decision is made on exactly those, so a device proposed after the confirmation opened is
+never admitted. A set chosen by its review state reports the group rule's device-reported fields. The
+endpoint stays `devices:read`: `POST /groups/:id/admissions` alone decides who may decide. Remove, Keep
+and Undo dismissal take ticked rows only.
 
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
