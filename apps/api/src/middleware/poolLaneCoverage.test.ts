@@ -11,7 +11,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { POOL_LANE_BY_AUTH_MIDDLEWARE } from './poolLane';
+import { POOL_LANE_BY_AUTH_MIDDLEWARE, PUBLIC_SIGN_IN_ROUTES } from './poolLane';
 
 const SRC = join(__dirname, '..');
 
@@ -130,6 +130,25 @@ describe('pool lane coverage (#8840)', () => {
     }
     expect(problems).toEqual([]);
   });
+
+  it('every public sign-in route exists in its router and takes no auth middleware', () => {
+    const routers = [
+      { prefix: '/api/v1/sso', file: 'routes/sso.ts', name: 'ssoRoutes' },
+      // Mounted at /portal; the router's own paths start with /auth.
+      { prefix: '/api/v1/portal', file: 'routes/portal/auth.ts', name: 'authRoutes' },
+    ];
+    for (const { method, path } of PUBLIC_SIGN_IN_ROUTES) {
+      const router = routers.find((entry) => path.startsWith(`${entry.prefix}/`));
+      expect(router, `${path}: only the SSO and portal sign-in routers belong here`).toBeDefined();
+      const source = readFileSync(join(SRC, router!.file), 'utf8');
+      const declaration = `${router!.name}.${method.toLowerCase()}('${path.slice(router!.prefix.length)}',`;
+      const at = source.indexOf(declaration);
+      expect(at, `${router!.file} has no ${declaration}`).toBeGreaterThan(-1);
+      // The middlewares sit between the path and the handler, on the same line.
+      expect(source.slice(at, source.indexOf('\n', at)), path).not.toMatch(/[Aa]uthMiddleware/);
+    }
+  });
+
   it('index.ts mounts publicAuthPoolLane() on every request, right after agentAdmission()', () => {
     const index = readFileSync(join(SRC, 'index.ts'), 'utf8');
     const admission = index.indexOf("app.use('*', agentAdmission());");

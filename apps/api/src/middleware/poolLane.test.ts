@@ -154,4 +154,98 @@ describe('withPoolLane (#8840)', () => {
     await app.request('/api/v1/auth/me');
     expect(store).toMatchObject({ lane: 'interactive', unauthenticated: false });
   });
+
+  it('repeated auth on one request reuses the lane store and adds one close listener', async () => {
+    const app = new Hono();
+    const stores = new Set<ReturnType<typeof getPoolLaneStore>>();
+    let listeners = -1;
+    const baseline: number[] = [];
+    app.use('*', async (c, next) => {
+      baseline.push((c.env as any).outgoing.listenerCount('close'));
+      await next();
+    });
+    // The device routers each mount authMiddleware again, so one request passes it many times.
+    for (let i = 0; i < 12; i += 1) {
+      app.use('*', (c, next) => withPoolLane(c, 'interactive', () => {
+        stores.add(getPoolLaneStore());
+        return next();
+      }));
+    }
+    let store: ReturnType<typeof getPoolLaneStore>;
+    app.get('/x', (c) => {
+      listeners = (c.env as any).outgoing.listenerCount('close');
+      store = getPoolLaneStore();
+      return c.text('ok');
+    });
+    const base = await listen(app);
+    await (await fetch(`${base}/x`)).text();
+    expect(stores.size).toBe(1);
+    expect(listeners - baseline[0]!).toBe(1);
+    await waitFor(() => store?.settled === true);
+  });
+
+  it('reuse never crosses a lane, a pre-auth flag, a tenant, a settled store or another response', async () => {
+    const c = (outgoing?: unknown) => ({ env: { outgoing } }) as any;
+    const response = () => ({ once: () => undefined, closed: false });
+    const inner = async (outer: Parameters<typeof withPoolLane>, next: Parameters<typeof withPoolLane>, settle = false) => {
+      let reused: boolean | undefined;
+      await withPoolLane(outer[0], outer[1], async () => {
+        const store = getPoolLaneStore()!;
+        if (settle) store.settled = true;
+        await withPoolLane(next[0], next[1], async () => { reused = getPoolLaneStore() === store; }, next[3]);
+      }, outer[3]);
+      return reused;
+    };
+    const noop = async () => undefined;
+    const same = response();
+    expect(await inner([c(same), 'interactive', noop], [c(same), 'interactive', noop])).toBe(true);
+    expect(await inner([c(same), 'agent', noop], [c(same), 'interactive', noop])).toBe(false);
+    expect(await inner([c(same), 'interactive', noop, { unauthenticated: true }], [c(same), 'interactive', noop])).toBe(false);
+    expect(await inner([c(same), 'agent', noop, { tenantKey: 'org-a' }], [c(same), 'agent', noop, { tenantKey: null }])).toBe(false);
+    expect(await inner([c(same), 'interactive', noop], [c(same), 'interactive', noop], true)).toBe(false);
+    expect(await inner([c(response()), 'interactive', noop], [c(response()), 'interactive', noop])).toBe(false);
+  });
+
+  it('public SSO sign-in and portal login are interactive and pre-auth; their authenticated and webhook neighbours are not', async () => {
+    const app = new Hono();
+    let store: ReturnType<typeof getPoolLaneStore>;
+    app.use('*', publicAuthPoolLane());
+    app.all('*', (c) => {
+      store = getPoolLaneStore();
+      return c.text('ok');
+    });
+    const laneOf = async (method: string, path: string) => {
+      store = undefined;
+      await app.request(path, { method });
+      return store && { lane: store.lane, unauthenticated: store.unauthenticated };
+    };
+    const preAuth = { lane: 'interactive', unauthenticated: true };
+    const id = '5b0f3c1e-8d2a-4f6b-9c3e-1a2b3c4d5e6f';
+    for (const [method, path] of [
+      ['GET', `/api/v1/sso/login/${id}`],
+      ['GET', `/api/v1/sso/login/partner/${id}`],
+      ['GET', '/api/v1/sso/callback'],
+      ['GET', `/api/v1/sso/callback/${id}`],
+      ['POST', '/api/v1/sso/exchange'],
+      ['POST', '/api/v1/portal/auth/login'],
+    ] as const) {
+      expect(await laneOf(method, path), `${method} ${path}`).toEqual(preAuth);
+    }
+    for (const [method, path] of [
+      ['GET', '/api/v1/sso/providers'],
+      ['POST', `/api/v1/sso/login/${id}`],
+      ['GET', `/api/v1/sso/login/${id}/extra/path`],
+      ['GET', '/api/v1/sso/callbacks'],
+      ['POST', '/api/v1/portal/auth/self-register'],
+      ['GET', '/api/v1/portal/auth/login'],
+      ['POST', '/api/v1/portal/auth/login/x'],
+      ['POST', '/api/v1/agents/enroll'],
+      ['POST', `/api/v1/agents/${id}/heartbeat`],
+      ['GET', `/api/v1/agent-ws/${id}/ws`],
+      ['POST', '/api/v1/webhooks/xero'],
+      ['POST', `/api/v1/webhooks/edr/${id}`],
+    ] as const) {
+      expect(await laneOf(method, path), `${method} ${path}`).toBeUndefined();
+    }
+  });
 });

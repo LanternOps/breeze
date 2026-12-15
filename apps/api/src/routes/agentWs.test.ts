@@ -9983,6 +9983,12 @@ describe('#8840 pool lanes on the agent WebSocket', () => {
     current = 'onOpen';
     await closing.handlers.onOpen({}, closing.ws as any);
     await erroring.handlers.onOpen({}, erroring.ws as any);
+    // An ordinary frame, not the credential re-check: its write is the tenant's own.
+    current = 'onMessage';
+    await closing.handlers.onMessage(
+      { data: JSON.stringify({ type: 'update_status', targetVersion: '1.2.3' }) } as any,
+      closing.ws as any,
+    );
     current = 'onClose';
     await closing.handlers.onClose({}, closing.ws as any);
     current = 'onError';
@@ -9990,7 +9996,7 @@ describe('#8840 pool lanes on the agent WebSocket', () => {
     await new Promise((resolve) => setImmediate(resolve));
 
     const expected = { lane: 'agent', tenantKey: 'org-lane-handlers' };
-    expect(seen).toEqual({ onOpen: expected, onError: expected, onClose: expected });
+    expect(seen).toEqual({ onOpen: expected, onMessage: expected, onError: expected, onClose: expected });
     expect(getPoolLaneStore()).toBeUndefined();
   });
 

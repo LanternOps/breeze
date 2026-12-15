@@ -519,6 +519,58 @@ describe('#8143 pool admission wiring', () => {
       expect(login).toMatchObject({ lane: 'interactive', unauthenticated: true, nested: false });
     });
 
+    it('a context still queued when its response closes loses the interactive lane; live and nested work keep theirs', async () => {
+      process.env.DB_POOL_MAX = '10';
+      transactionImpl.mockImplementation(runCallback(okTx()));
+      const db = await import('./index');
+      const { runWithPoolLane, markPoolLaneSettled, getPoolLaneStore } = await import('./poolLane');
+      const gate = db.getRequestPoolAdmission()!;
+      const order: string[] = [];
+      const run = (label: string) => db.withSystemDbAccessContext(async () => { order.push(label); });
+
+      // A live interactive request holds one permit; its nested escalation queues below.
+      let openNested!: () => void;
+      const nestedGo = new Promise<void>((resolve) => { openNested = resolve; });
+      let closingStore: ReturnType<typeof getPoolLaneStore>;
+      const parent = runWithPoolLane('interactive', () => {
+        closingStore = getPoolLaneStore();
+        return db.withSystemDbAccessContext(async () => {
+          await nestedGo;
+          await db.runOutsideDbContext(() => run('nested'));
+        });
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const held = [];
+      for (let i = 0; i < 8; i += 1) held.push(await gate.acquire(`ui-${i}`, { lane: 'interactive' }));
+      held.push(await gate.acquire('nested-held', { lane: 'interactive', nested: true }));
+      expect(gate.snapshot()).toMatchObject({ inUse: 10, waiting: 0 });
+      openNested();
+
+      const agent = runWithPoolLane('agent', () => run('agent'));
+      // Fire-and-forget work (an audit write) whose response is about to close.
+      let detachedStore: ReturnType<typeof getPoolLaneStore>;
+      const detached = runWithPoolLane('interactive', () => {
+        detachedStore = getPoolLaneStore();
+        return run('detached');
+      });
+      const live = runWithPoolLane('interactive', () => run('live'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(gate.snapshot().lanes).toMatchObject({ interactive: { waiting: 3 }, agent: { waiting: 1 } });
+
+      markPoolLaneSettled(detachedStore);
+      markPoolLaneSettled(closingStore);
+      expect(gate.snapshot().lanes).toMatchObject({
+        interactive: { waiting: 2 }, // the nested escalation and the live request
+        agent: { waiting: 1 },
+        background: { waiting: 1 },
+      });
+
+      for (const slot of held) slot.release('resolved');
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all([parent, agent, detached, live]);
+      expect(order).toEqual(['nested', 'live', 'agent', 'detached']);
+    });
+
     it('sizes the interactive reserve from DB_POOL_INTERACTIVE_RESERVE, warning on a bad value', async () => {
       process.env.DB_POOL_MAX = '35';
       process.env.DB_POOL_INTERACTIVE_RESERVE = 'lots';

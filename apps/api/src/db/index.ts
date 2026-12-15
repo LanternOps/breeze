@@ -42,7 +42,7 @@ import {
   resolvePoolLaneConfig,
   type PoolSlot,
 } from './poolAdmission';
-import { effectivePoolLane, getPoolLaneStore } from './poolLane';
+import { effectivePoolLane, getPoolLaneStore, onPoolLaneSettled } from './poolLane';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
 import { getDbPoolMax } from './poolSize';
 import { countDbContext } from './dbContextCounts';
@@ -96,6 +96,8 @@ const requestPoolAdmission = createPoolAdmission({
   interactiveReserve: requestPoolLaneConfig.interactiveReserve,
 });
 registerRequestPoolAdmission(requestPoolAdmission);
+// #8840: work still queued when its response finishes has no claim on the reserve.
+onPoolLaneSettled((store) => requestPoolAdmission.demoteLaneOwner(store));
 if (
   requestPoolAdmission.snapshot().interactiveReserve === 0
   && (process.env.BREEZE_ROLE ?? '').trim().toLowerCase() !== 'worker'
@@ -691,6 +693,7 @@ function runInPoolSlot<T>(
         nested,
         lane,
         unauthenticated,
+        laneOwner: laneStore,
         signal: acquisition.signal,
       });
       boundSlot = slot;

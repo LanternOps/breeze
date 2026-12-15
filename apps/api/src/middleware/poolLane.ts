@@ -11,6 +11,7 @@ import {
   runWithPoolLane,
   type PoolLane,
   type PoolLaneInit,
+  type PoolLaneStore,
 } from '../db/poolLane';
 
 /** The Node response under @hono/node-server (`c.env.outgoing`); absent under app.request(). */
@@ -24,8 +25,27 @@ function nodeOutgoing(c: Context): NodeOutgoing | undefined {
   return outgoing && typeof outgoing.once === 'function' ? outgoing : undefined;
 }
 
+/** The response each store settles with (undefined: no Node response). */
+const storeResponse = new WeakMap<PoolLaneStore, NodeOutgoing | undefined>();
+
+/** The active store, if `lane` and `init` would only create an equal one for the same response. */
+function reusableStore(
+  outgoing: NodeOutgoing | undefined,
+  lane: PoolLane,
+  init: PoolLaneInit | undefined,
+): PoolLaneStore | undefined {
+  const store = getPoolLaneStore();
+  if (!store || store.settled || store.lane !== lane) return undefined;
+  if (store.unauthenticated !== (lane === 'interactive' && init?.unauthenticated === true)) return undefined;
+  if (store.tenantKey !== (init?.tenantKey ?? null)) return undefined;
+  return storeResponse.has(store) && storeResponse.get(store) === outgoing ? store : undefined;
+}
+
 /**
- * Runs `run` (the rest of the middleware chain) on `lane`, in a fresh store.
+ * Runs `run` (the rest of the middleware chain) on `lane`, in a fresh store, or
+ * in the active one when it already is this request's store for the same lane:
+ * some routers mount their auth middleware many times over, and each fresh store
+ * would add another `close` listener to the response.
  *
  * The store is settled when the RESPONSE finishes: on the Node response's
  * `close` (after the last byte of a stream, or when the client disconnects),
@@ -39,9 +59,11 @@ export function withPoolLane<T>(
   run: () => Promise<T>,
   init?: PoolLaneInit,
 ): Promise<T> {
+  const outgoing = nodeOutgoing(c);
+  if (reusableStore(outgoing, lane, init)) return run();
   return runWithPoolLane(lane, async () => {
-    const store = getPoolLaneStore();
-    const outgoing = nodeOutgoing(c);
+    const store = getPoolLaneStore()!;
+    storeResponse.set(store, outgoing);
     if (outgoing && outgoing.closed !== true) {
       outgoing.once('close', () => markPoolLaneSettled(store));
       return run();
@@ -57,16 +79,44 @@ export function withPoolLane<T>(
 export const PUBLIC_AUTH_PATH_PREFIX = '/api/v1/auth/';
 
 /**
- * Pre-auth console routes (`/api/v1/auth/*`: login, refresh, MFA) are
+ * Sign-in routes outside that prefix, as `METHOD` + full Hono path. Exact on
+ * purpose: their routers also serve authenticated routes (which get the full
+ * lane from their auth middleware) and public ones nobody signs in through.
+ * `/sso/exchange` is the last step of the callback: without it the browser holds
+ * a code and no session. Never add an agent or webhook route here: anyone can
+ * reach this lane. `poolLaneCoverage.test.ts` checks each entry against its router.
+ */
+export const PUBLIC_SIGN_IN_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; path: string }> = [
+  { method: 'GET', path: '/api/v1/sso/login/partner/:partnerId' },
+  { method: 'GET', path: '/api/v1/sso/login/:orgId' },
+  { method: 'GET', path: '/api/v1/sso/callback' },
+  { method: 'GET', path: '/api/v1/sso/callback/:providerId' },
+  { method: 'POST', path: '/api/v1/sso/exchange' },
+  { method: 'POST', path: '/api/v1/portal/auth/login' },
+];
+
+const SIGN_IN_MATCHERS = PUBLIC_SIGN_IN_ROUTES.map(({ method, path }) => ({
+  method,
+  pattern: new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`),
+}));
+
+function isPublicSignInRequest(method: string, path: string): boolean {
+  return path.startsWith(PUBLIC_AUTH_PATH_PREFIX)
+    || SIGN_IN_MATCHERS.some((route) => route.method === method && route.pattern.test(path));
+}
+
+/**
+ * Pre-auth sign-in routes (`/api/v1/auth/*`: login, refresh, MFA; and
+ * PUBLIC_SIGN_IN_ROUTES: public SSO, portal login) are
  * interactive but UNAUTHENTICATED, which the gate sub-caps at half the
- * reserve, so console login still works while agents saturate the shared
+ * reserve, so sign-in still works while agents saturate the shared
  * lane and a credential-stuffing flood cannot take the whole reserve. An
  * auth middleware on an authenticated route under this prefix replaces the
  * store with a full interactive one.
  */
 export function publicAuthPoolLane(): MiddlewareHandler {
   return async (c, next) => {
-    if (!c.req.path.startsWith(PUBLIC_AUTH_PATH_PREFIX)) return next();
+    if (!isPublicSignInRequest(c.req.method, c.req.path)) return next();
     return withPoolLane(c, 'interactive', () => next(), { unauthenticated: true });
   };
 }

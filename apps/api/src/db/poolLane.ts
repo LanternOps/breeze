@@ -10,8 +10,10 @@
  *
  *   interactive  a user, API key, OAuth bearer, partner API, MCP principal,
  *                Office add-in technician, client AI or portal user — set by
- *                the auth middlewares; `/api/v1/auth/*` (login, refresh, MFA)
- *                is interactive but UNAUTHENTICATED, which the gate sub-caps
+ *                the auth middlewares, and by the partner guard for its own
+ *                lookup once it has verified the JWT; the sign-in routes
+ *                (`/api/v1/auth/*`, public SSO, portal login) are interactive
+ *                but UNAUTHENTICATED, which the gate sub-caps
  *   agent        `agentAuthMiddleware` and the agent WebSocket handlers
  *   background   everything else: no store at all. Timers, BullMQ workers,
  *                webhooks, helper auth, unauthenticated non-auth routes.
@@ -23,10 +25,12 @@
  * store with `lane: 'interactive'` and `settled: true` is charged as
  * background. The middleware settles the store when the RESPONSE finishes
  * (the Node response's `close`), so a streaming handler keeps the interactive
- * lane for the stream's lifetime. Accepted race: fire-and-forget work that
- * ACQUIRES while its request is still in flight (e.g. `void writeAuditEvent()`)
- * is charged interactive. That is bounded by the request's lifetime and by the
- * gate's normal caps. An agent store keeps its lane (and, from PR-B, its tenant)
+ * lane for the stream's lifetime. Settling also reaches work that is still
+ * QUEUED for a permit: the gate moves it to the shared queue as background
+ * (`onPoolLaneSettled`). Accepted race: fire-and-forget work that is GRANTED a
+ * permit while its request is still in flight (e.g. `void writeAuditEvent()`)
+ * is charged interactive until it releases it. That is bounded by the gate's
+ * normal caps. An agent store keeps its lane (and, from PR-B, its tenant)
  * after it settles, so detached agent work still counts as agent.
  *
  * Leaf module: imports only node:async_hooks.
@@ -55,6 +59,13 @@ export interface PoolLaneInit {
 
 const poolLaneStorage = new AsyncLocalStorage<PoolLaneStore>();
 
+let settledListener: ((store: PoolLaneStore) => void) | null = null;
+
+/** Registers the one listener told when a store settles: `db/index.ts`, for the request pool's gate. */
+export function onPoolLaneSettled(listener: (store: PoolLaneStore) => void): void {
+  settledListener = listener;
+}
+
 /** Runs `fn` with a FRESH lane store: nothing is shared with an enclosing store. */
 export function runWithPoolLane<T>(lane: PoolLane, fn: () => T, init: PoolLaneInit = {}): T {
   const store: PoolLaneStore = {
@@ -71,11 +82,13 @@ export function getPoolLaneStore(): PoolLaneStore | undefined {
 }
 
 /**
- * Settles `store` (default: the current one). The middleware passes the store
+ * Settles `store` (default: the current one), once. The middleware passes the store
  * it captured, because the response `close` event fires outside the ALS scope.
  */
 export function markPoolLaneSettled(store: PoolLaneStore | undefined = poolLaneStorage.getStore()): void {
-  if (store) store.settled = true;
+  if (!store || store.settled) return;
+  store.settled = true;
+  settledListener?.(store);
 }
 
 /** The lane a new top-level acquisition is charged to. */

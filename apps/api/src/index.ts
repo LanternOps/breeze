@@ -534,9 +534,9 @@ app.use('*', requestPathLogger());
 // and any body read. O(1), no I/O, never inside a DB context. A pass-through
 // until the admission controller starts, and in BREEZE_ADMISSION_MODE=off.
 app.use('*', agentAdmission());
-// #8840: pre-auth console routes (/api/v1/auth/*: login, refresh, MFA) take
-// the interactive lane, sub-capped, so console login still works while agent
-// ingest saturates the DB pool. Authenticated routes get their lane from their
+// #8840: pre-auth sign-in routes (/api/v1/auth/*: login, refresh, MFA; public
+// SSO; portal login) take the interactive lane, sub-capped, so sign-in still
+// works while agent ingest saturates the DB pool. Authenticated routes get their lane from their
 // auth middleware; anything else is background (middleware/poolLane.ts).
 app.use('*', publicAuthPoolLane());
 // Network Proxy host mode (spec 2026-10-06 §3): classify by Host + the Caddy
