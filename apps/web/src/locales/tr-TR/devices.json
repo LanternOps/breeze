@@ -5887,7 +5887,8 @@
       "truncated": "İnceleme listesinin yalnızca ilk cihazları burada listelenir. Yukarıdaki sayılar hepsini kapsar.",
       "loading": "İnceleme listesi yükleniyor…",
       "error": "İnceleme listesi yüklenemedi: {{message}}",
-      "retry": "Yeniden dene"
+      "retry": "Yeniden dene",
+      "selectAllOrgs": "Bu grubun cihazlarını incelemek için tüm kuruluşları seçin."
     }
   }
 }

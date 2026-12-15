@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -165,5 +166,46 @@ describe('BackupVerificationOverview', () => {
     expect(await screen.findByText('No devices have a readiness score yet.')).toBeTruthy();
     expect(screen.queryByText('All devices meet the readiness threshold.')).toBeNull();
     expect(screen.queryByText('/ 100')).toBeNull();
+  });
+});
+
+describe('BackupVerificationOverview device cells', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const serve = (deviceName: string | null) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/backup/recovery-readiness')) {
+        return makeJsonResponse({
+          data: {
+            summary: { devices: 1, averageScore: 40, lowReadiness: 1, highReadiness: 0 },
+            devices: [{ deviceId: 'abcdef1234567890', deviceName, readinessScore: 40, riskFactors: [] }],
+          },
+        });
+      }
+      if (url.includes('/backup/health')) {
+        return makeJsonResponse({ data: { verification: { total: 1, failedLast24h: 1 }, readiness: { averageScore: 40, lowReadinessCount: 1 } } });
+      }
+      if (url.includes('/backup/verifications')) {
+        return makeJsonResponse({
+          data: [{ id: 'v-1', deviceId: 'abcdef1234567890', deviceName, verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} }],
+        });
+      }
+      return makeJsonResponse({});
+    });
+
+  it.each([
+    ['Lab Device', 'Lab Device'],
+    [null, 'abcdef12'],
+  ])('links the device in both tables (name %s)', async (deviceName, text) => {
+    serve(deviceName);
+    render(<BackupVerificationOverview />);
+    const table = await screen.findByTestId('low-readiness-devices');
+    expect(within(table).getByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
+    const links = screen.getAllByRole('link', { name: text });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute('href', '/devices/abcdef1234567890');
   });
 });

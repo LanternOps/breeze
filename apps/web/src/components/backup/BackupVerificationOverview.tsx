@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { friendlyFetchError } from '../../lib/utils';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
+import { DeviceCell } from '../shared/list';
 
 type RiskFactor = {
   code: string;
@@ -242,7 +243,7 @@ export default function BackupVerificationOverview() {
                 {failures.map((v) => (
                   <tr key={v.id} className="border-b last:border-0">
                     <td className="py-2 pr-4 font-medium text-foreground">
-                      {v.deviceName ?? v.deviceId.slice(0, 8)}
+                      <DeviceCell device={{ id: v.deviceId, name: v.deviceName ?? v.deviceId.slice(0, 8) }} showOrg={false} />
                     </td>
                     <td className="py-2 pr-4 capitalize text-muted-foreground">
                       {v.verificationType.replace(/_/g, ' ')}
@@ -286,7 +287,7 @@ export default function BackupVerificationOverview() {
                 {lowDevices.map((d) => (
                   <tr key={d.deviceId} className="border-b last:border-0">
                     <td className="py-2 pr-4 font-medium text-foreground">
-                      {d.deviceName ?? d.deviceId.slice(0, 8)}
+                      <DeviceCell device={{ id: d.deviceId, name: d.deviceName ?? d.deviceId.slice(0, 8) }} showOrg={false} />
                     </td>
                     <td className={cn('py-2 pr-4 font-semibold', readinessColor(d.readinessScore))}>
                       {d.readinessScore}

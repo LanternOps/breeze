@@ -21,6 +21,7 @@ import { asList } from '@/lib/asList';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import '../../lib/i18n';
+import { DeviceCell } from '../shared/list';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -279,7 +280,9 @@ export default function VaultDashboard() {
                   return (
                     <tr key={vault.id} className="border-b last:border-0">
                       <td className="px-4 py-3 font-medium text-foreground">
-                        {vault.deviceName ?? vault.deviceId?.slice(0, 8) ?? '--'}
+                        {vault.deviceId ? (
+                          <DeviceCell device={{ id: vault.deviceId, name: vault.deviceName ?? vault.deviceId.slice(0, 8) }} showOrg={false} />
+                        ) : (vault.deviceName ?? '')}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                         <div>

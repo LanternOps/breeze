@@ -5,6 +5,7 @@ import { ScrollText, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { DeviceCell } from '../shared/list';
 
 type Action = 'allowed' | 'blocked' | 'redirected';
 
@@ -235,34 +236,41 @@ export default function DnsSecurityEventsTab() {
               </tr>
             </thead>
             <tbody>
-              {events.map((e) => (
-                <tr key={e.id} className="border-b last:border-b-0 hover:bg-muted/20">
-                  <td className="px-3 py-1.5 whitespace-nowrap text-xs text-muted-foreground">
-                    {formatDateTime(e.timestamp)}
-                  </td>
-                  <td className="px-3 py-1.5">
-                    {e.deviceHostname ?? e.sourceHostname ?? e.sourceIp ?? (
-                      <span className="text-muted-foreground italic">{t('dnsSecurityDnsSecurityEventsTab.unknown')}</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-1.5 font-mono text-xs">{e.domain}</td>
-                  <td className="px-3 py-1.5 text-xs">
-                    {e.category ? (
-                      <>
-                        <span className="font-medium">{e.category}</span>
-                        {e.threatType && <span className="text-muted-foreground"> · {e.threatType}</span>}
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-1.5">
-                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${ACTION_BADGE[e.action]}`}>
-                      {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.actions.${e.action}`)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {events.map((e) => {
+                const sourceName = e.deviceHostname ?? e.sourceHostname ?? e.sourceIp;
+                return (
+                  <tr key={e.id} className="border-b last:border-b-0 hover:bg-muted/20">
+                    <td className="px-3 py-1.5 whitespace-nowrap text-xs text-muted-foreground">
+                      {formatDateTime(e.timestamp)}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      {e.deviceId && sourceName != null ? (
+                        <DeviceCell device={{ id: e.deviceId, name: sourceName }} showOrg={false} />
+                      ) : (
+                        sourceName ?? (
+                          <span className="text-muted-foreground italic">{t('dnsSecurityDnsSecurityEventsTab.unknown')}</span>
+                        )
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 font-mono text-xs">{e.domain}</td>
+                    <td className="px-3 py-1.5 text-xs">
+                      {e.category ? (
+                        <>
+                          <span className="font-medium">{e.category}</span>
+                          {e.threatType && <span className="text-muted-foreground"> · {e.threatType}</span>}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${ACTION_BADGE[e.action]}`}>
+                        {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.actions.${e.action}`)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {nextCursor && (
