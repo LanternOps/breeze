@@ -82,6 +82,11 @@ var protocolInfo bool
 const backupStopDrainTimeout = backupipc.BackupStopDrainTimeout
 
 type activeCommandCanceller struct {
+	*commandTracking
+	runResult *runDelivery
+}
+
+type commandTracking struct {
 	mu       sync.Mutex
 	cancels  map[string]context.CancelFunc
 	contexts map[string]context.Context
@@ -92,11 +97,11 @@ type activeCommandCanceller struct {
 }
 
 func newActiveCommandCanceller() *activeCommandCanceller {
-	return &activeCommandCanceller{
+	return &activeCommandCanceller{commandTracking: &commandTracking{
 		cancels:  make(map[string]context.CancelFunc),
 		contexts: make(map[string]context.Context),
 		done:     make(map[string]chan struct{}),
-	}
+	}}
 }
 
 // track registers commandID and returns its cancellable context. Calling it
@@ -104,6 +109,14 @@ func newActiveCommandCanceller() *activeCommandCanceller {
 // existing context is returned with a no-op cleanup, so the first tracker
 // (the execution queue for queued workloads) keeps ownership of the lifetime.
 func (c *activeCommandCanceller) track(commandID string) (context.Context, func()) {
+	ctx, cleanup := c.commandTracking.track(commandID)
+	if c.runResult != nil {
+		ctx = context.WithValue(ctx, runResultKey{}, c.runResult)
+	}
+	return ctx, cleanup
+}
+
+func (c *commandTracking) track(commandID string) (context.Context, func()) {
 	c.mu.Lock()
 	if ctx, exists := c.contexts[commandID]; exists {
 		c.mu.Unlock()
@@ -708,6 +721,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		return
 	}
 
+	var delivery runDelivery
 	start := time.Now()
 	run := func() backupipc.BackupCommandResult {
 		if req.QueueAsync {
@@ -767,6 +781,11 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 			})
 			defer stop()
 		}
+		if req.CommandType == "backup_run" {
+			// Direct and brokered managers both obtain their context through
+			// track. Share cancellation state, but scope delivery to this call.
+			commandCanceller = &activeCommandCanceller{commandTracking: commandCanceller.commandTracking, runResult: &delivery}
+		}
 		return executeCommand(req, mgr, vaultState, conn, commandCanceller)
 	}
 
@@ -795,7 +814,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		// backup stuck `running` until the stale-backup reaper failed it
 		// (#3001). Send failures are logged inside sendBackupResult under
 		// component=backup so they ship server-side.
-		_ = sendUnsolicitedResult(conn, req.CommandType, result)
+		_ = sendUnsolicitedResult(conn, req.CommandType, result, delivery.built)
 		return
 	}
 
@@ -821,7 +840,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 	// Same oversize guard as the async path above: the synchronous reply is
 	// what resolves the agent's pending request, so dropping it strands the
 	// command until its forward wait times out (#3001).
-	_ = sendBackupResult(conn, env.ID, req.CommandType, result)
+	_ = sendBackupResultWithBuild(conn, env.ID, req.CommandType, result, delivery.built)
 }
 
 // sendUnsolicitedResult sends a terminal backup_result envelope that is not
@@ -835,9 +854,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 //
 // It goes through sendBackupResult so the payload is bounded to the IPC frame
 // first — see result_bounds.go and #3001.
-func sendUnsolicitedResult(conn *ipc.Conn, commandType string, result backupipc.BackupCommandResult) error {
+func sendUnsolicitedResult(conn *ipc.Conn, commandType string, result backupipc.BackupCommandResult, built *builtRunResult) error {
 	id := fmt.Sprintf("%s-final-%d", result.CommandID, time.Now().UnixNano())
-	return sendBackupResult(conn, id, commandType, result)
+	return sendBackupResultWithBuild(conn, id, commandType, result, built)
 }
 
 func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManager, vaultState *vaultManagerRef, conn *ipc.Conn, commandCanceller *activeCommandCanceller) backupipc.BackupCommandResult {
@@ -1125,12 +1144,16 @@ func runBackupRunCommand(ctx context.Context, req backupipc.BackupCommandRequest
 	mgr.SetProgressFn(func(p backup.RunProgress) {
 		sendBackupRunProgress(conn, req.CommandID, backupRunProgressFrame(req.CommandID, p))
 	})
-	result := marshalBackupRunResult(mgr.RunBackupContext(ctx, excludes))
+	job, runErr := mgr.RunBackupContext(ctx, excludes)
 	// Auto-sync to vault after successful backup (async — don't block command response)
-	if result.Success {
-		go autoSyncToVault(result.Stdout, vaultState, conn, mgr.GetProvider())
+	source := mgr.GetProvider()
+	built := (runBuilder{commandID: req.CommandID}).finishBackupRun(job, runErr, func(id string) {
+		autoSyncToVault(id, vaultState, conn, source)
+	})
+	if out, ok := ctx.Value(runResultKey{}).(*runDelivery); ok {
+		out.built = &built
 	}
-	return result
+	return built.result
 }
 
 // backupRunProgressFrame is the wire frame for one backup_run progress report.
@@ -1176,6 +1199,11 @@ func fail(msg string) backupipc.BackupCommandResult {
 // simply omitted — a marshalling problem must never escalate into losing the
 // failure reason itself.
 func marshalBackupRunResult(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
+	return runBuilder{}.finishBackupRun(job, err, nil).result
+}
+
+// marshalRunSummary only sees jobs without an inline file list.
+func marshalRunSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
 	job = withoutSecurityDescriptorTable(job)
 	if err == nil {
 		return marshalResult(job, nil)
