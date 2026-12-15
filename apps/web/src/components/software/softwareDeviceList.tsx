@@ -108,8 +108,8 @@ const LIST_KEYS = ['filters', 'group', 'q', 'sort', 'page', 'size', 'class'].map
 
 /** The hash with the drawer and its list's keys removed; every other key stays. */
 export function closeDrawerHash(currentHash: string): string {
-  // `filtersV2` and `deviceClass` are the list's mirrors of `devices.filters` and `devices.class`.
-  const owned: Record<string, string[] | null> = { app: null, vendor: null, filtersV2: null, deviceClass: null };
+  // The old Devices keys (`filtersV2`, `deviceClass`) are not listed: only the Devices lists write them.
+  const owned: Record<string, string[] | null> = { app: null, vendor: null };
   for (const key of LIST_KEYS) owned[key] = null;
   return writeHashKeys(currentHash, owned, TABS);
 }
