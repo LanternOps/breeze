@@ -18,10 +18,22 @@ const mockDb = {
 };
 
 vi.mock('../db', () => ({
+  withDbTransactionIfHeld: async (fn: () => Promise<unknown>) => fn(),
   db: mockDb,
   withSystemDbAccessContext: undefined,
   runOutsideDbContext: <T>(fn: () => T): T => fn(),
   SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, partnerId: null },
+}));
+
+const seedDispatch = vi.hoisted(() => ({
+  prepareSeedDispatch: vi.fn(),
+  stampSeedDispatch: vi.fn(),
+  checkSeedDelivery: vi.fn(),
+}));
+vi.mock('../services/backupSeedBlock', () => seedDispatch);
+vi.mock('../services/backupProgressiveSeedingFlag', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backupProgressiveSeedingFlag')>()),
+  checkSeedDelivery: seedDispatch.checkSeedDelivery,
 }));
 
 const cleanupExpiredSnapshotsMock = vi.fn();
@@ -1029,6 +1041,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     encryption: false,
   };
   let configRow: Record<string, unknown> = CONFIG_ROW;
+  let seedVersion: number | null = null;
   const updateLog: Array<{ table: unknown; payload: Record<string, unknown>; where?: unknown }> = [];
   let helperProtocols: { backupWriteProtocolVersion: number | null; backupIntegrityProtocolVersion: number | null } = REPORTED_OLD_HELPER;
   let jobStatusRows: Array<{ status: string }> = [];
@@ -1064,14 +1077,17 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         rows = [];
       } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
         rows = [{ seedSeriesId: null }];
-      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
-        rows = []; // helper-capability read: an older helper (legacy base selection)
+      } else if (keys.includes('integrityVersion') && keys.includes('incarnationStartedAt')) {
+        rows = seedVersion === null ? [] : [{ seedVersion, integrityVersion: 1, incarnationStartedAt: null }];
+      } else if (keys.includes('manifestSha256')) {
+        rows = []; // First backup with no attested candidate.
       } else {
         throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);
       }
       return {
         from: vi.fn().mockReturnValue({
           innerJoin: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnThis(),
             leftJoin: vi.fn().mockReturnValue({
               where: vi.fn().mockReturnValue({
                 orderBy: vi.fn().mockReturnValue({
@@ -1117,6 +1133,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     selectWhereLog.length = 0;
     helperProtocols = REPORTED_OLD_HELPER;
     configRow = CONFIG_ROW;
+    seedVersion = null;
     jobStatusRows = [];
     catchUpJobRows = [];
     catchUpClaimRows = [{ id: 'job-1' }];
@@ -1555,6 +1572,64 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
       expect(updateLog.some((u) => u.payload.errorLog === UPDATE_REQUIRED)).toBe(false);
     });
 
+    it.each([null, 'helper_downgraded'])('rechecks seed delivery before relay (refusal %s)', async (refusal) => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        seedVersion = 1;
+        const plan = { seriesId: null, featureLinkId: null, backupMode: 'file' };
+        const block = { protocolVersion: 1, seriesId: 'series', ordinal: 1 };
+        seedDispatch.prepareSeedDispatch.mockResolvedValueOnce(plan);
+        seedDispatch.stampSeedDispatch.mockResolvedValueOnce(block);
+        seedDispatch.checkSeedDelivery.mockResolvedValueOnce(refusal);
+        writeDeliveryMock.broker.mockImplementationOnce((async ({ payload }: { payload: Record<string, unknown> }) => ({
+          mode: 'brokered', reason: 'ok', payload: { ...payload, storageSession: { version: 1 } },
+        })) as never);
+
+        const result = await __testOnly.processDispatchBackup(DATA as never);
+        expect(seedDispatch.prepareSeedDispatch).toHaveBeenCalledWith(mockDb, expect.objectContaining({
+          jobId: DATA.jobId, deviceId: DATA.deviceId, configId: DATA.configId, orgId: DATA.orgId,
+          payload: { paths: ['/data'] },
+        }));
+        expect(seedDispatch.stampSeedDispatch).toHaveBeenCalledWith(mockDb, plan, null);
+        expect(seedDispatch.checkSeedDelivery).toHaveBeenCalledWith(DATA.jobId, DATA.deviceId);
+        expect(result).toEqual({ dispatched: !refusal });
+        if (refusal) expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+        else expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledWith('agent-1', expect.objectContaining({
+          payload: expect.objectContaining({ seed: block }),
+        }));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each(['off', 'on'])('ordinary backup bytes without seed capability (flag %s)', async (flag) => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+      vi.stubEnv('BACKUP_BASE_LEASE_MS', '604800000');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-14T12:00:00Z'));
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        writeDeliveryMock.broker.mockImplementationOnce((async (input: { payload: Record<string, unknown> }) => {
+          const { providerConfig: _omit, ...rest } = input.payload;
+          return { mode: 'brokered', reason: 'ok', payload: { ...rest, storageSession: { version: 1, scope: 'snapshot_write' } } };
+        }) as never);
+
+        const result = await __testOnly.processDispatchBackup(DATA as any);
+
+        expect(result).toEqual({ dispatched: true });
+        const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0] as unknown as [string, { payload: Record<string, unknown> }];
+        expect(JSON.stringify(command.payload)).toBe(
+          '{"jobId":"job-1","configId":"config-1","provider":"s3","storageEncryption":{"required":false,"mode":"disabled"},"paths":["/data"],"baseSnapshotId":"","publishLeaseExpiresAt":"2026-12-21T12:00:00.000Z","storageSession":{"version":1,"scope":"snapshot_write"}}',
+        );
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllEnvs();
+      }
+    });
+
     it('sends a brokered payload with no storage destination to a capable helper', async () => {
       configRow = S3_CONFIG_ROW;
       helperProtocols = CAPABLE_HELPER;
@@ -1853,6 +1928,15 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
 
     expect(capturedCommand?.payload?.baseSnapshotId).toBe('');
     expect(typeof capturedCommand?.payload?.publishLeaseExpiresAt).toBe('string');
+  });
+
+  it('settles only the unreadable job as base_unavailable and never dispatches a guessed base', async () => {
+    wireSelectsWithCandidate([], [], []);
+    expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: false });
+    expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+    expect(updateLog.map(row => row.payload)).toContainEqual(expect.objectContaining({
+      status: 'failed', errorCount: 1, errorLog: 'base_unavailable', completedAt: expect.any(Date),
+    }));
   });
 
   it.each([[], [{ seedSeriesId: 'series' }]].map(jobRows => ({ jobRows })))(

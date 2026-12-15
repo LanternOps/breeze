@@ -70,6 +70,7 @@ export type AttestationUnderVerification = {
 };
 
 export type SnapshotUnderVerification = {
+  coverageKind?: string | null;
   orgId?: string;
   deviceId: string;
   jobId: string;
@@ -162,18 +163,19 @@ async function checkManifestObject(
   key: string,
   object: { sha256: string; size: number },
   fullRunSnapshotId: string | null,
+  coverageKind?: string | null,
 ): Promise<ManifestCheck> {
   const hash = createHash('sha256');
   let bytes = 0;
   let problem: string | null = null;
   let scanError: ManifestScanError | null = null;
-  let scanner = fullRunSnapshotId === null
+  let scanner = fullRunSnapshotId === null && !coverageKind
     ? null
     : createManifestScanner({
         onEntry: (entry) => {
-          problem ??= fullRunReferenceProblem(entry, fullRunSnapshotId);
+          if (fullRunSnapshotId !== null) problem ??= fullRunReferenceProblem(entry, fullRunSnapshotId);
         },
-      });
+      }, coverageKind ? { fields: ['coverageKind'] } : {});
 
   try {
     // Bounded by the attested size: a larger stored object is a mismatch
@@ -200,11 +202,12 @@ async function checkManifestObject(
 
   if (bytes !== object.size) return { result: 'size_mismatch' };
   if (hash.digest('hex') !== object.sha256) return { result: 'digest_mismatch' };
-  if (fullRunSnapshotId === null) return { result: 'match', problem: null };
+  if (fullRunSnapshotId === null && !coverageKind) return { result: 'match', problem: null };
 
   if (scanner) {
     try {
-      scanner.finish();
+      const scanned = scanner.finish();
+      if (coverageKind && scanned.fields?.coverageKind !== coverageKind) problem = 'seed_coverage_mismatch';
     } catch (err) {
       if (!(err instanceof ManifestScanError)) throw err;
       scanError = err;
@@ -296,6 +299,7 @@ export async function verifySnapshotAttestation(
         physicalKeyFor(keyRoot, object.key),
         object,
         attestation.parentProviderSnapshotId === null ? attestation.providerSnapshotId : null,
+        snapshot.coverageKind,
       );
       switch (checked.result) {
         case 'size_mismatch':
@@ -381,6 +385,8 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       const [snapshot] = await db
         .select({
           orgId: backupSnapshots.orgId,
+          coverageKind: backupSnapshots.coverageKind,
+          seedSeriesId: backupSnapshots.seedSeriesId,
           deviceId: backupSnapshots.deviceId,
           jobId: backupSnapshots.jobId,
           snapshotId: backupSnapshots.snapshotId,
@@ -431,6 +437,8 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         .select({
           jobId: backupSnapshots.jobId,
           orgId: backupSnapshots.orgId,
+          coverageKind: backupSnapshots.coverageKind,
+          seedSeriesId: backupSnapshots.seedSeriesId,
           deviceId: backupSnapshots.deviceId,
           snapshotId: backupSnapshots.snapshotId,
           storageIdentity: backupSnapshots.storageIdentity,
@@ -506,6 +514,15 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         // Verifications waiting on the snapshot end now, with the integrity
         // reason, instead of at their timeout.
         await settleVerificationsForFailedAttestation(snapshotDbId);
+      }
+      if (snapshot.seedSeriesId && snapshot.coverageKind) {
+        const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
+        await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
+      } else if (snapshot.coverageKind === 'selection_complete' && written === 'verified') {
+        // A later run that finished in one slice never opened a series.
+        await db.update(backupSnapshots).set({seedPromotedAt: new Date()}).where(and(
+          eq(backupSnapshots.id, snapshotDbId), sql`${backupSnapshots.seedDroppedAt} IS NULL`,
+        ));
       }
       return written;
     }),

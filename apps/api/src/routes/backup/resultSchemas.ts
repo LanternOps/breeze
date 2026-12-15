@@ -85,7 +85,48 @@ export const backupBareMetalResultSchema = z.object({
   reasons: z.array(z.string().max(1000)).max(64),
 });
 
+// Optional at ingress for legacy jobs and bounded results. Persistence checks
+// completeness against the server's dispatch stamp, including a null series id.
+const seedCount = z.number().int().nonnegative().optional();
+const seedTime = z.string().datetime({ offset: true }).optional();
+export const seedResultShape = {
+  seedCoverageKind: z.enum(['seed_checkpoint', 'selection_complete']).optional(),
+  seedSeriesId: z.string().uuid().nullable().optional(),
+  seedOrdinal: z.number().int().positive().optional(),
+  seedBaseEpoch: seedCount,
+  seedCaptureStartedAt: seedTime,
+  seedCaptureEndedAt: seedTime,
+  seedCutoffAt: seedTime,
+  seedFilesCovered: seedCount,
+  seedBytesCovered: seedCount,
+  seedFilesInventoried: seedCount,
+  seedBytesInventoried: seedCount,
+  seedFilesCarried: seedCount,
+  seedFilesReplaced: seedCount,
+  seedFilesDroppedByFilter: seedCount,
+  seedFilesDroppedDeleted: seedCount,
+  seedBytesRemaining: seedCount,
+  seedInventoryComplete: z.boolean().optional(),
+  seedStopReason: z.enum([
+    'slice_time', 'hard_stop', 'session_time', 'calls', 'objects', 'inventory_exhausted',
+    'stop_requested', 'deferred_for_update', 'deferred_for_reboot', 'disk_full', 'base_unavailable',
+  ]).optional(),
+  seedUnknownSubtrees: seedCount,
+  seedOutstandingFiles: seedCount,
+  seedLiveRoots: seedCount,
+  seedDeclinedReason: z.literal('unsupported_destination').optional(),
+};
+
+export const seedResultSchema = z.object(seedResultShape);
+export type SeedResult = z.infer<typeof seedResultSchema>;
+
+// Strip unrelated job fields before writing the flat seed_result JSON.
+export function pickSeedResult(result: unknown): SeedResult {
+  return seedResultSchema.parse(result);
+}
+
 export const backupCommandResultSchema = z.object({
+  ...seedResultShape,
   jobId: z.string().optional(),
   snapshotId: z.string().optional(),
   // CAREFUL — this field means two different things depending on what is being

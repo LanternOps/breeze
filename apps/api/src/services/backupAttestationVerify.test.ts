@@ -51,7 +51,7 @@ function attestation(overrides: Partial<AttestationUnderVerification> = {}): Att
 
 function deps(opts: {
   attestation?: AttestationUnderVerification;
-  snapshot?: Partial<{ deviceId: string; jobId: string; snapshotId: string; storageIdentity: string | null; keyLayout: string; keyPrefix: string | null }> | null;
+  snapshot?: Partial<{ coverageKind: string; deviceId: string; jobId: string; snapshotId: string; storageIdentity: string | null; keyLayout: string; keyPrefix: string | null }> | null;
   provider?: { type: string; config: Record<string, unknown> } | null;
   objects?: Record<string, Uint8Array>;
   fetchError?: Error;
@@ -477,4 +477,32 @@ describe('verifySnapshotAttestation key root (#7081)', () => {
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'mismatch', reason: 'binding_changed' });
     expect(fetchObject).not.toHaveBeenCalled();
   });
+});
+
+it.each(['off', 'on'])('ordinary incremental attestation only checks digest and length (%s)', async flag => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+  try {
+    const bytes = Buffer.from('opaque incremental');
+    const { d, finish } = deps({
+      attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }, 'parent'),
+      objects: { [`snapshots/${SID}/manifest.json`]: bytes },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+    expect(finish).toHaveBeenCalledWith({attestationId: 'att-1', snapshotDbId: 'snap-db-1', status: 'verified', verifyError: null});
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it.each([null, 'parent'])('requires the attested coverage kind even for a base of %s', async parent => {
+  for (const kind of [undefined, 'selection_complete', 'seed_checkpoint']) {
+    const bytes = Buffer.from(JSON.stringify({id: SID, files: [], coverageKind: kind}));
+    const {d} = deps({
+      snapshot: {coverageKind: 'seed_checkpoint'},
+      attestation: manifestOnly({sha256: sha(bytes), size: bytes.length}, parent),
+      objects: {[`snapshots/${SID}/manifest.json`]: bytes},
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(kind === 'seed_checkpoint'
+      ? {outcome: 'verified'} : {outcome: 'mismatch', reason: 'seed_coverage_mismatch'});
+  }
 });

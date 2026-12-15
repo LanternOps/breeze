@@ -21,7 +21,8 @@ import {
   resolveGfsConfigForJob,
 } from '../jobs/backupRetention';
 import { enqueueSnapshotFileIndexHydration } from '../jobs/backupSnapshotFileIndexWorker';
-import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
+import { checkSeedResult, seedPublishSchema, publishSeedSnapshot, holdUnsupportedDestination, type SeedJob } from './backupSeedPromotion';
+import { pickSeedResult, type ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import {
   applyBackupSnapshotImmutability,
   checkBackupProviderCapabilities,
@@ -1348,6 +1349,8 @@ async function applyBackupCommandResult(params: {
     'id' | 'orgId' | 'configId' | 'backupType' | 'backupMode' | 'seedSliceKind' | 'seedSeriesId' | 'baseSnapshotId' | 'publishLeaseExpiresAt' | 'storageIdentity' | 'createdAt'
   >;
   let updatedJob: MainUpdateRow | undefined;
+  let publishing: SeedJob | undefined;
+  let declined: SeedJob | undefined;
 
   if (source === 'agent' && isSuccessResult) {
     // D18 §3.1 review fix: the fence's read-decide step AND the main UPDATE
@@ -1368,9 +1371,12 @@ async function applyBackupCommandResult(params: {
         .select({
           status: backupJobs.status,
           errorLog: backupJobs.errorLog,
-          baseSnapshotId: backupJobs.baseSnapshotId,
-          publishLeaseExpiresAt: backupJobs.publishLeaseExpiresAt,
-          storageIdentity: backupJobs.storageIdentity,
+          ...MAIN_UPDATE_RETURNING,
+          deviceId: backupJobs.deviceId,
+          featureLinkId: backupJobs.featureLinkId,
+          seedResult: backupJobs.seedResult,
+          seedOrdinal: backupJobs.seedOrdinal,
+          seedBaseEpoch: backupJobs.seedBaseEpoch,
         })
         .from(backupJobs)
         .where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId)))
@@ -1401,6 +1407,31 @@ async function applyBackupCommandResult(params: {
         }
       }
 
+      if (currentJob?.seedSliceKind || currentJob?.seedSeriesId || currentJob?.seedOrdinal != null) {
+        if (!isReapedTerminal && !(IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(currentJob.status)) {
+          const [committed] = providerSnapshotId ? await tx.select({id: backupSnapshots.id})
+            .from(backupSnapshots).where(and(eq(backupSnapshots.jobId, jobId),
+              eq(backupSnapshots.deviceId, deviceId), eq(backupSnapshots.snapshotId, providerSnapshotId))).limit(1) : [];
+          return {duplicate: true as const, snapshotDbId: committed?.id ?? null};
+        }
+        const seedResult = pickSeedResult(result);
+        const refusal = checkSeedResult(currentJob, seedResult) ??
+          (!providerSnapshotId || snapshotOwnershipConflict ? 'seed_result_missing' : null);
+        if (refusal) {
+          await tx.update(backupJobs).set({
+            status: 'failed', errorLog: refusal, errorCount: 1, completedAt: now, updatedAt: now, seedResult,
+          }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
+          return { rejected: true as const };
+        }
+        updateData.seedResult = seedResult;
+        if (!seedResult.seedDeclinedReason) {
+          // Releasing this savepoint retains the job row lock in the outer
+          // request/worker transaction. Defer the UPDATE to the snapshot CTE.
+          return {rejected: false as const, row: currentJob, publishing: currentJob};
+        }
+        declined = currentJob;
+      }
+
       // Not reaped-terminal, or the fence passed: proceed with the SAME
       // write the non-fenced path below performs, inside this transaction
       // (and therefore still holding the FOR UPDATE lock) so the decision
@@ -1413,15 +1444,24 @@ async function applyBackupCommandResult(params: {
       return { rejected: false as const, row };
     });
 
+    if (outcome.duplicate) return { applied: false, snapshotDbId: outcome.snapshotDbId, providerSnapshotId };
+    publishing = outcome.publishing;
     if (outcome.rejected) {
       return { applied: true, snapshotDbId: null, providerSnapshotId };
     }
     updatedJob = outcome.row;
   } else {
+    if (source === 'agent' && Object.keys(result).some(key => key.startsWith('seed'))) {
+      const scalars = pickSeedResult(result);
+      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${JSON.stringify(scalars)}::jsonb ELSE ${backupJobs.seedResult} END`;
+    }
     const [row] = await db
       .update(backupJobs)
       .set(updateData)
-      .where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard))
+      .where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard,
+        // Storage discovery cannot supply the result, error counts or attestation.
+        source === 'reconcile' ? sql`${backupJobs.seedOrdinal} IS NULL AND ${backupJobs.seedSeriesId} IS NULL AND ${backupJobs.seedSliceKind} IS NULL` : undefined,
+      ))
       .returning(MAIN_UPDATE_RETURNING);
     updatedJob = row;
   }
@@ -1480,6 +1520,7 @@ async function applyBackupCommandResult(params: {
     };
   }
 
+  if (declined) await holdUnsupportedDestination(declined);
   if (inlineDroppedEntries !== null) {
     recordSnapshotFileIndex('inline_dropped', 'dropped');
   }
@@ -1642,6 +1683,16 @@ async function applyBackupCommandResult(params: {
     )
     .limit(1);
 
+  // A seed publication is insert-only. A repeat for this job was handled
+  // under the job lock. Never rewrite a different run's publication.
+  if (publishing && existingSnapshot) {
+    await db.update(backupJobs).set({
+      status: 'failed', errorLog: 'seed_epoch_conflict', errorCount: 1, updatedAt: now, completedAt: now,
+      seedResult: updateData.seedResult,
+    }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
+    return { applied: true, snapshotDbId: null, providerSnapshotId };
+  }
+
   // A row visible under THIS session's own org-scoped RLS context but owned
   // by a DIFFERENT device is a same-org sibling-device claim (RLS restricts
   // by org, not by device, so this row IS visible) — refuse rather than
@@ -1719,7 +1770,10 @@ async function applyBackupCommandResult(params: {
   // fallback further down exists for, so the two are not conflated in Sentry.
   let refusedForeignClaim = false;
 
-  const [snapshot] = existingSnapshot
+  const [snapshot] = publishing
+    ? [await publishSeedSnapshot(publishing, seedPublishSchema.parse(result), insertValues, updateData,
+        statusGuard, SNAPSHOT_ID_RESERVATION_CONSTRAINT)]
+    : existingSnapshot
     ? await db
         .update(backupSnapshots)
         .set(snapshotValues)
@@ -1784,6 +1838,8 @@ async function applyBackupCommandResult(params: {
           return [];
         }
       })();
+
+  if (publishing && !snapshot) return { applied: true, snapshotDbId: null, providerSnapshotId };
 
   // Snapshot attestation (agent results only). A row this call updated rather
   // than created is attested only when an earlier AGENT result created it; a
@@ -1871,7 +1927,7 @@ async function applyBackupCommandResult(params: {
     }
   }
 
-  const hydrationReason = snapshot
+  const hydrationReason = publishing ? 'result_brokered_read' : snapshot
     ? snapshotIndexHydrationReason({
         storageIdentity: updatedJob.storageIdentity ?? null,
         referencedFiles: result.referencedFiles,
