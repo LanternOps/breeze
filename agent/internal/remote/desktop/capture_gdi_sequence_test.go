@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"errors"
+	"image"
 	"strings"
 	"syscall"
 	"testing"
@@ -35,10 +36,14 @@ type fakeGDI struct {
 	bitBltErrno          syscall.Errno
 	flushFails           bool
 	flushErrno           syscall.Errno
+
+	// origins records the source point of every BitBlt attempt.
+	origins []image.Point
 }
 
 func (f *fakeGDI) BitBlt(dstDC uintptr, width, height int, srcDC uintptr, srcX, srcY int, rop uint32) (bool, error) {
 	f.calls = append(f.calls, "BitBlt")
+	f.origins = append(f.origins, image.Pt(srcX, srcY))
 	if f.bitBltFailAlways {
 		code := f.bitBltErrno
 		if code == 0 {
@@ -292,5 +297,33 @@ func TestCaptureGDIFrameErrorsUnwrapToErrno(t *testing.T) {
 	err := captureGDIFrame(f, testHandles(), f.section, make([]byte, testW*testH*4))
 	if !errors.Is(err, syscall.Errno(5)) {
 		t.Fatalf("errors.Is(err, Errno(5)) = false for %v", err)
+	}
+}
+
+// A non-primary or offset monitor is read from its own place in the virtual
+// screen: the one-shot fallback for a DXGI output sets srcX/srcY to the
+// output's desktop origin, and both blit attempts must use it. A dropped
+// origin would silently return the primary monitor's pixels.
+func TestCaptureGDIFrameBlitsFromRegionOrigin(t *testing.T) {
+	for _, failCaptureBlt := range []bool{false, true} {
+		f := newFakeGDI()
+		f.bitBltFailCaptureBlt = failCaptureBlt
+		h := testHandles()
+		h.srcX, h.srcY = -1920, 1080
+		if err := captureGDIFrame(f, h, f.section, make([]byte, testW*testH*4)); err != nil {
+			t.Fatalf("failCaptureBlt=%v: capture failed: %v", failCaptureBlt, err)
+		}
+		want := 1
+		if failCaptureBlt {
+			want = 2
+		}
+		if len(f.origins) != want {
+			t.Fatalf("failCaptureBlt=%v: %d BitBlt attempts, want %d", failCaptureBlt, len(f.origins), want)
+		}
+		for i, o := range f.origins {
+			if o != image.Pt(-1920, 1080) {
+				t.Errorf("failCaptureBlt=%v: BitBlt %d source = %v, want (-1920,1080)", failCaptureBlt, i, o)
+			}
+		}
 	}
 }
