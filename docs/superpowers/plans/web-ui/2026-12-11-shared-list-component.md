@@ -1748,6 +1748,35 @@ timeout and an `EXPLAIN` of the sorted case in the benchmark, with competing ret
   and states the one edge where it differs from the JavaScript decoder; persisting outcomes is a
   later change if that edge matters.
 
+**W3a5 round (2026-12-15, #14079).** Own position first, then one independent `codex exec` read
+(`gpt-6.3-astra`, `high`, read-only) of the built design on three questions. Verdict: agree with
+changes.
+
+- **Projection and permission shape.** Both: the `admission` projection with `{ groupId }`, read
+  through the admissions route's own check (`groupAdmissionAccess.ts`) and `isReviewableGroup`, and one
+  answer (200, no state, a state filter that matches nothing) for an unknown id and for every refusal,
+  so the device list itself stays readable. The advisor's objection: "no state" does not tell "not in
+  the review list" from "no review list"; the web reads the review list's own endpoint for that, as
+  built.
+- **Admit and Dismiss on all matching.** Both: resolve a bounded set through `/devices/query/targets`
+  (read only), show the exact devices, then send exactly those ids with the resolved revision to
+  `POST /groups/:id/admissions`, which alone decides who may decide. A one-step query-and-decide
+  endpoint was rejected by both: it could decide on devices proposed after the person looked. Folded:
+  the confirmation's devices are now read in the statement that resolves the ids (one read, the
+  organization and site the scope matched), not a second read by id.
+- **The confirmation note.** Both: name the group rule's device-reported fields and list each device
+  with organization, site and enrollment time. Folded: each row also shows the start of the device id,
+  so devices with the same name, site and enrollment time can be told apart.
+
+**Where W3a5's advisor and the build differ** (kept, for the owner): a decision made after another
+person decided the same device (same group revision) replaces it, as on the old list; a dismissed
+device that has left the members, or a pinned device outside a site group's site, is offered Admit and
+answered `not_member` per device, as on the old list; an organization named in the hash that has no
+count narrows nothing, and the bar shows the unnarrowed state (the old list's rule); the group row is
+read once per request, before the page, and not again for it: a rule saved between the two reads is
+caught by the decision's revision check, and the page's rows stay within the caller's own scope
+whatever the group row says.
+
 ## Owner rulings (2026-12-13)
 
 1. **`policyCompliance` is removed from feature #13852.** W6a builds only the `patch` projection, as
