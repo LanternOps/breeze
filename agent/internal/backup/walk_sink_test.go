@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
 
 func TestSpilledWalkOracle(t *testing.T) {
@@ -92,5 +94,18 @@ func TestWalkSpoolPreflight(t *testing.T) {
 	}
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWalkFirstWinsAfterCompaction(t *testing.T) {
+	sink := newWalkSink(testSpool(t), 1)
+	for i := range extsort.MaxRuns + 1 {
+		if err := sink.add(backupFile{snapshotPath: "same", sourcePath: fmt.Sprint(i), modTime: time.Unix(0, 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	if err := sink.drain(func(f backupFile) error { got = append(got, f.sourcePath); return nil }); err != nil || len(got) != 1 || got[0] != "0" {
+		t.Fatalf("got %v, want only source 0, err %v", got, err)
 	}
 }

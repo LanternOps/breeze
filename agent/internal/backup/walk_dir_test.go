@@ -8,13 +8,17 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
 
 func testSpool(t *testing.T) *extsort.Dir {
-	dir := filepath.Join(t.TempDir(), "spool")
+	return testSpoolAt(t, filepath.Join(t.TempDir(), "spool"))
+}
+
+func testSpoolAt(t *testing.T, dir string) *extsort.Dir {
 	if _, err := TrustedStateDir(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +98,8 @@ func corpusListing(t *testing.T, n int) (string, func(*os.File, int) ([]fs.DirEn
 }
 
 func TestLargeDirectory(t *testing.T) {
-	d := testSpool(t)
+	path := filepath.Join(t.TempDir(), "spool")
+	d := testSpoolAt(t, path)
 	for _, n := range []int{70000, 1000000} {
 		root, read := corpusListing(t, n)
 		i := 0
@@ -108,6 +113,23 @@ func TestLargeDirectory(t *testing.T) {
 			if i == 0 {
 				runtime.GC()
 				runtime.ReadMemStats(&after)
+				runs, err := os.ReadDir(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				spilled := false
+				for _, run := range runs {
+					if strings.HasPrefix(run.Name(), ".breeze-run-") {
+						info, err := run.Info()
+						if err != nil {
+							t.Fatal(err)
+						}
+						spilled = spilled || info.Size() > 0
+					}
+				}
+				if !spilled {
+					t.Errorf("%d entries: no nonempty spill run", n)
+				}
 			}
 			if e.Name() != fmt.Sprintf("%08d", i) {
 				t.Fatal(i, e.Name())
@@ -115,7 +137,7 @@ func TestLargeDirectory(t *testing.T) {
 			i++
 			return nil
 		}, nil)
-		if err != nil || i != n || after.HeapInuse > before.HeapInuse+64<<20 {
+		if err != nil || i != n || after.HeapInuse > before.HeapInuse+16<<20 {
 			t.Fatal(err, i, before.HeapInuse, after.HeapInuse)
 		}
 	}

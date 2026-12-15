@@ -2,7 +2,6 @@ package extsort
 
 import (
 	"bufio"
-	"cmp"
 	"container/heap"
 	"encoding/binary"
 	"errors"
@@ -79,16 +78,33 @@ func Sort[T any](items []T, less func(T, T) bool) {
 	sort.SliceStable(items, func(i, j int) bool { return less(items[i], items[j]) })
 }
 
-// Compact merges the smallest half, keeping write amplification bounded.
-// The inventory's cursor also depends on this exact choice of runs.
+// Compact replaces the lightest contiguous half of MaxRuns in place.
+// Each run spans consecutive insertions, so Merge can break ties by input
+// index even for inventory segments without per-record sequence numbers.
 func Compact[T any](runs []T, count func(T) int, merge func([]T) (T, error)) ([]T, error) {
-	slices.SortFunc(runs, func(a, b T) int { return cmp.Compare(count(a), count(b)) })
-	const fanIn = MaxRuns / 2
-	result, err := merge(runs[:fanIn])
+	return compactRuns(runs, MaxRuns/2, count, merge)
+}
+
+func compactRuns[T any](runs []T, fanIn int, count func(T) int, merge func([]T) (T, error)) ([]T, error) {
+	// Prefer the earliest window on ties. Minimizing the number of records
+	// rewritten avoids repeatedly merging a growing prefix.
+	var weight int
+	for _, r := range runs[:fanIn] {
+		weight += count(r)
+	}
+	start, best := 0, weight
+	for i := fanIn; i < len(runs); i++ {
+		weight += count(runs[i]) - count(runs[i-fanIn])
+		if weight < best {
+			start, best = i-fanIn+1, weight
+		}
+	}
+	result, err := merge(runs[start : start+fanIn])
 	if err != nil {
 		return runs, err
 	}
-	return append(slices.Delete(runs, 0, fanIn), result), nil
+	runs[start] = result
+	return slices.Delete(runs, start+1, start+fanIn), nil
 }
 
 type run struct {
@@ -103,6 +119,7 @@ type record struct {
 type Sorter struct {
 	dir            *Dir
 	budget, charge int
+	maxRuns        int
 	seq            uint64
 	less           func([]byte, []byte) bool
 	batch          []record
@@ -113,7 +130,7 @@ func (d *Dir) New(budget int, less func([]byte, []byte) bool) *Sorter {
 	if budget <= 0 {
 		budget = DefaultBudget
 	}
-	return &Sorter{dir: d, budget: budget, less: less}
+	return &Sorter{dir: d, maxRuns: MaxRuns, budget: budget, less: less}
 }
 
 func (s *Sorter) Spilled() bool { return len(s.runs) > 0 }
@@ -146,9 +163,9 @@ func (s *Sorter) Flush() error {
 	if len(s.batch) == 0 {
 		return nil
 	}
-	if len(s.runs) >= MaxRuns {
+	if len(s.runs) >= s.maxRuns {
 		var err error
-		s.runs, err = Compact(s.runs, func(r run) int { return r.count }, s.compact)
+		s.runs, err = compactRuns(s.runs, s.maxRuns/2, func(r run) int { return r.count }, s.compact)
 		if err != nil {
 			return err
 		}

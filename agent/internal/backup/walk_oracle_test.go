@@ -12,8 +12,25 @@ import (
 	"testing"
 )
 
-// Frozen pre-H1 walker. Keep independent of the streaming implementation.
+// Shadow only the oracle's filepath import so injected listings can use
+// fs.WalkDir without changing the frozen collector body.
+type oraclePaths struct {
+	Base, Dir, ToSlash func(string) string
+	Join               func(...string) string
+	Rel                func(string, string) (string, error)
+	WalkDir            func(string, fs.WalkDirFunc) error
+}
+
 func (m *BackupManager) referenceCollect(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
+	return m.referenceWalk(ctx, paths, excl, journalDirs, oracleFilepath(filepath.WalkDir))
+}
+
+func oracleFilepath(walk func(string, fs.WalkDirFunc) error) oraclePaths {
+	return oraclePaths{filepath.Base, filepath.Dir, filepath.ToSlash, filepath.Join, filepath.Rel, walk}
+}
+
+// Frozen pre-H1 walker. Keep independent of the streaming implementation.
+func (m *BackupManager) referenceWalk(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, filepath oraclePaths) ([]backupFile, *reparseSkips, error) {
 	skips := newReparseSkips()
 	release := m.enterBackupWalk()
 	defer release()

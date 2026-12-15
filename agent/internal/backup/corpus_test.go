@@ -31,7 +31,16 @@ func backupCorpus(t *testing.T, seed int64) []corpusCase {
 			t.Fatal(err)
 		}
 	}
-	names := []string{"A.txt", "a.txt", "é", "e\u0301", "nested/one", "nested/two", "onlytmp/f.tmp", "excluded/data", "journal/data", strings.Repeat("x", 254)}
+	// Override the umask so only child counts decide these entries on Unix.
+	for _, d := range []string{"plain", "plain/empty", "plain/full", "plain/filtered", "plain/nested", "plain/nested/empty"} {
+		if err := os.Mkdir(path(d), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path(d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := []string{"plain/full/file", "plain/filtered/file.tmp", "A.txt", "a.txt", "é", "e\u0301", "nested/one", "nested/two", "onlytmp/f.tmp", "excluded/data", "journal/data", strings.Repeat("x", 254)}
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
 		names = append(names, "bad\xff")
 	}

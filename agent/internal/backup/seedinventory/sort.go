@@ -2,10 +2,8 @@ package seedinventory
 
 import (
 	"bufio"
-	"cmp"
 	"encoding/binary"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -232,7 +230,7 @@ func encode(b []byte, r Record) {
 	order.PutUint32(b[40:], uint32(len(r.Path)))
 }
 
-// Merge the smallest runs first to avoid rewriting a growing prefix on
+// Merge adjacent runs in insertion order to avoid rewriting a growing prefix on
 // every pass. Stream twice (table, then paths) to bound memory and keep
 // the old cursor's entire prefix intact until the next atomic commit.
 func (s *store) compact() error {
@@ -241,7 +239,6 @@ func (s *store) compact() error {
 		return err
 	}
 	s.Runs = runs
-	slices.SortFunc(s.Runs, func(a, b run) int { return cmp.Compare(a.Offset, b.Offset) })
 	return nil
 }
 

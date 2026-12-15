@@ -232,6 +232,11 @@ func openSnapshotJournal(dir, identity string, maxAge time.Duration) (*snapshotJ
 
 type journalMode int
 
+// H2: Production callers must not pass appendOnly until journal_verification.go
+// is reworked. The key is never in j.verifications, so clearVerification
+// returns early, no retraction line is written and retractsTrust is false.
+// recordVerification and recordDigestUpload still grow the maps, and
+// resumedBytesTotal reads 0.
 const appendOnly journalMode = 1
 
 // openSnapshotJournalAt is openSnapshotJournal for a journal path the caller

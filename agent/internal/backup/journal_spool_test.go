@@ -1,12 +1,20 @@
 package backup
 
 import (
+	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
 
 func TestJournalCorpus(t *testing.T) {
@@ -128,5 +136,84 @@ func TestReplayDamagedRun(t *testing.T) {
 	}
 	if err := spool.Drain(func(journalEntryLine) error { return nil }); err == nil {
 		t.Fatal("lost entry treated as unjournaled")
+	}
+}
+
+// Until H2, forbid even an indirect mode argument in production, including
+// calls in journal.go itself and platform files outside the current build.
+func TestNoProductionAppendOnly(t *testing.T) {
+	files := token.NewFileSet()
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil || !bytes.Contains(src, []byte("openSnapshotJournalAt")) {
+			return err
+		}
+		file, err := parser.ParseFile(files, path, src, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || len(call.Args) <= 3 {
+				return true
+			}
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "openSnapshotJournalAt" {
+				t.Errorf("%s: production journal mode argument forbidden until H2", files.Position(call.Pos()))
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplayLastWinsAfterCompaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "journal")
+	func() {
+		j, _, err := openSnapshotJournalAt(path, "corpus", time.Hour, appendOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer j.Abandon()
+		// Put the last update in the unmerged half. A different key triggers compaction.
+		for i := range extsort.MaxRuns {
+			if err := j.Record(SnapshotFile{SourcePath: "same", Size: int64(i + 1)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := j.Record(SnapshotFile{SourcePath: "trigger"}); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	dir := filepath.Join(t.TempDir(), "spool")
+	if _, err := TrustedStateDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	spool, err := replayWithBudget(path, dir, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := spool.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	var got []int64
+	err = spool.Drain(func(e journalEntryLine) error {
+		if journalEntryKey(e.SnapshotFile) == "same" {
+			got = append(got, e.Size)
+		}
+		return nil
+	})
+	if err != nil || len(got) != 1 || got[0] != extsort.MaxRuns {
+		t.Fatalf("got sizes %v, want only %d, err %v", got, extsort.MaxRuns, err)
 	}
 }
