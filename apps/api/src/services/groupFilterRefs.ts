@@ -3,26 +3,15 @@ import { findPartnerOwnedGroupIds } from './deviceGroupOwnership';
 import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
+import { PG_UUID_REGEX } from '../utils/uuid';
+import { collectGroupRefs, type FilterNode } from './groupFilterRefCollect';
 
 // #9179: dynamic groups can now exclude other groups (groupId notEquals /
 // notIn). A dynamic group that references itself, or two dynamic groups that
 // reference each other, would have membership that depends on its own previous
 // evaluation and can oscillate, so such filters are refused on save.
 
-type FilterNode = { conditions?: unknown[]; field?: string; operator?: string; value?: unknown };
-
-/** Every group id a filter references through `groupId` (any operator). */
-export function collectGroupRefs(filter: unknown, out: Set<string> = new Set()): Set<string> {
-  const node = filter as FilterNode | null;
-  if (!node || typeof node !== 'object') return out;
-  if (Array.isArray(node.conditions)) {
-    for (const c of node.conditions) collectGroupRefs(c, out);
-  } else if (node.field === 'groupId') {
-    const vals = Array.isArray(node.value) ? node.value : [node.value];
-    for (const v of vals) if (typeof v === 'string') out.add(v);
-  }
-  return out;
-}
+export { collectGroupRefs };
 
 /**
  * Depth-first search for a path from `selfId` back to itself. `directRefs` are
@@ -82,6 +71,38 @@ export function groupReferenceGraph(groups: readonly OrgRuleGroup[]): Map<string
   return graph;
 }
 
+/**
+ * An organization's rule groups with what the save checks derive from them,
+ * built once: a batch caller classifying many rows of one organization builds
+ * this once per organization instead of once per row (#13435).
+ */
+export interface OrgRuleIndex {
+  rules: readonly OrgRuleGroup[];
+  byId: ReadonlyMap<string, OrgRuleGroup>;
+  /** `groupReferenceGraph(rules)`. */
+  graph: ReadonlyMap<string, ReadonlySet<string>>;
+  /** `referencingGroups(graph)`. */
+  referencedBy: ReadonlyMap<string, readonly string[]>;
+}
+
+export function orgRuleIndex(rules: readonly OrgRuleGroup[]): OrgRuleIndex {
+  const graph = groupReferenceGraph(rules);
+  return { rules, byId: new Map(rules.map((rule) => [rule.id, rule])), graph, referencedBy: referencingGroups(graph) };
+}
+
+/** Each group to the groups whose rule references it directly: `graph` reversed. */
+export function referencingGroups(graph: ReadonlyMap<string, ReadonlySet<string>>): Map<string, string[]> {
+  const referencedBy = new Map<string, string[]>();
+  for (const [id, refs] of graph) {
+    for (const ref of refs) {
+      const list = referencedBy.get(ref);
+      if (list) list.push(id);
+      else referencedBy.set(ref, [id]);
+    }
+  }
+  return referencedBy;
+}
+
 /** The cycle path if saving `filter` on `groupId` would create one, over the org's rules in `graph`. */
 export function findCycleInGraph(
   groupId: string,
@@ -102,20 +123,13 @@ export const MAX_DEPENDENT_GROUP_WALK = 50;
  * transitively, ordered so a group comes after the groups it references
  * within the set. `graph` maps each group to the groups its rule references.
  * Terminates on stored reference cycles; their members are appended in walk
- * order.
+ * order. `referencedBy`: `referencingGroups(graph)`, when the caller has it.
  */
 export function orderDependentGroups(
   groupId: string,
   graph: ReadonlyMap<string, ReadonlySet<string>>,
+  referencedBy: ReadonlyMap<string, readonly string[]> = referencingGroups(graph),
 ): string[] {
-  const referencedBy = new Map<string, string[]>();
-  for (const [id, refs] of graph) {
-    for (const ref of refs) {
-      const list = referencedBy.get(ref);
-      if (list) list.push(id);
-      else referencedBy.set(ref, [id]);
-    }
-  }
   const seen = new Set<string>([groupId]);
   const reachable: string[] = [];
   const queue = [groupId];
@@ -164,7 +178,9 @@ export function partnerGroupFilterRefusal(filter: unknown): {
 
 /** The owner helper pins this lookup to the caller's own partner(s), avoiding an existence oracle. */
 export async function findPartnerGroupRefs(filter: unknown): Promise<string[]> {
-  const refs = [...collectGroupRefs(filter)];
+  // A group name in a Device Group condition is no group; Postgres would
+  // reject it in the uuid lookup and the save would answer 500 (#13448).
+  const refs = [...collectGroupRefs(filter)].filter((ref) => PG_UUID_REGEX.test(ref));
   if (refs.length === 0) return [];
   // This is a write-time guard: absence of context must not turn a required
   // ownership check into an empty result and silently permit the reference.

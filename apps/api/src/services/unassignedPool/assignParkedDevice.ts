@@ -77,6 +77,7 @@ import {
 } from './assignParkedDeviceSteps';
 import { devicePoolAssignmentEvents } from '../../db/schema';
 import { scheduleTicketLinkRemovalNotes } from '../ticketLinkMoveNotes';
+import { auditEndedAdmissions } from '../deviceGroupAdmissionEnd';
 import type { DevicePoolAssignmentMethod } from '../../db/schema/devicePoolAssignmentEvents';
 
 export type ParkedAssignRefusalCode =
@@ -446,6 +447,8 @@ function afterCommit(
   // left the holding org. Committed already; scheduled through the commit-only
   // queue so a context still held by the caller is respected.
   safely(item.deviceId, 'ticket link notes', () => scheduleTicketLinkRemovalNotes(committed.move.removedTicketLinks));
+  // #13824: the group admissions the move ended.
+  safely(item.deviceId, 'admission end audit', () => auditEndedAdmissions(committed.move.endedAdmissions, 'device_org_move'));
 
   safely(item.deviceId, 'audit', () => {
     const { customFieldRehome, removedConfigPolicyAssignments } = committed.move;

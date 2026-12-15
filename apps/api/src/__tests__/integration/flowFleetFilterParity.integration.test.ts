@@ -14,7 +14,8 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { FLEET_MAX_TARGETS, type FleetFilter } from '@breeze/shared';
 
@@ -154,6 +155,11 @@ async function stats(auth: AuthContext, filter: FleetFilter, orgId?: string): Pr
 }
 
 describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, real Postgres)', () => {
+  // A hostname group is refused only while reviewed groups do not run; these
+  // tests turn them off (the test switch) to cover the refusal path.
+  beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+  afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
   let f: Fixture;
   beforeEach(async () => {
     if (!process.env.DATABASE_URL) return;

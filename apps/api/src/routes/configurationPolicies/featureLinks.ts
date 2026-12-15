@@ -85,6 +85,7 @@ import {
 } from './schemas';
 import { AutomationReferenceAuthorizationError } from '../../services/automationReferenceAuthorization';
 import { AutomationValidationError, normalizeAutomationActions } from '../../services/automationRuntime';
+import { AutomationTriggerError, automationSettingsTriggerError } from '../../services/configPolicyAutomationTriggers';
 import { checkHpCmslWriteAllowed, overrideDeleteStartsHpCmslCollection, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
 import {
   checkExecutableRulesArmAllowed, inheritedSoftwarePolicyLink, linkBringsExecutableRules, linkChangeBringsExecutableRules,
@@ -173,10 +174,12 @@ function isCodeRunningFeatureType(featureType: string): boolean {
 /**
  * #13623: validate each automation item's actions with the same normaliser the
  * write path uses, BEFORE any write, so an incomplete action (e.g. run_script
- * without a script) answers 400 with its message instead of a 500. Pure
- * function: no query, so no transaction/rollback interplay with the caller.
+ * without a script) answers 400 with its message instead of a 500. Then the
+ * trigger list's checks that need no stored state (#13837): the cap, the
+ * shared schema, the quiet period, answered with their code. Pure function:
+ * no query, so no transaction/rollback interplay with the caller.
  */
-function automationSettingsError(settings: unknown): string | null {
+function automationSettingsError(settings: unknown): { error: string; code?: string } | null {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null;
   const items = (settings as { items?: unknown }).items;
   if (!Array.isArray(items)) return null;
@@ -187,11 +190,12 @@ function automationSettingsError(settings: unknown): string | null {
     try {
       normalizeAutomationActions(actions);
     } catch (error) {
-      if (error instanceof AutomationValidationError) return error.message;
+      if (error instanceof AutomationValidationError) return { error: error.message };
       throw error;
     }
   }
-  return null;
+  const triggerError = automationSettingsTriggerError(settings);
+  return triggerError ? { error: triggerError.message, code: triggerError.code } : null;
 }
 
 /**
@@ -605,7 +609,7 @@ featureLinkRoutes.post(
 
     if (data.featureType === 'automation') {
       const automationError = automationSettingsError(data.inlineSettings);
-      if (automationError) return c.json({ error: automationError }, 400);
+      if (automationError) return c.json(automationError, 400);
     }
 
     if (data.featureType === 'hardware_monitoring' && data.inlineSettings) {
@@ -737,6 +741,9 @@ featureLinkRoutes.post(
             { userId: auth.user.id }
           );
     } catch (error) {
+      if (error instanceof AutomationTriggerError) {
+        return c.json({ error: error.message, code: error.code }, 400);
+      }
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
       }
@@ -1101,7 +1108,7 @@ featureLinkRoutes.patch(
       }
       if (existingLink.featureType === 'automation') {
         const automationError = automationSettingsError(data.inlineSettings);
-        if (automationError) return c.json({ error: automationError }, 400);
+        if (automationError) return c.json(automationError, 400);
       }
       if (existingLink.featureType === 'hardware_monitoring') {
         const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
@@ -1189,6 +1196,9 @@ featureLinkRoutes.patch(
     } catch (error) {
       if (error instanceof LockedLinkWriteRefusal) {
         return c.json(error.body, 403);
+      }
+      if (error instanceof AutomationTriggerError) {
+        return c.json({ error: error.message, code: error.code }, 400);
       }
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);

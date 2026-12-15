@@ -41,6 +41,8 @@ const { mockUpdateOrgDeviceGroup, actualSave } = vi.hoisted(() => ({
   mockUpdateOrgDeviceGroup: vi.fn(),
   actualSave: { updateOrgDeviceGroup: undefined as unknown as (...args: unknown[]) => unknown },
 }));
+// The execution summary of manage_groups get reads the database; aiToolsFleet.deviceScope.test.ts covers it.
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: vi.fn(async () => new Map()), UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 vi.mock('./deviceGroupSave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./deviceGroupSave')>();
   actualSave.updateOrgDeviceGroup = actual.updateOrgDeviceGroup as never;
@@ -289,6 +291,13 @@ vi.mock('./aiDispatch', async (importOriginal) => ({
   ...await importOriginal<typeof import('./aiDispatch')>(),
   aiQueueCommandForExecution: mockAiQueue,
 }));
+
+// The deployment save rule's judge: the real one unless a test gives its answer.
+vi.mock('./executionTargetGating', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./executionTargetGating')>();
+  return { ...actual, resolveExecutionSafeGroupIds: vi.fn(actual.resolveExecutionSafeGroupIds) };
+});
+import { resolveExecutionSafeGroupIds } from './executionTargetGating';
 
 import { db } from '../db';
 import { registerFleetTools, requireOrgOwnedReportRow } from './aiToolsFleet';
@@ -1872,6 +1881,35 @@ describe('manage_deployments:create refuses target device ids it cannot own (#12
     expect(db.select).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
   });
+
+  it('returns the broken-group refusal for a groups target instead of inserting', async () => {
+    const GROUP_ID = 'a0000000-0000-4000-8000-000000000001';
+    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+      allowedGroupIds: [],
+      refusedGroups: [{ id: GROUP_ID, refusedFields: [], reason: 'unreadable_rules', causeGroupId: GROUP_ID }],
+    });
+    // The disclosure rule's read of the refused group (groupRefusalDisclosure.ts).
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => Promise.resolve([{ id: GROUP_ID, orgId: 'org-1', partnerId: null, siteId: null }]) }),
+    } as any);
+    const result = JSON.parse(await deploymentsTool.handler(
+      {
+        action: 'create',
+        name: 'Rollout',
+        type: 'agent_update',
+        payload: { version: '1.2.3' },
+        targetType: 'groups',
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID] },
+        rolloutConfig: { batchSize: 1 },
+      },
+      approverAuth,
+      { approverRelease: { approverUserId: approverId } } as any,
+    ));
+
+    expect(result).toMatchObject({ code: 'GROUP_TARGET_BROKEN', groupIds: [GROUP_ID], groups: [{ groupId: GROUP_ID, reason: 'unreadable_rules' }] });
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP_ID], { members: { scope: 'group' }, orgId: 'org-1' });
+    expect(db.insert).not.toHaveBeenCalled();
+  });
 });
 
 // #7827: partner-scope callers have orgId=null; the org must come from the
@@ -2514,7 +2552,7 @@ describe('manage_groups partner ownership W3', () => {
   const tool = tools.get('manage_groups');
   if (!tool) throw new Error('manage_groups missing');
   const dialect = new PgDialect();
-  const group = { id: 'group-partner', orgId: null, partnerId: 'partner-1', name: 'Fleet', siteId: null,
+  const group = { id: '00000000-0000-4000-8000-0000000000a1', orgId: null, partnerId: 'partner-1', name: 'Fleet', siteId: null,
     filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'secret' }] } };
   const partnerAuth = {
     user: { id: 'u1', email: 'test@test.com', name: 'Test' }, orgId: null, partnerId: 'partner-1',

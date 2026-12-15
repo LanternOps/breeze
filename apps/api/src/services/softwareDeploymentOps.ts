@@ -13,6 +13,7 @@
  * sends with c.json(body, status).
  */
 import { z } from 'zod';
+import { withFilterBounds } from '@breeze/shared';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
@@ -148,7 +149,8 @@ export const createDeploymentSchema = z.object({
   deploymentType: z.enum(['install', 'uninstall', 'update']),
   targetType: z.enum(['devices', 'groups', 'sites', 'all', 'filter']),
   targetIds: z.array(z.string().guid()).optional(),
-  targetFilter: z.unknown().optional(),
+  // Within the filter limits (MAX_FILTER_CONDITIONS, MAX_FILTER_DEPTH).
+  targetFilter: withFilterBounds(z.unknown()).optional(),
   scheduleType: z.enum(['immediate', 'scheduled', 'maintenance']),
   scheduledAt: z.string().datetime().optional(),
   maintenanceWindowId: z.string().guid().optional(),

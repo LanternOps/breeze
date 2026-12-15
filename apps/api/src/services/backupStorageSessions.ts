@@ -47,7 +47,7 @@
  * granted.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { coerceS3EndpointUrl } from '@breeze/shared';
+import { checkpointRestoreRefusal, coerceS3EndpointUrl } from '@breeze/shared';
 import { hasDbAccessContext, runAfterDbContextExit, withDbAccessContext, withSystemDbAccessContext } from '../db';
 import {
   BACKUP_READ_CREDENTIAL_COMMAND_TYPES,
@@ -159,6 +159,9 @@ export type StorageSnapshotRow = {
   keyLayout: string;
   /** With keyLayout, the snapshot's recorded key root (#7081); see backupKeyLayout.ts. */
   keyPrefix: string | null;
+  coverageKind: string | null;
+  seedPromotedAt: Date | null;
+  seedDroppedAt: Date | null;
   fileIndexStatus: string;
   /** SHA-256 of the manifest bytes the server-built file index was built from. */
   fileIndexManifestSha256: string | null;
@@ -687,6 +690,13 @@ async function gatePrivilegedRestore(
   }
 
   const snapshot = await findSnapshotForIntegrity(payload, ctx, deps);
+  if (snapshot?.coverageKind === 'seed_checkpoint') {
+    // File restore queues the resolved index paths. An empty list means full.
+    const selective = ctx.type === CommandTypes.BACKUP_RESTORE && Array.isArray(payload.selectedPaths)
+      && payload.selectedPaths.length > 0 && payload.selectedPaths.every(path => typeof path === 'string' && path.trim());
+    const refusal = checkpointRestoreRefusal(snapshot, selective ? 'selective' : 'full');
+    if (refusal) refuseRestore(ctx, deps, refusal.code, refusal.error);
+  }
   const integrity = snapshot ? evaluateRestoreIntegrity(snapshot, snapshot.attestation) : null;
   const decision = decideRestoreGate({ commandType: ctx.type, integrity, targetDeviceId: ctx.deviceId });
   // Hydration already found the stored manifest is not the attested one:

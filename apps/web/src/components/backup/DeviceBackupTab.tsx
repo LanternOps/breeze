@@ -31,6 +31,8 @@ import {
   type BackupJobDataAccounting,
 } from '@breeze/shared';
 import DeviceBackupActiveJobs from './DeviceBackupActiveJobs';
+import { checkPassBytes } from './backupJobProgress';
+import { deviceStartBlock } from './deviceAgentConnection';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -73,6 +75,11 @@ type BackupJob = {
   startedAt: string;
   completedAt?: string | null;
   totalSize?: number | null;
+  /** Bytes processed so far; live on a running job. */
+  transferredSize?: number | null;
+  /** What a resumed run has checked of data it already uploaded (#13805). Absent on an older API. */
+  verifiedSize?: number | null;
+  verifiedFiles?: number | null;
   errorCount?: number | null;
   vssMetadata?: VssMetadata | null;
   // Despite the name this is the run's DIAGNOSTIC channel, not strictly errors:
@@ -82,9 +89,25 @@ type BackupJob = {
   errorLog?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
+  /**
+   * The line of errorLog that says why the run failed — its last one, the
+   * same line the AI tools report (#13805). Scan warnings come before it.
+   * Absent on an older API.
+   */
+  failureSummary?: string | null;
   // Absent on an older API during a rolling deploy.
   dataAccounting?: BackupJobDataAccounting | null;
 };
+
+/** The newest job that ended, whatever its outcome (#13805). */
+type FinishedBackupJob = {
+  id: string;
+  status: BackupJobStatus;
+  startedAt?: string | null;
+  completedAt?: string | null;
+};
+
+const IN_FLIGHT_STATUSES: readonly string[] = ['pending', 'running'];
 
 type Snapshot = {
   id: string;
@@ -112,6 +135,8 @@ type Snapshot = {
 type BackupStatus = {
   protected?: boolean;
   lastJob?: BackupJob | null;
+  /** Newest finished job (#13805); null when none has finished. Absent on an older API. */
+  lastFinishedJob?: FinishedBackupJob | null;
   lastSuccessAt?: string | null;
   nextScheduledAt?: string | null;
   timezone?: string | null;
@@ -152,9 +177,9 @@ function formatTime(iso: string | null | undefined, timezone?: string | null): s
   });
 }
 
-function formatDuration(startedAt: string | null | undefined, completedAt: string | null | undefined): string {
-  if (!startedAt || !completedAt) return '-';
-  const ms = new Date(completedAt).getTime() - new Date(startedAt).getTime();
+function formatDuration(startedAt: string | null | undefined, endedAt: string | number | null | undefined): string {
+  if (!startedAt || endedAt == null) return '-';
+  const ms = new Date(endedAt).getTime() - new Date(startedAt).getTime();
   if (isNaN(ms) || ms < 0) return '-';
   const totalSeconds = Math.floor(ms / 1000);
   if (totalSeconds < 60) return `${totalSeconds}s`;
@@ -164,6 +189,23 @@ function formatDuration(startedAt: string | null | undefined, completedAt: strin
   const hours = Math.floor(minutes / 60);
   const remainMinutes = minutes % 60;
   return `${hours}h ${remainMinutes}m`;
+}
+
+/**
+ * A running job's duration: the time since it started, moving while the tab
+ * is open, between polls as well (#13805). Its own timer, so the tick
+ * re-renders this cell and not the whole tab.
+ */
+function ElapsedDuration({ startedAt }: { startedAt: string | null | undefined }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!startedAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  // A browser clock a little behind the server would make it negative: 0s.
+  const startMs = startedAt ? new Date(startedAt).getTime() : NaN;
+  return <>{formatDuration(startedAt, Number.isFinite(startMs) ? Math.max(now, startMs) : now)}</>;
 }
 
 function protectionSummary(snapshot: Snapshot): string {
@@ -290,8 +332,13 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
       const response = await fetchWithAuth(`/backup/jobs/run/${deviceId}`, { method: 'POST' });
 
       if (response.status === 409) {
-        // Informational, not a success — render in the neutral banner.
-        setActionInfo(t('deviceBackupTab.aBackupIsAlreadyRunningForThisDevice'));
+        // Informational, not a success — render in the neutral banner. The
+        // API also answers 409 "Device is <status>, cannot execute backup"
+        // when the device is not online (#13805); that is not a running
+        // backup, so show its own words.
+        const conflict = (await response.json().catch(() => ({}))) as { error?: unknown };
+        const notOnline = typeof conflict.error === 'string' && conflict.error.startsWith('Device is ');
+        setActionInfo(notOnline ? (conflict.error as string) : t('deviceBackupTab.aBackupIsAlreadyRunningForThisDevice'));
         return;
       }
 
@@ -484,7 +531,6 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   const recentJobs = jobs.slice(0, 20);
   const lastJob = status?.lastJob ?? recentJobs[0] ?? null;
   const lastJobStatus = lastJob?.status as BackupJobStatus | undefined;
-  const statusCfg = lastJobStatus ? (jobStatusConfig[lastJobStatus] ?? jobStatusConfig.pending) : null;
   const latestVssWriters = getVssWriters(status?.lastJob?.vssMetadata);
   const showVssStatus = status?.lastJob?.vssMetadata != null;
   const hasVssWarnings = latestVssWriters.some((writer) => normalizeVssState(writer.state) !== 'stable');
@@ -513,12 +559,42 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   // zone passed by the parent (never an invalid IANA id). formatDateTime
   // tolerates a bad zone regardless, so a Windows OS zone id won't crash the tab.
   const effectiveZone = status?.timezone ?? timezone;
-  const isOffline = deviceStatus != null && deviceStatus !== 'online';
+  // #13805: "offline" only when the agent is not connected. Any other status
+  // that is not online (updating, maintenance, ...) still keeps the API from
+  // starting a backup, so it disables the button with its own reason.
+  const startBlock = deviceStartBlock(deviceStatus);
+  // The API refuses a second backup while one is queued or running (409). An
+  // older API sends no activeJobs, so fall back to the job list.
+  const backupInFlight = status?.activeJobs
+    ? hasActiveJobs
+    : jobs.some((job) => IN_FLIGHT_STATUSES.includes(job.status));
   const runBackupDisabledReason = !status?.protected
     ? t('deviceBackupTab.assignABackupPolicyToProtectThisDevice')
-    : isOffline
+    : startBlock === 'offline'
       ? t('deviceBackupTab.deviceIsOfflineBackupsRequireAConnectedAgent')
-      : undefined;
+      : backupInFlight
+        ? t('deviceBackupTab.aBackupIsAlreadyQueuedOrRunningForThisDevice')
+        : startBlock === 'not_online'
+          ? t('deviceBackupTab.backupsStartOnlyWhenOnline')
+          : undefined;
+  // #13805: the chip reports the newest run that ENDED. lastJob can be the
+  // running one. An older API sends no lastFinishedJob; then a finished
+  // lastJob, or else the newest finished job in the history, stands in — and
+  // finding none there is "unknown", not "none finished" (the list may not
+  // have loaded). A skipped scheduled occurrence never ran, so it is not a
+  // finished run; the API applies the same shared rule.
+  const isFinished = (job: { status: string; errorLog?: string | null } | null | undefined) =>
+    !!job && !IN_FLIGHT_STATUSES.includes(job.status) && !isSkippedBackupMessage(job.status, job.errorLog);
+  const apiSentLastFinished = status?.lastFinishedJob !== undefined;
+  const lastFinishedJob: FinishedBackupJob | null = apiSentLastFinished
+    ? (status?.lastFinishedJob ?? null)
+    : isFinished(status?.lastJob)
+      ? (status?.lastJob ?? null)
+      : (jobs.find(isFinished) ?? null);
+  const lastFinishedCfg = lastFinishedJob
+    ? (jobStatusConfig[lastFinishedJob.status] ?? jobStatusConfig.pending)
+    : null;
+  const noneFinished = (apiSentLastFinished || jobs.length > 0) && (lastJob != null || hasActiveJobs);
 
   return (
     <div className="space-y-6">
@@ -558,18 +634,28 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
       <div className="rounded-lg border bg-card p-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4">
-            {statusCfg && lastJobStatus ? (
-              <div className="flex items-center gap-2">
+            {lastFinishedJob && lastFinishedCfg ? (
+              <div data-testid="device-backup-last-backup" className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.lastBackup')}</span>
                 <span
                   className={cn(
                     'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium',
-                    statusCfg.className
+                    lastFinishedCfg.className
                   )}
                 >
-                  <statusCfg.icon className="h-3.5 w-3.5" />
-                  {statusCfg.label}
+                  <lastFinishedCfg.icon className="h-3.5 w-3.5" />
+                  {lastFinishedCfg.label}
                 </span>
+                {lastFinishedJob.completedAt && (
+                  <span data-testid="device-backup-last-backup-ended" className="text-xs text-muted-foreground">
+                    {t('deviceBackupTab.lastBackupEnded', { time: formatTime(lastFinishedJob.completedAt, effectiveZone) })}
+                  </span>
+                )}
+              </div>
+            ) : noneFinished ? (
+              <div data-testid="device-backup-last-backup" className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.lastBackup')}</span>
+                <span className="text-xs text-muted-foreground">{t('deviceBackupTab.lastBackupNoneFinished')}</span>
               </div>
             ) : status?.protected ? (
               <div className="flex items-center gap-2">
@@ -599,9 +685,9 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
             <button
               type="button"
               onClick={() => void handleRunBackupNow()}
-              disabled={runningBackup || !status?.protected || isOffline}
+              disabled={runningBackup || runBackupDisabledReason !== undefined}
               title={runBackupDisabledReason}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {runningBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
               {runningBackup ? t('deviceBackupTab.starting') : t('deviceBackupTab.runBackupNow')}
@@ -661,8 +747,17 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     : rawJobDiagnostic;
                   // A completed job's text is a degradation note, not an error.
                   const jobDiagnosticSeverity = jobSkipped ? 'neutral' : jStatus === 'completed' ? 'warning' : 'error';
+                  // #13805: the row names why the run failed — the log's last
+                  // line, from the API — not its first characters, which are
+                  // usually scan warnings. The whole log stays one click away.
+                  const jobFailureSummary = !jobSkipped && job.failureSummary
+                    ? stripInternalTagPrefix(job.failureSummary)
+                    : null;
+                  const jobRowText = jobFailureSummary ?? jobDiagnostic;
+                  const jobHasMoreDetail = jobFailureSummary != null && !!jobDiagnostic && jobDiagnostic.trim() !== jobFailureSummary;
+                  const jobChecked = checkPassBytes(job);
                   return (
-                    <tr key={job.id} className="border-b last:border-0">
+                    <tr key={job.id} data-job-id={job.id} className="border-b last:border-0">
                       <td className="py-2 pr-4 capitalize text-foreground">
                         {job.type}
                       </td>
@@ -680,12 +775,21 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                       <td className="py-2 pr-4 text-muted-foreground">
                         {formatTime(job.startedAt, effectiveZone)}
                       </td>
-                      <td className="py-2 pr-4 text-muted-foreground">
-                        {formatDuration(job.startedAt, job.completedAt)}
+                      <td data-testid="backup-job-duration" className="py-2 pr-4 text-muted-foreground">
+                        {jStatus === 'running' && !job.completedAt
+                          ? <ElapsedDuration startedAt={job.startedAt} />
+                          : formatDuration(job.startedAt, job.completedAt)}
                       </td>
                       <td data-testid="backup-job-size" className="py-2 pr-4 text-muted-foreground">
-                        {job.status === 'running' || job.status === 'pending' ? (
-                          // The total is the whole job's size; live progress is on the active card above.
+                        {jStatus === 'running' ? (
+                          // Never the job total: that is the whole selection's
+                          // size. What it has done so far (#13805).
+                          jobChecked != null
+                            ? t('deviceBackupTab.activeJobs.checked', { done: formatBytes(jobChecked) })
+                            : job.transferredSize
+                              ? formatBytes(job.transferredSize)
+                              : '-'
+                        ) : jStatus === 'pending' ? (
                           '-'
                         ) : job.dataAccounting ? (
                           <BackupJobDataSummary accounting={job.dataAccounting} variant="cell" />
@@ -705,9 +809,9 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                               {errorCount}
                             </span>
                           ) : (
-                            !job.failureCategory && !jobDiagnostic && <span className="text-muted-foreground">0</span>
+                            !job.failureCategory && !jobRowText && <span className="text-muted-foreground">0</span>
                           )}
-                          {jobDiagnostic && (
+                          {jobRowText && (
                             <>
                               {jobDiagnosticSeverity === 'warning' && (
                                 <span data-testid="backup-job-warning-label" className="text-xs font-semibold text-warning">
@@ -717,12 +821,27 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                               <span
                                 data-testid="backup-job-error-summary"
                                 data-severity={jobDiagnosticSeverity}
-                                title={jobDiagnostic}
-                                className={cn('text-xs', jobDiagnosticSeverity === 'warning' ? 'text-warning' : 'text-muted-foreground')}
+                                title={jobRowText}
+                                className={cn(
+                                  'text-xs',
+                                  jobDiagnosticSeverity === 'warning' ? 'text-warning' : 'text-muted-foreground',
+                                  // The API's reason line (capped at 200 characters
+                                  // there) is shown as sent; only legacy raw log
+                                  // text is cut to a cell's width.
+                                  jobFailureSummary != null && 'max-w-md break-words',
+                                )}
                               >
-                                {truncateErrorSummary(jobDiagnostic)}
+                                {jobFailureSummary ?? truncateErrorSummary(jobRowText)}
                               </span>
                             </>
+                          )}
+                          {jobHasMoreDetail && (
+                            <details data-testid="backup-job-error-details" className="basis-full text-xs text-muted-foreground">
+                              <summary className="cursor-pointer select-none hover:text-foreground">
+                                {t('deviceBackupTab.fullLog')}
+                              </summary>
+                              <p className="mt-1 max-w-xl whitespace-pre-line break-words">{jobDiagnostic}</p>
+                            </details>
                           )}
                         </div>
                       </td>

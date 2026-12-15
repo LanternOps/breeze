@@ -6,6 +6,7 @@
  * Each tool wraps existing DB schema with org-scoped isolation.
  */
 
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { db } from '../db';
 import {
   backupChains,
@@ -460,6 +461,9 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
       const restoreAuthorization = await authorizeAiRestore(auth, { snapshot, targetDeviceId: deviceId });
       if (!restoreAuthorization.ok) {
         return JSON.stringify({ error: restoreAuthorization.error, ...(restoreAuthorization.code ? { code: restoreAuthorization.code } : {}) });
+      }
+      if (snapshot.coverageKind === 'seed_checkpoint') {
+        return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
       }
 
       const metadata =

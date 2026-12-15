@@ -572,43 +572,40 @@ describe('maintenance routes', () => {
     expect(endBody.status).toBe('completed');
   });
 
-  it.skip('should return active windows for a device', async () => {
-    // Skipped: Complex date/time mock required
+  it('should return active windows for a device', async () => {
+    const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const OTHER_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const deviceWindow = (id: string, deviceIds: string[]) => ({
+      id,
+      orgId: 'org-123',
+      name: `Window ${id}`,
+      targetType: 'device',
+      deviceIds,
+      suppressAlerts: true,
+      suppressPatching: true,
+      suppressAutomations: false
+    });
     vi.mocked(db.select)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue([{
-            id: 'win-1',
-            orgId: 'org-123',
-            name: 'Device Window',
-            targetType: 'device',
-            deviceIds: ['device-1'],
-            suppressAlerts: true,
-            suppressPatching: true,
-            suppressAutomations: false
-          }])
+          where: vi.fn().mockResolvedValue([
+            deviceWindow('win-1', [DEVICE_ID]),
+            deviceWindow('win-2', [OTHER_DEVICE_ID])
+          ])
         })
       } as any)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           innerJoin: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{
-              occurrence: { id: 'occ-1', status: 'active' },
-              window: {
-                id: 'win-1',
-                name: 'Device Window',
-                targetType: 'device',
-                deviceIds: ['device-1'],
-                suppressAlerts: true,
-                suppressPatching: true,
-                suppressAutomations: false
-              }
-            }])
+            where: vi.fn().mockResolvedValue([
+              { occurrence: { id: 'occ-1', status: 'active' }, window: deviceWindow('win-1', [DEVICE_ID]) },
+              { occurrence: { id: 'occ-2', status: 'active' }, window: deviceWindow('win-2', [OTHER_DEVICE_ID]) }
+            ])
           })
         })
       } as any);
 
-    const res = await app.request('/maintenance/active?deviceId=device-1', {
+    const res = await app.request(`/maintenance/active?deviceId=${DEVICE_ID}`, {
       method: 'GET',
       headers: { Authorization: 'Bearer valid-token' }
     });
@@ -616,7 +613,7 @@ describe('maintenance routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toHaveLength(1);
-    expect(body.data[0].window.id).toBe('win-1');
+    expect(body.data[0]).toMatchObject({ id: 'occ-1', window: { id: 'win-1', suppressAlerts: true } });
   });
 
   // ----------------------------------------------------------------

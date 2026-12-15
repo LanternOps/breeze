@@ -1181,7 +1181,7 @@ describe('auth store fetchWithAuth', () => {
     }
   });
 
-  // The detailed restore helper is what AuthOverlay / AuthGuard branch on, so
+  // The detailed restore helper is what AuthOverlay branches on, so
   // 'throttled' has to reach them distinctly from 'auth-failed' — collapsing
   // the two is what produced the bare, unexplained soft redirect to /login.
   it('surfaces a 429 as a distinct "throttled" outcome to restore callers', async () => {

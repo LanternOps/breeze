@@ -178,10 +178,11 @@ vi.mock('./ticketMailbox/connectionService', () => ({ countConnectedMailboxes: c
 
 // createTicket lives in ./ticketService — mock it so convert doesn't hit the
 // real ticket-creation service (DB inserts, event emission, SLA resolution).
+const replyMock = vi.hoisted(() => vi.fn());
 const { createTicketMock } = vi.hoisted(() => ({ createTicketMock: vi.fn() }));
 vi.mock('./ticketService', async () => {
   const actual = await vi.importActual<typeof import('./ticketService')>('./ticketService');
-  return { ...actual, createTicket: createTicketMock };
+  return { ...actual, createTicket: createTicketMock, writeRequesterRepliedOutbox: replyMock };
 });
 
 // The domain views are built by the verification service (its own suite covers
@@ -708,6 +709,7 @@ describe('convertEmailInbound', () => {
       expect.objectContaining({ orgId: 'o-1', source: 'email', submitterEmail: 'jane@x.com', description: 'help me', submitterName: 'Jane Doe' }),
       ACTOR,
     );
+    expect(replyMock).not.toHaveBeenCalled();
     expect(row.ticketId).toBe('t-9');
     expect(row.parseStatus).toBe('created');
   });

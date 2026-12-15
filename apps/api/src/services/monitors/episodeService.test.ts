@@ -27,6 +27,14 @@ const state = vi.hoisted(() => ({
   windowCutoffs: [] as Date[],
   /** When set, the NEXT episode insert rejects with this error. */
   insertThrow: null as unknown,
+  /**
+   * #13815 — rows for the UNLOCKED pre-read of monitor_device_state (the
+   * unchanged-evaluation fast path). Routed by compiled SQL, so the locked
+   * path's queue (`selectRows`) and `capturedSelectSql` indices are unchanged.
+   * Empty (the default) means "no row", which always takes the locked path.
+   */
+  fastReadRows: [] as unknown[][],
+  fastReadSql: [] as string[],
 }));
 
 /** Every Date reachable inside a drizzle condition tree, depth-limited. */
@@ -51,7 +59,14 @@ function makeSelect() {
         if (prop === 'then') {
           try {
             const compiled = (real as { toSQL(): { sql: string; params: unknown[] } }).toSQL();
-            state.capturedSelectSql.push(compiled.sql.toLowerCase());
+            const lowered = compiled.sql.toLowerCase();
+            if (lowered.includes('from "monitor_device_state"') && !lowered.includes('for update')) {
+              state.fastReadSql.push(lowered);
+              const rows = state.fastReadRows.shift() ?? [];
+              return (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
+                Promise.resolve(rows).then(res, rej);
+            }
+            state.capturedSelectSql.push(lowered);
             // Dates may already be serialised by the time the query compiles,
             // so the cutoff is captured from the `where` condition tree instead
             // (see collectDates below); params are scanned only as a fallback.
@@ -129,6 +144,7 @@ vi.mock('../../db', async (importOriginal) => ({
 }));
 
 import {
+  UNCHANGED_EVALUATION_REFRESH_MS,
   recordMonitorEvaluation,
   recordRecoveryObservation,
   detachMonitorFromDevice,
@@ -160,6 +176,8 @@ beforeEach(() => {
   state.updates = [];
   state.windowCutoffs = [];
   state.insertThrow = null;
+  state.fastReadRows = [];
+  state.fastReadSql = [];
   dbMock.transaction.mockReset();
   dbMock.transaction.mockImplementation(
     async (cb: (t: ReturnType<typeof tx>) => Promise<unknown>) => cb(tx()),
@@ -783,5 +801,240 @@ describe('recordRecoveryObservation', () => {
 
     expect(dbMock.transaction).not.toHaveBeenCalled();
     expect(state.updates).toEqual([]);
+  });
+});
+
+/**
+ * #13815 — an evaluation that changes nothing must not take the row lock or
+ * write the state row every minute. The pre-read runs without FOR UPDATE; only
+ * a stale `last_evaluated_at` is refreshed, by one guarded UPDATE.
+ */
+describe('recordMonitorEvaluation — unchanged evaluation fast path (#13815)', () => {
+  const NOW = new Date('2026-12-11T12:00:00Z');
+  const FRESH = new Date(NOW.getTime() - 60 * 1000);
+  const STALE = new Date(NOW.getTime() - UNCHANGED_EVALUATION_REFRESH_MS - 1000);
+  const ALERT = '55555555-5555-4555-8555-555555555555';
+
+  function evaluate(observation: 'ok' | 'breach' | 'unknown', over: Record<string, unknown> = {}) {
+    return recordMonitorEvaluation({
+      monitor: monitor(over),
+      deviceId: DEVICE,
+      orgId: ORG,
+      observation,
+      now: NOW,
+    });
+  }
+
+  /** The locked path ran: the upsert insert and the FOR UPDATE read. */
+  function lockedPathRan(): boolean {
+    return state.inserts.length > 0 && state.capturedSelectSql.some((s) => s.includes('for update'));
+  }
+
+  it('sets the refresh interval to ten minutes', () => {
+    expect(UNCHANGED_EVALUATION_REFRESH_MS).toBe(10 * 60 * 1000);
+  });
+
+  it('ok → ok with no open episode and a fresh last_evaluated_at writes nothing and takes no lock', async () => {
+    state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: FRESH, episodesInWindow: 2, responsesPaused: true })]];
+
+    const result = await evaluate('ok');
+
+    expect(result).toEqual({
+      episodeId: null,
+      episodeOpened: false,
+      episodeClosed: false,
+      episodesInWindow: 2,
+      latched: false,
+      needsEscalationAlert: false,
+      responsesPaused: true,
+    });
+    expect(state.inserts).toEqual([]);
+    expect(state.updates).toEqual([]);
+    expect(state.capturedSelectSql).toEqual([]);
+    // The pre-read itself is unlocked and scoped to the pair.
+    expect(state.fastReadSql).toHaveLength(1);
+    expect(state.fastReadSql[0]).not.toContain('for update');
+    expect(state.fastReadSql[0]).toContain('"monitor_device_state"."monitor_id" =');
+    expect(state.fastReadSql[0]).toContain('"monitor_device_state"."device_id" =');
+  });
+
+  it('unknown → unknown with no open episode writes nothing and takes no lock', async () => {
+    state.fastReadRows = [[stateRow({ lastState: 'unknown', lastEvaluatedAt: FRESH })]];
+
+    const result = await evaluate('unknown');
+
+    expect(result.episodeId).toBeNull();
+    expect(result.episodeOpened).toBe(false);
+    expect(result.episodeClosed).toBe(false);
+    expect(state.inserts).toEqual([]);
+    expect(state.updates).toEqual([]);
+    expect(lockedPathRan()).toBe(false);
+  });
+
+  it('refreshes a stale last_evaluated_at with ONE guarded UPDATE and nothing else', async () => {
+    state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: STALE })]];
+
+    await evaluate('ok');
+
+    expect(state.inserts).toEqual([]);
+    expect(lockedPathRan()).toBe(false);
+    expect(state.updates).toHaveLength(1);
+    // Only the evaluation time moves: never the state, the episode or the latch.
+    expect(updateSets()).toEqual([{ lastEvaluatedAt: NOW, updatedAt: NOW }]);
+    const where = compiledUpdateWhereSql(0);
+    expect(where).toContain('"monitor_device_state"."monitor_id" =');
+    expect(where).toContain('"monitor_device_state"."device_id" =');
+    // Guarded on the state it read, so a concurrent transition is never stamped.
+    expect(where).toContain('"monitor_device_state"."last_state" =');
+    expect(where).toContain('"monitor_device_state"."current_episode_id" is null');
+    expect(where).toMatch(/"monitor_device_state"."last_evaluated_at" is null or "monitor_device_state"."last_evaluated_at" </);
+  });
+
+  it('refreshes when last_evaluated_at was never set', async () => {
+    state.fastReadRows = [[stateRow({ lastState: 'unknown', lastEvaluatedAt: null })]];
+
+    await evaluate('unknown');
+
+    expect(updateSets()).toEqual([{ lastEvaluatedAt: NOW, updatedAt: NOW }]);
+    expect(lockedPathRan()).toBe(false);
+  });
+
+  it('does not refresh at exactly the interval (strictly older only)', async () => {
+    const exactly = new Date(NOW.getTime() - UNCHANGED_EVALUATION_REFRESH_MS);
+    state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: exactly })]];
+
+    await evaluate('ok');
+
+    expect(state.updates).toEqual([]);
+  });
+
+  it('binds the refresh cutoff to now minus the interval', async () => {
+    state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: STALE })]];
+
+    await evaluate('ok');
+
+    const whereArgs = state.updates[0]?.find((c) => c.method === 'where')?.args[0];
+    expect(collectDates(whereArgs).map((d) => d.getTime())).toEqual([
+      NOW.getTime() - UNCHANGED_EVALUATION_REFRESH_MS,
+    ]);
+  });
+
+  it('does not refresh before the interval has passed', async () => {
+    const justInside = new Date(NOW.getTime() - UNCHANGED_EVALUATION_REFRESH_MS + 1000);
+    state.fastReadRows = [[stateRow({ lastState: 'ok', lastEvaluatedAt: justInside })]];
+
+    await evaluate('ok');
+
+    expect(state.updates).toEqual([]);
+  });
+
+  describe('takes the locked path whenever something can change', () => {
+    const cases: Array<{ name: string; row: Record<string, unknown> | null; observation: 'ok' | 'breach' | 'unknown' }> = [
+      { name: 'no state row yet', row: null, observation: 'ok' },
+      { name: 'ok with an open episode (closes it)', row: { lastState: 'ok', currentEpisodeId: EPISODE }, observation: 'ok' },
+      { name: 'breach → ok', row: { lastState: 'breach', currentEpisodeId: EPISODE }, observation: 'ok' },
+      { name: 'unknown → ok', row: { lastState: 'unknown' }, observation: 'ok' },
+      { name: 'ok → breach (opens an episode)', row: { lastState: 'ok' }, observation: 'breach' },
+      { name: 'breach with no open episode (opens or adopts one)', row: { lastState: 'breach', currentEpisodeId: null }, observation: 'breach' },
+      { name: 'unknown → breach with an open episode', row: { lastState: 'unknown', currentEpisodeId: EPISODE }, observation: 'breach' },
+      { name: 'breach → unknown', row: { lastState: 'breach', currentEpisodeId: EPISODE }, observation: 'unknown' },
+      { name: 'unknown → unknown with an open episode', row: { lastState: 'unknown', currentEpisodeId: EPISODE }, observation: 'unknown' },
+      // Every breach locks, even a continuing one: an unlocked read could hand
+      // the caller an episode a concurrent recovery is closing.
+      { name: 'breach → breach with the episode already open', row: { lastState: 'breach', currentEpisodeId: EPISODE }, observation: 'breach' },
+      {
+        name: 'breach → breach on an escalated pair whose alert exists',
+        row: { lastState: 'breach', currentEpisodeId: EPISODE, escalatedAt: new Date('2026-12-11T10:00:00Z'), escalationAlertId: ALERT },
+        observation: 'breach',
+      },
+      {
+        name: 'breach → breach with the escalation alert still owed',
+        row: { lastState: 'breach', currentEpisodeId: EPISODE, escalatedAt: new Date('2026-12-11T10:00:00Z'), escalationAlertId: null },
+        observation: 'breach',
+      },
+    ];
+
+    for (const c of cases) {
+      it(c.name, async () => {
+        const row = c.row ? stateRow({ lastEvaluatedAt: FRESH, ...c.row }) : null;
+        state.fastReadRows = [row ? [row] : []];
+        state.selectRows = [[row ?? stateRow()], [{ id: EPISODE }]];
+        state.insertRows = [[], [{ id: EPISODE, startedAt: NOW }]];
+
+        await evaluate(c.observation);
+
+        expect(lockedPathRan()).toBe(true);
+      });
+    }
+
+    it('a breach does not even run the unlocked pre-read', async () => {
+      state.selectRows = [[stateRow({ lastState: 'breach', currentEpisodeId: EPISODE })]];
+      state.insertRows = [[]];
+
+      await evaluate('breach');
+
+      expect(state.fastReadSql).toEqual([]);
+      expect(lockedPathRan()).toBe(true);
+    });
+
+    it('and reports the owed escalation alert from there', async () => {
+      const row = stateRow({
+        lastState: 'breach', currentEpisodeId: EPISODE, lastEvaluatedAt: FRESH,
+        escalatedAt: new Date('2026-12-11T10:00:00Z'), escalationAlertId: null, responsesPaused: true,
+      });
+      state.fastReadRows = [[row]];
+      state.selectRows = [[row]];
+      state.insertRows = [[]];
+
+      const { result, staged } = await trackAlertOutboxStaging(() => evaluate('breach'));
+
+      expect(result.needsEscalationAlert).toBe(true);
+      expect(staged).toBe(true);
+    });
+  });
+
+  // The fast path must return EXACTLY what the locked path returns for the
+  // same stored row and observation — field by field — or a caller would act
+  // differently depending on which path ran.
+  describe('returns the same result as the locked path', () => {
+    const rows: Array<{ name: string; row: Record<string, unknown>; observation: 'ok' | 'breach' | 'unknown' }> = [
+      { name: 'ok → ok', row: { lastState: 'ok', episodesInWindow: 1, responsesPaused: true }, observation: 'ok' },
+      { name: 'unknown → unknown', row: { lastState: 'unknown', episodesInWindow: 2 }, observation: 'unknown' },
+      {
+        name: 'ok → ok on an escalated, paused pair',
+        row: {
+          lastState: 'ok', episodesInWindow: 3, responsesPaused: true,
+          escalatedAt: new Date('2026-12-11T10:00:00Z'), escalationAlertId: ALERT,
+        },
+        observation: 'ok',
+      },
+      {
+        name: 'unknown → unknown on an escalated pair whose alert is owed',
+        row: { lastState: 'unknown', escalatedAt: new Date('2026-12-11T10:00:00Z'), escalationAlertId: null, responsesPaused: true },
+        observation: 'unknown',
+      },
+    ];
+
+    for (const r of rows) {
+      it(r.name, async () => {
+        const row = stateRow({ lastEvaluatedAt: FRESH, ...r.row });
+        const over = { recurrenceThreshold: 3, recurrenceWindowHours: 24 };
+
+        state.fastReadRows = [[row]];
+        const fast = await evaluate(r.observation, over);
+        expect(lockedPathRan()).toBe(false);
+
+        // Same row, but the pre-read sees nothing: the locked path answers.
+        state.inserts = [];
+        state.capturedSelectSql = [];
+        state.fastReadRows = [[]];
+        state.selectRows = [[row]];
+        state.insertRows = [[]];
+        const locked = await evaluate(r.observation, over);
+        expect(lockedPathRan()).toBe(true);
+
+        expect(fast).toEqual(locked);
+      });
+    }
   });
 });

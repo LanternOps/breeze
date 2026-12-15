@@ -731,7 +731,7 @@ export default function AutomationForm({
                   orgId={partnerWide ? undefined : ownerOrgId}
                   groupOwnerScope={partnerWide ? 'partner' : 'organization'}
                   onUnavailableGroupsChange={setUnavailableGroupIds}
-                  flagRefusedGroups
+                  executionTarget
                 />
                 {partnerIdTargetBlocked && (
                   <div

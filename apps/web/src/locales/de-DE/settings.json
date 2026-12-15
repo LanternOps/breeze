@@ -2934,6 +2934,8 @@
       "label": "Inaktiv",
       "hint": "Für diese Art existiert noch keine partnerweite Grundlinie. Ein rein organisationseigener Agent überschreibt nur eine Grundlinie, daher hat er keine Wirkung, bis eine erstellt wird."
     },
+    "ungrantedOperationsBadge_one": "{{count}} nicht gewährter Vorgang zu prüfen",
+    "ungrantedOperationsBadge_other": "{{count}} nicht gewährte Vorgänge zu prüfen",
     "lastRun": {
       "never": "Nie ausgeführt",
       "at": "Letzte Ausführung {{at}}"
@@ -2942,7 +2944,7 @@
     "runNowNoOrg": "Wählen Sie eine Organisation aus, um einen Patch-Plan auszuführen.",
     "disableDialog": {
       "title": "{{name}} deaktivieren?",
-      "message": "Künftige Ausführungen werden gestoppt, angehängte Zeitpläne lösen nicht mehr aus, und Organisations-Überschreibungen dieses Agenten gelten nicht mehr. Eine bereits laufende Ausführung läuft bis zu ihrem Zeitlimit weiter.",
+      "message": "Künftige Ausführungen werden gestoppt, angehängte Zeitpläne lösen nicht mehr aus, und Organisations-Überschreibungen dieses Agenten gelten nicht mehr. Wartende und laufende Ausführungen werden gestoppt. Eine Ausführung, die auf eine Genehmigung wartet, bleibt bestehen, bis über die Genehmigung entschieden wird oder sie abläuft.",
       "retained": "Ausführungsverlauf und Nachweise bleiben erhalten. Sie können den Agenten später in der Liste der deaktivierten Agenten wieder aktivieren; er kommt ausgeschaltet zurück."
     },
     "unsavedSchedule": {
@@ -4725,6 +4727,7 @@
           "membership_log": "Verlauf der Gruppenmitgliedschaft",
           "preview": "Gruppenmitgliedschaft als Vorschau anzeigen",
           "remove_devices": "Geräte aus einer Gruppe entfernen",
+          "review_state": "Prüfstatus einer geprüften Gruppe",
           "update": "Eine Gerätegruppe aktualisieren"
         },
         "manage_hyperv_checkpoints": {
@@ -5189,6 +5192,12 @@
       "capabilityCount_other": "{{count}} Fähigkeiten",
       "allowlistCapRefused_one": "Damit käme {{count}} Werkzeugberechtigung hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
       "allowlistCapRefused_other": "Damit kämen {{count}} Werkzeugberechtigungen hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "ungrantedOperations_one": "{{count}} nicht gewährter Vorgang zu prüfen",
+      "ungrantedOperations_other": "{{count}} nicht gewährte Vorgänge zu prüfen",
+      "ungrantedOperationsReview": "Prüfen",
+      "ungrantedOperationsHint": "Diese Fähigkeit wurde vollständig gewählt, aber dieser Agent hat diese Vorgänge nicht. Haken Sie die an, die er haben soll, und speichern Sie dann. „Nicht mehr verfolgen“ entfernt diesen Hinweis und gewährt nichts.",
+      "ungrantedOperationTag": "Nicht gewährt",
+      "ungrantedOperationsStopTracking": "Nicht mehr verfolgen",
       "highImpactConfirm": {
         "title": "Vorgänge aus „{{capability}}“ gewähren?",
         "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",

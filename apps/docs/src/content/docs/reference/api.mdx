@@ -91,6 +91,27 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 
 `GET /devices` supports a cursor-based paging mode in addition to the legacy `page`/`limit` shape. Pass `cursor`, `sort` (`hostname` / `lastSeen` / `enrolled`), `sortDir`, `limit` (max 1000), and optional filters like `orgIds`, `siteIds`, `groupIds`, `includeDecommissioned`, and `includeTotal`. The response carries `{ devices, nextCursor, limit, total? }`; pass `nextCursor` back as `cursor` to fetch the next page. The list payload also exposes `mainAgentSilentSince` and `watchdogStatus` per device so callers can render the **Agent silent (watchdog OK)** badge described in [Agent Watchdog](/features/watchdog/).
 
+### Start chat
+
+[Start chat](/features/endpoint-messaging/) creates a Breeze Assist request and a ticket in the device's organization, assigned to the caller. Use an interactive user session with `endpoint_messages:send` and `tickets:write`. The POST also requires multi-factor authentication.
+
+1. Call `GET /devices/:id/assist-recipients`. A successful lookup returns `{ available: true, recipients: [{ ref, displayName, signedInNow?, openRequests: [{ ticketId, number, subject }] }] }`. The list covers eligible OS accounts that used Breeze Assist on the device in the last 30 days, with signed-in accounts first.
+2. Send `POST /devices/:id/assist-requests` with JSON `{ recipientRef, subject, message, clientNonce }`. Pass the chosen account's opaque `ref` as `recipientRef`. Supply a subject of up to 120 characters (use an empty string to derive it from the message), a message of 1 to 10,000 characters and a new UUID for `clientNonce`.
+3. A new request returns `201 { ticketId, ticketNumber, requestId, commentId, created: true }`. The message is the first public comment. Retry the same submission with the same nonce to get the original IDs and `200` with `created: false`.
+
+When Start chat is unavailable, the lookup returns `200 { available: false, reason, recipients: [] }`. The `reason` is `no_permission`, `requests_off`, `messaging_off`, `agent_unsupported` or `no_recipient`.
+
+| Status | Start chat `error` | Meaning |
+|---|---|---|
+| `403` | `human_session_required` | Both endpoints require an interactive user session. |
+| `404` | `not_found` | The device is missing or inaccessible. |
+| `409` | `requests_off`, `messaging_off`, `agent_unsupported` | The POST rechecks request availability, endpoint messaging and agent support. |
+| `409` | `recipient_changed` | The server rechecked the account at submission and could no longer match it. Fetch the recipients again. |
+| `409` | `nonce_conflict` | The nonce conflicts with a previous submission on this device. |
+| `429` | `rate_limited` | The caller exceeded the start limit. |
+
+`POST /endpoint-messages/conversations` refuses new ticket-less chats with `409 { error: "chat_retired" }`. Replaying an existing conversation ID for the same device and caller still returns `200`. Read earlier chats with `GET /endpoint-messages/conversations?deviceId=<uuid>` (`hasText` indicates whether message text remains) and `GET /endpoint-messages/conversations/:id`.
+
 ## Partners & Organizations
 
 | Method | Path | Description |
@@ -127,19 +148,24 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `GET` | `/groups` | List groups; `ownerScope=organization` (default), `partner`, or `all` |
 | `GET` | `/groups/unconverted-saved-filters` | List saved filters with conversion blockers or evaluation failures in the caller's accessible organizations; optional `orgId` narrows to one of them (the web client sends the pinned organization). Requires `devices:read` |
 | `GET` | `/groups/:id` | Get group details |
-| `POST` | `/groups` | Create group; body `ownerScope=organization` (default) or `partner` (dynamic only) |
-| `PATCH` | `/groups/:id` | Update group |
+| `POST` | `/groups` | Create group; body `ownerScope=organization` (default) or `partner` (dynamic only); a static group's `deviceIds` holds at most 500 (`400` `TOO_MANY_DEVICES` above it), and `filterConditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `PATCH` | `/groups/:id` | Update group; `filterConditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`); a rule change that moves the group into or out of [review](/features/device-groups/#saving-a-group-into-or-out-of-review) answers `409` `GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED` until re-sent with `confirmReviewChange: [{ groupId, direction, revision }]`; leaving review without a signed-in person answers `403` `REVIEW_EXIT_REQUIRES_PERSON` |
 | `DELETE` | `/groups/:id` | Delete group |
 | `GET` | `/groups/:id/devices` | List devices in group |
-| `POST` | `/groups/:id/devices` | Add devices to group |
+| `POST` | `/groups/:id/devices` | Add up to 500 devices to a static group; body `{ deviceIds }`; more answer `400` with `code: "TOO_MANY_DEVICES"` and add none |
 | `DELETE` | `/groups/:id/devices/:deviceId` | Remove device from group |
-| `POST` | `/groups/:id/devices/remove` | Remove up to 500 devices from a static group; body `{ deviceIds }`; answers 200 with one outcome per device (`removed`, `not_member`, `forbidden`) |
+| `POST` | `/groups/:id/devices/remove` | Remove up to 500 devices from a static group; body `{ deviceIds }`; answers 200 with one outcome per device (`removed`, `not_member`, `forbidden`); more answer `400` `TOO_MANY_DEVICES` |
 | `POST` | `/groups/:id/preview` | Preview dynamic group membership |
 | `POST` | `/groups/:id/devices/:deviceId/pin` | Pin device to dynamic group |
 | `DELETE` | `/groups/:id/devices/:deviceId/pin` | Unpin device |
 | `GET` | `/groups/:id/membership-log` | Group membership change log |
+| `GET` | `/groups/:id/admissions` | The review list of a [reviewed group](/features/device-groups/#reviewed-groups). Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`. Requires `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }` |
+| `POST` | `/groups/:id/admissions` | Admit, dismiss, remove, undismiss or keep devices of a reviewed group; body `{ action, deviceIds (1 to 1000), groupRevision }`. Requires a signed-in person (not an API key), MFA, `devices:write` and `devices:execute`. Answers `{ results: [{ deviceId, outcome }] }`; a stale `groupRevision` answers `409` `GROUP_REVISION_CHANGED`, a group that is not reviewed `409` `GROUP_NOT_REVIEWED`. On a partner-wide group, decisions need a partner user with access to all organizations; the review list needs a partner session of the group's partner |
+| `POST` | `/groups/execution-verdicts` | What an execution feature does with each of up to 20 groups; body `{ groupIds, policyId? }`. Requires `devices:read` |
 
 `GET /groups/unconverted-saved-filters` returns `{ data: Array<{ id, orgId, name, description, conditions, reason, details }>, truncated, nextCursor, retryStateAvailable }`. The `reason` is `invalid_json`, `invalid_filter`, `partner_group_reference`, `cycle`, `id_conflict`, `evaluation_failed`, or `classification_failed` (the check itself failed; `details` holds the error). `id_conflict` includes an ID already used by a device group in another organization. The `details` field is an array of strings. At most 500 unconverted filters are examined per request, ordered by organization and ID; `truncated` is `true` when more exist, and `nextCursor` is then an opaque string to pass as `cursor` for the next page (`null` otherwise). A malformed `cursor` returns `400`; a cursor only sets a position and never widens the organizations listed. A check that fails for a transient reason (a lock, a timeout or a lost database connection) fails the request instead of returning a partial list. For a partner caller, `orgId` lists only that organization, and an organization outside the caller's access returns `403`; an organization-scoped caller always gets its own organization. An `orgId` that is not a UUID returns `400`. `retryStateAvailable` is `false` when the job's retry state (Redis) cannot be read; filters whose last conversion attempt failed may then be missing from `data`.
+
+`POST /groups/execution-verdicts` takes `{ groupIds: string[] (1 to 20 UUIDs), policyId?: string }` and returns `{ data: Array<{ groupId, execution, policyEffect? }> }`, one entry per distinct group id in request order. `execution` is the verdict of the execution-target judge that scripts, automations, deployments and execution-gated policy features use: `{ source: 'members', memberCount }` when a feature runs on the group's stored members, or `{ source: 'refused', reason, fields?, causeGroupId?, memberCount }` when it runs on none. `reason` is `refused_fields` (the rules use a field the device reports about itself; `fields` names them), `unavailable` (a referenced group is not found or belongs to another owner), `cycle`, `limit`, `unexplained_members` or `unreadable_rules`; `causeGroupId` is the group in the reference graph that decided. When that is a group the requested group's rules reference and the caller cannot read it (for example, a group bound to a site outside the caller's sites), the answer is still `refused`, with `reason: 'unavailable'` and no `fields` or `causeGroupId`. A group the caller cannot read, or an unknown id, answers `{ source: 'refused', reason: 'unavailable', memberCount: 0 }`. `memberCount` counts the stored members in the organizations the caller can access. Group list, read and save answers carry `execution`: `source` (`members`, `admissions` or `refused`), `memberCount` and, for a reviewed group, `admitted`, `proposed` and `removalProposed`; a redacted partner group shows `null`. With `policyId`, each entry carries `policyEffect: { skips, applies }`: the policy's feature types that do not apply through the group (its execution-gated features, when the group is refused) and those that do. A policy the caller cannot read returns `404`.
 
 ## Tags
 
@@ -447,7 +473,7 @@ correlation endpoints remain active.
 | `GET` | `/scripts/executions/:id` | Get execution details |
 | `POST` | `/scripts/executions/:id/cancel` | Cancel execution |
 
-`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. Unreleased: for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
+`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. From v0.132.0, for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
 
 | Status | Code | Meaning |
 |---|---|---|
@@ -487,8 +513,8 @@ See [Running on device groups](/features/scripts/#running-on-device-groups) for 
 | `GET` | `/automations` | List automations |
 | `GET` | `/automations/runs/:runId` | Get automation run |
 | `GET` | `/automations/:id` | Get automation |
-| `POST` | `/automations` | Create automation |
-| `PATCH` | `/automations/:id` | Update automation |
+| `POST` | `/automations` | Create automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `PATCH` | `/automations/:id` | Update automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `DELETE` | `/automations/:id` | Delete automation |
 | `POST` | `/automations/:id/trigger` | Trigger automation |
 | `POST` | `/automations/:id/run` | Run automation immediately |
@@ -704,7 +730,7 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `PATCH` | `/software/catalog/:id` | Update software |
 | `DELETE` | `/software/catalog/:id` | Remove from catalog |
 | `GET` | `/software/deployments` | List deployments |
-| `POST` | `/software/deployments` | Create deployment |
+| `POST` | `/software/deployments` | Create deployment; a `targetFilter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/software/deployments/:id` | Get deployment |
 | `POST` | `/software/deployments/:id/cancel` | Cancel deployment |
 | `GET` | `/software/deployments/:id/results` | Get results |
@@ -924,7 +950,7 @@ Device-scoped management commands exposed as REST endpoints.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/deployments` | List deployments |
-| `POST` | `/deployments` | Create deployment |
+| `POST` | `/deployments` | Create deployment; a `targetConfig.filter` is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
 | `GET` | `/deployments/:id` | Get deployment |
 | `PATCH` | `/deployments/:id` | Update deployment |
 | `DELETE` | `/deployments/:id` | Delete deployment |
@@ -935,6 +961,8 @@ Device-scoped management commands exposed as REST endpoints.
 | `POST` | `/deployments/:id/cancel` | Cancel deployment |
 | `GET` | `/deployments/:id/devices` | List deployment devices |
 | `POST` | `/deployments/:id/devices/:deviceId/retry` | Retry failed device |
+
+A deployment, a software deployment (`POST /software/deployments`, `POST /software/deploy`) or an automation whose target names device groups is checked against the execution-target judge when it is saved. A group whose definition is broken (it references a group that is not found or belongs to another owner, references groups in a cycle or past the limit, holds members its rules do not explain, or has rules that cannot be read) returns `400` with `code: 'GROUP_TARGET_BROKEN'`, `groupIds`, and, except on the automation routes, `groups: Array<{ groupId, reason, causeGroupId? }>`; nothing is saved. A group refused only because its rules use a field the device reports about itself is saved; the deployment responses then carry `warnings: string[]`. The automation saves carry them the same way, in the `201` of `POST /automations` and the `200` of `PUT` and `PATCH /automations/:id`; the field is left out when no target group is refused. A configuration policy assignment to such a group is saved too, and its `warningDetails` entry has `code: 'broken_group'` with `reason` and `causeGroupId`. A named group the caller cannot read (for example, one bound to a site outside the caller's sites) is checked as an unknown id is: it neither refuses the save nor adds a warning or a notice, and the route answers as it does for an unknown id. Among the groups the caller can read, whether a save is refused does not depend on who saves; when the group that decided is a referenced group the caller cannot read, the body, the warnings and the notice report `reason: 'unavailable'` and name neither that group nor its fields.
 
 ## Reports
 
@@ -1059,15 +1087,15 @@ Reading webhooks and their delivery log requires `webhooks:read`; creating, upda
 
 ## Saved Filters
 
-The saved filter CRUD endpoints and saved filter preview are **deprecated** and retained for one release. Each returns `Deprecation: true`. A `Sunset` date will be announced later. Ad-hoc preview is exempt from deprecation and keeps its existing behavior. See [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups).
+The saved filter CRUD endpoints and saved filter preview are **deprecated** and retained for one release. Each returns `Deprecation: true` and `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc preview is exempt from deprecation and keeps its existing behavior. See [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups).
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/filters/preview` | Preview ad-hoc filter results |
+| `POST` | `/filters/preview` | Preview ad-hoc filter results; `conditions` is within the [filter limits](/reference/filters-and-search/#condition-group) (500 conditions, 200 levels), or `400` `FILTER_TOO_LARGE` |
 | `GET` | `/filters` | List saved filters (deprecated) |
-| `POST` | `/filters` | Create filter (deprecated). An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details` |
+| `POST` | `/filters` | Create filter (deprecated). An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`; a rule over the [filter limits](/reference/filters-and-search/#condition-group) returns `400` `FILTER_TOO_LARGE` |
 | `GET` | `/filters/:id` | Get filter (deprecated) |
-| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated). An invalid rule in `conditions` returns `400`, as `POST` does |
+| `PATCH` | `/filters/:id` | Update unconverted filter (deprecated). An invalid rule in `conditions` returns `400`, as `POST` does, and so does one over the filter limits (`FILTER_TOO_LARGE`) |
 | `DELETE` | `/filters/:id` | Delete unconverted filter (deprecated) |
 | `POST` | `/filters/:id/preview` | Preview saved filter (deprecated). For converted filters, preview the group's current rule |
 
@@ -1331,14 +1359,18 @@ Accepting a Pax8-backed quote stages its order transactionally without sending a
 
 ## Tickets
 
-Core ticket CRUD follows the standard REST pattern under `/tickets`; the endpoints below cover soft-delete, restore, and bulk actions.
+Core ticket CRUD follows the standard REST pattern under `/tickets`. The endpoints below cover filters, Breeze Assist requests, soft-delete, restore and bulk actions.
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/tickets?deleted=only` | List soft-deleted tickets (the Archived queue). Requires `tickets:manage`. |
 | `GET` | `/tickets?ticketType=incident,problem` | Filter the list by ticket type (`incident`, `service_request`, `problem`, `change`; one to four, comma-separated). Combines with the other list filters. Create and `PATCH` accept `ticketType`; an invalid value returns `400`. |
 | `GET` | `/tickets?wantsPerson=true` | Only tickets whose Breeze Assist request asked for a person; `false` lists every other ticket, tickets with no request included. Combines with the other list filters. |
-| `GET` | `/tickets`, `/tickets/:id` | Each ticket carries `assist`: `null`, or for a request sent from Breeze Assist `{ entryPoint, wantsPerson, blocking, ownerDisplayName, deviceHostname, contactHint, hasConversation }`, where `entryPoint` is `form` or `chat`. `deviceHostname` is `null` when your site and device access does not cover the computer it was sent from. The detail also carries `continuedAs`: `null`, or `{ ticketId, ticketNumber }` of the ticket where the person's conversation continues, when you can open it. Additive fields. |
+| `GET` | `/tickets?unreadReplies=true` | Tickets with unread reply notifications for the caller. Each list row carries the count in `unreadReplies`. |
+| `GET` | `/tickets?waitingForTechnician=true` | Tickets in `new`, `open`, `pending` or `on_hold` whose latest public comment is from a requester or participant. Ignores deleted and system comments. Both reply filters accept `false` for the inverse and combine with other filters. |
+| `POST` | `/tickets/:id/reply-notifications/read` | Mark the caller's reply notifications for this ticket as read. Returns `{ marked }`. |
+| `GET` / `PATCH` | `/users/me/ticket-push-preferences` | Read `settings.repliesEnabled` (default `true`) or send `{ "repliesEnabled": false }` to disable phone pushes for replies. |
+| `GET` | `/tickets`, `/tickets/:id` | Each ticket carries `assist`, which is `null` or, for a Breeze Assist request, `{ entryPoint, startedBy, wantsPerson, blocking, ownerDisplayName, deviceHostname, contactHint, hasConversation }`. The `entryPoint` is `form`, `chat` or `technician`. For a technician-started request, `startedBy` is `{ name }`, otherwise `null`. `deviceHostname` is `null` when your site and device access does not cover the computer linked to the request. The detail also carries `continuedAs`: `null`, or `{ ticketId, ticketNumber }` of the ticket where the person's conversation continues, when you can open it. On the detail only, `assist.live` is `null`, or `{ name, self }` for the technician who is live on the ticket, where `self` is `true` when that is you; it is `null` when the live store is unavailable. List rows do not carry `live`. Additive fields. |
 | `GET` | `/tickets/:id/assist-conversation` | The assistant conversation behind a request sent from the assistant, read-only: what the person typed and the assistant's written answers, oldest first, up to when the request was sent, at most the newest 500 messages (`truncated`, `shortened` flags). Requires `tickets:read` and access to the computer's site. Each read is written to the audit log first; `503` when that write fails. `404` when there is no conversation to show. |
 | `GET` | `/tickets/:id/links` | List the ticket's related-ticket links. Requires `tickets:read`. Counterparts outside your site scope are left out; deleted counterparts are flagged. |
 | `POST` | `/tickets/:id/links` | Link two tickets in the same organization: `{ targetTicketId \| targetTicketNumber, linkType }`, where `linkType` is `related`, `caused_by`, `resolves` or `duplicate_of`. Requires `tickets:write`. Refusals: `422` for a self or cross-organization link, `409` for an existing link, a `caused_by`/`resolves` cycle (`LINK_CYCLE`), a duplicate rule (`SOURCE_ALREADY_DUPLICATE`, `SOURCE_HAS_DUPLICATES`, `DUPLICATE_TARGET_IS_DUPLICATE`) or the 50-link cap (`LINK_LIMIT`). |
@@ -1350,6 +1382,33 @@ Core ticket CRUD follows the standard REST pattern under `/tickets`; the endpoin
 | `POST` | `/tickets/:id/attachments` | Upload one file (`multipart/form-data`, field `file`) and get back a **pending** attachment. Requires `tickets:write`. |
 | `GET` | `/tickets/:id/attachments/:attachmentId/content` | Stream an attachment's bytes. Requires `tickets:read`. |
 | `DELETE` | `/tickets/:id/attachments/:attachmentId` | Delete an attachment and its bytes. `tickets:write` for your own pending upload or your own comment's file; `tickets:manage` for anyone else's. `409 ATTACHMENT_DELETE_INCOMPLETE` means the attachment changed while it was being deleted (for example, its ticket moved to another organization): reload the ticket. A delete of an attachment that another request already removed answers `404`. |
+
+### Ticket comments and live replies
+
+In `GET /tickets/:id`, each item in `data.comments` carries `channel` (`assist`, `email`, `portal` or `console`) and `authorRole` (`requester`, `participant`, `technician`, `ai_assistant` or `system`). For a technician-started ticket, show the opening comment once and omit the duplicate description.
+
+Use an interactive session with `tickets:write` to go live on a Breeze Assist ticket. A technician can be live on one ticket at a time. Pass all options as query parameters.
+
+| Method | Path | Description |
+|---|---|---|
+| `PUT` | `/tickets/:id/assist-presence?client=web` | Join with `client=web` or `client=mobile`. Joining the same ticket again moves your claim to the new client. |
+| `PUT` | `/tickets/:id/assist-presence?renew=1&claim=<claimId>` | Renew the current claim every 20 seconds. The claim expires after 45 seconds without renewal. |
+| `DELETE` | `/tickets/:id/assist-presence?claim=<claimId>` | Leave live. Returns `204` even if the claim is stale. Only a matching claim is released. |
+
+A successful PUT returns `200 { claimId, live: { name }, previous, expiresInMs }`. Save the UUID in `claimId` for renewal and release. On takeover, `previous` is `{ name }` for the previous technician, otherwise `null`.
+
+A PUT conflict returns `409` with a top-level `code`. Both `takeover=1` and `switch=1` require a `client` and apply only when joining.
+
+| `code` | Meaning and next step |
+|---|---|
+| `presence_held` | Another technician is live (`live.name`). After confirmation, add `takeover=1` to take over. |
+| `live_elsewhere` | You are live on another ticket (`ticket` is `{ id, number }` or `null` if inaccessible). Add `switch=1` to leave it and join this one. |
+| `presence_moved` | Your claim moved to another client or ticket. Stop renewing the old claim. |
+| `presence_taken` | Another technician took over. Stop renewing. |
+| `ticket_closed` | The ticket is closed. |
+| `not_assist_ticket` | The ticket has no active Breeze Assist request of its own. |
+
+More than 12 PUTs on one ticket in a minute return `429`. If presence is unavailable, PUT returns `503 { code: "presence_unavailable" }` with `Retry-After: 30`.
 
 ### Comment attachments
 
@@ -1600,7 +1659,7 @@ Response:
 
 ## Error Format
 
-All errors follow a consistent format:
+Many endpoints return errors in this format:
 
 ```json
 {
@@ -1611,6 +1670,8 @@ All errors follow a consistent format:
   }
 }
 ```
+
+Some endpoints use a flat shape instead. [Start chat](#start-chat) refusals carry a top-level `error` string, and [live reply](#ticket-comments-and-live-replies) conflicts carry a top-level `code`. Invalid request fields on those endpoints return `400` with `error` and `details`.
 
 <Aside>
   Enable the interactive Swagger UI by setting `ENABLE_API_DOCS_UI=true` in your environment (on by default outside production).

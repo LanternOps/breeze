@@ -403,7 +403,7 @@ Provide exactly one of `deviceIds` or `target`. `targetSessionId` cannot be comb
 
 ### How groups are resolved
 
-- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. Unreleased: a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
+- Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. From v0.132.0, a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
   - `404` `GROUP_NOT_FOUND`: a group does not exist or is not accessible to you, including another partner's group. The message is the same in every case.
   - `403` `PARTNER_GROUP_TARGET_UNSUPPORTED` (unreleased): a partner user without access to all organizations named their own partner's partner-wide group.
   - `400` `PARTNER_GROUP_TARGET_UNSUPPORTED`: an organization user, or system scope, named a partner-wide group.
@@ -416,7 +416,7 @@ Provide exactly one of `deviceIds` or `target`. `targetSessionId` cannot be comb
 
 ### Partner-wide groups in a script run
 
-Unreleased. A partner-wide group has no owning organization. Only a partner user with access to **all** organizations of the partner can target one, and only their own partner's groups.
+From v0.132.0. A partner-wide group has no owning organization. Only a partner user with access to **all** organizations of the partner can target one, and only their own partner's groups.
 
 - The run uses each partner group's **stored** members (the result of its last evaluation; rules are not re-evaluated), limited to the partner's organizations you can access. Quick Support organizations are excluded. A device in several groups runs once.
 - The 500-device cap applies across all organizations together; a larger run is refused with `TOO_MANY_TARGETS` and never truncated.
@@ -447,7 +447,7 @@ A separate `script.execute_group_target` entry is written for every group-target
 
 #### Runs across organizations
 
-Unreleased. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. A run that names a partner-wide group is always recorded this way. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
+From v0.132.0. A run whose devices or groups sit in more than one organization (a partner or system user can start one with `deviceIds` or with groups) is recorded once per organization. A run that names a partner-wide group is always recorded this way. All entries of a run share the request's `requestId`, and an organization's entry names only that organization's devices, groups and per-device results. A run on one organization writes its entries as before.
 
 - A device is recorded under the organization it was admitted in. In a group run, a device that admission did not find (for example, deleted or moved out of your reach after the groups were resolved) stays under the organization it was resolved in.
 - Each organization's group entries name only its own groups and the partner's groups, with member counts among that organization's devices.

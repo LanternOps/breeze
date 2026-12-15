@@ -263,7 +263,8 @@
       "running": "En cours",
       "success": "Réussi",
       "failed": "Échec",
-      "partial": "Partiel"
+      "partial": "Partiel",
+      "skipped": "Ignorée"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} action n'a pas pu être arrêtée et pourrait continuer à s'exécuter seule.",
       "uncancellableActions_other": "{{count}} actions n'ont pas pu être arrêtées et pourraient continuer à s'exécuter seules.",
       "cancelRunSuccess_one": "Annulé — {{count}} exécution arrêtée.",
-      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées."
+      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées.",
+      "loadMore": "Charger plus"
     },
     "timestamps": {
       "started": "Démarré le {{date}}",
@@ -349,8 +351,21 @@
       "truncated": "Sortie tronquée : le texte complet n’est pas affiché dans cette vue."
     },
     "errors": {
-      "cancelRun": "Impossible d'annuler l'exécution."
-    }
+      "cancelRun": "Impossible d'annuler l'exécution.",
+      "load": "Impossible de charger l'historique des exécutions.",
+      "forbidden": "Vous n'êtes pas autorisé à consulter l'historique des exécutions."
+    },
+    "skipReason": {
+      "no_target_devices": "Aucun appareil n'était ciblé.",
+      "no_admitted_members": "Le groupe examiné ne contient aucun appareil admis.",
+      "policy_inactive": "La politique de configuration n'est pas active.",
+      "all_devices_in_maintenance": "Tous les appareils ciblés étaient dans une fenêtre de maintenance."
+    },
+    "notAdmitted_one": "{{count}} proposition non admise",
+    "notAdmitted_other": "{{count}} propositions non admises",
+    "summaryMore": "Exécutions affichées : {{shown}}. Des exécutions plus anciennes sont disponibles.",
+    "loading": "Chargement…",
+    "noMatch": "Aucune exécution chargée n'a ce statut."
   },
   "automationsPage": {
     "fallback": {
@@ -740,7 +755,6 @@
       "selectedCount": "{{count}} groupe(s) sélectionné(s)",
       "dynamic": "Dynamique",
       "deviceCount": "{{count}} appareil(s)",
-      "refusedReason": "Indisponible comme cible d'exécution : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
       "loading": "Chargement des groupes d'appareils...",
       "loadFailed": "Impossible de charger les groupes d'appareils.",
       "retry": "Réessayer",

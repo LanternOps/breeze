@@ -1,4 +1,23 @@
 {
+  "ticketReply": {
+    "osAccount": "İşletim sistemi hesabı",
+    "closeLive": "Canlı bağlantıdan ayrılıp Bilet yanıtı panelini kapatmak istiyor musunuz?",
+    "live": "Canlı",
+    "notifyHolder": "İlgili kişiye bildirim gönderilecek.",
+    "stillLive": "Hâlâ canlı bağlantıdasınız: <ticket/>.",
+    "otherTicket": "başka bir bilet",
+    "leaveThere": "Oradaki canlı bağlantıdan ayrıl",
+    "newTicket": "yeni bilet",
+    "closed": "Bu bilet kapalı.",
+    "merged": "Bu bilet başka bir biletle birleştirildi.",
+    "continued": "Görüşme başka bir bilette devam etti.",
+    "noPermission": "Artık bu bilete erişiminiz yok.",
+    "putAway": "Gizle",
+    "loadFailed": "Bu bilet yüklenemedi.",
+    "viaAssist": "Breeze Assist üzerinden",
+    "open": "Bileti aç",
+    "attachAgain": "Bazı dosyaların yüklenmesi tamamlanmadı. Yanıtı göndermeden önce bu dosyaları yeniden ekleyin."
+  },
   "source": {
     "portal": "Portal üzerinden",
     "email": "E-posta ile",
@@ -44,6 +63,12 @@
     "button": "Hazır yanıt"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Önceki sohbetler",
+      "empty": "Önceki sohbet yok.",
+      "readOnly": "Önceki sohbetler salt okunurdur. Yeni bir konuşma için “Sohbeti başlat” seçeneğini kullanın.",
+      "ended": "Sona erdi"
+    },
     "loading": "Biletler yükleniyor...",
     "loadFailed": "Biletler yüklenemedi.",
     "empty": "Bu cihaz için bilet yok.",
@@ -63,6 +88,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} okunmamış yanıt",
+    "unreadReplies_other": "{{count}} okunmamış yanıt",
+    "emptyUnreadReplies": "Okunmamış yanıtı olan bilet yok.",
+    "clearUnreadReplies": "Tüm biletleri göster",
     "empty": "Bilet eşleşmesi yok.",
     "clearFilters": "Filtreleri temizle",
     "ariaLabel": "Bilet kuyruğu",
@@ -133,6 +162,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "{{name}} adlı kişiye yanıt ver · Breeze Assist üzerinden",
+      "email": "{{name}} adlı kişiye yanıt ver · e-posta ile"
+    },
+    "pendingSend": "Gönderiliyor…",
+    "failedSend": "Gönderilemedi: {{error}}",
+    "dismissSend": "Kapat",
     "reply": "Yanıtla",
     "internalNote": "Dahili not",
     "internalBanner": "Dahili: istekte bulunan kişi tarafından görülemez",
@@ -166,11 +202,18 @@
     },
     "modeLabel": "Yorum görünürlüğü",
     "recipient": {
-      "emails": "{{recipient}} adresine e-postayla gönderilir",
       "none": "Talep edenin kayıtlı e-postası yok. Yanıt bilete kaydedilir, kimseye e-posta gönderilmez."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "E-posta",
+      "portal": "Portal"
+    },
+    "startedRequest": "{{name}} bu talebi başlattı",
+    "startedRequestUnnamed": "Bir teknisyen bu talebi başlattı",
+    "showEarlier": "Önceki mesajları göster",
     "aiReplyBadge": "Yapay zeka asistanı",
     "aiReplyApprovedBy": "{{name}} tarafından onaylandı",
     "empty": "Henüz etkinlik yok.",
@@ -351,6 +394,8 @@
     "selectPlaceholder": "Seçin…"
   },
   "ticketsPage": {
+    "unreadReplies": "Okunmamış yanıtlar",
+    "waitingForTechnician": "Teknisyen bekleniyor",
     "title": "Biletler",
     "createTicket": "Bilet oluştur",
     "reviewQueue": "İnceleme kuyruğu",
@@ -747,9 +792,18 @@
       "open": "{{number}} aç"
     },
     "assistLive": {
+      "keepOpen": "Yanıtı açık tut",
+      "held": "{{name}} canlı bağlantıda",
+      "takeOver": "Canlı bağlantıyı devral",
+      "confirmTakeOver": "Canlı bağlantıyı {{name}} adlı kişiden devralmak istiyor musunuz?",
+      "elsewhere": "{{number}} numaralı bilette canlı bağlantıdasınız.",
+      "elsewhereLink": "Canlı bağlantıda olduğunuz bilet",
+      "elsewhereUnknown": "Başka bir bilette canlı bağlantıdasınız.",
+      "switchHere": "Oradan ayrıl ve buraya katıl",
+      "continueHere": "Canlı bağlantıya burada devam et",
       "join": "Canlı katıl",
       "joining": "Katılınıyor…",
-      "leave": "Ayrıl",
+      "leave": "Canlı bağlantıdan ayrıl",
       "status": "{{name}} ile canlı bağlantıdasınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
       "statusUnnamed": "Canlı bağlantıdasınız. Herkese açık yanıtlarınız Assist'te hemen görünür.",
       "internalNote": "Dahili notlar dahili kalır.",
@@ -770,6 +824,10 @@
         "unavailable": "Artık canlı bağlantıda değilsiniz: canlı bağlantı şu anda kullanılamıyor. Biraz sonra yeniden katılın.",
         "connection": "Artık canlı bağlantıda değilsiniz: Breeze bağlantısı koptu. Bağlantı geri geldiğinde yeniden katılın.",
         "away": "Artık canlı bağlantıda değilsiniz çünkü bu sekme bir süre arka planda kaldı.",
+        "presence_moved": "Canlı bağlantıya başka bir cihazda devam ettiniz.",
+        "scope_changed": "Kuruluş değiştirdiğiniz için artık canlı bağlantıda değilsiniz.",
+        "ticket_merged": "Bu bilet başka bir biletle birleştirildiği için artık canlı bağlantıda değilsiniz.",
+        "ticket_continued": "Görüşme başka bir bilete taşındığı için artık canlı bağlantıda değilsiniz.",
         "presence_taken": "{{name}} canlı bağlantıya katıldı. Artık canlı bağlantıda değilsiniz."
       }
     }

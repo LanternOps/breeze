@@ -105,6 +105,17 @@ If an email service is configured, the invitee receives an invitation email with
 
 Removing a user from a scope (`DELETE /users/:id`) deletes the association record (`partner_users` or `organization_users`) but does **not** delete the underlying user account. This means the user can be re-invited later.
 
+### Changes that affect the whole account
+
+Some member changes reach the whole account, not only its membership in your partner or organisation: an MFA reset clears every factor on the account, a removal, a role change or an access-review revocation signs the account out everywhere, and a resent invite activates the account. From v0.132.0, these changes are refused with `403` when the account also has access you do not manage:
+
+| You act from | The change is refused when the account | Message shown |
+|---|---|---|
+| A partner | is a platform administrator, belongs to another partner, or is also a member of a customer organisation | "This user also has access outside this partner. Contact support to make this change." (or "This user is also a member of a customer organization. Contact support to make this change.") |
+| An organisation | is a platform administrator, has a partner membership, or belongs to another organisation | "This user also has access outside this organization. Ask your service provider's administrator to make this change." |
+
+Partner staff and customer organisation members are meant to be separate accounts. If one person needs both, give them two accounts so each side can manage its own.
+
 ### Self-Service Profile
 
 Authenticated users can view and update their own profile at `GET /users/me` and `PATCH /users/me` without any special permissions. Updatable fields are `name`, `email`, and `preferences`. Avatars are managed separately via `POST /users/me/avatar` (upload) and `DELETE /users/me/avatar` (remove) -- `PATCH /users/me` rejects an `avatarUrl` field with `400` rather than silently dropping it.

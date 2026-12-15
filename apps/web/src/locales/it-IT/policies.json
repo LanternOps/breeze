@@ -192,7 +192,9 @@
         "unnamedChannel": "Canale senza nome",
         "deploySoftware2": "deploy_software",
         "software": "Software",
-        "unnamedSoftware": "Software senza nome"
+        "unnamedSoftware": "Software senza nome",
+        "runHistory": "Cronologia esecuzioni",
+        "allRuns": "Tutte le esecuzioni"
       },
       "backupTab": {
         "daily": "Giornaliero",
@@ -691,8 +693,6 @@
         "portalUrl": "portalUrl",
         "endpointMessaging": "Messaggi agli endpoint",
         "endpointMessagingHelp": "Consente ai tecnici di inviare messaggi alla persona che usa il dispositivo.",
-        "allowUserReply": "Consenti le risposte dell'utente",
-        "allowUserReplyHelp": "Consente alla persona al dispositivo di rispondere in una chat avviata da un tecnico. Se disattivata, le chat sono unidirezionali.",
         "brandingTitle": "Personalizzazione di Assist",
         "brandingHelp": "Testi e colori mostrati in Assist. Lascia un campo vuoto per ereditare. Loghi, link e stili personalizzati non sono supportati.",
         "brandingDisplayName": "Nome visualizzato",
@@ -1556,6 +1556,10 @@
         "helperCeiling": "Tramite questo gruppo, dell’Helper si applica solo il livello di autorizzazione, e solo dove è inferiore a ciò che il dispositivo riceve altrimenti.",
         "notApplied": "{{features}} non si applicherà ai dispositivi tramite questo gruppo.",
         "advice": "Basa il gruppo su dati gestiti da Breeze (sede, organizzazione, sistema operativo) perché queste funzioni si applichino per intero."
+      },
+      "brokenGroup": {
+        "intro": "Il gruppo \"{{group}}\" non seleziona alcun dispositivo su cui eseguire finché non viene corretto.",
+        "otherFeatures": "Le altre funzionalità del criterio si applicano comunque tramite questo gruppo."
       }
     },
     "targetPicker": {
@@ -1725,7 +1729,10 @@
     "restricting": {
       "line_one": "Si applica come restrizione su {{count}} dispositivo",
       "line_other": "Si applica come restrizione su {{count}} dispositivi",
-      "detail": "Li raggiunge tramite {{groups}}, che si basa su dati segnalati dal dispositivo stesso, quindi qui può solo rendere le impostazioni più restrittive: ogni dispositivo riceve il valore più restrittivo tra questo criterio e quello che si applica altrimenti."
+      "detail": "Li raggiunge tramite {{groups}}, che si basa su dati segnalati dal dispositivo stesso, quindi qui può solo rendere le impostazioni più restrittive: ogni dispositivo riceve il valore più restrittivo tra questo criterio e quello che si applica altrimenti.",
+      "peripheralDetail": "Li raggiunge tramite {{groups}}, di cui sono membri ma in cui non vengono eseguiti, quindi lì si applica solo alle classi di dispositivi in cui è almeno altrettanto restrittivo della regola che ricevono altrimenti.",
+      "awaitingAdmission_one": "{{count}} di essi non è ancora stato ammesso nel gruppo; gli si applicherà per intero una volta ammesso.",
+      "awaitingAdmission_other": "{{count}} di essi non sono ancora stati ammessi nel gruppo; si applicherà loro per intero una volta ammessi."
     },
     "copyPolicy": {
       "action": "Copia",
@@ -2175,7 +2182,8 @@
       "deployingTo": "Distribuzione a",
       "customer": "Cliente",
       "allTargetsBelongToThisCustomer": "Tutti i target selezionati appartengono a questo cliente.",
-      "allOrgsSelectCustomer": "Stai visualizzando tutte le organizzazioni. Scegli un cliente nel selettore delle organizzazioni per indirizzare questa distribuzione."
+      "allOrgsSelectCustomer": "Stai visualizzando tutte le organizzazioni. Scegli un cliente nel selettore delle organizzazioni per indirizzare questa distribuzione.",
+      "savedWithNotes": "Salvato. Note del server: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",

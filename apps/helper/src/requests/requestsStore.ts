@@ -56,7 +56,7 @@ export interface RequestMessage {
 
 /** Mirrors `AssistRequestThread`. */
 export interface RequestThreadView {
-  request: RequestSummary & { activitySeq: string };
+  request: RequestSummary & { activitySeq: string; startedBy?: { name: string } | null };
   messages: RequestMessage[];
   truncated: boolean;
   live: { name: string } | null;
@@ -443,13 +443,16 @@ function sameFields(a: object, b: object): boolean {
 
 /** A poll answer that adds no message and changes nothing shown. */
 function unchanged(shown: RequestThreadView, next: RequestThreadView): boolean {
+  const { startedBy: shownStarter, ...shownRequest } = shown.request;
+  const { startedBy: nextStarter, ...nextRequest } = next.request;
   return (
     next.messages.length === 0 &&
     next.cursor === shown.cursor &&
     next.truncated === shown.truncated &&
     isLive(next.live) === isLive(shown.live) &&
     liveName(next.live) === liveName(shown.live) &&
-    sameFields(next.request, shown.request)
+    nextStarter?.name === shownStarter?.name &&
+    sameFields(nextRequest, shownRequest)
   );
 }
 
@@ -538,7 +541,7 @@ export const useRequestsStore = create<RequestsState>((set, get) => {
 
   /** Keep the list's line for this request in step without reordering it. */
   const syncListLine = (thread: RequestThreadView) => {
-    const { activitySeq: _seq, ...summary } = thread.request;
+    const { activitySeq: _seq, startedBy: _startedBy, ...summary } = thread.request;
     const list = get().requests;
     const line = list?.find((r) => r.id === summary.id);
     if (list && line && !sameFields(line, summary)) {

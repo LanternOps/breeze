@@ -237,6 +237,14 @@ describe('getAuthenticatedRecoveryDownloadTarget', () => {
       });
     }
 
+    it('refuses a checkpoint download from an already authenticated session before resolving storage', async () => {
+      lineageRows[0] = [{ orgId: 'org-1', deviceId: 'device-1', keyLayout: 'legacy_flat', coverageKind: 'seed_checkpoint' }];
+      mockLocalDestination('org-1');
+      const result = await getAuthenticatedRecoveryDownloadTarget(tokenForOrg1, 'snapshots/snap-ext-001/manifest.json');
+      expect(result).toEqual({ unavailable: true, reason: 'checkpoint_selective_only' });
+      expect(resolveSnapshotProviderConfigMock).not.toHaveBeenCalled();
+    });
+
     it('reads from the operator directory of the token organization and destination, not the stored path', async () => {
       vi.stubEnv('BACKUP_LOCAL_ROOT', '/srv/breeze-local');
       mockLocalDestination('org-1');

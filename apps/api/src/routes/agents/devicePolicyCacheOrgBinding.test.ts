@@ -49,6 +49,21 @@ vi.mock('../../services/redis', () => ({
   }),
 }));
 vi.mock('../../services/monitors/monitorResolver', () => ({ resolveMonitorsForDevice: m.resolveMonitors }));
+// The execution-gated resolvers' group candidates: the stored-group read keeps its place in the
+// queue; judging groups is the integration suites' (executionRemainingReaders), not this binding test's.
+vi.mock('../../services/executionGatedAssignments', async () => {
+  const policySet = await vi.importActual<typeof import('../../services/devicePolicySet')>('../../services/devicePolicySet');
+  return {
+    candidateGroupIdsForDevice: async (_id: string, passed?: { groupIds: readonly string[] }) => {
+      if (passed) return [...passed.groupIds];
+      const { db } = await import('../../db');
+      return ((await (db.select() as any).from({}).where({})) as Array<{ groupId: string }>).map((r) => r.groupId);
+    },
+    keepExecutionGroupAssignments: async (_id: string, rows: readonly unknown[]) => [...rows],
+    executionCandidatesWithLink: async (set: any, featureType: any, rule: any) => policySet.candidatesWithLink(set, featureType, rule),
+    withAdmittedGroups: (set: unknown) => set,
+  };
+});
 vi.mock('../../services/eventBus', () => ({ publishEvent: vi.fn() }));
 vi.mock('../../services/commandQueue', () => ({ queueCommandForExecution: vi.fn() }));
 vi.mock('../../services/cisHardening', () => ({ parseCisCollectorOutput: vi.fn() }));

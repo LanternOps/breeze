@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -8,6 +9,8 @@ import {
   findRoutesWithDeadPermsSiteGate,
   findRoutesWithGateBeyondWindow,
   findRoutesWithTruncatedHandlerWindow,
+  stripComments,
+  HANDLER_SLICE_BYTES,
   type RouteInfo,
 } from '../helpers/routeScan';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
@@ -703,6 +706,19 @@ describe('site-scope coverage — scanner truncation blind spot', () => {
           `hit means the scanner cannot answer for the handler at all.`;
 
     expect(blind, message).toEqual([]);
+  });
+});
+
+describe('site-scope coverage — room inside the scanner window', () => {
+  it('POST /software/deploy reaches its site check with at least 500 bytes to spare', () => {
+    const source = stripComments(
+      readFileSync(new URL('../../routes/software.ts', import.meta.url), 'utf8'),
+    );
+    const routeStart = source.search(/softwareRoutes\.post\(\s*'\/deploy',/);
+    expect(routeStart).toBeGreaterThan(-1);
+    const offset = source.slice(routeStart).indexOf('canAccessSite(');
+    expect(offset).toBeGreaterThan(-1);
+    expect(offset).toBeLessThanOrEqual(HANDLER_SLICE_BYTES - 500);
   });
 });
 

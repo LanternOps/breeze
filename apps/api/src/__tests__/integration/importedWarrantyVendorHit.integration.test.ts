@@ -20,6 +20,7 @@ const vendorAnswer = vi.hoisted(() => ({
     entitlements: Array<Record<string, string>>;
     warrantyStartDate: string | null;
     warrantyEndDate: string | null;
+    error?: string;
   },
 }));
 
@@ -39,7 +40,7 @@ vi.mock('../../services/warrantyProviders', async (importOriginal) => {
   };
 });
 
-import { withSystemDbAccessContext } from '../../db';
+import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 import { syncWarrantyForDevice } from '../../services/warrantySync';
@@ -81,13 +82,20 @@ async function seedImportedDevice(importedEndDate: string): Promise<string> {
 
 async function readWarranty(deviceId: string) {
   const rows = (await getTestDb().execute(sql`
-    SELECT data_source,
+    SELECT data_source, org_id, status, last_sync_error,
+           (next_sync_at - last_sync_at = interval '24 hours') AS retry_tomorrow,
+           warranty_start_date::text        AS start_date,
            warranty_end_date::text          AS end_date,
            jsonb_array_length(entitlements) AS entitlement_count,
            entitlements #>> '{0,endDate}'   AS entitlement_end,
            last_sync_at
     FROM device_warranty WHERE device_id = ${deviceId}
   `)) as unknown as Array<{
+    org_id: string;
+    status: string;
+    last_sync_error: string | null;
+    retry_tomorrow: boolean | null;
+    start_date: string | null;
     data_source: string | null;
     end_date: string | null;
     entitlement_count: number;
@@ -129,5 +137,32 @@ describe('a vendor hit never shortens imported warranty coverage (#9862)', () =>
     const after = await readWarranty(deviceId);
     expect(after.data_source).toBe('provider');
     expect(after.end_date).toBe('2030-01-31');
+  });
+
+  runDb('an outage after a vendor hit updates only the selected device sync timestamps and error', async () => {
+    const deviceId = await seedImportedDevice('2028-06-30');
+    const otherId = await seedImportedDevice('2028-06-30');
+    const other = await readWarranty(otherId);
+    vendorAnswer.current = {
+      found: true, entitlements: [{ ...VENDOR_BASE, endDate: '2099-01-31' }],
+      warrantyStartDate: '2023-03-31', warrantyEndDate: '2099-01-31',
+    };
+    await withSystemDbAccessContext(() => syncWarrantyForDevice(deviceId));
+    const before = await readWarranty(deviceId);
+    expect(before).toMatchObject({ data_source: 'provider', status: 'active', entitlement_end: '2099-01-31' });
+
+    vendorAnswer.current = {
+      found: false, entitlements: [], warrantyStartDate: null, warrantyEndDate: null, error: 'vendor 503',
+    };
+    await withDbAccessContext({
+      scope: 'organization', orgId: other.org_id, accessibleOrgIds: [other.org_id], accessiblePartnerIds: [], userId: null,
+    }, () => syncWarrantyForDevice(deviceId));
+    expect(await readWarranty(deviceId)).toEqual(before);
+
+    await withSystemDbAccessContext(() => syncWarrantyForDevice(deviceId));
+    expect(await readWarranty(deviceId)).toEqual({
+      ...before, last_sync_at: expect.anything(), last_sync_error: 'vendor 503', retry_tomorrow: true,
+    });
+    expect(await readWarranty(otherId)).toEqual(other);
   });
 });

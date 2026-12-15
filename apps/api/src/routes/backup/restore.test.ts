@@ -412,6 +412,24 @@ describe('restore routes', () => {
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['full', new Date(), 'complete', null, 'checkpoint_selective_only'],
+    ['selective', null, 'complete', null, 'checkpoint_not_ready'],
+    ['selective', new Date(), 'pending', null, 'checkpoint_not_ready'],
+    ['selective', new Date(), 'complete', new Date(), 'checkpoint_not_ready'],
+  ] as const)('guards %s checkpoint restore with promotion %s and index %s', async (restoreType, seedPromotedAt, fileIndexStatus, seedDroppedAt, code) => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: 'snap-db-1', orgId: 'org-1', coverageKind: 'seed_checkpoint', seedPromotedAt, fileIndexStatus, seedDroppedAt,
+    }]));
+    const res = await app.request('/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType, selectedPaths: restoreType === 'selective' ? ['C:/a.txt'] : [] }),
+    });
+    expect(await res.json()).toMatchObject({ code });
+    expect(res.status).toBe(409);
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
   it('creates a restore job and persists the queued command id', async () => {
     selectMock
       .mockReturnValueOnce(
@@ -672,6 +690,26 @@ describe('restore routes', () => {
       expect(enqueueHydrationMock).not.toHaveBeenCalled();
       expect(insertMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('dispatches only the indexed path for a promoted checkpoint without a live series', async () => {
+    selectMock
+      .mockReturnValueOnce(chainMock([{
+        id: 'snap-db-1', orgId: 'org-1', deviceId: 'device-1', snapshotId: 'provider-snap-1', configId: 'cfg-1',
+        coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
+      }]))
+      .mockReturnValueOnce(chainMock([{ sourcePath: '/listed' }, { sourcePath: '/other' }]))
+      .mockReturnValueOnce(chainMock([{ id: 'device-1', status: 'online' }]))
+      .mockReturnValueOnce(chainMock([{ provider: 's3', providerConfig: { bucket: 'example' } }]));
+    insertMock.mockReturnValueOnce(chainMock([makeRestoreJob({ id: 'restore-1', restoreType: 'selective', selectedPaths: ['/listed'] })]));
+    queueCommandForExecutionMock.mockResolvedValueOnce({ command: { id: 'command-1', status: 'sent' } });
+    const res = await app.request('/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType: 'selective', selectedPaths: ['/listed'] }),
+    });
+    expect(res.status).toBe(201);
+    expect(queueCommandForExecutionMock).toHaveBeenCalledWith('device-1', 'backup_restore',
+      expect.objectContaining({ selectedPaths: ['/listed'] }), expect.anything());
   });
 
   it('accepts a selective restore selection matching the indexed originalPath', async () => {

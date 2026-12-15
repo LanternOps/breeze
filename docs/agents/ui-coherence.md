@@ -192,9 +192,18 @@ that belongs to this object missing from its record?
 - `Drawer` to look at or edit one row without leaving the list: the form fits
   one screen and the user returns to the same list.
 - A full page when the form has tabs or more than about ten fields.
+- The **dock** for a tool that follows the user across pages (Breeze AI, Help,
+  Ticket reply). One dock below the header, one tool visible at a time. On wide
+  screens it sits beside the page, which stays usable; on narrow screens it
+  opens over the page behind a backdrop, and Escape or the backdrop closes it.
+  A docked part of a record links to its record and yields to it when that
+  record is open. The dock never owns a work queue, a second editor for
+  something already on screen, or an action available only there.
 - Never `window.confirm`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?
+Can the user finish the work on the record, leave and return without losing a
+draft, and see only one editor for the same thing?
 
 **15. Every state is designed.** A page has five states and all five are built:
 loading, empty, error with a retry, no permission, and organization required.
@@ -222,6 +231,7 @@ this table decides the English noun it translates.
 | **Configuration policy** (90) | the policy that carries feature settings | "policy" alone; "config policy" outside the nav label | Other policy types always carry their qualifier: software policy, patch policy. |
 | **Breeze Assist** (27) | the app on the end user's device | Breeze Helper (3), helper | "OneDrive Helper" is a different feature and keeps its name. |
 | **OS account** | the signed-in operating-system account that the Breeze agent attested, as on a ticket sent from Breeze Assist | user, contact | A contact is the org's person record; a technician links one by hand. |
+| **Ticket reply** | the dock tool that carries one ticket's public conversation and live claim across pages | chat, conversation panel | One reply is carried at a time. It yields to the ticket's own page and shows nothing beside another ticket's. **Join live**, **Take over live**, **Leave live** and **Keep reply open** are its controls. |
 | **Threats** | the malware and threat detections page (`/security/vulnerabilities`) | Vulnerabilities, for this page | **Vulnerabilities** is the CVE feature at `/vulnerabilities`. |
 | **AI governance** | the page for tool tiers, guardrails and approval history; in the AI section | AI Risk, AI Risk Engine | The AI Risk Engine still names the tiering concept in docs prose. |
 | **Security Response** | the incident workflow at `/incidents` (nav, page title, tab title) | Security Incidents | The object inside stays "security incident". Service Desk keeps its own Incident ticket type. |
@@ -229,6 +239,8 @@ this table decides the English noun it translates.
 | **Network changes** | the Discovery tab listing detected network changes | Changes, for the Discovery tab | |
 | **Action approvals** | the `/approvals` page for AI actions and other high-impact requests | Approvals, as the page name | Patch approvals live on Patches and ticket approvals on tickets. The sidebar badge keeps "Pending approvals". |
 | **Knowledge connector** | the extension that indexes files and email for Wisp | Wisp knowledge connector | "Wisp" names the engine only. Its flag names (`BREEZE_WORKSPACE_ENABLED`, `BREEZE_WISP_CONNECTOR_ENABLED`) are unchanged. |
+| **Admitted** | a device a person accepted into a reviewed device group: jobs on the group run on it | approved, allowed, trusted | A reviewed group's rule uses a value the device reports itself, so its matches run nothing until admitted. The review list is the Devices list filtered to the group. |
+| **Proposal** | a device a reviewed group's rule matches that no person has decided on yet | candidate, pending member | "Proposed for removal" is an admitted device the rule no longer matches; it keeps running until removed. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
 | **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
@@ -286,7 +298,7 @@ reading `main` at 607be48c40, not from a browser, unless it says otherwise.
 |---|---|---|---|
 | S1 | reach another customer's device from any page in one search, without touching the organization switcher | 10, 11 | Passes since v0.130.0 (#11803) |
 | S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Policies and devices only (#13114) |
-| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Fails: the device list there is read-only (#13115) |
+| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Partly, with the `device_list_v2` preview on: the application drawer is the shared device list (selection, bulk bar, row menu, Open in Devices; Deploy software on the selection). Running a script or removing the application from the drawer is not there yet (script runs need the Devices page's dialogs; removal ships with #8959). Not rerun in a browser yet (O3). With the preview off the drawer is the old read-only table (#13115). |
 | S4 | filter devices to "has application X at version Y, on Windows", run a script on the result, and save the filter as a group from that page | 5, 6, 8 | Partly. The bulk run exists on the Devices list. Saving gives a "saved view" that nothing can target; the link to create a group does not carry the filter (#13117). |
 | S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly. An assignment takes a dynamic group, also a partner-wide one. Because the rule uses installed software, the group is accepted for patching, monitors and backup and refused for software policy, automation, remote access and maintenance (#9900). |
 | S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Fails: the dashboard is a fixed layout (#13117, #6721) |
@@ -361,7 +373,7 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | 11 | nav registry test for settings | | no equivalent test for pages outside settings; no synonyms in the palette |
 | 12 | `useHashState` | 104 files | 24 files use the query string; several core lists keep filters in memory |
 | 13 | `PageHeader`, `OverflowTabs`, `SortableTh` | 12, 10 and 4 files | no record page uses `PageHeader`; 24 hand-written tab strips; three paging patterns (in-browser slice in about 15 files, offset or page in about 60, "load more" in 35) |
-| 14 | `Dialog`, `Drawer`, `ConfirmDialog` | 114, 20 and 129 files | up to 84 hand-written overlays; `window.confirm` in 22 files |
+| 14 | `Dialog`, `Drawer`, `ConfirmDialog`, `DockShell` | 114, 20 and 129 files | up to 84 hand-written overlays; `window.confirm` in 22 files |
 | 15 | `EmptyState` | 17 files, none of the core lists | no shared loading or error state; 399 files draw their own spinner |
 
 **The four missing parts.** Most Fail marks will trace to these. Each needs to
@@ -386,8 +398,9 @@ baseline and fails only on new ones:
 - no new hand-written `role="tablist"` (rule 13);
 - no retired noun from section 2 in new English copy (rule 4), in the style of
   the `aiVocabulary` guards;
-- no new component that renders its own table of devices (rule 1), once the list
-  component exists;
+- no new component that renders its own table of devices (rule 1): every device
+  list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
+  enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the
@@ -411,7 +424,15 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
 
 ## 9. Still to do
 
-1. The guard tests in section 7, with baselines.
+1. The remaining guard tests in section 7. Built (#13814), in
+   `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
+   shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
+   a new offender or a stale entry fails): `no-window-confirm`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
+   with a `[param]` segment are exempt). Not built: the table-of-devices guard
+   (waits for the list component), the retired-noun guard, and the local date
+   formatter part of the rule 4 line.
 2. A coherence pass in the `ui-qa-sweep` skill.
 3. Specs for the four missing parts, list component first.
 4. The review of existing pages, registered as a feature (D8).

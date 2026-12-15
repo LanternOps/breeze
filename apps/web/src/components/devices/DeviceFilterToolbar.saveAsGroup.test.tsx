@@ -7,6 +7,7 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { DeviceFilterToolbar } from './DeviceFilterToolbar';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
@@ -124,6 +125,19 @@ describe('Save as group', () => {
     expect(onChange).toHaveBeenCalledWith({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'g-new' }] });
     expect(screen.queryByTestId('group-dialog-stub')).not.toBeInTheDocument();
     await waitFor(() => expect(mockFetch.mock.calls.filter(([url]) => String(url).startsWith('/device-groups')).length).toBeGreaterThan(groupReads));
+  });
+
+  it('names the new group on its chip right after the save (#13568)', async () => {
+    function Stateful() {
+      const [value, setValue] = useState<FilterConditionGroup | null>(windowsRule);
+      return <DeviceFilterToolbar value={value} onChange={setValue} listFilters={{ search: '', vpn: 'all' }} onListFiltersChange={vi.fn()} groups={[]} />;
+    }
+    render(<Stateful />);
+    await saveAsGroupFromMenu();
+    fireEvent.click(screen.getByTestId('group-dialog-stub-save'));
+    const chip = await screen.findByTestId('filter-chip-groupId');
+    expect(chip).toHaveTextContent('New');
+    expect(chip).not.toHaveTextContent('g-new');
   });
 
   it('leaves the list as it was when the dialog is closed without saving', async () => {

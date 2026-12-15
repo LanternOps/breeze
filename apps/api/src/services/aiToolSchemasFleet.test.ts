@@ -181,6 +181,27 @@ describe('manage_patches schema', () => {
 // ─── manage_groups ──────────────────────────────────────────────────────
 
 describe('manage_groups schema', () => {
+  it('review_state needs a groupId and takes an admission state, a cursor and a limit (#13824 A5)', () => {
+    expect(parse('manage_groups', { action: 'review_state' }).success).toBe(false);
+    expect(parse('manage_groups', { action: 'review_state', groupId: TEST_UUID }).success).toBe(true);
+    for (const admissionState of ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched']) {
+      expect(parse('manage_groups', { action: 'review_state', groupId: TEST_UUID, admissionState, cursor: TEST_UUID2, limit: 50 }).success).toBe(true);
+    }
+    expect(parse('manage_groups', { action: 'review_state', groupId: TEST_UUID, admissionState: 'pending' }).success).toBe(false);
+    expect(parse('manage_groups', { action: 'review_state', groupId: TEST_UUID, cursor: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  it('confirmReviewChange confirms entering review on update only; leaving review is refused with REVIEW_EXIT_REQUIRES_PERSON', () => {
+    const enter = { groupId: TEST_UUID, direction: 'enter', revision: 2 };
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, confirmReviewChange: [enter] }).success).toBe(true);
+    expect(parse('manage_groups', { action: 'create', name: 'G', confirmReviewChange: [enter] }).success).toBe(false);
+    const exit = parse('manage_groups', { action: 'update', groupId: TEST_UUID, confirmReviewChange: [enter, { ...enter, groupId: TEST_UUID2, direction: 'exit' }] });
+    expect(exit.success).toBe(false);
+    expect(JSON.stringify(exit.error?.issues)).toContain('REVIEW_EXIT_REQUIRES_PERSON');
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, confirmReviewChange: [{ ...enter, revision: -1 }] }).success).toBe(false);
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, confirmReviewChange: Array.from({ length: 51 }, () => enter) }).success).toBe(false);
+  });
+
   it('accepts valid list', () => {
     expect(parse('manage_groups', { action: 'list' }).success).toBe(true);
   });

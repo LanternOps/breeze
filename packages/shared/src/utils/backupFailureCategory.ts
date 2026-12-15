@@ -38,6 +38,7 @@ export const BACKUP_FAILURE_CAUSES = [
   'storage_operation_failed',
   'storage_session_expired',
   'helper_stopped',
+  'agent_restarted',
   'run_cancelled_on_device',
   'never_started',
   'no_agent_signal',
@@ -160,6 +161,10 @@ const CAUSE_RULES: ReadonlyArray<{ cause: BackupFailureCause; pattern: RegExp }>
   // #12193: a run lost from the helper's queue before it started. Ahead of
   // helper_stopped because its text can quote why re-sending it failed.
   { cause: 'never_started', pattern: /\bbackup run never started\b/i },
+  // #13804: the agent stopped the helper itself (update, service stop,
+  // shutdown). Category cancelled, from the `^backup stopped` rule; an older
+  // agent reported this case as the crash text below.
+  { cause: 'agent_restarted', pattern: /^backup stopped because the agent was updated or restarted\b/i },
   // The second form (#11044) is the agent closing the helper's session itself,
   // which the agent used to report as the first.
   {

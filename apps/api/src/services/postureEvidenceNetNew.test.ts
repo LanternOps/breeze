@@ -31,6 +31,18 @@ describe('loadM365MfaEvidence', () => {
 
 describe('loadBackupsVerifiedEvidence', () => {
   beforeEach(() => vi.mocked(db.select).mockReset());
+  it('keeps checkpoint-only devices assessed without counting their checks or refreshing evidence after retention', async () => {
+    const pass = { status: 'passed', verificationType: 'integrity', completedAt: AS_OF, snapshotId: null };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectChain([{ deviceId: 'd1' }, { deviceId: 'd2' }]))
+      .mockReturnValueOnce(selectChain([
+        { ...pass, deviceId: 'd1', jobStatus: 'checkpointed' },
+        { ...pass, deviceId: 'd2', jobStatus: 'checkpointed', verificationType: 'test_restore' },
+        { ...pass, deviceId: 'd2', jobStatus: 'completed', completedAt: new Date('2026-10-10T00:00:00Z') },
+      ]));
+    expect(await loadBackupsVerifiedEvidence(ORG, ['d1', 'd2'], AS_OF, 30))
+      .toEqual({ eligible: 2, assessed: 2, passing: 1, aggregatePct: null, newestEvidenceAt: '2026-10-10T00:00:00.000Z' });
+  });
   it('eligible = assessed = devices with a Breeze backup job; passing = passed verification inside the window (Ruling 22)', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(selectChain([{ deviceId: 'd1' }, { deviceId: 'd2' }, { deviceId: 'd3' }]))

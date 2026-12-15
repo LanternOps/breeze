@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { FilterQueryTimeoutError } from '../filterEngine';
+import { __setReviewedGroupsExecuteForTest, reviewedGroupMembersPredicate } from '../executionGroupMembers';
 import {
   GROUP_CHECK_DOCUMENT_BUDGET_MS,
   GROUP_CHECK_MIN_STATEMENT_MS,
@@ -12,6 +14,25 @@ import {
   MAX_GATED_GROUPS,
   type GatedGroup,
 } from './fleetFilterGroupGate';
+
+// Reviewed groups run by default. These cases judge a reviewed group as a
+// refusal, as before; a case about reviewed groups running turns the switch on.
+beforeEach(() => __setReviewedGroupsExecuteForTest(false));
+afterEach(() => __setReviewedGroupsExecuteForTest(null));
+
+// The shared reader's predicate for a reviewed group, as a marker: what it
+// compiles is the reader's own test. It keeps the reader's contract and
+// throws while reviewed groups do not run.
+vi.mock('../executionGroupMembers', async (orig) => {
+  const real = await orig<typeof import('../executionGroupMembers')>();
+  return {
+    ...real,
+    reviewedGroupMembersPredicate: vi.fn((groupId: string, orgId: string) => {
+      if (!real.reviewedGroupsExecute()) throw new Error('reviewed groups do not run');
+      return sql`reviewed_group_members(${groupId}, ${orgId})`;
+    }),
+  };
+});
 
 const G = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -268,5 +289,66 @@ describe('GroupCheckBudget', () => {
   it('a step has one statement\'s time; a document has a little more, and less than a held connection may take', () => {
     expect(GROUP_CHECK_STEP_BUDGET_MS).toBe(500);
     expect(GROUP_CHECK_DOCUMENT_BUDGET_MS).toBe(1_500);
+  });
+});
+
+describe('a reviewed group named by a fleetFilter', () => {
+  const reader = vi.mocked(reviewedGroupMembersPredicate);
+  afterEach(() => {
+    __setReviewedGroupsExecuteForTest(null);
+    reader.mockClear();
+  });
+  const hostnames = (n: number) => group(G(n), { filterFieldsUsed: ['hostname'], filterConditions: dyn(rule('hostname', 'pos', 'contains')) });
+  const naming = (n: number, ...ids: number[]) => group(G(n), { filterFieldsUsed: ['groupId'], filterConditions: dyn(rule('groupId', ids.map(G), 'in')) });
+  const verdicts = (out: Map<string, { verdict: string }>) => Object.fromEntries([...out].map(([id, v]) => [id, v.verdict]));
+
+  it('is refused while reviewed groups do not run, and the shared reader is not asked', async () => {
+    expect(await classify(hostnames(1))).toBe('refused');
+    expect(await classify(naming(1, 2), hostnames(2))).toBe('refused');
+    expect(reader).not.toHaveBeenCalled();
+  });
+
+  it('runs on the devices a person admitted, read by the shared reader, once reviewed groups run', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    for (const groups of [[hostnames(1)], [naming(1, 2), hostnames(2)]]) {
+      const q = await members(...groups);
+      expect(q.sql).toBe('reviewed_group_members($1, $2)');
+      expect(q.params).toEqual([G(1), ORG]);
+    }
+    expect(reader.mock.calls).toEqual([[G(1), ORG], [G(1), ORG]]);
+  });
+
+  it('each named group gets its own verdict: a reviewed one its admitted devices, an ordinary one its rules', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    const out = await judgeFleetFilterGroups(ORG, [G(1), G(3)], { load: loader(hostnames(1), group(G(3), { filterConditions: dyn(rule('osType')) })), budget });
+    const query = (id: string) => { const v = out.get(id)!; return v.verdict === 'ok' ? new PgDialect().sqlToQuery(v.members) : v.verdict; };
+    expect(query(G(1))).toMatchObject({ sql: 'reviewed_group_members($1, $2)', params: [G(1), ORG] });
+    expect(query(G(3))).toMatchObject({ params: expect.arrayContaining(['windows']) });
+    expect(reader.mock.calls).toEqual([[G(1), ORG]]);
+  });
+
+  it('a group refused for any other reason stays refused, or missing, once reviewed groups run', async () => {
+    __setReviewedGroupsExecuteForTest(true);
+    const cycle = [group(G(1), { filterFieldsUsed: ['hostname', 'groupId'], filterConditions: dyn(rule('hostname', 'pos', 'contains'), rule('groupId', G(2))) }), naming(2, 1)];
+    expect(await classify(...cycle)).toBe('refused');
+    // It names a group the run org does not hold.
+    expect(await classify(naming(1, 2, 9), hostnames(2))).toBe('refused');
+    // It names a reviewed group and a static group with a member not added by hand.
+    expect(await classify(naming(1, 2, 3), hostnames(2), group(G(3), { type: 'static', hasRuleMembers: true }))).toBe('refused');
+    expect(await classify(group(G(1), { filterConditions: dyn(rule('hostname', 'pos', 'contains'), dyn()) }))).toBe('refused');
+    expect(verdicts(await judgeFleetFilterGroups(ORG, [G(9)], { load: loader(hostnames(1)), budget }))).toEqual({ [G(9)]: 'missing' });
+    expect(reader).not.toHaveBeenCalled();
+  });
+
+  it('an ordinary group still compiles to its rules within its site, or its pinned devices, once reviewed groups run', async () => {
+    const site = group(G(1), { siteId: G(9), filterConditions: { operator: 'OR', conditions: [rule('osType'), rule('status', 'online')] } });
+    const off = await members(site);
+    __setReviewedGroupsExecuteForTest(true);
+    const on = await members(site);
+    expect(on).toEqual(off);
+    expect(on.sql).toContain('"devices"."site_id" = $1');
+    expect(on.sql).toContain('"device_group_memberships"."is_pinned"');
+    expect(await members(group(G(1), { type: 'static' }))).toMatchObject({ params: [G(1), ORG, 'manual'] });
+    expect(reader).not.toHaveBeenCalled();
   });
 });

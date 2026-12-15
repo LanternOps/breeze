@@ -210,6 +210,66 @@
       "it-IT": "Apri le tue richieste dall'area di notifica per leggere la risposta.",
       "pt-BR": "Abra suas solicitações pela bandeja do sistema para ler a resposta.",
       "tr-TR": "Yanıtı okumak için taleplerinizi sistem tepsisinden açın."
+    },
+    "ticket.requesterReply.named": {
+      "en": "{name} replied on {label}",
+      "de-DE": "{name} hat auf Ticket {label} geantwortet",
+      "es-419": "{name} respondió en el ticket {label}",
+      "fr-FR": "{name} a répondu au ticket {label}",
+      "fr-CA": "{name} a répondu au billet {label}",
+      "it-IT": "{name} ha risposto al ticket {label}",
+      "pt-BR": "{name} respondeu ao chamado {label}",
+      "tr-TR": "{name}, {label} numaralı talebe yanıt verdi"
+    },
+    "ticket.requesterReply.anonymous": {
+      "en": "A person replied on {label}",
+      "de-DE": "Jemand hat auf Ticket {label} geantwortet",
+      "es-419": "Alguien respondió en el ticket {label}",
+      "fr-FR": "Une personne a répondu au ticket {label}",
+      "fr-CA": "Une personne a répondu au billet {label}",
+      "it-IT": "Qualcuno ha risposto al ticket {label}",
+      "pt-BR": "Alguém respondeu ao chamado {label}",
+      "tr-TR": "Bir kişi {label} numaralı talebe yanıt verdi"
+    },
+    "ticket.requesterReply.pushNamed": {
+      "en": "{name} replied",
+      "de-DE": "{name} hat geantwortet",
+      "es-419": "{name} respondió",
+      "fr-FR": "{name} a répondu",
+      "fr-CA": "{name} a répondu",
+      "it-IT": "{name} ha risposto",
+      "pt-BR": "{name} respondeu",
+      "tr-TR": "{name} yanıt verdi"
+    },
+    "ticket.requesterReply.pushAnonymous": {
+      "en": "A person replied",
+      "de-DE": "Jemand hat geantwortet",
+      "es-419": "Alguien respondió",
+      "fr-FR": "Une personne a répondu",
+      "fr-CA": "Une personne a répondu",
+      "it-IT": "Qualcuno ha risposto",
+      "pt-BR": "Alguém respondeu",
+      "tr-TR": "Bir kişi yanıt verdi"
+    },
+    "notify.requestStarted.title": {
+      "en": "IT sent you a message",
+      "de-DE": "Ihre IT-Abteilung hat Ihnen eine Nachricht gesendet",
+      "es-419": "El equipo de TI le envió un mensaje",
+      "fr-FR": "Le service informatique vous a envoyé un message",
+      "fr-CA": "Le service des TI vous a envoyé un message",
+      "it-IT": "Il team IT ti ha inviato un messaggio",
+      "pt-BR": "A equipe de TI enviou uma mensagem para você",
+      "tr-TR": "BT ekibi size bir mesaj gönderdi"
+    },
+    "notify.requestStarted.body": {
+      "en": "Open it to read and reply.",
+      "de-DE": "Öffnen Sie die Nachricht, um sie zu lesen und zu beantworten.",
+      "es-419": "Abra el mensaje para leerlo y responder.",
+      "fr-FR": "Ouvrez le message pour le lire et y répondre.",
+      "fr-CA": "Ouvrez le message pour le lire et y répondre.",
+      "it-IT": "Apri il messaggio per leggerlo e rispondere.",
+      "pt-BR": "Abra a mensagem para ler e responder.",
+      "tr-TR": "Okumak ve yanıtlamak için mesajı açın."
     }
   }
 }

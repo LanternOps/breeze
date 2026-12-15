@@ -7,6 +7,8 @@ import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   backupConfigs,
+  backupSeedSeries,
+  backupSlaConfigs,
   backupJobs,
   backupProviderConnections,
   backupProviderCustomers,
@@ -175,11 +177,41 @@ async function seedFixture() {
       userId: user.id,
     };
 
-    return { partner, org, site: site!, user, deviceOneId: deviceOne!.id, deviceTwoId: deviceTwo!.id, orgContext, partnerContext };
+    return { configId: config!.id, partner, org, site: site!, user, deviceOneId: deviceOne!.id, deviceTwoId: deviceTwo!.id, orgContext, partnerContext };
   });
 }
 
 describe('backupHealthReadModel against real policies', () => {
+  runDb('reads one open seed under org RLS and uses the shortest active device grace', async () => {
+    const fx = await seedFixture();
+    const now = new Date('2026-12-14T00:00:00Z');
+    const orgId = fx.org.id;
+    const deviceId = fx.deviceTwoId;
+    const selection = { orgId, deviceId, configId: fx.configId };
+    await withSystemDbAccessContext(async () => {
+      await db.insert(backupJobs).values({ ...selection, status: 'checkpointed', startedAt: now, completedAt: now });
+      await db.insert(backupSeedSeries).values({
+        ...selection, phase: 'seeding', filesCovered: 7, lastAdvanceAt: now,
+        storageIdentity: 'example', layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+        openedAt: new Date(now.getTime() - 2 * 86400000),
+      });
+      await db.insert(backupSlaConfigs).values([30, 2].map(days => ({
+        orgId, name: 'Grace ' + days, targetDevices: [deviceId], seedOverdueGraceDays: days,
+        rpoTargetMinutes: 60, rtoTargetMinutes: 60,
+      })));
+    });
+    await withDbAccessContext(fx.orgContext, async () => {
+      const read = async (at: Date) => (await listBackupHealthRows({ orgIds: [orgId] }, {
+        page: { limit: 50 }, now: at, filter: { status: ['in_progress'] },
+      })).rows.filter(row => row.deviceId === deviceId);
+      expect(await read(new Date(now.getTime() - 1))).toMatchObject([{ health: 'warning', seed: { overdue: false } }]);
+      expect(await read(now)).toMatchObject([{
+        status: 'in_progress', health: 'critical', covered: false, lastSuccessAt: null,
+        seed: { phase: 'seeding', filesCovered: 7, stalled: false, overdue: true, lastCheckpointAt: now.toISOString() },
+      }]);
+    });
+  });
+
   runDb('an org token sees its provider rows and treats the invisible connection as fresh', async () => {
     const fx = await seedFixture();
     await withDbAccessContext(fx.orgContext, async () => {

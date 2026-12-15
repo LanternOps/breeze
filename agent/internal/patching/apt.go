@@ -151,10 +151,20 @@ func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 			continue
 		}
 
+		// version is the suite list ("noble-updates,noble-security"), not the
+		// package version; it is reported unchanged here. A candidate from a
+		// -security pocket is a security update (#13080). The rest keep an
+		// empty category, which the heartbeat maps to the provider default.
+		category := ""
+		if aptPocketsIncludeSecurity(version) {
+			category = categorySecurity
+		}
+
 		patches = append(patches, AvailablePatch{
-			ID:      truncatePatchField(name),
-			Title:   truncatePatchField(name),
-			Version: truncatePatchField(version),
+			ID:       truncatePatchField(name),
+			Title:    truncatePatchField(name),
+			Version:  truncatePatchField(version),
+			Category: category,
 		})
 		if len(patches) >= patchResultItemLimit {
 			break

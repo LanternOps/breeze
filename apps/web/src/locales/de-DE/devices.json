@@ -1,4 +1,35 @@
 {
+  "startChat": {
+    "menuLabel": "Chat starten",
+    "title": "Chat starten",
+    "who": "Mit wem?",
+    "signedInNow": "Derzeit angemeldet",
+    "sharedAccount": "Diese Anfrage gehört zu diesem Konto.",
+    "openRequests": "Offene Anfragen",
+    "openTicket": "Ticket öffnen",
+    "firstMessage": "Nachricht",
+    "subject": "Betreff",
+    "explain": "{{name}} erhält auf {{device}} eine Benachrichtigung. Der Chat wird als Anfrage in Breeze Assist geöffnet. Ein Ticket wird erstellt und Ihnen zugewiesen.",
+    "explainOffline": "{{device}} ist offline. {{name}} sieht die Nachricht, sobald das Gerät wieder online ist.",
+    "send": "Senden und beitreten",
+    "noAccount": "In den letzten 30 Tagen hat niemand Breeze Assist auf diesem Gerät verwendet.",
+    "createTicket": "Ticket erstellen",
+    "sendMessage": "Nachricht senden",
+    "maybeSent": "Beim vorherigen Senden wurde möglicherweise bereits ein Ticket erstellt. Prüfen Sie die offenen Anfragen oben, bevor Sie die Nachricht erneut senden.",
+    "accountsChanged": "Die Betriebssystemkonten auf diesem Gerät haben sich geändert. Wählen Sie erneut ein Konto aus. Ihre Nachricht bleibt erhalten.",
+    "loadFailed": "Die Konten auf diesem Gerät konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "retryJoin": "Erneut beitreten",
+    "created": "{{number}} erstellt",
+    "reasons": {
+      "requests_off": "Anfragen sind für diese Organisation deaktiviert.",
+      "messaging_off": "Die Konfigurationsrichtlinie dieses Geräts deaktiviert den Nachrichtenversand.",
+      "agent_unsupported": "Der Agent auf diesem Gerät ist zu alt, um Anfragen zu unterstützen.",
+      "no_recipient": "In den letzten 30 Tagen hat niemand Breeze Assist auf diesem Gerät verwendet.",
+      "no_permission": "Sie dürfen keinen Chat starten.",
+      "rate_limited": "Zu viele Chats wurden gestartet. Versuchen Sie es in einer Minute erneut."
+    }
+  },
   "timeSync": {
     "title": "Zeit",
     "loading": "Zeitstatus wird geladen…",
@@ -453,7 +484,7 @@
       },
       "clearSessions": {
         "title": "Sitzungen beenden",
-        "message": "Alle aktiven Remote-Sitzungen für {{hostname}} beenden? Dadurch werden alle derzeit über Terminal, Desktop oder Dateiübertragung verbundenen Benutzer getrennt.",
+        "message": "Ihre eigenen hängengebliebenen Remote-Sitzungen für {{hostname}} beenden? Dadurch werden von Ihnen gestartete Verbindungsversuche beendet, die nie abgeschlossen wurden. Sitzungen anderer Benutzer und bestehende Verbindungen sind nicht betroffen.",
         "confirm": "Sitzungen beenden"
       },
       "installHomebrew": {
@@ -496,31 +527,19 @@
       "leaveHint": "Auf dem Rechner läuft der Agent weiter, er kann aber nicht verwaltet werden.",
       "confirm": "Entfernen"
     },
-    "runScript": "Skript ausführen",
     "runScriptQueuedLabel": "Skript ausführen, sobald online",
     "runScriptQueuedHint": "{{reason}}. Das Skript wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
     "remoteTools": "Remote-Tools",
     "reRunAgentInventoryCollectorsSo": "Bestandsdaten jetzt neu erfassen",
     "refresh": "Aktualisieren",
-    "reboot": "Neu starten",
     "forceRebootNow": "Jetzt erzwungen neu starten",
     "forceRebootHint": "Sofort neu starten und laufende Apps schließen. Nicht gespeicherte Arbeit geht verloren.",
     "forceRebootAgentUpgradeRequired": "Agent-Update erforderlich: Der erzwungene Neustart benötigt Agent {{version}} oder neuer",
     "forceRebootQueued": "Erzwungener Neustart für {{hostname}} in die Warteschlange gestellt. Er läuft, sobald auf dem Gerät nichts anderes mehr läuft.",
-    "wake": "Aufwecken",
-    "rebootToSafeMode": "Im abgesicherten Modus neu starten",
-    "deploySoftware": "Software bereitstellen",
     "clearSessions": "Sitzungen beenden",
-    "changeSite": "Standort ändern",
     "moveOrg": "In Organisation verschieben",
-    "exitMaintenance": "Wartungsmodus beenden",
-    "enterMaintenance": "Wartungsmodus aktivieren",
-    "decommission": "Entfernen",
-    "restore": "Wiederherstellen",
-    "permanentlyDelete": "Endgültig löschen",
     "sendAWakeOnLanPacket": "Wake-on-LAN-Paket über einen online verfügbaren Peer-Agent im LAN des Geräts senden",
     "power": "Energie",
-    "shutdown": "Herunterfahren",
     "editDetails": "Details bearbeiten",
     "installHomebrew": "Homebrew installieren",
     "restartAgent": "Agent neu starten",
@@ -1129,7 +1148,14 @@
         "name_email": "Name und E-Mail",
         "name": "Nur Name",
         "generic": "Generisch"
-      }
+      },
+      "peripheralExplainAdmission": "Das Gerät ist noch nicht in diese Gruppe aufgenommen. Bis dahin gilt die Richtlinie der Gruppe nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die das Gerät sonst erhält. Die Regel des Geräts je Klasse:",
+      "peripheralExplain": "Diese Gruppe wird nicht verwendet, um etwas auf ihren Geräten auszuführen. Ihre Richtlinie gilt daher nur für die Geräteklassen, in denen sie mindestens so streng ist wie die Regel, die das Gerät sonst erhält. Die Regel des Geräts je Klasse:",
+      "afterAdmission": "Sobald das Gerät in die Gruppe aufgenommen ist, gilt diese Richtlinie vollständig.",
+      "peripheralRule": "{{action}}, aus {{policy}}",
+      "peripheralFromRestriction": "strenger, daher gilt die Richtlinie der Gruppe",
+      "peripheralNoRule": "Für keine Geräteklasse gibt es eine Regel, daher sind Peripheriegeräte erlaubt.",
+      "peripheralClassesUnreadable": "Die Regel des Geräts je Geräteklasse konnte nicht gelesen werden. Der Tab „Peripheriegeräte“ zeigt die Regeln, die es erhält."
     }
   },
   "deviceEventLogViewer": {
@@ -1382,8 +1408,6 @@
     "deviceGroups2": "Gerätegruppen",
     "organizeDevicesIntoStaticAndDynamic": "Organisieren Sie Geräte für gezielte Aktionen in statische und dynamische Gruppen.",
     "createGroup": "Gruppe erstellen",
-    "group": "Gruppe",
-    "s": "s",
     "selected": "ausgewählt",
     "runScript": "Skript ausführen",
     "applyPolicy": "Richtlinie anwenden",
@@ -1394,12 +1418,10 @@
     "selectGroup": "Gruppe {{name}} auswählen",
     "dynamic": "Dynamisch",
     "static": "Statisch",
-    "device": "Gerät",
     "policy": "Richtlinie:",
     "edit": "Bearbeiten",
     "delete": "Löschen",
     "autoMembershipRules": "Regeln für die automatische Mitgliedschaft",
-    "matches": "Streichhölzer",
     "noRulesDefined": "Keine Regeln definiert.",
     "devices": "Geräte",
     "dragDevicesBetweenGroups": "Ziehen Sie Geräte zwischen Gruppen",
@@ -1423,21 +1445,15 @@
     "createGroup2": "Gruppe erstellen",
     "saveChanges": "Änderungen speichern",
     "deleteGroup": "Gruppe löschen",
-    "areYouSureYouWantTo": "Sind Sie sicher, dass Sie löschen möchten?",
-    "thisWillRemove": "? Dies wird entfernt",
-    "fromTheGroup": "aus der Gruppe.",
     "reassignDevicesOptional": "Geräte neu zuweisen (optional)",
     "leaveUnassigned": "Nicht zugewiesen lassen",
     "deleting": "Löschen...",
     "deleteGroup2": "Gruppe löschen",
     "runScriptOnGroups": "Führen Sie ein Skript für Gruppen aus",
-    "chooseAScriptToRunOn": "Wählen Sie ein Skript zur Ausführung aus",
-    "selectedGroup": "ausgewählte Gruppe",
     "script": "Skript",
     "selectAScript": "Wählen Sie ein Skript aus",
     "running": "Wird ausgeführt...",
     "applyPolicyToGroups": "Richtlinien auf Gruppen anwenden",
-    "assignAPolicyTo": "Weisen Sie eine Richtlinie zu",
     "policy2": "Richtlinie",
     "selectAPolicy": "Wählen Sie eine Richtlinie aus",
     "applying": "Wird angewendet...",
@@ -1450,7 +1466,34 @@
     "partnerDeleteWarning": "Dadurch wird die Gruppe aus allen Organisationen entfernt und ihre Richtlinienzuweisungen werden gelöscht.",
     "policyRefusedForGroup": "Es wurde nichts angewendet. {{group}}: {{reason}}",
     "monitorThisGroup": "Diese Gruppe überwachen",
-    "moreActionsFor": "Weitere Aktionen für {{name}}"
+    "moreActionsFor": "Weitere Aktionen für {{name}}",
+    "groupsSelected_one": "{{count}} Gruppe ausgewählt",
+    "groupsSelected_many": "{{count}} Gruppen ausgewählt",
+    "groupsSelected_other": "{{count}} Gruppen ausgewählt",
+    "deviceCount_one": "{{count}} Gerät",
+    "deviceCount_many": "{{count}} Geräte",
+    "deviceCount_other": "{{count}} Geräte",
+    "matchesDevices_one": "Trifft auf {{count}} Gerät zu",
+    "matchesDevices_many": "Trifft auf {{count}} Geräte zu",
+    "matchesDevices_other": "Trifft auf {{count}} Geräte zu",
+    "deleteConfirm_one": "Möchten Sie {{name}} wirklich löschen? Dadurch wird {{count}} Gerät aus der Gruppe entfernt.",
+    "deleteConfirm_many": "Möchten Sie {{name}} wirklich löschen? Dadurch werden {{count}} Geräte aus der Gruppe entfernt.",
+    "deleteConfirm_other": "Möchten Sie {{name}} wirklich löschen? Dadurch werden {{count}} Geräte aus der Gruppe entfernt.",
+    "scriptOnGroupsPrompt_one": "Wählen Sie ein Skript für {{count}} ausgewählte Gruppe.",
+    "scriptOnGroupsPrompt_many": "Wählen Sie ein Skript für {{count}} ausgewählte Gruppen.",
+    "scriptOnGroupsPrompt_other": "Wählen Sie ein Skript für {{count}} ausgewählte Gruppen.",
+    "policyOnGroupsPrompt_one": "Weisen Sie {{count}} ausgewählter Gruppe eine Richtlinie zu.",
+    "policyOnGroupsPrompt_many": "Weisen Sie {{count}} ausgewählten Gruppen eine Richtlinie zu.",
+    "policyOnGroupsPrompt_other": "Weisen Sie {{count}} ausgewählten Gruppen eine Richtlinie zu.",
+    "review": {
+      "admitted_one": "{{count}} freigegeben",
+      "admitted_other": "{{count}} freigegeben",
+      "proposed_one": "{{count}} vorgeschlagen",
+      "proposed_other": "{{count}} vorgeschlagen",
+      "toReview_one": "{{count}} zu prüfen",
+      "toReview_other": "{{count}} zu prüfen",
+      "filter": "Prüfung erforderlich"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Das Abrufen des Hardwareinventars ist fehlgeschlagen",
@@ -1507,6 +1550,7 @@
       "webview2Outdated": "Breeze Assist ist installiert, wird vom Agent aber nicht gestartet (seit {{since}}): Die WebView2 Runtime dieses Geräts ist älter, als Breeze Assist benötigt. Bis die WebView2 Runtime aktualisiert ist, erscheinen Abfragen als Standard-Windows-Dialoge. Das Agent-Log nennt die gefundene Version.",
       "crashLoop": "Breeze Assist wurde direkt nach dem Start immer wieder beendet (seit {{since}}), daher startet der Agent es nicht mehr neu. Er versucht es nach 6 Stunden erneut oder sobald eine neue Breeze-Assist-Version installiert ist. Die Exit-Codes stehen im Agent-Log.",
       "unmanagedInstall": "Breeze Assist wurde auf diesem Gerät nicht von Breeze installiert (seit {{since}}). In der Richtlinie dieses Geräts ist die Bereitstellung aus, daher lässt der Agent diese Installation unverändert: Er startet, aktualisiert und entfernt sie nicht. Schalten Sie die Bereitstellung ein, damit der Agent sie verwaltet.",
+      "noDesktopSession": "Der Agent hat für den angemeldeten Benutzer keine Desktopsitzung gefunden, in der er Breeze Assist starten kann (seit {{since}}). Er versucht es bei jedem Check-in erneut. Der Grund steht im Agent-Protokoll.",
       "unknown": "Breeze Assist ist aktiviert, aber nicht installiert (seit {{since}})."
     },
     "assistStatus": {
@@ -1518,6 +1562,7 @@
         "webview2Outdated": "WebView2 Runtime zu alt",
         "crashLoop": "wird immer wieder beendet",
         "unmanagedInstall": "nicht von Breeze installiert",
+        "noDesktopSession": "keine Desktopsitzung",
         "awaitingServerOffer": "noch nicht installiert",
         "installAbandoned": "Installation fehlgeschlagen",
         "unknown": "siehe Agent-Log"
@@ -1995,6 +2040,7 @@
       "webview2Outdated": "Breeze Assist ist installiert, wird aber nicht gestartet: Die WebView2 Runtime des Geräts ist zu alt.",
       "crashLoop": "Breeze Assist wurde direkt nach dem Start immer wieder beendet; der Agent versucht es nach 6 Stunden erneut.",
       "unmanagedInstall": "Breeze Assist wurde nicht von Breeze installiert und die Bereitstellung ist aus, daher lässt der Agent es unverändert.",
+      "noDesktopSession": "Der Agent hat keine Desktopsitzung gefunden, in der er Breeze Assist starten kann; er versucht es bei jedem Check-in erneut.",
       "unknown": "Breeze Assist ist aktiviert, aber nicht installiert."
     },
     "controlPlaneBlockBadge": "Netzwerkfilter",
@@ -2566,6 +2612,8 @@
     },
     "noOutput": "Keine Ausgabe",
     "output": "Ausgabe",
+    "queuedExpired": "Abgelaufen {{when}}",
+    "queuedExpires": "Läuft {{when}} ab",
     "refreshing": "Wird aktualisiert...",
     "runAgain": "Erneut ausführen",
     "runCount_one": "{{count}} Ausführung",
@@ -2981,7 +3029,9 @@
       "bulkWakeAllBlockedByPolicy": "Kein Wake gesendet: {{count}} durch die Wake-on-LAN-Richtlinie blockiert",
       "bulkWakeLookupFailedSkipped": "{{count}} konnten nicht geprüft werden, bitte erneut versuchen",
       "bulkWakeAllLookupFailed": "Kein Wake gesendet: {{count}} konnten nicht geprüft werden, bitte erneut versuchen",
-      "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, sobald das Gerät wieder verbunden ist"
+      "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, sobald das Gerät wieder verbunden ist",
+      "matchingOrgUnknown": "Die Organisation der passenden Geräte konnte nicht bestimmt werden. Markieren Sie stattdessen die Geräte auf der Seite.",
+      "matchingBusy": "Eine andere Aktion läuft noch. Versuchen Sie es erneut, wenn sie abgeschlossen ist."
     },
     "tryAgain": "Versuchen Sie es erneut",
     "unknownDevice": "Unbekannt",
@@ -3307,6 +3357,13 @@
       "logShippingFailing": "Log-Übertragung fehlerhaft",
       "networkIsolation": {
         "active": "Isoliert"
+      },
+      "helperVersion": "Assist-Version",
+      "deviceFunction": "Gerätefunktion",
+      "hostsWorkloads": "Hostet Workloads",
+      "workloadRuntimes": "Workload-Laufzeiten",
+      "warranty": {
+        "status": "Garantiestatus"
       }
     }
   },
@@ -4985,16 +5042,7 @@
     }
   },
   "endpointChat": {
-    "tabLabel": "Live-Chat",
-    "tabTitle": "Live-Chat mit der Person an diesem Gerät",
-    "unsupported": "Kein Chat auf diesem Gerät. Der Chat benötigt Breeze Assist in einer Windows-Konsolensitzung.",
     "footer": "Der Benutzer sieht dies als Chatfenster. Ein Chat gewährt nie Fernzugriff.",
-    "startHeading": "Chat starten",
-    "firstMessageLabel": "Erste Nachricht",
-    "startChat": "Chat starten",
-    "starting": "Wird gestartet...",
-    "recentHeading": "Letzte Chats",
-    "empty": "Noch keine Chats mit diesem Gerät.",
     "loadFailed": "Chats konnten nicht geladen werden.",
     "loading": "Wird geladen...",
     "back": "Zurück zu den Chats",
@@ -5003,7 +5051,6 @@
     "messageLabel": "Nachricht",
     "send": "Senden",
     "sending": "Wird gesendet...",
-    "openExisting": "Bestehenden Chat öffnen",
     "user": "Benutzer",
     "technician": "Techniker",
     "fromUser": "{{name}} (Benutzer)",
@@ -5012,15 +5059,11 @@
       "opening": "Warten, bis der Benutzer das Chatfenster sieht...",
       "open": "Chat geöffnet",
       "closed": "Dieser Chat wurde beendet.",
-      "expired": "Dieser Chat wurde nach 30 Minuten Inaktivität beendet.",
-      "failed": "Der Chat konnte nicht gestartet werden."
+      "expired": "Dieser Chat wurde nach 30 Minuten Inaktivität beendet."
     },
     "statusShort": {
       "opening": "Wird geöffnet",
-      "open": "Offen",
-      "closed": "Beendet",
-      "expired": "Abgelaufen",
-      "failed": "Fehlgeschlagen"
+      "open": "Offen"
     },
     "errors": {
       "chat_requires_assist": "Der Chat benötigt Breeze Assist in einer Windows-Konsolensitzung.",
@@ -5036,7 +5079,6 @@
       "no_permission": "Sie haben keine Berechtigung, mit diesem Gerät zu chatten.",
       "device_not_found": "Dieses Gerät wurde nicht gefunden.",
       "generic": "Beim Chat ist etwas schiefgelaufen. Versuchen Sie es erneut.",
-      "open_failed": "Der Chat konnte nicht gestartet werden. Versuchen Sie es erneut.",
       "send_failed": "Die Nachricht konnte nicht gesendet werden. Versuchen Sie es erneut.",
       "close_failed": "Der Chat konnte nicht beendet werden. Versuchen Sie es erneut."
     },
@@ -5555,17 +5597,69 @@
     "reviewNeedsAccess": "Ein Partnerbenutzer, der Geräte bearbeiten und löschen darf, kann ihn prüfen."
   },
   "deviceGroupForm": {
+    "createdWithSomeDevices": "{{name}} wurde mit {{added}} von {{total}} Geräten erstellt. Bearbeiten Sie die Gruppe, um die übrigen hinzuzufügen.",
     "description": "Beschreibung (optional)",
     "partnerRefusedReason": "Nicht verfügbar: Die Regel verwendet eine Bedingung für eine Organisation oder Gerätegruppe. Solche Bedingungen sind in partnerweiten Gruppen nicht zulässig.",
     "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
     "notSavedTitle": "Nicht mit der Gruppe gespeichert",
     "nameRequired": "Ein Gruppenname ist erforderlich.",
-    "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu."
+    "conditionRequired": "Fügen Sie einer dynamischen Gruppe mindestens eine Filterbedingung hinzu.",
+    "reviewChange": {
+      "title": "Prüfungsänderung bestätigen",
+      "message": "Dieses Speichern versetzt Gruppen in die Prüfung oder nimmt sie heraus. Aufträge auf einer Gruppe in Prüfung laufen nur auf den Geräten, die eine Person freigibt.",
+      "changedAgain": "Die Gruppen haben sich nach Ihrer Bestätigung geändert. Prüfen Sie die Änderungen unten und bestätigen Sie erneut.",
+      "thisGroup": "{{name}} (diese Gruppe)",
+      "otherGroup": "Eine andere Gruppe, die diese verwendet",
+      "enters": "Kommt in die Prüfung",
+      "leaves": "Verlässt die Prüfung",
+      "runsOnMembersNow_one": "Läuft jetzt auf {{count}} Mitglied.",
+      "runsOnMembersNow_other": "Läuft jetzt auf {{count}} Mitgliedern.",
+      "enterEffect": "Aufträge auf dieser Gruppe laufen auf 0 Geräten, bis Mitglieder freigegeben werden.",
+      "openReviewList": "Prüfliste öffnen",
+      "opensInNewTab": "(öffnet in einem neuen Tab)",
+      "runsOnAdmittedNow_one": "Läuft jetzt auf {{count}} freigegebenen Gerät.",
+      "runsOnAdmittedNow_other": "Läuft jetzt auf {{count}} freigegebenen Geräten.",
+      "runsOnMembersAfter_one": "Nach dem Speichern läuft sie auf ihrem {{count}} Mitglied.",
+      "runsOnMembersAfter_other": "Nach dem Speichern läuft sie auf allen {{count}} Mitgliedern.",
+      "usedBy": "Verwendet von",
+      "usedByNothing": "Auf dieser Gruppe läuft nichts.",
+      "kind": {
+        "policy_assignment": "Richtlinie",
+        "automation": "Automatisierung",
+        "flow": "Flow"
+      },
+      "hidden": {
+        "policy_assignment_one": "und {{count}} Richtlinie, die Sie nicht sehen können",
+        "policy_assignment_other": "und {{count}} Richtlinien, die Sie nicht sehen können",
+        "automation_one": "und {{count}} Automatisierung, die Sie nicht sehen können",
+        "automation_other": "und {{count}} Automatisierungen, die Sie nicht sehen können",
+        "flow_one": "und {{count}} Flow, den Sie nicht sehen können",
+        "flow_other": "und {{count}} Flows, die Sie nicht sehen können"
+      },
+      "more_one": "und {{count}} weiterer",
+      "more_other": "und {{count}} weitere",
+      "confirm": "Bestätigen und speichern",
+      "keepEditing": "Weiter bearbeiten",
+      "removal": {
+        "title": "Geräte entfernen, auf die die neue Regel nicht zutrifft?",
+        "message_one": "Auch das {{count}} freigegebene Gerät entfernen, auf das die neue Regel nicht zutrifft?",
+        "message_other": "Auch die {{count}} freigegebenen Geräte entfernen, auf die die neue Regel nicht zutrifft?",
+        "keepNote": "Wenn Sie sie behalten, bleiben sie freigegeben und Aufträge laufen weiter auf ihnen. Die Prüfliste zeigt sie als zur Entfernung vorgeschlagen.",
+        "confirm": "Entfernen",
+        "keep": "Freigegeben lassen",
+        "removed_one": "{{count}} Gerät aus den freigegebenen Geräten entfernt.",
+        "removed_other": "{{count}} Geräte aus den freigegebenen Geräten entfernt.",
+        "partial": "{{removed}} von {{total}} Geräten entfernt. Die übrigen haben sich nach dem Speichern geändert; prüfen Sie die Prüfliste.",
+        "nothingLeft": "Derzeit sind keine freigegebenen Geräte zur Entfernung vorgeschlagen.",
+        "failed": "Die Geräte konnten nicht entfernt werden. Sie bleiben freigegeben."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "Ausgewertet {{time}}",
     "pending": "Noch nicht ausgewertet · eine Auswertung ist eingeplant",
     "pendingSince": "Auswertung eingeplant · zuletzt ausgewertet: {{time}}",
+    "failed": "Letzte Auswertung fehlgeschlagen ({{time}}). Die Mitglieder sind möglicherweise nicht aktuell.",
     "evaluating": "Wird ausgewertet…",
     "refresh": "Aktualisieren",
     "refreshFailed": "Die Gruppe konnte nicht aktualisiert werden",
@@ -5582,6 +5676,8 @@
     "loadFailed": "Die gespeicherten Filter, die nicht umgewandelt wurden, konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "truncated": "Es wurden mehr gespeicherte Filter nicht umgewandelt, als hier aufgeführt sind. Wählen Sie eine Organisation aus, um die Liste einzugrenzen.",
+    "loadMore": "Mehr laden",
+    "loadMoreFailed": "Weitere gespeicherte Filter konnten nicht geladen werden.",
     "retryStateUnavailable": "Einige gespeicherte Filter, deren Umwandlung fehlgeschlagen ist, werden derzeit möglicherweise nicht aufgeführt.",
     "reasons": {
       "invalid_json": "Die gespeicherte Regel konnte nicht gelesen werden.",
@@ -5638,8 +5734,160 @@
     "updateConfirmTitle": "Die Regel der Gruppe „{{name}}“ aktualisieren?",
     "updateConfirmMessage": "Die neue Regel gilt überall, wo diese Gruppe verwendet wird. Alle Richtlinien, Automatisierungen und Ziele, die auf die Gruppe verweisen, wirken sich künftig auf die Geräte aus, die der neuen Regel entsprechen.",
     "updateConfirmStale": "Jemand hat die Regel dieser Gruppe geändert, nachdem Sie mit der Bearbeitung begonnen haben. Beim Aktualisieren wird diese Änderung durch Ihren Filter ersetzt.",
+    "updateConflict": "Diese Gruppe wurde geändert, während Sie bestätigt haben. Es wurde nichts gespeichert. Laden Sie sie neu, um den aktuellen Stand zu sehen, und aktualisieren Sie dann erneut.",
+    "reload": "Neu laden",
     "updateConfirm": "Gruppe aktualisieren",
     "updated": "Die Regel der Gruppe „{{name}}“ wurde aktualisiert",
     "updateFailed": "Die Gruppe konnte nicht aktualisiert werden"
+  },
+  "deviceListV2": {
+    "label": "Geräte",
+    "openInDevices": "In Geräte öffnen",
+    "matchingNotAvailable": "Aktionen für alle passenden Geräte sind in dieser Liste noch nicht verfügbar. Markieren Sie stattdessen die Geräte auf der Seite.",
+    "actions": {
+      "compare": "Vergleichen",
+      "reboot": "Neu starten",
+      "rebootSafeMode": "Im abgesicherten Modus neu starten",
+      "shutdown": "Herunterfahren",
+      "lock": "Sperren",
+      "sendMessage": "Nachricht senden",
+      "runScript": "Skript ausführen",
+      "deploySoftware": "Software bereitstellen",
+      "maintenanceOn": "Wartung aktivieren",
+      "maintenanceOff": "Wartung deaktivieren",
+      "moveSite": "An Standort verschieben",
+      "addToGroup": "Zur Gruppe hinzufügen",
+      "removeFromGroup": "Aus Gruppe entfernen",
+      "wake": "Aufwecken",
+      "linkMultiboot": "Als Multi-Boot verknüpfen",
+      "linkVmHost": "Als VM-Host und Gäste verknüpfen",
+      "decommission": "Entfernen",
+      "deleteManual": "Manuelles Asset löschen",
+      "restore": "Wiederherstellen",
+      "permanentDelete": "Endgültig löschen",
+      "connect": "Verbinden",
+      "view": "Anzeigen",
+      "edit": "Bearbeiten",
+      "reasons": {
+        "manualOnly": "Gilt nur für manuelle Assets",
+        "removedOnly": "Gilt nur für entfernte Geräte",
+        "noBulkAccess": "Sie haben keine Berechtigung, Massenaktionen auf Geräten auszuführen.",
+        "alreadyOnline": "Bereits online",
+        "notInMaintenance": "Nicht im Wartungsmodus"
+      }
+    },
+    "loadError": {
+      "forbidden": "Sie haben keinen Zugriff auf diese Geräte.",
+      "timeout": "Das Laden der Geräteliste hat zu lange gedauert. Grenzen Sie den Filter ein oder versuchen Sie es erneut.",
+      "invalid": "Die Geräteliste konnte diesen Filter oder diese Suche nicht verwenden. Ändern Sie sie und versuchen Sie es erneut.",
+      "network": "Die Geräteliste konnte nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+    },
+    "columns": {
+      "organizationHidden": "Ausgeblendet, weil eine Organisation ausgewählt ist"
+    },
+    "classes": {
+      "sortNotForClass": "Nach dieser Spalte kann nicht sortiert werden, solange diese Geräteklasse angezeigt wird."
+    },
+    "matching": {
+      "title": "{{action}}: alle passenden Geräte",
+      "included": "Einbezogen: {{formatted}}",
+      "skippedHeading": "Übersprungen:",
+      "skipped": {
+        "excluded": "Abgewählt: {{formatted}}",
+        "notAgent": "Keine Agent-Geräte: {{formatted}}",
+        "notManual": "Keine manuellen Assets: {{formatted}}",
+        "decommissioned": "Entfernt: {{formatted}}",
+        "status": "In einem Status, den diese Aktion überspringt: {{formatted}}"
+      },
+      "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",
+      "groupHidden": "Ausgewählt durch eine Gerätegruppe, deren Regel Werte verwenden kann, die Geräte selbst melden.",
+      "projectionFields": {
+        "softwareInstalled": "Anwendung installiert",
+        "softwareVersion": "Anwendungsversion"
+      },
+      "requestFailed": "Die passenden Geräte konnten nicht geladen werden. Versuchen Sie es erneut."
+    },
+    "export": {
+      "label": "CSV exportieren",
+      "page": "Diese Seite",
+      "selection": "Ausgewählt ({{formatted}})",
+      "selectionEmpty": "Markieren Sie Zeilen, um sie zu exportieren.",
+      "selectionExcluded": "Alle passenden Zeilen mit abgewählten Zeilen können nicht exportiert werden. Exportieren Sie alle passenden Zeilen oder markieren Sie die Zeilen.",
+      "matching": "Alle passenden ({{formatted}})",
+      "tooMany": "Ein Export umfasst höchstens {{max}} Zeilen. Engen Sie den Filter ein.",
+      "totalUnknown": "Die Anzahl passender Zeilen ist noch nicht bekannt.",
+      "failed": "Der Export ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "nothing": "Nichts entspricht dem Filter."
+    },
+    "live": {
+      "changed": "Die Liste hat sich geändert.",
+      "refresh": "Aktualisieren"
+    },
+    "deploy": {
+      "handoffFailed": "Die Auswahl konnte nicht an Software übergeben werden. Wählen Sie weniger Geräte aus oder versuchen Sie es erneut.",
+      "selectionGone": "Die Geräteauswahl ist nicht mehr verfügbar. Wählen Sie die Geräte auf der Seite „Geräte“ erneut aus.",
+      "unavailable": "Ihr Konto kann keine Software bereitstellen."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "Prüfentscheidungen für {{group}}",
+      "admit": "Zulassen",
+      "dismiss": "Verwerfen",
+      "remove": "Entfernen",
+      "keep": "Zugelassen lassen",
+      "undismiss": "Verwerfen rückgängig machen",
+      "confirmAdmitTitle_one": "{{count}} Gerät zu {{group}} zulassen?",
+      "confirmAdmitTitle_other": "{{count}} Geräte zu {{group}} zulassen?",
+      "confirmAdmitMessage_one": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
+      "confirmAdmitMessage_other": "Jobs dieser Gruppe werden auf diesen Geräten ausgeführt.",
+      "confirmRemoveTitle_one": "{{count}} Gerät aus {{group}} entfernen?",
+      "confirmRemoveTitle_other": "{{count}} Geräte aus {{group}} entfernen?",
+      "confirmRemoveMessage_one": "Jobs dieser Gruppe werden auf diesem Gerät nicht mehr ausgeführt.",
+      "confirmRemoveMessage_other": "Jobs dieser Gruppe werden auf diesen Geräten nicht mehr ausgeführt.",
+      "errorFallback": "Die Prüfentscheidung konnte nicht gespeichert werden.",
+      "noneDecided": "Kein Gerät wurde geändert.",
+      "outcome": {
+        "admit_one": "{{count}} zugelassen",
+        "admit_other": "{{count}} zugelassen",
+        "dismiss_one": "{{count}} verworfen",
+        "dismiss_other": "{{count}} verworfen",
+        "remove_one": "{{count}} entfernt",
+        "remove_other": "{{count}} entfernt",
+        "keep_one": "{{count}} beibehalten",
+        "keep_other": "{{count}} beibehalten",
+        "undismiss_one": "{{count}} wiederhergestellt",
+        "undismiss_other": "{{count}} wiederhergestellt",
+        "notMember_one": "{{count}} kein Mitglied",
+        "notMember_other": "{{count}} keine Mitglieder",
+        "noAccess_one": "{{count}} außerhalb Ihres Zugriffs",
+        "noAccess_other": "{{count}} außerhalb Ihres Zugriffs",
+        "notAdmitted_one": "{{count}} nicht zugelassen",
+        "notAdmitted_other": "{{count}} nicht zugelassen",
+        "notDismissed_one": "{{count}} nicht verworfen",
+        "notDismissed_other": "{{count}} nicht verworfen"
+      },
+      "partial": "Einige Geräte wurden vor dem Fehler entschieden: {{summary}}."
+    },
+    "review": {
+      "column": "Aufnahme",
+      "filterLabel": "Prüfliste von {{group}}",
+      "all": "Alle Mitglieder",
+      "state": {
+        "admitted": "Aufgenommen",
+        "proposed": "Vorgeschlagen",
+        "removalProposed": "Zur Entfernung vorgeschlagen",
+        "dismissed": "Abgelehnt",
+        "pinnedUnmatched": "Angeheftet, nicht zutreffend"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Registriert {{date}}",
+      "reportedNote_one": "{{fields}} wird vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
+      "reportedNote_other": "{{fields}} werden vom Gerät selbst gemeldet. Prüfen Sie Organisation, Standort und Registrierungszeit jedes Vorschlags, bevor Sie ihn aufnehmen.",
+      "truncated": "Hier sind nur die ersten Geräte der Prüfliste aufgeführt. Die Zahlen oben umfassen alle.",
+      "loading": "Prüfliste wird geladen…",
+      "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
+      "retry": "Erneut versuchen"
+    }
   }
 }

@@ -26,17 +26,13 @@ const fakeRedis = {
   // actually exercise interleaving-vs-not, rather than just asserting on
   // call counts.
   eval: vi.fn(async (_script: string, numKeys: number, ...rest: string[]) => {
-    const keys = rest.slice(0, numKeys);
-    const argv = rest.slice(numKeys);
-    const [emailIndexKey, newPendingKey] = keys as [string, string];
-    const [prefix, , jsonValue, tokenHash] = argv as [string, string, string, string];
-    const prevHash = store.get(emailIndexKey) ?? null;
-    if (prevHash) {
-      store.delete(`${prefix}${prevHash}`);
-    }
+    const [emailIndexKey, newPendingKey, prevPendingKey] = rest.slice(0, numKeys) as [string, string, string?];
+    const [, jsonValue, tokenHash, expectedPrev] = rest.slice(numKeys) as [string, string, string, string];
+    if ((store.get(emailIndexKey) ?? '') !== expectedPrev) return 0;
+    if (prevPendingKey) store.delete(prevPendingKey);
     store.set(newPendingKey, jsonValue);
     store.set(emailIndexKey, tokenHash);
-    return prevHash;
+    return 1;
   }),
 };
 
@@ -47,6 +43,7 @@ vi.mock('./redis', () => ({
 
 import {
   __testOnly,
+  SUPERSEDE_AND_STORE_SCRIPT,
   createPendingRegistration,
   consumePendingRegistration,
   peekPendingRegistration,
@@ -102,8 +99,8 @@ describe('pendingRegistration service', () => {
     // The record write + the email→token supersession index write happen
     // inside the single atomic eval call (see SUPERSEDE_AND_STORE_SCRIPT).
     expect(fakeRedis.eval).toHaveBeenCalledTimes(1);
-    const evalCall = fakeRedis.eval.mock.calls[0]!;
-    expect(evalCall[5]).toBe('3600');
+    const [, numKeys, ...rest] = fakeRedis.eval.mock.calls[0]!;
+    expect(rest[numKeys as number]).toBe('3600');
     const stored = await peekPendingRegistration(tokenHash);
     expect(stored).toMatchObject({ ...baseRecord });
     expect(typeof stored?.createdAt).toBe('number');
@@ -555,5 +552,41 @@ describe('pendingRegistration service', () => {
       const liveCount = [peekA, peekB].filter((record) => record !== null).length;
       expect(liveCount).toBeLessThanOrEqual(1);
     });
+
+    it('passes the superseded token\'s key to the script as KEYS[3]', async () => {
+      const first = await createPendingRegistration({ ...baseRecord, passwordHash: 'first' });
+      await createPendingRegistration({ ...baseRecord, passwordHash: 'second' });
+      const [, numKeys, , , oldKey] = fakeRedis.eval.mock.calls[1]!;
+      expect(numKeys).toBe(3);
+      expect(oldKey).toBe(`pending-reg:${first.tokenHash}`);
+    });
+
+    it('retries when the email index moves between the read and the script', async () => {
+      const first = await createPendingRegistration({ ...baseRecord, passwordHash: 'first' });
+      fakeRedis.get.mockResolvedValueOnce(null); // stale read: misses the first token
+      const second = await createPendingRegistration({ ...baseRecord, passwordHash: 'second' });
+      expect(fakeRedis.eval).toHaveBeenCalledTimes(3);
+      expect(await peekPendingRegistration(first.tokenHash)).toBeNull();
+      expect((await peekPendingRegistration(second.tokenHash))?.passwordHash).toBe('second');
+    });
+
+    it('gives up after repeated conflicts without parking a record', async () => {
+      await createPendingRegistration({ ...baseRecord, passwordHash: 'first' });
+      fakeRedis.get.mockResolvedValue(null);
+      try {
+        await expect(createPendingRegistration({ ...baseRecord, passwordHash: 'second' })).rejects.toThrow(/supersede/);
+      } finally {
+        fakeRedis.get.mockImplementation(async (key: string) => store.get(key) ?? null);
+      }
+      expect(store.size).toBe(2); // the first record and its index entry only
+    });
+  });
+
+  // Redis Cluster routes a script by its declared keys and rejects any it did
+  // not declare, so every key the script touches must come from KEYS.
+  it('the supersede script touches only declared keys', () => {
+    const calls = [...SUPERSEDE_AND_STORE_SCRIPT.matchAll(/redis\.call\('\w+',\s*([^,)]+)/g)];
+    expect(calls.length).toBeGreaterThan(0);
+    for (const [, key] of calls) expect(key!.trim()).toMatch(/^KEYS\[\d\]$/);
   });
 });

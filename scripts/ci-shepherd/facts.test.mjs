@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 import { fakeFetch, loadRoutes } from './fake-github.mjs';
 import { groupRunFor, jobIdentity, prSnapshot, processLog, recentRemovals, runFacts } from './facts.mjs';
@@ -203,12 +201,38 @@ function reportRun({ artifactSize, zipBytes }) {
   };
 }
 
+// A one-member zip built in memory (deflated, as an artifact upload is), so
+// the test spawns no `zip` process: a child process blocks this file's event
+// loop, and while it is blocked no subtest can time out or report.
 function zipOf(name, text) {
-  const dir = mkdtempSync(join(tmpdir(), 'shepherd-zip-'));
-  writeFileSync(join(dir, name), text);
-  const r = spawnSync('zip', ['-q', '-X', 'a.zip', name], { cwd: dir });
-  assert.equal(r.status, 0, String(r.stderr));
-  return readFileSync(join(dir, 'a.zip'));
+  const data = Buffer.from(text);
+  const packed = deflateRawSync(data);
+  const fileName = Buffer.from(name);
+  const sizes = (b, at) => {
+    b.writeUInt16LE(20, at); // version needed: 2.0 (deflate)
+    b.writeUInt16LE(0, at + 2); // flags
+    b.writeUInt16LE(8, at + 4); // method: deflate
+    b.writeUInt16LE(0, at + 6); // mod time
+    b.writeUInt16LE(0x21, at + 8); // mod date: 1980-01-01
+    b.writeUInt32LE(crc32(data), at + 10);
+    b.writeUInt32LE(packed.length, at + 14);
+    b.writeUInt32LE(data.length, at + 18);
+    b.writeUInt16LE(fileName.length, at + 22);
+  };
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  sizes(local, 4);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4); // version made by
+  sizes(central, 6); // the comment, disk, attribute and offset fields stay 0
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + fileName.length, 12);
+  end.writeUInt32LE(local.length + fileName.length + packed.length, 16);
+  return Buffer.concat([local, fileName, packed, central, fileName, end]);
 }
 
 test('oversized or invalid flake report is rejected', async () => {

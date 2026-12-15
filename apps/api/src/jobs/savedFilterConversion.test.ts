@@ -8,7 +8,9 @@ vi.mock('../db', () => ({
 }));
 vi.mock('../services/redis', () => ({ getRedis: () => null, getBullMQConnection: () => ({}) }));
 
+import { MAX_STORED_RULE_DEPTH } from '../services/deviceGroupFilterShape';
 import {
+  classifySavedFilter,
   conversionBackoffMs,
   parseSavedFilterConditions,
   pickConvertedGroupName,
@@ -16,9 +18,17 @@ import {
 } from './savedFilterConversion';
 
 describe('savedFilterConversionMode', () => {
-  it('defaults to report', () => {
-    expect(savedFilterConversionMode({})).toBe('report');
-    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: '' })).toBe('report');
+  it('defaults to enforce when unset (#13194 W6a)', () => {
+    expect(savedFilterConversionMode({})).toBe('enforce');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: undefined })).toBe('enforce');
+  });
+
+  it('treats an empty or blank value as unset, as the Compose files pass `${SAVED_FILTER_CONVERSION_MODE:-}`', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: '' })).toBe('enforce');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: '   ' })).toBe('enforce');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('reads off, report and enforce, case and space insensitive', () => {
@@ -27,10 +37,13 @@ describe('savedFilterConversionMode', () => {
     expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'REPORT' })).toBe('report');
   });
 
-  it('warns and runs report for anything else', () => {
+  it('warns and runs report for anything else, never the enforce default', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'convert' })).toBe('report');
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'enforced' })).toBe('report');
+    expect(savedFilterConversionMode({ SAVED_FILTER_CONVERSION_MODE: 'true' })).toBe('report');
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls[0]![0]).toContain('running report');
     warn.mockRestore();
   });
 });
@@ -81,5 +94,28 @@ describe('parseSavedFilterConditions', () => {
 
   it('refuses a string that is not JSON', () => {
     expect(parseSavedFilterConditions('{not json')).toMatchObject({ ok: false });
+  });
+});
+
+describe('classifySavedFilter, a stored rule nested deeper than a rule may be (#13435)', () => {
+  const ROW = { id: '00000000-0000-4000-8000-000000000001', orgId: '11111111-1111-4111-8111-111111111111' };
+  const deepText = (levels: number) =>
+    '{"operator":"AND","conditions":['.repeat(levels) + '{"field":"hostname","operator":"equals","value":"x"}' + ']}'.repeat(levels);
+
+  it.each([
+    ['a stored object', JSON.parse(deepText(20_000))],
+    ['stored JSON text', deepText(20_000)],
+  ])('is invalid_filter, not a thrown stack overflow: %s', async (_label, conditions) => {
+    const result = await classifySavedFilter({ ...ROW, conditions }, null, { idTaken: false });
+    expect(result).toEqual({
+      ok: false, reason: 'invalid_filter', details: [`The rule is nested more than ${MAX_STORED_RULE_DEPTH} levels deep`],
+    });
+  });
+
+  it('a rule just past the bound is invalid_filter too', async () => {
+    // Each nested group adds two levels (the group and its condition list); the leaf condition adds one.
+    const groups = Math.ceil(MAX_STORED_RULE_DEPTH / 2);
+    const result = await classifySavedFilter({ ...ROW, conditions: deepText(groups) }, null, { idTaken: false });
+    expect(result).toMatchObject({ ok: false, reason: 'invalid_filter' });
   });
 });

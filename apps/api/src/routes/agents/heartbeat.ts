@@ -48,7 +48,7 @@ import { pgErrorCode } from '../../utils/pgErrors';
 import { deviceAssistRevisions } from '../../services/assistRequests/revisions';
 import { assistRequestsStage, deviceMayMint, shouldEnforceAssistIdentity } from '../../services/assistRollout';
 import { buildHeartbeatPromptIdentity } from '../../services/promptIdentity';
-import { noteRebootUserActionDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
+import { noteRebootUserActionDropped, recordRebootDropped, recordRebootUserAction } from '../../services/rebootUserActionAudit';
 import { callerVerificationEnabled } from '../../config/env';
 import type { PolicyProbeConfigUpdate } from './schemas';
 import {
@@ -94,6 +94,7 @@ import {
 } from './heartbeatSettingsDecision';
 import { agentCollectorAbsenceCache, agentCollectorAbsenceKey, deviceHasAgentCollectors } from '../../services/unifi/unifiCollectorService';
 import { orgHelperSettingsCache, orgPamFallbackCache, orgPolicyProbeCache } from '../../services/agentOrgSettingsCache';
+import { withAssistPortalDefault } from '../../services/helperSettings';
 import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHistoryNewRows } from '../../services/deviceIpHistory';
 import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
@@ -2878,6 +2879,14 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       console.error('[heartbeat] restart decision audit failed', { deviceId: scoped.deviceId, err });
     });
   }
+  // #12833 — a pending restart the agent dropped instead of performing; same
+  // shape as the decision audit above.
+  if (agent.role !== 'watchdog' && data.rebootDropped) {
+    void recordRebootDropped(scoped.deviceId, scoped.deviceOrgId, data.rebootDropped, { c, agentId })
+      .catch((err) => {
+        console.error('[heartbeat] dropped restart audit failed', { deviceId: scoped.deviceId, err });
+      });
+  }
 
   // Self-health is independent from reachability and is persisted only after
   // the request's org-scoped transaction has released. A failed observation
@@ -3529,7 +3538,10 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     enabled: retainStateKillSwitchEnabled(),
     policyHierarchyLoaded: hierarchyOutcome === 'loaded',
     pamSettings,
-    helperSettings,
+    // The only place helper settings leave for the agent. The customer portal
+    // default is applied here, after either source (Redis or a fresh build),
+    // so it is never cached and reaches entries cached before it existed.
+    helperSettings: helperSettings && withAssistPortalDefault(helperSettings),
     remoteManagement: scoped.remoteManagement,
   });
 

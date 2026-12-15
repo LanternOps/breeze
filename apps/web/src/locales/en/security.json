@@ -1780,7 +1780,7 @@
   },
   "dnsSecurityDnsSecurityPage": {
     "title": "DNS Security",
-    "description": "DNS filtering integrations, blocklist/allowlist policies, and threat events across Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole, OpenDNS, Quad9, and AdGuard Home.",
+    "description": "DNS filtering integrations, blocklist/allowlist policies, and threat events across Umbrella, Cloudflare Gateway, DNSFilter, Pi-hole, and AdGuard Home.",
     "tabs": {
       "overview": "Overview",
       "integrations": "Integrations",
@@ -1839,7 +1839,7 @@
     "loading": "Loading integrations…",
     "empty": {
       "title": "No DNS integrations configured",
-      "description": "Connect one of the 7 supported providers to start ingesting DNS query logs."
+      "description": "Connect a supported provider to start ingesting DNS query logs."
     },
     "table": {
       "name": "Name",

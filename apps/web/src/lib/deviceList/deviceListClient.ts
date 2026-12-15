@@ -1,0 +1,203 @@
+/**
+ * Client for the server-side device list: turns the list's query state into a
+ * `POST /devices/query` body and maps the response (or failure) back for the list.
+ */
+import { isDeviceListSortKey } from '@breeze/shared';
+import type { DeviceListClass, FilterConditionGroup } from '@breeze/shared';
+import type { ListLoadError, ListQueryState, ListSource, Page } from '@/components/shared/list/types';
+import { i18n } from '@/lib/i18n';
+import { fetchWithAuth } from '@/stores/auth';
+import type { DeviceListPage, DeviceListQuery, DeviceRow } from './types';
+
+/** Which organizations the list reads: every one the caller may reach, or one. */
+export type DeviceListContext = { scope: 'all'; orgId?: null } | { scope: 'org'; orgId: string };
+
+export interface DeviceListQueryOptions {
+  preset?: FilterConditionGroup | null;
+  includeDecommissioned?: boolean;
+  siteIds?: string[];
+  /** Projections the page reads with its rows (`software`); a preset or column that needs one names it. */
+  include?: DeviceListQuery['include'];
+}
+
+const CLASSES: readonly string[] = ['agent', 'network', 'manual', 'all'];
+const MIN_SEARCH = 2;
+const MAX_SEARCH = 100;
+
+const isEmptyGroup = (g: FilterConditionGroup | null | undefined): g is null | undefined =>
+  !g || g.conditions.length === 0;
+
+/** An AND group contributes its conditions; any other group is one condition. */
+const andParts = (g: FilterConditionGroup): FilterConditionGroup['conditions'] =>
+  g.operator === 'AND' ? g.conditions : [g];
+
+/**
+ * The preset filter ANDed with the user's, preset first; undefined when both
+ * are empty. AND groups are merged rather than nested, so combining adds no
+ * level against the list's depth limit.
+ */
+export function combinePresetFilter(
+  preset: FilterConditionGroup | null | undefined,
+  user: FilterConditionGroup | null | undefined,
+): FilterConditionGroup | undefined {
+  const hasPreset = !isEmptyGroup(preset);
+  const hasUser = !isEmptyGroup(user);
+  if (hasPreset && hasUser) return { operator: 'AND', conditions: [...andParts(preset), ...andParts(user)] };
+  if (hasPreset) return preset;
+  if (hasUser) return user;
+  return undefined;
+}
+
+export function toDeviceListQuery(
+  state: ListQueryState,
+  ctx: DeviceListContext,
+  opts: DeviceListQueryOptions = {},
+): DeviceListQuery {
+  const scope: DeviceListQuery['scope'] = {};
+  if (ctx.scope === 'org') scope.orgIds = [ctx.orgId];
+  if (state.groupIds?.length) scope.groupIds = state.groupIds;
+  if (opts.siteIds?.length) scope.siteIds = opts.siteIds;
+
+  const query: DeviceListQuery = {
+    scope,
+    class: state.cls && CLASSES.includes(state.cls) ? (state.cls as DeviceListClass) : 'agent',
+    page: state.page,
+    pageSize: state.pageSize,
+  };
+
+  const filter = combinePresetFilter(opts.preset, state.filter);
+  if (filter) query.filter = filter;
+
+  const search = state.search.trim();
+  if (search.length >= MIN_SEARCH) query.search = search.slice(0, MAX_SEARCH);
+
+  if (state.sort && isDeviceListSortKey(state.sort.key)) {
+    query.sort = { key: state.sort.key, dir: state.sort.dir };
+  }
+  if (state.includeTotal === false) query.includeTotal = false;
+  if (opts.includeDecommissioned) query.includeDecommissioned = true;
+  if (opts.include?.length) query.include = opts.include;
+
+  const fields: NonNullable<DeviceListQuery['fields']> = [];
+  if (state.columns?.includes('diskUsage')) fields.push('disks');
+  if (state.columns?.includes('warranty')) fields.push('warranty');
+  if (fields.length) query.fields = fields;
+
+  return query;
+}
+
+export class DeviceListLoadError extends Error implements ListLoadError {
+  readonly kind: ListLoadError['kind'];
+  readonly status?: number;
+  readonly code?: string;
+  readonly refused?: 'sort';
+
+  constructor(
+    kind: ListLoadError['kind'],
+    message: string,
+    extra: { status?: number; code?: string; refused?: 'sort'; cause?: unknown } = {},
+  ) {
+    super(message, extra.cause === undefined ? undefined : { cause: extra.cause });
+    this.name = 'DeviceListLoadError';
+    this.kind = kind;
+    this.status = extra.status;
+    this.code = extra.code;
+    if (extra.refused) this.refused = extra.refused;
+  }
+}
+
+function kindForStatus(status: number): ListLoadError['kind'] {
+  if (status === 403) return 'forbidden';
+  if (status === 503) return 'timeout';
+  if (status === 400 || status === 404) return 'invalid';
+  return 'network';
+}
+
+function fallbackMessage(kind: ListLoadError['kind']): string {
+  switch (kind) {
+    case 'forbidden':
+      return i18n.t('devices:deviceListV2.loadError.forbidden');
+    case 'timeout':
+      return i18n.t('devices:deviceListV2.loadError.timeout');
+    case 'invalid':
+      return i18n.t('devices:deviceListV2.loadError.invalid');
+    default:
+      return i18n.t('devices:deviceListV2.loadError.network');
+  }
+}
+
+const isAbort = (err: unknown, signal: AbortSignal): boolean =>
+  signal.aborted || (err instanceof Error && err.name === 'AbortError');
+
+async function readJson(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+function isPageBody(body: unknown): body is DeviceListPage {
+  if (!body || typeof body !== 'object') return false;
+  const b = body as { data?: unknown; pagination?: unknown };
+  return Array.isArray(b.data) && !!b.pagination && typeof b.pagination === 'object';
+}
+
+export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal): Promise<Page<DeviceRow>> {
+  let res: Response;
+  try {
+    res = await fetchWithAuth('/devices/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+      signal,
+      skipOrgIdInjection: true, // the org scope is in the body
+    });
+  } catch (err) {
+    if (isAbort(err, signal)) throw err;
+    throw new DeviceListLoadError('network', fallbackMessage('network'), { cause: err });
+  }
+
+  const body = await readJson(res);
+  // An abort while the body was read surfaces as an abort, not as a bad page.
+  if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+
+  if (!res.ok) {
+    const kind = kindForStatus(res.status);
+    const err = (body ?? {}) as { error?: unknown; code?: unknown; details?: { path?: unknown } };
+    // INVALID_LIST_QUERY at `sort` (a key the class or the request cannot take): the list falls back to its default order.
+    const refusedSort =
+      res.status === 400 && Array.isArray(err.details?.path) && err.details.path[0] === 'sort';
+    throw new DeviceListLoadError(
+      kind,
+      typeof err.error === 'string' && err.error ? err.error : fallbackMessage(kind),
+      {
+        status: res.status,
+        code: typeof err.code === 'string' ? err.code : undefined,
+        ...(refusedSort ? { refused: 'sort' as const } : {}),
+      },
+    );
+  }
+
+  if (!isPageBody(body)) {
+    throw new DeviceListLoadError('network', fallbackMessage('network'), { status: res.status });
+  }
+  const page: Page<DeviceRow> = {
+    rows: body.data as DeviceRow[],
+    total: typeof body.pagination.total === 'number' ? body.pagination.total : null,
+  };
+  if (body.classCounts) page.classCounts = body.classCounts;
+  return page;
+}
+
+export function createDeviceListSource(
+  opts: { context: DeviceListContext } & DeviceListQueryOptions,
+): ListSource<DeviceRow, DeviceListQuery> {
+  return {
+    kind: 'server',
+    toServerQuery: (s) => toDeviceListQuery(s, opts.context, opts),
+    load: loadDevicePage,
+  };
+}
+
+export const deviceRowId = (row: DeviceRow): string => row.rowId;

@@ -882,6 +882,15 @@ describe('bare-metal recoveries routes', () => {
       body: JSON.stringify({ code: 'abc-def-ghj' }),
     });
 
+    it('refuses a checkpoint before spending the exchange code or minting a token', async () => {
+      exchangeRows({ coverageKind: 'seed_checkpoint' });
+      const res = await exchange();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'checkpoint_selective_only' });
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
     it('exchange (#7081): a prefixed snapshot gets a token-mode download with the logical path and no raw destination config', async () => {
       exchangeRows({ keyLayout: 'prefixed_flat', keyPrefix: 'msp/acme' });
       const res = await exchange();

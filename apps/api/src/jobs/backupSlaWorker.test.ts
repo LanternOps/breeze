@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { summarizeSlaCompliance } from '../services/backupSlaSummary';
+
+const executeMock = vi.fn(async (): Promise<unknown[]> => []);
+const publishMock = vi.fn();
 const selectMock = vi.fn();
 const insertMock = vi.fn();
 const setMock = vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) }));
@@ -7,6 +11,7 @@ const updateMock = vi.fn(() => ({ set: setMock }));
 
 vi.mock('../db', () => ({
   db: {
+    execute: () => executeMock(),
     select: (...args: unknown[]) => selectMock(...(args as [])),
     insert: (...args: unknown[]) => insertMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
@@ -20,6 +25,7 @@ vi.mock('../db/schema', () => ({
   // which throws on undefined and would fail every case with checked: 0.
   RESTORABLE_BACKUP_JOB_STATUSES: ['completed', 'completed_with_errors', 'partial'],
   DEGRADED_BACKUP_JOB_STATUSES: ['completed_with_errors', 'partial'] as const,
+  backupProviderDevices: {},
   backupSlaConfigs: {
     id: 'backup_sla_configs.id',
     orgId: 'backup_sla_configs.org_id',
@@ -64,7 +70,7 @@ vi.mock('../db/schema', () => ({
 
 vi.mock('../services/eventBus', () => ({
   getEventBus: vi.fn(() => ({
-    publish: vi.fn(),
+    publish: (...args: unknown[]) => publishMock(...args),
   })),
 }));
 
@@ -128,6 +134,42 @@ function createInsertChain() {
 describe('backupSlaWorker.checkCompliance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([
+    ['never protected', false, { stalled: false, overdue: false }, true],
+    ['prior restore point', true, { stalled: false, overdue: false }, false],
+    ['no series', false, null, false],
+    ['stalled', false, { stalled: true, overdue: false }, false],
+    ['overdue', false, { stalled: false, overdue: true }, false],
+  ] as const)('records an unresolved RPO breach for %s', async (_, prior, seed, held) => {
+    const config = { id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID], alertOnBreach: true, rpoTargetMinutes: 15 };
+    for (const rows of [[config], [{ id: DEVICE_ID }], prior ? [{ completedAt: new Date(0) }] : [], [], []]) {
+      selectMock.mockReturnValueOnce(createQueryChain(rows));
+    }
+    executeMock.mockResolvedValue([{ seed }]);
+    const values = vi.fn();
+    insertMock.mockReturnValue({ values });
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([]);
+    expect(await checkCompliance()).toEqual({ checked: 1, breaches: 1 });
+    const event = values.mock.calls[0]![0];
+    expect(event.eventType).toBe('rpo_breach');
+    expect(event.notificationHeld ?? false).toBe(held);
+    expect(publishMock).toHaveBeenCalledTimes(held ? 0 : 1);
+    expect(summarizeSlaCompliance([{ ...config, lastEvaluatedAt: new Date() }], [event.slaConfigId]).compliancePercent).toBe(0);
+    executeMock.mockResolvedValue([]);
+  });
+
+  it('still records and publishes the breach if seed evidence cannot be read', async () => {
+    const config = { id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID], alertOnBreach: true, rpoTargetMinutes: 15 };
+    for (const rows of [[config], [{ id: DEVICE_ID }], [], [], []]) selectMock.mockReturnValueOnce(createQueryChain(rows));
+    executeMock.mockRejectedValueOnce(new Error('seed lookup failed'));
+    const values = vi.fn();
+    insertMock.mockReturnValue({ values });
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([]);
+    expect(await checkCompliance()).toEqual({ checked: 1, breaches: 1 });
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'rpo_breach', notificationHeld: false }));
+    expect(publishMock).toHaveBeenCalledTimes(1);
   });
 
   it('evaluates devices expanded from targetGroups', async () => {

@@ -2935,6 +2935,7 @@
       "retry_not_due": "The next retry is not due yet.",
       "not_payable": "This invoice is not open for payment.",
       "nothing_to_pay": "Nothing is left to pay on this invoice.",
+      "balance_not_representable": "This invoice's balance cannot be charged in its currency. Correct the balance, then try again.",
       "enrollment_inactive": "Automatic payments are not active for this client.",
       "schedule_inactive": "This invoice is no longer scheduled for automatic payment.",
       "generic": "Automatic payment could not be started. Refresh the invoice to see its current status.",

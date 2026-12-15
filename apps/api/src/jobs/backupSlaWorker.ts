@@ -23,6 +23,8 @@ import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { getEventBus } from '../services/eventBus';
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
+import type { BackupHealthRow } from '@breeze/shared';
+import { openSeedSql } from '../services/backupHealthReadModel';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -257,7 +259,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
             rpoTargetMinutes: config.rpoTargetMinutes,
             actualMinutes: null,
             lastBackupAt: null,
-          });
+          }, !lastSuccess);
           breaches++;
         }
 
@@ -334,7 +336,8 @@ async function createBreachEvent(
   config: typeof backupSlaConfigs.$inferSelect,
   deviceId: string,
   eventType: string,
-  details: Record<string, unknown>
+  details: Record<string, unknown>,
+  neverRestorable = false,
 ): Promise<void> {
   // Check for existing unresolved event of same type
   const [existing] = await db
@@ -352,17 +355,32 @@ async function createBreachEvent(
 
   if (existing) return; // Already open
 
+  // Only an RPO breach before the first restore point can wait. A restorable row with a
+  // missing completedAt is still prior protection. Never defer RTO or missed jobs.
+  let notificationHeld = false;
+  if (neverRestorable && eventType === 'rpo_breach') {
+    try {
+      const seed = openSeedSql(sql`${config.orgId}::uuid`, sql`${deviceId}::uuid`, new Date());
+      const [row] = await inSavepoint(() => db.execute<{ seed: BackupHealthRow['seed'] }>(sql`select ${seed} as seed`));
+      notificationHeld = row?.seed?.stalled === false && row.seed.overdue === false;
+    } catch (err) {
+      // Without evidence for a hold, keep the normal breach and notification.
+      console.error('[SlaWorker] Seed lookup failed for device', deviceId, err);
+    }
+  }
+
   await db.insert(backupSlaEvents).values({
     orgId: config.orgId,
     slaConfigId: config.id,
     deviceId,
     eventType,
     details,
+    notificationHeld,
     detectedAt: new Date(),
   });
 
   // Publish event if alerting is enabled
-  if (config.alertOnBreach) {
+  if (config.alertOnBreach && !notificationHeld) {
     try {
       const eventBus = getEventBus();
       await eventBus.publish(

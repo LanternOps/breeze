@@ -142,6 +142,7 @@
     "verificationActions": "Doğrulama İşlemleri",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Yedeklemenin bütünlüğünü ve kurtarılabilirliğini doğrulamak için kontroller çalıştırın.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Cihaz çevrimdışı. Doğrulama bağlı bir temsilci gerektirir.",
+    "verificationStartsOnlyWhenOnline": "Doğrulama yalnızca cihazın durumu Çevrimiçi olduğunda başlar. O zaman yeniden deneyin.",
     "integrityCheck": "Bütünlük Kontrolü",
     "testRestore": "Geri Yükleme Testi",
     "refresh": "Yenile",
@@ -160,6 +161,8 @@
     "noBackupConfigured": "Yedekleme yapılandırılmadı",
     "assignABackupPolicyToProtectThisDevice": "Bu cihazı korumak için bir yedekleme ilkesi atayın.",
     "lastBackup": "Son yedekleme",
+    "lastBackupEnded": "bitiş {{time}}",
+    "lastBackupNoneFinished": "Henüz tamamlanmış yedekleme yok",
     "policyAssigned": "Politika atandı",
     "awaitingFirstBackupRun": "İlk yedekleme çalıştırması bekleniyor",
     "lastSuccess": "Son başarı:",
@@ -168,7 +171,10 @@
     "starting": "Başlıyor...",
     "backupStartedForThisDevice": "Bu cihaz için yedekleme başlatıldı.",
     "aBackupIsAlreadyRunningForThisDevice": "Bu cihaz için bir yedekleme zaten çalışıyor.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Bu cihaz için zaten kuyrukta bekleyen veya çalışan bir yedekleme var.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Cihaz çevrimdışı. Yedeklemeler bağlı bir aracı gerektirir.",
+    "backupsStartOnlyWhenOnline": "Yedeklemeler yalnızca cihazın durumu Çevrimiçi olduğunda başlar. O zaman yeniden deneyin.",
+    "fullLog": "Tam günlük",
     "refresh": "Yenile",
     "jobHistory": "İş Geçmişi",
     "type": "Tür",
@@ -231,6 +237,7 @@
       "waiting_for_device": "Cihaza gönderildi, başlaması bekleniyor",
       "queued_on_device": "Bu cihazdaki başka bir yedeklemenin bitmesi bekleniyor",
       "waiting_for_previous_run": "Kesintiye uğrayan bir çalıştırmanın serbest bırakılması bekleniyor",
+      "checking": "Zaten yüklenmiş veriler denetleniyor",
       "resuming": "Yarıda kalan bir yedekleme sürdürülüyor",
       "scanning": "Dosyalar taranıyor",
       "backing_up": "Yedekleniyor"
@@ -239,6 +246,9 @@
       "title": "Yedekleme devam ediyor",
       "processedOfTotal": "{{done}} / {{total}} işlendi",
       "processed": "{{done}} işlendi",
+      "checked": "{{done}} denetlendi",
+      "checkedWithFiles_one": "{{done}} denetlendi · {{files}} dosya",
+      "checkedWithFiles_other": "{{done}} denetlendi · {{files}} dosya",
       "lastHeard": "Cihazdan son sinyal: {{relative}}",
       "mode": {
         "file": "Dosya yedeklemesi",
@@ -1318,6 +1328,10 @@
     },
     "helper_stopped": {
       "hint": "Cihazdaki yedekleme işlemi çalıştırmanın ortasında durduruldu; bu genellikle cihazın uyku moduna geçmesi, yeniden başlaması veya kapanması nedeniyle olur. Yedekleme penceresi boyunca cihazı uyanık ve açık tutun."
+    },
+    "agent_restarted": {
+      "label": "Aracının yeniden başlatılmasıyla kesildi",
+      "hint": "Bu yedekleme çalışırken aracı güncellendi veya yeniden başlatıldı, bu yüzden çalıştırma durdu. Cihazda bir sorun yok. Sonraki çalıştırma, bunun kaldığı yerden devam eder."
     },
     "run_cancelled_on_device": {
       "hint": "Çalıştırma cihazda kesintiye uğradı; bu genellikle yeniden başlatma veya kapatma nedeniyle olur."
