@@ -12,10 +12,32 @@
  * lock; under it, it rechecks the device and the planned groups and evaluates
  * a changed group again over the already-locked set only (#13870).
  *
- * Per-device writers hold shared advisory keys; whole-org writers hold ONE
- * exclusive key. Sorted keys, shared-only multi-lock holders and single-lock
- * exclusive holders prevent advisory cycles. KEY SHARE protects deletion/key
- * changes without conflicting with non-key filter revision updates.
+ * Org group lock order (#13917). The per-device writer takes the shared
+ * (group, device org) key of EVERY candidate, org-owned groups included, in
+ * the same statement as the partner keys (step 2), then reads the candidates
+ * again. An org group save that may change members takes the exclusive keys of
+ * the saved group and of every group whose rule references it, in one
+ * statement, FIRST, holding nothing:
+ *   save:  (group, org) keys X, sorted -> group rows FOR NO KEY UPDATE, id order
+ *          -> org export lock -> membership rows -> stamp of its own group rows
+ *   job:   device key (1000401) -> partner group rows KEY SHARE -> (group, org)
+ *          keys S, sorted -> read phase -> org export lock -> membership rows
+ *          -> device row (touch trigger)
+ *   sweep: group row FOR NO KEY UPDATE -> org export lock -> membership rows
+ *          (no key: it evaluates the stored rule, which only a save changes,
+ *          and the group row already orders it against saves)
+ * A save waiting for a key holds no lock, so nothing waits on it. A job holds
+ * its keys while it waits for the export lock; the export lock holder (a save
+ * past its keys, a sweep, a lifecycle writer) never requests a (group, org) key.
+ * The saved-filter conversion holds its organization's row when it reaches
+ * this point, so it only tries the keys and retries the row later on a miss.
+ *
+ * Per-device writers hold shared advisory keys; a whole-group writer holds the
+ * keys of its groups exclusively (ONE for a partner-wide group's evaluation).
+ * Every multi-key holder takes its keys in one statement in ascending signed
+ * bigint order and never takes another key after them, so advisory waits are
+ * acyclic. KEY SHARE protects deletion/key changes without conflicting with
+ * non-key filter revision updates.
  *
  * Export locks precede membership row locks, matching executeOrgMerge's Phase B (orgMerge.ts) and
  * moveDeviceOrgInTransaction's breeze_rehome_device_custom_field_values call.

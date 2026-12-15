@@ -132,6 +132,21 @@ async function waitForDeviceKeyWaiter(): Promise<number> {
   throw new Error('no backend waits on a per-device re-evaluation key');
 }
 
+/** The backend, other than the paused job's, that waits on a lock; fails if `save` finishes first. */
+async function waitForSaveBackend(save: Promise<unknown>): Promise<number> {
+  let settled = false;
+  save.then(() => { settled = true; }, () => { settled = true; });
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const [row] = await getTestDb().execute<{ pid: number }>(sql`SELECT pid FROM pg_stat_activity
+      WHERE cardinality(pg_blocking_pids(pid)) > 0 LIMIT 1`);
+    if (row) return row.pid;
+    if (settled) throw new Error('the save finished without waiting on a lock');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('the save never waited on a lock');
+}
+
 function outcome(s: PromiseSettledResult<unknown>): string {
   if (s.status === 'fulfilled') return 'ok';
   const err = s.reason as { code?: string; cause?: { code?: string } };
@@ -320,19 +335,24 @@ describe('one device', () => {
     expect(paused.orgIds).toEqual([f.orgId]);
   }, 30000);
 
-  runDb('filter saved during the wait: the job does not apply the old filter\'s result', async () => {
+  runDb('filter saved during the wait: the save waits for the job, and membership follows the saved filter', async () => {
     const f = await seedOrgWithDevice();
     const [saved, other] = await seedOrgGroups(f.orgId, [matching, matching]);
     const paused = pauseFirstExportLock('before');
     const job = runJob(f.deviceId, f.orgId);
+    let save: ReturnType<typeof updateOrgDeviceGroup> | undefined;
     try {
       await waitForStart(paused.reached, job);
-      const result = await withSystemDbAccessContext(() => updateOrgDeviceGroup({ ...saved!, orgId: f.orgId }, { filterConditions: notMatching }));
-      expect(result.ok).toBe(true);
+      // The job holds the saved group's membership key from before its read
+      // phase (#13917): the save waits for it instead of committing between
+      // the job's read and its write.
+      save = withSystemDbAccessContext(() => updateOrgDeviceGroup({ ...saved!, orgId: f.orgId }, { filterConditions: notMatching }));
+      await waitForBlock(await waitForSaveBackend(save), paused.pid());
     } finally {
       paused.release();
     }
     await expect(job).resolves.toMatchObject({ evaluated: true });
+    await expect(save).resolves.toMatchObject({ ok: true });
     expect(await memberGroupIds(f.deviceId)).toEqual([other!.id]);
   }, 30000);
 
