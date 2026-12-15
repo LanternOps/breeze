@@ -231,6 +231,33 @@ describe('start-up policy pass', () => {
     expect(after).toEqual(Array(4).fill({ state: 'per_statement', last_sqlstate: null, hashed: true }));
   }, 120_000);
 
+  it('a write that queues behind the pass on device_patches completes while the table is still held', async () => {
+    await perRowCanary();
+    const table = 'public.device_patches';
+    const hold = await holdLocks(scratch.url, [table], 'ROW EXCLUSIVE');
+    const writer = postgres(scratch.url, { max: 1, onnotice: () => {} });
+    let o: PolicyPredicatePassOutcome;
+    try {
+      await writer`SELECT 1`;
+      const pass = run();
+      const queued = await waitFor(async () => {
+        const [row] = await scratch.owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_catalog.pg_locks
+           WHERE relation = ${table}::regclass AND mode = 'AccessExclusiveLock' AND NOT granted`;
+        return row!.n > 0;
+      }, 30_000);
+      expect(queued).toBe(true);
+      // The holder keeps its lock until after both have finished.
+      await writer.unsafe(`UPDATE ${table} SET status = status WHERE false`);
+      o = await pass;
+    } finally {
+      await hold.release();
+      await writer.end({ timeout: 5 });
+    }
+    expect(o).toMatchObject({ status: 'completed', skipped: 1, remainingTables: 1, sqlstates: { '55P03': 1 } });
+    expect(await run()).toMatchObject({ status: 'completed', converted: 1, remainingTables: 0 });
+  }, 120_000);
+
   it('a reader on every listed table: returns within the budget and converts nothing', async () => {
     await perRowCanary();
     const hold = await holdLocks(scratch.url, listed);

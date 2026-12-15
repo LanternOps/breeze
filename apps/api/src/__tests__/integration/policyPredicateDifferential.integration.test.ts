@@ -341,6 +341,7 @@ const patchRow = (t: Tenants, id: string, org: Tenant, device: Tenant, r: PatchR
 const patchUpsert = (t: Tenants, n: number, org: Tenant, device: Tenant, r: PatchRole, set = 'last_error = excluded.last_error') =>
   `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, fixedId(10, n), org, device, r, 'upserted')} `
   + `ON CONFLICT (device_id, patch_id) DO UPDATE SET ${set} RETURNING ${PATCH_COLS}`;
+const MOVED_DEVICE_PATCH: Record<Tenant, string> = { A: fixedId(10, 81), B: fixedId(10, 82), C: fixedId(10, 83) };
 const DEVICE_PATCHES: Target = {
   table: 'public.device_patches',
   no: 10,
@@ -353,6 +354,11 @@ const DEVICE_PATCHES: Target = {
     + PATCH_ROLES.map((r) => `(${u(patchOf(r))}, 'microsoft', 'ppd-${r}', 'ppd ${r}')`).join(', '),
     `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES `
     + SEEDED.map(([k, r]) => patchRow(t, rowId(10, k, r), k, k, r, `${k} ${r}`)).join(', '),
+    // A row on each device the devices script moves: moving the device to
+    // another organization re-stamps the row's org_id through a trigger.
+    `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES `
+    + (['A', 'B'] as Tenant[]).map((k) =>
+      `(${u(MOVED_DEVICE_PATCH[k])}, ${u(rowId(6, k, 'move'))}, ${u(t.org[k])}, ${u(patchOf('keep'))}, 'pending', 'on moved ${k}')`).join(', '),
   ],
   insert: (t, id, k) => `INSERT INTO public.device_patches ${PATCH_INSERT} VALUES ${patchRow(t, id, k, k, 'insert', `inserted ${k}`)}`,
   moveSet: (t, to) => `org_id = ${u(t.org[to])}, device_id = ${u(t.device[to])}, patch_id = ${u(patchOf('moved'))}`,
@@ -919,6 +925,21 @@ describe('org-access policy forms on two tenants', () => {
     expect(system.rows.C).toBe(1);
     const all = system.rows.A + system.rows.B + system.rows.C;
     expect(system).toMatchObject({ insertA: 1, insertB: 1, update: all, move: all, remove: all });
+  });
+
+  it('device_patches: a device moved to another organization takes its patch rows along, a refused move does not', async () => {
+    const after = async (ctx: ContextName) => {
+      const run = await runScript(ctx, { convert: true });
+      return {
+        moveA: stepOf(run, DEVICES, 'move A row to B').sqlstate ?? stepOf(run, DEVICES, 'move A row to B').rowCount,
+        moveB: stepOf(run, DEVICES, 'move B row to A').sqlstate ?? stepOf(run, DEVICES, 'move B row to A').rowCount,
+        patchA: stateTenant(run, DEVICE_PATCHES, MOVED_DEVICE_PATCH.A),
+        patchB: stateTenant(run, DEVICE_PATCHES, MOVED_DEVICE_PATCH.B),
+      };
+    };
+    expect(await after('partner list {A,B}')).toEqual({ moveA: 1, moveB: 1, patchA: 'B', patchB: 'A' });
+    expect(await after('system')).toEqual({ moveA: 1, moveB: 1, patchA: 'B', patchB: 'A' });
+    expect(await after('org A')).toEqual({ moveA: '42501', moveB: 0, patchA: 'A', patchB: 'B' });
   });
 
   it('organizations: each caller reads, inserts, updates, re-keys and deletes exactly its own rows', async () => {
