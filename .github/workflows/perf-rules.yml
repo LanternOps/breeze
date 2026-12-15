@@ -52,6 +52,7 @@ jobs:
               /rules/tests/breeze-metric-rollup-alerts.test.yml \
               /rules/tests/breeze-db-storage-alerts.test.yml \
               /rules/tests/breeze-watchdog-alert.test.yml \
+              /rules/tests/breeze-backup-gc.test.yml \
               /rules/tests/breeze-failed-login-spike.test.yml
 
       # Same image (tag and digest) docker-compose.monitoring.yml defaults to.

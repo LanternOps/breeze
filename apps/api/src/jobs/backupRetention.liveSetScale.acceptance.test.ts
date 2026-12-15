@@ -110,7 +110,7 @@ run('streams a seed checkpoint through the manifest scanner', async () => {
 
 for (const size of ['BASE', 'LARGE'] as const) {
   run(`measures GC live bytes at ${size} during a checkpoint hand-off`, async () => {
-    const { sweepUnreferencedBackupObjects, normalizeStorageIdentity, BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES } =
+    const { __testing, sweepUnreferencedBackupObjects, normalizeStorageIdentity, BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES } =
       await import('./backupRetention');
     const { MANIFEST_STREAM_MAX_BYTES, backupSnapshotManifestKey } = await import('../services/backupSnapshotStorage');
     const scanner = await import('../services/backupManifestScanner');
@@ -155,35 +155,14 @@ for (const size of ['BASE', 'LARGE'] as const) {
         }
       })());
     });
-    // After each manifest the real mark still holds its Set when it checks
+    // After each manifest the real mark still holds its live set when it checks
     // for the optional system-state object. No listing or fixture grows with n.
     fetchText.mockImplementation(async () => {
       if (measuring) samples.push(heap() - baseline);
       throw Object.assign(new Error('not found'), { name: 'NoSuchKey' });
     });
     const defaultBudget = BACKUP_GC_LIVE_SET_DEFAULT_MAX_BYTES;
-    let chargedBytes = 0;
-    let crossedAtKey: number | null = null;
-    let liveSetSize = 0;
-    // Observe the actual mark in insertion order at the orphan lookup, after
-    // both heap samples. No second million-key set or per-key mock call log.
-    class ObservedSet extends Set<unknown> {
-      override has(value: unknown) {
-        if (value === orphan && !liveSetSize && super.has(backupSnapshotManifestKey(predecessor))) {
-          liveSetSize = this.size;
-          let ordinal = 0;
-          for (const key of this) {
-            if (typeof key !== 'string') throw new Error('Expected a live object key');
-            ordinal++;
-            // jobs/backupRetention.ts:1810-1811 liveKeyCostBytes (+96 per Set entry).
-            chargedBytes += (/[^\u0000-\u00ff]/.test(key) ? 2 : 1) * key.length + 96;
-            if (chargedBytes > defaultBudget) crossedAtKey ??= ordinal;
-          }
-        }
-        return super.has(value);
-      }
-    }
-
+    vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', undefined);
     vi.stubEnv('BACKUP_GC_LIVE_SET_MAX_BYTES', undefined);
     try {
       resetSweep();
@@ -194,7 +173,6 @@ for (const size of ['BASE', 'LARGE'] as const) {
       resetSweep();
       measuring = true;
       vi.stubEnv('BACKUP_GC_LIVE_SET_MAX_BYTES', String(Number.MAX_SAFE_INTEGER));
-      vi.stubGlobal('Set', ObservedSet);
       const scan = vi.spyOn(scanner, 'scanManifest');
       const result = await sweepUnreferencedBackupObjects();
       const emitted = await Promise.all(scan.mock.results.map(async r => (await r.value).entries));
@@ -204,6 +182,7 @@ for (const size of ['BASE', 'LARGE'] as const) {
       expect(samples).toHaveLength(2);
       expect(remove.mock.calls.map(([input]) => input.keys)).toEqual([[orphan]]);
       // The predecessor is wholly carried forward. Each snapshot also marks manifest.json and layout.json.
+      const { size: liveSetSize, chargedBytes, peakChargedBytes } = __testing.lastMarkStats!;
       const shared = Math.floor(keys * 19 / 20);
       expect(liveSetSize).toBe(base.entries + keys - shared + 4);
 
@@ -219,18 +198,20 @@ for (const size of ['BASE', 'LARGE'] as const) {
       }
       const fullManifestBytesEstimate = Math.round(bytesPerEntry * keys);
       const limit = 307 * 1024 ** 2;
-      const needsW08c = chargedBytes > limit || defaultOutcome === 'blocked';
+      const needsW08c = peakChargedBytes > limit || defaultOutcome === 'blocked';
       reportSeedScale(`gc.${size.toLowerCase()}`, {
         keys, shared, emitted, liveSetSize, predecessorBytes: samples[0], liveBytes: samples[1],
-        chargedBytes, defaultBudget, crossedAtKey, defaultOutcome, blockedIdentities: defaults.blockedIdentities,
+        chargedBytes, peakChargedBytes, defaultBudget, defaultOutcome, blockedIdentities: defaults.blockedIdentities,
         limit, needsW08c, keysOnly: true, fullManifestBytesEstimate,
         fullManifestExceedsCap: fullManifestBytesEstimate > MANIFEST_STREAM_MAX_BYTES,
       });
-      expect(defaults.blockedIdentities).toBe(chargedBytes > defaultBudget ? 1 : 0);
-      if (keys >= fullScale) expect(needsW08c).toBe(false);
+      expect(defaults.blockedIdentities).toBe(0);
+      expect(chargedBytes).toBe(16 * liveSetSize);
+      expect(peakChargedBytes).toBeLessThanOrEqual(limit);
+      expect(samples[1]).toBeLessThanOrEqual(384 * 1024 ** 2);
+      expect(needsW08c).toBe(false);
     } finally {
       vi.restoreAllMocks();
-      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
   }, 3_600_000);
