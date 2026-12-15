@@ -409,6 +409,12 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
+### Unreleased: pacing for the device metric and process sample sweeps
+
+| Change | Required action |
+|---|---|
+| New `api` mappings in both Compose files (`${VAR:-}`): `DEVICE_METRICS_RETENTION_BATCH_SIZE`, `DEVICE_METRICS_RETENTION_MAX_BATCHES`, `DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS`, `PROCESS_SAMPLE_RETENTION_BATCH_SIZE`, `PROCESS_SAMPLE_RETENTION_MAX_BATCHES` and `PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS`. Both sweeps now wait 1 second between batches by default. Which rows they delete does not change. | Nothing for the defaults. To slow a sweep on a busy database, raise its pause or lower its batch size. See [Background retention sweeps](/deploy/environment/#background-retention-sweeps). |
+
 ### Unreleased: row-security policies evaluate the tenant context once per statement
 
 | Change | Required action |

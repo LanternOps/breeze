@@ -322,6 +322,9 @@ From v0.118.0 each user may request 30 TURN credentials per 10 minutes. Tune it 
 | `PROMETHEUS_IMAGE_REF`, `GRAFANA_IMAGE_REF`, `ALERTMANAGER_IMAGE_REF`, `LOKI_IMAGE_REF`, `PROMTAIL_IMAGE_REF`, `REDIS_EXPORTER_IMAGE_REF`, `POSTGRES_EXPORTER_IMAGE_REF` | pinned digest | **v0.128.0+, monitoring stack only.** Override one image in `docker-compose.monitoring.yml` each. Empty uses the digest-pinned default the release ships. Set one to your current image to stay on it when you take a newer monitoring file. See [Observability Stack](/monitoring/stack/). |
 | `METRIC_ANOMALY_EPISODE_MIN_BUCKETS` | `3` | Number of 5-minute buckets a metric anomaly must span before it opens an episode; a shorter blip closes without one. The default was `2` before v0.122.1. |
 | `DEVICE_METRICS_RETENTION_DAYS` | `30` | Retention for the raw `device_metrics` series, clamped to 1–365. History charts are served from `metric_rollups` and are unaffected. **On first run after upgrading, older raw metrics are pruned — set this before starting the new version if you need more than 30 days.** |
+| `DEVICE_METRICS_RETENTION_BATCH_SIZE` | `10000` | Raw metric rows deleted per batch: 1–100000. Each batch is its own short transaction. |
+| `DEVICE_METRICS_RETENTION_MAX_BATCHES` | `1000` | Maximum batches per run |
+| `DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS` | `1000` | Milliseconds to wait between batches, with no database connection held: 0–60000. `0` runs batches back to back. A run also stops after 30 minutes and continues in a follow-up run 5 minutes later, up to 23 follow-ups a day. |
 
 ### Background retention sweeps
 
@@ -426,8 +429,11 @@ Breeze prunes its own operational tables nightly so a long-running instance does
 | `SCRIPT_EXECUTION_RETENTION_BATCH_SIZE` | `1000` | Rows changed per batch (output and rows share it) |
 | `SCRIPT_EXECUTION_RETENTION_MAX_BATCHES` | `100` | Maximum batches per target per nightly run |
 | `SCRIPT_EXECUTION_RETENTION_ENFORCE` | `false` | `true` or `1` (any letter case) turns deletion on for all three script execution targets; unset, empty or anything else keeps the job report-only: it counts eligible rows, logs a `REPORT-ONLY` line per target and sets `breeze_retention_rows_eligible`, and changes nothing. See [Report-only retention jobs](#report-only-retention-jobs) |
-| `PROCESS_SAMPLE_RETENTION_DAYS` | `7` | Days to keep per-process monitoring samples, clamped to 1–14. Not batch/max-batches tunable — this sweep loops in fixed 10,000-row batches until caught up. |
-| `SERVICE_PROCESS_CHECK_RESULTS_RETENTION_DAYS` | `14` | Days to keep service/process watch check results, clamped to 1–365. Not batch/max-batches tunable — same fixed-batch-loop shape as the process-sample sweep above. |
+| `PROCESS_SAMPLE_RETENTION_DAYS` | `7` | Days to keep per-process monitoring samples, clamped to 1–14 |
+| `PROCESS_SAMPLE_RETENTION_BATCH_SIZE` | `10000` | Rows deleted per batch: 1–100000 |
+| `PROCESS_SAMPLE_RETENTION_MAX_BATCHES` | `1000` | Maximum batches per nightly run |
+| `PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS` | `1000` | Milliseconds to wait between batches, with no database connection held: 0–60000. `0` runs batches back to back. A run also stops after 60 minutes; the next nightly run continues. |
+| `SERVICE_PROCESS_CHECK_RESULTS_RETENTION_DAYS` | `14` | Days to keep service/process watch check results, clamped to 1–365. Not batch/max-batches tunable — this sweep loops in fixed 10,000-row batches until caught up. |
 | `RELIABILITY_HISTORY_RETENTION_DAYS` | `120` | Days to keep device reliability-scoring history, floored at 30 |
 | `RELIABILITY_HISTORY_RETENTION_BATCH_SIZE` | `10000` | Rows deleted per batch |
 | `RELIABILITY_HISTORY_RETENTION_MAX_BATCHES` | `50` | Maximum batches per nightly run |

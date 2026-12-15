@@ -186,6 +186,24 @@ func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 // A completed manifest can be revisited for retractions without keeping
 // the file list. Restrict the decoder to the exact array used by H0.
 func (index manifestIndex) eachFile(visit func(int, SnapshotFile) error) error {
+	if index.keys != nil {
+		count := 0
+		err := index.keys.Drain(func(b []byte) error {
+			f, seq, err := decodeWalkRecord(b)
+			if err != nil {
+				return err
+			}
+			if seq != uint64(count) {
+				return errors.New("manifest key order mismatch")
+			}
+			count++
+			return visit(count-1, SnapshotFile{SourcePath: f.sourcePath, BackupPath: f.snapshotPath, Kind: f.kind})
+		})
+		if err == nil && count != index.Len() {
+			return errors.New("manifest key count mismatch")
+		}
+		return err
+	}
 	dec := json.NewDecoder(io.NewSectionReader(index.reader, index.offset, index.length))
 	start, err := dec.Token()
 	if err != nil {
