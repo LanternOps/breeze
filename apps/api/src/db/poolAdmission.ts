@@ -31,11 +31,24 @@
  * P permits, N nested reserve and R interactive reserve, S = P - N - R is the
  * SHARED capacity that agent and background work divide:
  *
- *   top-level interactive        inUse < P - N        (work-conserving: it may
- *                                                      use idle shared capacity)
- *   top-level agent/background   inUse < P - N  and  sharedInUse < S
+ *   top-level, any lane          inUse < P  and  topInUse < P - N
+ *     interactive                  nothing more (work-conserving: it may use
+ *                                  idle shared capacity)
+ *     agent/background             and  sharedInUse < S
  *   nested, interactive parent   inUse < P            (the W04 rule)
- *   nested, shared parent        inUse < P      and  sharedInUse < S + N
+ *   nested, shared parent        inUse < P  and  sharedInUse < S + N
+ *
+ * `topInUse` counts top-level slots only. Judged on `inUse` instead, one nested
+ * agent slot would use up the nested reserve's headroom a second time and block
+ * the last reserved permit while it is free (P=6: 4 agents + 1 nested agent,
+ * login waits). Shared work uses the same occupancy test, or a nested slot that
+ * is always held would let interactive load starve it past the streak limit.
+ *
+ * No new deadlock: every grant keeps topInUse <= P - N, top-level shared <= S,
+ * sharedInUse <= S + N and inUse <= P. Those are the same occupancy states the
+ * gate reaches with `inUse < P - N` (top-level grants first, nested ones after).
+ * In each of them a depth-1 escalation that has to wait waits for a nested slot
+ * that is already running, never for its own parent.
  *
  * `sharedInUse` counts every agent/background slot, nested included, so agent
  * and background together never hold more than S + N = P - R permits: the
@@ -43,6 +56,13 @@
  * escalations. A nested acquisition may always borrow the nested reserve, so a
  * depth-1 escalation still completes. A nested slot is charged to its PARENT's
  * lane (the caller passes it).
+ *
+ * QUEUED WORK THAT OUTLIVES ITS RESPONSE. A waiter's lane is read when it starts
+ * to wait. When the response it was queued under finishes, the caller names that
+ * request's lane store (`demoteLaneOwner`) and its top-level interactive waiters
+ * still in the queue move to the shared queue as background, at the place their
+ * arrival gives them. Permits already held are not touched, and a nested waiter
+ * keeps its parent's lane.
  *
  * Pre-auth interactive slots (`unauthenticated`: login, refresh, MFA) are
  * sub-capped at max(1, floor(R / 2)), so a credential-stuffing flood never takes
@@ -55,8 +75,9 @@
  * A newcomer is granted at once only when no eligible waiter is served first.
  *
  * R = 0 is the kill switch (DB_POOL_INTERACTIVE_RESERVE=0): every top-level
- * acquirer joins ONE arrival-ordered queue with no sub-cap, which is the exact
- * grant order of the gate before lanes. A BREEZE_ROLE=worker process always runs
+ * acquirer joins ONE arrival-ordered queue with no sub-cap and is granted while
+ * inUse < P - N, which is the exact grant order and capacity of the gate before
+ * lanes. A BREEZE_ROLE=worker process always runs
  * with R = 0: it serves no console traffic, so a reserve would only idle permits.
  *
  * Leaf module: imports only prologueDeadline (and a type from poolLane).
@@ -220,6 +241,8 @@ export interface AcquireOptions {
   lane?: PoolLane;
   /** #8840: a pre-auth interactive request (sub-capped). Ignored unless lane is 'interactive' and top-level. */
   unauthenticated?: boolean;
+  /** #8840: the request's lane store, so `demoteLaneOwner` can find this waiter. Ignored when nested. */
+  laneOwner?: object;
   /** #8229's `acquisition.signal`: aborting it removes the waiter. */
   signal?: AbortSignal;
 }
@@ -257,6 +280,11 @@ export interface PoolLaneWaitStats {
 
 export interface PoolAdmission {
   acquire(label: string, options?: AcquireOptions): Promise<PoolSlot>;
+  /**
+   * #8840: the response behind `owner` has finished. Its top-level interactive
+   * waiters still queued become background, in arrival order.
+   */
+  demoteLaneOwner(owner: object): void;
   snapshot(): PoolAdmissionSnapshot;
   totals(): PoolAdmissionTotals;
   /** Whole-gate statistics: W08's input, unchanged by lanes. */
@@ -270,6 +298,8 @@ interface Waiter {
   lane: PoolLane;
   /** Pre-auth interactive, top-level only. */
   unauthenticated: boolean;
+  /** The request's lane store; top-level only. */
+  laneOwner: object | undefined;
   queue: Waiter[];
   resolve: (slot: PoolSlot) => void;
   detach: () => void;
@@ -329,6 +359,7 @@ export function createPoolAdmission(input: {
   const unauthenticatedWaiters: Waiter[] = [];
   const sharedWaiters: Waiter[] = [];
   let inUse = 0;
+  let topInUse = 0;
   let sharedInUse = 0;
   let unauthenticatedInUse = 0;
   const laneInUse = laneRecord(() => 0);
@@ -395,7 +426,9 @@ export function createPoolAdmission(input: {
       // A shared-lane escalation may borrow the nested reserve, never the interactive reserve.
       return waiter.lane === 'interactive' || sharedInUse < sharedCapacity + nestedReserve;
     }
-    if (inUse >= permits - nestedReserve) return false;
+    // R = 0: the gate before lanes, exactly.
+    if (!lanesActive) return inUse < permits - nestedReserve;
+    if (inUse >= permits || topInUse >= permits - nestedReserve) return false;
     if (waiter.lane === 'interactive') return !waiter.unauthenticated || unauthenticatedInUse < unauthenticatedCap;
     return sharedInUse < sharedCapacity;
   };
@@ -418,6 +451,7 @@ export function createPoolAdmission(input: {
 
   function makeSlot(label: string, nested: boolean, lane: PoolLane, unauthenticated: boolean): PoolSlot {
     inUse += 1;
+    if (!nested) topInUse += 1;
     laneInUse[lane] += 1;
     const shared = lane !== 'interactive';
     if (shared) sharedInUse += 1;
@@ -457,6 +491,7 @@ export function createPoolAdmission(input: {
         isReleased = true;
         // An abandoned slot keeps its lane counts until here.
         inUse -= 1;
+        if (!nested) topInUse -= 1;
         laneInUse[lane] -= 1;
         if (shared) sharedInUse -= 1;
         if (unauthenticated) unauthenticatedInUse -= 1;
@@ -518,6 +553,29 @@ export function createPoolAdmission(input: {
     return unauthenticated ? unauthenticatedWaiters : interactiveWaiters;
   }
 
+  function demoteLaneOwner(owner: object): void {
+    let moved = false;
+    // With R = 0 interactive waiters are in the shared queue already: only relabel.
+    for (const queue of lanesActive ? [interactiveWaiters, unauthenticatedWaiters] : [sharedWaiters]) {
+      const settled = queue.filter((waiter) => waiter.laneOwner === owner && waiter.lane === 'interactive');
+      for (const waiter of settled) {
+        laneWaiting[waiter.lane] -= 1;
+        waiter.lane = 'background';
+        laneWaiting[waiter.lane] += 1;
+        waiter.unauthenticated = false;
+        if (queue === sharedWaiters) continue;
+        queue.splice(queue.indexOf(waiter), 1);
+        const later = sharedWaiters.findIndex((other) => other.seq > waiter.seq);
+        sharedWaiters.splice(later === -1 ? sharedWaiters.length : later, 0, waiter);
+        waiter.queue = sharedWaiters;
+        moved = true;
+      }
+    }
+    // Only after every move: a pre-auth waiter leaves its sub-cap and may go now,
+    // and no waiter of this owner may be granted as interactive any more.
+    if (moved) drain();
+  }
+
   function acquire(label: string, options: AcquireOptions = {}): Promise<PoolSlot> {
     const nested = options.nested === true;
     const lane: PoolLane = options.lane ?? 'background';
@@ -537,6 +595,7 @@ export function createPoolAdmission(input: {
         nested,
         lane,
         unauthenticated,
+        laneOwner: nested ? undefined : options.laneOwner,
         queue,
         resolve: (slot) => {
           granted = true;
@@ -549,10 +608,13 @@ export function createPoolAdmission(input: {
         seq: nextSeq++,
       };
       onAbort = (): void => {
-        const index = queue.indexOf(waiter);
+        // Read from the waiter: demoteLaneOwner may have moved it.
+        const index = waiter.queue.indexOf(waiter);
         if (index === -1) return;
-        queue.splice(index, 1);
-        laneWaiting[lane] -= 1;
+        waiter.queue.splice(index, 1);
+        laneWaiting[waiter.lane] -= 1;
+        // The streak counts grants made past a queued shared waiter.
+        if (sharedWaiters.length === 0) interactiveStreak = 0;
         totals.cancelledWaiters += 1;
         // No drain: eligibility depends only on permits held, never on who is
         // queued, so a leaver can never make another waiter eligible.
@@ -578,6 +640,7 @@ export function createPoolAdmission(input: {
 
   return {
     acquire,
+    demoteLaneOwner,
     snapshot,
     waitStats,
     laneWaitStats,

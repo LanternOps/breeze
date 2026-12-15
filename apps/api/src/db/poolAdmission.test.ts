@@ -585,6 +585,309 @@ describe('pool lanes: cancellation, abandonment and ordering (#8840)', () => {
   });
 });
 
+describe('pool lanes: nested permits never eat the interactive reserve (#8840)', () => {
+  // The field states from review: one permit is free, and only nested work keeps
+  // the gate-wide count at P - N.
+  it.each([
+    { permits: 5, agents: 3, nestedAgents: 1, interactive: 0, unauthenticated: true },
+    { permits: 6, agents: 4, nestedAgents: 1, interactive: 0, unauthenticated: true },
+    { permits: 10, agents: 7, nestedAgents: 1, interactive: 1, unauthenticated: false },
+    { permits: 30, agents: 23, nestedAgents: 1, interactive: 5, unauthenticated: false },
+    { permits: 35, agents: 27, nestedAgents: 1, interactive: 6, unauthenticated: false },
+  ])('P=$permits: the last reserved permit is granted while a nested agent escalation holds the nested reserve', async (scenario) => {
+    const gate = createPoolAdmission({ permits: scenario.permits });
+    for (let i = 0; i < scenario.agents; i += 1) await gate.acquire(`agent-${i}`, { lane: 'agent' });
+    for (let i = 0; i < scenario.nestedAgents; i += 1) await gate.acquire(`agent-nested-${i}`, { lane: 'agent', nested: true });
+    for (let i = 0; i < scenario.interactive; i += 1) await gate.acquire(`ui-${i}`, { lane: 'interactive' });
+    expect(gate.snapshot().inUse).toBe(scenario.permits - 1);
+    const last = track(gate, 'ui-last', { lane: 'interactive', unauthenticated: scenario.unauthenticated });
+    await flush();
+    expect(last.slot?.lane).toBe('interactive');
+    expect(gate.snapshot().inUse).toBe(scenario.permits);
+    // The pool is full: nobody else gets in, nested or not.
+    const over = [
+      track(gate, 'over-ui', { lane: 'interactive' }),
+      track(gate, 'over-nested', { lane: 'interactive', nested: true }),
+      track(gate, 'over-agent', { lane: 'agent' }),
+    ];
+    await flush();
+    expect(over.map((entry) => entry.slot)).toEqual([null, null, null]);
+  });
+
+  it('a shared waiter still gets its turn when a nested slot is always held and interactive load is sustained', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    await gate.acquire('long-parent', { lane: 'interactive' });
+    await gate.acquire('long-nested', { lane: 'interactive', nested: true });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 8; i += 1) held.push(await gate.acquire(`ui-held-${i}`, { lane: 'interactive' }));
+    expect(gate.snapshot().inUse).toBe(10);
+    const order: string[] = [];
+    const acquire = (label: string, lane: PoolLane) =>
+      void gate.acquire(label, { lane }).then((slot) => { order.push(label); held.push(slot); });
+    acquire('agent', 'agent');
+    for (let i = 0; i < 20; i += 1) acquire(`ui-${i}`, 'interactive');
+    await flush();
+    for (let i = 0; i < 9; i += 1) {
+      held.shift()!.release('resolved');
+      await flush();
+    }
+    expect(order).toEqual(['ui-0', 'ui-1', 'ui-2', 'ui-3', 'ui-4', 'ui-5', 'ui-6', 'ui-7', 'agent']);
+  });
+});
+
+/** mulberry32: a small seeded PRNG, so a failing run can be replayed from its seed. */
+function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe('pool lanes: randomized load (#8840)', () => {
+  interface Job {
+    options: AcquireOptions;
+    escalates: boolean;
+    top: Granted;
+    child?: Granted;
+    stage: 'top' | 'child' | 'done';
+  }
+
+  // Each job holds its permit until its own nested escalation (if any) has been
+  // granted and released: the #1105 shape that deadlocks a gate with no reserve.
+  it.each([5, 6, 10, 30, 35])('P=%i: every job finishes, the pool is never exceeded and the interactive reserve is never taken', async (permits) => {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const random = seeded(seed * 1_000 + permits);
+      const gate = createPoolAdmission({ permits });
+      const { interactiveReserve: reserve, nestedReserve } = gate.snapshot();
+      expect(reserve).toBeGreaterThan(0);
+      const jobs: Job[] = [];
+      const total = permits * 8;
+      let started = 0;
+      let finished = 0;
+      const check = () => {
+        const { inUse, lanes } = gate.snapshot();
+        const where = `seed ${seed}, started ${started}, finished ${finished}`;
+        expect(inUse, where).toBeLessThanOrEqual(permits);
+        expect(lanes.agent.inUse + lanes.background.inUse, where).toBeLessThanOrEqual(permits - reserve);
+        const topHeld = jobs.filter((job) => job.top.slot && !job.top.slot.released).length;
+        expect(topHeld, where).toBeLessThanOrEqual(permits - nestedReserve);
+        // The guarantee: with part of the reserve unused, no signed-in console request waits.
+        const waitingConsole = jobs.some((job) =>
+          job.options.lane === 'interactive' && !job.options.unauthenticated && !job.top.slot);
+        if (waitingConsole) expect(lanes.interactive.inUse, where).toBeGreaterThanOrEqual(reserve);
+      };
+      while (finished < total) {
+        // A job may move when it has been granted what it last asked for.
+        const movable = jobs.filter((job) =>
+          (job.stage === 'top' && job.top.slot) || (job.stage === 'child' && job.child!.slot));
+        if (started < total && (movable.length === 0 || random() < 0.6)) {
+          const lane = (['interactive', 'agent', 'agent', 'background'] as const)[Math.floor(random() * 4)]!;
+          const options: AcquireOptions = { lane, unauthenticated: lane === 'interactive' && random() < 0.3 };
+          started += 1;
+          jobs.push({ options, escalates: random() < 0.6, top: track(gate, `job-${started}`, options), stage: 'top' });
+        } else {
+          const job = movable[Math.floor(random() * movable.length)];
+          if (!job) throw new Error(`deadlock at P=${permits}, seed ${seed}: ${JSON.stringify(gate.snapshot())}`);
+          if (job.stage === 'top' && job.escalates) {
+            job.child = track(gate, 'nested', { lane: job.top.slot!.lane, nested: true });
+            job.stage = 'child';
+          } else {
+            job.child?.slot!.release('resolved');
+            job.top.slot!.release('resolved');
+            job.stage = 'done';
+            finished += 1;
+          }
+        }
+        await flush();
+        check();
+      }
+      expect(gate.snapshot()).toMatchObject({ inUse: 0, waiting: 0 });
+    }
+  }, 60_000);
+
+  // The gate as it was before lanes (#8143): two FIFO queues, nested first.
+  function gateBeforeLanes(permits: number, nestedReserve: number) {
+    const queues: Record<'nested' | 'top', string[]> = { nested: [], top: [] };
+    const order: string[] = [];
+    let inUse = 0;
+    const drain = () => {
+      for (;;) {
+        const next = queues.nested.length > 0 && inUse < permits ? queues.nested.shift()
+          : queues.top.length > 0 && inUse < permits - nestedReserve ? queues.top.shift()
+            : undefined;
+        if (next === undefined) return;
+        inUse += 1;
+        order.push(next);
+      }
+    };
+    return {
+      order,
+      inUse: () => inUse,
+      acquire(label: string, nested: boolean) { queues[nested ? 'nested' : 'top'].push(label); drain(); },
+      release() { inUse -= 1; drain(); },
+    };
+  }
+
+  it.each([5, 6, 10, 30, 35])('P=%i, reserve 0: grant order and capacity equal the gate before lanes', async (permits) => {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const random = seeded(seed * 7_919 + permits);
+      const gate = createPoolAdmission({ permits, interactiveReserve: 0 });
+      const before = gateBeforeLanes(permits, gate.snapshot().nestedReserve);
+      const order: string[] = [];
+      const held: PoolSlot[] = [];
+      const owners = [{}, {}, {}];
+      for (let step = 0; step < permits * 20; step += 1) {
+        if (held.length === 0 || random() < 0.6) {
+          const nested = random() < 0.25;
+          const lane = (['interactive', 'agent', 'background'] as const)[Math.floor(random() * 3)]!;
+          const label = `${step}:${lane}${nested ? ':nested' : ''}`;
+          void gate.acquire(label, {
+            lane, nested, unauthenticated: random() < 0.5, laneOwner: owners[Math.floor(random() * owners.length)],
+          }).then((slot) => { order.push(label); held.push(slot); });
+          before.acquire(label, nested);
+        } else {
+          held.splice(Math.floor(random() * held.length), 1)[0]!.release('resolved');
+          before.release();
+        }
+        // Settling a response relabels its queued work; it must not move anyone.
+        if (random() < 0.1) gate.demoteLaneOwner(owners[Math.floor(random() * owners.length)]!);
+        await flush();
+        expect(order, `seed ${seed}, step ${step}`).toEqual(before.order);
+        expect(gate.snapshot().inUse).toBe(before.inUse());
+      }
+    }
+  }, 60_000);
+});
+
+describe('pool lanes: queued work that outlives its response (#8840)', () => {
+  /** P 10 with all 9 top-level permits held by live console work. */
+  async function fullGate() {
+    const gate = createPoolAdmission({ permits: 10 });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 9; i += 1) held.push(await gate.acquire(`ui-held-${i}`, { lane: 'interactive' }));
+    const order: string[] = [];
+    const granted: PoolSlot[] = [];
+    const acquire = (label: string, options: AcquireOptions) =>
+      void gate.acquire(label, options).then((slot) => { order.push(label); granted.push(slot); });
+    const releaseOne = async () => {
+      held.shift()!.release('resolved');
+      await flush();
+    };
+    return { gate, order, granted, acquire, releaseOne };
+  }
+
+  it('moves the owner\'s queued interactive waiters to the shared queue as background, in arrival order', async () => {
+    const { gate, order, granted, acquire, releaseOne } = await fullGate();
+    const settled = {};
+    const live = {};
+    acquire('bg-1', { lane: 'background' });
+    acquire('detached-audit', { lane: 'interactive', laneOwner: settled });
+    acquire('agent-2', { lane: 'agent' });
+    acquire('detached-login-audit', { lane: 'interactive', unauthenticated: true, laneOwner: settled });
+    acquire('agent-3', { lane: 'agent' });
+    acquire('live-ui', { lane: 'interactive', laneOwner: live });
+    await flush();
+
+    gate.demoteLaneOwner(settled);
+    await flush();
+    expect(order).toEqual([]);
+    expect(gate.snapshot()).toMatchObject({
+      waiting: 6,
+      lanes: { interactive: { waiting: 1 }, background: { waiting: 3 }, agent: { waiting: 2 } },
+    });
+
+    for (let i = 0; i < 6; i += 1) await releaseOne();
+    expect(order).toEqual(['live-ui', 'bg-1', 'detached-audit', 'agent-2', 'detached-login-audit', 'agent-3']);
+    expect(granted.map((slot) => slot.lane)).toEqual(['interactive', 'background', 'background', 'agent', 'background', 'agent']);
+  });
+
+  it('does not hand a demoted waiter the reserve while the shared lane is full', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    for (let i = 0; i < 7; i += 1) await gate.acquire(`agent-${i}`, { lane: 'agent' });
+    await gate.acquire('login', { lane: 'interactive', unauthenticated: true });
+    const owner = {};
+    // Sub-capped, so it waits although a reserved permit is free.
+    const detached = track(gate, 'login-audit', { lane: 'interactive', unauthenticated: true, laneOwner: owner });
+    await flush();
+    gate.demoteLaneOwner(owner);
+    await flush();
+    expect(detached.slot).toBeNull();
+    const ui = track(gate, 'ui', { lane: 'interactive' });
+    await flush();
+    expect(ui.slot).not.toBeNull();
+  });
+
+  it('serves a demoted waiter at once when the shared lane has room', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    await gate.acquire('login', { lane: 'interactive', unauthenticated: true });
+    const owner = {};
+    const detached = track(gate, 'login-audit', { lane: 'interactive', unauthenticated: true, laneOwner: owner });
+    await flush();
+    expect(detached.slot).toBeNull();
+    gate.demoteLaneOwner(owner);
+    await flush();
+    expect(detached.slot?.lane).toBe('background');
+  });
+
+  it('leaves nested work of the same owner on its parent\'s lane', async () => {
+    const { gate, acquire } = await fullGate();
+    const owner = {};
+    await gate.acquire('nested-held', { lane: 'interactive', nested: true });
+    acquire('nested', { lane: 'interactive', nested: true, laneOwner: owner });
+    await flush();
+    gate.demoteLaneOwner(owner);
+    expect(gate.snapshot().lanes).toMatchObject({ interactive: { waiting: 1 }, background: { waiting: 0 } });
+  });
+
+  it('a demoted waiter whose acquire budget expires leaves the shared queue and its counts', async () => {
+    const { gate, order, acquire, releaseOne } = await fullGate();
+    const owner = {};
+    const controller = new AbortController();
+    void gate.acquire('detached', { lane: 'interactive', laneOwner: owner, signal: controller.signal }).catch(() => {});
+    acquire('agent', { lane: 'agent' });
+    await flush();
+    gate.demoteLaneOwner(owner);
+    controller.abort();
+    await flush();
+    expect(gate.snapshot()).toMatchObject({
+      waiting: 1,
+      lanes: { interactive: { waiting: 0 }, background: { waiting: 0 }, agent: { waiting: 1 } },
+    });
+    expect(gate.totals().cancelledWaiters).toBe(1);
+    await releaseOne();
+    expect(order).toEqual(['agent']);
+  });
+});
+
+describe('pool lanes: anti-starvation streak after a cancel (#8840)', () => {
+  it('starts again when the last shared waiter leaves, so the next shared arrival has no head start', async () => {
+    const gate = createPoolAdmission({ permits: 10 });
+    const held: PoolSlot[] = [];
+    for (let i = 0; i < 9; i += 1) held.push(await gate.acquire(`ui-held-${i}`, { lane: 'interactive' }));
+    const order: string[] = [];
+    const acquire = (label: string, lane: PoolLane) =>
+      void gate.acquire(label, { lane }).then((slot) => { order.push(label); held.push(slot); });
+    const controller = new AbortController();
+    void gate.acquire('agent-leaves', { lane: 'agent', signal: controller.signal }).catch(() => {});
+    for (let i = 0; i < 20; i += 1) acquire(`ui-${i}`, 'interactive');
+    await flush();
+    const releaseOne = async () => {
+      held.shift()!.release('resolved');
+      await flush();
+    };
+    for (let i = 0; i < 8; i += 1) await releaseOne(); // the streak is at its limit
+    controller.abort();
+    await flush();
+    acquire('agent', 'agent');
+    await flush();
+    for (let i = 0; i < 9; i += 1) await releaseOne();
+    expect(order.slice(8)).toEqual(['ui-8', 'ui-9', 'ui-10', 'ui-11', 'ui-12', 'ui-13', 'ui-14', 'ui-15', 'agent']);
+  });
+});
+
 describe('resolvePoolLaneConfig (#8840)', () => {
   it('resolvePoolLaneConfig: \'\' and garbage fall back to the default with a warning naming DB_POOL_INTERACTIVE_RESERVE; \'0\' is honoured', () => {
     expect(resolvePoolLaneConfig({}, 35, 1)).toEqual({ interactiveReserve: 7, warnings: [] });
