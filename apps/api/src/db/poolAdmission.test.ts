@@ -761,6 +761,156 @@ describe('pool lanes: randomized load (#8840)', () => {
       }
     }
   }, 60_000);
+
+  /**
+   * Three console requests at P 5, each replacing its one nested escalation as soon
+   * as it finishes, so one is always queued; an agent waits from the start. Returns
+   * the grant order over `cycles` releases.
+   */
+  async function renewEscalations(gate: ReturnType<typeof createPoolAdmission>, cycles: number) {
+    const order: string[] = [];
+    const running: Array<{ parent: PoolSlot; slot: PoolSlot }> = [];
+    const parents: PoolSlot[] = [];
+    for (let i = 0; i < 3; i += 1) parents.push(await gate.acquire(`parent-${i}`, { lane: 'interactive' }));
+    const escalate = (parent: PoolSlot) =>
+      void gate.acquire('nested', { lane: 'interactive', nested: true, parent }).then((slot) => {
+        order.push('nested');
+        running.push({ parent, slot });
+      });
+    escalate(parents[0]!);
+    escalate(parents[1]!);
+    await flush();
+    expect(gate.snapshot()).toMatchObject({ inUse: 5, waiting: 0 });
+    order.length = 0;
+    const agents: PoolSlot[] = [];
+    void gate.acquire('agent', { lane: 'agent' }).then((slot) => { order.push('agent'); agents.push(slot); });
+    escalate(parents[2]!);
+    for (let i = 0; i < cycles; i += 1) {
+      const done = running.shift()!;
+      done.slot.release('resolved');
+      await flush();
+      escalate(done.parent);
+      await flush();
+    }
+    return { order, agents };
+  }
+
+  it('P=5: renewing nested escalations pass a waiting agent at most 8 times, and then go on', async () => {
+    const { order, agents } = await renewEscalations(createPoolAdmission({ permits: 5 }), 12);
+    expect(agents).toMatchObject([{ lane: 'agent', nested: false }]);
+    const nested = (count: number) => Array.from({ length: count }, () => 'nested');
+    expect(order).toEqual([...nested(8), 'agent', ...nested(3)]);
+  });
+
+  it('P=5, reserve 0: renewing nested escalations are granted exactly as before lanes', async () => {
+    const { order } = await renewEscalations(createPoolAdmission({ permits: 5, interactiveReserve: 0 }), 40);
+    const before = gateBeforeLanes(5, 1);
+    for (let i = 0; i < 3; i += 1) before.acquire('parent', false);
+    for (let i = 0; i < 2; i += 1) before.acquire('nested', true);
+    before.order.length = 0;
+    before.acquire('agent', false);
+    before.acquire('nested', true);
+    for (let i = 0; i < 40; i += 1) {
+      before.release();
+      before.acquire('nested', true);
+    }
+    expect(order).toEqual(before.order);
+  });
+
+  // P - N - 1 console parents hold their permits and renew a nested escalation for
+  // as long as any agent or background job is unfinished: the load never stops by
+  // itself, so an unbounded bypass fails here instead of ending with the load.
+  it.each([5, 6, 10, 30, 35])('P=%i: every waiter is granted while nested escalations renew without end', async (permits) => {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const random = seeded(seed * 6_101 + permits);
+      const gate = createPoolAdmission({ permits });
+      const { interactiveReserve: reserve, nestedReserve, sharedCapacity } = gate.snapshot();
+      const all: Granted[] = [];
+      const ask = (label: string, options: AcquireOptions): Granted => {
+        const entry = track(gate, label, options);
+        all.push(entry);
+        return entry;
+      };
+      const renewers: Array<{ top: Granted; child?: Granted }> = [];
+      for (let i = 0; i < permits - nestedReserve - 1; i += 1) renewers.push({ top: ask('renewer', { lane: 'interactive' }) });
+      await flush();
+      const escalate = (renewer: { top: Granted; child?: Granted }) => {
+        renewer.child = ask('renewed', { lane: 'interactive', nested: true, parent: renewer.top.slot! });
+      };
+      renewers.forEach(escalate);
+      await flush();
+
+      const jobs: Job[] = [];
+      const total = permits * 3;
+      const shared = (job: Job) => job.options.lane !== 'interactive';
+      const sharedLeft = () => jobs.length < total || jobs.some((job) => shared(job) && job.stage !== 'done');
+      let passed = 0;
+      for (let step = 0; ; step += 1) {
+        const where = `P=${permits}, seed ${seed}, step ${step}: ${JSON.stringify(gate.snapshot())}`;
+        if (step > total * permits * 40) throw new Error(`starved, ${where}`);
+        const renewing = sharedLeft();
+        const grantedBefore = new Set(all.filter((entry) => entry.slot));
+        const actions: Array<() => void> = [];
+        for (const renewer of renewers) {
+          if (renewer.child?.slot) {
+            actions.push(() => {
+              renewer.child!.slot!.release('resolved');
+              renewer.child = undefined;
+              if (renewing) escalate(renewer);
+              else renewer.top.slot!.release('resolved');
+            });
+          }
+        }
+        for (const job of jobs) {
+          if (job.stage === 'top' && job.top.slot) {
+            actions.push(() => {
+              if (job.escalates) {
+                job.child = ask('nested', { lane: job.top.slot!.lane, nested: true, parent: job.top.slot! });
+                job.stage = 'child';
+              } else {
+                job.top.slot!.release('resolved');
+                job.stage = 'done';
+              }
+            });
+          } else if (job.stage === 'child' && job.child!.slot) {
+            actions.push(() => {
+              job.child!.slot!.release('resolved');
+              job.top.slot!.release('resolved');
+              job.stage = 'done';
+            });
+          }
+        }
+        if (jobs.length < total && random() < 0.3) {
+          const lane = (['interactive', 'agent', 'agent', 'background'] as const)[Math.floor(random() * 4)]!;
+          jobs.push({ options: { lane }, escalates: random() < 0.6, top: ask('job', { lane }), stage: 'top' });
+        } else if (actions.length > 0) {
+          actions[Math.floor(random() * actions.length)]!();
+        } else if (jobs.length === total) {
+          break;
+        }
+        await flush();
+
+        const held = all.flatMap((entry) => (entry.slot && !entry.slot.released ? [entry.slot] : []));
+        const topHeld = held.filter((slot) => !slot.nested).length;
+        const { inUse, lanes } = gate.snapshot();
+        const sharedHeld = lanes.agent.inUse + lanes.background.inUse;
+        expect(inUse, where).toBe(held.length);
+        expect(inUse, where).toBeLessThanOrEqual(permits);
+        expect(topHeld, where).toBeLessThanOrEqual(permits - nestedReserve);
+        expect(sharedHeld, where).toBeLessThanOrEqual(permits - reserve);
+        // Interactive grants made past a shared waiter that could have gone instead.
+        const granted = all.flatMap((entry) => (entry.slot && !grantedBefore.has(entry) ? [entry.slot] : []));
+        const sharedReady = topHeld < permits - nestedReserve && sharedHeld < sharedCapacity
+          && jobs.some((job) => shared(job) && !job.top.slot);
+        if (!sharedReady || granted.some((slot) => !slot.nested && slot.lane !== 'interactive')) passed = 0;
+        else passed += granted.filter((slot) => slot.lane === 'interactive').length;
+        expect(passed, where).toBeLessThanOrEqual(8);
+      }
+      const end = `P=${permits}, seed ${seed}: ${JSON.stringify(gate.snapshot())}`;
+      expect(all.every((entry) => entry.slot), `stalled, ${end}`).toBe(true);
+      expect(gate.snapshot(), end).toMatchObject({ inUse: 0, waiting: 0 });
+    }
+  }, 60_000);
 });
 
 describe('pool lanes: queued work that outlives its response (#8840)', () => {

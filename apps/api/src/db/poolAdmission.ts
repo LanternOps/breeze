@@ -23,8 +23,9 @@
  * NESTED RESERVE. A request that holds a permit and opens a second context
  * (`runOutsideDbContext(() => withSystemDbAccessContext(...))`, the #1105
  * escalation) is NESTED. Top-level acquirers are capped at
- * `permits - nestedReserve`, nested waiters are served first, so a depth-1
- * escalation always finds a permit instead of waiting on its own parent.
+ * `permits - nestedReserve` and nested waiters are served first (with one
+ * exception, the streak limit under "Drain order"), so a depth-1 escalation
+ * always finds a permit instead of waiting on its own parent.
  *
  * LANES (#8840 PR-A). Each permit is charged to a lane (`./poolLane.ts`):
  * `interactive` (console, API keys, portal...), `agent` or `background`. With
@@ -80,7 +81,13 @@
  * Drain order on every release: the first eligible nested waiter, then the
  * oldest eligible interactive waiter, then the shared queue (FIFO). Interactive
  * is strict-priority, so after INTERACTIVE_STREAK_LIMIT consecutive interactive
- * grants while a shared waiter is queued, the next grant goes to the shared head.
+ * grants while a shared waiter is queued, the next grant goes to the shared head
+ * as soon as it is eligible, ahead of nested waiters too. Nested interactive
+ * grants count toward the limit: a few held parents that keep renewing their
+ * escalations would otherwise starve the shared queue. Nested shared grants
+ * neither count nor reset. A depth-1 waiter passed this way still cannot deadlock:
+ * the shared head is judged on topInUse < P - N, so if its grant fills the pool,
+ * a nested slot is already running and its release serves the waiter.
  * A newcomer is granted at once only when no eligible waiter is served first.
  *
  * R = 0 is the kill switch (DB_POOL_INTERACTIVE_RESERVE=0): every top-level
@@ -541,13 +548,14 @@ export function createPoolAdmission(input: {
 
   /** The waiter to serve next, or undefined. Never mutates. */
   function pickNext(): Waiter | undefined {
-    // Nested first, scanning: an interactive-parent escalation may go while a
-    // shared-parent one waits for the shared lane. Bounded by held parents.
-    for (const waiter of nestedWaiters) if (canGrant(waiter)) return waiter;
     const sharedHead = sharedWaiters[0];
     const sharedReady = sharedHead !== undefined && canGrant(sharedHead);
+    // Before nested: held parents can renew their escalations without end.
+    if (lanesActive && sharedReady && interactiveStreak >= INTERACTIVE_STREAK_LIMIT) return sharedHead;
+    // Nested next, scanning: an interactive-parent escalation may go while a
+    // shared-parent one waits for the shared lane.
+    for (const waiter of nestedWaiters) if (canGrant(waiter)) return waiter;
     if (!lanesActive) return sharedReady ? sharedHead : undefined;
-    if (sharedReady && interactiveStreak >= INTERACTIVE_STREAK_LIMIT) return sharedHead;
     // The older of the two interactive heads that may go (pre-auth heads may be sub-capped).
     let interactive: Waiter | undefined;
     for (const head of [interactiveWaiters[0], unauthenticatedWaiters[0]]) {
@@ -560,12 +568,11 @@ export function createPoolAdmission(input: {
   function grant(waiter: Waiter): void {
     waiter.queue.splice(waiter.queue.indexOf(waiter), 1);
     laneWaiting[waiter.lane] -= 1;
-    if (!waiter.nested) {
-      if (waiter.lane === 'interactive' && lanesActive) {
-        interactiveStreak = sharedWaiters.length > 0 ? interactiveStreak + 1 : 0;
-      } else {
-        interactiveStreak = 0;
-      }
+    if (waiter.lane === 'interactive' && lanesActive) {
+      // Nested or not: either kind passes the shared waiters.
+      interactiveStreak = sharedWaiters.length > 0 ? interactiveStreak + 1 : 0;
+    } else if (!waiter.nested) {
+      interactiveStreak = 0;
     }
     // Detach BEFORE resolving: a granted waiter can never also be cancelled.
     waiter.detach();

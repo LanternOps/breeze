@@ -124,11 +124,11 @@ export interface PoolLaneStore {
 `topInUse` counts top-level slots only. *(Amended in PR #14170 review: the top-level test was `inUse < P − N`, and `inUse` includes nested slots, so one nested agent slot used the nested reserve's headroom a second time and blocked the last reserved permit while it was free. Example: P = 6, N = 1, R = 1, 4 agents + 1 nested agent: login waited.)* `sharedInUse` counts every slot charged to agent or background, nested included; `sharedInUse < S + N` replaces the separate `nestedBorrowed` counter with the same allowance computed from occupancy. So agent and background together hold at most S + N = P − R permits, and interactive always keeps R. No new deadlock: every grant keeps `topInUse ≤ P − N` and `inUse ≤ P`, the occupancy states the old gate reached with top-level grants first and nested ones after, so a depth-1 escalation that waits waits for a nested slot already running, never for its own parent. Tests: `poolAdmission.test.ts` `nested permits never eat the interactive reserve` and the randomized load at P = 5, 6, 10, 30, 35 (every job finishes, the pool is never exceeded, the reserve is never taken; and with R = 0, grant order and capacity equal the gate before lanes). A depth-1 escalation is still always servable from N (Review Focus 4). Every rule keeps `inUse < P`, so the W04 invariant holds. Abandoned slots keep their lane and tenant counts until `release()`.
 
 **Drain order** on every release:
-1. the first eligible nested waiter (scan);
+1. the first eligible nested waiter (scan), except at the streak limit below;
 2. the interactive head;
 3. the shared queue (FIFO in Task A, round-robin by tenant in Task B).
 
-**Anti-starvation.** After **8 consecutive interactive grants while a shared waiter is queued**, the next grant goes to the shared head. Interactive is strict-priority but uncapped, so without this a sustained console load could starve agents.
+**Anti-starvation.** After **8 consecutive interactive grants while a shared waiter is queued**, the next grant goes to the shared head. Interactive is strict-priority but uncapped, so without this a sustained console load could starve agents. The check runs **before** the nested scan, and nested interactive grants count toward the 8; nested agent/background grants neither count nor reset. With `R = 0` there is no streak. *(Amended in PR #14170 review: nested waiters always went first and were not counted, so held console requests that kept renewing an escalation passed a ready agent waiter without limit. Example: P = 5, R = 1, three console parents with one nested child each.)* A depth-1 waiter passed this way cannot deadlock: the shared head needs `topInUse < P − N`, so if its grant fills the pool, a nested slot is already running. Tests: `poolAdmission.test.ts` `renewing nested escalations pass a waiting agent at most 8 times` and the endless-renewal load at P = 5, 6, 10, 30, 35.
 
 **Fast path.** A new acquirer is granted immediately only if it is eligible **and** no *eligible* waiter that would be served before it is queued. A queue holding only ceiling-blocked tenants does not block other tenants.
 
@@ -391,7 +391,7 @@ Survey gap 1. No code. v0.123.0 carries W08 and `dbSaturationResponse` in `obser
 - [ ] **Step 3: Implement the lanes in `db/poolAdmission.ts`.**
   - The interactive waiter queue is separate. The shared queue stays FIFO in this task.
   - `canGrant(lane, nested)` follows the D1.3 table. `nestedBorrowed` is tracked on slot grant and release.
-  - `drain()` takes the first eligible nested waiter (scan), then the interactive head, then the shared head.
+  - `drain()` takes the first eligible nested waiter (scan), then the interactive head, then the shared head; at the streak limit an eligible shared head goes before all of them (D1.3).
   - `waitStats()` keeps its shape and its whole-gate semantics (W08 unchanged). `laneWaitStats()` adds the per-lane view.
   - The leaf-module header comment gains a LANES paragraph.
 - [ ] **Step 4: Run, verify pass.** Same command, then the existing suite on its own: all of `poolAdmission.test.ts` passes, including the W04 cases untouched.
