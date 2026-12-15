@@ -1608,6 +1608,7 @@ async function applyBackupCommandResult(params: {
     fileIndexVersion: result.snapshot?.files?.length ? 1 : 0,
     ...(inlineDroppedEntries !== null ? { fileIndexInlineDroppedEntries: inlineDroppedEntries } : {}),
   };
+  if (snapshotMetadata.manifestFormatVersion !== 4) delete snapshotMetadata.manifestFormatVersion;
   const snapshotLabel = buildSnapshotLabel(snapshotMetadata, timestamp);
 
   let parentSnapshotId: string | null = null;
@@ -1786,7 +1787,15 @@ async function applyBackupCommandResult(params: {
     : existingSnapshot
     ? await db
         .update(backupSnapshots)
-        .set(snapshotValues)
+        // Only the verifier can revise a recorded format. Preserve it
+        // atomically on replay even when there is no attestation row.
+        .set({
+          ...snapshotValues,
+          metadata: sql`${JSON.stringify(snapshotMetadata)}::jsonb ||
+            CASE WHEN jsonb_typeof(${backupSnapshots.metadata}->'manifestFormatVersion') = 'number'
+              THEN jsonb_build_object('manifestFormatVersion', ${backupSnapshots.metadata}->'manifestFormatVersion')
+              ELSE '{}'::jsonb END`,
+        })
         .where(eq(backupSnapshots.id, existingSnapshot.id))
         .returning()
     : await (async () => {
@@ -1850,6 +1859,11 @@ async function applyBackupCommandResult(params: {
       })();
 
   if (publishing && !snapshot) return { applied: true, snapshotDbId: null, providerSnapshotId };
+  // The protection update below also replaces metadata.
+  const recordedFormat = (snapshot?.metadata as Record<string, unknown> | null)?.manifestFormatVersion;
+  if (existingSnapshot && typeof recordedFormat === 'number') {
+    snapshotMetadata.manifestFormatVersion = recordedFormat;
+  }
 
   // Snapshot attestation (agent results only). A row this call updated rather
   // than created is attested only when an earlier AGENT result created it; a

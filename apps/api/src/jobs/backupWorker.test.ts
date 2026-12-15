@@ -1047,6 +1047,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     encryption: false,
   };
   let configRow: Record<string, unknown> = CONFIG_ROW;
+  let manifestVersion: number | null = null;
   let seedVersion: number | null = null;
   let seedSeriesRows: unknown[] = [];
   let stampedOrdinal: number | null = null;
@@ -1090,7 +1091,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
       } else if (keys[0] === 'seedSeriesId' && (keys.length === 1 || (keys.length === 2 && keys[1] === 'seedOrdinal'))) {
         rows = [{ seedSeriesId: boundSeries, ...(keys.includes('seedOrdinal') ? {seedOrdinal: stampedOrdinal} : {}) }];
       } else if (keys.includes('integrityVersion') && keys.includes('incarnationStartedAt')) {
-        rows = seedVersion === null ? [] : [{ seedVersion, integrityVersion: 1, incarnationStartedAt: null }];
+        rows = seedVersion === null ? [] : [{ manifestVersion, seedVersion, integrityVersion: 1, incarnationStartedAt: null }];
       } else if (keys.includes('manifestSha256')) {
         rows = updateLog.some(u => u.payload.closeReason === 'base_lost') ? ordinaryRows : attestedRows;
       } else if (keys.includes('ordinal') && keys.includes('base')) {
@@ -1107,10 +1108,9 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
             innerJoin: vi.fn().mockReturnThis(),
             where: vi.fn().mockReturnValue({limit: vi.fn().mockResolvedValue(rows)}),
             leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                orderBy: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockResolvedValue(rows),
-                }),
+              where: vi.fn((where: unknown) => {
+                selectWhereLog.push({ keys, where });
+                return { orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) };
               }),
             }),
           }),
@@ -1151,6 +1151,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     selectWhereLog.length = 0;
     helperProtocols = REPORTED_OLD_HELPER;
     configRow = CONFIG_ROW;
+    manifestVersion = null;
     seedVersion = null;
     seedSeriesRows = [];
     stampedOrdinal = null;
@@ -1178,6 +1179,15 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
       }
       return acc;
     }
+
+    it.each([null, 0, 1, 2])('filters v4 bases before sorting for manifest protocol %s', async (version) => {
+      seedVersion = 0;
+      manifestVersion = version;
+      await __testOnly.processDispatchBackup(DATA as never);
+      const query = selectWhereLog.find(entry => entry.keys.includes('manifestSha256'));
+      expect(query).toBeDefined();
+      expect(conditionStrings(query!.where).some(value => value.includes('manifestFormatVersion'))).toBe(version !== 1);
+    });
 
     it('fails a job for a missing config only where the row has the queued org, device and configuration', async () => {
       configRow = undefined as unknown as Record<string, unknown>;
@@ -2325,7 +2335,7 @@ describe('processDispatchBackup — approval_generation mismatch (site-ceiling g
         rows = [];
       } else if (keys.length === 1 && keys[0] === 'seedSeriesId') {
         rows = [{ seedSeriesId: null }];
-      } else if (keys.length === 2 && keys[0] === 'integrityVersion' && keys[1] === 'incarnationStartedAt') {
+      } else if (keys.length === 3 && keys[0] === 'integrityVersion' && keys[1] === 'manifestVersion' && keys[2] === 'incarnationStartedAt') {
         rows = []; // helper-capability read: an older helper (legacy base selection)
       } else {
         throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);

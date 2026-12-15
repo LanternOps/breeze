@@ -1166,6 +1166,14 @@ describe('bmr routes', () => {
     body: JSON.stringify({ token: VALID_RECOVERY_TOKEN }),
   });
 
+  it('authenticate refuses v4 before authenticating the token', async () => {
+    authenticateRows({ metadata: { manifestFormatVersion: 4 } });
+    const res = await authenticate();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'client_manifest_segments_required' });
+    expect(updateMock).toHaveBeenCalledTimes(1); // stale-token sweep only
+  });
+
   it('authenticate refuses a previously issued token for a dropped checkpoint before updating it', async () => {
     authenticateRows({ coverageKind: 'seed_checkpoint', seedDroppedAt: new Date() });
     const res = await authenticate();

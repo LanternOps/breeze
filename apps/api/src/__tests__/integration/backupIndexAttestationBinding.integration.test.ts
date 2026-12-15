@@ -23,11 +23,13 @@
  */
 import './setup';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { Readable } from 'node:stream';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
-import { backupSnapshotFiles } from '../../db/schema/backup';
+import { backupSnapshotAttestations } from '../../db/schema/backupSnapshotAttestations';
+import { backupSnapshotFiles, backupSnapshots } from '../../db/schema/backup';
 import { drizzleBrokeredReadStore } from '../../services/backupStorageSessionStore';
 import { deliverRecoveryCommandIntegrity, defaultRecoveryCommandIntegrityDeps } from '../../services/backupRecoveryCommandIntegrity';
 import { verifySnapshotAttestation } from '../../services/backupAttestationVerify';
@@ -220,6 +222,51 @@ describe('hydration writes rows exactly as the manifest states them (#11026)', (
 });
 
 describe('file index bound to the snapshot attestation', () => {
+  runDb('v4 binds the index to the root independently of exhausted pending verification', async () => {
+    const t = await seedWriteTenant({ jobStatus: 'completed' });
+    const { snapshotId, snapshotDbId, manifest } = await seedSnapshot(t);
+    const part = gzipSync(manifest);
+    const key = `snapshots/${snapshotId}/manifest-parts/000000-${sha(part)}.bin`;
+    const root = Buffer.from(JSON.stringify({
+      id: snapshotId, formatVersion: 4, files: {
+        encoding: 'gzip-snapshot-json-v1', entries: 1, decodedBytes: manifest.length, decodedSha256: sha(manifest),
+        parts: [{ ordinal: 0, bytes: part.length, decodedBytes: manifest.length, sha256: sha(part) }],
+      },
+    }));
+    await insertAttestation(t, snapshotDbId, snapshotId, root);
+    await getTestDb().execute(sql`
+      UPDATE backup_snapshot_attestations SET attempt_count = 19
+      WHERE snapshot_db_id = ${snapshotDbId}
+    `);
+    await getTestDb().update(backupSnapshots).set({ metadata: { label: 'keep' } })
+      .where(eq(backupSnapshots.id, snapshotDbId));
+    const deps = verifyDepsFromBytes(async () => root);
+    deps.createPartSizeReader = () => async () => null;
+    expect(await verifySnapshotAttestation(snapshotDbId, deps))
+      .toEqual({ outcome: 'retry', reason: 'object_missing:manifest_part' });
+    const [parked] = await getTestDb().select().from(backupSnapshotAttestations)
+      .where(eq(backupSnapshotAttestations.snapshotDbId, snapshotDbId));
+    expect(parked).toMatchObject({
+      status: 'pending', attemptCount: 20, nextAttemptAt: null, verifyError: 'object_missing:manifest_part',
+    });
+    const [marked] = await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.id, snapshotDbId));
+    expect(marked?.metadata).toEqual({ label: 'keep', manifestFormatVersion: 4 });
+    const run = (bytes: Buffer) => runOutsideDbContext(() => hydrateSnapshotFileIndex(snapshotDbId, {
+      includeUnreferenced: true, force: true,
+      deps: { openManifest: async (args) => Readable.from([args.key === key ? bytes : root]) },
+    }));
+    expect(await run(part)).toMatchObject({ status: 'complete', entryCount: 1, manifestSha256: sha(root) });
+    expect(await indexRow(snapshotDbId)).toMatchObject({ status: 'complete', digest: sha(root) });
+    expect(await withDbAccessContext(orgContext(t.orgId), () => resolveRestoreIntegrity(snapshotDbId)))
+      .toMatchObject({ mode: 'unattested', reason: 'pending' });
+    const rows = () => withSystemDbAccessContext(() => db.select({ id: backupSnapshotFiles.id })
+      .from(backupSnapshotFiles).where(eq(backupSnapshotFiles.snapshotDbId, snapshotDbId)));
+    const before = await rows();
+    expect(before).toHaveLength(1);
+    expect(await run(Buffer.alloc(part.length))).toMatchObject({ status: 'failed', failure: 'manifest_invalid' });
+    expect(await rows()).toEqual(before);
+  });
+
   runDb('hydration refuses manifest bytes that differ from the attestation, and never publishes them', async () => {
     const t = await seedWriteTenant({ jobStatus: 'completed' });
     const { snapshotId, snapshotDbId, manifest } = await seedSnapshot(t);

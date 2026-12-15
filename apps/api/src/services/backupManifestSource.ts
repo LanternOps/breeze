@@ -25,6 +25,7 @@ export class ManifestBindingError extends Error {
 
 export type ManifestLimits = Partial<Record<'rootBytes' | 'singleBytes' | 'partCount' | 'partDecodedBytes' | 'totalDecodedBytes', number>>;
 // Format ceilings are independent of the operator's work budget.
+const maxStoredPartBytes = 33 << 20;
 const formatLimits = {
   rootBytes: 1 << 20, partCount: 512,
   partDecodedBytes: 32 << 20, totalDecodedBytes: 16 * 2 ** 30,
@@ -48,6 +49,13 @@ function positiveInteger(value: string | undefined, fallback: number) {
   if (!value || !/^\d+$/.test(value.trim())) return fallback;
   const n = Number(value);
   return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+}
+
+export function fileIndexSpoolMaxBytes() {
+  return Math.min(
+    positiveInteger(process.env.BACKUP_FILE_INDEX_SPOOL_MAX_BYTES, MANIFEST_STREAM_MAX_BYTES),
+    formatLimits.partCount * maxStoredPartBytes,
+  );
 }
 
 // Default to the format ceiling (512 × 32 MiB = 16 GiB). Operators can
@@ -126,7 +134,7 @@ function classify(data: Buffer, id: string, limits: ManifestLimits): Files | nul
   let total = 0;
   for (const [i, p] of f.parts.entries()) {
     if (!exact(p, 'ordinal bytes decodedBytes sha256') || p.ordinal !== i || !digest(p.sha256) ||
-        typeof p.bytes !== 'number' || p.bytes < 1 || p.bytes > (33 << 20) ||
+        typeof p.bytes !== 'number' || p.bytes < 1 || p.bytes > maxStoredPartBytes ||
         typeof p.decodedBytes !== 'number' || p.decodedBytes < 1 || p.decodedBytes > cut ||
         (i < f.parts.length - 1 && p.decodedBytes !== cut)) throw invalid;
     total += p.decodedBytes;

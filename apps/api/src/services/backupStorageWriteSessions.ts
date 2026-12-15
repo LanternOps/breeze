@@ -39,6 +39,7 @@ import {
 import { normalizeStorageIdentity } from './backupStorageIdentity';
 import { effectiveHelperProtocol } from './backupHelperProtocols';
 import { STORAGE_DELETE_SETTLE_MS, STORAGE_WRITE_TRANSFER_MARGIN_MS } from './backupWriterWait';
+import { manifestSegmentsEnabledForOrg } from './backupManifestSegmentsFlag';
 import { loadOriginKeyRootRows } from './backupOriginKeyRoots';
 import {
   keyRootForNewSnapshot,
@@ -98,6 +99,7 @@ import {
   originOf,
   rfc3339,
   urlExpiresIn,
+  manifestSegmentSnapshotId,
   type StorageSessionRow,
 } from './backupStorageSessions';
 
@@ -247,6 +249,7 @@ export function decideWriteBrokering(input: {
 }
 
 export function buildWriteEnvelope(input: {
+  manifestSegments: boolean;
   seedSlice?: boolean;
   sessionId: string;
   token: string;
@@ -275,7 +278,7 @@ export function buildWriteEnvelope(input: {
     deadline: rfc3339(input.deadline),
     deadlineIn: urlExpiresIn(input.deadline, input.now),
     snapshotId: input.snapshotId,
-    capabilities: [...STORAGE_WRITE_CAPABILITIES],
+    capabilities: [...STORAGE_WRITE_CAPABILITIES, ...(input.manifestSegments ? ['manifest_segments_v1'] : [])],
     ...(input.seedSlice ? {
       limits: { maxCalls: STORAGE_WRITE_SESSION_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SESSION_MAX_OBJECTS },
     } : {}),
@@ -678,6 +681,7 @@ export async function mintBackupWriteSession(
     snapshotId: minted.snapshotId,
     sessionId: minted.sessionId,
     envelope: buildWriteEnvelope({
+      manifestSegments: manifestSegmentsEnabledForOrg(input.orgId),
       seedSlice: job.seedSliceKind != null,
       sessionId: minted.sessionId,
       token,
@@ -890,6 +894,13 @@ export async function resolveWriteSessionObjects(
   if ('status' in root) return root;
   const reservedId = reservation.snapshotId;
   const control = new Set(session.controlKeys);
+  // Treat an allowed base segment exactly like its root, including the
+  // live/retired key-root check below. Never apply this to a write.
+  const isControlGet = (key: string) => {
+    if (control.has(key)) return true;
+    const id = manifestSegmentSnapshotId(key);
+    return id !== null && control.has(`snapshots/${id}/manifest.json`);
+  };
   const writable = !session.readOnly && reservation.state === 'reserved';
 
   type Decision = { request: WriteResolveRequest; code: string | null };
@@ -914,7 +925,7 @@ export async function resolveWriteSessionObjects(
   const fits = (key: string) => physicalKeyFits(physicalKeyFor(root, key));
   for (const request of requests) {
     if (request.method === 'GET') {
-      if (control.has(request.key)) decisions.push({ request, code: fits(request.key) ? null : 'key_too_long' });
+      if (isControlGet(request.key)) decisions.push({ request, code: fits(request.key) ? null : 'key_too_long' });
       else {
         const d = authorizeWriteKey(request.key, reservedId);
         decisions.push({ request, code: d !== 'ok' ? d : fits(request.key) ? null : 'key_too_long' });
@@ -952,7 +963,7 @@ export async function resolveWriteSessionObjects(
   const baseRootFailure = await checkControlKeyRoots(
     session,
     root,
-    granted.filter((d) => d.request.method === 'GET' && control.has(d.request.key)).map((d) => d.request.key),
+    granted.filter((d) => d.request.method === 'GET' && isControlGet(d.request.key)).map((d) => d.request.key),
     reservedId,
   );
   if (baseRootFailure) return baseRootFailure;
@@ -1036,8 +1047,11 @@ async function checkControlKeyRoots(
     storageIdentity: session.storageIdentity,
     originSnapshotIds: baseIds,
   });
+  // The legacy missing-row fallback predates segmented manifests. Never
+  // grant a new segment read without positive ownership in this org.
+  const segmentBases = new Set(controlKeys.map(manifestSegmentSnapshotId));
   for (const id of baseIds) {
-    if (!originKeyRootAllows(root, roots.get(id))) {
+    if ((segmentBases.has(id) && !roots.has(id)) || !originKeyRootAllows(root, roots.get(id))) {
       console.warn('[backupStorageWriteSessions] refused a base read under another or unreadable key root', {
         sessionId: session.id,
         baseSnapshotId: id,
