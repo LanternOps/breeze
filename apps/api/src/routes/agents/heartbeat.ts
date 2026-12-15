@@ -142,8 +142,7 @@ import {
   applyNetworkAttachmentChange, noteCaptureTimeSkew, planNetworkAttachmentIngest,
 } from '../../services/learnedNetworks/ingest';
 import { ingestRollbackObservation } from '../../services/agentRollbackResult';
-import { ingestRestartBitLockerEvent, parseRestartBitLockerEvent } from '../../services/restartBitLockerEvents';
-import { safeErrorMessage } from '../../services/aiModels/safeDbError';
+import { recordRestartBitLockerEvents } from '../../services/restartBitLockerEvents';
 import {
   editionWithheldDetail,
   effectiveWatchdogEdition,
@@ -2949,33 +2948,19 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     }
   }
 
-  // #12321 — the agent's BitLocker restart events. After the main heartbeat
-  // transaction, in one short org context; each event in its own transaction
-  // with the catch outside it, so one failure loses no other event. An event
-  // that is not acknowledged stays with the agent and is sent again.
-  const acknowledgedRestartBitLockerEventIds: string[] = [];
-  if (agent.role !== 'watchdog' && data.restartBitLockerEvents?.length) {
-    const ingestCtx = { deviceId: scoped.deviceId, orgId: scoped.deviceOrgId, agentId, c };
-    try {
-      await withDbAccessContext(dbContext, async () => {
-        for (const raw of data.restartBitLockerEvents!) {
-          try {
-            const { ack } = await withDbTransaction(() =>
-              ingestRestartBitLockerEvent(ingestCtx, parseRestartBitLockerEvent(raw)));
-            if (ack) acknowledgedRestartBitLockerEventIds.push(ack);
-          } catch (err) {
-            console.error(
-              `[heartbeat] Failed to record a BitLocker restart event for agentId=${agentId}: ${safeErrorMessage(err)}`,
-            );
-            captureException(err);
-          }
-        }
-      });
-    } catch (err) {
-      console.error(`[heartbeat] BitLocker restart events not recorded for agentId=${agentId}: ${safeErrorMessage(err)}`);
-      captureException(err);
-    }
-  }
+  // #12321 — the agent's BitLocker restart events, after the main heartbeat
+  // transaction. Each event is recorded in its own savepoint; the ids come back
+  // only once the short org context has committed, so an event is never
+  // acknowledged (and deleted by the agent) unless it is on disk. Never throws.
+  // Watchdog-role heartbeats are answered before this point.
+  const acknowledgedRestartBitLockerEventIds =
+    data.restartBitLockerEvents?.length
+      ? await recordRestartBitLockerEvents(
+        dbContext,
+        { deviceId: scoped.deviceId, orgId: scoped.deviceOrgId, agentId, c },
+        data.restartBitLockerEvents,
+      )
+      : [];
 
   // #1105 — the org transaction is now released. Fetch the manifest trust
   // keyset OUTSIDE it: getActiveTrustKeyset opens its own system-scoped

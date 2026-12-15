@@ -11,8 +11,11 @@
  * lose the others. A malformed event whose id is readable gets a receipt with
  * a rejection reason and is acknowledged, so it cannot block the agent's queue.
  */
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../db';
+import { db, withDbAccessContext, withDbTransaction, type DbAccessContext } from '../db';
+import { safeErrorMessage } from './aiModels/safeDbError';
+import { captureException } from './sentry';
 import { auditLogs, restartBitLockerEventReceipts } from '../db/schema';
 import { buildAuditLogParams, type RequestLike } from './auditEvents';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -151,4 +154,52 @@ export async function ingestRestartBitLockerEvent(
     markRequestAuditWritten();
   }
   return { ack: eventId };
+}
+
+/**
+ * The heartbeat entry point: records a beat's events in one short org context,
+ * each in its own savepoint with the catch outside it, and returns the ids to
+ * acknowledge only once that context has committed. An event acknowledged
+ * before the commit could be lost: the agent deletes what the server
+ * acknowledges, and a failure at COMMIT (the audit chain seal, a dropped
+ * connection) rolls back every receipt of the beat. On any such failure
+ * nothing is acknowledged and the agent sends the events again.
+ */
+export async function recordRestartBitLockerEvents(
+  access: DbAccessContext,
+  ctx: RestartBitLockerIngestContext,
+  raws: readonly unknown[],
+): Promise<string[]> {
+  const parsed = raws.map(parseRestartBitLockerEvent);
+  const unreadable = parsed.filter((p) => p.kind === 'unreadable').length;
+  if (unreadable > 0) {
+    console.warn(`[restart-bitlocker] ${unreadable} unreadable event(s) from agentId=${ctx.agentId}; not acknowledged`);
+  }
+  if (parsed.every((p) => p.kind === 'unreadable')) return [];
+
+  const pending: string[] = [];
+  try {
+    await withDbAccessContext(access, async () => {
+      // The device FK is DEFERRABLE INITIALLY DEFERRED for the device-move
+      // restamp. Checked at COMMIT, one event with a broken device link would
+      // roll back the whole beat; immediate, it fails in its own savepoint.
+      // Transaction-local: nothing else in this context writes the table.
+      await db.execute(sql`SET CONSTRAINTS public.restart_bitlocker_event_receipts_device_org_fk IMMEDIATE`);
+      for (const item of parsed) {
+        if (item.kind === 'unreadable') continue;
+        try {
+          const { ack } = await withDbTransaction(() => ingestRestartBitLockerEvent(ctx, item));
+          if (ack) pending.push(ack);
+        } catch (err) {
+          console.error(`[restart-bitlocker] event not recorded for agentId=${ctx.agentId}: ${safeErrorMessage(err)}`);
+          captureException(err);
+        }
+      }
+    });
+  } catch (err) {
+    console.error(`[restart-bitlocker] events not recorded for agentId=${ctx.agentId}: ${safeErrorMessage(err)}`);
+    captureException(err);
+    return [];
+  }
+  return pending;
 }

@@ -8,6 +8,7 @@ import { requestLikeFromSnapshot } from './auditEvents';
 import {
   ingestRestartBitLockerEvent,
   parseRestartBitLockerEvent,
+  recordRestartBitLockerEvents,
   type RestartBitLockerIngestContext,
 } from './restartBitLockerEvents';
 
@@ -154,6 +155,54 @@ describe('restartBitLockerEvents (real Postgres)', () => {
     expect((await receipts(own.deviceId)).map((r) => r.event_id).sort()).toEqual([first.id, third.id].sort());
     expect(await receipts(other.deviceId)).toHaveLength(0);
     expect(await audits(own.deviceId)).toHaveLength(2);
+  });
+
+  it('records a batch through the heartbeat entry point and acknowledges after commit', async () => {
+    const f = await createFixture();
+    const a = event();
+    const b = event({ outcome: 'resumed_after_restart' });
+    const acked = await recordRestartBitLockerEvents(agentContext(f.orgId), ctxFor(f), [a, b]);
+    expect(acked).toEqual([a.id, b.id]);
+    expect(await receipts(f.deviceId)).toHaveLength(2);
+  });
+
+  // #13259-style review finding: the device FK is DEFERRABLE INITIALLY DEFERRED
+  // (device-move restamp). Checked at commit, one bad event would roll back the
+  // whole batch. The entry point makes it immediate, so it fails on its own.
+  it('fails only the event whose device link is broken, and keeps the rest', async () => {
+    const f = await createFixture();
+    const good = event();
+    const orphan = event();
+    const alsoGood = event({ outcome: 'resumed_by_windows' });
+    const acked: string[] = [];
+    // Same organization (RLS passes) but a device id that does not exist:
+    // only the composite FK can refuse it.
+    const missingDevice = { ...ctxFor(f), deviceId: randomUUID() };
+    for (const [raw, ctx] of [[good, ctxFor(f)], [orphan, missingDevice], [alsoGood, ctxFor(f)]] as const) {
+      acked.push(...await recordRestartBitLockerEvents(agentContext(f.orgId), ctx, [raw]));
+    }
+    expect(acked).toEqual([good.id, alsoGood.id]);
+    expect((await receipts(f.deviceId)).map((r) => r.event_id).sort()).toEqual([good.id, alsoGood.id].sort());
+  });
+
+  it('keeps the batch when one event in it has a broken device link', async () => {
+    const f = await createFixture();
+    const good = event();
+    const orphan = event();
+    // The heartbeat passes one context for the beat. To break the device link
+    // of the middle event only, the id is read per access: the first event
+    // reads it twice (receipt, then audit row), so the third read is the
+    // middle event's receipt.
+    let call = 0;
+    const ctx: RestartBitLockerIngestContext = {
+      ...ctxFor(f),
+      get deviceId() { call += 1; return call === 3 ? randomUUID() : f.deviceId; },
+    } as RestartBitLockerIngestContext;
+    const acked = await recordRestartBitLockerEvents(agentContext(f.orgId), ctx, [good, orphan, event()]);
+    expect(acked).toHaveLength(2);
+    expect(acked).toContain(good.id);
+    expect(acked).not.toContain(orphan.id);
+    expect(await receipts(f.deviceId)).toHaveLength(2);
   });
 
   it('refuses a receipt for another organization\'s device (RLS)', async () => {
