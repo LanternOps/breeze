@@ -49,6 +49,7 @@ import {
   classUnionPageStatement,
   type ClassUnionOrder,
 } from './classes';
+import { candidateKeysCtes, LIST_KEYS, listKeyId } from './candidates';
 import { invalidListQuery, listQueryTimeout } from './errors';
 import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
@@ -309,7 +310,7 @@ function withProjections(summary: DeviceSummary, projections: Record<string, unk
 /**
  * The compiled query without its projections' values: the same rows in the
  * same order (a projection's filter conditions are already in the WHERE, and a
- * projection sort keeps its lateral in the order), but no projection column or
+ * projection sort keeps what its value reads), but no projection column or
  * join in the statement that reads the rows. The export writes only its
  * declared columns, so it reads no value it would not write.
  */
@@ -337,7 +338,9 @@ export async function readClassCounts(
  * A window of agent devices in one statement: the inner select orders and
  * cuts the rows (only the joins a sort key can read, plus a projection's
  * lateral when the sort is that projection's key), the outer one reads each
- * row's fields, and each included projection's value, for those rows only.
+ * row's fields, and each included projection's value, for those rows only. A
+ * sort value read over the matching devices at once (`candidates.ts`) has its
+ * own statements in place of the inner select's joins.
  */
 function agentPageStatement(
   where: SQL,
@@ -347,8 +350,15 @@ function agentPageStatement(
   window: { limit: number; offset: number },
 ): SQL {
   const orderBy = sql.join(order.orderBy, sql`, `);
-  return sql`
-    WITH list_page AS (
+  const page = order.candidateKeys
+    ? sql`${candidateKeysCtes(where, order.candidateKeys)},
+    list_page AS (
+      SELECT ${listKeyId()} AS id, row_number() OVER (ORDER BY ${orderBy}) AS rn
+        FROM ${sql.raw(LIST_KEYS)}
+       ORDER BY ${orderBy}
+       LIMIT ${window.limit} OFFSET ${window.offset}
+    )`
+    : sql`list_page AS (
       SELECT ${devices.id} AS id, row_number() OVER (ORDER BY ${orderBy}) AS rn
         FROM ${devices}
         LEFT JOIN ${organizations} ON ${organizations.id} = ${devices.orgId}
@@ -360,7 +370,9 @@ function agentPageStatement(
        WHERE ${where}
        ORDER BY ${orderBy}
        LIMIT ${window.limit} OFFSET ${window.offset}
-    )
+    )`;
+  return sql`
+    WITH ${page}
     SELECT ${agentRowColumns(fields)}${projectionColumns(projections)}
       FROM list_page
       JOIN ${devices} ON ${devices.id} = list_page.id

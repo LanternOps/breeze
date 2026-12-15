@@ -5,7 +5,8 @@
  *
  * What the list statements take from here:
  * - `filterFields`: the leaf compilers the filter may use for this request;
- * - `sortKeys`: the extra sort keys, each with the join its value reads;
+ * - `sortKeys`: the extra sort keys, each with the join its value reads, or
+ *   the statement that reads it over the matching devices;
  * - `joins` and `columns`: the page statement's outer joins and select-list
  *   entries, read for the page's agent rows only. The count statement takes
  *   none of them: a projection adds no row and no read.
@@ -23,12 +24,14 @@ import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck } from './index';
 
 export type ProjectionLeafCompiler = (operator: string, value: unknown) => SQL;
 
-export interface CompiledProjectionSortKey {
-  expr: SQL;
-  lateralJoin: SQL;
+/** What a sort key's value reads: the projection's lateral, or `candidateKeys`, a `SELECT id, sort_value` over `list_candidates` (`../candidates.ts`). */
+export type CompiledProjectionSortKey = {
   /** The value's SQL type, for a typed blank in the union's asset branches; absent: class `all` refuses the key. */
   type?: string;
-}
+} & (
+  | { expr: SQL; lateralJoin: SQL; candidateKeys?: undefined }
+  | { candidateKeys: SQL }
+);
 
 export interface CompiledDeviceListProjections {
   names: string[];
@@ -85,9 +88,15 @@ export function compileDeviceListProjections(
     const fields = Object.entries(projection.select).map(([key, value]) => sql`${sql.raw(selectKeyLiteral(key))}, ${value}`);
     compiled.columns.push(sql`jsonb_build_object(${sql.join(fields, sql`, `)}) AS ${sql.identifier(columnAlias(projection.name))}`);
     compiled.empty[projection.name] = projection.empty;
-    for (const [key, expr] of Object.entries(projection.sortKeys ?? {})) {
+    const typed = (key: string) => {
       const type = projection.sortKeyTypes?.[key];
-      compiled.sortKeys[key] = type ? { expr, lateralJoin, type: sqlTypeName(type) } : { expr, lateralJoin };
+      return type ? { type: sqlTypeName(type) } : {};
+    };
+    for (const [key, expr] of Object.entries(projection.sortKeys ?? {})) {
+      compiled.sortKeys[key] = { expr, lateralJoin, ...typed(key) };
+    }
+    for (const [key, values] of Object.entries(projection.candidateSortKeys ?? {})) {
+      compiled.sortKeys[key] = { candidateKeys: values(args), ...typed(key) };
     }
     for (const [field, definition] of Object.entries(projection.filterFields ?? {})) {
       compiled.filterFields.set(field, (operator, value) => definition.compile(operator, value, args));

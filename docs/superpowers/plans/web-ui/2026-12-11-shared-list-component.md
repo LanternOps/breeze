@@ -1464,6 +1464,15 @@ lateral's unused aggregates in the inner statement. If it does not, and the case
 gets its own narrow lateral (a C2 change recorded in the PR). W6a has **no migration slot**: an index
 need is a recorded miss with an owner decision, as O1.
 
+**As built (W6a3, #14147).** Every `patch.*` sort key is read without the projection's lateral.
+`DeviceListProjection` (C2) gains optional `candidateSortKeys`: per key, a statement selecting
+`id, sort_value` over the matching devices (`list_candidates`, `deviceListQuery/candidates.ts`) that
+reads only the rows the key orders by, grouped once. The page is cut from it, in the agent statement
+and in the agent branch of the class union, and the lateral runs for the page's rows only. `failed` and
+the counted `approved` / `awaitingApproval` fields read each device's install attempts once
+(`failedInstallAttemptPatchesSql`, built from the same parts as `latestInstallAttemptFailedSql` and
+tested equal to it), and a date field stops at the first row that decides it. The rows both are built from are in `projections/patchRows.ts`.
+
 ### Files
 
 Create `apps/api/src/services/patchInstallAttemptSql.ts` (+ `.integration.test.ts`),
