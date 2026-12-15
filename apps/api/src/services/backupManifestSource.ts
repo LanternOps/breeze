@@ -18,9 +18,9 @@ export class ManifestSourceError extends Error {
   }
 }
 
-// The attested object itself failed its binding, before the format was known.
+// Binding takes precedence over format validation. Only a complete bounded root can identify v4.
 export class ManifestBindingError extends Error {
-  constructor(readonly mismatch: 'size' | 'digest') { super(mismatch); }
+  constructor(readonly mismatch: 'size' | 'digest', readonly v4 = false) { super(mismatch); }
 }
 
 export type ManifestLimits = Partial<Record<'rootBytes' | 'singleBytes' | 'partCount' | 'partDecodedBytes' | 'totalDecodedBytes', number>>;
@@ -89,11 +89,17 @@ function exact(value: unknown, names: string): value is Record<string, unknown> 
     && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 }
 
-function classify(data: Buffer, id: string, limits: ManifestLimits): Files | null {
-  const text = data.toString();
+function parseV4Root(text: string) {
   let root: unknown;
   try { root = JSON.parse(text); } catch { return null; }
   if ((root as { formatVersion?: unknown } | null)?.formatVersion !== 4) return null;
+  return root;
+}
+
+function classify(data: Buffer, id: string, limits: ManifestLimits): Files | null {
+  const text = data.toString();
+  const root = parseV4Root(text);
+  if (!root) return null;
   const invalid = new ManifestSourceError('root_invalid');
   if (!isUtf8(data) || !exact(root, 'id formatVersion files') || root.id !== id ||
       !id || id === '.' || id === '..' || /[/\\\0]/.test(id)) throw invalid;
@@ -335,8 +341,11 @@ export async function openManifestSource(
   function finishRoot() {
     root.sha256 = hash.digest('hex');
     if (!opts.expected) return;
-    if (root.size !== opts.expected.size) throw new ManifestBindingError('size');
-    if (root.sha256 !== opts.expected.sha256) throw new ManifestBindingError('digest');
+    const mismatch = root.size !== opts.expected.size ? 'size' : root.sha256 !== opts.expected.sha256 ? 'digest' : null;
+    if (mismatch) {
+      const v4 = ended && parseV4Root(Buffer.concat(pending).toString()) !== null;
+      throw new ManifestBindingError(mismatch, v4);
+    }
   }
   let ended = false;
   try {

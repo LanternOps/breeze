@@ -34,7 +34,7 @@ import {
 } from '../../db/schema';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
 import { recordSnapshotAttestation, type RecordSnapshotAttestationInput } from '../../services/backupAttestation';
-import { defaultVerifyDeps, verifySnapshotAttestation } from '../../services/backupAttestationVerify';
+import { defaultVerifyDeps, MAX_VERIFY_ATTEMPTS, verifySnapshotAttestation } from '../../services/backupAttestationVerify';
 import { verifyDepsFromBytes } from '../helpers/verifyDepsFromBytes';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { setBackupMetricsRecorder } from '../../services/backupMetrics';
@@ -370,10 +370,12 @@ describe('server-side verification', () => {
         [`snapshots/${f.snapshotId}/manifest.json`]: root, ...Object.fromEntries(segments),
       }));
       expect(result).toEqual(rewritten
-        ? { outcome: 'mismatch', reason: 'manifest_part_digest_mismatch' }
+        ? { outcome: 'skipped', reason: 'manifest_part_digest_mismatch' }
         : { outcome: 'verified' });
-      expect((await attestationRows(snap!.id))[0]!.status).toBe(result.outcome);
-      expect((await snapshotRow(f))!.integrityStatus).toBe(rewritten ? 'attestation_failed' : 'attested');
+      expect((await attestationRows(snap!.id))[0]).toMatchObject(rewritten
+        ? { status: 'pending', attemptCount: MAX_VERIFY_ATTEMPTS, nextAttemptAt: null, verifyError: result.reason }
+        : { status: 'verified' });
+      expect((await snapshotRow(f))!.integrityStatus).toBe(rewritten ? 'pending' : 'attested');
     });
   }
 
@@ -599,7 +601,6 @@ describe('job reuse and verification retries', () => {
     const { findStalePendingAttestations } = await vi.importActual<typeof import('../../jobs/backupSnapshotAttestationWorker')>(
       '../../jobs/backupSnapshotAttestationWorker',
     );
-    const { MAX_VERIFY_ATTEMPTS } = await import('../../services/backupAttestationVerify');
 
     const a = await seed();
     await agentResult(a, { statement: statementFor(a, manifestBytes(a.snapshotId)) });

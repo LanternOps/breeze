@@ -54,6 +54,10 @@ export const ATTESTED_SIDECAR_MAX_BYTES = 16 * 1024 * 1024;
  * longer retried by the sweep.
  */
 export const MAX_VERIFY_ATTEMPTS = 20;
+// Once v4 decoding starts, spending over 1% of the attempt budget costs seven
+// slots. At most about 3 × the attestation budget of decode work per snapshot,
+// plus cheap retries (including preflight misses that never decode a byte).
+const EXPENSIVE_CHARGE = Math.ceil(MAX_VERIFY_ATTEMPTS / 3);
 const RETRY_BASE_MS = 15 * 60_000;
 const RETRY_MAX_DELAY_MS = 24 * 60 * 60_000;
 
@@ -137,9 +141,9 @@ export type AttestationVerifyDeps = {
   /**
    * Schedules another attempt for a still-pending row: at `retryAt` when it
    * is given and still ahead (bounded by the maximum backoff), otherwise
-   * after the exponential backoff. A budget cut parks immediately at MAX_VERIFY_ATTEMPTS.
+   * after the exponential backoff. A deterministic refusal or budget cut parks immediately at MAX_VERIFY_ATTEMPTS.
    */
-  defer: (args: { attestationId: string; reason: string; park?: boolean; retryAt?: Date }) => Promise<{ attemptCount: number; parked: boolean } | null>;
+  defer: (args: { attestationId: string; reason: string; charge?: number; park?: boolean; retryAt?: Date }) => Promise<{ attemptCount: number; parked: boolean } | null>;
 };
 
 export type AttestationVerifyResult = { outcome: AttestationVerifyOutcome; reason?: string };
@@ -168,10 +172,9 @@ function fullRunReferenceProblem(file: unknown, providerSnapshotId: string): str
 }
 
 type ManifestCheck =
-  | { result: 'part_retry' | 'budget' | 'invalid'; reason: string }
-  | { result: 'size_mismatch' | 'digest_mismatch' | 'over_server_limit' | 'missing' | 'fetch_failed' }
-  /** The bytes are the attested ones; `problem` is a coverage or full-run reference failure. */
-  | { result: 'match'; problem: string | null };
+  | { result: 'park' | 'mismatch'; reason: string }
+  | { result: 'retry'; reason: string; charge?: number }
+  | { result: 'match'; problem: string | null; charge?: number };
 
 /**
  * Reads the manifest once, hashing, counting and (for a full run) checking
@@ -201,9 +204,14 @@ async function checkManifestObject(
       }, coverageKind ? { fields: ['coverageKind'] } : {})
     : null;
 
+  let v4 = false;
+  let decoded = false;
+  // 5M entries × 616 B at 2 MB/s takes 1,540 s. Allow 260 s for metadata and overhead (30 min total).
+  const budgetMs = positiveIntEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', 1_800_000, 1, Number.MAX_SAFE_INTEGER);
+  const started = Date.now();
+  const charge = () => decoded && Date.now() - started > budgetMs / 100 ? EXPENSIVE_CHARGE : 1;
   try {
-    // 5M entries × 616 B at 2 MB/s takes 1,540 s. Allow 260 s for metadata and overhead (30 min total).
-    const deadlineMs = Date.now() + positiveIntEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', 1_800_000, 1, Number.MAX_SAFE_INTEGER);
+    const deadlineMs = started + budgetMs;
     let sizeReader: ReturnType<typeof createPartSizeReader> | undefined;
     const source = await openManifestSource({
       partSize: (key) => {
@@ -215,9 +223,11 @@ async function checkManifestObject(
         key: physicalKeyFor(keyRoot, key), maxBytes,
       }),
     }, snapshotId, { ...manifestReadOptions(deadlineMs), expected: object });
+    v4 = source.format === 'v4';
     // Incrementals must also drain the source: v4 checks its logical document
     // and count at EOF, independently of a full run's reference check.
     for await (const chunk of source.stream) {
+      decoded = v4;
       if (!scanner) continue;
       try {
         await scanner.write(chunk);
@@ -235,35 +245,38 @@ async function checkManifestObject(
     }
   } catch (err) {
     if (err instanceof ManifestBindingError) {
-      return { result: err.mismatch === 'size' ? 'size_mismatch' : 'digest_mismatch' };
+      return { result: err.v4 ? 'park' : 'mismatch', reason: `manifest_${err.mismatch}_mismatch` };
     }
     if (err instanceof ManifestBudgetError) {
       const setting = err.reason === 'run_deadline' ? 'BACKUP_ATTESTATION_TIME_BUDGET_MS' : err.setting;
-      return { result: 'budget', reason: `manifest_budget_exceeded:${setting}` };
+      return { result: 'park', reason: `manifest_budget_exceeded:${setting}` };
     }
     if (err instanceof ManifestSourceError) {
       switch (err.kind) {
-        case 'too_large': return { result: 'size_mismatch' };
-        case 'not_found': return { result: 'missing' };
-        case 'over_limit': return { result: 'over_server_limit' };
-        case 'root_invalid': return { result: 'invalid', reason: 'manifest_root_invalid' };
-        case 'segment_size_mismatch': return { result: 'invalid', reason: 'manifest_part_size_mismatch' };
-        case 'segment_digest_mismatch': return { result: 'invalid', reason: 'manifest_part_digest_mismatch' };
-        case 'segment_decode': return { result: 'invalid', reason: 'manifest_part_invalid' };
-        case 'logical_mismatch': return { result: 'invalid', reason: 'manifest_logical_mismatch' };
-        case 'segment_missing': return { result: 'part_retry', reason: 'object_missing:manifest_part' };
-        case 'transport': return err.segment ? { result: 'part_retry', reason: 'fetch_failed:manifest_part' } : { result: 'fetch_failed' };
+        case 'too_large': return { result: 'mismatch', reason: 'manifest_size_mismatch' };
+        case 'not_found': return { result: 'retry', reason: 'object_missing:manifest' };
+        case 'over_limit': return { result: 'park', reason: 'manifest_over_server_limit' };
+        case 'root_invalid': return { result: 'park', reason: 'manifest_root_invalid' };
+        case 'segment_size_mismatch': return { result: 'park', reason: 'manifest_part_size_mismatch' };
+        case 'segment_digest_mismatch': return { result: 'park', reason: 'manifest_part_digest_mismatch' };
+        case 'segment_decode': return { result: 'park', reason: 'manifest_part_invalid' };
+        case 'logical_mismatch': return { result: 'park', reason: 'manifest_logical_mismatch' };
+        case 'segment_missing': return { result: 'retry', reason: 'object_missing:manifest_part', charge: charge() };
+        case 'transport':
+          if (err.segment) return { result: 'retry', reason: 'fetch_failed:manifest_part', charge: charge() };
       }
     }
-    if (!(err instanceof ManifestScanError)) return { result: 'fetch_failed' };
+    if (!(err instanceof ManifestScanError)) {
+      return { result: 'retry', reason: 'fetch_failed:manifest', ...(v4 && { charge: charge() }) };
+    }
     scanError = err;
   }
   if (scanError) {
-    // An entry or id this server will not hold is not evidence about the
-    // snapshot (D7): the row waits rather than failing for good.
-    return scanError.kind === 'limit' ? { result: 'over_server_limit' } : { result: 'match', problem: 'manifest_unparseable' };
+    if (scanError.kind === 'limit') return { result: v4 ? 'park' : 'retry', reason: 'manifest_over_server_limit' };
+    problem = 'manifest_unparseable';
   }
-  return { result: 'match', problem };
+  if (v4 && problem === 'manifest_unparseable') return { result: 'park', reason: problem };
+  return { result: 'match', problem, ...(v4 && { charge: charge() }) };
 }
 
 export async function verifySnapshotAttestation(
@@ -287,19 +300,21 @@ export async function verifySnapshotAttestation(
     const error = written === status ? verifyError : 'binding_changed';
     return error ? { outcome: written, reason: error } : { outcome: written };
   };
+  // A later sidecar failure also repeats any manifest work already spent.
+  let manifestCharge: number | undefined;
   const defer = async (reason: string, options: { retryAt?: Date; park?: boolean } = {}): Promise<AttestationVerifyResult> => {
-    const scheduled = await deps.defer({ attestationId: attestation.id, reason, ...options });
+    const scheduled = await deps.defer({ attestationId: attestation.id, reason, ...(manifestCharge && { charge: manifestCharge }), ...options });
     // Another verification may have decided or parked the row after this one read it.
     if (!scheduled) return { outcome: 'skipped', reason: 'already_decided' };
     recordBackupAttestation('verify_unavailable');
     if (options.park || scheduled.parked) {
       recordBackupAttestation('verify_parked');
       if (options.park) {
-        console.warn(`[BackupAttestationVerify] Snapshot ${snapshotDbId} parked pending (${reason}). Raise the named budget for future reads.`);
+        console.warn(`[BackupAttestationVerify] Snapshot ${snapshotDbId} parked pending (${reason}).`);
         return { outcome: 'skipped', reason };
       }
       console.warn(
-        `[BackupAttestationVerify] Snapshot ${snapshotDbId} stays pending after ${scheduled.attemptCount} attempts ` +
+        `[BackupAttestationVerify] Snapshot ${snapshotDbId} stays pending at attempt count ${scheduled.attemptCount} ` +
           `(${reason}); it is no longer retried automatically.`,
       );
     }
@@ -356,23 +371,15 @@ export async function verifySnapshotAttestation(
         snapshot.coverageKind,
       );
       switch (checked.result) {
-        case 'invalid':
+        case 'mismatch':
           return finish('mismatch', checked.reason);
-        case 'budget':
+        case 'park':
           return defer(checked.reason, { park: true });
-        case 'part_retry':
+        case 'retry':
+          manifestCharge = checked.charge;
           return defer(checked.reason);
-        case 'size_mismatch':
-          return finish('mismatch', 'manifest_size_mismatch');
-        case 'digest_mismatch':
-          return finish('mismatch', 'manifest_digest_mismatch');
-        case 'over_server_limit':
-          return defer('manifest_over_server_limit');
-        case 'missing':
-          return defer('object_missing:manifest');
-        case 'fetch_failed':
-          return defer('fetch_failed:manifest');
         case 'match':
+          manifestCharge = checked.charge;
           manifestSeen = true;
           manifestProblem = checked.problem;
           continue;
@@ -601,7 +608,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       }
       return written;
     }),
-  defer: ({ attestationId, reason, retryAt, park }) =>
+  defer: ({ attestationId, reason, retryAt, park, charge = 1 }) =>
     systemContext(async () => {
       const backoff = sql`now() + least(
         ${RETRY_BASE_MS}::bigint * power(2, least(${backupSnapshotAttestations.attemptCount}, 30))::bigint,
@@ -618,7 +625,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
       const [row] = await db
         .update(backupSnapshotAttestations)
         .set({
-          attemptCount: park ? MAX_VERIFY_ATTEMPTS : sql`${backupSnapshotAttestations.attemptCount} + 1`,
+          attemptCount: park ? MAX_VERIFY_ATTEMPTS : sql`least(${MAX_VERIFY_ATTEMPTS}::int, ${backupSnapshotAttestations.attemptCount} + ${charge}::int)`,
           nextAttemptAt: park ? null : nextAttemptAt,
           verifyError: reason,
         })

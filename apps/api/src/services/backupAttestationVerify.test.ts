@@ -1,4 +1,5 @@
 import * as presign from './backupStoragePresign';
+import * as scanner from './backupManifestScanner';
 import * as source from './backupManifestSource';
 import { v4Fixture } from './backupManifestSource.testFixture';
 import { createHash } from 'node:crypto';
@@ -66,7 +67,7 @@ function deps(opts: {
     [`snapshots/${SID}/layout.json`]: layout,
   };
   const finish = vi.fn(async ({ status }: { status: 'verified' | 'mismatch' }) => status as 'verified' | 'mismatch' | null);
-  const defer = vi.fn(async (_args: { attestationId: string; reason: string; retryAt?: Date }): Promise<{ attemptCount: number; parked: boolean } | null> => ({ attemptCount: 1, parked: false }));
+  const defer = vi.fn(async (_args: Parameters<AttestationVerifyDeps['defer']>[0]): Promise<{ attemptCount: number; parked: boolean } | null> => ({ attemptCount: 1, parked: false }));
   const fetchObject = vi.fn(async ({ key, maxBytes }: { key: string; maxBytes: number }) => {
     if (opts.fetchError) throw opts.fetchError;
     const bytes = objects[key];
@@ -171,20 +172,94 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
     expect(recordBackupAttestationMock).toHaveBeenCalledWith('verify_parked');
   });
 
-  it.each(['missing', 'unreadable'])('opens no part bodies when the last part is %s, then verifies after recovery', async failure => {
+  function repeatedV4(logical = manifest, parent: string | null = null) {
     // Use a smaller format cut so two valid parts fit in a unit test.
-    const cut = Math.ceil(manifest.length / 2);
-    const options = source.manifestReadOptions();
-    vi.spyOn(source, 'manifestReadOptions').mockReturnValue({
-      ...options, limits: Object.assign({}, options.limits, { partDecodedBytes: cut }),
+    const cut = Math.ceil(logical.length / 2);
+    const readOptions = source.manifestReadOptions;
+    vi.spyOn(source, 'manifestReadOptions').mockImplementation(deadline => {
+      const options = readOptions(deadline);
+      return { ...options, limits: Object.assign({}, options.limits, { partDecodedBytes: cut }) };
     });
-    const { root, segments } = v4Fixture(SID, manifest, 1, cut);
+    const { root, segments } = v4Fixture(SID, logical, 1, cut);
     const key = `snapshots/${SID}/manifest.json`;
     const objects: Record<string, Buffer> = { [key]: root, ...Object.fromEntries(segments) };
-    const { d, finish, openObject, partSize } = deps({
-      attestation: manifestOnly({ sha256: sha(root), size: root.length }, 'parent'), objects,
+    const row = { ...manifestOnly({ sha256: sha(root), size: root.length }, parent), attemptCount: 0 };
+    const mocks = deps({ attestation: row, objects });
+    mocks.defer.mockImplementation(async ({ park, charge = 1 }) => {
+      row.attemptCount = park ? MAX_VERIFY_ATTEMPTS : Math.min(MAX_VERIFY_ATTEMPTS, row.attemptCount + charge);
+      return { attemptCount: row.attemptCount, parked: row.attemptCount >= MAX_VERIFY_ATTEMPTS };
     });
-    const [last, stored] = [...segments][1]!;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    return { ...mocks, row, objects, key, segments, cut, last: [...segments.keys()][1]!, run: () => verifySnapshotAttestation('snap-db-1', mocks.d) };
+  }
+
+  it('parks a drained v4 scanner limit without reopening the root', async () => {
+    const logical = Buffer.from(JSON.stringify({ id: 'x'.repeat(4097), files: [{}] }));
+    const { run, row, openObject, finish } = repeatedV4(logical);
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'manifest_over_server_limit' });
+    expect(row.attemptCount).toBe(MAX_VERIFY_ATTEMPTS);
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'parked' });
+    expect(openObject).toHaveBeenCalledTimes(3);
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it('allows all 20 cheap v4 preflight misses', async () => {
+    const { run, row, objects, key, last, readKeys, defer } = repeatedV4();
+    delete objects[last];
+    for (let attempt = 1; attempt <= 20; attempt++) {
+      expect(await run()).toEqual({ outcome: 'retry', reason: 'object_missing:manifest_part' });
+      expect(row.attemptCount).toBe(attempt);
+    }
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'parked' });
+    expect(readKeys()).toEqual(Array(20).fill(key));
+    expect(defer).toHaveBeenCalledWith(expect.objectContaining({ charge: 1 }));
+  });
+
+  it.each([true, false])('bounds expensive second-part failures (recovery=%s)', async recover => {
+    const { run, row, objects, openObject, last, finish, cut } = repeatedV4();
+    let decodedBytes = 0;
+    const createScanner = scanner.createManifestScanner;
+    vi.spyOn(scanner, 'createManifestScanner').mockImplementation((...args) => {
+      const scan = createScanner(...args);
+      const write = scan.write.bind(scan);
+      scan.write = chunk => {
+        decodedBytes += Buffer.byteLength(chunk);
+        return write(chunk);
+      };
+      return scan;
+    });
+    vi.stubEnv('BACKUP_ATTESTATION_TIME_BUDGET_MS', '1000');
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    let failures = 0;
+    openObject.mockImplementation(async ({ key }) => {
+      if (key === last && (!recover || failures === 0)) {
+        failures++;
+        now += 900;
+        throw new Error('connection reset');
+      }
+      return Readable.from([objects[key]!]);
+    });
+    const retry = { outcome: 'retry', reason: 'fetch_failed:manifest_part' };
+    expect(await run()).toEqual(retry);
+    expect.soft(row.attemptCount).toBe(7);
+    if (recover) {
+      expect(await run()).toEqual({ outcome: 'verified' });
+      expect(openObject).toHaveBeenCalledTimes(6);
+      return;
+    }
+    expect(await run()).toEqual(retry);
+    expect(await run()).toEqual(retry);
+    expect(await run()).toEqual({ outcome: 'skipped', reason: 'parked' });
+    expect(row.attemptCount).toBe(MAX_VERIFY_ATTEMPTS);
+    expect(openObject).toHaveBeenCalledTimes(9); // Three roots, three decoded first parts, three failed GETs.
+    expect(decodedBytes).toBe(3 * cut);
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'unreadable'])('opens no part bodies when the last part is %s, then verifies after recovery', async failure => {
+    const { d, finish, openObject, partSize, key, objects, segments, last } = repeatedV4(manifest, 'parent');
+    const stored = objects[last]!;
     if (failure === 'missing') delete objects[last];
     else partSize.mockResolvedValueOnce([...segments.values()][0]!.length).mockRejectedValueOnce(new Error('offline'));
     const result = await verifySnapshotAttestation('snap-db-1', d);
@@ -245,14 +320,14 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
   });
 
   it.each([
-    ['manifest_root_invalid', 'mismatch'],
-    ['manifest_part_size_mismatch', 'mismatch'],
-    ['manifest_part_digest_mismatch', 'mismatch'],
-    ['manifest_part_invalid', 'mismatch'],
-    ['manifest_logical_mismatch', 'mismatch'],
+    ['manifest_root_invalid', 'skipped'],
+    ['manifest_part_size_mismatch', 'skipped'],
+    ['manifest_part_digest_mismatch', 'skipped'],
+    ['manifest_part_invalid', 'skipped'],
+    ['manifest_logical_mismatch', 'skipped'],
     ['object_missing:manifest_part', 'retry'],
     ['fetch_failed:manifest_part', 'retry'],
-    ['manifest_over_server_limit', 'retry'],
+    ['manifest_over_server_limit', 'skipped'],
   ])('v4 incremental reports %s', async (reason, outcome) => {
     const { files, segments } = v4Fixture(SID, manifest, 1);
     const [key, stored] = [...segments][0]!;
@@ -271,7 +346,7 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
       attestation: manifestOnly({ sha256: sha(root), size: root.length }, 'parent'),
       objects: { [`snapshots/${SID}/manifest.json`]: root, ...Object.fromEntries(segments) },
     });
-    if (outcome === 'retry') {
+    if (outcome === 'retry' || reason === 'manifest_over_server_limit') {
       const error = reason === 'manifest_over_server_limit' ? new source.ManifestSourceError('over_limit')
         : reason === 'object_missing:manifest_part' ? Object.assign(new Error('absent'), { name: 'NoSuchKey' })
         : new Error('connection reset');
@@ -280,9 +355,10 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome, reason });
     if (outcome === 'retry') {
       expect(finish).not.toHaveBeenCalled();
-      expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason });
+      expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason, charge: 1 });
     } else {
-      expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: outcome, verifyError: reason }));
+      expect(finish).not.toHaveBeenCalled();
+      expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason, park: true });
     }
   });
 
@@ -292,7 +368,7 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
       attestation: manifestOnly({ sha256: '0'.repeat(64), size: root.length }),
       objects: { [`snapshots/${SID}/manifest.json`]: root },
     });
-    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'mismatch', reason: 'manifest_digest_mismatch' });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'skipped', reason: 'manifest_digest_mismatch' });
     expect(openObject).toHaveBeenCalledOnce();
   });
 
@@ -336,11 +412,12 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
 
   it('defers a full run whose manifest holds an entry larger than the scanner takes, rather than failing it', async () => {
     const huge = Buffer.from(JSON.stringify({ id: SID, files: [{ sourcePath: 'x'.repeat(1024 * 1024 + 1), backupPath: `snapshots/${SID}/files/a` }] }));
-    const { d, finish } = deps({
+    const { d, finish, defer } = deps({
       attestation: manifestOnly({ sha256: sha(huge), size: huge.byteLength }),
       objects: { [`snapshots/${SID}/manifest.json`]: huge },
     });
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'retry', reason: 'manifest_over_server_limit' });
+    expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason: 'manifest_over_server_limit' });
     expect(finish).not.toHaveBeenCalled();
   });
 
@@ -717,7 +794,7 @@ describe('seed incremental coverage', () => {
       objects: { [key]: root, ...Object.fromEntries(fixture.segments) },
     });
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({
-      outcome: 'mismatch', reason: 'manifest_root_invalid',
+      outcome: 'skipped', reason: 'manifest_root_invalid',
     });
   });
 });
