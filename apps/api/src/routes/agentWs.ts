@@ -192,6 +192,8 @@ import { createLatestFrameRunner } from '../services/latestFrameRunner';
 import { sniffCommandId, sniffTerminalMessageType } from '../services/agentWsTerminalMessageSniff';
 import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { recordAgentWsCredentialClose, recordAgentWsCredentialRecheck } from '../services/agentWsCredentialMetrics';
+import { runWithPoolLane } from '../db/poolLane';
+import { withPoolLane } from '../middleware/poolLane';
 /** Capabilities advertised to agents in the post-connect `connected` message. */
 export const AGENT_WS_CAPABILITIES = [
   'terminal_output_base64',
@@ -3372,7 +3374,14 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
     credentialQueryInFlight = true;
     // #8318 §6.4 (F5): the re-check also compares the row's identity (id,
     // org, site, partner) with what this socket cached at its handshake.
-    const query = isAgentDeviceStillAuthorized(agentId, agentDb.credentialTokenHash, agentDb)
+    // #8840: agent lane with NO tenant, so a tenant at its (PR-B) ceiling can
+    // never time out its own sockets' re-checks into unverified_grace_expired
+    // closes, nor delay DB-fallback revocation for that tenant.
+    const query = runWithPoolLane(
+      'agent',
+      () => isAgentDeviceStillAuthorized(agentId, agentDb.credentialTokenHash, agentDb),
+      { tenantKey: null },
+    )
       .catch((): AgentDeviceAuthorization => 'unknown')
       .then((decision) => {
         credentialQueryInFlight = false;
@@ -5036,6 +5045,19 @@ if (activeConnections.get(agentId)?.ws === ws) {
 }
 
 /**
+ * #8840: WS event callbacks do not reliably inherit the upgrade request's
+ * AsyncLocalStorage, so each handler is put on the agent lane explicitly,
+ * charged to the socket's org.
+ */
+function onAgentPoolLane<H extends Record<string, (...args: any[]) => unknown>>(handlers: H, orgId: string): H {
+  const wrapped: Record<string, (...args: any[]) => unknown> = {};
+  for (const [name, handler] of Object.entries(handlers)) {
+    wrapped[name] = (...args: unknown[]) => runWithPoolLane('agent', () => handler(...args), { tenantKey: orgId });
+  }
+  return wrapped as H;
+}
+
+/**
  * W08: the agent WS handlers, optionally holding an admission setup slot
  * (middleware/agentAdmission.ts) that bounds how many upgrades are between
  * admission and the end of onOpen at once. The slot is returned when onOpen
@@ -5047,7 +5069,10 @@ export function createAgentWsHandlers(
   preValidatedAgent: AgentDbContext,
   setupSlot?: WsSetupSlot,
 ): ReturnType<typeof buildAgentWsHandlers> {
-  const handlers = buildAgentWsHandlers(agentId, preValidatedAgent);
+  const handlers = onAgentPoolLane(
+    buildAgentWsHandlers(agentId, preValidatedAgent),
+    preValidatedAgent.orgId,
+  );
   if (!setupSlot) return handlers;
   return {
     ...handlers,
@@ -5694,6 +5719,10 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
   // GET /api/v1/agent-ws/:id/ws with Authorization: Bearer <agent-token>
   app.get(
     '/:id/ws',
+    // #8840: the pre-upgrade validation, rate check and upgrade run on the
+    // agent lane. No tenant yet: like the credential re-check, the device
+    // lookup is never held back by a tenant ceiling.
+    (c, next) => withPoolLane(c, 'agent', () => next(), { tenantKey: null }),
     // Authentication middleware — validates BEFORE WebSocket upgrade
     async (c, next) => {
       const agentId = c.req.param('id');

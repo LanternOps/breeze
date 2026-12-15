@@ -24,6 +24,7 @@ import { isGrantRevoked, isJtiRevoked } from '../oauth/revocationCache';
 import { activeGrantCondition } from '../oauth/grantStatus';
 import { assertActiveTenantContext, TenantInactiveError } from '../services/tenantStatus';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
+import { withPoolLane } from './poolLane';
 
 interface OAuthApiKeyContext {
   id: string;
@@ -435,6 +436,10 @@ const JWKS_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
 ]);
 
 export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => bearerTokenAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function bearerTokenAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   if (!OAUTH_ISSUER || !OAUTH_RESOURCE_URL) {
     throw new HTTPException(500, { message: 'OAuth not configured: OAUTH_ISSUER and OAUTH_RESOURCE_URL must be set' });
   }
