@@ -26,11 +26,11 @@
  * (or waits for one), and the job rolls back (ReferencingGroupBusyError). The
  * job then waits for those keys holding nothing else, so for the save to
  * commit, and evaluates the device again (runDeviceGroupReevaluationJob).
- * A save that commits between this read and the key is seen by the write
- * phase: under the export lock it reads every planned group again, these
- * included, and when a definition changed it evaluates the deferred groups
- * from those fresh rows, a deleted or re-owned group dropping out
- * (checkPlanUnderLock). A save that starts later waits for the job. No key is
+ * A save of a reached group that commits between this read and the key is
+ * seen by the write phase: under the export lock it reads every planned group
+ * again, these included, and when a definition changed it evaluates the
+ * deferred groups from those fresh rows, a deleted or re-owned group dropping
+ * out (checkPlanUnderLock). A save that starts later waits for the job. No key is
  * taken after the export lock: this runs before the write phase takes it.
  *
  * Load: groupMembership.ts loads this module, and many suites load that with
@@ -65,13 +65,19 @@ export class ReferencingGroupBusyError extends Error {
   }
 }
 
-/** The ReferencingGroupBusyError in a job's failure, directly or among an AggregateError's errors (the event bus). */
+/**
+ * The ReferencingGroupBusyError a job's failure consists of: the error itself,
+ * or, for the event bus's AggregateError, its errors merged when every one of
+ * them is busy. Null when any other error is among them: that failure goes to
+ * the queue as it is, with its own retry and backoff.
+ */
 export function referencingGroupBusy(error: unknown): ReferencingGroupBusyError | null {
   if (error instanceof ReferencingGroupBusyError) return error;
-  if (error instanceof AggregateError) {
-    for (const inner of error.errors) if (inner instanceof ReferencingGroupBusyError) return inner;
-  }
-  return null;
+  if (!(error instanceof AggregateError) || error.errors.length === 0) return null;
+  const busy = error.errors.filter((inner): inner is ReferencingGroupBusyError => inner instanceof ReferencingGroupBusyError);
+  if (busy.length !== error.errors.length) return null;
+  const [first] = busy;
+  return new ReferencingGroupBusyError(first!.deviceId, first!.orgId, [...new Set(busy.flatMap((inner) => inner.groupIds))]);
 }
 
 /**

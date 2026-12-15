@@ -603,7 +603,8 @@ async function evaluateWaitingForReferencingGroupSaves(
       const busy = referencingGroupBusy(error);
       if (!busy || round >= REFERENCING_GROUP_SAVE_ROUNDS) throw error;
       console.warn(`[DeviceGroupJobs] device ${data.deviceId}: waiting for a save of ${busy.groupIds.length} group(s) `
-        + `that reference a group this job changes, then evaluating again (round ${round + 1} of ${REFERENCING_GROUP_SAVE_ROUNDS})`);
+        + `that reference a group this job changes (${busy.groupIds.join(', ')}), then evaluating again `
+        + `(round ${round + 1} of ${REFERENCING_GROUP_SAVE_ROUNDS})`);
       await runWithSystemDbAccess(() => waitForReferencingGroupKeys(busy));
     }
   }

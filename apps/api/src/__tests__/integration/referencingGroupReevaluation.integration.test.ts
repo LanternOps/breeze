@@ -43,7 +43,7 @@ import { extractFieldsFromFilter, type FilterConditionGroup } from '../../servic
 import { MAX_DEPENDENT_GROUP_WALK } from '../../services/groupFilterRefs';
 import * as ownership from '../../services/deviceGroupOwnership';
 import { closeRedis } from '../../services/redis';
-import { setupTestEnvironment } from './db-utils';
+import { createOrganization, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -239,6 +239,23 @@ describe('groups that reference a group follow its membership changes (#13918)',
     await runHostnameJob(deviceId, orgId);
     expect(await memberships(deviceId, [partnerSrv, orgRefPartner, orgSrv, partnerRefOrg]))
       .toEqual(new Set([partnerSrv, orgRefPartner, orgSrv]));
+  }, 30_000);
+
+  runDb('a group of another organization that references the same partner-wide group is not added, and its key is not tried', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const partnerId = env.partner.id;
+    const sibling = await createOrganization({ partnerId });
+    const partnerSrv = await seedGroup({ partnerId }, HOSTNAME_SRV);
+    const ownRef = await seedGroup({ orgId }, memberOf(partnerSrv));
+    const siblingRef = await seedGroup({ orgId: sibling.id }, memberOf(partnerSrv));
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+    const tryShared = vi.spyOn(ownership, 'tryAcquireGroupOrgMembershipLocksShared');
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [partnerSrv, ownRef, siblingRef])).toEqual(new Set([partnerSrv, ownRef]));
+    expect(tryShared.mock.calls.flatMap(([pairs]) => pairs)).toEqual([{ groupId: ownRef, orgId }]);
   }, 30_000);
 
   runDb('a job that changes no membership issues no added statements when a group references a candidate', async () => {

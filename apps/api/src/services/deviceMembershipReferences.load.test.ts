@@ -21,3 +21,16 @@ describe('deviceMembershipReferences module load', () => {
     expect(typeof mod.deferReferencingGroups).toBe('function');
   });
 });
+
+describe('referencingGroupBusy', () => {
+  it('is the busy error itself, or every busy error of an AggregateError merged; null when any other error is among them', async () => {
+    const { ReferencingGroupBusyError, referencingGroupBusy } = await import('./deviceMembershipReferences');
+    const first = new ReferencingGroupBusyError('device', 'org', ['b1']);
+    const second = new ReferencingGroupBusyError('device', 'org', ['b2', 'b1']);
+    expect(referencingGroupBusy(first)).toBe(first);
+    expect(referencingGroupBusy(new AggregateError([first, second]))).toMatchObject({ deviceId: 'device', orgId: 'org', groupIds: ['b1', 'b2'] });
+    expect(referencingGroupBusy(new AggregateError([first, new Error('filter failed')]))).toBeNull();
+    expect(referencingGroupBusy(new AggregateError([]))).toBeNull();
+    expect(referencingGroupBusy(new Error('other'))).toBeNull();
+  });
+});
