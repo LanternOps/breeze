@@ -81,6 +81,12 @@ describe('gateBulkAction (ids mode, from row facts)', () => {
     expect(gateBulkAction(run, { mode: 'matching', selected: 30, count: { eligible: 30, overCap: false, blockReason: null } }).reason).toBeNull();
   });
 
+  it('an action blocked for this session says why, whatever is selected', () => {
+    const admit = action({ id: 'Admit', blockedReason: 'MFA required' });
+    expect(gateBulkAction(admit, { mode: 'ids', rows: ticked(2) }).reason).toBe('MFA required');
+    expect(gateBulkAction(admit, { mode: 'matching', selected: 9, count: { eligible: 9, overCap: false, blockReason: null } }).reason).toBe('MFA required');
+  });
+
   it('in matching mode while the count is pending the action waits', () => {
     const run = action({ id: 'Run script', maxTargets: 500 });
     expect(gateBulkAction(run, { mode: 'matching', selected: 40, count: 'pending' }).reason).toBe('Counting eligible rows…');

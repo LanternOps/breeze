@@ -205,6 +205,16 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'managementPosture.status',
   'managementPosture.version',
   'managementPosture.scannedAt',
+  'onedrive.signedIn',
+  'onedrive.filesOnDemandOn',
+  'onedrive.kfmRedirected',
+  'onedrive.mountedCount',
+  'onedrive.entitledCount',
+  'onedrive.driftCount',
+  'onedrive.lastReportedAt',
+  'fleetFinding.lastSeenAt',
+  'fleetFinding.firstSeenAt',
+  'fleetFinding.sourceKind',
   ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
 ] as const;
 export type DeviceListProjectionSortKey = (typeof DEVICE_LIST_PROJECTION_SORT_KEYS)[number];

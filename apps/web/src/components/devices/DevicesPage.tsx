@@ -2956,6 +2956,7 @@ export default function DevicesPage() {
           onRowsLoaded={handleListV2RowsLoaded}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
+          groupReview
           toolbarEnd={viewToggle}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
           refreshKey={listV2RefreshKey}

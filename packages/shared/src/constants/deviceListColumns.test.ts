@@ -42,6 +42,16 @@ describe('DEVICE_LIST_SORT', () => {
       'managementPosture.status',
       'managementPosture.version',
       'managementPosture.scannedAt',
+      'onedrive.signedIn',
+      'onedrive.filesOnDemandOn',
+      'onedrive.kfmRedirected',
+      'onedrive.mountedCount',
+      'onedrive.entitledCount',
+      'onedrive.driftCount',
+      'onedrive.lastReportedAt',
+      'fleetFinding.lastSeenAt',
+      'fleetFinding.firstSeenAt',
+      'fleetFinding.sourceKind',
       ...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS,
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
@@ -49,6 +59,7 @@ describe('DEVICE_LIST_SORT', () => {
       expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
+    expect(isDeviceListSortKey('fleetFinding.member')).toBe(false);
     for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x', 'managementPosture.detected', 'managementPosture']) {
       expect(isDeviceListSortKey(unknown)).toBe(false);
     }
