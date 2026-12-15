@@ -3,8 +3,9 @@
 //
 //  - `GET /groups/:id/admissions?state=&cursor=&limit=`: one page of devices by
 //    admission state, the counts of every state, and the group revision.
-//    A group that is not reviewed answers 409 GROUP_NOT_REVIEWED.
-//    Older APIs also answer 400 PARTNER_GROUP_READ_ONLY for partner groups.
+//    A group that is not reviewed answers 409 GROUP_NOT_REVIEWED. A caller who
+//    may not read a group's list (an organization user, for a partner-wide
+//    group) is answered 403.
 //  - `POST /groups/:id/admissions`: admit, dismiss, remove, undismiss or keep
 //    up to 1,000 devices at the revision the person saw. Each device is
 //    answered per id. A stale revision answers 409 GROUP_REVISION_CHANGED and
@@ -60,6 +61,11 @@ export async function fetchReviewGroupOrgId(groupId: string): Promise<string | n
   throw new Error(typeof body?.error === 'string' ? body.error : `Could not load the group (${response.status})`);
 }
 
+/** The review list answered 403: this caller may not read it. */
+export class AdmissionAccessDeniedError extends Error {
+  name = 'AdmissionAccessDeniedError';
+}
+
 /** One page of the review list, or null when the group has none here. Throws on any other failure. */
 export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQuery = {}): Promise<GroupAdmissionPage | null> {
   const params = new URLSearchParams();
@@ -69,11 +75,11 @@ export async function fetchAdmissionPage(groupId: string, query: AdmissionPageQu
   const qs = params.toString();
   const response = await fetchWithAuth(`/groups/${encodeURIComponent(groupId)}/admissions${qs ? `?${qs}` : ''}`);
   const body = await readJson(response);
-  // Keep the older API's explicit refusal distinct from access errors.
-  if ((response.status === 409 && body?.code === 'GROUP_NOT_REVIEWED')
-    || (response.status === 400 && body?.code === 'PARTNER_GROUP_READ_ONLY')) return null;
+  if (response.status === 409 && body?.code === 'GROUP_NOT_REVIEWED') return null;
   if (!response.ok || !body || !Array.isArray(body.data) || typeof body.groupRevision !== 'number') {
     const message = typeof body?.error === 'string' ? body.error : `Could not load the review list (${response.status})`;
+    // Only the API's own refusal; a 403 without its JSON reason is a failed load.
+    if (response.status === 403 && typeof body?.error === 'string') throw new AdmissionAccessDeniedError(message);
     throw new Error(message);
   }
   return {

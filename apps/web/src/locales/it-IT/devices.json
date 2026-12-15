@@ -5887,7 +5887,8 @@
       "truncated": "Qui sono elencati solo i primi dispositivi dell'elenco di revisione. I conteggi sopra li comprendono tutti.",
       "loading": "Caricamento dell'elenco di revisione…",
       "error": "Impossibile caricare l'elenco di revisione: {{message}}",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "selectAllOrgs": "Seleziona tutte le organizzazioni per esaminare i dispositivi di questo gruppo."
     }
   }
 }

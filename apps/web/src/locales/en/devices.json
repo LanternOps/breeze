@@ -5887,7 +5887,8 @@
       "truncated": "Only the first devices of the review list are listed here. The counts above cover all of them.",
       "loading": "Loading the review list…",
       "error": "Could not load the review list: {{message}}",
-      "retry": "Retry"
+      "retry": "Retry",
+      "selectAllOrgs": "Select all organizations to review this group's devices."
     }
   }
 }
