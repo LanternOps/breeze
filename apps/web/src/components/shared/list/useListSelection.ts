@@ -15,6 +15,11 @@ export interface UseListSelectionArgs<Row> {
   isSelectable?(row: Row): true | { reason: string };
   /** The filter, search, scope and class, serialized. A change clears the selection. */
   resetKey: string;
+  /**
+   * Every row id the source holds, when the list knows them all (a static
+   * source). A ticked row that is no longer among them is unticked.
+   */
+  presentIds?: ReadonlySet<string>;
 }
 
 export type PageSelectionState = 'none' | 'some' | 'all';
@@ -50,7 +55,7 @@ const emptyIds = <Row, Q>(): State<Row, Q> => ({ mode: 'ids', rows: new Map() })
  */
 export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Row>): ListSelectionApi<Row, Q> {
   const { t } = useTranslation('common');
-  const { getRowId, getRowFacts, isSelectable, resetKey } = args;
+  const { getRowId, getRowFacts, isSelectable, resetKey, presentIds } = args;
   const [state, setState] = useState<State<Row, Q>>(emptyIds);
   const [announcement, setAnnouncement] = useState('');
   const anchorRef = useRef<string | null>(null);
@@ -92,6 +97,18 @@ export function useListSelection<Row, Q = unknown>(args: UseListSelectionArgs<Ro
     setState(cleared);
     setAnnouncement(t('list.selection.announceCleared'));
   }, [resetKey, t]);
+
+  // A ticked row that left a source holding every row (assigned, removed) is unticked.
+  useEffect(() => {
+    const current = stateRef.current;
+    if (!presentIds || current.mode !== 'ids') return;
+    const gone = [...current.rows.keys()].filter((id) => !presentIds.has(id));
+    if (gone.length === 0) return;
+    const rows = new Map(current.rows);
+    for (const id of gone) rows.delete(id);
+    if (anchorRef.current !== null && !presentIds.has(anchorRef.current)) anchorRef.current = null;
+    commit({ mode: 'ids', rows });
+  }, [presentIds, commit]);
 
   const selectableReason = useCallback(
     (row: Row): string | null => {

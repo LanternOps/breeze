@@ -23,9 +23,14 @@ describe('drawer hash', () => {
     }
   });
 
-  it('adds the inventory tab to a hash without one, and clears the list mirrors on close', () => {
+  it('adds the inventory tab to a hash without one', () => {
     expect(writeDrawerHash('', { name: 'Edge', vendor: null })).toBe('#inventory&app=Edge');
-    expect(closeDrawerHash('#inventory&app=Edge&devices.filters=X&filtersV2=X&deviceClass=agent')).toBe('#inventory');
+  });
+
+  it('leaves the old Devices keys alone on close: the drawer list never writes them', () => {
+    expect(closeDrawerHash('#inventory&app=Edge&devices.filters=X&filtersV2=Y&deviceClass=agent')).toBe(
+      '#inventory&filtersV2=Y&deviceClass=agent',
+    );
   });
 
   it('reads no drawer from a bare tab or an unrelated key', () => {
