@@ -191,6 +191,39 @@ describe('seed series', () => {
     });
   }
 
+  it.each([
+    ['top-level coverage', { coverage: 'DEEP', files: [] }, 1],
+    ['unknown key', { extra: { ignored: 'DEEP' }, files: [] }, 2],
+    ['file entry', { files: [{ owner: 'DEEP' }] }, 3],
+  ] as const)('aborts excessive nesting in %s before reading the rest', async (_, fields, depth) => {
+    const levels = 33 - depth;
+    const bytes = Buffer.from(JSON.stringify({ id: 'snap', ...fields, tail: 'x'.repeat(256 * 1024) })
+      .replace('"DEEP"', '['.repeat(levels) + ']'.repeat(levels)));
+    manifest(bytes);
+    let consumed = 0;
+    const stream = Readable.from((function* () {
+      while (consumed < bytes.length) {
+        const chunk = bytes.subarray(consumed, consumed + 16);
+        consumed += chunk.length;
+        yield chunk;
+      }
+    })());
+    open.mockResolvedValueOnce(stream);
+    const res = await get(url + '/outstanding');
+    expect(res.status).toBe(502);
+    expect(stream.destroyed).toBe(true);
+    expect(consumed).toBeLessThan(256);
+  });
+
+  it('reads file ownership and outstanding entries at the deepest manifest shape', async () => {
+    const outstanding = [{ path: 'a', reason: 'unreadable' }];
+    manifest(Buffer.from(JSON.stringify({
+      id: 'snap', files: [{ sourcePath: 'b', backupPath: 'snapshots/snap/files/b', owner: { uid: 1, gid: 2 } }],
+      coverage: { outstanding },
+    })));
+    expect(await (await get(url + '/outstanding')).json()).toEqual({ data: outstanding, truncated: false });
+  });
+
   it('fails closed without the post-transaction reader', async () => {
     const bare = new Hono();
     bare.use('*', async (c, next) => {

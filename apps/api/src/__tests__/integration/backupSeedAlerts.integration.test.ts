@@ -2,7 +2,7 @@ import './setup';
 import { afterAll, expect, it, vi } from 'vitest';
 import { closeDb, db, withSystemDbAccessContext } from '../../db';
 import { backupConfigs, backupSeedSeries, backupSlaConfigs, backupSlaEvents, deviceGroupMemberships, deviceGroups } from '../../db/schema';
-import { deliverClosedSeedBreaches, releaseHeldSeedBreaches, seedGraceDays } from '../../jobs/backupSlaWorker';
+import { checkCompliance, deliverClosedSeedBreaches, releaseHeldSeedBreaches, seedGraceDays } from '../../jobs/backupSlaWorker';
 import { supersedeSeed } from '../../services/backupSeedBlock';
 import { getEventBus } from '../../services/eventBus';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
@@ -48,7 +48,7 @@ it('uses only active targeting SLA configs and releases a device breach once und
   }
 });
 
-it.each(['layout_changed', 'base_lost'] as const)('releases breaches atomically on %s without a successor', async reason => {
+async function createSeedFixture() {
   const admin = getTestDb();
   const {id: partnerId} = await createPartner();
   const {id: orgId} = await createOrganization({partnerId});
@@ -64,6 +64,38 @@ it.each(['layout_changed', 'base_lost'] as const)('releases breaches atomically 
   const [sla] = await admin.insert(backupSlaConfigs).values({
     orgId, name: 'Seed', targetDevices: [deviceId], rpoTargetMinutes: 60, rtoTargetMinutes: 60, alertOnBreach: true,
   }).returning();
+  return {admin, series, orgId, deviceId, sla};
+}
+
+it.each([false, true])('reconciles a held SLA insert racing close (successor=%s)', async successor => {
+  const {admin, series, orgId, deviceId} = await createSeedFixture();
+  const publish = vi.spyOn(getEventBus(), 'publish').mockResolvedValue(series!.id);
+  try {
+    await admin.transaction(async closing => {
+      await supersedeSeed(closing, series!.id, orgId, deviceId, new Date(), successor ? 'layout_changed' : 'base_lost', successor);
+      if (successor) await closing.insert(backupSeedSeries).values({
+        orgId, deviceId, configId: series!.configId, phase: 'inventorying', storageIdentity: 's3::changed',
+        layoutFingerprint: 'c'.repeat(64), filterFingerprint: series!.filterFingerprint,
+      });
+      // Independent connection sees the still-open series after the close
+      // UPDATE has already missed the event. Commit the SLA pass first.
+      await withSystemDbAccessContext(checkCompliance);
+    });
+    const [event] = await admin.select().from(backupSlaEvents);
+    expect(event).toMatchObject({notificationHeld: true, eventType: 'rpo_breach'});
+    expect(event!.details).not.toHaveProperty('seedReleasePending');
+    expect(publish).not.toHaveBeenCalled();
+    await deliverClosedSeedBreaches();
+    await deliverClosedSeedBreaches();
+    expect(await admin.select().from(backupSlaEvents)).toMatchObject([{notificationHeld: successor}]);
+    expect(publish).toHaveBeenCalledTimes(successor ? 0 : 1);
+  } finally {
+    publish.mockRestore();
+  }
+});
+
+it.each(['layout_changed', 'base_lost'] as const)('releases breaches atomically on %s without a successor', async reason => {
+  const {admin, series, orgId, deviceId, sla} = await createSeedFixture();
   const [event] = await admin.insert(backupSlaEvents).values({
     orgId, deviceId, slaConfigId: sla!.id, eventType: 'rpo_breach', notificationHeld: true, details: {age: 42},
   }).returning();

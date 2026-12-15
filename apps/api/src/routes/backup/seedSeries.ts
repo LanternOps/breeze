@@ -12,7 +12,7 @@ import { zValidator } from '../../lib/validation';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { physicalKeyFor, snapshotKeyRootOf } from '../../services/backupKeyLayout';
-import { scanManifest } from '../../services/backupManifestScanner';
+import { checkManifestDepth, MANIFEST_TOKEN_BATCH_SIZE, scanManifest } from '../../services/backupManifestScanner';
 import { backupSnapshotManifestKey, MANIFEST_STREAM_MAX_BYTES, openBackupObjectStream } from '../../services/backupSnapshotStorage';
 import { normalizeStorageIdentity } from '../../services/backupStorageIdentity';
 import { queueBackupStopCommand } from '../../services/commandQueue';
@@ -281,6 +281,7 @@ async function outstanding(source: NodeJS.ReadableStream, id: string, digest: st
         case 'startArray':
         case 'startObject':
           depth++;
+          checkManifestDepth(depth);
           if (depth === 2) coverage = key === 'coverage' && token.name === 'startObject';
           if (depth === 3) files = coverage && key === 'outstanding' && token.name === 'startArray';
           if (depth === 4 && files) {
@@ -304,9 +305,14 @@ async function outstanding(source: NodeJS.ReadableStream, id: string, digest: st
   async function* checkedBytes() {
     for await (const chunk of source) {
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      hash.update(bytes);
-      observe(decoder.write(bytes));
-      yield bytes;
+      // Throwing here closes the Readable iterator and destroys the object
+      // stream without waiting for the digest or reading the remaining bytes.
+      for (let i = 0; i < bytes.length; i += MANIFEST_TOKEN_BATCH_SIZE) {
+        const part = bytes.subarray(i, i + MANIFEST_TOKEN_BATCH_SIZE);
+        observe(decoder.write(part));
+        hash.update(part);
+        yield part;
+      }
     }
     parse(none);
   }

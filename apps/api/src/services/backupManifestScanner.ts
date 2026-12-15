@@ -28,7 +28,19 @@ const jsonParser = (streamJsonParser as unknown as {
  * token. A real entry is a few hundred bytes and two paths of at most 32 KB.
  */
 export const MANIFEST_ENTRY_MAX_CHARS = 1024 * 1024;
-const MANIFEST_ENTRY_MAX_DEPTH = 32;
+// Snapshot.files[].owner and coverage.outstanding[] each open four containers
+// including the root. Allow room for extensions within one document-wide cap.
+const MANIFEST_MAX_DEPTH = 32;
+// The tokenizer builds a whole batch before returning control to either walk.
+// Bound its own stack and token allocations even for a single huge input chunk.
+export const MANIFEST_TOKEN_BATCH_SIZE = 4096;
+
+export function checkManifestDepth(depth: number): void {
+  if (depth > MANIFEST_MAX_DEPTH) {
+    throw new ManifestScanError('limit', `manifest is nested more than ${MANIFEST_MAX_DEPTH} levels deep`);
+  }
+}
+
 const MANIFEST_ID_MAX_CHARS = 4096;
 /** Largest requested top-level value (ManifestScanOptions.fields), in characters. */
 const MANIFEST_FIELD_MAX_CHARS = 4096;
@@ -132,9 +144,7 @@ class EntryBuilder {
     switch (token.name) {
       case 'startObject':
       case 'startArray': {
-        if (this.stack.length >= MANIFEST_ENTRY_MAX_DEPTH) {
-          throw new ManifestScanError('limit', `manifest entry ${index} is nested more than ${MANIFEST_ENTRY_MAX_DEPTH} levels deep`);
-        }
+        checkManifestDepth(2 + this.stack.length + 1); // root, files array, entry stack and new container
         const container = token.name === 'startObject' ? {} : [];
         this.stack.push(container);
         this.keyStack.push(this.pendingKey);
@@ -198,7 +208,7 @@ export function createManifestScanner(handlers: ManifestScanHandlers, options: M
   let hasFilesKey = false;
   let entries = 0;
 
-  // Where the document is. `depth` counts open containers while skipping.
+  // skipDepth counts open containers below the root while skipping.
   type Mode = 'root' | 'top' | 'key' | 'value' | 'id' | 'field' | 'skip-scalar' | 'skip' | 'files' | 'entry' | 'end';
   let mode: Mode = 'root';
   let key = '';
@@ -327,6 +337,7 @@ export function createManifestScanner(handlers: ManifestScanHandlers, options: M
       case 'skip':
         if (token.name === 'startObject' || token.name === 'startArray') {
           skipDepth += 1;
+          checkManifestDepth(1 + skipDepth);
         } else if (token.name === 'endObject' || token.name === 'endArray') {
           skipDepth -= 1;
           if (skipDepth === 0) mode = 'top';
@@ -380,8 +391,11 @@ export function createManifestScanner(handlers: ManifestScanHandlers, options: M
   return {
     async write(chunk) {
       // StringDecoder holds a multi-byte character split across chunks.
-      const text = typeof chunk === 'string' ? chunk : decoder.write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
-      if (text.length > 0) await feed(tokenize(text));
+      for (let i = 0; i < chunk.length; i += MANIFEST_TOKEN_BATCH_SIZE) {
+        const end = i + MANIFEST_TOKEN_BATCH_SIZE;
+        const text = typeof chunk === 'string' ? chunk.slice(i, end) : decoder.write(chunk.subarray(i, end));
+        if (text.length > 0) await feed(tokenize(text));
+      }
     },
     finish() {
       if (finished) throw new Error('manifest scanner already finished');

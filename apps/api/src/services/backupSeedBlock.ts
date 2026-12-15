@@ -181,16 +181,17 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     sql`${backupSeedSeries.backupMode} IS NOT DISTINCT FROM ${job.backupMode}`,
     isNull(backupSeedSeries.closedAt),
   )).for('update');
-  // An unstamped job may start a first series, but cannot be adopted by
-  // one it bypassed at creation (e.g. a downgraded helper).
-  if (series && !job.seedSeriesId) return undefined;
   const fingerprints = seedFingerprints(input);
   if (job.seedSeriesId && job.seedSeriesId !== series?.id) throw new Error('base_unavailable');
   const layoutChanged = series && (series.layoutFingerprint !== fingerprints.layoutFingerprint ||
     series.storageIdentity !== storageIdentity);
+  // Creation leaves destination refusals unstamped. Only dispatch knows the
+  // actual layout. A change can start a fresh series, never join the one
+  // bypassed at creation or retry the same unsupported destination.
+  const retryDestination = series?.hold === 'unsupported_destination' && layoutChanged;
+  if (series && !job.seedSeriesId && (!retryDestination || series.pendingSnapshotDbId)) return undefined;
   const recovered = series && (series.hold === 'helper_downgraded' || series.hold === 'waiting_for_window' ||
-    (series.hold === 'paused' && series.holdReason === 'seeding_disabled') ||
-    (series.hold === 'unsupported_destination' && layoutChanged));
+    (series.hold === 'paused' && series.holdReason === 'seeding_disabled') || retryDestination);
   if (series && (series.pendingSnapshotDbId || (series.hold && !recovered))) throw new Error('seed_not_due');
   const policy = job.featureLinkId
     ? await (await import('./featureConfigResolver')).resolveBackupConfigForDevice(deviceId)
@@ -204,13 +205,17 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const close = backupWindowCloseAt(schedule, now, policy?.resolvedTimezone);
   const first = { ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
     priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
-  if (close && close <= now) {
-    if (job.seedSeriesId) throw new Error('seed_window_closed');
+  const windowClosed = close && close <= now;
+  if (windowClosed || (series?.nextEligibleAt && series.nextEligibleAt > now)) {
+    if (job.seedSeriesId) throw new Error(windowClosed ? 'seed_window_closed' : 'seed_not_due');
+    // Keep this run ordinary and let the monitor restart when due.
+    if (series && retryDestination) {
+      await tx.update(backupSeedSeries).set({hold: null, holdReason: null, updatedAt: now})
+        .where(eq(backupSeedSeries.id, series.id));
+    }
     return undefined;
   }
   if (!series) return first;
-
-  if (series.nextEligibleAt && series.nextEligibleAt > now) throw new Error('seed_not_due');
 
   // An ordinary backup can finish while seeding is disabled. Limit this to
   // completions since opening so a layout restart may still retry from zero.

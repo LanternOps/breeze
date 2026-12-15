@@ -424,8 +424,30 @@ export async function seedGraceDays(orgId: string, deviceId: string): Promise<nu
   return row?.days ?? 30;
 }
 
-// The closing transaction already released the hold. Retry delivery without
-// depending on a successor or holding any selection/series locks.
+// A concurrent compliance pass can still see the open series after the close
+// swept held events. Reconcile that unmarked insert on the next monitor pass.
+// Holds are device-wide. Leave restarts to the successor and successful backups
+// to resolveEvents. Recheck in UPDATE RETURNING so only one retry can claim it.
+// Only the event is locked, never a selection, snapshot or series.
+function pendingClosedSeedRelease() {
+  return sql`(e.details @> '{"seedReleasePending":true}'::jsonb or (
+    e.notification_held
+    and exists (
+      select 1 from backup_seed_series s
+      where s.org_id = e.org_id and s.device_id = e.device_id
+        and s.closed_at is not null and s.close_reason in ('base_lost', 'layout_changed')
+    )
+    and not exists (
+      select 1 from backup_seed_series s
+      where s.org_id = e.org_id and s.device_id = e.device_id and s.closed_at is null
+    )
+    and not exists (
+      select 1 from backup_jobs j
+      where j.org_id = e.org_id and j.device_id = e.device_id and j.status in ${RESTORABLE_BACKUP_JOB_STATUSES}
+    )
+  ))`;
+}
+
 export async function deliverClosedSeedBreaches() {
   const pending = await runWithSystemDbAccess(async () => {
     // Probe in primary-key order even after rollout is disabled.
@@ -434,9 +456,9 @@ export async function deliverClosedSeedBreaches() {
     `);
     if (!closed) return [];
     return db.execute<{id: string; orgId: string; deviceId: string}>(sql`
-      select id, org_id as "orgId", device_id as "deviceId" from backup_sla_events
+      select id, org_id as "orgId", device_id as "deviceId" from backup_sla_events e
       where resolved_at is null and device_id is not null and event_type = 'rpo_breach'
-        and details @> '{"seedReleasePending":true}'::jsonb
+        and ${pendingClosedSeedRelease()}
     `);
   });
   for (const row of pending) {
@@ -462,7 +484,7 @@ export async function releaseHeldSeedBreaches(orgId: string, deviceId: string, c
     from backup_sla_configs c
     where c.id = e.sla_config_id and c.org_id = e.org_id
       and e.org_id = ${orgId}::uuid and e.device_id = ${deviceId}::uuid
-      and ${closedEventId ? sql`e.id = ${closedEventId}::uuid and e.details @> '{"seedReleasePending":true}'::jsonb` : sql`e.notification_held`}
+      and ${closedEventId ? sql`e.id = ${closedEventId}::uuid and ${pendingClosedSeedRelease()}` : sql`e.notification_held`}
       and e.resolved_at is null and e.event_type = 'rpo_breach'
     returning e.id, e.sla_config_id as "slaConfigId", c.name as "slaConfigName",
       e.event_type as "eventType", e.details, c.alert_on_breach as "alertOnBreach"
