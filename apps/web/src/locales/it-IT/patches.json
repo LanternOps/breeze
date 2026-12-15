@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} in sospeso"
+      "outstanding": "{{count}} in sospeso",
+      "imagesBehind_one": "{{count}} immagine non aggiornata",
+      "imagesBehind_other": "{{count}} immagini non aggiornate"
     },
     "reboot": {
       "offlineTitle": "Il dispositivo è offline — questo riflette lo stato dell'OS all'ultimo check-in e potrebbe non essere aggiornato.",
@@ -166,6 +168,44 @@
       "range": "{{from}}–{{to}} di {{total}}",
       "previous": "Pagina precedente",
       "next": "Pagina successiva"
+    },
+    "quickFilters": {
+      "needsPatches": "Patch in sospeso",
+      "critical": "Critiche",
+      "failed": "Installazioni non riuscite",
+      "reboot": "Riavvio in sospeso",
+      "thirdParty": "Terze parti in sospeso",
+      "compliant": "Conformi"
+    },
+    "fields": {
+      "compliant": "Conforme alle patch",
+      "pending": "Patch in sospeso",
+      "approved": "Patch approvate",
+      "awaitingApproval": "Patch in attesa di approvazione",
+      "failed": "Installazioni patch non riuscite",
+      "os": "Patch OS",
+      "thirdParty": "Patch di terze parti",
+      "critical": "Patch critiche",
+      "important": "Patch importanti",
+      "staleImages": "Immagini container non aggiornate",
+      "lastActivity": "Ultima attività patch",
+      "lastInstalledAt": "Ultima installazione patch",
+      "lastScannedAt": "Ultima scansione patch"
+    },
+    "install": {
+      "queued_one": "Installazione patch messa in coda su {{count}} dispositivo.",
+      "queued_other": "Installazione patch messa in coda su {{count}} dispositivi.",
+      "skippedNoApproved": "{{count}} saltati: nessuna patch approvata da installare",
+      "skippedUnavailable": "{{count}} saltati: non trovati o nessun accesso",
+      "skippedRemoved": "{{count}} saltati: rimossi da Breeze",
+      "ringNote": "Ogni dispositivo installa ciò che il suo anello di aggiornamento consente, quindi il job può ancora saltarne alcuni. Apri i risultati per vedere ogni dispositivo.",
+      "viewResults": "Visualizza risultati",
+      "viewResultsFor": "Visualizza risultati per {{org}}",
+      "dismiss": "Chiudi",
+      "failed": "Impossibile mettere in coda l’installazione delle patch",
+      "noneQueued": "Nulla è stato messo in coda: nessuna patch approvata da installare sui dispositivi selezionati",
+      "notStarted": "{{count}} job patch su {{total}} sono stati creati ma non ancora avviati. Breeze riprova automaticamente.",
+      "nothingApproved": "Nessuna patch approvata da installare"
     }
   },
   "patchInstallHistory": {

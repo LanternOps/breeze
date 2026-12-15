@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "Okay",
-      "outstanding": "{{count}} ausstehend"
+      "outstanding": "{{count}} ausstehend",
+      "imagesBehind_one": "{{count}} veraltetes Image",
+      "imagesBehind_other": "{{count}} veraltete Images"
     },
     "reboot": {
       "offlineTitle": "Das Gerät ist offline – dies entspricht dem Betriebssystemstatus bei der letzten Rückmeldung und ist möglicherweise veraltet.",
@@ -166,6 +168,44 @@
       "range": "{{from}}–{{to}} von {{total}}",
       "previous": "Vorherige Seite",
       "next": "Nächste Seite"
+    },
+    "quickFilters": {
+      "needsPatches": "Ausstehende Patches",
+      "critical": "Kritisch",
+      "failed": "Fehlgeschlagene Installationen",
+      "reboot": "Ausstehender Neustart",
+      "thirdParty": "Ausstehende Drittanbieter-Patches",
+      "compliant": "Konform"
+    },
+    "fields": {
+      "compliant": "Patch-konform",
+      "pending": "Ausstehende Patches",
+      "approved": "Freigegebene Patches",
+      "awaitingApproval": "Patches mit ausstehender Freigabe",
+      "failed": "Fehlgeschlagene Patch-Installationen",
+      "os": "OS-Patches",
+      "thirdParty": "Drittanbieter-Patches",
+      "critical": "Kritische Patches",
+      "important": "Wichtige Patches",
+      "staleImages": "Veraltete Container-Images",
+      "lastActivity": "Letzte Patch-Aktivität",
+      "lastInstalledAt": "Letzte Patch-Installation",
+      "lastScannedAt": "Letzter Patch-Scan"
+    },
+    "install": {
+      "queued_one": "Patch-Installation auf {{count}} Gerät in die Warteschlange eingereiht.",
+      "queued_other": "Patch-Installation auf {{count}} Geräten in die Warteschlange eingereiht.",
+      "skippedNoApproved": "{{count}} übersprungen: keine freigegebenen Patches zu installieren",
+      "skippedUnavailable": "{{count}} übersprungen: nicht gefunden oder kein Zugriff",
+      "skippedRemoved": "{{count}} übersprungen: aus Breeze entfernt",
+      "ringNote": "Jedes Gerät installiert, was sein Update-Ring zulässt; der Job kann daher noch Geräte überspringen. Öffnen Sie die Ergebnisse, um jedes Gerät zu sehen.",
+      "viewResults": "Ergebnisse anzeigen",
+      "viewResultsFor": "Ergebnisse für {{org}} anzeigen",
+      "dismiss": "Schließen",
+      "failed": "Die Patch-Installation konnte nicht in die Warteschlange eingereiht werden",
+      "noneQueued": "Nichts eingereiht: Auf den ausgewählten Geräten gibt es keine freigegebenen Patches zu installieren",
+      "notStarted": "{{count}} von {{total}} Patch-Jobs wurden erstellt, aber noch nicht gestartet. Breeze versucht es automatisch erneut.",
+      "nothingApproved": "Keine freigegebenen Patches zu installieren"
     }
   },
   "patchInstallHistory": {

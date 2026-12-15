@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} pendentes"
+      "outstanding": "{{count}} pendentes",
+      "imagesBehind_one": "{{count}} imagem desatualizada",
+      "imagesBehind_other": "{{count}} imagens desatualizadas"
     },
     "reboot": {
       "offlineTitle": "O dispositivo está offline — isso reflete o estado do SO no último check-in e pode estar desatualizado.",
@@ -166,6 +168,44 @@
       "range": "{{from}}–{{to}} de {{total}}",
       "previous": "Página anterior",
       "next": "Próxima página"
+    },
+    "quickFilters": {
+      "needsPatches": "Patches pendentes",
+      "critical": "Críticos",
+      "failed": "Instalações com falha",
+      "reboot": "Reinicialização pendente",
+      "thirdParty": "Pendentes de terceiros",
+      "compliant": "Em conformidade"
+    },
+    "fields": {
+      "compliant": "Em conformidade com patches",
+      "pending": "Patches pendentes",
+      "approved": "Patches aprovados",
+      "awaitingApproval": "Patches aguardando aprovação",
+      "failed": "Instalações de patches com falha",
+      "os": "Patches do SO",
+      "thirdParty": "Patches de terceiros",
+      "critical": "Patches críticos",
+      "important": "Patches importantes",
+      "staleImages": "Imagens de contêiner desatualizadas",
+      "lastActivity": "Última atividade de patches",
+      "lastInstalledAt": "Última instalação de patches",
+      "lastScannedAt": "Última verificação de patches"
+    },
+    "install": {
+      "queued_one": "Instalação de patches enfileirada em {{count}} dispositivo.",
+      "queued_other": "Instalação de patches enfileirada em {{count}} dispositivos.",
+      "skippedNoApproved": "{{count}} ignorados: nenhum patch aprovado para instalar",
+      "skippedUnavailable": "{{count}} ignorados: não encontrados ou sem acesso",
+      "skippedRemoved": "{{count}} ignorados: removidos do Breeze",
+      "ringNote": "Cada dispositivo instala o que o seu anel de atualização permite, então o trabalho ainda pode ignorar alguns. Abra os resultados para ver cada dispositivo.",
+      "viewResults": "Ver resultados",
+      "viewResultsFor": "Ver resultados de {{org}}",
+      "dismiss": "Dispensar",
+      "failed": "Falha ao enfileirar a instalação de patches",
+      "noneQueued": "Nada foi enfileirado: nenhum patch aprovado para instalar nos dispositivos selecionados",
+      "notStarted": "{{count}} de {{total}} trabalhos de patches foram criados, mas ainda não iniciados. O Breeze tenta de novo automaticamente.",
+      "nothingApproved": "Nenhum patch aprovado para instalar"
     }
   },
   "patchInstallHistory": {

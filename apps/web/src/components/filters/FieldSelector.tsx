@@ -20,7 +20,8 @@ const CATEGORY_LABELS: Record<FilterFieldCategory, string> = {
   software: 'Software',
   hierarchy: 'Hierarchy',
   custom: 'Custom Fields',
-  computed: 'Computed'
+  computed: 'Computed',
+  patches: 'Patches'
 };
 
 const CATEGORY_ORDER: FilterFieldCategory[] = [
@@ -32,7 +33,8 @@ const CATEGORY_ORDER: FilterFieldCategory[] = [
   'software',
   'hierarchy',
   'custom',
-  'computed'
+  'computed',
+  'patches'
 ];
 
 export function FieldSelector({

@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} exceptionnel"
+      "outstanding": "{{count}} exceptionnel",
+      "imagesBehind_one": "{{count}} image en retard",
+      "imagesBehind_other": "{{count}} images en retard"
     },
     "reboot": {
       "offlineTitle": "L’appareil est hors ligne — cela reflète l’état du système d’exploitation lors de son dernier check-in et peut être obsolète.",
@@ -166,6 +168,44 @@
       "range": "{{from}}–{{to}} sur {{total}}",
       "previous": "Page précédente",
       "next": "Page suivante"
+    },
+    "quickFilters": {
+      "needsPatches": "Correctifs en attente",
+      "critical": "Critique",
+      "failed": "Installations échouées",
+      "reboot": "Redémarrage en attente",
+      "thirdParty": "En attente de tiers",
+      "compliant": "Conforme"
+    },
+    "fields": {
+      "compliant": "Conforme aux correctifs",
+      "pending": "Correctifs en attente",
+      "approved": "Correctifs approuvés",
+      "awaitingApproval": "Correctifs en attente d’approbation",
+      "failed": "Installations de correctifs échouées",
+      "os": "Correctifs du système d’exploitation",
+      "thirdParty": "Correctifs de tiers",
+      "critical": "Correctifs critiques",
+      "important": "Correctifs importants",
+      "staleImages": "Images de conteneur en retard",
+      "lastActivity": "Dernière activité de correctifs",
+      "lastInstalledAt": "Dernière installation de correctifs",
+      "lastScannedAt": "Dernière analyse de correctifs"
+    },
+    "install": {
+      "queued_one": "Installation des correctifs en file d’attente sur {{count}} appareil.",
+      "queued_other": "Installation des correctifs en file d’attente sur {{count}} appareils.",
+      "skippedNoApproved": "{{count}} ignorés : aucun correctif approuvé à installer",
+      "skippedUnavailable": "{{count}} ignorés : introuvables ou sans accès",
+      "skippedRemoved": "{{count}} ignorés : retirés de Breeze",
+      "ringNote": "Chaque appareil installe ce que permet son anneau de mise à jour; la tâche peut donc encore en ignorer certains. Ouvrez les résultats pour voir chaque appareil.",
+      "viewResults": "Voir les résultats",
+      "viewResultsFor": "Voir les résultats pour {{org}}",
+      "dismiss": "Fermer",
+      "failed": "Impossible de mettre l’installation des correctifs en file d’attente",
+      "noneQueued": "Rien n’a été mis en file d’attente : aucun correctif approuvé à installer sur les appareils sélectionnés",
+      "notStarted": "{{count}} tâches de correctifs sur {{total}} ont été créées, mais pas encore démarrées. Breeze réessaie automatiquement.",
+      "nothingApproved": "Aucun correctif approuvé à installer"
     }
   },
   "patchInstallHistory": {

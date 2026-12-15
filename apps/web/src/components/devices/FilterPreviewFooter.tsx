@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { NO_VALUE_OPERATORS } from './filterMigration';
+import { useFilterFieldLookup } from './pageFilterFields';
 
 function isGroup(c: FilterCondition | FilterConditionGroup): c is FilterConditionGroup {
   return Array.isArray((c as FilterConditionGroup).conditions);
@@ -60,8 +61,11 @@ export interface FilterPreviewFooterProps {
   group: FilterConditionGroup | null;
 }
 
-export function FilterPreviewFooter({ group }: FilterPreviewFooterProps) {
+export function FilterPreviewFooter({ group: requested }: FilterPreviewFooterProps) {
   const { t } = useTranslation('devices');
+  // The preview endpoint reads the catalog only; a filter on a field of this
+  // list's own gets no count (the list itself shows its total).
+  const group = useFilterFieldLookup().usesPageFields(requested) ? null : requested;
   const [count, setCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [skipped, setSkipped] = useState(false);

@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} pendientes"
+      "outstanding": "{{count}} pendientes",
+      "imagesBehind_one": "{{count}} imagen desactualizada",
+      "imagesBehind_other": "{{count}} imágenes desactualizadas"
     },
     "reboot": {
       "offlineTitle": "El dispositivo está fuera de línea: esto refleja el estado de OS en su último registro y puede estar obsoleto.",
@@ -166,6 +168,44 @@
       "range": "{{from}}–{{to}} de {{total}}",
       "previous": "Página anterior",
       "next": "Página siguiente"
+    },
+    "quickFilters": {
+      "needsPatches": "Parches pendientes",
+      "critical": "Crítico",
+      "failed": "Instalaciones fallidas",
+      "reboot": "Reinicio pendiente",
+      "thirdParty": "Pendiente de terceros",
+      "compliant": "Cumple"
+    },
+    "fields": {
+      "compliant": "Cumple con los parches",
+      "pending": "Parches pendientes",
+      "approved": "Parches aprobados",
+      "awaitingApproval": "Parches pendientes de aprobación",
+      "failed": "Instalaciones de parches fallidas",
+      "os": "Parches del SO",
+      "thirdParty": "Parches de terceros",
+      "critical": "Parches críticos",
+      "important": "Parches importantes",
+      "staleImages": "Imágenes de contenedor desactualizadas",
+      "lastActivity": "Última actividad de parches",
+      "lastInstalledAt": "Última instalación de parches",
+      "lastScannedAt": "Último escaneo de parches"
+    },
+    "install": {
+      "queued_one": "Instalación de parches en cola en {{count}} dispositivo.",
+      "queued_other": "Instalación de parches en cola en {{count}} dispositivos.",
+      "skippedNoApproved": "{{count}} omitidos: no hay parches aprobados para instalar",
+      "skippedUnavailable": "{{count}} omitidos: no encontrados o sin acceso",
+      "skippedRemoved": "{{count}} omitidos: eliminados de Breeze",
+      "ringNote": "Cada dispositivo instala lo que permite su anillo de actualización, por lo que el trabajo aún puede omitir algunos. Abra los resultados para ver cada dispositivo.",
+      "viewResults": "Ver resultados",
+      "viewResultsFor": "Ver resultados de {{org}}",
+      "dismiss": "Descartar",
+      "failed": "No se pudo poner en cola la instalación de parches",
+      "noneQueued": "No se puso nada en cola: no hay parches aprobados para instalar en los dispositivos seleccionados",
+      "notStarted": "{{count}} de {{total}} trabajos de parches se crearon, pero aún no se iniciaron. Breeze los reintenta automáticamente.",
+      "nothingApproved": "No hay parches aprobados para instalar"
     }
   },
   "patchInstallHistory": {

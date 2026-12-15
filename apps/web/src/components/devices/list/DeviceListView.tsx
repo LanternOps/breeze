@@ -36,6 +36,7 @@ import type {
   DeviceListQuery,
   DeviceRowClass,
   FilterConditionGroup,
+  FilterFieldDefinition,
 } from '@breeze/shared';
 import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
@@ -59,7 +60,8 @@ import { URL_CHANGE_EVENT, replaceUrl } from '../../../lib/replaceUrl';
 import { useAuthStore } from '../../../stores/auth';
 import { useCustomFieldDefinitionsStore } from '../../../stores/customFieldDefinitions';
 import { DeviceClassSegment } from '../DeviceClassSegment';
-import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from '../DeviceFilterToolbar';
+import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
+import { PageFilterFieldsContext } from '../pageFilterFields';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
 import { buildDeviceActions, devicePageActionPermission, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
@@ -149,8 +151,21 @@ export interface DeviceListViewProps {
   staticRows?: DeviceRow[];
   /** Projections read with each page (`software`); the preset's and the extra columns' fields need them. */
   include?: DeviceListQuery['include'];
-  /** Columns the page adds to the standard set, after the standard ones. */
+  /**
+   * Columns the page adds to the standard set, after the standard ones. One
+   * with a standard column's id takes that column's place.
+   */
   extraColumns?: ListColumn<DeviceRow>[];
+  /** The order until the user picks one; the server's natural order when absent. */
+  defaultSort?: NonNullable<DeviceListQuery['sort']>;
+  /**
+   * Filter fields of the projections in `include`, offered beside the catalog's.
+   * Only this list can read them: a filter that uses one is neither previewed
+   * nor saved as a device group.
+   */
+  filterFields?: readonly FilterFieldDefinition[];
+  /** The page's one-click filters, in place of the standard ones. */
+  quickFilters?: readonly QuickFilter[];
   /** One handler per action the page supports; an action without one is left out. */
   handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>>;
   /**
@@ -195,6 +210,8 @@ export interface DeviceListViewProps {
   onAccessDenied?: (denied: boolean) => void;
   testId?: string;
 }
+
+const NO_FILTER_FIELDS: readonly FilterFieldDefinition[] = [];
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -294,6 +311,9 @@ export function DeviceListView(props: DeviceListViewProps) {
     includeDecommissioned = false,
     include,
     extraColumns,
+    defaultSort,
+    filterFields = NO_FILTER_FIELDS,
+    quickFilters,
     staticRows,
     toolbarOptions,
     toolbarEnd,
@@ -375,6 +395,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   // The query, total and row ids of the page shown, for the CSV export.
   const [shownPage, setShownPage] = useState<{ query: DeviceListQuery; total: number | null; rowIds: string[] } | null>(null);
   const presetFilter = preset?.filter ?? null;
+  const sourceKey = JSON.stringify([include ?? null, presetFilter]);
   // Stable across renders while the ids are the same, so the source is not rebuilt.
   const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
   const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
@@ -430,7 +451,11 @@ export function DeviceListView(props: DeviceListViewProps) {
   const orgScoped = context.scope === 'org';
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
-    const all = extraColumns ? [...deviceColumns, ...extraColumns] : deviceColumns;
+    const own = new Map(extraColumns?.map((col) => [col.id, col]));
+    const standardIds = new Set(deviceColumns.map((col) => col.id));
+    const all = extraColumns
+      ? [...deviceColumns.map((col) => own.get(col.id) ?? col), ...extraColumns.filter((col) => !standardIds.has(col.id))]
+      : deviceColumns;
     // Static rows carry only the page's fields: offer only its columns.
     const offered = staticRows
       ? all.filter((col) => defaultColumns.includes(col.id) || extraColumns?.some((extra) => extra.id === col.id))
@@ -738,6 +763,7 @@ export function DeviceListView(props: DeviceListViewProps) {
           listFilters={{ search: api.search }}
           onListFiltersChange={(next) => api.setSearch(next.search)}
           hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
+          quickFilters={quickFilters}
           {...toolbarOptions}
         />
       </div>
@@ -771,7 +797,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   if (!ready) return null;
 
   return (
-    <>
+    <PageFilterFieldsContext.Provider value={filterFields}>
     {startChat.dialog}
     <ObjectList<DeviceRow, DeviceListQuery>
       key={`${refreshKey}:${reloadKey}`}
@@ -789,6 +815,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}
       states={emptyState ? { empty: emptyState } : undefined}
+      defaultSort={defaultSort}
+      sourceKey={sourceKey}
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}
       liveRow={liveRow}
@@ -832,6 +860,6 @@ export function DeviceListView(props: DeviceListViewProps) {
         testId={`${testId}-matching`}
       />
     )}
-    </>
+    </PageFilterFieldsContext.Provider>
   );
 }

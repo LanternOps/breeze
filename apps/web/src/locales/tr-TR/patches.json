@@ -131,7 +131,9 @@
     },
     "status": {
       "ok": "Tamam",
-      "outstanding": "{{count}} olağanüstü"
+      "outstanding": "{{count}} olağanüstü",
+      "imagesBehind_one": "{{count}} güncel olmayan imaj",
+      "imagesBehind_other": "{{count}} güncel olmayan imaj"
     },
     "reboot": {
       "offlineTitle": "Cihaz çevrimdışı — bu, son check-in sırasındaki işletim sistemi durumunu yansıtır ve eski olabilir.",
@@ -157,15 +159,53 @@
       "title": "Filo işlemini onaylayın",
       "selectedOrganization": "seçilen kuruluş",
       "scanAction": "Yamaları tarayın",
-      "installAction": "Yamaları yükleyin\n__BREEZE_TOKEN_2__ içindeki __BREEZE_TOKEN_1__ cihazında ",
-      "messageOne": "{{action}}?\n{{org}} içindeki {{count}} cihazlarda ",
-      "messageMany": "{{action}}?\n{{org}} kuruluşlardaki {{count}} cihazlarda ",
+      "installAction": "Yamaları yükleyin",
+      "messageOne": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
+      "messageMany": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
       "messageMultiOrg": "{{action}}, {{orgNames}} dahil {{orgCount}} kuruluşta bulunan {{count}} cihazda uygulansın mı?"
     },
     "pager": {
       "range": "{{from}}–{{to}} / {{total}}",
       "previous": "Önceki sayfa",
       "next": "Sonraki sayfa"
+    },
+    "quickFilters": {
+      "needsPatches": "Bekleyen Yamalar",
+      "critical": "Kritik",
+      "failed": "Başarısız Kurulumlar",
+      "reboot": "Yeniden Başlatma Bekleniyor",
+      "thirdParty": "3. Taraf Beklemede",
+      "compliant": "Uyumlu"
+    },
+    "fields": {
+      "compliant": "Yama uyumlu",
+      "pending": "Bekleyen yamalar",
+      "approved": "Onaylanan yamalar",
+      "awaitingApproval": "Onay bekleyen yamalar",
+      "failed": "Başarısız yama kurulumları",
+      "os": "İşletim sistemi yamaları",
+      "thirdParty": "3. taraf yamalar",
+      "critical": "Kritik yamalar",
+      "important": "Önemli yamalar",
+      "staleImages": "Güncel olmayan konteyner imajları",
+      "lastActivity": "Son yama etkinliği",
+      "lastInstalledAt": "Son yama kurulumu",
+      "lastScannedAt": "Son yama taraması"
+    },
+    "install": {
+      "queued_one": "Yama kurulumu {{count}} cihazda sıraya alındı.",
+      "queued_other": "Yama kurulumu {{count}} cihazda sıraya alındı.",
+      "skippedNoApproved": "{{count}} atlandı: kurulacak onaylı yama yok",
+      "skippedUnavailable": "{{count}} atlandı: bulunamadı veya erişim yok",
+      "skippedRemoved": "{{count}} atlandı: Breeze’den kaldırıldı",
+      "ringNote": "Her cihaz, güncelleme halkasının izin verdiğini kurar; bu nedenle iş bazı cihazları yine de atlayabilir. Her cihazı görmek için sonuçları açın.",
+      "viewResults": "Sonuçları görüntüle",
+      "viewResultsFor": "{{org}} için sonuçları görüntüle",
+      "dismiss": "Kapat",
+      "failed": "Yama kurulumu sıraya alınamadı",
+      "noneQueued": "Hiçbir şey sıraya alınmadı: seçilen cihazlarda kurulacak onaylı yama yok",
+      "notStarted": "{{total}} yama işinden {{count}} tanesi oluşturuldu ancak henüz başlatılmadı. Breeze otomatik olarak yeniden dener.",
+      "nothingApproved": "Kurulacak onaylı yama yok"
     }
   },
   "patchInstallHistory": {
