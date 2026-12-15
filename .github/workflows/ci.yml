@@ -2669,7 +2669,7 @@ jobs:
   test-agent-windows:
     name: Test Agent (Windows)
     runs-on: windows-latest
-    needs: [lint, changes]
+    needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
     timeout-minutes: 20
     steps:
