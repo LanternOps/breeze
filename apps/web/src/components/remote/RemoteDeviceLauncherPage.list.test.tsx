@@ -72,6 +72,18 @@ describe('RemoteDeviceLauncherPage on the shared device list (device_list_v2 on)
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith(`/remote/files/${uuid(1)}`));
   });
 
+  it('a manual or network row has no launch action', async () => {
+    serveDeviceList(fetchMock, () => ({
+      rows: [summary(1), summary(2, { class: 'manual', rowId: `manual:${uuid(2)}` }), summary(3, { class: 'network', rowId: `network:${uuid(3)}` })],
+      total: 3,
+    }));
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    await screen.findAllByTestId(`remote-launcher-list-inline-open-terminal-agent:${uuid(1)}`);
+    expect(screen.queryAllByTestId(`remote-launcher-list-inline-open-terminal-manual:${uuid(2)}`)).toHaveLength(0);
+    expect(screen.queryAllByTestId(`remote-launcher-list-inline-open-terminal-network:${uuid(3)}`)).toHaveLength(0);
+  });
+
   it('with no online device it says so and links to the device list', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [], total: 0 }));
     render(<RemoteDeviceLauncherPage mode="terminal" />);

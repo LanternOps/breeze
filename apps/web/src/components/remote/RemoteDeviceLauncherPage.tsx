@@ -69,9 +69,13 @@ function LauncherDeviceList({ mode }: RemoteDeviceLauncherPageProps) {
         id: actionId,
         label: t(/* i18n-dynamic */ config.actionLabelKey),
         appliesTo: () => true,
+        // Only agent devices have sessions; a manual or network asset has no launch action.
+        visibleFor: (row) => row.class === 'agent',
         run: async (targets) => {
           if (targets.mode !== 'ids' || targets.ids.length !== 1) return;
-          const deviceId = targets.ids[0]!.split(':').slice(1).join(':');
+          const rowId = targets.ids[0]!;
+          if (!rowId.startsWith('agent:')) return;
+          const deviceId = rowId.slice('agent:'.length);
           await navigateTo(`${config.pathPrefix}/${deviceId}`);
         },
         surfaces: ['row'],
