@@ -154,7 +154,7 @@ import { helperInstallIssueKey, helperInstalledDespiteIssue } from "./promptRend
 import { useTranslation } from "react-i18next";
 import { useReviewList } from "./admissions/useReviewList";
 import { useAdmissionFilter } from "./admissions/useAdmissionFilter";
-import { AdmissionReviewBar } from "./admissions/AdmissionReviewBar";
+import { AdmissionReviewBar, AllOrgsReviewNote } from "./admissions/AdmissionReviewBar";
 import { AdmissionCell } from "./admissions/AdmissionCell";
 import { AdmissionBulkActions } from "./admissions/AdmissionBulkActions";
 import "../../lib/i18n";
@@ -1245,15 +1245,29 @@ export default function DeviceList({
     setVisibleColumns(new Set(cols.filter((c) => c.visible).map((c) => c.id)));
   };
 
+  // Fleet (All-organizations) view: only then does the Organization column
+  // carry information — in single-org scope it would repeat the header's org
+  // on every row, so it disappears from the table and the column picker.
+  // The hook call stays UNCONDITIONAL even when `forceSingleOrg` already
+  // decides the answer — hooks must run in the same order on every render,
+  // so gating this call behind an `if (!forceSingleOrg)` would violate the
+  // rules of hooks regardless of whether the prop's value ever changes.
+  const fleetFromStore = useOrgStore((s) => !s.currentOrgId && s.allOrgs);
+  const isFleetView = !forceSingleOrg && fleetFromStore;
+
   // A reviewed group's review list (#13824 A3b): its admission filter swaps the
   // id set, so a device proposed for removal still shows after it left the members.
-  const review = useReviewList(advancedFilter ?? null, groups);
-  const [admissionFilter, setAdmissionFilter] = useAdmissionFilter({
+  const review = useReviewList(advancedFilter ?? null, groups, isFleetView);
+  const [admissionFilter, admissionOrg, setAdmissionFilter] = useAdmissionFilter({
     groupChosen: review.groupChosen,
     active: review.active,
     reviewKnown: review.verdictKnown,
   });
-  const rowFilterIds = review.active && admissionFilter ? review.idsByState[admissionFilter] : serverFilterIds;
+  const rowFilterIds = useMemo(() => {
+    if (!review.active || !admissionFilter) return serverFilterIds;
+    const ids = review.idsByState[admissionFilter];
+    return admissionOrg ? new Set([...ids].filter((id) => review.byId.get(id)?.orgId === admissionOrg)) : ids;
+  }, [review.active, review.idsByState, review.byId, admissionFilter, admissionOrg, serverFilterIds]);
   // An admission filter whose sets have not loaded (or failed to) says so in the
   // table instead of reading as "no matches".
   const reviewPending = review.active && admissionFilter !== null && !review.hasData;
@@ -1264,7 +1278,7 @@ export default function DeviceList({
   // NOT yank the user back to page 1, so `devices` is deliberately not a dep.
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, vpnFilter, serverFilterIds, admissionFilter]);
+  }, [query, vpnFilter, serverFilterIds, admissionFilter, admissionOrg]);
 
   // Every filter EXCEPT the hidden-by-default decommissioned rule. Split out
   // so the removed-hint counts (#2251/#5023) can be taken from the rows the
@@ -1603,16 +1617,6 @@ export default function DeviceList({
     selectablePageDevices.length > 0 &&
     selectablePageDevices.every((d) => selectedIds.has(d.id));
   const someSelected = selectablePageDevices.some((d) => selectedIds.has(d.id));
-
-  // Fleet (All-organizations) view: only then does the Organization column
-  // carry information — in single-org scope it would repeat the header's org
-  // on every row, so it disappears from the table and the column picker.
-  // The hook call stays UNCONDITIONAL even when `forceSingleOrg` already
-  // decides the answer — hooks must run in the same order on every render,
-  // so gating this call behind an `if (!forceSingleOrg)` would violate the
-  // rules of hooks regardless of whether the prop's value ever changes.
-  const fleetFromStore = useOrgStore((s) => !s.currentOrgId && s.allOrgs);
-  const isFleetView = !forceSingleOrg && fleetFromStore;
 
   // Which classes are actually on screen — drives the class-adaptive column
   // set below (a Network-only view has no use for OS/CPU/RAM; an agent-only
@@ -3340,8 +3344,9 @@ export default function DeviceList({
         </div>
 
       {review.active && (
-        <AdmissionReviewBar review={review} filter={admissionFilter} onFilter={setAdmissionFilter} />
+        <AdmissionReviewBar review={review} filter={admissionFilter} orgFilter={admissionOrg} onFilter={setAdmissionFilter} />
       )}
+      {review.needsAllOrgs && <AllOrgsReviewNote />}
 
       {selectedIds.size > 0 && (
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2">
@@ -3362,6 +3367,7 @@ export default function DeviceList({
           </span>
           {review.active && review.groupId && (
             <AdmissionBulkActions
+              key={review.groupId}
               groupId={review.groupId}
               groupName={review.groupName}
               groupRevision={review.groupRevision}

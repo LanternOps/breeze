@@ -5887,7 +5887,8 @@
       "truncated": "Seuls les premiers appareils de la liste de révision sont affichés ici. Les totaux ci-dessus les couvrent tous.",
       "loading": "Chargement de la liste de révision…",
       "error": "Impossible de charger la liste de révision : {{message}}",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "selectAllOrgs": "Sélectionnez toutes les organisations pour examiner les appareils de ce groupe."
     }
   }
 }
