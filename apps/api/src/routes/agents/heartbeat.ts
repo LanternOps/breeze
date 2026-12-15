@@ -39,6 +39,7 @@ import {
   normalizeBackupIntegrityProtocolVersion,
   normalizeBackupWriteProtocolVersion,
   hypervCheckpointProtocolColumnWrite,
+  backupSeedProtocolColumnWrite,
 } from '../../services/backupHelperProtocols';
 import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
@@ -536,17 +537,19 @@ export function normalizeBackupReadProtocolVersion(value: unknown): 0 | 1 {
 /** Backup-helper protocols reported in the heartbeat, by device column. */
 const BACKUP_HELPER_CAPABILITY_FIELDS: ReadonlyArray<
   readonly [
-    BackupHelperCapability,
+    BackupHelperCapability | 'seed',
     | 'backupReadProtocolVersion'
     | 'backupIntegrityProtocolVersion'
     | 'backupWriteProtocolVersion'
-    | 'backupHypervCheckpointProtocolVersion',
+    | 'backupHypervCheckpointProtocolVersion'
+    | 'backupSeedProtocolVersion',
   ]
 > = [
   ['read', 'backupReadProtocolVersion'],
   ['integrity', 'backupIntegrityProtocolVersion'],
   ['write', 'backupWriteProtocolVersion'],
   ['hyperv_checkpoint', 'backupHypervCheckpointProtocolVersion'],
+  ['seed', 'backupSeedProtocolVersion'],
 ];
 
 // #5250 — the agent recomputes `checkedAt` (and, on macOS/Linux, the whole
@@ -1372,6 +1375,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     data.backupHypervCheckpointProtocolVersion,
   );
 
+  deviceUpdates.backupSeedProtocolVersion = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion);
+
   // #6449 — persist the edition-gate withhold on the device row so stranded
   // devices are visible in the UI (the log/Sentry above are once per process
   // for the whole fleet). Same predicate + same beat-payload inputs as the
@@ -1973,7 +1978,9 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         result: 'success',
         details: { capability, before, after },
       });
-      recordBackupCapabilityRegressed(capability);
+      // The metrics recorder has a fixed set of protocol labels. Seed drops
+      // are recorded by the per-device audit above.
+      if (capability !== 'seed') recordBackupCapabilityRegressed(capability);
       if (capability === 'read') {
         console.warn('[heartbeat] backup read protocol dropped; restore commands for this device are refused until its backup helper is updated', {
           deviceId: device.id,
@@ -2570,6 +2577,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // The checkpoint capability's null is carried through: a checkpoint
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
+    reportedBackupSeedProtocolVersion: backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,
     ),

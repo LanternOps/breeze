@@ -1218,6 +1218,14 @@ Per page:
   pass against the new list or are listed in the PR with a reason.
 - [ ] Implement; shrink each baseline the page leaves (Guard baselines per wave); PR §6 statement.
 
+`devices/UnassignedDevicesPage` uses the generic `ObjectList` with a `static` source fed by its own
+`GET /pre-assignment/devices`, not `DeviceListView` and `POST /devices/query` (owner ruling
+2026-12-14): the device list never shows parked devices, and the page keeps its own gates and
+assignment dialog. The page's assign actions are its row and bulk actions. The static source gains
+optional `loading`, `error` and `onRetry` (the page fetches the rows), a tick on a row that leaves
+a static source is dropped, and `ListToolbarApi.selection` lists ticked rows also when the list gives
+no row facts. With `device_list_v2` off the page keeps its table, as the other W5 pages do.
+
 ### Execution split and parallelism (W5)
 
 Every page is file-disjoint: all five in parallel, one agent each. **Sonnet** for
@@ -1616,6 +1624,10 @@ mount, **Opus** for any projection PR.
 6. **Projections may validate their arguments with one read** (`verifyArgs`, C2), folded into the
    existing first read, so a `patch` ring the caller cannot read is a 404 instead of an all-zero list.
    The request keeps at most three reads.
+7. **`devices/UnassignedDevicesPage` uses `ObjectList`, not `DeviceListView`** (spec Appendix B
+   group A; owner ruling 2026-12-14). Its rows are parked devices, which the device list never shows,
+   so the page keeps `GET /pre-assignment/devices` and its own gates and moves only the table onto
+   the generic list with a `static` source (W5).
 
 ## Not verified by this plan
 

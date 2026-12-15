@@ -9,11 +9,12 @@
  *   a column the class cannot sort by loses its sort control with the reason.
  * - A `preset` is a locked filter ANDed with the user's (preset first), shown
  *   as a chip, with an "Open in Devices" link that carries both.
- * - Actions are W2b's registry; `run` hands the page's handler the ticked rows.
- *   `pageActions` are added after the standard ones and cannot replace one. A
+ * - A
  *   page action whose id is a page-only bulk action id (`patch-scan`,
  *   `patch-install`) takes that id's limits from `DEVICE_BULK_ACTIONS` and
  *   resolves an "all matching" selection on the server like a standard action.
+ * - Actions are W2b's registry; `run` hands the page's handler the ticked rows.
+ *   `pageActions` are added after the standard ones and cannot replace one.
  * - Links and settings from the current Devices page carry over: the old hash
  *   keys are adopted before the first request and the new keys are written to
  *   the old ones too (C8); the old local column and page-size settings seed this
@@ -117,6 +118,11 @@ export interface DeviceListViewProps {
   /** Accessible name of the table; defaults to "Devices". */
   label?: string;
   context: DeviceListContext;
+  /**
+   * Groups the list is fixed to: only their members are listed (`scope.groupIds`),
+   * whatever group the URL names. A group's member list sets it.
+   */
+  scopeGroupIds?: readonly string[];
   /** A locked filter: ANDed with the user's filter and shown as a chip. */
   preset?: {
     filter: FilterConditionGroup;
@@ -265,6 +271,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     listId = DEVICES_LIST_ID,
     hashPrefix,
     context,
+    scopeGroupIds,
     preset,
     handlers: pageHandlers,
     pageActions,
@@ -290,9 +297,22 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // Old hash keys and old local settings are adopted before the list's first
   // render reads either (the list adopts the hash in its own layout effect).
+  // They belong to the two Devices lists only: another list (a group's members,
+  // several of them on one page) neither reads nor writes the old keys.
+  const legacyList = LEGACY_LIST_IDS.has(listId);
   const [ready, setReady] = useState(false);
   useIsomorphicLayoutEffect(() => {
-    adoptLegacyDeviceHash({ prefix: hashPrefix });
+    if (legacyList) adoptLegacyDeviceHash({ prefix: hashPrefix });
+    // A list fixed to groups ignores a group the URL names; drop it so the list
+    // does not count it as a filter of the user's ("no match", Clear filters).
+    if (scopeGroupIds?.length) {
+      const hash = window.location.hash;
+      const named = parseListHash(hash, { hashPrefix });
+      if (named.groupIds.length > 0) {
+        const next = writeListHash(hash, { ...named, groupIds: [] }, { hashPrefix });
+        replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+      }
+    }
     seedLegacyPreferences(useAuthStore.getState().user?.id, listId);
     setReady(true);
     // Once per mount: later hash changes are the list's own.
@@ -305,7 +325,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   useEffect(() => {
     if (!ready || typeof window === 'undefined') return undefined;
     const sync = () => {
-      const next = mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix });
+      const next = legacyList ? mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix }) : null;
       if (next !== null) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
       setListClass(listClassFromHash(window.location.hash, hashPrefix));
     };
@@ -316,7 +336,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       window.removeEventListener(URL_CHANGE_EVENT, sync);
       window.removeEventListener('hashchange', sync);
     };
-  }, [ready, hashPrefix]);
+  }, [ready, hashPrefix, legacyList]);
 
   // Rows the list has shown, by row id, so an action on ticked rows can hand
   // the page the rows themselves (a ticked row's page may be gone).
@@ -340,13 +360,16 @@ export function DeviceListView(props: DeviceListViewProps) {
   // The query, total and row ids of the page shown, for the CSV export.
   const [shownPage, setShownPage] = useState<{ query: DeviceListQuery; total: number | null; rowIds: string[] } | null>(null);
   const presetFilter = preset?.filter ?? null;
+  // Stable across renders while the ids are the same, so the source is not rebuilt.
+  const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
+  const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
     () => ({
       kind: 'server',
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
-        return withClassSort(toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned, include }));
+        return withClassSort(toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds }));
       },
       load: async (query, signal) => {
         const page = await loadDevicePage(query, signal);
@@ -371,7 +394,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned, include],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -500,7 +523,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     for (const id of handlerKey ? (handlerKey.split(',') as DeviceActionId[]) : []) wrapped[id] = wrap(id);
     const standard = buildDeviceActions({ t, can, handlers: wrapped, messagingEnabled });
     for (const action of standard) byId.set(action.id, action);
-    const taken = new Set(standard.map((a) => a.id));
+    const taken = new Set<string>(standard.map((a) => a.id));
     const extra = (pageActions ?? [])
       .filter((a) => {
         if (!taken.has(a.id)) return true;

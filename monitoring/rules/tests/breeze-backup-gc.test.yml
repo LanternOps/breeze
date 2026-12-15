@@ -1,0 +1,111 @@
+# promtool test rules monitoring/rules/tests/breeze-backup-gc.test.yml
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker-us",instance="a",outcome="blocked",reason="live_set_budget"}'
+        values: '0 1x430'
+      - series: 'breeze_backup_gc_units_total{job="breeze-api",instance="b",outcome="blocked",reason="manifest_unreadable"}'
+        values: '0 2x430'
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker",instance="c",outcome="swept",reason="none"}'
+        values: '0 3x430'
+      - series: 'breeze_backup_gc_units_total{job="other",instance="d",outcome="blocked",reason="cross_root"}'
+        values: '0 1x430'
+    alert_rule_test:
+      - alertname: BackupGcUnitBlocked
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: BackupGcUnitBlocked
+        eval_time: 6h
+        exp_alerts:
+          - exp_labels:
+              job: breeze-worker-us
+              reason: live_set_budget
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection blocked on breeze-worker-us"
+              description: "At least one backup sweep unit was blocked in the last 7 hours (live_set_budget). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+          - exp_labels:
+              job: breeze-api
+              reason: manifest_unreadable
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection blocked on breeze-api"
+              description: "At least one backup sweep unit was blocked in the last 7 hours (manifest_unreadable). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+      - alertname: BackupGcUnitBlocked
+        eval_time: 7h5m
+        exp_alerts: []
+
+  # Five-minute scrapes. Both counters advance every six hours for three
+  # days, then deferrals stop and the last increase ages out of the window.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker-us",instance="a",outcome="deferred",reason="fence_unresolved"}'
+        values: '0x71 1x71 2x71 3x71 4x71 5x71 6x71 7x71 8x71 9x71 10x71 11x71 12x324'
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker-us",instance="a",outcome="swept",reason="none"}'
+        values: '0x71 1x71 2x71 3x71 4x71 5x71 6x71 7x71 8x71 9x71 10x71 11x71 12x71 13x71 14x71 15x71 16x36'
+      - series: 'breeze_backup_gc_units_total{job="other",outcome="deferred",reason="fence_unresolved"}'
+        values: '0+1x1188'
+    alert_rule_test:
+      - alertname: BackupGcUnitDeferred
+        eval_time: 31h59m
+        exp_alerts: []
+      - alertname: BackupGcUnitDeferred
+        eval_time: 32h
+        exp_alerts: &worker_alert
+          - exp_labels:
+              job: breeze-worker-us
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection deferred on breeze-worker-us"
+              description: &deferred_description >-
+                Reclamation is halted on at least one storage identity behind an unresolved erasure fence.
+                Find the identity in the API/worker log and Sentry event by searching for
+                "[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred" or
+                "[BackupGC] Erasure-fenced snapshot has no single readable key root, all deletes on this identity deferred".
+                The deferral clears when the fenced snapshot's manifest becomes readable or the fence rows are fixed.
+      - alertname: BackupGcUnitDeferred
+        eval_time: 72h
+        exp_alerts: *worker_alert
+      - alertname: BackupGcUnitDeferred
+        eval_time: 97h50m
+        exp_alerts: *worker_alert
+      - alertname: BackupGcUnitDeferred
+        eval_time: 98h
+        exp_alerts: []
+
+  # One deferral at 5m. Keep scraping the unchanged counter through expiry.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker",outcome="deferred",reason="fence_unresolved"}'
+        values: '0 1x360'
+    alert_rule_test:
+      - alertname: BackupGcUnitDeferred
+        eval_time: 24h5m
+        exp_alerts: []
+      - alertname: BackupGcUnitDeferred
+        eval_time: 25h59m
+        exp_alerts: []
+      - alertname: BackupGcUnitDeferred
+        eval_time: 26h5m
+        exp_alerts: []
+
+  # Combined API deployment with daily cleanup.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-api",outcome="deferred",reason="fence_unresolved"}'
+        values: '0 1x287 2x287 3x287'
+    alert_rule_test:
+      - alertname: BackupGcUnitDeferred
+        eval_time: 48h5m
+        exp_alerts:
+          - exp_labels:
+              job: breeze-api
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection deferred on breeze-api"
+              description: *deferred_description

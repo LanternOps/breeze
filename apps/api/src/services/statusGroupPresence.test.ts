@@ -8,7 +8,10 @@ const { store, zsets, clock, fake, state, mockCaptureException, mockRunAfterDbCo
   const store = new Map<string, { value: string; expiresAt: number | null }>();
   const zsets = new Map<string, Map<string, number>>();
   const clock = { now: 1_000_000 };
-  const state = { failing: false, available: true, throwOnGet: false };
+  const state = {
+    failing: false, available: true, throwOnGet: false, nullExec: false,
+    betweenCommands: null as null | (() => Promise<unknown>),
+  };
   const live = (key: string) => {
     const entry = store.get(key);
     if (!entry) return null;
@@ -54,12 +57,28 @@ const { store, zsets, clock, fake, state, mockCaptureException, mockRunAfterDbCo
   };
   type Name = keyof typeof commands;
   /** pipeline()/multi(): queue calls, run them in order on exec(). */
-  const batch = () => {
+  /**
+   * pipeline(): commands run in order, but another client's commands may run
+   * between them (`state.betweenCommands`, fired once after the first one).
+   * multi(): all run together, nothing in between; `state.nullExec` makes
+   * EXEC answer null (an aborted transaction).
+   */
+  const batch = (atomic: boolean) => () => {
     const queued: Array<[Name, unknown[]]> = [];
     const proxy: Record<string, unknown> = {
       exec: async () => {
         guard();
-        return queued.map(([name, args]) => [null, (commands[name] as (...a: unknown[]) => unknown)(...args)]);
+        if (atomic && state.nullExec) return null;
+        const results: Array<[null, unknown]> = [];
+        for (const [index, [name, args]] of queued.entries()) {
+          results.push([null, (commands[name] as (...a: unknown[]) => unknown)(...args)]);
+          if (!atomic && index === 0 && state.betweenCommands) {
+            const hook = state.betweenCommands;
+            state.betweenCommands = null;
+            await hook();
+          }
+        }
+        return results;
       },
     };
     for (const name of Object.keys(commands) as Name[]) {
@@ -67,7 +86,7 @@ const { store, zsets, clock, fake, state, mockCaptureException, mockRunAfterDbCo
     }
     return proxy;
   };
-  const fake: Record<string, unknown> = { pipeline: vi.fn(batch), multi: vi.fn(batch) };
+  const fake: Record<string, unknown> = { pipeline: vi.fn(batch(false)), multi: vi.fn(batch(true)) };
   for (const name of Object.keys(commands) as Name[]) {
     fake[name] = vi.fn(async (...args: unknown[]) => { guard(); return (commands[name] as (...a: unknown[]) => unknown)(...args); });
   }
@@ -120,6 +139,8 @@ beforeEach(() => {
   state.failing = false;
   state.available = true;
   state.throwOnGet = false;
+  state.nullExec = false;
+  state.betweenCommands = null;
   vi.clearAllMocks();
   mockRunAfterDbContextExit.mockImplementation(() => undefined);
 });
@@ -221,6 +242,38 @@ describe('statusGroupPresence', () => {
       clock.now += IN_FLIGHT_TTL_MS + 1;
       await learnAbsent(ORG);
       expect(await statusGroupsKnownAbsent(ORG)).toBe(true);
+    });
+
+    it('a check whose read straddles the end of an evaluation does not believe the absence it made obsolete', async () => {
+      const end = await begin(ORG);
+      // Recorded under the generation the evaluation minted, while it is in flight.
+      await learnAbsent(ORG);
+      // The evaluation ends between the check's commands, if they can be split.
+      state.betweenCommands = end;
+      expect(await statusGroupsKnownAbsent(ORG)).toBe(false);
+      // An atomic read leaves no gap, so the end runs after the check instead.
+      if (state.betweenCommands) {
+        state.betweenCommands = null;
+        await end();
+      }
+      // Once it has ended, that absence is obsolete.
+      expect(await statusGroupsKnownAbsent(ORG)).toBe(false);
+    });
+
+    it('an aborted MULTI (null EXEC) is an error, never an empty success', async () => {
+      await learnAbsent(ORG);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      state.nullExec = true;
+      expect(await statusGroupsKnownAbsent(ORG)).toBe(false);
+      expect(await readStatusGroupPresence(ORG)).toBeNull();
+      const end = await begin(OTHER_ORG);
+      expect(mockCaptureException).toHaveBeenCalledTimes(1);
+      clock.now += 61_000; // past the per-message log throttle
+      await end();
+      expect(mockCaptureException).toHaveBeenCalledTimes(2);
+      warn.mockRestore();
+      error.mockRestore();
     });
 
     it('another organization is not affected', async () => {

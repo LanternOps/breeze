@@ -57,6 +57,7 @@ vi.mock('../services/unassignedPool/deliveryEligibility', async (importOriginal)
 }));
 
 vi.mock('../db', () => ({
+  withDbTransactionIfHeld: async (fn: () => Promise<unknown>) => fn(),
   db: mockDb,
   // Real-ish context wrapper: tracks depth around fn so the tests can assert
   // what runs inside the context vs after it closes. Unlike
