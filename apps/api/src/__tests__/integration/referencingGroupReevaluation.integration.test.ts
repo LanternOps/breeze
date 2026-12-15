@@ -228,7 +228,10 @@ describe('groups that reference a group follow its membership changes (#13918)',
     const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
     // A save of A (same rule, new revision) commits after the read phase,
     // before the job's export lock: the recheck finds A changed and evaluates
-    // A and the groups that reference it again, C deferred after R.
+    // A and the groups that reference it again, C deferred after R. The
+    // recheck defers C on its own (R is still to be written), so this passes
+    // without the walk moving C too: it pins that the moved C, already
+    // deferred when the recheck runs, still ends after R on this path.
     const realExportLock = ownership.acquireMembershipExportOrgLock;
     let stale = 0;
     vi.spyOn(ownership, 'acquireMembershipExportOrgLock').mockImplementation(async (lockedOrgId) => {
