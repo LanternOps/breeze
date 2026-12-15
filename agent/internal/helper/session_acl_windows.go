@@ -131,9 +131,10 @@ func closeUnlessOpenTo(dir, sid string) (ready bool, err error) {
 //
 // The old folder is moved away whole. Emptying it in place first would let such
 // a handle turn it into a link. The config is copied by content, because the
-// agent stores the branding nowhere else. On failure the old folder is put
-// back, closed, and the next write tries again; no one is granted access until
-// the old folder is gone.
+// agent stores the branding nowhere else; an agent killed between the two
+// folders loses it until the server's next heartbeat answer. On failure the old
+// folder is put back, closed, and the next write tries again. No one is granted
+// access until the old folder is gone.
 func replaceFolder(dir string) error {
 	retired := dir + retiredSuffix
 	if err := os.RemoveAll(retired); err != nil {
@@ -167,12 +168,13 @@ func replaceFolder(dir string) error {
 	return nil
 }
 
-// moveFolder renames a folder, waiting a moment for a scanner that has it or a
-// file in it open.
+// moveFolder renames a folder. One open file in it is enough to refuse that, so
+// it waits up to a second for a scanner to let go.
 func moveFolder(from, to string) error {
-	for try := 0; ; try++ {
+	const tries = 20
+	for try := 1; ; try++ {
 		err := os.Rename(from, to)
-		if err == nil || try == busyRetries ||
+		if err == nil || try == tries ||
 			!errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 			return err
 		}
@@ -181,8 +183,9 @@ func moveFolder(from, to string) error {
 }
 
 // createClosedFolder creates dir with its closed access list from the first
-// moment. An existing one is the agent's own, made by a write that started
-// while replaceFolder was running late: no one else can add to the folder above.
+// moment. One that already exists was made by writeSessionConfig while
+// replaceFolder was running late. Only SYSTEM and Administrators can add to the
+// folder above, whose access list it inherited; it gets its own here.
 func createClosedFolder(dir string) error {
 	sd, err := windows.SecurityDescriptorFromString(closedFolderSDDL)
 	if err != nil {

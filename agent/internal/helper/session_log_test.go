@@ -32,14 +32,14 @@ func TestApplyLogsAHeldFolderOncePerHold(t *testing.T) {
 		}
 		wantLogged(t, buf.String(), "level=ERROR", 0)
 		wantLogged(t, buf.String(), "settings not updated", 1)
-		wantLogged(t, buf.String(), "settings updated again", 0)
+		wantLogged(t, buf.String(), "settings written after earlier failures", 0)
 
 		close(held)
 		waitFolderFree(t, dir)
 		for range 2 {
 			apply(mgr, setDecision("s1", name))
 		}
-		wantLogged(t, buf.String(), "settings updated again", 1)
+		wantLogged(t, buf.String(), "settings written after earlier failures", 1)
 		wantBranding(t, mgr.sessions["1"].configPath, "s1", name)
 	}
 }

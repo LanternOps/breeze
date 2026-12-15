@@ -184,6 +184,11 @@ func TestWindowsSessionFolderTakesOwnership(t *testing.T) {
 	if owner := readSecurity(t, dir).owner; owner != user {
 		t.Fatalf("setup: owner = %s, want %s", owner, user)
 	}
+	// The folder itself changes hands before it is replaced.
+	if ready, err := closeUnlessOpenTo(dir, testUserSID); err != nil || ready {
+		t.Fatalf("ready = %v, err = %v", ready, err)
+	}
+	assertFolder(t, dir, closedFolderEntries())
 	if err := (windowsSessionACL{}).prepare(dir, testUserSID); err != nil {
 		t.Fatal(err)
 	}
@@ -287,6 +292,95 @@ func TestWindowsSessionFolderClosingDropsFolderStreams(t *testing.T) {
 	}
 	assertFolder(t, dir, closedFolderEntries())
 	assertSecurity(t, state.configPath, configEntries(""))
+}
+
+// A process of the previous user may still hold the folder open with the right
+// to add files. That handle must lead nowhere once the folder is handed over. A
+// folder left over from an interrupted handover is cleared on the way.
+func TestWindowsSessionFolderHandoverCutsOffOldHandles(t *testing.T) {
+	mgr, state, dir := windowsSession(t)
+	writeFor(t, mgr, state, processUserSID(t))
+	if err := os.MkdirAll(filepath.Join(dir+retiredSuffix, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old windows.Handle
+	asSessionUser(t, func() {
+		old, err = windows.CreateFile(name, windows.FILE_WRITE_DATA|windows.FILE_TRAVERSE, shareAll, nil,
+			windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	})
+	if err != nil {
+		t.Fatalf("setup: the user cannot open the folder: %v", err)
+	}
+	release := sync.OnceFunc(func() { _ = windows.CloseHandle(old) })
+	defer release()
+	if err := createThrough(old, "before.txt"); err != nil {
+		t.Fatalf("setup: the handle cannot add files: %v", err)
+	}
+
+	writeFor(t, mgr, state, testOtherUserSID)
+
+	_ = createThrough(old, "late.txt") // refused or not, it must not land here
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != sessionConfigName {
+		t.Errorf("new folder holds %v, want only the config", entries)
+	}
+	assertFolder(t, dir, openFolderEntries(testOtherUserSID))
+	release()
+	if _, err := os.Lstat(dir + retiredSuffix); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("old folder remains: %v", err)
+	}
+}
+
+// createThrough creates an empty file in the folder an open handle refers to.
+func createThrough(folder windows.Handle, name string) error {
+	objectName, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return err
+	}
+	attrs := windows.OBJECT_ATTRIBUTES{RootDirectory: folder, ObjectName: objectName, Attributes: windows.OBJ_CASE_INSENSITIVE}
+	attrs.Length = uint32(unsafe.Sizeof(attrs))
+	var (
+		h    windows.Handle
+		iosb windows.IO_STATUS_BLOCK
+	)
+	if err := windows.NtCreateFile(&h, windows.FILE_WRITE_DATA|windows.SYNCHRONIZE, &attrs, &iosb, nil, 0, shareAll,
+		windows.FILE_CREATE, windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_NON_DIRECTORY_FILE, 0, 0); err != nil {
+		return err
+	}
+	return windows.CloseHandle(h)
+}
+
+// A config its user holds open without sharing must not read as the agent's own
+// failure, which is logged as an error.
+func TestWindowsSessionHeldConfigIsNotAnAgentFailure(t *testing.T) {
+	mgr, state, _ := windowsSession(t)
+	writeFor(t, mgr, state, testUserSID)
+	name, err := windows.UTF16PtrFromString(state.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() { _ = windows.CloseHandle(h) })
+	defer release()
+	err = mgr.writeSessionConfig(state, helperConfigFixtureValue(), SessionInfo{Key: state.key})
+	if err == nil || !heldByAnotherProcess(err) {
+		t.Fatalf("err = %v, want one that counts as held", err)
+	}
+	if heldByAnotherProcess(windows.ERROR_ACCESS_DENIED) {
+		t.Error("access denied counts as held")
+	}
+	release()
+	writeFor(t, mgr, state, testUserSID)
 }
 
 // A folder that cannot be replaced stays closed with its config, nobody is

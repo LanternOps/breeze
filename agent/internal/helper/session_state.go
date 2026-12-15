@@ -145,7 +145,7 @@ func (s *sessionState) noteWriteWorked() {
 	if s.writeFailure == "" {
 		return
 	}
-	log.Info("Breeze Assist settings updated again after failed writes", "session", s.key, "failure", s.writeFailure)
+	log.Info("Breeze Assist settings written after earlier failures", "session", s.key, "failure", s.writeFailure)
 	s.writeFailure = ""
 }
 
