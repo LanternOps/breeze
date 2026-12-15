@@ -11,23 +11,51 @@
  * written, in reference order.
  *
  * Only the device organization's groups are added. A partner-wide group's
- * rule cannot reference a group (partnerGroupFilterRefusal), and an
- * organization group needs no lock beyond the organization's export lock,
- * which the write phase takes next; so the lock order of the job is unchanged.
+ * rule cannot reference a group (partnerGroupFilterRefusal).
+ *
+ * Keys (#13917). The job holds the shared (group, device org) key of every
+ * field candidate from before its read phase; an org group save holds the
+ * exclusive keys of the saved group and of every group that references it.
+ * A group added here must be held the same way, or a save of it can commit
+ * between the job's read of its rule and the job's commit, and the job then
+ * writes an answer from the replaced rule. The job learns of these groups only
+ * after its candidates' keys are held, so it cannot wait for theirs in key
+ * order: a save of A holding B's key while it waits for A's would deadlock
+ * with it. It therefore only TRIES their keys: a miss means a save holds one
+ * (or waits for one), and the job rolls back (ReferencingGroupBusyError) and
+ * is retried by its queue. A save that commits between this read and the key
+ * is seen by the write phase: under the export lock it reads every planned
+ * group again, these included, and evaluates the deferred groups from those
+ * rows (checkPlanUnderLock). A save that starts later waits for the job. No
+ * key is taken after the export lock: this runs before the write phase takes it.
+ *
+ * Load: groupMembership.ts loads this module, and many suites load that with
+ * partial mocks of the schema and drizzle, so nothing here reads a schema
+ * column, builds SQL or loads a module that does until it is called
+ * (deviceMembershipReferences.load.test.ts).
  */
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroups } from '../db/schema';
+import { tryAcquireGroupOrgMembershipLocksShared } from './deviceGroupOwnership';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
 import { orderByGroupReferences, type CandidateGroup, type DeviceMembershipPlan } from './deviceMembershipDiff';
-import { collectGroupRefs } from './groupFilterRefCollect';
-import { MAX_DEPENDENT_GROUP_WALK, referencingGroups } from './groupFilterRefs';
+import { collectGroupRefs, MAX_DEPENDENT_GROUP_WALK, referencingGroups } from './groupFilterRefCollect';
 
 /**
- * A rule with a `groupId` condition at any depth: a superset of the rules
- * `collectGroupRefs` finds references in, which then decides.
+ * A group the job reached through a reference is held exclusively by a
+ * writer (an org group save): the job rolls back with nothing written, and
+ * its queue retries it.
  */
-const REFERENCES_A_GROUP_SQL = sql`jsonb_path_exists(${deviceGroups.filterConditions}, 'lax $.** ? (@.field == "groupId")')`;
+export class ReferencingGroupBusyError extends Error {
+  constructor(public readonly deviceId: string, public readonly groupIds: readonly string[]) {
+    super(`device ${deviceId}: a group whose rule references a group this job changes is being saved `
+      + `(${groupIds.join(', ')}); the job is retried`);
+    this.name = 'ReferencingGroupBusyError';
+  }
+}
+
+interface ReferenceWalk { reached: string[]; rows: Map<string, CandidateGroup>; more: boolean }
 
 /**
  * The organization's dynamic groups that reference, directly or through other
@@ -35,13 +63,15 @@ const REFERENCES_A_GROUP_SQL = sql`jsonb_path_exists(${deviceGroups.filterCondit
  * (nearest first, cycles visited once) up to MAX_DEPENDENT_GROUP_WALK groups,
  * the bound a save uses for the referencing groups it re-evaluates.
  */
-async function referencingGroupsOf(plan: DeviceMembershipPlan): Promise<{ reached: string[]; rows: Map<string, CandidateGroup>; more: boolean }> {
+async function walkReferencingGroups(plan: DeviceMembershipPlan): Promise<ReferenceWalk> {
+  // A rule with a `groupId` condition at any depth: a superset of the rules
+  // collectGroupRefs finds references in, which then decides.
   const rows = await db.select({
     id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId, type: deviceGroups.type,
     siteId: deviceGroups.siteId, filterConditions: deviceGroups.filterConditions, filterRevision: deviceGroups.filterRevision,
   }).from(deviceGroups).where(and(
     eq(deviceGroups.orgId, plan.device.orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions),
-    REFERENCES_A_GROUP_SQL,
+    sql`jsonb_path_exists(${deviceGroups.filterConditions}, 'lax $.** ? (@.field == "groupId")')`,
   ));
   const rules = new Map(rows.filter((row) => isFilterConditionGroup(row.filterConditions)).map((row) => [row.id, row]));
   const referencedBy = referencingGroups(new Map([...rules.values()].map((row) => [row.id, collectGroupRefs(row.filterConditions)])));
@@ -61,14 +91,30 @@ async function referencingGroupsOf(plan: DeviceMembershipPlan): Promise<{ reache
 }
 
 /**
- * The plan with every group from referencingGroupsOf deferred: added to the
- * plan when it was not a candidate, and moved from the evaluated groups to the
- * deferred ones when it was (its answer was read before a membership it reads
- * was written). Call it only for a plan that changes membership; one read of
- * the organization's referencing rules, no lock.
+ * The walk, with the shared key of every group it reaches that is not one of
+ * the plan's groups (the job's candidates, whose keys it already holds): one
+ * key statement, only when there is such a group.
+ */
+async function walkUnderKeys(plan: DeviceMembershipPlan): Promise<ReferenceWalk> {
+  const walk = await walkReferencingGroups(plan);
+  const held = new Set(plan.groups.map((group) => group.id));
+  const missing = walk.reached.filter((id) => !held.has(id));
+  if (missing.length === 0) return walk;
+  const locked = await tryAcquireGroupOrgMembershipLocksShared(missing.map((groupId) => ({ groupId, orgId: plan.device.orgId })));
+  if (!locked) throw new ReferencingGroupBusyError(plan.device.id, missing);
+  return walk;
+}
+
+/**
+ * The plan with every group from the walk deferred: added to the plan when it
+ * was not a candidate, and moved from the evaluated groups to the deferred
+ * ones when it was (its answer was read before a membership it reads was
+ * written). Call it only for a plan that changes membership, before the write
+ * phase. Throws ReferencingGroupBusyError when a save holds the key of a group
+ * it reaches.
  */
 export async function deferReferencingGroups(plan: DeviceMembershipPlan): Promise<DeviceMembershipPlan> {
-  const { reached, rows, more } = await referencingGroupsOf(plan);
+  const { reached, rows, more } = await walkUnderKeys(plan);
   if (more) {
     console.warn(`[groupMembership] device ${plan.device.id} (org ${plan.device.orgId}): more than ${MAX_DEPENDENT_GROUP_WALK} `
       + `groups reference groups whose membership this job changes; the nearest ${MAX_DEPENDENT_GROUP_WALK} are re-evaluated, `

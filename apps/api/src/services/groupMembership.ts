@@ -577,6 +577,9 @@ export async function pruneGroupMembershipsOutsideSite(
  *    this job's candidates (#13917);
  * 3. the read phase: every candidate's filter and one membership read, with no
  *    export lock and no write, so jobs of one organization overlap here;
+ *    when it finds a change, the org's groups whose rules reference a changing
+ *    group join the plan, with their shared keys TRIED, never waited for; a
+ *    miss rolls the job back for a retry (deviceMembershipReferences.ts, #13918);
  * 4. only when some group's membership changes: this device org's export lock,
  *    BEFORE any membership row (the order org merge and moveDeviceOrgInTransaction
  *    use), a recheck of the device and the planned groups, and the set-based

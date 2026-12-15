@@ -26,6 +26,8 @@
  *      reference.
  *   8. Statement-count pin: a job that changes no membership issues the same
  *      statements whether or not a group references the field candidate.
+ * The keys a job holds for the groups it adds, and saves interleaved with it,
+ * are covered in deviceGroupSaveJobOrdering.integration.test.ts.
  */
 import './setup';
 
@@ -259,8 +261,11 @@ describe('groups that reference a group follow its membership changes (#13918)',
     const without = await count(false);
     const withReference = await count(true);
     expect(without.length).toBeGreaterThan(0);
-    // The same statements, and the groups are read once: by the field-candidate query.
+    // The same statements, and the groups are read twice: by the field-candidate
+    // query and by the refresh under the candidates' keys (#13917); never by
+    // the referencing-rule read, and no key beyond the candidates' is tried.
     expect(withReference).toEqual(without);
-    expect(withReference.filter((query) => query.includes('from "device_groups"'))).toHaveLength(1);
+    expect(withReference.filter((query) => query.includes('from "device_groups"'))).toHaveLength(2);
+    expect(withReference.filter((query) => query.includes('jsonb_path_exists') || query.includes('pg_try_advisory'))).toEqual([]);
   }, 30_000);
 });
