@@ -1,4 +1,5 @@
 import './setup';
+import { reconcileOrphanedBackupSnapshots } from '../../services/backupSnapshotReconcile';
 import { v4Fixture } from '../../services/backupManifestSource.testFixture';
 import * as rootedStorage from '../../services/backupRootedStorage';
 
@@ -17,6 +18,8 @@ import { eq, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
+  backupSeedSeries,
+  backupSnapshotFiles,
   backupJobs,
   backupSnapshots,
   backupSnapshotRetirements,
@@ -25,7 +28,7 @@ import {
   partners,
   sites,
 } from '../../db/schema';
-import { sweepUnreferencedBackupObjects } from '../../jobs/backupRetention';
+import { cleanupExpiredSnapshots, sweepUnreferencedBackupObjects } from '../../jobs/backupRetention';
 import { markReservationRetired } from '../../services/backupSnapshotIdReservations';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -1163,4 +1166,158 @@ runDb('a destination whose directory has not been created is skipped with a warn
   expect(result.skippedIdentities).toBeGreaterThan(0);
   expect(warnings.some((m) => m.includes('no API-side local storage directory'))).toBe(true);
   expect(sentryMocks.captureException).not.toHaveBeenCalled();
+});
+
+async function checkpointSeries(dir: string) {
+  const { orgId, configId, deviceId, identity: storageIdentity } = await seedOrgDeviceConfig(randomUUID(), dir);
+  const key = { orgId, configId, deviceId, storageIdentity };
+  const [series] = await db.insert(backupSeedSeries).values({
+    ...key, phase: 'seeding', layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+  }).returning();
+  const seedSeriesId = series!.id;
+  async function promote(snapshotId: string, seedOrdinal: number, baseSnapshotId: string | null,
+    paths: string[], dropped: number) {
+    const stamp = { ...key, snapshotId, seedSeriesId, seedOrdinal };
+    const [job] = await db.insert(backupJobs).values({
+      ...stamp, baseSnapshotId, status: 'checkpointed',
+      seedResult: { seedFilesDroppedByFilter: dropped, seedFilesDroppedDeleted: 0 },
+    }).returning();
+    const [row] = await db.insert(backupSnapshots).values({
+      ...stamp, jobId: job!.id, coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(),
+      fileIndexStatus: 'complete', fileCount: paths.length, captureEndedAt: new Date(Date.now() - 60_000),
+    }).returning();
+    await db.insert(backupSnapshotFiles).values(paths.map(sourcePath => ({
+      snapshotDbId: row!.id, sourcePath, backupPath: sourcePath,
+    })));
+    await db.update(backupSeedSeries).set({ baseSnapshotDbId: row!.id }).where(eq(backupSeedSeries.id, seedSeriesId));
+    return row!;
+  }
+  return { key, seedSeriesId, promote };
+}
+
+runDb.each(['exact', 'hashed'])('retiring a checkpoint preserves 95%% through its v4 successor (%s)', async (mode) => {
+  vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode);
+  const dir = await newDestinationDir();
+  const shared = Array.from({ length: 19 }, (_, i) => 'snapshots/C/files/' + i);
+  const c = [...shared, 'snapshots/C/files/only'];
+  const s = [...shared, 'snapshots/S/files/added'];
+  const orgId = await withSystemDbAccessContext(async () => {
+    const { key, promote } = await checkpointSeries(dir);
+    await promote('C', 1, null, c, 0);
+    await promote('S', 2, 'C', s, 1);
+    return key.orgId;
+  });
+  const age = 20 * 86_400_000;
+  const publish = async (id: string, paths: string[]) => {
+    const files = paths.map(backupPath => ({ sourcePath: backupPath, backupPath }));
+    const fixture = v4Fixture(id, Buffer.from(JSON.stringify({ id, coverageKind: 'seed_checkpoint', files })), files.length);
+    const root = 'snapshots/' + id + '/manifest.json';
+    for (const [key, bytes] of fixture.segments) await writeAged(dir, key, age, bytes);
+    await writeAged(dir, root, age, fixture.root);
+    return [root, ...fixture.segments.keys()];
+  };
+  for (const key of new Set([...c, ...s])) await writeAged(dir, key, age);
+  const [root, ...parts] = await publish('C', c);
+  const kept = [...s, ...await publish('S', s)];
+  try {
+    expect(await sweepUnreferencedBackupObjects()).toMatchObject({ deleted: 0, blockedIdentities: 0 });
+    expect((await listAll(dir)).sort()).toEqual([...kept, c[19], root, ...parts].sort());
+    expect((await cleanupExpiredSnapshots(orgId)).deleted).toBe(1);
+    await sweepUnreferencedBackupObjects();
+    expect((await listAll(dir)).sort()).toEqual([...kept, ...parts].sort());
+    await sweepUnreferencedBackupObjects();
+    expect((await listAll(dir)).sort()).toEqual(kept.sort());
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+runDb.each(['incomplete', 'mismatch', 'held'])('an older %s checkpoint and a releasable second slice', async state => {
+  const dir = await newDestinationDir();
+  const { first, second, third, key } = await withSystemDbAccessContext(async () => {
+    const { key, promote } = await checkpointSeries(dir);
+    const first = await promote('one', 1, null, ['keep', 'drop', 'later'], 0);
+    const second = await promote('two', 2, 'one', ['keep', 'later'], state === 'mismatch' ? 0 : 1);
+    const third = await promote('three', 3, 'two', ['keep'], 1);
+    await db.update(backupSnapshots).set({
+      legalHold: state === 'held', fileIndexStatus: state === 'incomplete' ? 'none' : 'complete',
+    }).where(eq(backupSnapshots.id, first.id));
+    return { first, second, third, key };
+  });
+  const remaining = () => withSystemDbAccessContext(async () =>
+    (await db.select().from(backupSnapshots).where(eq(backupSnapshots.orgId, key.orgId))).map(row => row.id).sort());
+  const held = state === 'held';
+  expect((await cleanupExpiredSnapshots(key.orgId)).deleted).toBe(held ? 0 : 1);
+  expect(await remaining()).toEqual((held ? [first.id, second.id, third.id] : [first.id, third.id]).sort());
+  if (state === 'incomplete') {
+    await withSystemDbAccessContext(() => db.update(backupSnapshots).set({ fileIndexStatus: 'complete' })
+      .where(eq(backupSnapshots.id, first.id)));
+    expect((await cleanupExpiredSnapshots(key.orgId)).deleted).toBe(1);
+    expect(await remaining()).toEqual([third.id]);
+  } else if (state === 'mismatch') {
+    expect((await cleanupExpiredSnapshots(key.orgId)).seedRetained?.indexMismatch).toBe(1);
+    expect(await remaining()).toEqual([first.id, third.id].sort());
+  }
+});
+
+runDb.each(['seed_checkpoint', 'selection_complete'])('lost v4 %s stays unadopted and ages out', async coverageKind => {
+  const dir = await newDestinationDir();
+  const snapshotId = 'lost';
+  const { job, orgId, configId } = await withSystemDbAccessContext(async () => {
+    const { key, seedSeriesId } = await checkpointSeries(dir);
+    const [job] = await db.insert(backupJobs).values({
+      ...key, seedSeriesId, seedOrdinal: 1, snapshotId, status: 'failed',
+    }).returning();
+    return { job: job!, ...key };
+  });
+  const data = 'snapshots/lost/files/file';
+  const root = 'snapshots/lost/manifest.json';
+  const files = [{ sourcePath: '/file', backupPath: data, size: 1 }];
+  const fixture = v4Fixture(snapshotId, Buffer.from(JSON.stringify({ id: snapshotId, coverageKind, files })), 1);
+  const old = 20 * 86_400_000;
+  await writeAged(dir, data, old);
+  for (const [key, bytes] of fixture.segments) await writeAged(dir, key, old, bytes);
+  await writeAged(dir, root, 60_000, fixture.root);
+  expect(await sweepUnreferencedBackupObjects()).toMatchObject({ deleted: 0, blockedIdentities: 0 });
+  expect((await listAll(dir)).sort()).toEqual([root, data, ...fixture.segments.keys()].sort());
+
+  const result = await reconcileOrphanedBackupSnapshots({ orgId, configId, runInDbContext: withSystemDbAccessContext });
+  expect(result.adopted).toBe(0);
+  expect(result.candidates[0]?.skipReason).toBe(coverageKind === 'seed_checkpoint' ? 'seed-checkpoint' : 'seed-series-job');
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select().from(backupJobs).where(eq(backupJobs.id, job.id))).toEqual([job]);
+    expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.jobId, job.id))).toEqual([]);
+  });
+  const aged = new Date(Date.now() - old);
+  await utimes(join(dir, root), aged, aged);
+  expect((await sweepUnreferencedBackupObjects()).orphansSwept).toBe(1);
+  expect(await listAll(dir)).toEqual([...fixture.segments.keys()]);
+  await sweepUnreferencedBackupObjects();
+  expect(await listAll(dir)).toEqual([]);
+});
+
+runDb.each(['superseded', 'protected'])('a held predecessor outlives the %s base but releases after the hold', async phase => {
+  const dir = await newDestinationDir();
+  const { first, key } = await withSystemDbAccessContext(async () => {
+    const { key, seedSeriesId, promote } = await checkpointSeries(dir);
+    const first = await promote('first', 1, null, ['kept'], 0);
+    const base = await promote('base', 2, 'first', ['kept'], 0);
+    await db.update(backupSnapshots).set({ legalHold: true }).where(eq(backupSnapshots.id, first.id));
+    await db.update(backupSeedSeries).set({ phase, closedAt: new Date() }).where(eq(backupSeedSeries.id, seedSeriesId));
+    if (phase === 'protected') {
+      await db.update(backupJobs).set({ status: 'completed' }).where(eq(backupJobs.id, base.jobId));
+      await db.update(backupSnapshots).set({
+        coverageKind: 'selection_complete', timestamp: new Date(Date.now() - 30_000), expiresAt: new Date(0),
+      }).where(eq(backupSnapshots.id, base.id));
+    }
+    await insertSnapshotRow({ ...key, identity: key.storageIdentity, snapshotId: 'later' });
+    return { first, key };
+  });
+  const remaining = () => withSystemDbAccessContext(async () =>
+    (await db.select().from(backupSnapshots).where(eq(backupSnapshots.orgId, key.orgId))).map(row => row.snapshotId).sort());
+  expect(await cleanupExpiredSnapshots(key.orgId)).toMatchObject({ deleted: 1, skippedLegalHold: 1 });
+  expect(await remaining()).toEqual(['first', 'later']);
+  await withSystemDbAccessContext(() => db.update(backupSnapshots).set({ legalHold: false }).where(eq(backupSnapshots.id, first.id)));
+  expect((await cleanupExpiredSnapshots(key.orgId)).deleted).toBe(1);
+  expect(await remaining()).toEqual(['later']);
 });

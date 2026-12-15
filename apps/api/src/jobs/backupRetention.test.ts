@@ -857,6 +857,64 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     id: 'next', fileIndexStatus: 'complete', seedPromotedAt: new Date(),
     seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 1 },
   };
+  // backupGcReclamation.integration.test.ts exercises real rows in
+  // "an older %s checkpoint and a releasable second slice" (incomplete, mismatch, held).
+  it('checks all pin sources before releasing a slice with no older pinned checkpoint', async () => {
+    const row = checkpoint({ seedOrdinal: 2 });
+    const select = mockDb.select.getMockImplementation()!;
+    const olderRead: unknown[] = [];
+    const predicates: string[] = [];
+    mockDb.select.mockImplementation(() => {
+      const isOlder = selectQueue[0] === olderRead;
+      const query = select();
+      if (isOlder) query.where = (condition: Parameters<PgDialect['sqlToQuery']>[0]) => {
+        const predicate = new PgDialect().sqlToQuery(condition).sql;
+        predicates.push(predicate);
+        return query;
+      };
+      return query;
+    });
+    selectQueue.push([row], [], [row], [{ base: 'third' }], olderRead, [{ ...successor, seedOrdinal: 3 }]);
+    mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: '2' }]);
+    try {
+      const result = await cleanupExpiredSnapshots('org-1');
+      expect(result.deleted).toBe(1);
+      expect(result.seedRetained?.olderCheckpoint ?? 0).toBe(0);
+      for (const column of ['legal_hold', 'restore_jobs', 'recovery_tokens', 'backup_chains', 'publish_lease_expires_at']) {
+        expect(predicates[0]).toContain(column);
+      }
+    } finally {
+      mockDb.select.mockImplementation(select);
+      mockDb.execute.mockReset();
+    }
+  });
+
+  it.each(['superseded', 'protected'])('releases a stranded predecessor after the %s base left', async phase => {
+    const row = checkpoint({ captureEndedAt: new Date(0), fileIndexStatus: 'none' });
+    selectQueue.push([row], [], [row], [{ base: null, phase, closedAt: new Date() }]);
+    if (phase === 'superseded') selectQueue.push(RESTORABLE_READ);
+    else selectQueue.push([], [{ policyId: 'p' }], [{ gfsConfig: { retentionDays: 1 } }]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 1, failed: 0 });
+  });
+
+  it.each(['match', 'gap', 'ambiguous', 'malformed', 'mismatch'])('sums only the promoted path across retired ordinals (%s)', async state => {
+    const row = checkpoint();
+    const middle = {
+      seedOrdinal: 2, snapshotId: 'middle', baseSnapshotId: 'first',
+      seedResult: state === 'malformed' ? {} : { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0 },
+    };
+    selectQueue.push([row], [], [row], [{ base: 'third' }], [{ ...successor, seedOrdinal: 3, baseSnapshotId: 'middle' }], [
+      { id: 'job', seedOrdinal: 1, snapshotId: 'first' },
+      { ...middle, snapshotId: 'dropped-retry' },
+      ...(state === 'gap' ? [] : [middle]),
+      ...(state === 'ambiguous' ? [middle] : []),
+    ]);
+    mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: state === 'mismatch' ? '2' : '3' }]);
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: Number(state === 'match'), failed: 0 });
+    } finally { mockDb.execute.mockReset(); }
+  });
+
   it('releases in order across passes even when ordinal two is enumerated first', async () => {
     const first = checkpoint();
     const second = checkpoint({ ...successor, seedOrdinal: 2, snapshotId: 'second' });
@@ -1173,6 +1231,48 @@ describe('sweepUnreferencedBackupObjects', () => {
     selectQueue.push(opts.retirements ?? []);
     selectQueue.push(opts.capability ?? []);
   }
+
+  describe.each(['exact', 'hashed'])('seed checkpoint roots (%s)', mode => {
+    beforeEach(() => { vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each(['pending', 'dropped'])('marks a %s checkpoint until its row is retired', async state => {
+      const root = 'snapshots/C/manifest.json';
+      const live = 'snapshots/C/files/live';
+      const dead = 'snapshots/C/files/dead';
+      pushRunLevel([destination]);
+      const retained = [{
+        snapshotId: 'C', coverageKind: 'seed_checkpoint', seedPromotedAt: null,
+        seedDroppedAt: state === 'dropped' ? new Date() : null,
+      }];
+      pushIdentity({ retained });
+      // The queued rows bypass SQL. Pin the actual root predicate as well.
+      const select = mockDb.select.getMockImplementation()!;
+      const predicates: string[] = [];
+      mockDb.select.mockImplementation(() => {
+        const isRootRead = selectQueue[0] === retained;
+        const query = select();
+        if (isRootRead) query.where = (condition: Parameters<PgDialect['sqlToQuery']>[0]) => {
+          predicates.push(new PgDialect().sqlToQuery(condition).sql);
+          return query;
+        };
+        return query;
+      });
+      try {
+        rootListingMock.mockResolvedValueOnce([root, live, dead].map(key => ({ key, lastModified: new Date(0) })));
+        fetchBackupObjectTextMock.mockResolvedValueOnce(JSON.stringify({
+          coverageKind: 'seed_checkpoint', files: [{ backupPath: live }],
+        }));
+        deleteBackupObjectKeysMock.mockImplementation(async ({ keys }) => ({ deletedKeys: keys, failedKeys: [] }));
+        expect(await sweepUnreferencedBackupObjects()).toMatchObject({ blockedIdentities: 0, deleted: 1 });
+        expect(predicates).toHaveLength(1);
+        expect(predicates[0]).not.toMatch(/coverage_kind|seed_dropped_at|seed_promoted_at/);
+        expect(deleteBackupObjectKeysMock.mock.calls.flatMap(([input]) => input.keys)).toEqual([dead]);
+      } finally {
+        mockDb.select.mockImplementation(select);
+      }
+    });
+  });
 
   // #12061: a sweep over large manifests ran past the next scheduled tick.
   // A run now stops between storage identities once its time budget is spent,
