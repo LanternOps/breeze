@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math/rand"
 	"os"
@@ -28,9 +29,13 @@ type parityUpload struct {
 type parityStore struct {
 	*mockProvider
 	puts []parityUpload
+	fail string
 }
 
 func (p *parityStore) UploadWithDigest(_ context.Context, local, key string) (providers.UploadDigest, error) {
+	if p.fail == "refused" || (p.fail == "retained" && strings.HasSuffix(key, "/manifest.json")) {
+		return providers.UploadDigest{}, errTestDestinationRefused
+	}
 	b, err := os.ReadFile(local)
 	if err != nil {
 		return providers.UploadDigest{}, err
@@ -82,7 +87,14 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 		var workspace *fileSpool
 		if budget != 0 {
 			var openErr error
-			workspace, openErr = openWalkSpool(privateStreamStage(t, dir), 0)
+			stage := privateStreamStage(t, dir)
+			if state == "shared" {
+				stage = dir
+				if err := os.Chmod(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			workspace, openErr = openWalkSpool(stage, 0)
 			if openErr != nil {
 				t.Fatal(openErr)
 			}
@@ -130,7 +142,15 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var live sourceLivenessFn
-		if state == "source gone" {
+		if state == "cached" {
+			provider = cachedParityStore{store}
+			store.files["snapshots/42/files/cached"] = []byte("data")
+		}
+		if state == "refused" || state == "retained" {
+			provider = &parityIssuer{store}
+			store.fail = state
+		}
+		if state == "source gone" || state == "retained" {
 			provider = &parityIssuer{store}
 			live = func(string) error { return errSourceSnapshotGone }
 		}
@@ -191,7 +211,7 @@ func tracePass(t *testing.T, files []backupFile, base *Snapshot, initial []byte,
 				if err != nil || !bytes.Equal(expected, raw.Bytes()) {
 					t.Fatalf("index differs from committed files: %v", err)
 				}
-				if result.failures != snap.IncompleteFiles && state != "source gone" || len(snap.UploadFailures) != min(result.failures, maxUploadFailureDetails) {
+				if result.failures != snap.IncompleteFiles && state != "source gone" && state != "retained" || len(snap.UploadFailures) != min(result.failures, maxUploadFailureDetails) {
 					t.Fatalf("failed=%d incomplete=%d details=%d", result.failures, snap.IncompleteFiles, len(snap.UploadFailures))
 				}
 				snap.Files = committed
@@ -1367,5 +1387,64 @@ func TestStreamSkippedUploads(t *testing.T) {
 				t.Fatalf("incorrect partial counts: %d/%d/%d", snapshot.IncompleteFiles, len(snapshot.IncompleteFilePaths), len(snapshot.Files))
 			}
 		}
+	}
+}
+
+type cachedParityStore struct{ *parityStore }
+
+func (cachedParityStore) StoredObjectDigest(context.Context, string) (providers.UploadDigest, error) {
+	panic("fresh proof should avoid readback")
+}
+
+func TestStreamPublishParity(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	dir := t.TempDir()
+	local := createTempFile(t, dir, "live", "data")
+	first := backupFile{sourcePath: local, snapshotPath: "a", size: 4, modTime: time.Unix(10, 0)}
+	lost := backupFile{sourcePath: filepath.Join(dir, "lost"), snapshotPath: "z", size: 4}
+	for _, state := range []string{"shared", "cached", "source gone", "retained", "refused", "skipped"} {
+		t.Run(state, func(t *testing.T) {
+			files := []backupFile{first}
+			initial := corpusJournals(t, 42)["verified"]
+			switch state {
+			case "cached":
+				var b bytes.Buffer
+				enc := json.NewEncoder(&b)
+				if err := enc.Encode(journalHeader{Identity: "corpus", SnapshotID: "42", CreatedAt: time.Now(), FormatVersion: journalFormatVersion, VerifyStoredEntries: true}); err != nil {
+					t.Fatal(err)
+				}
+				entry := SnapshotFile{SourcePath: local, BackupPath: "snapshots/42/files/cached", Size: 4, ModTime: first.modTime, Checksum: digestBytes([]byte("data")).SHA256}
+				if err := enc.Encode(journalEntryLine{SnapshotFile: entry, Verification: &journalVerification{VerifiedAt: time.Unix(946684800, 0), BaseGeneration: journalBaseGeneration("42", ""), StoredObjectCheck: storedCheckOK}}); err != nil {
+					t.Fatal(err)
+				}
+				initial = b.Bytes()
+				files = append(files, backupFile{sourcePath: local, originalPath: "raw\xff", snapshotPath: "raw\xff", size: 4, modTime: first.modTime})
+			case "source gone", "retained", "refused":
+				initial = nil
+				files = append(files, lost)
+			case "skipped":
+				files[0].snapshotPath = strings.Repeat("x", 1200)
+				files = append(files, lost)
+			}
+			trace := func(budget int) (passTrace, string) {
+				var buf bytes.Buffer
+				old := log
+				defer func() { log = old }()
+				log = slog.New(slog.NewJSONHandler(&buf, nil))
+				result := tracePass(t, files, nil, initial, false, state, budget)
+				return result, buf.String()
+			}
+			want, logs := trace(0)
+			if state == "cached" && (!want.removed || len(want.puts) != 2 || !strings.Contains(want.puts[0].Key, "\xff")) {
+				t.Fatalf("no cached reuse %q %v", want.keys, want.failure)
+			}
+			if state != "shared" && logs == "" {
+				t.Fatal("oracle did not log")
+			}
+			got, actual := trace(4096)
+			if !reflect.DeepEqual(got, want) || actual != logs {
+				t.Fatalf("got %s %s want %s %s", got.failure, actual, want.failure, logs)
+			}
+		})
 	}
 }

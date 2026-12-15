@@ -167,8 +167,12 @@ func (t *pathTaint) finish() (taintedOrdinals, error) {
 
 type baseBuilder struct {
 	baseSpool
-	paths *pathTaint
-	err   error
+	// Adoption needs the same repeated-member semantics, but writes in
+	// manifest order instead of building a join index.
+	adoption *manifestSink
+	array    bool
+	paths    *pathTaint
+	err      error
 }
 
 func (o baseSpoolOptions) builder() *baseBuilder {
@@ -182,6 +186,11 @@ func (o baseSpoolOptions) builder() *baseBuilder {
 
 func (b *baseBuilder) keep(f *SnapshotFile) bool {
 	if b.err != nil {
+		return false
+	}
+	if b.adoption != nil {
+		b.err = b.adoption.Append(*f)
+		b.count++
 		return false
 	}
 	raw, err := json.Marshal(f)
@@ -309,7 +318,7 @@ func (o baseSpoolOptions) selectLegacy(p providers.BackupProvider, identity stri
 		return nil, "no previous snapshot for this destination", nil
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].timestamp.Before(candidates[j].timestamp) })
-	for _, c := range slices.Backward(candidates) {
+	for i, c := range slices.Backward(candidates) {
 		if c.identity != identity {
 			continue
 		}
@@ -321,6 +330,8 @@ func (o baseSpoolOptions) selectLegacy(p providers.BackupProvider, identity stri
 			// loses the dedupe optimization. Disk exhaustion remains fatal.
 			return nil, fmt.Sprintf("failed to list previous snapshots: %v", err), err
 		}
+		log.Info("using previous manifest for incremental reference dedupe",
+			"baseSnapshotId", c.id, "baseTimestamp", c.timestamp, "candidates", len(candidates), "skippedForeign", len(candidates)-1-i)
 		return s, "", nil
 	}
 	return nil, fmt.Sprintf("no matching previous snapshot for this backup identity (%d of %d candidate(s) belonged to a different device/run/destination)", len(candidates), len(candidates)), nil
@@ -407,12 +418,24 @@ func (o baseSpoolOptions) decodeSingleBase(src *manifestsource.ManifestSource, b
 			continue
 		}
 		if b != nil && b.count > 0 {
-			spilled := b.entries.Spilled() || b.paths.sorted.Spilled()
-			if err = errors.Join(b.err, b.entries.Close(), b.paths.sorted.Close()); err != nil {
-				return nil, err
+			if b.adoption != nil {
+				if b.err != nil {
+					return nil, b.err
+				}
+				// Start a new array after the abandoned bytes. The result reader
+				// takes just this final section of the spool.
+				*b = baseBuilder{adoption: b.adoption}
+				if err := b.adoption.restart(); err != nil {
+					return nil, err
+				}
+			} else {
+				spilled := b.entries.Spilled() || b.paths.sorted.Spilled()
+				if err = errors.Join(b.err, b.entries.Close(), b.paths.sorted.Close()); err != nil {
+					return nil, err
+				}
+				*b = *o.builder()
+				b.spilled = spilled
 			}
-			*b = *o.builder()
-			b.spilled = spilled
 			f, err := src.File()
 			if err != nil {
 				return nil, err
@@ -482,6 +505,9 @@ func decodeBaseFiles(d *json.Decoder, b *baseBuilder, sorted *extsort.Sorter) (u
 	start, err := d.Token()
 	if err != nil {
 		return 0, manifestTokenError(err)
+	}
+	if b != nil {
+		b.array = start != nil
 	}
 	if start == nil {
 		return 0, nil

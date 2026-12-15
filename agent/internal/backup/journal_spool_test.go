@@ -153,7 +153,7 @@ func TestNoProductionAppendOnly(t *testing.T) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
-		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("createStreamingSnapshot"))) {
+		if err != nil || (!bytes.Contains(src, []byte("openSnapshotJournalAt")) && !bytes.Contains(src, []byte("openSpoolingJournal")) && !bytes.Contains(src, []byte("runWithPass")) && !bytes.Contains(src, []byte("runStreamingBackup")) && !bytes.Contains(src, []byte("createStreamingSnapshot"))) {
 			return err
 		}
 		file, err := parser.ParseFile(files, path, src, 0)
@@ -172,12 +172,21 @@ func TestNoProductionAppendOnly(t *testing.T) {
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
 			// Also reject passing the function as a value to a live consumer.
+			if id, ok := node.(*ast.Ident); ok && id.Name == "runStreamingBackup" {
+				t.Errorf("%s: streaming run must remain test-only", files.Position(id.Pos()))
+			}
 			if id, ok := node.(*ast.Ident); ok && id.Name == "createStreamingSnapshot" && id != streamDeclaration {
 				t.Errorf("%s: production reference to streaming snapshot forbidden until H2 switch", files.Position(id.Pos()))
 			}
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
 				return true
+			}
+			if method, ok := call.Fun.(*ast.SelectorExpr); ok && method.Sel.Name == "runWithPass" {
+				mode, ok := call.Args[len(call.Args)-1].(*ast.Ident)
+				if !ok || mode.Name != "nil" {
+					t.Errorf("%s: production must use the original pass", files.Position(call.Pos()))
+				}
 			}
 			id, ok := call.Fun.(*ast.Ident)
 			if !ok {
@@ -449,6 +458,22 @@ func TestManifestIndexConfirmation(t *testing.T) {
 			} else if wantErr != err.Error() || !bytes.Equal(wantJournal, data) {
 				t.Fatal("manifest index changed the missing verdict or journal bytes")
 			}
+		})
+	}
+}
+
+func TestJoinNoGoroutines(t *testing.T) {
+	fset := token.NewFileSet()
+	for _, path := range []string{"stream_pass.go", "decision_spool.go"} {
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if g, ok := n.(*ast.GoStmt); ok {
+				t.Errorf("%v: join must be single threaded", fset.Position(g.Pos()))
+			}
+			return true
 		})
 	}
 }

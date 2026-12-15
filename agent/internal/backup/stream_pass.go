@@ -6,7 +6,9 @@ import (
 	"iter"
 	"os"
 	"path"
+	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
@@ -408,4 +410,108 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 		return nil, err
 	}
 	return s, nil
+}
+
+// streamRun owns resources through command serialization. Only tests wire
+// the two function values while the streaming pass is dark.
+type streamRun struct {
+	budget      int
+	open        func(string, string, time.Duration, *fileSpool, int) (*snapshotJournal, bool, error)
+	emit        func(context.Context, *fileSpool, streamPass, *walkSink, *baseSpool, ProgressFn, sourceLivenessFn, *streamResult, ...createSnapshotOption) (*Snapshot, error)
+	consume     func(*BackupJob, error, manifestIndex)
+	workspace   *fileSpool
+	result      streamResult
+	walk        *walkSink
+	base        *baseSpool
+	reason      string
+	scanCount   int
+	scanDetails []error
+	shadows     map[string]string
+	spilled     bool
+	oldLimit    int64
+}
+
+func (r *streamRun) spill() {
+	if !r.spilled {
+		r.oldLimit = debug.SetMemoryLimit(1 << 30)
+		r.spilled = true
+	}
+}
+
+func (r *streamRun) close() (err error) {
+	if r.spilled {
+		defer debug.SetMemoryLimit(r.oldLimit)
+	}
+	if r.result.reader != nil {
+		err = r.result.reader.Close()
+	}
+	if r.walk != nil {
+		err = errors.Join(err, r.walk.sorted.Close())
+	}
+	if r.base != nil {
+		err = errors.Join(err, r.base.Close())
+	}
+	if r.workspace != nil {
+		err = errors.Join(err, r.workspace.Close())
+	}
+	return err
+}
+
+func (r *streamRun) prepare(ctx context.Context, m *BackupManager, j *snapshotJournal) error {
+	var size, count uint64
+	if j != nil && j.file != nil {
+		info, err := j.file.Stat()
+		if err != nil {
+			return err
+		}
+		size = uint64(info.Size())
+	}
+	if len(m.config.Paths) > 0 {
+		opts := r.workspace.baseOptions(r.budget)
+		var err error
+		if id := m.config.BaseSnapshotID; id != nil {
+			r.base, r.reason, err = opts.server(ctx, m.config.Provider, *id, m.runBackupIdentity(), m.config.BaseAttestation)
+		} else {
+			r.base, r.reason, err = opts.legacy(ctx, m.config.Provider, m.runBackupIdentity())
+		}
+		if err != nil {
+			return err
+		}
+		if r.base != nil {
+			count = r.base.count
+		}
+	}
+	// A fresh dispatch has no prior walk count. Use at least one row per
+	// configured root, then recheck with the exact walk before joining.
+	return r.workspace.checkSpace(projectStreamSpool(uint64(len(m.config.Paths)), count, size))
+}
+
+func (r *streamRun) previous() (*Snapshot, string) {
+	if r.base == nil {
+		return nil, r.reason
+	}
+	return &Snapshot{ID: r.base.id}, r.reason
+}
+
+func (r *streamRun) recordScan(err error) {
+	for _, e := range flattenJoinedErrors(err) {
+		r.scanCount++
+		if len(r.scanDetails) < maxUploadFailureDetails {
+			r.scanDetails = append(r.scanDetails, e)
+		}
+	}
+}
+
+// deliver runs before close even on an early return. State-only runs
+// have no file pass and carry an explicit empty array.
+func (r *streamRun) deliver(job *BackupJob, err error) {
+	index := r.result.index
+	if index.spilled {
+		r.spill()
+	}
+	if job.Snapshot != nil && index.reader == nil {
+		index = manifestIndex{reader: strings.NewReader("[]"), length: 2}
+	}
+	index.spilled = r.spilled
+	r.consume(job, err, index)
 }
