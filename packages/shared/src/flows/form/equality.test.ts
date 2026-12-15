@@ -30,6 +30,17 @@ describe('sameFlowDocument', () => {
     delete changed.steps[0]!.onFailure;
     expect(sameFlowDocument(doc, changed)).toBe(false);
   });
+  it('sameFlowDocument compares two v2 documents, omitted defaults included', () => {
+    const v2 = {
+      version: 2,
+      name: 'Two triggers',
+      triggers: [{ id: '11111111-1111-4111-8111-111111111111', kind: 'event', eventType: 'device.online' }],
+      steps: [{ id: 'look', tool: 'list_devices' }],
+    };
+    expect(sameFlowDocument(v2, { ...structuredClone(v2), quietPeriodMinutes: 60 })).toBe(true);
+    expect(sameFlowDocument(v2, { ...structuredClone(v2), quietPeriodMinutes: 0 })).toBe(false);
+    expect(sameFlowDocument(v2, doc)).toBe(false);
+  });
   it('sameFlowDocument is false for an invalid document', () => {
     expect(sameFlowDocument(doc, { nope: true })).toBe(false);
     expect(sameFlowDocument({ nope: true }, { nope: true })).toBe(false);

@@ -63,7 +63,9 @@ export default function FlowsPage() {
   );
   const tierBadge = (flow: FlowSummaryDto) => t('step.tier', { tier: flow.effectiveTier });
   const triggerLabel = (flow: FlowSummaryDto) =>
-    t(/* i18n-dynamic */ `trigger.${flow.triggerType}`, { defaultValue: flow.triggerType });
+    (flow.triggerTypes ?? [flow.triggerType])
+      .map((type) => t(/* i18n-dynamic */ `trigger.${type}`, { defaultValue: type }))
+      .join(', ');
 
   // W05 (#5220): a monthly cap refuses runs without pausing the flow, so the
   // list says so next to the status.

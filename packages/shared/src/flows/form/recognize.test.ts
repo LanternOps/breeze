@@ -194,6 +194,11 @@ describe('recognizeFlowForm', () => {
     expect(r2.formShaped && r2.values.target).toEqual({ kind: 'target', target: { type: 'all' } });
   });
 
+  it('a valid v2 document is not_decodable: the form holds one trigger', () => {
+    const steps = [{ id: 'look', tool: 'list_devices' }];
+    notFormShaped({ version: 2, name: 'x', triggers: [], steps }, 'not_decodable');
+    notFormShaped({ version: 2, name: 'x', triggers: 'nope', steps }, 'invalid_document');
+  });
   it('an invalid document is invalid_document', () => {
     notFormShaped(null, 'invalid_document');
     notFormShaped({ version: 1, name: 'x' }, 'invalid_document');
