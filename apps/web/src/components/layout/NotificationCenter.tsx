@@ -19,8 +19,8 @@ import {
 import { NOTIFICATION_TYPES, type NotificationType } from '@breeze/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { showToast } from '../shared/Toast';
-import { replyHref, replyToastsFor, type ReplyFields } from './replyToast';
-import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
+import { replyArrivalCounts, replyHref, replyToastsFor, type ReplyFields } from './replyToast';
+import { NOTIFICATIONS_CHANGED_EVENT, announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
@@ -343,11 +343,14 @@ export default function NotificationCenter() {
     const approval = arrivals.find((item) => item.type === 'approval' && !item.isOutcome);
     if (approval && soundEnabledRef.current) playNotificationChime(approval.id);
 
+    if (!arrivals.some(replyHref)) return;
+    // An open ticket list raises its unread-reply badges from the same rows (#14032).
+    announceTicketRepliesArrived(replyArrivalCounts(arrivals));
+
     // A reply toasts unless its thread is already in front of the user (the
     // ticket on the page, or the reply carried in the dock). The session store
     // is loaded on demand: ordinary bell updates do not need it. A failure here
     // costs a toast, never the bell's own state.
-    if (!arrivals.some(replyHref)) return;
     void import('../../stores/ticketSessionStore').then(({ useTicketSessionStore }) => {
       const { carried, pageTicketId } = useTicketSessionStore.getState();
       for (const { title, href } of replyToastsFor(arrivals, {

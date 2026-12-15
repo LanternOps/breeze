@@ -18,7 +18,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useDockStore } from '../../stores/dockStore';
 import { resetTicketSessionStoreForTests, useTicketSessionStore, type CarriedTicket } from '../../stores/ticketSessionStore';
 import { navigateTo } from '@/lib/navigation';
-import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
+import { NOTIFICATIONS_CHANGED_EVENT, onTicketRepliesArrived } from '@/lib/notificationsChanged';
 
 const metadata = { reason: 'requester_reply', ticketId: 't1', commentId: 'c1' };
 const row = { id: 'n1', type: 'ticket', title: 'Dana replied on T-2026-0042', message: null, metadata };
@@ -102,4 +102,25 @@ it('refetches when a thread marks its replies read, so the count drops without w
   await act(async () => { window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)); });
   expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
   expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+});
+
+it('tells the ticket list which tickets got new unread replies, never the backlog (#14032)', async () => {
+  const old = { ...row, id: 'old', title: 'Earlier reply', metadata: { ...metadata, ticketId: 'old' } };
+  const second = { ...row, id: 'n2', metadata: { ...metadata, commentId: 'c2' } };
+  const approval = { id: 'a1', type: 'approval', title: 'Approve', message: null, metadata: {} };
+  vi.mocked(fetchWithAuth)
+    .mockResolvedValueOnce(Response.json([old]))
+    .mockResolvedValue(Response.json([second, row, approval, old]));
+  const heard: Record<string, number>[] = [];
+  const stop = onTicketRepliesArrived((counts) => heard.push(counts));
+  try {
+    await act(async () => { render(<NotificationCenter />); });
+    expect(heard).toEqual([]);
+    await notifyCreated();
+    expect(heard).toEqual([{ t1: 2 }]);
+    await notifyCreated();
+    expect(heard).toHaveLength(1);
+  } finally {
+    stop();
+  }
 });

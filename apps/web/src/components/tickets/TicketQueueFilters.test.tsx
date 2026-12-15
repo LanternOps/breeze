@@ -57,3 +57,28 @@ describe('reply filters', () => {
     expect(props[callback]).toHaveBeenCalledWith(true);
   });
 });
+
+describe('shared filter components (#14031)', () => {
+  it('names every select with the shared FilterSelect label and keeps its test id', () => {
+    renderFilters({ assignees: [{ id: 'u1', name: 'Ana', email: 'ana@example.com' }] });
+    for (const id of ['tickets-filter-priority', 'tickets-filter-category', 'tickets-filter-type', 'tickets-filter-assignee', 'ticket-sort']) {
+      const select = screen.getByTestId(id) as HTMLSelectElement;
+      expect(select.tagName).toBe('SELECT');
+      expect(select.labels).toHaveLength(1);
+      expect(select.labels[0]).toHaveClass('sr-only');
+    }
+  });
+
+  it('draws every on/off filter as the shared FilterToggle and keeps its test id', () => {
+    renderFilters({ showMerged: true });
+    for (const id of [
+      'ticket-list-show-merged', 'ticket-list-imported-only', 'ticket-list-wants-person',
+      'ticket-filter-unread-replies', 'ticket-filter-waiting-for-technician',
+    ]) {
+      const chip = screen.getByTestId(id).closest('label');
+      expect(chip).toHaveAttribute('data-filter-toggle');
+    }
+    expect(screen.getByTestId('ticket-list-show-merged').closest('label')).toHaveAttribute('data-applied', 'true');
+    expect(screen.getByTestId('ticket-list-imported-only').closest('label')).toHaveAttribute('data-applied', 'false');
+  });
+});

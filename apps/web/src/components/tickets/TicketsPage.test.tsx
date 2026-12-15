@@ -12,6 +12,7 @@ import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
 import { useUiStore } from '../../stores/uiStore';
+import { announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 
 vi.mock('../../stores/ticketSessionStore', async () => {
   const { create } = await import('zustand');
@@ -231,6 +232,52 @@ describe('TicketsPage', () => {
     act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
     expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
     expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('1');
+  });
+
+  describe('unread-reply badge when a reply arrives (#14032)', () => {
+    afterEach(() => { act(() => useTicketSessionStore.setState({ pageTicketId: null, carried: null } as never)); });
+
+    it('shows the badge on the open list without a reload, and clears it when the ticket is read', async () => {
+      mockListApi([healthy, { ...atRisk, unreadReplies: 2 }]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+      const fetches = ticketFetchUrls().length;
+
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1, 'tk-risk': 1, 'tk-elsewhere': 3 }));
+      expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+      expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('3');
+      expect(ticketFetchUrls()).toHaveLength(fetches);
+
+      act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+      expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+    });
+
+    it.each(['page', 'dock'])('leaves the ticket open in the %s to mark its own replies read', async (surface) => {
+      mockListApi([healthy, atRisk]);
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      act(() => useTicketSessionStore.setState(
+        (surface === 'page' ? { pageTicketId: healthy.id } : { carried: { ticketId: healthy.id } }) as never,
+      ));
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1, 'tk-risk': 1 }));
+      expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+      expect(screen.getByTestId('ticket-row-unread-tk-risk')).toHaveTextContent('1');
+    });
+
+    it('reloads the Unread replies view when a ticket not on it gets a reply', async () => {
+      window.location.hash = '#unreadReplies=1';
+      let listed: TicketSummary[] = [];
+      mockListApi(() => listed);
+      render(<TicketsPage />);
+      await screen.findByTestId('tickets-queue-empty');
+      const fetches = ticketFetchUrls().length;
+      listed = [{ ...healthy, unreadReplies: 1 }];
+      act(() => announceTicketRepliesArrived({ 'tk-healthy': 1 }));
+      expect(await screen.findByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+      expect(ticketFetchUrls()).toHaveLength(fetches + 1);
+      expect(ticketFetchUrls().at(-1)).toContain('unreadReplies=true');
+    });
   });
 
   it('shows "Import tickets" only to a partner-scope, partner-wide admin (#8313)', async () => {
