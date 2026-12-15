@@ -1,3 +1,4 @@
+import { v4Fixture } from './backupManifestSource.testFixture';
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -151,6 +152,8 @@ vi.mock('./backupSnapshotStorage', () => ({
   },
   MANIFEST_FETCH_MAX_BYTES: 200 * 1024 * 1024,
   MANIFEST_STREAM_MAX_BYTES: 2 * 1024 * 1024 * 1024,
+  isBackupObjectNotFound: (err: NodeJS.ErrnoException) => err.code === 'ENOENT',
+  isBackupObjectTooLarge: (err: Error) => err.name === 'BackupObjectTooLargeError',
 }));
 
 const applyBackupCommandResultToJobMock = vi.fn();
@@ -409,6 +412,42 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       ]);
     }
 
+    it.each([false, true])('manifest characterization v4=%s', async segmented => {
+      oneManifest('snap-1');
+      adoptionSelects();
+      const logical = Buffer.from(manifest('snap-1') + '\n');
+      const fixture = v4Fixture('snap-1', logical, 2);
+      const bytes = segmented ? fixture.root : logical;
+      const seen: Buffer[] = [];
+      openBackupObjectStreamMock.mockImplementation(async ({ key }) => Readable.from((function* () {
+        const data = key === MANIFEST_KEY ? bytes : fixture.segments.get(key)!;
+        seen.push(data);
+        yield data;
+      })()));
+      const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
+      expect(result.candidates[0]).toMatchObject({ adopted: true, skipReason: null });
+      const { result: adopted } = applyBackupCommandResultToJobMock.mock.calls[0]![0];
+      expect(adopted.filesBackedUp).toBe(2);
+      expect(adopted.snapshot.files).toHaveLength(2);
+      expect(adopted.metadata.manifestFormatVersion).toBe(segmented ? 4 : undefined);
+      expect(seen).toEqual(segmented ? [bytes, ...fixture.segments.values()] : [bytes]);
+      expect(openBackupObjectStreamMock).toHaveBeenCalledWith(expect.objectContaining({ key: MANIFEST_KEY, maxBytes: 2 ** 31 }));
+    });
+
+    it('reports a missing v4 segment as manifest-unreadable and adopts nothing', async () => {
+      oneManifest('snap-1');
+      adoptionSelects();
+      const { root, segments } = v4Fixture('snap-1', Buffer.from(manifest('snap-1')), 2);
+      openBackupObjectStreamMock.mockImplementation(async ({ key }) => {
+        if (key === MANIFEST_KEY) return Readable.from([root]);
+        throw Object.assign(new Error('missing segment'), { code: 'ENOENT' });
+      });
+      const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
+      expect(result.candidates[0]).toMatchObject({ adopted: false, skipReason: 'manifest-unreadable' });
+      expect(openBackupObjectStreamMock.mock.calls.map(([input]) => input.key)).toEqual([MANIFEST_KEY, ...segments.keys()]);
+      expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    });
+
     it('adopts a snapshot whose manifest is over 200 MiB, with the entry listed past the old cap', async () => {
       oneManifest('snap-1');
       adoptionSelects();
@@ -447,7 +486,7 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
     });
 
-    it('adopts a file list past the inline budget without the inline list, counting every entry, as an agent result that dropped it', async () => {
+    it.each([false, true])('adopts a file list past the inline budget without the inline list, counting every entry, as an agent result that dropped it (v4=%s)', async segmented => {
       oneManifest('snap-1');
       adoptionSelects();
       const pad = 'x'.repeat(200);
@@ -457,7 +496,13 @@ describe('reconcileOrphanedBackupSnapshots', () => {
         backupPath: i % 3 === 0 ? `snapshots/snap-0/files/data/file-${i}.gz` : `${own}data/file-${i}.gz`,
         size: 10,
       }));
-      fetchBackupObjectTextMock.mockResolvedValue(JSON.stringify({ id: 'snap-1', size: 4_242, files }));
+      const logical = JSON.stringify({ id: 'snap-1', size: 4_242, files });
+      if (segmented) {
+        const { root, segments } = v4Fixture('snap-1', Buffer.from(logical), files.length);
+        openBackupObjectStreamMock.mockImplementation(async ({ key }) => Readable.from([key === MANIFEST_KEY ? root : segments.get(key)!]));
+      } else {
+        fetchBackupObjectTextMock.mockResolvedValue(logical);
+      }
 
       const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
 
@@ -472,6 +517,7 @@ describe('reconcileOrphanedBackupSnapshots', () => {
       });
       expect(call.result.snapshot.files).toBeUndefined();
       expect(call.result.metadata.fileIndexInlineDroppedEntries).toBe(files.length);
+      expect(call.result.metadata.manifestFormatVersion).toBe(segmented ? 4 : undefined);
       expect(recordSnapshotFileIndexMock).toHaveBeenCalledWith('inline_dropped', 'dropped');
     }, 60_000);
   });

@@ -1,3 +1,5 @@
+import * as source from './backupManifestSource';
+import { v4Fixture } from './backupManifestSource.testFixture';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,6 +126,86 @@ function manifestOnly(object: { sha256: string; size: number }, parentProviderSn
 
 describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
   beforeEach(() => recordBackupAttestationMock.mockReset());
+
+  it.each([null, 'parent'])('manifest characterization parent=%s', async parent => {
+    const fixture = v4Fixture(SID, manifest, 1);
+    for (const bytes of [manifest, fixture.root]) {
+      const key = `snapshots/${SID}/manifest.json`;
+      const { d, openObject, readKeys } = deps({
+        attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }, parent),
+        objects: { [key]: bytes, ...Object.fromEntries(fixture.segments) },
+      });
+      expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'verified' });
+      expect(readKeys()).toEqual(bytes === fixture.root ? [key, ...fixture.segments.keys()] : [key]);
+      expect(openObject).toHaveBeenCalledWith(expect.objectContaining({ key, maxBytes: bytes.length }));
+    }
+  });
+
+  it.each([
+    ['manifest_root_invalid', 'mismatch'],
+    ['manifest_part_size_mismatch', 'mismatch'],
+    ['manifest_part_digest_mismatch', 'mismatch'],
+    ['manifest_part_invalid', 'mismatch'],
+    ['manifest_logical_mismatch', 'mismatch'],
+    ['object_missing:manifest_part', 'retry'],
+    ['fetch_failed:manifest_part', 'retry'],
+    ['manifest_over_server_limit', 'retry'],
+  ])('v4 incremental reports %s', async (reason, outcome) => {
+    const { files, segments } = v4Fixture(SID, manifest, 1);
+    const [key, stored] = [...segments][0]!;
+    if (reason === 'manifest_root_invalid') files.encoding = 'unknown';
+    if (reason === 'manifest_logical_mismatch') files.entries++;
+    if (reason === 'manifest_part_size_mismatch') segments.set(key, stored.subarray(1));
+    if (reason === 'manifest_part_digest_mismatch') stored.fill(0);
+    if (reason === 'manifest_part_invalid') {
+      stored[4] = 1; // Nonzero MTIME, correctly bound to the root.
+      const part = files.parts[0]!;
+      segments.set(key.replace(part.sha256, sha(stored)), stored);
+      part.sha256 = sha(stored);
+    }
+    const root = Buffer.from(JSON.stringify({ id: SID, formatVersion: 4, files }));
+    const { d, finish, defer, openObject } = deps({
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, 'parent'),
+      objects: { [`snapshots/${SID}/manifest.json`]: root, ...Object.fromEntries(segments) },
+    });
+    if (outcome === 'retry') {
+      const error = reason === 'manifest_over_server_limit' ? new source.ManifestSourceError('over_limit')
+        : reason === 'object_missing:manifest_part' ? Object.assign(new Error('absent'), { name: 'NoSuchKey' })
+        : new Error('connection reset');
+      openObject.mockResolvedValueOnce(Readable.from([root])).mockRejectedValueOnce(error);
+    }
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome, reason });
+    if (outcome === 'retry') {
+      expect(finish).not.toHaveBeenCalled();
+      expect(defer).toHaveBeenCalledWith({ attestationId: 'att-1', reason });
+    } else {
+      expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: outcome, verifyError: reason }));
+    }
+  });
+
+  it('binds the v4 root before opening any part', async () => {
+    const { root } = v4Fixture(SID, manifest, 1);
+    const { d, openObject } = deps({
+      attestation: manifestOnly({ sha256: '0'.repeat(64), size: root.length }),
+      objects: { [`snapshots/${SID}/manifest.json`]: root },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'mismatch', reason: 'manifest_digest_mismatch' });
+    expect(openObject).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, 'parent'])('checks v4 external references only on full runs under the recorded prefix (parent=%s)', async parent => {
+    const logical = Buffer.from(JSON.stringify({ id: SID, files: [{ backupPath: 'snapshots/snapshot-older/files/a' }] }));
+    const { root, segments } = v4Fixture(SID, logical, 1);
+    const [part, stored] = [...segments][0]!;
+    const { d, openObject } = deps({
+      attestation: manifestOnly({ sha256: sha(root), size: root.length }, parent),
+      snapshot: { keyLayout: 'prefixed_flat', keyPrefix: 'vault' },
+      objects: { [`vault/snapshots/${SID}/manifest.json`]: root, [`vault/${part}`]: stored },
+    });
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(parent
+      ? { outcome: 'verified' } : { outcome: 'mismatch', reason: 'unexpected_references' });
+    expect(openObject).toHaveBeenCalledWith(expect.objectContaining({ key: `vault/${part}`, maxBytes: stored.length }));
+  });
 
   it('verifies a 300 MiB attested manifest whose bytes match, read as a stream', async () => {
     const size = 300 * 1024 * 1024;

@@ -1,4 +1,6 @@
 import './setup';
+import { v4Fixture } from '../../services/backupManifestSource.testFixture';
+import * as rootedStorage from '../../services/backupRootedStorage';
 
 const sentryMocks = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('../../services/sentry', async (importOriginal) => ({
@@ -28,7 +30,7 @@ import { markReservationRetired } from '../../services/backupSnapshotIdReservati
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
-async function writeAged(root: string, relPath: string, ageMs: number, contents = 'x'): Promise<void> {
+async function writeAged(root: string, relPath: string, ageMs: number, contents: string | Buffer = 'x'): Promise<void> {
   const full = join(root, relPath);
   await mkdir(join(full, '..'), { recursive: true });
   await writeFile(full, contents);
@@ -115,6 +117,62 @@ async function insertSnapshotRow(params: {
     orgId: params.orgId, jobId: job!.id, deviceId: params.deviceId, configId: params.configId,
     snapshotId: params.snapshotId, storageIdentity: params.identity, expiresAt: params.expiresAt ?? null,
     backupType: params.backupType ?? 'file',
+  });
+}
+
+for (const scenario of ['live', 'retired', 'interrupted']) {
+  runDb(`v4 local reclamation: ${scenario}`, async () => {
+    const dir = await newDestinationDir();
+    const id = 'SEGMENTED';
+    const root = `snapshots/${id}/manifest.json`;
+    const data = `snapshots/${id}/files/data`;
+    const garbage = data + '-garbage';
+    const fixture = v4Fixture(id, Buffer.from(JSON.stringify({ id, files: [{ backupPath: data }] })), 1);
+    const parts = [...fixture.segments.keys()];
+    const seed = await withSystemDbAccessContext(async () => {
+      const tenant = await seedOrgDeviceConfig(randomUUID(), dir);
+      if (scenario === 'live') await insertSnapshotRow({ ...tenant, snapshotId: id });
+      else await db.insert(backupSnapshotRetirements).values({
+        orgId: tenant.orgId, configId: tenant.configId, deviceId: tenant.deviceId,
+        snapshotId: id, storageIdentity: tenant.identity, backupType: 'file', reason: 'expired', retiredAt: new Date(),
+      });
+      return tenant;
+    });
+    const age = 20 * 86400000;
+    await writeAged(dir, data, age);
+    await writeAged(dir, garbage, age);
+    for (const [key, bytes] of fixture.segments) await writeAged(dir, key, age, bytes);
+    await writeAged(dir, root, age, fixture.root);
+    const remove = rootedStorage.deleteRootedObjectKeys;
+    const spy = vi.spyOn(rootedStorage, 'deleteRootedObjectKeys').mockImplementation(async (storage, keys) => {
+      if (scenario === 'interrupted' && keys.includes(root)) {
+        return { deletedKeys: [], failedKeys: keys.map(key => ({ key, error: 'interrupted' })) };
+      }
+      return remove(storage, keys);
+    });
+    try {
+      await sweepUnreferencedBackupObjects();
+      if (scenario === 'live') {
+        expect((await listAll(dir)).sort()).toEqual([root, ...parts, data].sort());
+        return;
+      }
+      if (scenario === 'interrupted') {
+        expect(spy).toHaveBeenCalledWith(expect.anything(), [root]);
+        expect((await listAll(dir)).sort()).toEqual([root, ...parts].sort());
+        return;
+      }
+      const swept = async () => (await withSystemDbAccessContext(() => db.select().from(backupSnapshotRetirements)
+        .where(eq(backupSnapshotRetirements.storageIdentity, seed.identity))))[0]!.sweptAt;
+      expect(await listAll(dir)).toEqual(parts);
+      expect(await swept()).toBeNull();
+      await sweepUnreferencedBackupObjects();
+      expect(await listAll(dir)).toEqual([]);
+      expect(await swept()).toBeNull();
+      await sweepUnreferencedBackupObjects();
+      expect(await swept()).toBeInstanceOf(Date);
+    } finally {
+      spy.mockRestore();
+    }
   });
 }
 

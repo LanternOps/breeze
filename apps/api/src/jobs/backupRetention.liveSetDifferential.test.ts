@@ -1,3 +1,4 @@
+import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { Readable } from 'node:stream';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -96,7 +97,7 @@ function random(seed: number) {
 function fixture(seed: number, identities = 3, groups = 40) {
   const next = random(seed);
   const protectedKeys = new Set<string>();
-  const manifests = new Map<string, string>();
+  const manifests = new Map<string, string | Buffer>();
   const listings = new Map<string, Listing>();
   const state: unknown[][] = [];
   const now = Date.now();
@@ -141,6 +142,15 @@ function fixture(seed: number, identities = 3, groups = 40) {
       add(base + 'files/recent', true);
       const refs = kind === 6 ? [own, external] : [own, shared, own];
       manifests.set(manifest, JSON.stringify({ id, files: refs.map(backupPath => ({ backupPath })) }));
+      if (index === 0 && i === 0) {
+        const v4 = v4Fixture(id, Buffer.from(manifests.get(manifest)!), refs.length);
+        manifests.set(manifest, v4.root);
+        for (const [key, segment] of v4.segments) {
+          manifests.set(key, segment);
+          protectedKeys.add(key);
+          add(key);
+        }
+      }
       if ([0, 2, 6, 7].includes(kind)) {
         for (const key of [manifest, layout, ...refs]) protectedKeys.add(key);
       }

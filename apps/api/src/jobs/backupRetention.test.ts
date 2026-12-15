@@ -1,3 +1,4 @@
+import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, utimes, writeFile } from 'node:fs/promises';
@@ -3974,6 +3975,26 @@ describe('sweepUnreferencedBackupObjects', () => {
   });
 
   describe('swept_at is set only once a FRESH listing confirms the prefix is gone (two-pass, §3.4 v3)', () => {
+    it('reclaims v4 data then root, parts on run two, and confirms retirement on run three', async () => {
+      const data = 'snapshots/OLD/files/a';
+      const root = 'snapshots/OLD/manifest.json';
+      const { segments } = v4Fixture('OLD', Buffer.from(JSON.stringify({ files: [{ backupPath: data }] })), 1);
+      const parts = [...segments.keys()];
+      const run = async (keys: string[]) => {
+        pushRunLevel([destination]);
+        pushIdentity({ retirements: [{ id: 'ret-v4', snapshotId: 'OLD' }] });
+        rootListingMock.mockResolvedValueOnce(keys.map(key => ({ key, lastModified: new Date(0) })));
+        deleteBackupObjectKeysMock.mockClear();
+        deleteBackupObjectKeysMock.mockImplementation(async ({ keys }) => ({ deletedKeys: keys, failedKeys: [] }));
+        return sweepUnreferencedBackupObjects();
+      };
+      expect(await run([data, root, ...parts])).toMatchObject({ deleted: 2, retiredSwept: 0 });
+      expect(deleteBackupObjectKeysMock.mock.calls.map(([input]) => input.keys)).toEqual([[data], [root]]);
+      expect(await run(parts)).toMatchObject({ deleted: 1, retiredSwept: 0 });
+      expect(deleteBackupObjectKeysMock.mock.calls.map(([input]) => input.keys)).toEqual([parts]);
+      expect(await run([])).toMatchObject({ deleted: 0, retiredSwept: 1 });
+    });
+
     it('does not set swept_at in the same pass as the deletes, but does on a later run once the listing shows it gone', async () => {
       pushRunLevel([destination]);
       pushIdentity({ retirements: [{ id: 'retirement-1', snapshotId: 'RETIRED1' }] });

@@ -53,6 +53,7 @@ import {
   openRootedObjectStream,
   type RootedStorage,
 } from '../services/backupRootedStorage';
+import { openManifestSource } from '../services/backupManifestSource';
 import { scanManifest } from '../services/backupManifestScanner';
 import {
   BACKUP_SNAPSHOT_ROOT_DIR,
@@ -64,7 +65,6 @@ import {
   backupSystemStateManifestKey,
   isBackupObjectNotFound,
   MANIFEST_FETCH_MAX_BYTES,
-  MANIFEST_STREAM_MAX_BYTES,
   type BackupObjectListing,
 } from '../services/backupSnapshotStorage';
 import { asRecord, getStringValue } from '../services/recoveryBootstrap';
@@ -1621,6 +1621,11 @@ export function listedKeysProvablyAllLive(
   return sameKeySetFingerprint(summary.listedKeys, live);
 }
 
+function isManifestPartKey(snapshotId: string, key: string): boolean {
+  const prefix = `${bareSnapshotKey(snapshotId)}/manifest-parts/`;
+  return key.startsWith(prefix) && /^\d{6}-[a-f0-9]{64}\.bin$/.test(key.slice(prefix.length));
+}
+
 function bareSnapshotKey(snapshotId: string): string {
   return `${BACKUP_SNAPSHOT_ROOT_DIR}/${snapshotId}`;
 }
@@ -1911,8 +1916,10 @@ async function markLiveBackupObjects<T extends LiveKeyBuilder>(
       // The manifest and layout keys are marked live without being read; see below.
       addLive(manifestKey);
       addLive(backupLayoutManifestKey(snapshotId));
-      const source = await openRootedObjectStream(storage, manifestKey, MANIFEST_STREAM_MAX_BYTES);
-      const scanned = await scanManifest(source, {
+      const source = await openManifestSource({
+        open: (key, maxBytes) => openRootedObjectStream(storage, key, maxBytes),
+      }, snapshotId);
+      const scanned = await scanManifest(source.stream, {
         onEntry(entry, index) {
           const backupPath = entryBackupPath(entry, index);
           if (backupPath === null) return;
@@ -1927,6 +1934,8 @@ async function markLiveBackupObjects<T extends LiveKeyBuilder>(
           addLive(backupPath);
         },
       });
+      source.verifyEntries(scanned.entries);
+      for (const key of source.segmentKeys) addLive(key);
       // A document with no `files` key at all is not a manifest (the agent
       // writes `files: null` for an empty one), and one naming another
       // snapshot is not this snapshot's: either would mark nothing it holds.
@@ -2505,6 +2514,9 @@ async function sweepStorageIdentity(
     let nonManifestNonLiveCount = 0;
     const current = await relistGroup(snapshotId, summary, (item) => {
       if (liveSet.has(item.key) || item.key === manifestKey) return;
+      // A surviving root must remain readable, including after a failed
+      // delete. Only a later manifest-less listing can reclaim its parts.
+      if (summary.manifestItem && isManifestPartKey(snapshotId, item.key)) return;
       nonManifestNonLiveCount++;
       candidates.offer(item);
     });

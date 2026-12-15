@@ -13,11 +13,10 @@ import { recordSnapshotFileIndex } from './backupMetrics';
 import {
   BACKUP_SNAPSHOT_MANIFEST_KEY,
   BACKUP_SNAPSHOT_ROOT_DIR,
-  backupSnapshotManifestKey,
   backupSnapshotRootPrefix,
-  MANIFEST_STREAM_MAX_BYTES,
 } from './backupSnapshotStorage';
 import { scanManifest } from './backupManifestScanner';
+import { openManifestSource, type ManifestSource } from './backupManifestSource';
 import {
   keyRootForNewSnapshot,
   keyRootId,
@@ -719,7 +718,7 @@ function jobCoversWriteTime(job: AdoptableJob, writtenAt: Date, now: Date): bool
 export async function manifestToCommandResult(params: {
   snapshotId: string;
   /** The manifest as a stream of its bytes, or as its whole text. */
-  manifest: NodeJS.ReadableStream | string;
+  manifest: ManifestSource | NodeJS.ReadableStream | string;
   matchedBy: 'job-snapshot-id' | 'time-window';
   /** The key root the manifest was found under (#7081); legacy when omitted. */
   root?: SnapshotKeyRoot;
@@ -749,9 +748,10 @@ export async function manifestToCommandResult(params: {
   let referencedFiles = 0;
   let referencedBytes = 0;
 
-  const source = typeof params.manifest === 'string' ? Readable.from([params.manifest]) : params.manifest;
+  const input = typeof params.manifest === 'string' ? Readable.from([params.manifest]) : params.manifest;
+  const source = 'verifyEntries' in input ? input : { stream: input, format: 'single', verifyEntries: undefined };
   const scanned = await scanManifest(
-    source,
+    source.stream,
     {
       onEntry(raw, index) {
         const checked = reconcileManifestFileSchema.safeParse(raw);
@@ -780,6 +780,7 @@ export async function manifestToCommandResult(params: {
     },
     { fields: RECONCILE_MANIFEST_FIELDS },
   );
+  source.verifyEntries?.(scanned.entries);
 
   if (!scanned.id) {
     throw new Error('manifest has no snapshot id');
@@ -829,6 +830,7 @@ export async function manifestToCommandResult(params: {
       formatVersion: fields.formatVersion,
     },
     metadata: {
+      ...(source.format === 'v4' ? { manifestFormatVersion: 4 } : {}),
       // Consumed by backupResultPersistence to set backup_snapshots.location.
       // A prefixed snapshot's location and keys come from its recorded root
       // (the row's key_layout / key_prefix, copied from its reservation),
@@ -1222,11 +1224,10 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     // to look at a bucket that is perfectly fine.
     let result: ParsedBackupCommandResult;
     try {
-      const manifest = await openRootedObjectStream(
-        { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root },
-        backupSnapshotManifestKey(entry.snapshotId),
-        MANIFEST_STREAM_MAX_BYTES,
-      );
+      const storage = { provider: config.provider, providerConfig: config.providerConfig, orgId: params.orgId, configId: config.id, root: entry.root };
+      const manifest = await openManifestSource({
+        open: (key, maxBytes) => openRootedObjectStream(storage, key, maxBytes),
+      }, entry.snapshotId);
       result = await manifestToCommandResult({
         snapshotId: entry.snapshotId,
         manifest,

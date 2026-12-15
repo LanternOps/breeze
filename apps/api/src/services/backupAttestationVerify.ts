@@ -29,9 +29,10 @@ import {
   MANIFEST_STREAM_MAX_BYTES,
   openBackupObjectStream,
 } from './backupSnapshotStorage';
+import { ManifestBindingError, ManifestSourceError, openManifestSource } from './backupManifestSource';
 import { createManifestScanner, ManifestScanError } from './backupManifestScanner';
 import { expectedControlKey, type AttestationObjectRole } from './backupAttestation';
-import { attestedKeyLayoutFor, physicalKeyFor, snapshotKeyRootOf } from './backupKeyLayout';
+import { attestedKeyLayoutFor, physicalKeyFor, snapshotKeyRootOf, type SnapshotKeyRoot } from './backupKeyLayout';
 import { recordBackupAttestation } from './backupMetrics';
 import { settleVerificationsForFailedAttestation } from './backupAttestationFailureSettlement';
 import { asRecord, resolveSnapshotProviderConfig } from './recoveryBootstrap';
@@ -144,13 +145,15 @@ function fullRunReferenceProblem(file: unknown, providerSnapshotId: string): str
 }
 
 type ManifestCheck =
+  | { result: 'part_retry' | 'invalid'; reason: string }
   | { result: 'size_mismatch' | 'digest_mismatch' | 'over_server_limit' | 'missing' | 'fetch_failed' }
   /** The bytes are the attested ones; `problem` is a full run's reference check. */
   | { result: 'match'; problem: string | null };
 
 /**
  * Reads the manifest once, hashing, counting and (for a full run) checking
- * each entry's references as the bytes pass. Nothing is buffered or spooled:
+ * each entry's references as the bytes pass. Only the bounded root probe and
+ * one stored part need buffering, and nothing is spooled:
  * nothing is written until the end. The byte checks are decided before the
  * reference check, as when the manifest was read whole, so altered bytes are
  * reported as altered rather than by what they happen to contain.
@@ -159,29 +162,33 @@ async function checkManifestObject(
   deps: AttestationVerifyDeps,
   provider: { configId?: string; type: string; config: Record<string, unknown> },
   orgId: string | undefined,
-  key: string,
+  keyRoot: SnapshotKeyRoot,
   object: { sha256: string; size: number },
-  fullRunSnapshotId: string | null,
+  snapshotId: string,
+  fullRun: boolean,
 ): Promise<ManifestCheck> {
-  const hash = createHash('sha256');
-  let bytes = 0;
   let problem: string | null = null;
   let scanError: ManifestScanError | null = null;
-  let scanner = fullRunSnapshotId === null
+  let scanner = !fullRun
     ? null
     : createManifestScanner({
         onEntry: (entry) => {
-          problem ??= fullRunReferenceProblem(entry, fullRunSnapshotId);
+          problem ??= fullRunReferenceProblem(entry, snapshotId);
         },
       });
 
   try {
     // Bounded by the attested size: a larger stored object is a mismatch
     // without reading it all.
-    const stream = await deps.openObject({ orgId, configId: provider.configId, provider: provider.type, providerConfig: provider.config, key, maxBytes: object.size });
-    for await (const chunk of stream as AsyncIterable<Uint8Array>) {
-      hash.update(chunk);
-      bytes += chunk.byteLength;
+    const source = await openManifestSource({
+      open: (key, maxBytes) => deps.openObject({
+        orgId, configId: provider.configId, provider: provider.type, providerConfig: provider.config,
+        key: physicalKeyFor(keyRoot, key), maxBytes,
+      }),
+    }, snapshotId, { expected: object });
+    // Incrementals must also drain the source: v4 checks its logical document
+    // and count at EOF, independently of a full run's reference check.
+    for await (const chunk of source.stream) {
       if (!scanner) continue;
       try {
         await scanner.write(chunk);
@@ -192,23 +199,27 @@ async function checkManifestObject(
         scanner = null;
       }
     }
+    if (scanner) source.verifyEntries(scanner.finish().entries);
   } catch (err) {
-    if (isBackupObjectTooLarge(err)) return { result: 'size_mismatch' };
-    if (isBackupObjectNotFound(err)) return { result: 'missing' };
-    return { result: 'fetch_failed' };
-  }
-
-  if (bytes !== object.size) return { result: 'size_mismatch' };
-  if (hash.digest('hex') !== object.sha256) return { result: 'digest_mismatch' };
-  if (fullRunSnapshotId === null) return { result: 'match', problem: null };
-
-  if (scanner) {
-    try {
-      scanner.finish();
-    } catch (err) {
-      if (!(err instanceof ManifestScanError)) throw err;
-      scanError = err;
+    if (err instanceof ManifestBindingError) {
+      return { result: err.mismatch === 'size' ? 'size_mismatch' : 'digest_mismatch' };
     }
+    if (err instanceof ManifestSourceError) {
+      switch (err.kind) {
+        case 'too_large': return { result: 'size_mismatch' };
+        case 'not_found': return { result: 'missing' };
+        case 'over_limit': return { result: 'over_server_limit' };
+        case 'root_invalid': return { result: 'invalid', reason: 'manifest_root_invalid' };
+        case 'segment_size_mismatch': return { result: 'invalid', reason: 'manifest_part_size_mismatch' };
+        case 'segment_digest_mismatch': return { result: 'invalid', reason: 'manifest_part_digest_mismatch' };
+        case 'segment_decode': return { result: 'invalid', reason: 'manifest_part_invalid' };
+        case 'logical_mismatch': return { result: 'invalid', reason: 'manifest_logical_mismatch' };
+        case 'segment_missing': return { result: 'part_retry', reason: 'object_missing:manifest_part' };
+        case 'transport': return err.segment ? { result: 'part_retry', reason: 'fetch_failed:manifest_part' } : { result: 'fetch_failed' };
+      }
+    }
+    if (!(err instanceof ManifestScanError)) return { result: 'fetch_failed' };
+    scanError = err;
   }
   if (scanError) {
     // An entry or id this server will not hold is not evidence about the
@@ -293,11 +304,16 @@ export async function verifySnapshotAttestation(
         deps,
         provider,
         snapshot.orgId,
-        physicalKeyFor(keyRoot, object.key),
+        keyRoot,
         object,
-        attestation.parentProviderSnapshotId === null ? attestation.providerSnapshotId : null,
+        attestation.providerSnapshotId,
+        attestation.parentProviderSnapshotId === null,
       );
       switch (checked.result) {
+        case 'invalid':
+          return finish('mismatch', checked.reason);
+        case 'part_retry':
+          return retry(checked.reason);
         case 'size_mismatch':
           return finish('mismatch', 'manifest_size_mismatch');
         case 'digest_mismatch':

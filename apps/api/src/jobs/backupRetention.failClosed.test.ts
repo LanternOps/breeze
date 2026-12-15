@@ -1,3 +1,4 @@
+import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -115,6 +116,77 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     expect(result).toMatchObject({ blockedIdentities: blocked, skippedIdentities: skip });
     return result;
   }
+
+
+  it.each([false, true])('manifest characterization v4=%s', async segmented => {
+    const logical = Buffer.from(body(loose) + '\n');
+    const fixture = v4Fixture('R', logical, 1);
+    const bytes = segmented ? fixture.root : logical;
+    const seen: Buffer[] = [];
+    openStream.mockImplementation(async ({ key }) => Readable.from((function* () {
+      const data = key === root ? bytes : fixture.segments.get(key)!;
+      seen.push(data);
+      yield data;
+    })()));
+    await check([dead]);
+    expect(seen).toEqual(segmented ? [bytes, ...fixture.segments.values()] : [bytes]);
+    expect(openStream).toHaveBeenCalledWith(expect.objectContaining({ key: root, maxBytes: 2 ** 31 }));
+  });
+
+  function serveV4(fault = '') {
+    const fixture = v4Fixture(fault === 'id' ? 'wrong' : 'R', Buffer.from(body(dead)), fault === 'count' ? 0 : 1);
+    const [part, stored] = [...fixture.segments][0]!;
+    objects.push(item(part));
+    openStream.mockImplementation(async ({ key }) => {
+      if (key === root) return Readable.from([fixture.root]);
+      if (key !== part || fault === 'missing') throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      if (fault === 'short') return Readable.from([stored.subarray(1)]);
+      if (fault === 'altered') return Readable.from([stored.fill(0)]);
+      if (fault === 'reset') return Readable.from((function* () { yield stored; throw new Error('reset'); })());
+      return Readable.from([stored]);
+    });
+  }
+
+  it.each(['missing', 'short', 'altered', 'id', 'count', 'reset'])('v4 blocks all deletes on %s', async fault => {
+    serveV4(fault);
+    objects.push(item(loose));
+    await check([], { blocked: 1 });
+    expect(units).toHaveBeenCalledWith('blocked', 'manifest_unreadable');
+    if (fault === 'id') expect(openStream).toHaveBeenCalledOnce();
+  });
+
+  it.each(['"BackupPath":"snapshots/A/files/loose"', '"backupPath":"snapshots/A/files/loose","backupPath":null'])
+  ('v4 refuses ambiguous file keys %s', async fields => {
+    const fixture = v4Fixture('R', Buffer.from(`{"files":[{${fields}}]}`), 1);
+    objects.push(item(loose));
+    openStream.mockImplementation(async ({ key }) => Readable.from([key === root ? fixture.root : fixture.segments.get(key)!]));
+    await check([], { blocked: 1 });
+    expect(units).toHaveBeenCalledWith('blocked', 'manifest_unreadable');
+  });
+
+  it('v4 includes segments in the gap-4 skip', async () => {
+    serveV4();
+    await check([]);
+    expect(listing).toHaveBeenCalledOnce();
+  });
+
+  it('v4 keeps root, segments and data through a re-list', async () => {
+    serveV4();
+    objects.push(item(dead + '-garbage'));
+    await check([dead + '-garbage']);
+  });
+
+  it('v4 preserves root and parts if deleting data fails', async () => {
+    serveV4();
+    remove.mockResolvedValueOnce({ deletedKeys: [], failedKeys: [{ key: dead, error: 'denied' }] });
+    await check([dead], { roots: [], retirements: retired });
+  });
+
+  it('v4 marks every listed root and part in deferred mode', async () => {
+    serveV4();
+    expect((await check([], { roots: [], legacy: true, retirements: retired })).deferredIdentities).toBe(1);
+    expect(openStream).toHaveBeenCalledTimes(2);
+  });
 
   it('reports a failed sweep with a stable message', async () => {
     remove.mockRejectedValueOnce(new Error('provider detail'));
