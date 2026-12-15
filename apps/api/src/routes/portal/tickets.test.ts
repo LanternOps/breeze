@@ -32,6 +32,9 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
+const touchMock = vi.hoisted(() => vi.fn());
+vi.mock('../../services/ticketReplyActivity', () => ({ touchTicketForPublicReply: touchMock }));
+
 const replyMock = vi.hoisted(() => vi.fn());
 const { createTicketMock, portalCommentMutableMock, editTicketCommentMock, deleteTicketCommentMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   createTicketMock: vi.fn(),
@@ -1036,6 +1039,26 @@ describe('POST /tickets/:id/comments', () => {
       method: 'POST',
       headers: portalJsonHeaders,
       body: JSON.stringify({ content }),
+    });
+
+    it('#14083: touches the locked ticket after a portal reply', async () => {
+      expect((await post()).status).toBe(201);
+      expect(touchMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), TICKET_ID);
+    });
+
+    it.each([
+      { status: 404, deletedAt: new Date(), mergedIntoTicketId: null },
+      { status: 409, deletedAt: null, mergedIntoTicketId: 'dddddddd-1111-4222-8333-444455556666' },
+    ])('#14083: leaves the ticket untouched on $status', async ({ status, deletedAt, mergedIntoTicketId }) => {
+      const locked = {
+        id: TICKET_ID, orgId: 'o-1', partnerId: 'p-1', status: 'open', workKind: 'support',
+        deletedAt, mergedIntoTicketId,
+      };
+      lockTicketForWriteMock.mockResolvedValueOnce(locked);
+      const res = await post();
+      expect(res.status).toBe(status);
+      if (status === 409) expect(await res.json()).toMatchObject({ code: 'TICKET_MERGED' });
+      expect(touchMock).not.toHaveBeenCalled();
     });
 
     it('announces the new comment once, on the locked ticket', async () => {

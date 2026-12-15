@@ -27,6 +27,7 @@ import { ServiceManagementOffError, assertTicketCreationAllowed } from './servic
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
 import { noteAssistStaffActivity } from './assistRequests/activity';
+import { touchTicketForPublicReply } from './ticketReplyActivity';
 import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
@@ -3058,8 +3059,9 @@ export async function addTicketComment(
     if (importMode && imported) {
       // Only a STAFF reply is a first response; a requester's own public
       // message is not. LEAST keeps the earliest one when a resume inserts a
-      // comment older than the stamp. As on a live comment, updated_at moves
-      // only with that stamp (never backwards); other comments leave it.
+      // comment older than the stamp. An import moves updated_at only with
+      // that stamp (never backwards); other imported comments leave it, unlike
+      // a live public reply (#14083).
       if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && imported.author.kind === 'staff') {
         const at = importMode.at.toISOString();
         await tx.update(tickets)
@@ -3083,6 +3085,10 @@ export async function addTicketComment(
         })
         .where(eq(tickets.id, ticketId));
       stamped = true;
+    } else if (input.isPublic && !importMode) {
+      // #14083: every later public reply moves updated_at too (the stamp
+      // above already did). Internal notes and imports leave it as it was.
+      await touchTicketForPublicReply(tx, ticketId);
     }
 
     if (input.isPublic && !importMode) await noteAssistStaffActivity(tx, ticketId);
@@ -3864,6 +3870,8 @@ export async function sendTicketDraft(
       })
       .where(eq(tickets.id, ticketId));
     firstResponseStamped = true;
+  } else {
+    await touchTicketForPublicReply(db, ticketId);
   }
 
   await emitTicketEvent({

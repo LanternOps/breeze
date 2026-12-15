@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import type { OpenWindow } from './ticketWriteMode';
+
+const touchMock = vi.hoisted(() => vi.fn());
+vi.mock('./ticketReplyActivity', () => ({ touchTicketForPublicReply: touchMock }));
 
 // Recorders for insert().values(v), update().set(v), and update().set().where(w) arguments
 const valuesMock = vi.fn();
@@ -1601,6 +1605,25 @@ describe('sendTicketDraft (P2-4, #4191, Task A10)', () => {
     setMock.mockClear();
   });
 
+  async function sendReply(firstResponseAt: Date | null) {
+    dbMocks.selectResult
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'open', firstResponseAt }])
+      .mockResolvedValueOnce([{ id: 'draft-1', ticketId: 't-1', kind: 'reply', state: 'active', content: 'Reply' }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', originPrincipalKind: 'user' }]);
+    dbMocks.updateReturning.mockResolvedValue([{ id: 'draft-1' }]);
+    return sendTicketDraft('t-1', 'draft-1', undefined, actor);
+  }
+
+  it('#14083: touches the ticket when sending a follow-up draft', async () => {
+    expect((await sendReply(new Date())).firstResponseStamped).toBe(false);
+    expect(touchMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), 't-1');
+  });
+
+  it('#14083: skips a second touch when the draft stamps first response', async () => {
+    expect((await sendReply(null)).firstResponseStamped).toBe(true);
+    expect(touchMock).not.toHaveBeenCalled();
+  });
+
   it('posts the draft as a PUBLIC comment under the calling technician and consumes the draft', async () => {
     dbMocks.selectResult
       .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'open', firstResponseAt: new Date() }])
@@ -1951,6 +1974,45 @@ describe('addTicketComment', () => {
     vi.clearAllMocks();
     valuesMock.mockClear();
     setMock.mockClear();
+  });
+
+  function prepareComment(firstResponseAt: Date | null, isPublic: boolean) {
+    dbMocks.selectResult.mockResolvedValue([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'open', firstResponseAt }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', isPublic, originPrincipalKind: 'user' }]);
+  }
+
+  it('#14083: touches the ticket for a live public follow-up', async () => {
+    prepareComment(new Date(), true);
+    const result = await addTicketComment('t-1', { content: 'Follow-up', isPublic: true }, actor);
+    expect(result.firstResponseStamped).toBe(false);
+    expect(touchMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), 't-1');
+  });
+
+  it('#14083: skips a second touch when the comment stamps first response', async () => {
+    prepareComment(null, true);
+    const result = await addTicketComment('t-1', { content: 'On it', isPublic: true }, actor);
+    expect(result.firstResponseStamped).toBe(true);
+    expect(touchMock).not.toHaveBeenCalled();
+  });
+
+  it('#14083: leaves the ticket untouched for an internal note', async () => {
+    prepareComment(null, false);
+    await addTicketComment('t-1', { content: 'Private', isPublic: false }, actor);
+    expect(touchMock).not.toHaveBeenCalled();
+  });
+
+  it('#14083: skips the live touch for an imported public reply', async () => {
+    prepareComment(new Date(), true);
+    const window = {
+      id: 'w-1', partnerId: 'p-1', principalId: 'sp-1', principalName: 'Importer', orgIds: new Set(['o-1']),
+    } as unknown as OpenWindow;
+    await addTicketComment('t-1', {
+      content: 'Historic reply', isPublic: true,
+      imported: { sourceId: 'old-1', author: { kind: 'requester', name: 'Jane' } },
+    }, {
+      kind: 'service_principal', principalId: window.principalId, keyId: null, name: window.principalName,
+    }, { kind: 'import', window, at: new Date('2020-01-01') });
+    expect(touchMock).not.toHaveBeenCalled();
   });
 
   it('stamps firstResponseAt on the first public technician comment', async () => {

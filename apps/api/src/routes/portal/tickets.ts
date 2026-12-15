@@ -44,6 +44,7 @@ import { Readable } from 'node:stream';
 import { ticketSla } from '../../services/portal/ticketReadModel';
 import { supportUsageForOrg } from '../../services/portal/supportUsage';
 import { lockTicketForWrite } from '../../services/ticketRowLock';
+import { touchTicketForPublicReply } from '../../services/ticketReplyActivity';
 import { isMergedTombstone } from '../../services/ticketMerge/errors';
 
 export const ticketRoutes = new Hono();
@@ -620,6 +621,7 @@ ticketRoutes.post(
       });
       return c.json({ error: 'Failed to create ticket comment' }, 500);
     }
+    await touchTicketForPublicReply(db, ticket.id);
 
     // #4176 W02: the customer's reply raises the signals an emailed reply
     // raises — the queue event marked inbound (the notify worker never mails
