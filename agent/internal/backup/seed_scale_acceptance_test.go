@@ -374,3 +374,89 @@ func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedS
 	runtime.KeepAlive(base)
 	runtime.KeepAlive(snap)
 }
+
+// TestSeedScaleWalk isolates the walk from base decoding and result building.
+func TestSeedScaleWalk(t *testing.T) {
+	if os.Getenv("BREEZE_BACKUP_ACCEPTANCE") != "1" {
+		t.Skip("large backup fixture")
+	}
+	raw, ok := os.LookupEnv("BREEZE_BACKUP_ACCEPTANCE_FILES")
+	if !ok {
+		raw = "2000000"
+	}
+	counts, err := seedScaleCounts(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := os.Getenv("BREEZE_BACKUP_ACCEPTANCE_DIR")
+	if parent == "" {
+		parent = t.TempDir()
+	}
+	parent, err = filepath.Abs(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, count := range counts {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			dir, err := os.MkdirTemp(parent, "walk-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Error(err)
+				}
+			})
+			t.Chdir(dir)
+			root := filepath.Join(dir, seedScaleRoot)
+			seedScaleFixture(t, root, count, 0, 0)
+			// The design projects 1.3 GB of walk records at five million files.
+			workspace, err := openWalkSpool(filepath.Join(dir, "journal"), uint64(count)*260)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := workspace.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			sink := newWalkSink(workspace, 0)
+			after := measureWalkHeap(t, sink, root, count)
+			if count >= 2000000 && after > uint64(count)*64 {
+				t.Fatalf("AfterWalk %d > 64 B/file", after)
+			}
+		})
+	}
+}
+
+func TestWalkHeapGrowth(t *testing.T) {
+	measure := func(n int) uint64 {
+		root, read := corpusListing(t, n)
+		sink := newWalkSink(testSpool(t), 1<<20)
+		sink.options.read = read
+		return measureWalkHeap(t, sink, root, n)
+	}
+	small := measure(20000)
+	large := measure(40000)
+	if large > small+64*20000 {
+		t.Fatalf("AfterWalk grew from %d to %d", small, large)
+	}
+}
+
+func measureWalkHeap(t *testing.T, sink *walkSink, root string, n int) uint64 {
+	t.Helper()
+	if _, err := new(BackupManager).walkBackupFiles(t.Context(), []string{root}, nil, nil, sink); err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if sink.seq < uint64(n) || (n >= 2000000 || sink.options.read != nil) && !sink.sorted.Spilled() {
+		t.Fatalf("walked %d, spilled %v", sink.seq, sink.sorted.Spilled())
+	}
+	runtime.GC()
+	after := seedScaleHeap()
+	runtime.KeepAlive(sink)
+	t.Logf("AfterWalk %d bytes for %d files", after, n)
+	return after
+}

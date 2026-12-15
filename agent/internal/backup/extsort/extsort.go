@@ -1,0 +1,301 @@
+package extsort
+
+import (
+	"bufio"
+	"cmp"
+	"container/heap"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
+	"io"
+	"os"
+	"slices"
+	"sort"
+)
+
+const (
+	MaxRuns       = 64
+	DefaultBudget = 64 << 20
+	headerSize    = 16
+)
+
+type Next[T any] func() (T, bool, error)
+type cursor[T any] struct {
+	next  Next[T]
+	head  T
+	index int
+}
+type queue[T any] struct {
+	items []*cursor[T]
+	less  func(T, T) bool
+}
+
+func (q queue[T]) Len() int { return len(q.items) }
+
+func (q queue[T]) Less(i, j int) bool {
+	a, b := q.items[i], q.items[j]
+	return q.less(a.head, b.head) || a.index < b.index && !q.less(b.head, a.head)
+}
+
+func (q queue[T]) Swap(i, j int) { q.items[i], q.items[j] = q.items[j], q.items[i] }
+
+func (q *queue[T]) Push(x any) { q.items = append(q.items, x.(*cursor[T])) }
+
+func (q *queue[T]) Pop() any { i := q.Len() - 1; x := q.items[i]; q.items = q.items[:i]; return x }
+
+// Merge also accepts inventory readers which use separate path and table streams.
+func Merge[T any](inputs []Next[T], less func(T, T) bool, visit func(T) error) error {
+	q := queue[T]{less: less}
+	for i, next := range inputs {
+		v, ok, err := next()
+		if err != nil {
+			return err
+		}
+		if ok {
+			q.items = append(q.items, &cursor[T]{next, v, i})
+		}
+	}
+	heap.Init(&q)
+	for q.Len() > 0 {
+		c := q.items[0]
+		if err := visit(c.head); err != nil {
+			return err
+		}
+		v, ok, err := c.next()
+		if err != nil {
+			return err
+		}
+		if ok {
+			c.head = v
+			heap.Fix(&q, 0)
+		} else {
+			heap.Pop(&q)
+		}
+	}
+	return nil
+}
+
+func Sort[T any](items []T, less func(T, T) bool) {
+	sort.SliceStable(items, func(i, j int) bool { return less(items[i], items[j]) })
+}
+
+// Compact merges the smallest half, keeping write amplification bounded.
+// The inventory's cursor also depends on this exact choice of runs.
+func Compact[T any](runs []T, count func(T) int, merge func([]T) (T, error)) ([]T, error) {
+	slices.SortFunc(runs, func(a, b T) int { return cmp.Compare(count(a), count(b)) })
+	const fanIn = MaxRuns / 2
+	result, err := merge(runs[:fanIn])
+	if err != nil {
+		return runs, err
+	}
+	return append(slices.Delete(runs, 0, fanIn), result), nil
+}
+
+type run struct {
+	name  string
+	size  uint64
+	count int
+}
+type record struct {
+	data []byte
+	seq  uint64
+}
+type Sorter struct {
+	dir            *Dir
+	budget, charge int
+	seq            uint64
+	less           func([]byte, []byte) bool
+	batch          []record
+	runs           []run
+}
+
+func (d *Dir) New(budget int, less func([]byte, []byte) bool) *Sorter {
+	if budget <= 0 {
+		budget = DefaultBudget
+	}
+	return &Sorter{dir: d, budget: budget, less: less}
+}
+
+func (s *Sorter) Spilled() bool { return len(s.runs) > 0 }
+
+func (s *Sorter) before(a, b record) bool {
+	return s.less(a.data, b.data) || a.seq < b.seq && !s.less(b.data, a.data)
+}
+
+// Add takes ownership of b. Its encoded length is the charge.
+func (s *Sorter) Add(b []byte) error {
+	if len(b) > DefaultBudget {
+		return errors.New("oversized sort record")
+	}
+	n := max(1, len(b))
+	if s.charge > 0 && s.charge+n > s.budget {
+		if err := s.Flush(); err != nil {
+			return err
+		}
+	}
+	s.batch = append(s.batch, record{b, s.seq})
+	s.seq++
+	s.charge += n
+	if s.charge >= s.budget {
+		return s.Flush()
+	}
+	return nil
+}
+
+func (s *Sorter) Flush() error {
+	if len(s.batch) == 0 {
+		return nil
+	}
+	if len(s.runs) >= MaxRuns {
+		var err error
+		s.runs, err = Compact(s.runs, func(r run) int { return r.count }, s.compact)
+		if err != nil {
+			return err
+		}
+	}
+	Sort(s.batch, s.before)
+	r, err := s.write(uint64(s.charge+len(s.batch)*headerSize), func(emit func(record) error) error {
+		for _, v := range s.batch {
+			if err := emit(v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.runs = append(s.runs, r)
+	s.batch = nil
+	s.charge = 0
+	return nil
+}
+
+func (s *Sorter) compact(group []run) (run, error) {
+	var total uint64
+	for _, r := range group {
+		total += r.size
+	}
+	out, err := s.write(total, func(emit func(record) error) error { return s.merge(group, emit) })
+	if err != nil {
+		return run{}, err
+	}
+	for _, r := range group {
+		if err := s.dir.remove(r.name); err != nil {
+			return run{}, err
+		}
+	}
+	return out, nil
+}
+
+func (s *Sorter) write(size uint64, produce func(func(record) error) error) (out run, err error) {
+	d := s.dir
+	if err = d.acquire(); err != nil {
+		return
+	}
+	if err = CheckSpace(d.path, size, d.free); err != nil {
+		return
+	}
+	defer func() { err = WriteError(d.path, size, err) }()
+	f, err := os.CreateTemp(d.path, runPrefix+"*")
+	if err != nil {
+		return
+	}
+	out.name = f.Name()
+	d.files[out.name] = true
+	defer func() {
+		err = errors.Join(err, f.Close())
+		if err != nil {
+			err = errors.Join(err, d.remove(out.name))
+		}
+	}()
+	w := bufio.NewWriterSize(f, 64<<10)
+	var h [headerSize]byte
+	err = produce(func(v record) error {
+		binary.LittleEndian.PutUint32(h[:], uint32(len(v.data)))
+		binary.LittleEndian.PutUint64(h[4:], v.seq)
+		binary.LittleEndian.PutUint32(h[12:], checksum(h[:12], v.data))
+		if _, err := w.Write(h[:]); err != nil {
+			return err
+		}
+		if _, err := w.Write(v.data); err != nil {
+			return err
+		}
+		out.count++
+		out.size += uint64(len(v.data) + headerSize)
+		return nil
+	})
+	if err == nil {
+		err = w.Flush()
+	}
+	return
+}
+
+func checksum(h, data []byte) uint32 {
+	return crc32.Update(crc32.ChecksumIEEE(h), crc32.IEEETable, data)
+}
+
+func (s *Sorter) merge(runs []run, emit func(record) error) (err error) {
+	var inputs []Next[record]
+	for _, r := range runs {
+		f, e := os.Open(r.name)
+		if e != nil {
+			return e
+		}
+		defer func() {
+			if e := f.Close(); e != nil {
+				err = errors.Join(err, e)
+			}
+		}()
+		rd := bufio.NewReaderSize(f, 32<<10)
+		var h [headerSize]byte
+		inputs = append(inputs, func() (record, bool, error) {
+			if r.count == 0 {
+				return record{}, false, nil
+			}
+			if _, err := io.ReadFull(rd, h[:]); err != nil {
+				return record{}, false, err
+			}
+			n := binary.LittleEndian.Uint32(h[:])
+			if n > DefaultBudget || uint64(n)+headerSize > r.size {
+				return record{}, false, errors.New("bad run length")
+			}
+			data := make([]byte, n)
+			if _, err := io.ReadFull(rd, data); err != nil {
+				return record{}, false, err
+			}
+			if checksum(h[:12], data) != binary.LittleEndian.Uint32(h[12:]) {
+				return record{}, false, errors.New("bad run checksum")
+			}
+			r.count--
+			r.size -= uint64(n) + headerSize
+			return record{data, binary.LittleEndian.Uint64(h[4:])}, true, nil
+		})
+	}
+	return Merge(inputs, s.before, emit)
+}
+
+func (s *Sorter) Drain(visit func([]byte) error) error {
+	if !s.Spilled() {
+		Sort(s.batch, s.before)
+		for _, r := range s.batch {
+			if err := visit(r.data); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := s.Flush(); err != nil {
+		return err
+	}
+	return s.merge(s.runs, func(v record) error { return visit(v.data) })
+}
+
+func (s *Sorter) Close() (err error) {
+	for _, r := range s.runs {
+		err = errors.Join(err, s.dir.remove(r.name))
+	}
+	s.runs = nil
+	s.batch = nil
+	return
+}

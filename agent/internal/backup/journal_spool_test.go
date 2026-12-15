@@ -1,0 +1,132 @@
+package backup
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestJournalCorpus(t *testing.T) {
+	for name, data := range corpusJournals(t, 5) {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "checkpoint")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			j, resumed, err := openSnapshotJournalAt(path, "corpus", time.Hour)
+			if err != nil || !resumed {
+				t.Fatal(err)
+			}
+			defer j.Abandon()
+			want := map[string]int{"verified": 2, "rollback": 0, "torn": 0, "after rollback": 1, "replaced": 0}
+			if len(j.entries) != 2 || len(j.verifications) != want[name] {
+				t.Fatalf("%d entries and %d verifications", len(j.entries), len(j.verifications))
+			}
+			if !reflect.DeepEqual(j.entries["z"].SourcePath, "shadow") || !slices.Contains([]int64{4, 5}, j.entries["a"].Size) {
+				t.Fatal(j.entries)
+			}
+		})
+	}
+}
+
+func TestReplayJournal(t *testing.T) {
+	for name, data := range corpusJournals(t, 9) {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "journal")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(t.TempDir(), "spool")
+			if _, err := TrustedStateDir(dir); err != nil {
+				t.Fatal(err)
+			}
+			spool, err := replayJournal(path, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := spool.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			j, ok, err := openSnapshotJournalAt(path, "corpus", time.Hour)
+			if err != nil || !ok {
+				t.Fatal(err)
+			}
+			defer j.Abandon()
+			var keys []string
+			err = spool.Drain(func(e journalEntryLine) error {
+				k := journalEntryKey(e.SnapshotFile)
+				keys = append(keys, k)
+				v, ok := j.verifications[k]
+				if !reflect.DeepEqual(e.SnapshotFile, j.entries[k]) || ok != (e.Verification != nil) || ok && !reflect.DeepEqual(*e.Verification, v) {
+					t.Fatal(k)
+				}
+				return nil
+			})
+			if err != nil || !slices.Equal(keys, []string{"a", "z"}) {
+				t.Fatal(keys, err)
+			}
+		})
+	}
+}
+
+func TestAppendOnly(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "journal")
+	j, _, err := openSnapshotJournalAt(p, "corpus", time.Hour, appendOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Record(SnapshotFile{SourcePath: "a", Size: 3}); err != nil {
+		t.Fatal(err)
+	}
+	j.Abandon()
+	r, err := readJournal(p)
+	if err != nil || r.entries["a"].Size != 3 || len(j.entries) != 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestReplayDamagedRun(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "checkpoint")
+	if err := os.WriteFile(path, corpusJournals(t, 3)["after rollback"], 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "spool")
+	if _, err := TrustedStateDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	spool, err := replayWithBudget(path, dir, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := spool.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	var keys []string
+	if err := spool.Drain(func(e journalEntryLine) error {
+		k := journalEntryKey(e.SnapshotFile)
+		if (k == "a") != (e.Verification != nil) {
+			t.Fatal(k)
+		}
+		keys = append(keys, k)
+		return nil
+	}); err != nil || !slices.Equal(keys, []string{"a", "z"}) {
+		t.Fatal(keys, err)
+	}
+	runs, err := filepath.Glob(filepath.Join(dir, ".breeze-run-*"))
+	if err != nil || len(runs) != 2 {
+		t.Fatal(runs, err)
+	}
+	if err := os.Truncate(runs[0], 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := spool.Drain(func(journalEntryLine) error { return nil }); err == nil {
+		t.Fatal("lost entry treated as unjournaled")
+	}
+}
