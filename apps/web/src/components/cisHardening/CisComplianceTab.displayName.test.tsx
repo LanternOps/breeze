@@ -49,7 +49,7 @@ describe('CisComplianceTab device naming (#9606)', () => {
     const link = await screen.findByRole('link', { name: 'Front Desk' });
     expect(link).toHaveAttribute('href', '/devices/dev-r1');
     fireEvent.click(link, { ctrlKey: true });
-    expect(screen.queryByText('No failed findings for this device.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No failed findings.')).not.toBeInTheDocument();
     expect(screen.getByTestId('cis-compliance-row-r1').nextElementSibling)
       .toBe(screen.getByTestId('cis-compliance-row-r2'));
   });
