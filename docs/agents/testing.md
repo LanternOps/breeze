@@ -69,6 +69,20 @@ node .github/scripts/test-timings.mjs refresh --run-ids "$run_a,$run_b" \
   --out "$scratch/integration.json" --profile "$scratch/profile.json"
 ```
 
+### Area jobs triggered by integration suite registrations
+
+When API shard 1 runs on a PR or merge group, its **Suite map area comparison (shadow)** step logs `suite-map-shadow: reason=… registrations=… areas=… would_skip=…`. This reports job IDs before matrix expansion. It never changes job selection, the named integration suites, or the pinned gate. Keep the existing Lint suite-map check and all integration shards.
+
+A candidate adds only literal TypeScript source rules to existing suites with a changed integration test. The source must be a regular file in the tested tree. Only additions and edits under API, web or portal `src/` and documentation can accompany the map change. The comparison classifies those paths again, including cross-area readers. Other policy edits, deletions, unexpected paths or missing evidence yield no proposed skips. On PRs, `paths_mismatch` means the digest of the existing PR file list was missing or did not match the checkout diff. `baseline_mismatch` means the reconstructed flags differ from the live classifier outputs or a queue skip was already in use. `unavailable` includes a missing base and malformed input.
+
+Replay a landed change locally using the current checkout's classifier and workflow with the two historical trees. Set `rev` to a merge commit before running the command below.
+
+```bash
+node .github/scripts/suite-map-shadow.mjs pull_request "$(git rev-parse "$rev^1")" "$(git rev-parse "$rev")"
+```
+
+Use `merge_group` to model queue conditions. Local replay lacks the live file-list and baseline checks. Compare candidate IDs with each attempt's actual jobs, including failed and retried attempts. Separate infrastructure errors from missed regressions and elapsed time from summed runner time. Any enforcement needs a separate review, including the pinned gate's independent classification.
+
 ### Related unit tests
 
 Queue diagnostics discover file-reading tests when building the import graph. Keep `.github/scripts/unit-always-tests.txt` for reviewed exceptions. A test mapped in `path-reader-map.txt` follows that map unless explicitly pinned. Both related unit tests and named integration suites remain in shadow mode. Their estimates never remove tests.
