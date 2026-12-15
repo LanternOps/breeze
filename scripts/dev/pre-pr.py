@@ -40,6 +40,7 @@ CONTRACTS = [
     ".github/scripts/security-audit-compare.test.mjs",
     ".github/scripts/shard-partition.test.mjs",
     ".github/scripts/tauri-apt.test.mjs",
+    ".github/scripts/suite-map-shadow.test.mjs",
     ".github/scripts/test-timings.test.mjs",
     ".github/scripts/update-community-readme.test.mjs",
     "agent/installer/macos/os-floor.test.mjs",

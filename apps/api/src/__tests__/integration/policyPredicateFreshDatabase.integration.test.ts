@@ -33,6 +33,7 @@ describe('a database migrated with no start-up pass', () => {
     expect(await remainingIn(scratch.owner, await canary(scratch.owner))).toBeGreaterThan(0);
     expect(await remainingIn(scratch.owner, ['public.device_custom_field_values'])).toBe(4);
     expect(await remainingIn(scratch.owner, ['public.organizations'])).toBe(4);
+    expect(await remainingIn(scratch.owner, ['public.device_patches'])).toBe(4);
     expect(await ledgerCount(scratch.owner)).toBe(0);
   });
 
@@ -103,6 +104,7 @@ describe('the shared integration database', () => {
       const listed = await canary(owner);
       expect(listed).toEqual(expect.arrayContaining([
         'public.devices', 'public.metric_rollups', 'public.device_custom_field_values', 'public.organizations',
+        'public.device_patches',
       ]));
       expect(await remainingIn(owner, listed)).toBe(0);
     } finally {

@@ -1588,9 +1588,9 @@ describe('converge procedure', () => {
     expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
   });
 
-  describe('the listed organizations and device custom field value tables', () => {
-    const REAL = ['public.device_custom_field_values', 'public.organizations'];
-    const REAL_NAMES = ['device_custom_field_values', 'organizations'];
+  describe('the listed organizations, device custom field value and device patch tables', () => {
+    const REAL = ['public.device_custom_field_values', 'public.device_patches', 'public.organizations'];
+    const REAL_NAMES = ['device_custom_field_values', 'device_patches', 'organizations'];
     const oneArg = (col: string) => `public.breeze_has_org_access(${col})`;
     const threeArg = (col: string) => `public.breeze_has_org_access(${col}, ( SELECT public.breeze_current_scope() AS breeze_current_scope), ( SELECT public.breeze_accessible_org_ids() AS breeze_accessible_org_ids))`;
     // The four policies of each table, as pg_get_expr prints them under a pinned search path.
@@ -1612,7 +1612,7 @@ describe('converge procedure', () => {
     });
 
     afterAll(async () => {
-      // Leave both tables, and their ledger rows, as they were when this block
+      // Leave every table, and its ledger rows, as it was when this block
       // began. Independent steps: one failing step must not skip the others.
       const errors: unknown[] = [];
       const step = async (fn: () => Promise<unknown>) => {
@@ -1620,7 +1620,7 @@ describe('converge procedure', () => {
       };
       await step(() => call(REAL, { form: startedConverted ? 'per_statement' : 'per_row', budget: '1 minute' }));
       await step(() => restoreLedger());
-      await step(async () => expect(await remaining(REAL)).toBe(startedConverted ? 0 : 8));
+      await step(async () => expect(await remaining(REAL)).toBe(startedConverted ? 0 : 12));
       expect(errors).toEqual([]);
     });
 
@@ -1634,10 +1634,10 @@ describe('converge procedure', () => {
 
       const notices = await call(REAL);
       expect(notices).toEqual([expect.stringMatching(SUMMARY)]);
-      expect(summary(notices)).toEqual({ converted: 2, skipped: 0, remaining: 0 });
+      expect(summary(notices)).toEqual({ converted: 3, skipped: 0, remaining: 0 });
       expect(await storedText(REAL)).toEqual(textOf(threeArg));
       expect(await remaining(REAL)).toBe(0);
-      expect(await convertedCount(REAL)).toBe(8);
+      expect(await convertedCount(REAL)).toBe(12);
 
       const ledger = await ledgerRows(REAL_NAMES);
       expect(ledger.map((r) => ({
@@ -1651,7 +1651,7 @@ describe('converge procedure', () => {
 
     it('per_row restores their policies byte for byte', async () => {
       await call(REAL);
-      expect(summary(await call(REAL, { form: 'per_row' }))).toEqual({ converted: 2, skipped: 0, remaining: 0 });
+      expect(summary(await call(REAL, { form: 'per_row' }))).toEqual({ converted: 3, skipped: 0, remaining: 0 });
       expect(await storedText(REAL)).toEqual(textOf(oneArg));
       expect(await convertedCount(REAL)).toBe(0);
     });

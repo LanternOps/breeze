@@ -143,6 +143,7 @@ import {
   applyNetworkAttachmentChange, noteCaptureTimeSkew, planNetworkAttachmentIngest,
 } from '../../services/learnedNetworks/ingest';
 import { ingestRollbackObservation } from '../../services/agentRollbackResult';
+import { recordRestartBitLockerEvents } from '../../services/restartBitLockerEvents';
 import {
   editionWithheldDetail,
   effectiveWatchdogEdition,
@@ -2952,6 +2953,20 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     }
   }
 
+  // #12321 — the agent's BitLocker restart events, after the main heartbeat
+  // transaction. Each event is recorded in its own savepoint; the ids come back
+  // only once the short org context has committed, so an event is never
+  // acknowledged (and deleted by the agent) unless it is on disk. Never throws.
+  // Watchdog-role heartbeats are answered before this point.
+  const acknowledgedRestartBitLockerEventIds =
+    data.restartBitLockerEvents?.length
+      ? await recordRestartBitLockerEvents(
+        dbContext,
+        { deviceId: scoped.deviceId, orgId: scoped.deviceOrgId, agentId, c },
+        data.restartBitLockerEvents,
+      )
+      : [];
+
   // #1105 — the org transaction is now released. Fetch the manifest trust
   // keyset OUTSIDE it: getActiveTrustKeyset opens its own system-scoped
   // context/connection, so no withDbAccessContext(org) is held while it
@@ -3575,6 +3590,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     promptHost: { enabledKinds: enabledPromptKinds() },
     ...(promptIdentity ? { promptIdentity } : {}),
     acknowledgedRollbackObservationId,
+    ...(acknowledgedRestartBitLockerEventIds.length > 0 ? { acknowledgedRestartBitLockerEventIds } : {}),
     ...(identityAssertion ? { identityAssertion } : {}),
     ...(rebind ? { rebind } : {}),
     ...(settingsDecision.retainState ? { retainState: settingsDecision.retainState } : {}),
