@@ -1,6 +1,5 @@
 components/account/AccountDeletionPage.tsx
 components/account/relativeTime.ts
-components/admin/QuarantinedDevices.tsx
 components/ai/AiConversationList.tsx
 components/aiAgents/RunDetailPage.tsx
 components/analytics/ChartWidget.tsx

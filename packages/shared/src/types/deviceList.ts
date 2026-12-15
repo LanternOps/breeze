@@ -68,6 +68,18 @@ export interface DeviceListPatchProjection {
   lastActivity: string | null;
 }
 
+/**
+ * `projections.quarantine` of a row: when and why the device was quarantined.
+ * Both are null unless the device's status is `quarantined` (approving a
+ * device clears them; any other status shows none).
+ */
+export interface DeviceListQuarantineProjection {
+  /** When the device was quarantined (ISO 8601, UTC). */
+  at: string | null;
+  /** Why, as the server recorded it (for example `mtls_cert_expired`). */
+  reason: string | null;
+}
+
 export interface DeviceListQuery {
   scope: { orgIds?: string[]; siteIds?: string[]; groupIds?: string[] };
   class: DeviceListClass; // W1a accepts 'agent' only; W3a1 adds the rest

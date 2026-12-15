@@ -401,6 +401,15 @@ export interface DeviceListProjection {
   sort keys choose and order their rows under the list's scope, and a ring the caller cannot read is
   the same 404 `PATCH_RING_NOT_FOUND` (pinned in `deviceListPatchProjection.integration.test.ts`).
 
+  W5 (#13866, Quarantined Devices) registers a third projection, `quarantine`: no args, no
+  filter fields, no read check. Its lateral names only the listed device's own `quarantined_at` and
+  `quarantined_reason`, each null unless `devices.status = 'quarantined'`, so a row shows what
+  `GET /agents/quarantined` shows for that device and nothing for a device in another status.
+  `projections.quarantine = { at, reason }`; sort key `quarantine.at` (`timestamp`, blanks last).
+  Pinned in `deviceListQuarantineProjection.integration.test.ts`, including the same devices and
+  values as `GET /agents/quarantined` for partner, organization, site-restricted and empty-allowlist
+  callers.
+
 ### C3. Per-list preferences (W1b)
 
 `PATCH /users/me/preferences/lists/:listId` in `apps/api/src/routes/userListPreferences.ts` (create),

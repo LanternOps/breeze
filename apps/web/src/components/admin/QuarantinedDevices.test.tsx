@@ -2,11 +2,16 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+// The table under test is the one shown while the device_list_v2 preview is off.
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
+}));
 
 import QuarantinedDevices from './QuarantinedDevices';
 import { fetchWithAuth } from '@/stores/auth';

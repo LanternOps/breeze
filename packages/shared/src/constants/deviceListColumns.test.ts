@@ -38,6 +38,7 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastActivity',
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
+      'quarantine.at',
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
       expect(isDeviceListSortKey(key)).toBe(true);

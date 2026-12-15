@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "ID agente",
         "os": "OS",
         "quarantinedAt": "Messo in quarantena il",
         "reason": "Motivo",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Vuoi davvero negare",
         "descriptionSuffix": "Il dispositivo verrà dismesso definitivamente e il suo certificato verrà revocato. L'agent smetterà di inviare dati e il dispositivo non sarà più gestito.",
         "cancel": "Annulla",
-        "denying": "Negazione...",
         "confirm": "Nega e dismetti"
       }
     },

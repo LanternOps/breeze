@@ -14,6 +14,7 @@ import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
 import type { DeviceListAuth } from '../scope';
 import { patchProjection } from './patch';
+import { quarantineProjection } from './quarantine';
 import { softwareProjection } from './software';
 
 export interface DeviceListProjectionFilterField {
@@ -78,4 +79,5 @@ export interface DeviceListProjection {
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
   patch: patchProjection,
+  quarantine: quarantineProjection,
 });

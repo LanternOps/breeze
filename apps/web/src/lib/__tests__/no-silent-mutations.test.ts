@@ -400,7 +400,8 @@ const TARGET_GLOBS = [
   'src/components/configurationPolicies/ConfigurationPoliciesPage.tsx',
   // #3531: destructive confirmations whose failures rendered behind the z-50 modal.
   'src/components/settings/ApiKeysPage.tsx',
-  'src/components/admin/QuarantinedDevices.tsx',
+  // Approve and Deny moved here from QuarantinedDevices.tsx (#13866), shared by its list and table.
+  'src/components/admin/quarantineActions.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.
   'src/components/monitors/NetworkCheckConversionBanner.tsx',

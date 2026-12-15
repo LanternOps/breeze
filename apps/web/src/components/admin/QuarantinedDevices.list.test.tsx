@@ -1,0 +1,178 @@
+import '@/lib/i18n';
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import QuarantinedDevices from './QuarantinedDevices';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { showToast } from '../shared/Toast';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
+
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('@/lib/listPreferences', () => ({
+  saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
+}));
+const perms = vi.hoisted(() => ({ write: true }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({
+    permissions: perms.write ? [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }] : [{ resource: 'devices', action: 'read' }],
+    can: (resource: string, action: string) => resource === 'devices' && (action === 'read' || perms.write),
+  }),
+}));
+vi.mock('../devices/DeviceFilterToolbar', () => ({
+  DeviceFilterToolbar: () => <div data-testid="toolbar-stub" />,
+}));
+vi.mock('../devices/deviceAttentionCounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../devices/deviceAttentionCounts')>()),
+  useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
+}));
+const preview = vi.hoisted(() => ({ available: true, settled: true }));
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => preview,
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const toastMock = vi.mocked(showToast);
+
+const LIST = 'quarantined-devices-list';
+const HELD = summary(1, {
+  hostname: 'ROGUE-LAPTOP',
+  agentId: 'agent-abc',
+  status: 'quarantined',
+  projections: { quarantine: { at: '2026-09-01T10:30:00.000Z', reason: 'mtls_cert_expired' } },
+});
+const rowId = `agent:${uuid(1)}`;
+
+/** The device query answers with `rows`; the approve and deny routes with `mutation`. */
+function serve(rows = [HELD], mutation: { status: number; payload: unknown } = { status: 200, payload: { success: true } }) {
+  return serveDeviceList(fetchMock, () => ({ rows, total: rows.length }), (url) =>
+    url.startsWith('/agents/') ? json(mutation.payload, mutation.status) : undefined,
+  );
+}
+
+async function openRowMenuItem(id: 'approve' | 'deny') {
+  if (id === 'approve') {
+    fireEvent.click((await screen.findAllByTestId(`${LIST}-inline-approve-${rowId}`))[0]!);
+    return;
+  }
+  fireEvent.click((await screen.findAllByTestId(`${LIST}-menu-${rowId}`))[0]!);
+  fireEvent.click((await screen.findAllByTestId(`${LIST}-action-deny-${rowId}`))[0]!);
+}
+
+/** The signed-in user's grants, which the list's row actions are gated on. */
+function grant(write: boolean) {
+  perms.write = write;
+  const permissions = [{ resource: 'devices', action: 'read' }, ...(write ? [{ resource: 'devices', action: 'write' }] : [])];
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.test', name: 'U', permissions } } as never);
+}
+
+describe('QuarantinedDevices on the shared device list (device_list_v2 on)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+    preview.available = true;
+    preview.settled = true;
+    perms.write = true;
+    grant(true);
+  });
+
+  it('lists quarantined devices through the device query with when and why', async () => {
+    const server = serve();
+    render(<QuarantinedDevices />);
+
+    await waitFor(() => expect(screen.getAllByText('ROGUE-LAPTOP').length).toBeGreaterThan(0));
+    expect(server.queries[0]!.filter).toEqual({
+      operator: 'AND',
+      conditions: [{ field: 'status', operator: 'equals', value: 'quarantined' }],
+    });
+    expect(server.queries[0]!.include).toEqual([{ name: 'quarantine' }]);
+    expect(screen.getAllByText('mtls_cert_expired').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('agent-abc').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(formatDateTime('2026-09-01T10:30:00.000Z')).length).toBeGreaterThan(0);
+    expect(fetchMock.mock.calls.some(([url]) => url === '/agents/quarantined')).toBe(false);
+  });
+
+  it('the Quarantined At column sorts by the quarantine time on the server', async () => {
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+
+    fireEvent.click(screen.getByRole('button', { name: /Quarantined At/ }));
+    await waitFor(() => expect(server.queries.at(-1)!.sort).toEqual({ key: 'quarantine.at', dir: 'asc' }));
+  });
+
+  it('Approve posts for that device and reads the list again', async () => {
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await openRowMenuItem('approve');
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/agents/${uuid(1)}/approve`, expect.objectContaining({ method: 'POST' })));
+    await waitFor(() => expect(server.queries.length).toBe(2));
+  });
+
+  it('an Approve failure is toasted and the list is not read again', async () => {
+    const server = serve([HELD], { status: 500, payload: { error: 'Approve blew up' } });
+    render(<QuarantinedDevices />);
+    await openRowMenuItem('approve');
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Approve blew up' })),
+    );
+    expect(server.queries.length).toBe(1);
+  });
+
+  it('Deny asks first; confirming posts, closes the dialog and reads the list again', async () => {
+    const server = serve();
+    render(<QuarantinedDevices />);
+    await openRowMenuItem('deny');
+
+    const confirm = await screen.findByRole('button', { name: 'Deny & Decommission' });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/deny'))).toBe(false);
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/agents/${uuid(1)}/deny`, expect.objectContaining({ method: 'POST' })));
+    await waitFor(() => expect(screen.queryByText('Deny Device')).toBeNull());
+    await waitFor(() => expect(server.queries.length).toBe(2));
+  });
+
+  it('a Deny failure keeps the dialog open for a retry and does not read the list again', async () => {
+    const server = serve([HELD], { status: 500, payload: { error: 'Deny blew up' } });
+    render(<QuarantinedDevices />);
+    await openRowMenuItem('deny');
+    fireEvent.click(await screen.findByRole('button', { name: 'Deny & Decommission' }));
+
+    await waitFor(() =>
+      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Deny blew up' })),
+    );
+    expect(screen.getByText('Deny Device')).toBeInTheDocument();
+    expect(server.queries.length).toBe(1);
+  });
+
+  it('without devices:write, Approve and Deny are not offered', async () => {
+    grant(false);
+    serve();
+    render(<QuarantinedDevices />);
+    await screen.findAllByText('ROGUE-LAPTOP');
+
+    expect(screen.queryAllByTestId(`${LIST}-inline-approve-${rowId}`)).toHaveLength(0);
+    expect(screen.queryAllByTestId(`${LIST}-action-deny-${rowId}`)).toHaveLength(0);
+  });
+
+  it('with no quarantined device it says so', async () => {
+    serve([]);
+    render(<QuarantinedDevices />);
+    expect(await screen.findByTestId('quarantined-devices-empty')).toHaveTextContent('No quarantined devices');
+  });
+
+  it('shows the load failure with a retry', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'boom' }, 503));
+    render(<QuarantinedDevices />);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /retry/i }).length).toBeGreaterThan(0));
+  });
+});

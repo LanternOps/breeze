@@ -1,153 +1,56 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShieldAlert, CheckCircle, XCircle, RefreshCw, AlertTriangle, X } from 'lucide-react';
-import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
-import { runAction, handleActionError } from '@/lib/runAction';
+import { ShieldAlert, RefreshCw, Loader2 } from 'lucide-react';
+import type { DeviceListQuarantineProjection, DeviceListQuery, FilterConditionGroup } from '@breeze/shared';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import type { ActionTargets, ListColumn } from '../shared/list/types';
+import type { DeviceRow } from '../../lib/deviceList/types';
+import { DeviceListView } from '../devices/list/DeviceListView';
+import type { DeviceAction } from '../devices/list/deviceActions';
+import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
+import { ReasonBadge, useQuarantineActions, type QuarantineTarget } from './quarantineActions';
+import { LegacyQuarantinedTable } from './QuarantinedDevicesTable';
 
-type QuarantinedDevice = {
-  id: string;
-  agentId: string;
-  hostname: string;
-  osType: string;
-  quarantinedAt: string;
-  quarantinedReason: string;
+/** Preference key of the page's list (feature #13852 W5). */
+export const QUARANTINED_DEVICES_LIST_ID = 'admin-quarantined';
+
+/** The page lists quarantined devices only. */
+const QUARANTINED_PRESET: FilterConditionGroup = {
+  operator: 'AND',
+  conditions: [{ field: 'status', operator: 'equals', value: 'quarantined' }],
 };
 
-type ModalState = {
-  type: 'none' | 'deny';
-  device: QuarantinedDevice | null;
-};
+/** When and why each device was quarantined (`POST /devices/query` projection). */
+const QUARANTINE_INCLUDE = [{ name: 'quarantine' }];
 
-const osLabels: Record<string, string> = {
-  windows: 'Windows',
-  macos: 'macOS',
-  linux: 'Linux',
-  darwin: 'macOS'
-};
+const QUARANTINED_AT_COLUMN_ID = 'quarantine.at';
+const QUARANTINE_REASON_COLUMN_ID = 'quarantine.reason';
+const AGENT_ID_COLUMN_ID = 'quarantine.agentId';
 
-function formatDate(dateString: string): string {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
+/** Columns the page shows until the account chooses its own: the old table's. */
+const QUARANTINED_DEFAULT_COLUMNS = ['hostname', AGENT_ID_COLUMN_ID, 'os', QUARANTINED_AT_COLUMN_ID, QUARANTINE_REASON_COLUMN_ID] as const;
+
+function quarantineOf(row: DeviceRow): DeviceListQuarantineProjection | undefined {
+  return row.projections?.quarantine as DeviceListQuarantineProjection | undefined;
 }
 
 export default function QuarantinedDevices() {
   const { t } = useTranslation('admin');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [devices, setDevices] = useState<QuarantinedDevice[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [modal, setModal] = useState<ModalState>({ type: 'none', device: null });
+  const preview = useDeviceListPreview();
+  // The shared list reads again when this changes; the table refetches itself.
+  const [listRefreshKey, setListRefreshKey] = useState(0);
+  const [legacyRefresh, setLegacyRefresh] = useState<{ run: () => void; loading: boolean } | null>(null);
 
-  const fetchDevices = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth('/agents/quarantined');
-      if (!response.ok) {
-        throw new Error(stableT('admin.quarantinedDevices.errors.fetch'));
-      }
-      const data = await response.json();
-      setDevices(data.devices ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('admin.quarantinedDevices.errors.generic'));
-    } finally {
-      setLoading(false);
-    }
-  }, [stableT]);
-
-  useEffect(() => {
-    fetchDevices();
-  }, [fetchDevices]);
-
-  // Approve and deny both go through runAction so a failure is toasted (#3531).
-  // Deny runs inside a fixed z-50 confirmation modal, so the page-level `error`
-  // banner would render behind the scrim — a rogue enrollment would look
-  // denied while still pending. On failure the modal stays open for a retry or
-  // cancel and the list is not refetched as if the action succeeded.
-  const handleApprove = async (device: QuarantinedDevice) => {
-    setActionLoading(device.id);
-    try {
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/agents/${device.id}/approve`, {
-            method: 'POST'
-          }),
-        errorFallback: t('admin.quarantinedDevices.errors.approve'),
-        onUnauthorized: handleSessionExpired,
-      });
-      await fetchDevices();
-    } catch (err) {
-      handleActionError(err, t('admin.quarantinedDevices.errors.approve'));
-    } finally {
-      setActionLoading(null);
-    }
+  const refresh = () => {
+    if (preview.available) setListRefreshKey((k) => k + 1);
+    else legacyRefresh?.run();
   };
-
-  const handleDenyConfirm = async () => {
-    const device = modal.device;
-    if (!device) return;
-    setActionLoading(device.id);
-    try {
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/agents/${device.id}/deny`, {
-            method: 'POST'
-          }),
-        errorFallback: t('admin.quarantinedDevices.errors.deny'),
-        onUnauthorized: handleSessionExpired,
-      });
-      setModal({ type: 'none', device: null });
-      await fetchDevices();
-    } catch (err) {
-      handleActionError(err, t('admin.quarantinedDevices.errors.deny'));
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleCloseModal = () => {
-    if (actionLoading) return;
-    setModal({ type: 'none', device: null });
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('admin.quarantinedDevices.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && devices.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchDevices}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('admin.quarantinedDevices.retry')}
-        </button>
-      </div>
-    );
-  }
+  const refreshing = !preview.available && (legacyRefresh?.loading ?? false);
 
   return (
     <div className="space-y-6">
@@ -160,159 +63,142 @@ export default function QuarantinedDevices() {
         </div>
         <button
           type="button"
-          onClick={fetchDevices}
-          disabled={loading}
+          onClick={refresh}
+          disabled={!preview.settled || refreshing}
+          data-testid="quarantined-devices-refresh"
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           {t('admin.quarantinedDevices.refresh')}
         </button>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
+      {!preview.settled ? (
+        <div data-testid="quarantined-devices-loading" className="flex u-min-h-px-220 items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
-      )}
-
-      {devices.length === 0 ? (
-        <div className="rounded-lg border bg-card p-12 text-center">
-          <ShieldAlert className="mx-auto h-12 w-12 text-muted-foreground/40" />
-          <h3 className="mt-4 text-lg font-semibold">{t('admin.quarantinedDevices.empty.title')}</h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t('admin.quarantinedDevices.empty.description')}
-          </p>
-        </div>
+      ) : preview.available ? (
+        <QuarantinedDeviceList refreshKey={listRefreshKey} onChanged={() => setListRefreshKey((k) => k + 1)} />
       ) : (
-        <div className="rounded-lg border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">{t('admin.quarantinedDevices.table.hostname')}</th>
-                  <th className="px-4 py-3">{t('admin.quarantinedDevices.table.os')}</th>
-                  <th className="px-4 py-3">{t('admin.quarantinedDevices.table.quarantinedAt')}</th>
-                  <th className="px-4 py-3">{t('admin.quarantinedDevices.table.reason')}</th>
-                  <th className="px-4 py-3 text-right">{t('admin.quarantinedDevices.table.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {devices.map((device) => {
-                  const isActionLoading = actionLoading === device.id;
-                  return (
-                    <tr key={device.id} className="border-t">
-                      <td className="px-4 py-3">
-                        <div>
-                          <span className="font-medium">{device.hostname}</span>
-                          <p className="text-xs text-muted-foreground">{device.agentId}</p>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {osLabels[device.osType] ?? device.osType}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatDate(device.quarantinedAt)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700">
-                          {device.quarantinedReason}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleApprove(device)}
-                            disabled={isActionLoading}
-                            className="inline-flex h-9 items-center gap-2 rounded-md bg-emerald-600 px-3 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {isActionLoading ? (
-                              <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                            ) : (
-                              <CheckCircle className="h-4 w-4" />
-                            )}
-                            {t('admin.quarantinedDevices.actions.approve')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setModal({ type: 'deny', device })}
-                            disabled={isActionLoading}
-                            className="inline-flex h-9 items-center gap-2 rounded-md bg-destructive px-3 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            <XCircle className="h-4 w-4" />
-                            {t('admin.quarantinedDevices.actions.deny')}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="border-t px-4 py-3">
-            <p className="text-sm text-muted-foreground">
-              {t('admin.quarantinedDevices.count', { count: devices.length })}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Deny Confirmation Modal */}
-      {modal.type === 'deny' && modal.device && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10">
-                  <AlertTriangle className="h-5 w-5 text-destructive" />
-                </div>
-                <h2 className="text-lg font-semibold">{t('admin.quarantinedDevices.denyDialog.title')}</h2>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                disabled={!!actionLoading}
-                className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="mt-4 text-sm text-muted-foreground">
-              {t('admin.quarantinedDevices.denyDialog.descriptionPrefix')}{' '}
-              <span className="font-medium text-foreground">{modal.device.hostname}</span>?{' '}
-              {t('admin.quarantinedDevices.denyDialog.descriptionSuffix')}
-            </p>
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                disabled={!!actionLoading}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t('admin.quarantinedDevices.denyDialog.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDenyConfirm}
-                disabled={!!actionLoading}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {actionLoading === modal.device.id ? (
-                  <>
-                    <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                    {t('admin.quarantinedDevices.denyDialog.denying')}
-                  </>
-                ) : (
-                  t('admin.quarantinedDevices.denyDialog.confirm')
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
+        <LegacyQuarantinedTable onRefreshState={setLegacyRefresh} />
       )}
     </div>
+  );
+}
+
+/** The shared device list: quarantined devices only, with when and why, and Approve and Deny on each row. */
+function QuarantinedDeviceList({ refreshKey, onChanged }: { refreshKey: number; onChanged: () => void }) {
+  const { t } = useTranslation('admin');
+  const { approve, requestDeny, denyDialog } = useQuarantineActions(onChanged);
+
+  const extraColumns = useMemo<ListColumn<DeviceRow>[]>(
+    () => [
+      {
+        id: AGENT_ID_COLUMN_ID,
+        label: t('admin.quarantinedDevices.table.agentId'),
+        defaultVisible: true,
+        card: 'subtitle',
+        testId: 'device-col-quarantine-agent-id',
+        cell: (row) => <span className="font-mono text-xs text-muted-foreground">{row.agentId ?? '-'}</span>,
+        exportValue: (row) => row.agentId ?? null,
+      },
+      {
+        id: QUARANTINED_AT_COLUMN_ID,
+        label: t('admin.quarantinedDevices.table.quarantinedAt'),
+        sortKey: QUARANTINED_AT_COLUMN_ID,
+        defaultVisible: true,
+        card: 'field',
+        testId: 'device-col-quarantine-at',
+        cell: (row) => (
+          <span className="text-muted-foreground">{formatDateTime(quarantineOf(row)?.at ?? null, { fallback: '-' })}</span>
+        ),
+        exportValue: (row) => quarantineOf(row)?.at ?? null,
+      },
+      {
+        id: QUARANTINE_REASON_COLUMN_ID,
+        label: t('admin.quarantinedDevices.table.reason'),
+        defaultVisible: true,
+        card: 'field',
+        testId: 'device-col-quarantine-reason',
+        cell: (row) => <ReasonBadge reason={quarantineOf(row)?.reason} />,
+        exportValue: (row) => quarantineOf(row)?.reason ?? null,
+      },
+    ],
+    [t],
+  );
+
+  // The name the Deny dialog shows, by row id, from the rows the list read.
+  const hostnames = useRef(new Map<string, string>());
+  const onRowsLoaded = useCallback((rows: DeviceRow[]) => {
+    for (const row of rows) hostnames.current.set(row.rowId, row.displayName || row.hostname);
+  }, []);
+
+  const pageActions = useMemo<DeviceAction[]>(() => {
+    // Only an agent device still quarantined can be approved or denied; the API checks again.
+    const quarantined = (row: DeviceRow) => row.class === 'agent' && row.status === 'quarantined';
+    /** The one ticked row as a device, or null for anything else. */
+    const single = (targets: ActionTargets<DeviceListQuery>): QuarantineTarget | null => {
+      if (targets.mode !== 'ids' || targets.ids.length !== 1) return null;
+      const rowId = targets.ids[0]!;
+      if (!rowId.startsWith('agent:')) return null;
+      return { id: rowId.slice('agent:'.length), hostname: hostnames.current.get(rowId) ?? '' };
+    };
+    return [
+      {
+        id: 'approve',
+        label: t('admin.quarantinedDevices.actions.approve'),
+        permission: 'devices:write',
+        appliesTo: () => true,
+        visibleFor: quarantined,
+        run: async (targets) => {
+          const device = single(targets);
+          if (device) await approve(device);
+        },
+        surfaces: ['row'],
+        primary: true,
+      },
+      {
+        id: 'deny',
+        label: t('admin.quarantinedDevices.actions.deny'),
+        permission: 'devices:write',
+        confirm: 'destructive',
+        appliesTo: () => true,
+        visibleFor: quarantined,
+        run: async (targets) => {
+          const device = single(targets);
+          if (device) requestDeny(device);
+        },
+        surfaces: ['row'],
+      },
+    ];
+    // `approve` and `requestDeny` read the latest state through refs and setters.
+  }, [t]);
+
+  return (
+    <>
+      <DeviceListView
+        listId={QUARANTINED_DEVICES_LIST_ID}
+        label={t('admin.quarantinedDevices.title')}
+        context={{ scope: 'all' }}
+        preset={{ filter: QUARANTINED_PRESET, label: t('devices:deviceList.statuses.full.quarantined') }}
+        include={QUARANTINE_INCLUDE}
+        extraColumns={extraColumns}
+        defaultColumns={QUARANTINED_DEFAULT_COLUMNS}
+        handlers={{}}
+        pageActions={pageActions}
+        messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
+        refreshKey={refreshKey}
+        onRowsLoaded={onRowsLoaded}
+        testId="quarantined-devices-list"
+        emptyState={
+          <div data-testid="quarantined-devices-empty" className="p-12 text-center">
+            <ShieldAlert className="mx-auto h-12 w-12 text-muted-foreground/40" />
+            <h3 className="mt-4 text-lg font-semibold">{t('admin.quarantinedDevices.empty.title')}</h3>
+            <p className="mt-2 text-sm text-muted-foreground">{t('admin.quarantinedDevices.empty.description')}</p>
+          </div>
+        }
+      />
+      {denyDialog}
+    </>
   );
 }
