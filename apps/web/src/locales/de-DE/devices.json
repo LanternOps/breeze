@@ -5887,7 +5887,8 @@
       "truncated": "Hier sind nur die ersten Geräte der Prüfliste aufgeführt. Die Zahlen oben umfassen alle.",
       "loading": "Prüfliste wird geladen…",
       "error": "Die Prüfliste konnte nicht geladen werden: {{message}}",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "selectAllOrgs": "Wählen Sie alle Organisationen aus, um die Geräte dieser Gruppe zu prüfen."
     }
   }
 }

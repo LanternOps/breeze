@@ -5887,7 +5887,8 @@
       "truncated": "Somente os primeiros dispositivos da lista de revisão aparecem aqui. As contagens acima incluem todos eles.",
       "loading": "Carregando a lista de revisão…",
       "error": "Não foi possível carregar a lista de revisão: {{message}}",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "selectAllOrgs": "Selecione todas as organizações para revisar os dispositivos deste grupo."
     }
   }
 }

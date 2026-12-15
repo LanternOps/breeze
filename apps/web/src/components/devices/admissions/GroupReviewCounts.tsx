@@ -1,7 +1,7 @@
 // Review counts on a Device Groups card (#13824 A3b): for a reviewed group,
 // "N admitted · M proposed" and a "To review" count, each a link to its set on
-// the Devices list (ui-coherence rule 5). Partner-wide groups are not reviewed
-// from the web yet, so their counts are plain text.
+// the Devices list (ui-coherence rule 5). An organization user gets no counts
+// for a partner-wide group: the server redacts it.
 import type { GroupExecutionSummary } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { reviewListHref } from './admissionHash';
@@ -29,21 +29,16 @@ export function readReviewSummary(execution: GroupExecutionSummary | null | unde
 const pill = 'rounded-full border bg-muted px-2 py-0.5';
 const link = `${pill} hover:bg-muted/70 hover:text-foreground underline-offset-2 hover:underline`;
 
-export function GroupReviewCounts({ groupId, orgId, execution }: {
+export function GroupReviewCounts({ groupId, execution }: {
   groupId: string;
-  orgId?: string | null;
   execution: GroupExecutionSummary | null | undefined;
 }) {
   const { t } = useTranslation('devices');
   const summary = readReviewSummary(execution);
   if (!summary) return null;
-  const linked = Boolean(orgId);
-  const cell = (testId: string, text: string, state: 'admitted' | 'proposed' | 'removal_proposed', className = '') =>
-    linked ? (
-      <a data-testid={testId} href={reviewListHref(groupId, state)} className={`${link} ${className}`}>{text}</a>
-    ) : (
-      <span data-testid={testId} className={`${pill} ${className}`}>{text}</span>
-    );
+  const cell = (testId: string, text: string, state: 'admitted' | 'proposed' | 'removal_proposed', className = '') => (
+    <a data-testid={testId} href={reviewListHref(groupId, state)} className={`${link} ${className}`}>{text}</a>
+  );
   return (
     <>
       {cell(`group-admitted-count-${groupId}`, t('deviceGroupsPage.review.admitted', { count: summary.admitted }), 'admitted')}

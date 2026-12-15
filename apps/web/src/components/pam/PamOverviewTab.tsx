@@ -25,6 +25,7 @@ import {
   rowClass,
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { DeviceCell } from '../shared/list';
 
 interface OverviewData {
   active: ElevationRequest[];
@@ -211,7 +212,9 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
               <tbody className={tbodyClass}>
                 {data.active.map((r) => (
                   <tr key={r.id} className={rowClass} data-testid={`pam-active-row-${r.id}`}>
-                    <td className={`${tdClass} font-medium`}>{r.deviceHostname ?? r.deviceId}</td>
+                    <td className={`${tdClass} font-medium`}>
+                    <DeviceCell device={{ id: r.deviceId, name: r.deviceHostname ?? r.deviceId }} showOrg={false} />
+                  </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[280px] truncate`} title={requestTarget(r)}>
                       {requestTarget(r)}
