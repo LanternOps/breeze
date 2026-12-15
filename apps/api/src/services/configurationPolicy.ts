@@ -1261,6 +1261,7 @@ async function decomposeInlineSettings(
         rebootPromptTitle: parsed.rebootPromptTitle,
         rebootPromptBody: parsed.rebootPromptBody,
         rebootPromptButton: parsed.rebootPromptButton,
+        rebootSuspendBitLocker: parsed.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: parsed.exclusiveWindowsUpdate,
       });
       break;
@@ -1824,6 +1825,7 @@ async function assembleInlineSettings(
         rebootPromptTitle: row.rebootPromptTitle,
         rebootPromptBody: row.rebootPromptBody,
         rebootPromptButton: row.rebootPromptButton,
+        rebootSuspendBitLocker: row.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: row.exclusiveWindowsUpdate,
       };
     }
