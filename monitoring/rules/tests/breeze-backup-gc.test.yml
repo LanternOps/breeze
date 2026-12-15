@@ -39,3 +39,32 @@ tests:
       - alertname: BackupGcUnitBlocked
         eval_time: 7h5m
         exp_alerts: []
+
+  - interval: 5m
+    input_series:
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker-us",instance="a",outcome="deferred",reason="fence_unresolved"}'
+        values: '0 1x320'
+      - series: 'breeze_backup_gc_units_total{job="breeze-worker-us",instance="a",outcome="swept",reason="none"}'
+        values: '0x320'
+      - series: 'breeze_backup_gc_units_total{job="breeze-api",instance="b",outcome="deferred",reason="fence_unresolved"}'
+        values: '0 1x320'
+      - series: 'breeze_backup_gc_units_total{job="breeze-api",instance="c",outcome="swept",reason="none"}'
+        values: '0 1x320'
+      - series: 'breeze_backup_gc_units_total{job="other",outcome="deferred",reason="fence_unresolved"}'
+        values: '0 1x320'
+    alert_rule_test:
+      - alertname: BackupGcUnitDeferred
+        eval_time: 8m
+        exp_alerts: []
+      - alertname: BackupGcUnitDeferred
+        eval_time: 25h
+        exp_alerts:
+          - exp_labels:
+              job: breeze-worker-us
+              severity: warning
+            exp_annotations:
+              summary: "Backup garbage collection deferred on breeze-worker-us"
+              description: "Unresolved erasure fences deferred backup reclamation and no unit was swept in the last 26 hours. Check BackupGC logs for affected storage and snapshot IDs."
+      - alertname: BackupGcUnitDeferred
+        eval_time: 26h5m
+        exp_alerts: []

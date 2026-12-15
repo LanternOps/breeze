@@ -1845,7 +1845,7 @@ function entryBackupPath(entry: unknown, index: number): string | null {
  * from device-written manifests, and a manifest may now be as large as the
  * stream cap, so nothing else bounds their total: past this budget the mark
  * phase fails closed and the identity is not swept this run. Hashed mode
- * charges 16 bytes per held hash and 24 per pending entry. In exact mode
+ * charges 16 bytes per held hash and 72 per pending entry. In exact mode
  * each new key is charged its characters (two bytes each when it holds one above U+00FF, as V8
  * stores it) plus LIVE_KEY_OVERHEAD_BYTES for its set entry and its share of
  * the per-snapshot fingerprints. Measured live sets cost 170-180 bytes per
@@ -2908,11 +2908,10 @@ async function resolveErasureFencedReferences(
     const targetRoots = (fenceRoots.get(snapshotId) ?? []).map(erasureTargetKeyRoot);
     const rootIds = new Set(targetRoots.map((r) => (r ? keyRootId(r) : null)));
     if (rootIds.has(null) || rootIds.size !== 1) {
-      const message =
-        `[BackupGC] identity ${physicalKey}: erasure-fenced snapshot ${snapshotId} has no single readable key root ` +
-        'on its fence; its own prefix stays protected, all deletion on this identity is deferred.';
-      console.error(message);
-      captureException(new Error(message));
+      const message = '[BackupGC] Erasure-fenced snapshot has no single readable key root, all deletes on this identity deferred';
+      const fields = { identity: physicalKey, snapshotId };
+      console.error(message, fields);
+      captureException(Object.assign(new Error(message), fields));
       cache.set(snapshotId, 'unresolved');
       continue;
     }
@@ -2943,12 +2942,10 @@ async function resolveErasureFencedReferences(
       if (marked instanceof MarkFailure) {
         const attempts = await withSystemDbAccessContext(() =>
           recordFenceRefsUnreadable(physicalKey, snapshotId, 'manifest fetch/parse failed', nowMs));
-        const message =
-          `[BackupGC] identity ${physicalKey}: manifest of erasure-fenced snapshot ${snapshotId} could not be read ` +
-          `(attempt ${attempts}); its own prefix stays protected, all deletion on this identity is ` +
-          'deferred until it resolves.';
-        console.error(message);
-        captureException(new Error(message));
+        const message = '[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred';
+        const fields = { identity: physicalKey, snapshotId, attempts };
+        console.error(message, fields);
+        captureException(Object.assign(new Error(message), fields));
         cache.set(snapshotId, 'unresolved');
         continue;
       }
@@ -3507,10 +3504,11 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
           };
           const fenceRefsDeferred = fenceProtection.unresolved;
           if (fenceRefsDeferred) {
-            console.warn(
-              `[BackupGC] identity ${unit.label}: reclamation deferred — ${fencedRefs.unresolved.length} erasure-fenced ` +
-              `manifest(s) not yet readable (${fencedRefs.unresolved.slice(0, 10).join(', ')})`,
-            );
+            console.warn('[BackupGC] Reclamation deferred for unresolved erasure fences', {
+              identity: unit.label,
+              count: fencedRefs.unresolved.length,
+              snapshotIds: fencedRefs.unresolved.slice(0, 10),
+            });
           }
           const identityDeferred = state.legacyHelper.deferred || aliasDeferred || fenceRefsDeferred;
           if (identityDeferred) deferredIdentities++; // counted once per unit regardless of how many reasons apply
@@ -3645,7 +3643,9 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
               failure.cause,
             );
             reportBlockedUnits('relist_failed');
-          } else if (!fenceRefsDeferred) {
+          } else if (fenceRefsDeferred) {
+            recordBackupGcUnit('deferred', 'fence_unresolved');
+          } else {
             recordBackupGcUnit('swept', 'none');
           }
         } catch (error) {

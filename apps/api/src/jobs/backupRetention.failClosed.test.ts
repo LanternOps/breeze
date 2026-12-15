@@ -101,8 +101,11 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
   async function check(keys: string[], {
-    blocked = 0, skip = blocked, roots = ['R'], retirements = [] as typeof retired,
+    blocked = 0, skip = blocked, roots = ['R'], retirements = [],
     legacy = false, unattributed = false, unresolved = false,
+  }: {
+    blocked?: number; skip?: number; roots?: string[]; retirements?: typeof retired;
+    legacy?: boolean; unattributed?: boolean; unresolved?: boolean;
   } = {}) {
     rows.push(unattributed ? [{ id: 'bad' }] : [], [destination], [{ storageIdentity, count: 1 }], [], [], [],
       roots.map(snapshotId => ({ snapshotId })), unresolved ? [{ id: 'row', snapshotId: 'missing' }] : [],
@@ -266,6 +269,11 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     objects.push(item(manifest('F')), item(loose));
     expect((await check([])).deferredIdentities).toBe(1);
     expect(units).not.toHaveBeenCalledWith('swept', 'none');
+    expect(units.mock.calls).toEqual([['deferred', 'fence_unresolved']]);
+    const message = '[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred';
+    const fields = { identity: expect.any(String), snapshotId: 'F', attempts: 1 };
+    expect(console.error).toHaveBeenCalledWith(message, fields);
+    expect(sentry).toHaveBeenCalledWith(expect.objectContaining({ message, ...fields }));
   });
   it.each([true, false])('F19 deferred roots every manifest (legacy %s)', async legacy => {
     documents.set(root, body(dead));

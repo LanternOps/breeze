@@ -11,7 +11,7 @@ export type BackupGcBlockReason = typeof gcBlockReasons[number];
 // Use the same counter there and in combined deployments.
 const gcUnits = new Counter({
   name: 'breeze_backup_gc_units_total',
-  help: 'Backup garbage collection units by sweep outcome and blocking reason',
+  help: 'Backup garbage collection units by sweep outcome and reason',
   labelNames: ['outcome', 'reason'] as const,
   registers: [metricsRegistry],
 });
@@ -19,13 +19,19 @@ const gcUnits = new Counter({
 // Give increase() a baseline before the first failed sweep.
 for (const reason of gcBlockReasons) gcUnits.labels('blocked', reason).inc(0);
 gcUnits.labels('swept', 'none').inc(0);
+gcUnits.labels('deferred', 'fence_unresolved').inc(0);
 
-export function recordBackupGcUnitMetric(outcome: 'blocked' | 'swept', reason: BackupGcBlockReason | 'none'): void {
-  gcUnits.labels(outcome, reason).inc();
+type GcUnitResult =
+  | [outcome: 'blocked', reason: BackupGcBlockReason]
+  | [outcome: 'swept', reason: 'none']
+  | [outcome: 'deferred', reason: 'fence_unresolved'];
+
+export function recordBackupGcUnitMetric(...result: GcUnitResult): void {
+  gcUnits.labels(...result).inc();
 }
 
-export function recordBackupGcUnit(outcome: 'blocked' | 'swept', reason: BackupGcBlockReason | 'none'): void {
-  recorder.onGcUnit(outcome, reason);
+export function recordBackupGcUnit(...result: GcUnitResult): void {
+  recorder.onGcUnit(...result);
 }
 
 type BackupMetricsRecorder = {

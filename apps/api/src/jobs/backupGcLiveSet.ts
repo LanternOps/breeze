@@ -8,7 +8,7 @@ export function createGcRunHasher(salt = randomBytes(16)): GcRunHasher {
 
 let warned = false;
 export function resolveBackupGcLiveSetMode(): 'hashed' | 'exact' {
-  const mode = process.env.BACKUP_GC_LIVE_SET_MODE?.trim();
+  const mode = process.env.BACKUP_GC_LIVE_SET_MODE?.trim().toLowerCase();
   if (mode === 'exact') return mode;
   if (mode && mode !== 'hashed' && !warned) {
     warned = true;
@@ -103,6 +103,9 @@ export class ExactLiveKeySet implements LiveKeyBuilder {
   seal() {}
 }
 
+// Allow for the bigint and Map entry (roughly 50–70 bytes in V8).
+const PENDING_ENTRY_BYTES = 72;
+
 export class HashedLiveKeySet implements LiveKeyBuilder {
   readonly fingerprints = new Map<string, KeySetFingerprint>();
   private held = new BigUint64Array(0);
@@ -116,7 +119,7 @@ export class HashedLiveKeySet implements LiveKeyBuilder {
   ) {}
 
   get size() { return this.held.length + this.pending.size; }
-  get chargedBytes() { return 16 * this.held.length + 24 * this.pending.size; }
+  get chargedBytes() { return 16 * this.held.length + PENDING_ENTRY_BYTES * this.pending.size; }
 
   private contains(value: bigint): boolean {
     let lo = 0;
@@ -141,7 +144,7 @@ export class HashedLiveKeySet implements LiveKeyBuilder {
     // Reject out-of-range hashes before a typed array could silently truncate one.
     if (value < 0n || value > 0xffffffffffffffffn) throw new Error('Invalid GC hash');
     if (this.pending.has(value) || this.contains(value)) return;
-    if (this.chargedBytes + 24 > this.maxBytes) throw new BackupGcLiveSetBudgetError(this.maxBytes);
+    if (this.chargedBytes + PENDING_ENTRY_BYTES > this.maxBytes) throw new BackupGcLiveSetBudgetError(this.maxBytes);
     this.pending.set(value, groupFingerprint(this.fingerprints, groupId));
     this.peakChargedBytes = Math.max(this.peakChargedBytes, this.chargedBytes);
     if (this.pending.size === this.batchSize) this.seal();

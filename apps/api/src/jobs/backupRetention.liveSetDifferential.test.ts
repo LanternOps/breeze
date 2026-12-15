@@ -3,6 +3,19 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as live from './backupGcLiveSet';
 
+let batchSize: number | undefined;
+vi.mock('./backupGcLiveSet', async original => {
+  const actual = await original<typeof import('./backupGcLiveSet')>();
+  return {
+    ...actual,
+    HashedLiveKeySet: class extends actual.HashedLiveKeySet {
+      constructor(maxBytes: number, hash: live.GcRunHasher) {
+        super(maxBytes, hash, batchSize);
+      }
+    },
+  };
+});
+
 const rows: unknown[][] = [];
 const retiredSweptIds: string[] = [];
 const dialect = new PgDialect();
@@ -143,6 +156,7 @@ beforeEach(() => {
   for (const level of ['error', 'warn', 'debug', 'log'] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(() => {
+  batchSize = undefined;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
@@ -236,3 +250,14 @@ it('never submits rooted keys for deletion across 500 seeded fault combinations 
   expect(attempts).toBeGreaterThan(0);
   expect(exercised).toEqual(new Set(['open', 'stream', 'relist', 'delete']));
 }, 120_000);
+
+it('matches the exact delete list through multiple full batches in one unit', async () => {
+  const data = fixture(14087, 1);
+  const exact = await run(data, 'exact');
+  expect(exact.attempts.length).toBeGreaterThan(0);
+  batchSize = 5;
+  const seal = vi.spyOn(live.HashedLiveKeySet.prototype, 'seal');
+  const hashed = await run(data, 'hashed');
+  expect(seal.mock.calls.length).toBeGreaterThan(4);
+  expect(hashed.attempts).toEqual(exact.attempts);
+});

@@ -24,6 +24,13 @@ it('defaults to hashed and warns once for unsupported modes', () => {
     vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode);
     expect(resolveBackupGcLiveSetMode()).toBe(mode || 'hashed');
   }
+  for (const mode of ['Exact', ' EXACT ', 'EXACT']) {
+    vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode);
+    expect(resolveBackupGcLiveSetMode()).toBe('exact');
+  }
+  vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', '  ');
+  expect(resolveBackupGcLiveSetMode()).toBe('hashed');
+  expect(warn).not.toHaveBeenCalled();
   vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', 'bad');
   expect(resolveBackupGcLiveSetMode()).toBe('hashed');
   expect(resolveBackupGcLiveSetMode()).toBe('hashed');
@@ -42,7 +49,7 @@ it('merges interleaved batches, including unsigned endpoints, without losing a k
 });
 
 it('a collision keeps both keys and charges one entry', () => {
-  const set = new HashedLiveKeySet(24, () => 0n);
+  const set = new HashedLiveKeySet(72, () => 0n);
   set.add('live', 'A');
   set.add('other', 'B');
   set.seal();
@@ -53,17 +60,18 @@ it('a collision keeps both keys and charges one entry', () => {
 });
 
 it('charges held plus pending, once per distinct key, and refuses a partial lookup', () => {
-  const set = new HashedLiveKeySet(56, BigInt, 2);
+  const set = new HashedLiveKeySet(144, BigInt, 2);
   set.add('1', null);
   set.add('1', null);
-  expect(set.chargedBytes).toBe(24);
+  expect(set.chargedBytes).toBe(72);
   set.add('2', null);
   expect(set.chargedBytes).toBe(32);
   set.add('1', null);
   set.add('3', null);
-  expect(set.chargedBytes).toBe(56);
+  expect(set.chargedBytes).toBe(104);
   expect(() => set.has('3')).toThrow();
   expect(() => set.add('4', null)).toThrow(BackupGcLiveSetBudgetError);
+  expect(() => new HashedLiveKeySet(71, BigInt).add('1', null)).toThrow(BackupGcLiveSetBudgetError);
   expect(() => new HashedLiveKeySet(23, BigInt).add('1', null)).toThrow(BackupGcLiveSetBudgetError);
 });
 
@@ -79,3 +87,35 @@ it('preserves exact charging and copies lone surrogates losslessly', () => {
   expect(set.has('�')).toBe(false);
 });
 
+
+it.each([97, 251])('matches a seeded u64 set across batches of %i', batchSize => {
+  let seed = 14087n;
+  const next = () => {
+    seed = BigInt.asUintN(64, seed * 6364136223846793005n + 1442695040888963407n);
+    return seed;
+  };
+  const set = new HashedLiveKeySet(1_000_000, BigInt, batchSize);
+  const reference = new Set<bigint>();
+  const insert = (value: bigint) => {
+    set.add(String(value), null);
+    reference.add(value);
+  };
+  insert(0n);
+  insert(0xffffffffffffffffn);
+  for (let i = 0; i < 30_000; i++) {
+    const value = next();
+    insert(value);
+    if (i % 5 === 0) insert(value);
+    if (i % 17 === 0) insert(0n);
+  }
+  set.seal();
+  expect(set.size).toBe(reference.size);
+  for (const value of reference) expect(set.has(String(value))).toBe(true);
+  for (let i = 0; i < 1000; i++) {
+    const value = next();
+    expect(reference.has(value)).toBe(false);
+    expect(set.has(String(value))).toBe(false);
+  }
+  const fullBatches = Math.floor(reference.size / batchSize);
+  expect(set.peakChargedBytes).toBe((fullBatches - 1) * batchSize * 16 + batchSize * 72);
+});

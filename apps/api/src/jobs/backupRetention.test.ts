@@ -3653,7 +3653,7 @@ describe('sweepUnreferencedBackupObjects', () => {
         expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
         expect(over.blockedIdentities).toBe(1);
 
-        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(mode === 'exact' ? 1024 * 1024 : 52 * 24);
+        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(mode === 'exact' ? 1024 * 1024 : 52 * 72);
         deleteBackupObjectKeysMock.mockResolvedValueOnce({ deletedKeys: [], failedKeys: [] });
         const fits = await run();
         expect(fits.blockedIdentities).toBe(0);

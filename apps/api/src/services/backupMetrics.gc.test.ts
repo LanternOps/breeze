@@ -11,15 +11,18 @@ it('exposes all GC block reasons at zero before the first worker sweep and count
     'cross_root', 'relist_failed', 'listing_failed', 'sweep_error',
   ];
   const baseline = (await metric!.get()).values;
-  expect(baseline).toHaveLength(reasons.length + 1);
+  expect(baseline).toHaveLength(reasons.length + 2);
+  expect(baseline).toContainEqual({ labels: { outcome: 'deferred', reason: 'fence_unresolved' }, value: 0 });
   for (const reason of reasons) {
     expect(baseline).toContainEqual({ labels: { outcome: 'blocked', reason }, value: 0 });
   }
   recordBackupGcUnit('blocked', 'live_set_budget');
   recordBackupGcUnit('blocked', 'live_set_budget');
+  recordBackupGcUnit('deferred', 'fence_unresolved');
   recordBackupGcUnit('swept', 'none');
   expect((await metric!.get()).values.filter(v => v.value > 0)).toEqual(expect.arrayContaining([
     { labels: { outcome: 'blocked', reason: 'live_set_budget' }, value: 2 },
+    { labels: { outcome: 'deferred', reason: 'fence_unresolved' }, value: 1 },
     { labels: { outcome: 'swept', reason: 'none' }, value: 1 },
   ]));
 });
