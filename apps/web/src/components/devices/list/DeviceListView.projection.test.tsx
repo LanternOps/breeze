@@ -210,8 +210,8 @@ describe('DeviceListView page filter fields', () => {
     await loaded();
     fireEvent.click(screen.getByTestId('quick-add-failed'));
     fireEvent.click(screen.getByTestId('filter-chip-patch.failed'));
-    // Longer than the preview's debounce.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Past the list's own debounce and reload, then the preview's debounce.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(server.calls.some((c) => c.url === '/filters/preview')).toBe(false);
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     const save = await screen.findByTestId('device-group-menu-save-as-group');
