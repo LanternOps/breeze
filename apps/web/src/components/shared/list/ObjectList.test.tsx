@@ -780,3 +780,75 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
     expect(calls.at(-1)!.query.sort).toBeNull();
   });
 });
+
+describe('ObjectList: a static source the page loads', () => {
+  const row = (id: string) => screen.queryByTestId(`fruit-list-table-row-${id}`);
+  const bulkAssign = () => action({ id: 'peel', surfaces: ['bulk'] });
+
+  it('shows the loading state until the first rows arrive, then the empty state when there are none', () => {
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: [], loading: true } });
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: [], loading: false }} />);
+    expect(screen.getByTestId('fruit-list-state-empty')).toBeInTheDocument();
+  });
+
+  it('keeps the rows and the ticks while the page loads again', () => {
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: fruits(3) } });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(3), loading: true }} />);
+    expect(row('f1')).not.toBeNull();
+    expect(screen.getByTestId('fruit-list-table-select-f1')).toBeChecked();
+  });
+
+  it('shows a load error with Retry, turns bulk actions off, and Retry asks the page to load', () => {
+    const onRetry = vi.fn();
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: fruits(3) }, actions: [bulkAssign()] });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    const error: ListLoadError = { kind: 'network', message: 'Out of reach' };
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(3), error, onRetry }} />);
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Out of reach');
+    expect(row('f1')).toBeNull();
+    expect(screen.getByTestId('fruit-list-bulk-action-peel')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('fruit-list-state-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('unticks a row that has left the source, and keeps the ticks of the rows still there', async () => {
+    const peel = bulkAssign();
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: fruits(3) }, actions: [peel] });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f2'));
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(2, 1) }} />);
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+    fireEvent.click(screen.getByTestId('fruit-list-bulk-action-peel'));
+    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f2'] })));
+  });
+
+  it('the toolbar reads the ticked row ids also when the list gives no row facts', () => {
+    const seen: string[][] = [];
+    renderList({
+      source: { kind: 'static', rows: fruits(3) },
+      getRowFacts: undefined,
+      toolbar: (api: ListToolbarApi) => {
+        if (api.selection.mode === 'ids') seen.push(api.selection.rowIds);
+        return null;
+      },
+    });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f2'));
+    expect(seen[seen.length - 1]).toEqual(['f0', 'f2']);
+  });
+
+  it('a tick on another page of the source is not dropped', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    window.history.replaceState(null, '', '/fruit#size=10');
+    renderList({ source: { kind: 'static', rows: fruits(15) } });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(row('f1')).toBeNull();
+    expect(row('f12')).not.toBeNull();
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+    vi.mocked(console.warn).mockRestore();
+  });
+});

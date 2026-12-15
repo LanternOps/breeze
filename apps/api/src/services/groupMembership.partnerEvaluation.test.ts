@@ -48,7 +48,8 @@ describe('per-device partner evaluation locking', () => {
   it.each([null, orgId])('takes the export lock before the first membership write for owner %s', async owner => {
     const candidate = { ...group, orgId: owner };
     mocks.select.mockReturnValueOnce(selectRows([device])).mockReturnValueOnce(selectRows([candidate]));
-    if (owner === null) mocks.select.mockReturnValueOnce(selectRows([group]));
+    // The refresh of the locked candidates, for an org-owned group as well.
+    mocks.select.mockReturnValueOnce(selectRows([candidate]));
     // The read phase finds no membership; under the export lock the device and
     // the planned group are read again, unchanged.
     mocks.select.mockReturnValueOnce(selectRows([])).mockReturnValueOnce(selectRows([device]))
@@ -74,11 +75,11 @@ describe('per-device partner evaluation locking', () => {
   it('takes all partner locks before an org-group write and takes one export lock across groups', async () => {
     const orgGroup = { ...group, id: '00000000-0000-4000-8000-000000000000', orgId };
     mocks.select.mockReturnValueOnce(selectRows([device])).mockReturnValueOnce(selectRows([orgGroup, group]))
-      .mockReturnValueOnce(selectRows([group])).mockReturnValueOnce(selectRows([])).mockReturnValueOnce(selectRows([device]))
+      .mockReturnValueOnce(selectRows([orgGroup, group])).mockReturnValueOnce(selectRows([])).mockReturnValueOnce(selectRows([device]))
       .mockReturnValueOnce(selectRows([orgGroup, group]));
     await evaluateDeviceGroupMemberships(device.id, { all: true });
     expect(mocks.rowLocks).toHaveBeenCalledWith([group.id]);
-    expect(mocks.advisory).toHaveBeenCalledWith([{ groupId: group.id, orgId }], 'shared');
+    expect(mocks.advisory).toHaveBeenCalledWith([{ groupId: orgGroup.id, orgId }, { groupId: group.id, orgId }], 'shared');
     const exportLocks = exportLockCalls();
     expect(exportLocks).toHaveLength(1);
     expect(mocks.advisory.mock.invocationCallOrder[0]).toBeLessThan(exportLocks[0]!);

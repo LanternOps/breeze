@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
 
 // ErrLockBusy reports that another run, in this process or another one,
 // holds the lock.
-var ErrLockBusy = errors.New("lock is held by another run")
+var ErrLockBusy = extsort.ErrLockBusy
 
 var (
 	heldFileLocksMu sync.Mutex

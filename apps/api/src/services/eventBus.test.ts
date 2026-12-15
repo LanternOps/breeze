@@ -66,6 +66,20 @@ describe('eventBus service', () => {
     _resetEventSubscriberRegistryForTests();
   });
 
+  it('streams and broadcasts every ordinary backup breach independently', async () => {
+    const bus = eventBusModule.getEventBus();
+    const payload = { deviceId: 'd1', eventType: 'rpo_breach' };
+    for (let i = 0; i < 2; i++) {
+      const id = await bus.publish('backup.sla_breach', 'org-1', payload, 'backup-sla-worker', { priority: 'high' });
+      const body = vi.mocked(mockRedis.xadd!).mock.calls[i]!.at(-1) as string;
+      expect(JSON.parse(body)).toMatchObject({ id, type: 'backup.sla_breach', orgId: 'org-1', payload, priority: 'high' });
+      expect(mockRedis.publish).toHaveBeenCalledWith('breeze:events:live:org-1', body);
+      expect(mockRedis.publish).toHaveBeenCalledWith('breeze:events:global', body);
+    }
+    expect(mockRedis.xadd).toHaveBeenCalledTimes(2);
+    expect(mockRedis.publish).toHaveBeenCalledTimes(4);
+  });
+
   it('preserves an outbox event identity and timestamp on every publication attempt', async () => {
     const eventId = '88888888-8888-4888-8888-888888888888';
     const occurredAt = '2026-09-05T00:00:00.000Z';

@@ -47,7 +47,7 @@ import { recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import { attachWorkerObservability } from './workerObservability';
 import { recordBackupWriteDispatch } from '../services/backupMetrics';
 import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../services/backupStorageWriteDelivery';
-import { prepareSeedDispatch, stampSeedDispatch, type SeedBlock } from '../services/backupSeedBlock';
+import { prepareSeedDispatch, stampSeedDispatch, supersedeSeed, type SeedBlock } from '../services/backupSeedBlock';
 import { checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
@@ -1212,6 +1212,12 @@ function logFullBackupFallback(
 /** The attested base manifest a capable helper checks its downloaded base against. */
 export type BaseAttestation = { manifestKey: string; manifestSha256: string; manifestSize: number };
 
+class SeedGateChanged extends Error {
+  constructor(readonly seriesId: string, readonly reason: 'seeding_disabled' | 'helper_downgraded') {
+    super(reason);
+  }
+}
+
 async function stampDispatchPinAndIdentity(params: {
   dispatch?: { orgId: string; payload: Record<string, unknown> };
   deviceId: string;
@@ -1253,7 +1259,8 @@ async function stampDispatchPinAndIdentity(params: {
   // failure).
   let pendingFallback: FullBackupFallbackReason | 'diagnose' | 'diagnose_attested' | null = null;
 
-  const outcome = await db.transaction(async (tx) => {
+  type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+  const pin = async (tx: Tx, ordinary = false): ReturnType<typeof stampDispatchPinAndIdentity> => {
     // Review fix (spec §3.1 selection criteria): "no retirement row" is part
     // of the SELECTION itself, not a post-hoc check on whatever sorted first
     // — a LEFT JOIN + IS NULL here means a retired newest snapshot simply
@@ -1267,18 +1274,21 @@ async function stampDispatchPinAndIdentity(params: {
     // producer_only attestation), plus that base manifest's attested digest
     // to check the downloaded bytes against. No such candidate means a full
     // run. Older helpers keep the unrestricted selection.
-    const rollout = params.dispatch && mode === 'file' && params.provider === 's3' && mintRoot.ok
+    const rollout = !ordinary && params.dispatch && mode === 'file' && params.provider === 's3' && mintRoot.ok
       && progressiveSeedingEnabledForOrg(params.dispatch.orgId);
     const [deviceRow] = await tx
       .select({
         integrityVersion: devices.backupIntegrityProtocolVersion,
+        manifestVersion: devices.backupManifestProtocolVersion,
         ...(rollout ? { seedVersion: devices.backupSeedProtocolVersion } : {}),
         incarnationStartedAt: devices.incarnationStartedAt,
       })
       .from(devices)
       .where(eq(devices.id, params.deviceId))
       .limit(1);
-    const [job] = await tx.select({ seedSeriesId: backupJobs.seedSeriesId })
+    const [job] = await tx.select({
+      seedSeriesId: backupJobs.seedSeriesId, ...(rollout ? {seedOrdinal: backupJobs.seedOrdinal} : {}),
+    })
       .from(backupJobs).where(eq(backupJobs.id, params.jobId)).limit(1);
     if (job?.seedSeriesId === undefined) throw new Error('base_unavailable');
     const plan = rollout && params.dispatch && mintRoot.ok && deviceRow?.seedVersion === 1
@@ -1289,7 +1299,15 @@ async function stampDispatchPinAndIdentity(params: {
         })
       : undefined;
     // A job bound to a series must never silently become an ordinary backup.
-    if (params.dispatch && job.seedSeriesId && !plan) throw new Error('base_unavailable');
+    if (params.dispatch && job.seedSeriesId && !plan) {
+      if (!progressiveSeedingEnabledForOrg(params.dispatch.orgId)) {
+        throw new SeedGateChanged(job.seedSeriesId, 'seeding_disabled');
+      }
+      if (rollout && deviceRow?.seedVersion !== 1) {
+        throw new SeedGateChanged(job.seedSeriesId, 'helper_downgraded');
+      }
+      throw new Error('base_unavailable');
+    }
     const seriesId = plan ? plan.seriesId : job.seedSeriesId;
     const [series] = seriesId ? await tx.select({
       base: backupSeedSeries.baseSnapshotDbId,
@@ -1302,24 +1320,19 @@ async function stampDispatchPinAndIdentity(params: {
       isNull(backupSeedSeries.closedAt),
     )).for('share') : [];
     // A selection can outlive its pinned snapshot. Never substitute another
-    // base for a slice. Close the locked series and dispatch an ordinary full
-    // backup in this transaction, including on a retention race below.
-    const lostBase = async (reason: 'no_verified_base' | 'base_deleted_race' | 'base_retired_race') => {
-      if (!seriesId || !plan) throw new Error('base_unavailable');
-      const now = new Date();
-      await tx.update(backupSeedSeries).set({
-        phase: 'superseded', closedAt: now, closeReason: 'base_lost', updatedAt: now,
-      }).where(and(eq(backupSeedSeries.id, seriesId), isNull(backupSeedSeries.closedAt)));
-      await tx.update(backupJobs).set({
-        storageIdentity, publishLeaseExpiresAt, baseSnapshotId: null, fullBackupReason: reason,
-        ...(job.seedSeriesId ? {
+    // base for a slice. Close the locked series, then choose an ordinary
+    // base in this transaction, including on a retention race below.
+    const lostBase = async () => {
+      if (!seriesId || !plan || ordinary) throw new Error('base_unavailable');
+      await supersedeSeed(tx, seriesId, plan.orgId, params.deviceId, new Date(), 'base_lost');
+      if (job.seedSeriesId || job.seedOrdinal != null) {
+        await tx.update(backupJobs).set({
           seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
-        } : {}),
-      }).where(eq(backupJobs.id, params.jobId));
-      pendingFallback = reason === 'no_verified_base' ? 'diagnose_attested' : reason;
-      return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
+        }).where(eq(backupJobs.id, params.jobId));
+      }
+      return pin(tx, true);
     };
-    if (seriesId && (!series || (!series.base && series.ordinal !== 1))) return lostBase('no_verified_base');
+    if (seriesId && (!series || (!series.base && series.ordinal !== 1))) return lostBase();
     // Not reported yet (NULL) is not "older helper": the dispatch waits for
     // the report, and should this read still see NULL (a re-enrollment in
     // between), only an attested base is pinned — safe for either helper.
@@ -1340,6 +1353,10 @@ async function stampDispatchPinAndIdentity(params: {
     const runRoot = mintRoot.root;
 
     const eligible = and(
+      // Exclude unreadable bases before ordering so an older eligible snapshot can still win.
+      deviceRow?.manifestVersion === 1
+        ? undefined
+        : sql`(${backupSnapshots.metadata}->>'manifestFormatVersion') IS DISTINCT FROM '4'`,
       eq(backupSnapshots.deviceId, params.deviceId),
       eq(backupSnapshots.configId, params.configId),
       // Review fix: scope by THIS dispatch's storage identity too. Without
@@ -1460,7 +1477,7 @@ async function stampDispatchPinAndIdentity(params: {
     }
 
     if (series?.base && (candidate?.id !== series.base || !candidate.baseAttestation?.manifestSha256)) {
-      return lostBase('no_verified_base');
+      return lostBase();
     }
 
     // Lock order: JOB row first (this UPDATE stamps identity/lease/tentative
@@ -1496,7 +1513,7 @@ async function stampDispatchPinAndIdentity(params: {
       .for('share');
 
     if (!locked) {
-      if (seriesId) return lostBase('base_deleted_race');
+      if (seriesId) return lostBase();
       // Row already gone — a concurrent retention delete won the race.
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_deleted_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_deleted_race';
@@ -1515,7 +1532,7 @@ async function stampDispatchPinAndIdentity(params: {
       .limit(1);
 
     if (retirement) {
-      if (seriesId) return lostBase('base_retired_race');
+      if (seriesId) return lostBase();
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_retired_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_retired_race';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
@@ -1526,7 +1543,8 @@ async function stampDispatchPinAndIdentity(params: {
       baseSnapshotId: candidate.snapshotId, publishLeaseExpiresAt, baseAttestation: candidate.baseAttestation,
       ...(seed ? { seed } : {}),
     };
-  });
+  };
+  const outcome = await db.transaction(tx => pin(tx));
 
   if (pendingFallback !== null) {
     const logParams = {
@@ -1615,6 +1633,12 @@ async function prepareBackupDispatchTargets(
   // pending clock, which would otherwise read the time since the schedule. In
   // this transaction, so a rollback of the build below leaves the job waiting.
   if (data.catchUpDispatch) {
+    // Also covers an agent that reconnected while its waiting row was
+    // being stamped. Hold the selection lock through the claim and pin.
+    if (progressiveSeedingEnabledForOrg(data.orgId)) {
+      const {seedCatchUpDue} = await import('../services/backupJobCreation');
+      if (!(await seedCatchUpDue(data))) return { status: 'done', result: { dispatched: false } };
+    }
     const now = new Date();
     const claimed = await db
       .update(backupJobs)
@@ -1849,6 +1873,22 @@ async function prepareBackupDispatchTargets(
     try {
       dispatchPin = target.commandType === 'backup_run' ? await dbModule.withDbTransactionIfHeld(pin) : await pin();
     } catch (error) {
+      // The selection may have been paused, backed off or passed its
+      // window while the job waited in the queue. Let the monitor retry.
+      if (error instanceof SeedGateChanged ||
+          (error instanceof Error && ['seed_not_due', 'seed_window_closed'].includes(error.message))) {
+        if (error instanceof SeedGateChanged) {
+          await db.update(backupSeedSeries).set({
+            hold: error.reason === 'seeding_disabled' ? 'paused' : 'helper_downgraded',
+            holdReason: error.reason, updatedAt: new Date(),
+          }).where(and(eq(backupSeedSeries.id, error.seriesId), eq(backupSeedSeries.deviceId, data.deviceId),
+            eq(backupSeedSeries.orgId, data.orgId), isNull(backupSeedSeries.closedAt), isNull(backupSeedSeries.hold)));
+        }
+        await db.update(backupJobs).set({
+          status: 'cancelled', errorLog: error.message, completedAt: new Date(), updatedAt: new Date(),
+        }).where(and(dispatchJobRow({...data, jobId: commandJobId}), inArray(backupJobs.status, ['pending', 'running'])));
+        return { status: 'done', result: { dispatched: false } };
+      }
       if (!(error instanceof Error) || error.message !== 'base_unavailable') throw error;
       // The savepoint has rolled back any tentative base. Settle this job
       // before moving on so a later target's failure cannot strand it.

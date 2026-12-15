@@ -25,7 +25,7 @@ import {
   FLOW_RUN_LIMITS,
   flowBuiltinTierFor,
   type FlowBuiltinName,
-  type FlowDocumentV1,
+  type FlowDocument,
   type FlowIssue,
 } from '@breeze/shared';
 import { checkGuardrails } from '../aiGuardrails';
@@ -56,7 +56,7 @@ import {
 import { fleetApprovalScope } from './builtins/fleetApprovalScope';
 import { containsTemplate, escapePointerSegment, issue, utf8Bytes, zodInputIssues } from './validationIssues';
 
-type FlowStep = FlowDocumentV1['steps'][number];
+type FlowStep = FlowDocument['steps'][number];
 
 export interface BuiltinValidationContext {
   owner: ToolOwnerRef;

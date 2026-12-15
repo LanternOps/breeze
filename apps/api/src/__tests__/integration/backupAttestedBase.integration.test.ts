@@ -258,3 +258,34 @@ runDb('ordinary dispatch ignores checkpoint coverage and a series pins only its 
     .where(eq(backupSeedSeries.id, seriesId)));
   await expect(stamp(f)).rejects.toThrow('base_unavailable');
 });
+
+runDb('without segment support, both SQL NULL metadata and a non-v4 marker remain eligible behind a newer v4 base', async () => {
+  for (const metadata of [null, { manifestFormatVersion: 3 }]) {
+    const f = await seed(1);
+    const eligible = await withSystemDbAccessContext(async () => {
+      await db.update(devices).set({ backupManifestProtocolVersion: 0 }).where(eq(devices.id, f.deviceId));
+      const single = await f.snapshot('single', 20, 'verified');
+      const segmented = await f.snapshot('segmented', 10, 'verified');
+      await db.update(backupSnapshots).set({ metadata }).where(eq(backupSnapshots.snapshotId, single));
+      await db.update(backupSnapshots).set({ metadata: { manifestFormatVersion: 4 } })
+        .where(eq(backupSnapshots.snapshotId, segmented));
+      return single;
+    });
+    expect((await stamp(f)).baseSnapshotId).toBe(eligible);
+  }
+});
+
+runDb('only a v4 reader pins the newest segmented base, older helpers pin the eligible single object', async () => {
+  for (const version of [null, 0, 1, 2]) {
+    const f = await seed(1);
+    const { older, newest } = await withSystemDbAccessContext(async () => {
+      await db.update(devices).set({ backupManifestProtocolVersion: version }).where(eq(devices.id, f.deviceId));
+      const older = await f.snapshot('single', 20, 'verified');
+      const newest = await f.snapshot('segmented', 10, 'verified');
+      await db.update(backupSnapshots).set({ metadata: { manifestFormatVersion: 4 } })
+        .where(eq(backupSnapshots.snapshotId, newest));
+      return { older, newest };
+    });
+    expect((await stamp(f)).baseSnapshotId).toBe(version === 1 ? newest : older);
+  }
+});

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"sort"
@@ -205,7 +206,7 @@ func (b *baseBuilder) finish(candidate *Snapshot, why string, err error) (*baseS
 		return nil, why, errors.Join(b.err, err, b.entries.Close(), b.paths.sorted.Close())
 	}
 	b.id = candidate.ID
-	b.spilled = b.entries.Spilled() || b.paths.sorted.Spilled()
+	b.spilled = b.spilled || b.entries.Spilled() || b.paths.sorted.Spilled()
 	b.tainted, err = b.paths.finish()
 	if err != nil {
 		return nil, "", errors.Join(err, b.entries.Close())
@@ -213,11 +214,23 @@ func (b *baseBuilder) finish(candidate *Snapshot, why string, err error) (*baseS
 	return &b.baseSpool, "", nil
 }
 
+// A local indexing failure is distinct from an attestation mismatch.
+const baseFallbackIndexFailed = "base_index_failed"
+
 func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider, id, identity string, att *BaseAttestation) (*baseSpool, string, error) {
 	b := o.builder()
 	candidate, why, err := readServerOwnedBase(ctx, p, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
-		return decodeSnapshotManifest(src, b.keep)
+		return o.decodeBase(src, b, true)
 	})
+	// keep cannot return an error through the manifest visitor. An unusable
+	// index still permits a full backup, just as in legacy mode.
+	if b.err != nil {
+		candidate = nil
+		if why == "" {
+			why = fmt.Sprintf("%s: failed to index server-selected base manifest %s", baseFallbackIndexFailed, id)
+		}
+		b.err = baseDiskError(b.err)
+	}
 	return b.finish(candidate, why, baseDiskError(err))
 }
 
@@ -259,20 +272,38 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 	if p == nil {
 		return nil, "failed to list previous snapshots: backup provider is required", nil
 	}
+	// A concurrent replacement invalidates the entire ordering, including
+	// which snapshot belongs to this identity. Re-list at most once.
+	s, why, err := o.selectLegacy(p, identity)
+	if errors.Is(err, manifestsource.ErrRootMismatch) {
+		s, why, err = o.selectLegacy(p, identity)
+	}
+	return s, why, baseDiskError(err)
+}
+
+func (o baseSpoolOptions) selectLegacy(p providers.BackupProvider, identity string) (*baseSpool, string, error) {
 	keys, err := p.List(snapshotRootDir)
 	if err != nil {
-		return nil, fmt.Sprintf("failed to list previous snapshots (%T)", err), nil
+		return nil, fmt.Sprintf("failed to list previous snapshots: %v", err), err
 	}
 	var candidates []baseCandidate
+	var failures []error
 	for _, key := range keys {
 		if !isManifestPath(key) {
 			continue
 		}
-		c, err := o.readLegacy(p, key, nil, func(*SnapshotFile) bool { return false })
+		c, err := o.readLegacy(p, key, nil, nil)
 		if err != nil {
-			return nil, fmt.Sprintf("failed to list previous snapshots: %s (%T)", key, err), baseDiskError(err)
+			if diskErr := baseDiskError(err); diskErr != nil {
+				return nil, "", diskErr
+			}
+			failures = append(failures, err)
+			continue
 		}
 		candidates = append(candidates, c)
+	}
+	if len(failures) != 0 {
+		return nil, fmt.Sprintf("failed to list previous snapshots: %v", errors.Join(failures...)), nil
 	}
 	if len(candidates) == 0 {
 		return nil, "no previous snapshot for this destination", nil
@@ -283,50 +314,229 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 			continue
 		}
 		b := o.builder()
-		_, err := o.readLegacy(p, c.key, &c.digest, b.keep)
+		_, err := o.readLegacy(p, c.key, &c.digest, b)
+		s, _, err := b.finish(&Snapshot{ID: c.id}, "", err)
 		if err != nil {
-			return b.finish(nil, fmt.Sprintf("failed to fetch previous snapshot %s (%T)", c.key, err), baseDiskError(err))
+			// An unusable legacy index (including an oversized sort record)
+			// loses the dedupe optimization. Disk exhaustion remains fatal.
+			return nil, fmt.Sprintf("failed to list previous snapshots: %v", err), err
 		}
-		return b.finish(&Snapshot{ID: c.id}, "", nil)
+		return s, "", nil
 	}
 	return nil, fmt.Sprintf("no matching previous snapshot for this backup identity (%d of %d candidate(s) belonged to a different device/run/destination)", len(candidates), len(candidates)), nil
 }
 
-func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, expected *providers.UploadDigest, keep func(*SnapshotFile) bool) (out baseCandidate, err error) {
+func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, expected *providers.UploadDigest, b *baseBuilder) (out baseCandidate, err error) {
 	// Staged like every live reader, not in the run workspace. Moving it there
 	// needs a writer-based provider download (DownloadTo(ctx, key, io.Writer)
 	// into a file created through the run root), not a pathname.
 	src, err := manifestsource.OpenManifest(p, path.Base(path.Dir(key)), manifestsource.Options{Key: key, Expected: expected})
 	if err != nil {
-		return out, err
+		if diskErr := baseDiskError(err); diskErr != nil {
+			return out, diskErr
+		}
+		return out, fmt.Errorf("failed to download manifest %s: %w", key, err)
 	}
-	defer func() { err = errors.Join(err, src.CloseChecked()) }()
+	defer func() {
+		if closeErr := src.CloseChecked(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to close manifest %s: %w", key, closeErr))
+		}
+	}()
 	digest, err := src.RootDigest()
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("failed to download manifest %s: %w", key, err)
 	}
-	var s Snapshot
-	if src.Format == "single" {
-		// Like ListSnapshots, read only the first JSON value.
-		d := json.NewDecoder(src)
-		tok, err := d.Token()
-		if err != nil {
-			return out, err
+	s, err := o.decodeBase(src, b, false)
+	if err != nil {
+		if diskErr := baseDiskError(err); diskErr != nil {
+			return out, diskErr
 		}
-		if tok != nil {
-			if tok != json.Delim('{') {
-				return out, errors.New("manifest is not an object")
-			}
-			if err := decodeManifestObject(d, &s, keep); err != nil {
-				return out, err
-			}
+		if errors.Is(err, io.ErrUnexpectedEOF) || err.Error() == "unexpected end of JSON input" {
+			err = io.ErrUnexpectedEOF
 		}
-	} else {
-		header, err := decodeSnapshotManifest(src, keep)
-		if err != nil {
-			return out, err
-		}
-		s = *header
+		return out, fmt.Errorf("failed to decode manifest %s: %w", key, err)
 	}
 	return baseCandidate{key, s.ID, s.BackupIdentity, s.Timestamp, digest}, nil
+}
+
+// A single-object manifest can contain repeated files members. The standard
+// decoder reuses slots in the old slice, including fields omitted from the
+// replacement, until null or [] clears it. Replay only such manifests by
+// ordinal from the same staged bytes. v4 validation rejects repeated lists.
+func (o baseSpoolOptions) decodeBase(src *manifestsource.ManifestSource, b *baseBuilder, strict bool) (*Snapshot, error) {
+	keep := func(*SnapshotFile) bool { return false }
+	if b != nil {
+		keep = b.keep
+	}
+	if src.Format != "single" {
+		return decodeSnapshotManifest(src, keep)
+	}
+	return o.decodeSingleBase(src, b, strict, false)
+}
+
+func (o baseSpoolOptions) decodeSingleBase(src *manifestsource.ManifestSource, b *baseBuilder, strict, replay bool) (out *Snapshot, err error) {
+	byOrdinal := func(a, b []byte) bool { return walkOrder.Uint64(a) < walkOrder.Uint64(b) }
+	var sorted *extsort.Sorter
+	if replay {
+		sorted = o.dir.New(o.budget, byOrdinal)
+		defer func() { err = errors.Join(err, sorted.Close()) }()
+	}
+	d := json.NewDecoder(src)
+	tok, err := d.Token()
+	if err != nil {
+		return nil, err
+	}
+	var s Snapshot
+	var count uint64
+	if tok != nil && tok != json.Delim('{') {
+		return nil, fmt.Errorf("manifest is not a JSON object (starts with %v)", tok)
+	}
+	for tok != nil && d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return nil, manifestTokenError(err)
+		}
+		name, ok := key.(string)
+		if !ok {
+			return nil, fmt.Errorf("invalid manifest JSON: object key is %v", key)
+		}
+		if !strings.EqualFold(name, "files") {
+			if err := decodeManifestMember(d, &s, name); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if b != nil && b.count > 0 {
+			spilled := b.entries.Spilled() || b.paths.sorted.Spilled()
+			if err = errors.Join(b.err, b.entries.Close(), b.paths.sorted.Close()); err != nil {
+				return nil, err
+			}
+			*b = *o.builder()
+			b.spilled = spilled
+			f, err := src.File()
+			if err != nil {
+				return nil, err
+			}
+			if _, err = f.Seek(0, io.SeekStart); err != nil {
+				return nil, err
+			}
+			return o.decodeSingleBase(src, b, strict, true)
+		}
+		count, err = decodeBaseFiles(d, b, sorted)
+		if err != nil {
+			return nil, err
+		}
+		if sorted != nil {
+			b.spilled = b.spilled || sorted.Spilled()
+			if count == 0 {
+				// A reset discards the slots, but not earlier decode errors.
+				if err := replayBaseFiles(sorted, b, 0); err != nil {
+					return nil, err
+				}
+				if err := sorted.Close(); err != nil {
+					return nil, err
+				}
+				sorted = o.dir.New(o.budget, byOrdinal)
+			}
+		}
+	}
+	if tok != nil {
+		if _, err := d.Token(); err != nil {
+			return nil, manifestTokenError(err)
+		}
+	}
+	// ListSnapshots historically consumes only the first value.
+	if strict {
+		if _, err = d.Token(); !errors.Is(err, io.EOF) {
+			if err == nil {
+				err = errors.New("invalid manifest JSON: data after the top-level value")
+			}
+			return nil, err
+		}
+	}
+	if sorted == nil {
+		return &s, nil
+	}
+	return &s, replayBaseFiles(sorted, b, count)
+}
+
+func replayBaseFiles(sorted *extsort.Sorter, b *baseBuilder, count uint64) error {
+	var i uint64
+	var entry SnapshotFile
+	err := sorted.Drain(func(raw []byte) error {
+		if next := walkOrder.Uint64(raw); next != i {
+			if i < count {
+				b.keep(&entry)
+			}
+			i, entry = next, SnapshotFile{}
+		}
+		return decodeBaseFile(raw[8:], i, &entry)
+	})
+	if err == nil && i < count {
+		b.keep(&entry)
+	}
+	return err
+}
+
+func decodeBaseFiles(d *json.Decoder, b *baseBuilder, sorted *extsort.Sorter) (uint64, error) {
+	start, err := d.Token()
+	if err != nil {
+		return 0, manifestTokenError(err)
+	}
+	if start == nil {
+		return 0, nil
+	}
+	if start != json.Delim('[') {
+		// Match ListSnapshots' type error without buffering an object.
+		if start == json.Delim('{') {
+			start = struct{}{}
+		}
+		raw, err := json.Marshal(map[string]any{"files": start})
+		if err != nil {
+			return 0, err
+		}
+		return 0, json.Unmarshal(raw, &Snapshot{})
+	}
+	var count uint64
+	var raw json.RawMessage
+	for d.More() {
+		if err := d.Decode(&raw); err != nil {
+			return 0, manifestTokenError(err)
+		}
+		if sorted != nil {
+			if err := sorted.Add(append(walkOrder.AppendUint64(nil, count), raw...)); err != nil {
+				return 0, err
+			}
+		} else {
+			var entry SnapshotFile
+			if err := decodeBaseFile(raw, count, &entry); err != nil {
+				return 0, manifestTokenError(err)
+			}
+			if b != nil {
+				b.keep(&entry)
+			}
+		}
+		count++
+	}
+	if _, err := d.Token(); err != nil {
+		return 0, manifestTokenError(err)
+	}
+	return count, nil
+}
+
+func decodeBaseFile(raw []byte, index uint64, entry *SnapshotFile) error {
+	err := json.Unmarshal(raw, entry)
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok {
+		return err
+	}
+
+	// Decode just the failing record in its original container. encoding/json
+	// versions differ on the enclosing struct and whether paths include indices.
+	data := append([]byte(`{"files":[`), raw...)
+	err = json.Unmarshal(append(data, ']', '}'), &Snapshot{})
+	if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && index != 0 {
+		// Only adjust an index if the decoder emitted one.
+		e.Field = strings.Replace(e.Field, ".0", fmt.Sprintf(".%d", index), 1)
+	}
+	return err
 }

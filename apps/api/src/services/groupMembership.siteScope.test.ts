@@ -136,6 +136,15 @@ describe('evaluateGroupMembership persisted site scope', () => {
         filterFieldsUsed: ['osType'],
       }], true))
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
+      // The refresh of the locked candidate returns the same row.
+      .mockReturnValueOnce(selectChain([{
+        id: 'group-1',
+        orgId: 'org-1',
+        siteId: 'site-1',
+        type: 'dynamic',
+        filterConditions: filter,
+        filterFieldsUsed: ['osType'],
+      }], true))
       .mockReturnValueOnce(selectChain([], true));
     mockDeviceMatchesFilter.mockResolvedValue(false);
 
@@ -154,6 +163,8 @@ describe('evaluateGroupMembership persisted site scope', () => {
     mockSelect
       .mockReturnValueOnce(selectChain([siteGroup], true))
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
+      // The refresh of the locked candidate returns the same row.
+      .mockReturnValueOnce(selectChain([siteGroup]))
       // The read phase reads the device's rows for every candidate in one query.
       .mockReturnValueOnce(selectChain([{ groupId: 'group-1', isPinned: false }]))
       // Under the export lock: the device, then the planned group, are read again.
@@ -175,6 +186,8 @@ describe('evaluateGroupMembership persisted site scope', () => {
     };
     mockSelect
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
+      .mockReturnValueOnce(selectChain([siteGroup]))
+      // The refresh of the locked candidates returns the same row.
       .mockReturnValueOnce(selectChain([siteGroup]))
       .mockReturnValueOnce(selectChain([{ groupId: 'group-1', isPinned: false }]))
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-2' }], true))
@@ -255,6 +268,8 @@ describe('dynamic group membership excludes decommissioned devices (#9933)', () 
     mockSelect
       .mockReturnValueOnce(selectChain([dynamicGroup], true))
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-1' }], true))
+      // The refresh of the locked candidate returns the same row.
+      .mockReturnValueOnce(selectChain([dynamicGroup]))
       .mockReturnValueOnce(selectChain([{ groupId: 'group-1', isPinned: false }]))
       // Under the export lock: the device, then the planned group, are read again.
       .mockReturnValueOnce(selectChain([{ id: 'device-1', orgId: 'org-1', siteId: 'site-1' }], true))

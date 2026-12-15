@@ -1,11 +1,12 @@
-import { BACKUP_WRITE_GATED_COMMAND_TYPES } from './backupWriteHelperGate';
+import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE } from './backupHelperProtocols';
+import { BACKUP_WRITE_GATED_COMMAND_TYPES, MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
 import { checkSeedDelivery } from './backupProgressiveSeedingFlag';
 import { deliverBackupWriteCommand } from './backupStorageWriteDelivery';
 import { materializeBackupStorageCredentials } from './backupCommandCredentials';
 import { CommandTypes } from './commandTypes';
-import { and, eq, inArray } from 'drizzle-orm';
-import { db, hasDbAccessContext, withDbTransaction } from '../db';
-import { devices, scriptExecutions } from '../db/schema';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
+import { backupSnapshots, devices, scriptExecutions } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { BROKERED_READ_COMMAND_TYPES, deliverBrokeredReadCommand } from './backupStorageSessions';
 import { RECOVERY_INTEGRITY_COMMAND_TYPES, deliverRecoveryCommandIntegrity } from './backupRecoveryCommandIntegrity';
@@ -16,6 +17,7 @@ import {
   payloadNeedsInstallScriptSupport,
 } from './softwareInstallAgentSupport';
 import {
+  CommandDeliveryDeferredError,
   CommandDeliveryRefusedError,
   isCommandDeliveryDeferral,
   isCommandDeliveryRefusal,
@@ -282,6 +284,9 @@ export async function prepareClaimedCommandsForDelivery(
   if (typeof checkpoint === 'number' || checkpoint === null) {
     helperProtocols.reportedBackupHypervCheckpointProtocolVersion = checkpoint;
   }
+  if (opts?.reportedBackupManifestProtocolVersion !== undefined) {
+    helperProtocols.reportedBackupManifestProtocolVersion = opts.reportedBackupManifestProtocolVersion;
+  }
   if (opts?.reportedBackupSeedProtocolVersion !== undefined) {
     helperProtocols.reportedBackupSeedProtocolVersion = opts.reportedBackupSeedProtocolVersion;
   }
@@ -470,6 +475,29 @@ async function runRefresher(
   payload: Record<string, unknown>,
   ctx: DeliveryRefreshContext & DeliveryProtocols,
 ): Promise<Record<string, unknown>> {
+  // Vault sync can also be queued by an AI tool, or survive a helper downgrade.
+  // Check the claimed device's own snapshot before materializing its destination.
+  if (ctx.type === CommandTypes.VAULT_SYNC && typeof payload.snapshotId === 'string') {
+    const [segmented] = await withSystemDbAccessContextIsolated(async () => db
+      .select({ version: devices.backupManifestProtocolVersion })
+      .from(devices)
+      .where(and(
+        eq(devices.id, ctx.deviceId),
+        sql`exists (
+          select 1 from ${backupSnapshots}
+          where ${backupSnapshots.deviceId} = ${devices.id}
+            and ${backupSnapshots.orgId} = ${devices.orgId}
+            and ${backupSnapshots.snapshotId} = ${payload.snapshotId}
+            and ${backupSnapshots.metadata}->'manifestFormatVersion' = '4'::jsonb
+        )`,
+      )).limit(1));
+    if (segmented) {
+      const reported = ctx.reportedBackupManifestProtocolVersion;
+      const version = reported === undefined ? segmented.version : reported;
+      if (version === null) throw new CommandDeliveryDeferredError(BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE);
+      if (version !== 1) throw new CommandDeliveryRefusedError(MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE);
+    }
+  }
   if (ctx.type === 'backup_run' && payload.seed != null) {
     // Keep a cancellation outside the refresher savepoint. Throwing a
     // refusal from inside it would roll the job and series updates back.

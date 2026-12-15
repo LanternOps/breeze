@@ -180,7 +180,7 @@ func (m *Manager) instanceChatActiveLocked(inst helperInstance) bool {
 	if err != nil || (status.PID > 0 && status.PID != inst.PID) {
 		return false
 	}
-	return status.ChatActive && time.Since(status.LastActivity) <= idleTimeout
+	return status.chatting()
 }
 
 // untrackedChatActiveLocked reports whether any running helper outside the

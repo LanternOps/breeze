@@ -161,8 +161,9 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
   }
 
   function reasonText(reason: AssistStartRefusal) {
+    // A newer server can send a reason this build has no sentence for.
     return reason === 'recipient_changed' ? t('startChat.accountsChanged')
-      : t(/* i18n-dynamic */ `startChat.reasons.${reason}`);
+      : t(/* i18n-dynamic */ `startChat.reasons.${reason}`, { defaultValue: t('startChat.unavailable') });
   }
 
   function stateContent() {
@@ -223,7 +224,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
                     <input type="radio" name={heading} data-testid={`start-chat-recipient-${recipient.ref}`}
                       checked={selected === recipient.ref} onChange={() => setSelected(recipient.ref)} />
                     <span className="break-all">{recipient.displayName}</span>
-                    {recipient.signedInNow && <span className="text-xs text-muted-foreground">{t('startChat.signedInNow')}</span>}
+                    {recipient.signedInNow && device.status === 'online' && <span className="text-xs text-muted-foreground">{t('startChat.signedInNow')}</span>}
                   </label>
                   {chosen === recipient && (recipient as { shared?: unknown }).shared === true && (
                     <p className="pl-6 text-xs text-muted-foreground">{t('startChat.sharedAccount')}</p>

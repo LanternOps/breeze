@@ -1,3 +1,4 @@
+import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { Readable } from 'node:stream';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -96,7 +97,7 @@ function random(seed: number) {
 function fixture(seed: number, identities = 3, groups = 40) {
   const next = random(seed);
   const protectedKeys = new Set<string>();
-  const manifests = new Map<string, string>();
+  const manifests = new Map<string, string | Buffer>();
   const listings = new Map<string, Listing>();
   const state: unknown[][] = [];
   const now = Date.now();
@@ -141,6 +142,15 @@ function fixture(seed: number, identities = 3, groups = 40) {
       add(base + 'files/recent', true);
       const refs = kind === 6 ? [own, external] : [own, shared, own];
       manifests.set(manifest, JSON.stringify({ id, files: refs.map(backupPath => ({ backupPath })) }));
+      if (index === 0 && i === 0) {
+        const v4 = v4Fixture(id, Buffer.from(manifests.get(manifest)!), refs.length);
+        manifests.set(manifest, v4.root);
+        for (const [key, segment] of v4.segments) {
+          manifests.set(key, segment);
+          protectedKeys.add(key);
+          add(key);
+        }
+      }
       if ([0, 2, 6, 7].includes(kind)) {
         for (const key of [manifest, layout, ...refs]) protectedKeys.add(key);
       }
@@ -260,4 +270,42 @@ it('matches the exact delete list through multiple full batches in one unit', as
   const hashed = await run(data, 'hashed');
   expect(seal.mock.calls.length).toBeGreaterThan(4);
   expect(hashed.attempts).toEqual(exact.attempts);
+});
+
+it('matches exact reclamation through a generated 95% checkpoint hand-off', async () => {
+  const data = fixture(14070, 1, 0);
+  const next = random(14070);
+  const shared = Array.from({ length: 95 }, (_, i) => 'snapshots/C/files/' + i + '-' + Math.floor(next() * 10000));
+  const exclusive = (id: string) => Array.from({ length: 5 }, (_, i) => 'snapshots/' + id + '/files/only-' + i);
+  const retained = data.queries[6]!;
+  const retired = data.queries[8]!;
+  const listing = data.listings.get('bucket-0')!;
+  const parts: string[] = [];
+  for (const id of ['C', 'S']) {
+    const coverageKind = 'seed_checkpoint';
+    retained.push({ snapshotId: id, coverageKind });
+    const files = [...shared, ...exclusive(id)].map(backupPath => ({ backupPath }));
+    const root = 'snapshots/' + id + '/manifest.json';
+    const v4 = v4Fixture(id, Buffer.from(JSON.stringify({ id, coverageKind, files })), files.length);
+    data.manifests.set(root, v4.root);
+    for (const [key, bytes] of v4.segments) data.manifests.set(key, bytes);
+    if (id === 'C') parts.push(...v4.segments.keys());
+    for (const key of [root, ...v4.segments.keys(), ...exclusive(id), ...(id === 'C' ? shared : [])]) {
+      listing.push({ key, lastModified: new Date(0) });
+      data.protectedKeys.add(key);
+    }
+  }
+  async function sweep(expected: string[]) {
+    for (const key of expected) data.protectedKeys.delete(key);
+    const exact = await run(data, 'exact');
+    expect(exact.counters.blockedIdentities).toBe(0);
+    expect(exact.attempts).toEqual(expected);
+    expect(await run(data, 'hashed')).toEqual(exact);
+    data.listings.set('bucket-0', data.listings.get('bucket-0')!.filter(item => !expected.includes(item.key)));
+  }
+  await sweep([]);
+  retained.shift();
+  retired.push({ snapshotId: 'C', id: 'ret-C' });
+  await sweep([...exclusive('C'), 'snapshots/C/manifest.json']);
+  await sweep(parts);
 });

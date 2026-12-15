@@ -21,10 +21,17 @@ for (const reason of gcBlockReasons) gcUnits.labels('blocked', reason).inc(0);
 gcUnits.labels('swept', 'none').inc(0);
 gcUnits.labels('deferred', 'fence_unresolved').inc(0);
 
+const budgetReasons = ['manifest_bytes', 'manifest_time', 'run_deadline'] as const;
+
+// Seed the series on the process running cleanup before the first sweep.
+export function initializeGcBudgetMetrics() {
+  for (const reason of budgetReasons) gcUnits.labels('deferred', reason).inc(0);
+}
+
 type GcUnitResult =
   | [outcome: 'blocked', reason: BackupGcBlockReason]
   | [outcome: 'swept', reason: 'none']
-  | [outcome: 'deferred', reason: 'fence_unresolved'];
+  | [outcome: 'deferred', reason: 'fence_unresolved' | typeof budgetReasons[number]];
 
 export function recordBackupGcUnitMetric(...result: GcUnitResult): void {
   gcUnits.labels(...result).inc();
@@ -164,7 +171,7 @@ export function recordBackupReadDispatch(
 }
 
 /** Backup-helper protocols a device reports (routes/agents/heartbeat.ts). */
-export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint';
+export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint' | 'manifest_segments';
 
 /**
  * A device's backup helper reported a LOWER protocol version than the one

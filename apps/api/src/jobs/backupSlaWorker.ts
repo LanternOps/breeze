@@ -21,6 +21,7 @@ import {
 import { eq, and, sql, isNull, desc, inArray, type Column } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
+import { captureException } from '../services/sentry';
 import { getEventBus } from '../services/eventBus';
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
 import type { BackupHealthRow } from '@breeze/shared';
@@ -402,6 +403,98 @@ async function createBreachEvent(
         err instanceof Error ? err.message : err
       );
     }
+  }
+}
+
+// Same targeting as openSeedSql, evaluated for the monitor's particular
+// series. Device-wide health may instead have picked an older or stalled one.
+export async function seedGraceDays(orgId: string, deviceId: string): Promise<number> {
+  const [row] = await db.execute<{ days: number | null }>(sql`
+    select min(c.seed_overdue_grace_days) as days
+    from backup_sla_configs c
+    where c.org_id = ${orgId}::uuid and c.is_active and (
+      c.target_devices @> jsonb_build_array(${deviceId}::uuid) or exists (
+        select 1 from device_group_memberships m
+        join device_groups g on g.id = m.group_id and g.org_id = c.org_id
+        where m.org_id = c.org_id and m.device_id = ${deviceId}::uuid
+          and c.target_groups @> jsonb_build_array(g.id)
+      )
+    )
+  `);
+  return row?.days ?? 30;
+}
+
+// A concurrent compliance pass can still see the open series after the close
+// swept held events. Reconcile that unmarked insert on the next monitor pass.
+// Holds are device-wide. Leave restarts to the successor and successful backups
+// to resolveEvents. Recheck in UPDATE RETURNING so only one retry can claim it.
+// Only the event is locked, never a selection, snapshot or series.
+function pendingClosedSeedRelease() {
+  return sql`(e.details @> '{"seedReleasePending":true}'::jsonb or (
+    e.notification_held
+    and exists (
+      select 1 from backup_seed_series s
+      where s.org_id = e.org_id and s.device_id = e.device_id
+        and s.closed_at is not null and s.close_reason in ('base_lost', 'layout_changed')
+    )
+    and not exists (
+      select 1 from backup_seed_series s
+      where s.org_id = e.org_id and s.device_id = e.device_id and s.closed_at is null
+    )
+    and not exists (
+      select 1 from backup_jobs j
+      where j.org_id = e.org_id and j.device_id = e.device_id and j.status in ${RESTORABLE_BACKUP_JOB_STATUSES}
+    )
+  ))`;
+}
+
+export async function deliverClosedSeedBreaches() {
+  const pending = await runWithSystemDbAccess(async () => {
+    // Probe in primary-key order even after rollout is disabled.
+    const [closed] = await db.execute(sql`
+      select id from backup_seed_series where closed_at is not null order by id limit 1
+    `);
+    if (!closed) return [];
+    return db.execute<{id: string; orgId: string; deviceId: string}>(sql`
+      select id, org_id as "orgId", device_id as "deviceId" from backup_sla_events e
+      where resolved_at is null and device_id is not null and event_type = 'rpo_breach'
+        and ${pendingClosedSeedRelease()}
+    `);
+  });
+  for (const row of pending) {
+    try {
+      await runWithSystemDbAccess(() => dbModule.withDbTransaction(() =>
+        releaseHeldSeedBreaches(row.orgId, row.deviceId, row.id)));
+    } catch (error) {
+      captureException(error, undefined, {eventId: row.id});
+    }
+  }
+}
+
+// The first stalled or overdue selection releases the device's held RPO
+// events. UPDATE RETURNING serializes concurrent selections. Let a failed
+// publish abort the monitor transaction so the next pass can retry by id.
+export async function releaseHeldSeedBreaches(orgId: string, deviceId: string, closedEventId?: string): Promise<void> {
+  const claimed = await db.execute<{
+    id: string; slaConfigId: string; slaConfigName: string; eventType: string;
+    details: unknown; alertOnBreach: boolean;
+  }>(sql`
+    update backup_sla_events e set notification_held = false,
+      details = ${closedEventId ? sql`e.details - 'seedReleasePending'` : sql`e.details`}
+    from backup_sla_configs c
+    where c.id = e.sla_config_id and c.org_id = e.org_id
+      and e.org_id = ${orgId}::uuid and e.device_id = ${deviceId}::uuid
+      and ${closedEventId ? sql`e.id = ${closedEventId}::uuid and ${pendingClosedSeedRelease()}` : sql`e.notification_held`}
+      and e.resolved_at is null and e.event_type = 'rpo_breach'
+    returning e.id, e.sla_config_id as "slaConfigId", c.name as "slaConfigName",
+      e.event_type as "eventType", e.details, c.alert_on_breach as "alertOnBreach"
+  `);
+  for (const row of claimed) {
+    if (!row.alertOnBreach) continue;
+    await getEventBus().publish('backup.sla_breach', orgId, {
+      slaConfigId: row.slaConfigId, slaConfigName: row.slaConfigName, deviceId,
+      eventType: row.eventType, details: row.details,
+    }, 'backup-sla-worker', { priority: 'high', eventId: row.id });
   }
 }
 

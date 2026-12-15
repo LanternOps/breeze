@@ -40,6 +40,7 @@ import {
   normalizeBackupWriteProtocolVersion,
   hypervCheckpointProtocolColumnWrite,
   backupSeedProtocolColumnWrite,
+  manifestProtocolColumnWrite,
 } from '../../services/backupHelperProtocols';
 import { heartbeatSchema } from './schemas';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
@@ -542,6 +543,7 @@ const BACKUP_HELPER_CAPABILITY_FIELDS: ReadonlyArray<
     | 'backupIntegrityProtocolVersion'
     | 'backupWriteProtocolVersion'
     | 'backupHypervCheckpointProtocolVersion'
+    | 'backupManifestProtocolVersion'
     | 'backupSeedProtocolVersion',
   ]
 > = [
@@ -550,6 +552,7 @@ const BACKUP_HELPER_CAPABILITY_FIELDS: ReadonlyArray<
   ['write', 'backupWriteProtocolVersion'],
   ['hyperv_checkpoint', 'backupHypervCheckpointProtocolVersion'],
   ['seed', 'backupSeedProtocolVersion'],
+  ['manifest_segments', 'backupManifestProtocolVersion'],
 ];
 
 // #5250 — the agent recomputes `checkedAt` (and, on macOS/Linux, the whole
@@ -1376,6 +1379,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   );
 
   deviceUpdates.backupSeedProtocolVersion = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion);
+  deviceUpdates.backupManifestProtocolVersion = manifestProtocolColumnWrite(data.backupManifestProtocolVersion);
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
   // devices are visible in the UI (the log/Sentry above are once per process
@@ -2578,6 +2582,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
     reportedBackupSeedProtocolVersion: backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion),
+    reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,
     ),

@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 
-import { devices, localVaults, organizationUsers } from '../../db/schema';
+import { backupConfigs, backupJobs, backupSnapshots, devices, localVaults, organizationUsers } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { vaultRoutes } from '../../routes/backup/vault';
 import { createAccessToken } from '../../services/jwt';
@@ -76,6 +76,36 @@ async function loadVault(id: string) {
   }).from(localVaults).where(eq(localVaults.id, id)).limit(1);
   return row;
 }
+
+runDb('Sync Now refuses the resolved v4 snapshot before marking the vault pending on an older helper', async () => {
+  const env = await setupTestEnvironment({
+    scope: 'organization',
+    rolePermissions: [{ resource: 'devices', action: 'execute' }],
+  });
+  const orgId = env.organization.id;
+  const deviceId = await seedDevice(orgId, env.site.id, 'legacy');
+  const vaultId = await seedVault(orgId, deviceId, '/legacy');
+  const db = getTestDb();
+  await db.update(devices).set({ backupManifestProtocolVersion: 0 }).where(eq(devices.id, deviceId));
+  const [config] = await db.insert(backupConfigs).values({
+    orgId, name: 'Local', type: 'file', provider: 'local', providerConfig: { path: '/backups' },
+  }).returning({ id: backupConfigs.id });
+  const [job] = await db.insert(backupJobs).values({
+    orgId, deviceId, configId: config!.id, status: 'completed',
+  }).returning({ id: backupJobs.id });
+  await db.insert(backupSnapshots).values({
+    orgId, deviceId, configId: config!.id, jobId: job!.id, snapshotId: randomUUID(),
+    backupType: 'file', metadata: { manifestFormatVersion: 4 },
+  });
+
+  const response = await buildApp().request(`/backup/vault/${vaultId}/sync`, {
+    method: 'POST', headers: { Authorization: `Bearer ${await mfaToken(env)}`, ...JSON_HEADERS },
+  });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: 'manifest_v4_helper_update_required' });
+  const [vault] = await db.select().from(localVaults).where(eq(localVaults.id, vaultId));
+  expect(vault!.lastSyncSnapshotId).toBeNull();
+});
 
 describe('local-vault mutations enforce the current device site', () => {
   runDb('allows the selected site and opaquely denies a hidden site before effects', async () => {

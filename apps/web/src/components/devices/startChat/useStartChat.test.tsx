@@ -5,6 +5,8 @@ import { getAssistRecipients } from '@/lib/assistRecipients';
 import { startChat as copy } from '@/locales/en/devices.json';
 import { START_CHAT_ACTION_ID as registryId } from '../list/deviceActions';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from './useStartChat';
+const UNREACHABLE = 'This device can’t be reached right now, so nobody on it would see a request. Try again when it is back in service.';
+const UNAVAILABLE = 'Start chat is not available on this device.';
 
 vi.mock('@/lib/assistRecipients', () => ({ getAssistRecipients: vi.fn() }));
 const flags = vi.hoisted(() => ({ ENABLE_ENDPOINT_MESSAGING: true }));
@@ -67,6 +69,18 @@ it.each(['requests_off', 'messaging_off', 'agent_unsupported', 'no_permission', 
     await waitFor(() => expect(result.current).toEqual({ loading: false, disabledReason: copy.reasons[reason] }));
   },
 );
+
+it('disables Start chat on a device that cannot be reached, with its own reason', async () => {
+  get.mockResolvedValue({ available: false, reason: 'device_unreachable', recipients: [] });
+  const { result } = renderHook(() => useStartChat().gateFor('a'));
+  await waitFor(() => expect(result.current).toEqual({ loading: false, disabledReason: UNREACHABLE }));
+});
+
+it('explains a reason this build does not know instead of showing its code', async () => {
+  get.mockResolvedValue({ available: false, reason: 'future_reason' as never, recipients: [] });
+  const { result } = renderHook(() => useStartChat().gateFor('a'));
+  await waitFor(() => expect(result.current).toEqual({ loading: false, disabledReason: UNAVAILABLE }));
+});
 
 it.each(['no_recipient', 'error'])('leaves %s to the dialog', async outcome => {
   if (outcome === 'error') get.mockRejectedValue(new Error('offline'));

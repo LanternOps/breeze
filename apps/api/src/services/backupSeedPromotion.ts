@@ -2,6 +2,7 @@ import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
 import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations } from '../db/schema';
+import { retryFields } from './backupSeedContinuation';
 import { seedSelectionLock } from './backupSeedBlock';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 
@@ -176,8 +177,8 @@ export function promotionFields(
       reconcileAttempts: shrank ? 0 : series.reconcileAttempts + 1,
       reconcileRemainingBytes: result.seedBytesRemaining,
     } : {}),
-    nextOrdinal: ordinal + 1, consecutiveFailures: 0, windowSecondsSinceAdvance: 0,
-    lastAdvanceAt: now, nextEligibleAt: now,
+    nextOrdinal: ordinal + 1, windowSecondsSinceAdvance: 0,
+    consecutiveFailures: 0, lastAdvanceAt: now, nextEligibleAt: now,
     filesInventoried: result.seedFilesInventoried, bytesInventoried: result.seedBytesInventoried,
     filesCovered: result.seedFilesCovered, bytesCovered: result.seedBytesCovered,
     inventoryComplete: result.seedInventoryComplete, outstandingFiles: result.seedOutstandingFiles,
@@ -204,29 +205,35 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
     if (!series?.pendingSnapshotDbId || !series.pendingSince ||
         (expectedId && series.pendingSnapshotDbId !== expectedId)) return;
     const id = series.pendingSnapshotDbId;
+    const pendingSnapshot = and(
+      eq(backupSnapshots.id, id), eq(backupSnapshots.seedSeriesId, seriesId),
+      eq(backupSnapshots.orgId, series.orgId), eq(backupSnapshots.deviceId, series.deviceId),
+      eq(backupSnapshots.configId, series.configId), eq(backupSnapshots.storageIdentity, series.storageIdentity),
+      isNull(backupSnapshots.seedPromotedAt), isNull(backupSnapshots.seedDroppedAt),
+    );
     const [row] = await db.select({
       snapshot: backupSnapshots, job: backupJobs, attestation: backupSnapshotAttestations,
     }).from(backupSnapshots).innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId))
       .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
       .where(and(
-        eq(backupSnapshots.id, id), eq(backupSnapshots.seedSeriesId, seriesId),
-        eq(backupSnapshots.orgId, series.orgId), eq(backupSnapshots.deviceId, series.deviceId),
-        eq(backupSnapshots.configId, series.configId), eq(backupSnapshots.storageIdentity, series.storageIdentity),
-        isNull(backupSnapshots.seedPromotedAt), isNull(backupSnapshots.seedDroppedAt),
+        pendingSnapshot,
         eq(backupJobs.seedSeriesId, seriesId), eq(backupJobs.seedBaseEpoch, series.epoch),
         eq(backupJobs.orgId, series.orgId), eq(backupJobs.deviceId, series.deviceId),
         eq(backupJobs.configId, series.configId), eq(backupJobs.seedOrdinal, series.nextOrdinal),
         eq(backupSnapshots.seedOrdinal, series.nextOrdinal),
       )).for('update', {of: backupSnapshots});
-    if (!row) return;
-    const {job, snapshot, attestation} = row;
+    const {job, snapshot, attestation} = row ?? {};
     const now = new Date();
     const decision = pendingDecision(attestation ?? undefined, series.pendingSince, now.getTime(), MAX_VERIFY_ATTEMPTS);
     if (decision === 'wait') return;
-    const parsed = seedPublishSchema.safeParse(job.seedResult);
+    // A missing job or a stale ordinal cannot promote. At expiry lock any
+    // surviving snapshot before the series CAS, preserving normal lock order.
+    const [orphan] = row ? [] : await db.select({id: backupSnapshots.id}).from(backupSnapshots)
+      .where(pendingSnapshot).for('update');
+    const parsed = seedPublishSchema.safeParse(job?.seedResult);
     // Verification scanned coverageKind from the same stream it hashed. The
     // snapshot value compared there must still equal the saved result.
-    const promote = decision === 'promote' && parsed.success &&
+    const promote = !!job && !!snapshot && decision === 'promote' && parsed.success &&
       parsed.data.seedCoverageKind === snapshot.coverageKind &&
       parsed.data.seedOrdinal === job.seedOrdinal && parsed.data.seedBaseEpoch === series.epoch &&
       attestation?.verificationMode === 'server_fetched' && attestation.jobId === job.id &&
@@ -238,11 +245,18 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       ...(promote ? {
         ...promotionFields(series, job.seedSliceKind!, job.seedOrdinal!, parsed.data, now),
         epoch: series.epoch + 1, baseSnapshotDbId: id,
-      } : {}),
+      } : retryFields(series.consecutiveFailures, now)),
     }).where(and(eq(backupSeedSeries.id, seriesId), eq(backupSeedSeries.epoch, series.epoch),
       eq(backupSeedSeries.pendingSnapshotDbId, id), isNull(backupSeedSeries.closedAt)))
       .returning({id: backupSeedSeries.id});
-    if (moved) await db.update(backupSnapshots).set(promote ? {seedPromotedAt: now} : {seedDroppedAt: now})
-      .where(eq(backupSnapshots.id, id));
+    if (moved && (row || orphan)) await db.update(backupSnapshots)
+      .set(promote ? {seedPromotedAt: now} : {seedDroppedAt: now}).where(pendingSnapshot);
+    if (moved && !promote && job && snapshot?.coverageKind === 'selection_complete') {
+      // The helper finished, but there is no usable restore point. Do not let
+      // a retired snapshot contribute a successful job to health or SLA.
+      await db.update(backupJobs).set({
+        status: 'failed', errorLog: 'seed_snapshot_dropped', errorCount: Math.max(1, job.errorCount ?? 0), updatedAt: now,
+      }).where(and(eq(backupJobs.id, job.id), eq(backupJobs.orgId, series.orgId), eq(backupJobs.seedSeriesId, seriesId)));
+    }
   });
 }

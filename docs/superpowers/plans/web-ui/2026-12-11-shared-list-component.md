@@ -582,6 +582,18 @@ for filters and groups the user can read. Projection filter fields count when th
 `projections/compile.ts` returns only the leaf compilers today, so W3a1 makes it also return the flag
 of each projection field the filter uses.
 
+**W6a2 as built (#14080, additive).** `DeviceBulkActionId` gains `patch-scan` and `patch-install`
+(agent class, decommissioned skipped, `matching: true`, 500 each, pinned by
+`deviceBulkActions.parity.test.ts` to `PATCH_SCAN_MAX_DEVICES` and `PATCH_INSTALL_MAX_DEVICES` in
+`routes/patches/schemas.ts`). They are **page-only** (`DEVICE_PAGE_BULK_ACTION_IDS`): the web standard
+registry (`bulkSpecs()`, `DEVICE_ACTION_PERMISSIONS`, C4/C5 `DeviceActionId`) is keyed by
+`DeviceStandardBulkActionId` and never offers them, and `DeviceListView` treats a `pageActions` entry whose
+id is a page-only id as resolving through C7: its limits come from `DEVICE_BULK_ACTIONS`, its permission
+from `DEVICE_PAGE_ACTION_PERMISSIONS` (`devices:execute`), ticked rows go to its own `run`, and "all
+matching" goes through the resolution, `MatchingConfirmDialog` and `onMatchingTargets(id, …)`. The bulk
+endpoints are `POST /patches/scan` (at most 500 `deviceIds`) and `POST /patches/install`
+(`{ deviceIds }`, one patch job per organization; see `services/patchBulkInstall.ts`).
+
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
 most 10,001 rows inside the request's RLS transaction; more than 10,000 is 422 `EXPORT_TOO_LARGE`
@@ -1206,6 +1218,22 @@ Per page:
   pass against the new list or are listed in the PR with a reason.
 - [ ] Implement; shrink each baseline the page leaves (Guard baselines per wave); PR §6 statement.
 
+`devices/UnassignedDevicesPage` uses the generic `ObjectList` with a `static` source fed by its own
+`GET /pre-assignment/devices`, not `DeviceListView` and `POST /devices/query` (owner ruling
+2026-12-14): the device list never shows parked devices, and the page keeps its own gates and
+assignment dialog. The page's assign actions are its row and bulk actions. The static source gains
+optional `loading`, `error` and `onRetry` (the page fetches the rows), a tick on a row that leaves
+a static source is dropped, and `ListToolbarApi.selection` lists ticked rows also when the list gives
+no row facts. With `device_list_v2` off the page keeps its table, as the other W5 pages do.
+
+As built for `DeviceLinkedProfilesTab` (#13866): `DeviceListView` takes `staticRows` (spec §3.2
+`staticSource`), an additive prop. The tab keeps its `GET /devices/:id/link-group` read and maps
+each member to a row; the list sorts and pages them in the browser, offers only `defaultColumns` and
+`extraColumns`, and leaves out the filter toolbar, class segment, Open in Devices, export and "select
+all matching". Advisor quorum (own position and one independent `codex exec` read): both chose the
+static source over a link-group scope on `POST /devices/query`, which would grow the shared query,
+validator, targets and export contracts for a list of at most ten rows.
+
 ### Execution split and parallelism (W5)
 
 Every page is file-disjoint: all five in parallel, one agent each. **Sonnet** for
@@ -1436,6 +1464,15 @@ lateral's unused aggregates in the inner statement. If it does not, and the case
 gets its own narrow lateral (a C2 change recorded in the PR). W6a has **no migration slot**: an index
 need is a recorded miss with an owner decision, as O1.
 
+**As built (W6a3, #14147).** Every `patch.*` sort key is read without the projection's lateral.
+`DeviceListProjection` (C2) gains optional `candidateSortKeys`: per key, a statement selecting
+`id, sort_value` over the matching devices (`list_candidates`, `deviceListQuery/candidates.ts`) that
+reads only the rows the key orders by, grouped once. The page is cut from it, in the agent statement
+and in the agent branch of the class union, and the lateral runs for the page's rows only. `failed` and
+the counted `approved` / `awaitingApproval` fields read each device's install attempts once
+(`failedInstallAttemptPatchesSql`, built from the same parts as `latestInstallAttemptFailedSql` and
+tested equal to it), and a date field stops at the first row that decides it. The rows both are built from are in `projections/patchRows.ts`.
+
 ### Files
 
 Create `apps/api/src/services/patchInstallAttemptSql.ts` (+ `.integration.test.ts`),
@@ -1604,6 +1641,10 @@ mount, **Opus** for any projection PR.
 6. **Projections may validate their arguments with one read** (`verifyArgs`, C2), folded into the
    existing first read, so a `patch` ring the caller cannot read is a 404 instead of an all-zero list.
    The request keeps at most three reads.
+7. **`devices/UnassignedDevicesPage` uses `ObjectList`, not `DeviceListView`** (spec Appendix B
+   group A; owner ruling 2026-12-14). Its rows are parked devices, which the device list never shows,
+   so the page keeps `GET /pre-assignment/devices` and its own gates and moves only the table onto
+   the generic list with a `static` source (W5).
 
 ## Not verified by this plan
 

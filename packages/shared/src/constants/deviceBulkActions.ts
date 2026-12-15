@@ -25,7 +25,25 @@ export type DeviceBulkActionId =
   | 'decommission'
   | 'delete-manual'
   | 'restore'
-  | 'permanent-delete';
+  | 'permanent-delete'
+  | 'patch-scan'
+  | 'patch-install';
+
+/**
+ * Bulk actions only the page that offers them adds (`DeviceListView`
+ * `pageActions`), never the standard bulk bar of every device list. They still
+ * resolve "all matching" through `/devices/query/targets` like any other id.
+ */
+export const DEVICE_PAGE_BULK_ACTION_IDS = ['patch-scan', 'patch-install'] as const satisfies readonly DeviceBulkActionId[];
+export type DevicePageBulkActionId = typeof DEVICE_PAGE_BULK_ACTION_IDS[number];
+/** The bulk actions every device list's standard registry offers. */
+export type DeviceStandardBulkActionId = Exclude<DeviceBulkActionId, DevicePageBulkActionId>;
+
+const PAGE_IDS: ReadonlySet<string> = new Set(DEVICE_PAGE_BULK_ACTION_IDS);
+
+export function isDevicePageBulkActionId(id: string): id is DevicePageBulkActionId {
+  return PAGE_IDS.has(id);
+}
 
 export interface DeviceBulkActionLimits {
   minTargets: number;
@@ -72,4 +90,12 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   'delete-manual': { minTargets: 1, maxTargets: 500, classes: ['manual'], excludeStatuses: [], matching: true },
   restore: { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: NOT_REMOVED, matching: true },
   'permanent-delete': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: NOT_REMOVED, matching: true },
+  // POST /patches/scan and POST /patches/install.
+  'patch-scan': command(),
+  'patch-install': command(),
 };
+
+/** The standard registry's ids, in registry order. */
+export const DEVICE_STANDARD_BULK_ACTION_IDS: readonly DeviceStandardBulkActionId[] = (
+  Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[]
+).filter((id): id is DeviceStandardBulkActionId => !isDevicePageBulkActionId(id));
