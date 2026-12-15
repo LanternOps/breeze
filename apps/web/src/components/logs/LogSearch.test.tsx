@@ -8,7 +8,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
-const orgState = vi.hoisted(() => ({ currentOrgId: null as string | null }));
+const orgState = vi.hoisted(() => ({ currentOrgId: null as string | null, organizations: [] as never[] }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: typeof orgState) => unknown) => selector(orgState),
 }));
@@ -166,5 +166,41 @@ describe('LogSearch rows select accessible name (#7156)', () => {
   it('ties the "Rows" label to the select via htmlFor/id', () => {
     render(<LogSearch />);
     expect(screen.getByRole('combobox', { name: 'Rows' })).toBeInTheDocument();
+  });
+});
+
+describe('LogSearch result device', () => {
+  const row = {
+    log: {
+      id: 'log-1',
+      timestamp: '2026-02-08T10:00:00.000Z',
+      level: 'error',
+      category: 'system',
+      source: 'kernel',
+      eventId: null,
+      message: 'Disk warning',
+      deviceId: 'dev-1',
+    },
+    device: { id: 'dev-1', hostname: 'host-1', displayName: null, siteId: 'site-1' },
+    site: { id: 'site-1', name: 'Site One' },
+  };
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+  });
+
+  it('links the device of each result to its record and keeps the site line', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ results: [row], total: 1 }));
+    render(<LogSearch />);
+
+    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByText('Site One')).toBeInTheDocument();
+  });
+
+  it('names the link with the device id when the result has no device details', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ results: [{ ...row, device: null }], total: 1 }));
+    render(<LogSearch />);
+
+    expect(await screen.findByRole('link', { name: 'dev-1' })).toHaveAttribute('href', '/devices/dev-1');
   });
 });
