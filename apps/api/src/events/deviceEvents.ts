@@ -1,4 +1,5 @@
 import { SOFTWARE_GROUP_FILTER_FIELDS } from '../services/softwareGroupFilterFields';
+import { referencingGroupBusy } from '../services/deviceMembershipReferences';
 import {
   evaluateDeviceGroupMemberships,
   removeDeviceFromAllGroups,
@@ -69,7 +70,9 @@ export async function emitDeviceChange(event: DeviceChangeEvent): Promise<void> 
   const failures: Error[] = [];
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
-      console.error(
+      // A save holding a group the job reached is waited for and the job runs
+      // again (deviceGroupJobs.ts): expected, so not logged as an error.
+      (referencingGroupBusy(result.reason) ? console.warn : console.error)(
         `[deviceEvents] handler #${index} for ${event.type} failed `
         + `(device ${event.deviceId}, org ${event.orgId}):`,
         result.reason,

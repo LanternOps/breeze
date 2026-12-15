@@ -233,6 +233,32 @@ func defenderOwnsProvider(providerIdentified, currentRealTime, defenderRealTime 
 	return defenderRealTime && !currentRealTime
 }
 
+// applyDefenderDefinitions pairs the definitions version and date with
+// Defender's own signature telemetry when Microsoft Defender is the provider.
+// Windows Security Center's product timestamp is not a signature date: it is
+// set on the status first, so filling only empty fields would pair Defender's
+// signature version with the WSC timestamp and report stale definitions on
+// current Defender installs (#13992). Other providers keep the existing
+// fill-if-empty behaviour.
+// definitionsDateParses reports whether a Defender signature date normalized by
+// normalizeTimeString is an RFC3339 timestamp. Unparseable values are left to
+// the fill-if-empty path so they never replace a valid Security Center date.
+func definitionsDateParses(value string) bool {
+	_, err := time.Parse(time.RFC3339, value)
+	return err == nil
+}
+
+func applyDefenderDefinitions(status *SecurityStatus, defender DefenderStatus) {
+	if status.Provider == "windows_defender" && definitionsDateParses(defender.DefinitionsUpdatedAt) {
+		status.DefinitionsUpdatedAt = defender.DefinitionsUpdatedAt
+	} else if status.DefinitionsUpdatedAt == "" {
+		status.DefinitionsUpdatedAt = defender.DefinitionsUpdatedAt
+	}
+	if status.DefinitionsVersion == "" {
+		status.DefinitionsVersion = defender.DefinitionsVersion
+	}
+}
+
 func latestScanTime(defenderStatus DefenderStatus) string {
 	if defenderStatus.LastFullScan != "" {
 		return defenderStatus.LastFullScan
@@ -1172,12 +1198,7 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 		if defenderStatus.RealTimeProtection {
 			realTime = true
 		}
-		if status.DefinitionsVersion == "" {
-			status.DefinitionsVersion = defenderStatus.DefinitionsVersion
-		}
-		if status.DefinitionsUpdatedAt == "" {
-			status.DefinitionsUpdatedAt = defenderStatus.DefinitionsUpdatedAt
-		}
+		applyDefenderDefinitions(&status, defenderStatus)
 		status.LastScanAt = latestScanTime(defenderStatus)
 		if defenderStatus.LastFullScan != "" {
 			status.LastScanType = "full"
