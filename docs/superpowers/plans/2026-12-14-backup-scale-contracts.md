@@ -71,8 +71,12 @@ goes first, in its own docs PR, before any part that depends on it.
 
 ### 1.3 Root object
 
-The root is a JSON object of exactly this shape. A reader MUST reject a root with any other
-top-level key, any other key inside `files`, or any other key inside a part.
+The root is a JSON object of exactly this shape. A reader MUST return `root_invalid` for
+invalid UTF-8, an unknown key, or a duplicate key in any object, including `files` and each
+part. Compare keys after decoding JSON escapes. A reader using `JSON.parse` must detect
+duplicates separately because parsing alone keeps only the last value. Check the original
+bytes for valid UTF-8 before accepting a root, even if classification replaced malformed
+sequences with U+FFFD.
 
 ```json
 {"id":"<snapshot id>","formatVersion":4,"files":{"encoding":"gzip-snapshot-json-v1","entries":5000000,"decodedBytes":3080000000,"decodedSha256":"<64 hex>","parts":[{"ordinal":0,"bytes":4800000,"decodedBytes":33554432,"sha256":"<64 hex>"}]}}
@@ -80,7 +84,7 @@ top-level key, any other key inside `files`, or any other key inside a part.
 
 | Field | Type | Rule |
 |---|---|---|
-| `id` | string | equals the snapshot id in the key |
+| `id` | string | equals the snapshot id in the key. Reject an empty id, `.`, `..`, or an id containing `/`, `\` or NUL with `root_invalid` |
 | `formatVersion` | number | exactly `4` |
 | `files.encoding` | string | exactly `"gzip-snapshot-json-v1"` |
 | `files.entries` | integer ≥ 0 | number of elements of the logical document's `files` array (0 when it is `null`) |
@@ -103,18 +107,34 @@ shown above, followed by one `\n`. Readers do not depend on key order or whitesp
 - The logical document is cut into consecutive byte ranges at fixed offsets: part `i` holds logical
   bytes `[i × 33,554,432, min((i + 1) × 33,554,432, decodedBytes))`. Cuts fall at any byte, including
   inside a UTF-8 sequence or a JSON token. Readers concatenate decoded parts before parsing.
-- Each segment is exactly one gzip member (RFC 1952) with a zero header: MTIME 0, no FNAME, FCOMMENT
-  or FEXTRA, OS byte as the encoder sets it. No bytes follow the member. Compression level is the
-  writer's choice.
+- Each segment is exactly one gzip member (RFC 1952) with MTIME and FLG both zero. No bytes
+  follow the member. Compression level is the writer's choice.
 - A reader MUST, for each part, in ordinal order:
   1. fetch the segment under the derived key, refusing it once more than `parts[i].bytes` bytes
      arrive or when the stored length differs from `parts[i].bytes`;
   2. check the SHA-256 of the stored bytes against `parts[i].sha256` **before** decompressing;
-  3. decompress, stopping with an error as soon as output exceeds `parts[i].decodedBytes`, and fail
+  3. reject the part with `segment_decode` if MTIME (bytes 4–7, zero-based) is nonzero or any
+     FLG bit (byte 3) is set, including FTEXT, FHCRC, FEXTRA, FNAME, FCOMMENT and reserved bits.
+     Accept every value of XFL (byte 8) and OS (byte 9).
+  4. decompress, stopping with an error as soon as output exceeds `parts[i].decodedBytes`, and fail
      when output ends short of it, when a second gzip member starts, or when bytes follow the member.
 - After the last part the reader MUST check the running SHA-256 and length of the decoded bytes
   against `files.decodedSha256` and `files.decodedBytes`, and the scanned entry count against
   `files.entries`. Any mismatch fails the whole read.
+- The Go entry counter requires one top-level JSON object with exactly one `files` key.
+  It matches decoded keys case-insensitively with Go `strings.EqualFold`, so `files` and
+  `Files` together are duplicates. `null` counts as zero. Otherwise the value must be an
+  array, and each element counts once, including repeated paths.
+- Each array element gets 1,048,576 units. Charge 8 per JSON token (including delimiters),
+  plus 16 per string (including keys) or number, plus one per decoded UTF-16 code unit
+  in strings or byte in number literals. At most 32 arrays or objects may be open within
+  an element, counting its own container and excluding the enclosing array and document.
+  The decoder reads through an 8 MiB (8,388,608-byte) input window reset before each
+  top-level key and each token scanned within an entry or metadata value. This bounds
+  new input including whitespace and lookahead, excluding bytes already buffered.
+- A non-object document, missing or duplicate `files`, invalid value, count mismatch,
+  malformed or trailing JSON, or violation of any entry, depth or token input limit
+  fails the read with `logical_mismatch`.
 - **Decompression limit**: per part, `parts[i].decodedBytes` (at most 32 MiB); per document, 16 GiB
   (512 parts). There is no separate entry-count maximum; the 16 GiB bound and today's per-entry caps
   (API `MANIFEST_ENTRY_MAX_CHARS`, `services/backupManifestScanner.ts:30`) apply.
@@ -336,8 +356,8 @@ what callers on both sides may rely on.
 1. **Input**: storage access, the snapshot id, and optionally an expected root digest and size (the
    attestation). **Output**: the format (`single` or `v4`), the root key, the root's SHA-256 and
    size, the list of segment keys (empty for `single`), and the logical document as a byte stream.
-2. Classification follows 1.5. For `single`, the logical stream is the stored object, capped by
-   today's per-object limit (API `MANIFEST_STREAM_MAX_BYTES`). For `v4`, it is the concatenation of
+2. Classification follows 1.5. For `single`, the logical stream is the stored object. The API applies
+   `MANIFEST_STREAM_MAX_BYTES`. The agent has no size cap. For `v4`, the stream is the concatenation of
    verified, decompressed parts (1.4).
 3. When an expected digest and size are given, the root (or single object) is checked against them
    before any segment is fetched; a mismatch is reported as a digest or size mismatch of the
@@ -358,7 +378,7 @@ what callers on both sides may rely on.
 | `segment_size_mismatch` | stored length differs from `parts[i].bytes` |
 | `segment_digest_mismatch` | stored SHA-256 differs |
 | `segment_decode` | gzip error, extra member, trailing bytes, or decoded length differs from `parts[i].decodedBytes` |
-| `logical_mismatch` | decoded total length, SHA-256 or entry count differs from the root |
+| `logical_mismatch` | decoded length or SHA-256 differs, or the entry counter rejects the document or count (1.4) |
 | `transport` | any other read failure |
 
 6. Reading a `single` manifest through `ManifestSource` yields byte-for-byte the stream callers read
@@ -444,9 +464,23 @@ what callers on both sides may rely on.
 - Each vector: `name`, `logicalBase64` (the logical document), `rootBase64`, `parts` (array of
   `{ key, storedBase64 }`), and `expect`: either `{ ok: true, entries, decodedSha256 }` or
   `{ ok: false, kind }` with a kind from section 5.
+- Use the snapshot ID from the part keys (or `s1` without parts). In `invalid_utf8` the
+  ID in the key contains U+FFFD so a decoder that replaces invalid bytes would match it.
+- The optional `limits` object applies only to its vector. Omitted or zero values use
+  production defaults. First classify as in 1.5, using `rootBytes` to lower the 1,048,576-byte
+  classification threshold. Only after classification as `single`, reject a stored object
+  larger than a positive `singleBytes` with `too_large`. In production the agent has no
+  single-object cap and the API retains `MANIFEST_STREAM_MAX_BYTES`. A v4 root, its parts
+  and its logical document are all exempt from `singleBytes`. Positive `partCount`,
+  `partDecodedBytes` and `totalDecodedBytes` lower the part count, decoded cut size and total
+  decoded cap respectively. Each non-final part must match the reduced cut size exactly or
+  the reader returns `root_invalid`. The last part must decode to 1 through that many bytes.
+  Exceeding a reduced count or total on an otherwise valid root gives `over_limit`.
 - Required vectors: one part; three parts with a cut inside a multi-byte UTF-8 sequence; `files: null`;
-  each failure kind of section 5 except `transport` and `not_found`; a root with an unknown key; a
-  part with a second gzip member; a part with trailing bytes; a single-object manifest whose
+  each failure kind of section 5 except `transport` and `not_found`; roots with an unknown key,
+  a duplicate key or invalid UTF-8; a short non-final part; parts with nonzero MTIME, FNAME,
+  a second gzip member or trailing bytes; a valid v4 root larger than `singleBytes`;
+  a single-object manifest whose
   `formatVersion` is 3 (classified `single`); a v4 manifest with two entries of the same
   `sourcePath` and different `backupPath` (section 3.1), for which each agent reader's test records
   what that reader does today.

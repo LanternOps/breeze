@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/layout"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
 )
@@ -1787,32 +1788,23 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 		}
 	}
 	manifestKey := path.Join(prefix, snapshotManifestKey)
-	tempFile, err := os.CreateTemp("", "resume-manifest-*.json")
+	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), manifestsource.Options{Key: manifestKey})
 	if err != nil {
-		return nil, providers.UploadDigest{}, fmt.Errorf("failed to create temp file for resume manifest check: %w", err)
-	}
-	tempPath := tempFile.Name()
-	_ = tempFile.Close()
-	// Best-effort: tempPath is an OS temp file already read (or about to
-	// fail trying) — a leftover on Remove failure is harmless temp-dir
-	// clutter, not a correctness issue worth surfacing.
-	defer func() { _ = os.Remove(tempPath) }()
-
-	if err := provider.Download(manifestKey, tempPath); err != nil {
-		if errors.Is(err, providers.ErrObjectNotFound) {
+		if manifestsource.Kind(err) == "not_found" {
 			return nil, providers.UploadDigest{}, nil
 		}
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to check for an already-published manifest at %s: %w", manifestKey, err)
 	}
-	data, err := os.ReadFile(tempPath)
-	if err != nil {
-		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read downloaded resume manifest: %w", err)
-	}
+	defer src.Close()
 	var snapshot Snapshot
-	if err := json.Unmarshal(data, &snapshot); err != nil {
+	if err := manifestsource.Decode(src, &snapshot, &snapshot.Files); err != nil {
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to decode resume manifest %s: %w", manifestKey, err)
 	}
-	return &snapshot, digestBytes(data), nil
+	root, err := src.RootDigest()
+	if err != nil {
+		return nil, providers.UploadDigest{}, fmt.Errorf("failed to read resume manifest %s: %w", manifestKey, err)
+	}
+	return &snapshot, root, nil
 }
 
 // refreshUploadLease best-effort writes the current UTC time (RFC3339) to
@@ -2221,48 +2213,32 @@ func ListSnapshots(provider providers.BackupProvider) ([]Snapshot, error) {
 			continue
 		}
 
-		tempFile, err := os.CreateTemp("", "snapshot-manifest-*.json")
+		src, err := manifestsource.OpenManifest(provider, path.Base(path.Dir(item)), manifestsource.Options{Key: item})
 		if err != nil {
-			err = fmt.Errorf("failed to create temp manifest: %w", err)
-			errs = append(errs, err)
-			log.Warn("snapshot manifest temp file failed", "error", err.Error())
-			continue
-		}
-		tempPath := tempFile.Name()
-		_ = tempFile.Close()
-
-		if err := provider.Download(item, tempPath); err != nil {
-			os.Remove(tempPath)
 			err = fmt.Errorf("failed to download manifest %s: %w", item, err)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest download failed", "item", item, "error", err.Error())
 			continue
 		}
-
-		manifestFile, err := os.Open(tempPath)
-		if err != nil {
-			os.Remove(tempPath)
-			err = fmt.Errorf("failed to open manifest %s: %w", tempPath, err)
-			errs = append(errs, err)
-			log.Warn("snapshot manifest open failed", "item", item, "error", err.Error())
-			continue
-		}
 		var snapshot Snapshot
-		if err := json.NewDecoder(manifestFile).Decode(&snapshot); err != nil {
-			_ = manifestFile.Close()
-			os.Remove(tempPath)
+		if src.Format == "single" {
+			// Preserve this reader's historical first-value decoding.
+			err = json.NewDecoder(src).Decode(&snapshot)
+		} else {
+			err = manifestsource.Decode(src, &snapshot, &snapshot.Files)
+		}
+		closeErr := src.CloseChecked()
+		if err != nil {
 			err = fmt.Errorf("failed to decode manifest %s: %w", item, err)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest decode failed", "item", item, "error", err.Error())
 			continue
 		}
-		if err := manifestFile.Close(); err != nil {
-			err = fmt.Errorf("failed to close manifest %s: %w", item, err)
+		if closeErr != nil {
+			err = fmt.Errorf("failed to close manifest %s: %w", item, closeErr)
 			errs = append(errs, err)
 			log.Warn("snapshot manifest close failed", "item", item, "error", err.Error())
 		}
-		os.Remove(tempPath)
-
 		snapshots = append(snapshots, snapshot)
 	}
 
