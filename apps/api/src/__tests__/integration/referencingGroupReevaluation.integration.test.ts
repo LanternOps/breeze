@@ -26,6 +26,11 @@
  *      reference.
  *   8. Statement-count pin: a job that changes no membership issues the same
  *      statements whether or not a group references the field candidate.
+ *   9. A field candidate whose answer changes and that references a group
+ *      added by reference is deferred with it: its read-phase answer is not
+ *      written. Also when the plan is stale under the export lock, when
+ *      another group references that candidate, and when the candidate and
+ *      the reached group form a stored cycle.
  * The keys a job holds for the groups it adds, and saves interleaved with it,
  * are covered in deviceGroupSaveJobOrdering.integration.test.ts.
  */
@@ -184,6 +189,90 @@ describe('groups that reference a group follow its membership changes (#13918)',
     expect(await memberships(deviceId, [a, e, p])).toEqual(new Set([a, e, p]));
     // Only E's key is tried: P is a field candidate, whose key the job holds already.
     expect(tryShared.mock.calls.map(([pairs]) => pairs.map((pair) => pair.groupId))).toEqual([[e]]);
+  }, 30_000);
+
+  /** C reads hostname (a field candidate) and "not a member of R"; R = member of A is not a candidate. */
+  const srvNotMemberOf = (id: string): FilterConditionGroup => ({
+    operator: 'AND',
+    conditions: [...HOSTNAME_SRV.conditions, { field: 'groupId', operator: 'notEquals', value: id }],
+  });
+
+  runDb('a field candidate whose answer changes and that references a group added by reference is deferred with it', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    const r = await seedGroup({ orgId }, memberOf(a));
+    const c = await seedGroup({ orgId }, srvNotMemberOf(r));
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+    const tryShared = vi.spyOn(ownership, 'tryAcquireGroupOrgMembershipLocksShared');
+
+    // In the read phase C matches (the device is not yet in R); once A and
+    // then R are written, it does not.
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [a, r, c])).toEqual(new Set([a, r]));
+    // Only R's key is tried: C is a field candidate, whose key the job holds already.
+    expect(tryShared.mock.calls.map(([pairs]) => pairs.map((pair) => pair.groupId))).toEqual([[r]]);
+
+    await setHostname(deviceId, 'wks-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [a, r, c])).toEqual(new Set());
+  }, 30_000);
+
+  runDb('such a deferred field candidate follows when the plan is stale under the export lock', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    const r = await seedGroup({ orgId }, memberOf(a));
+    const c = await seedGroup({ orgId }, srvNotMemberOf(r));
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+    // A save of A (same rule, new revision) commits after the read phase,
+    // before the job's export lock: the recheck finds A changed and evaluates
+    // A and the groups that reference it again, C deferred after R.
+    const realExportLock = ownership.acquireMembershipExportOrgLock;
+    let stale = 0;
+    vi.spyOn(ownership, 'acquireMembershipExportOrgLock').mockImplementation(async (lockedOrgId) => {
+      if (stale++ === 0) {
+        await getTestDb().execute(sql`UPDATE device_groups SET filter_revision = filter_revision + 1 WHERE id = ${a}`);
+      }
+      await realExportLock(lockedOrgId);
+    });
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(stale).toBeGreaterThan(0);
+    expect(await memberships(deviceId, [a, r, c])).toEqual(new Set([a, r]));
+  }, 30_000);
+
+  runDb('a group that references such a deferred field candidate follows its deferred answer', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    const r = await seedGroup({ orgId }, memberOf(a));
+    const c = await seedGroup({ orgId }, srvNotMemberOf(r));
+    const d = await seedGroup({ orgId }, memberOf(c));
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    expect(await memberships(deviceId, [a, r, c, d])).toEqual(new Set([a, r]));
+  }, 30_000);
+
+  runDb('a changed field candidate in a stored cycle with a group added by reference is evaluated in cycle order', async () => {
+    const env = await setupTestEnvironment();
+    const orgId = env.organization.id;
+    const a = await seedGroup({ orgId }, HOSTNAME_SRV);
+    // A cycle is entered at its lowest id; R < C makes the order A, R, then C.
+    const [r, c] = [randomUUID(), randomUUID()].sort() as [string, string];
+    // R = member of A or C; C = hostname srv- and not a member of R. Saves refuse a cycle; a stored one can exist.
+    await seedGroup({ orgId }, memberOf(a, c), r);
+    await seedGroup({ orgId }, srvNotMemberOf(r), c);
+    const deviceId = await seedDevice(orgId, env.site.id, 'wks-1');
+
+    await setHostname(deviceId, 'srv-1');
+    await runHostnameJob(deviceId, orgId);
+    // R joins through A; C, evaluated after R, then misses.
+    expect(await memberships(deviceId, [a, r, c])).toEqual(new Set([a, r]));
   }, 30_000);
 
   runDb(`a chain of ${MAX_DEPENDENT_GROUP_WALK} referencing groups follows in one job; one past the bound does not`, async () => {

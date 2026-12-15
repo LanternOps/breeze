@@ -96,7 +96,8 @@ interface ReferenceWalk { reached: string[]; rows: Map<string, CandidateGroup>; 
  * The organization's dynamic groups that reference, directly or through other
  * groups, a group the plan writes or defers, walked outward from those groups
  * (nearest first, cycles visited once) up to MAX_DEPENDENT_GROUP_WALK groups,
- * the bound a save uses for the referencing groups it re-evaluates.
+ * the bound a save uses for the referencing groups it re-evaluates; plus the
+ * changed candidates whose rule references one of the groups reached.
  */
 async function walkReferencingGroups(plan: DeviceMembershipPlan): Promise<ReferenceWalk> {
   // A rule with a `groupId` condition at any depth: a superset of the rules
@@ -110,19 +111,36 @@ async function walkReferencingGroups(plan: DeviceMembershipPlan): Promise<Refere
   ));
   const rules = new Map(rows.filter((row) => isFilterConditionGroup(row.filterConditions)).map((row) => [row.id, row]));
   const referencedBy = referencingGroups(new Map([...rules.values()].map((row) => [row.id, collectGroupRefs(row.filterConditions)])));
-  const seen = new Set([...plan.differing, ...plan.deferred]);
-  const queue = [...seen];
+  const starts = [...plan.differing, ...plan.deferred];
+  const seen = new Set(starts);
+  const queue = [...starts];
   const reached: string[] = [];
+  // A candidate whose answer changed in the read phase and whose rule
+  // references a group this walk reaches read that group's membership before
+  // it is written, so it is deferred too (`moved`) and evaluated after it.
+  // Its key is already held, the groups that reference it are already walked
+  // (it was a start), and it does not count toward the bound: it is evaluated
+  // either way. A changed candidate referencing another start was already
+  // deferred by the read phase, which places it after that start, except in
+  // a stored cycle among candidates, where the read phase's order stands.
+  const changed = new Set(plan.differing);
+  const moved: string[] = [];
+  const result = (more: boolean): ReferenceWalk => ({ reached: [...reached, ...moved], rows: rules, more });
   for (let i = 0; i < queue.length; i++) {
+    const fromStart = i < starts.length;
     for (const next of referencedBy.get(queue[i]!) ?? []) {
+      if (!fromStart && changed.delete(next)) {
+        moved.push(next);
+        continue;
+      }
       if (seen.has(next)) continue;
-      if (reached.length === MAX_DEPENDENT_GROUP_WALK) return { reached, rows: rules, more: true };
+      if (reached.length === MAX_DEPENDENT_GROUP_WALK) return result(true);
       seen.add(next);
       reached.push(next);
       queue.push(next);
     }
   }
-  return { reached, rows: rules, more: false };
+  return result(false);
 }
 
 /**
