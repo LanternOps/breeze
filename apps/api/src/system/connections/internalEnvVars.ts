@@ -235,7 +235,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DEVICE_COMMAND_QUEUE_POWER_STATE_TTL_HOURS: 'timing knob',
   DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS: 'timing knob',
   DEVICE_COMMAND_QUEUE_TTL_HOURS: 'timing knob',
+  DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS: 'retention sweep pacing knob',
+  DEVICE_METRICS_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   DEVICE_METRICS_RETENTION_DAYS: 'data retention window',
+  DEVICE_METRICS_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   DEVICE_UNINSTALL_DRAIN_WINDOW_HOURS: 'timing knob',
   DEVICE_VOLUME_USAGE_RETENTION_DAYS: 'data retention window',
   // DEV_*
@@ -502,7 +505,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   PRINTER_READINGS_RETENTION_DAYS: 'data retention window',
   PRINTER_READINGS_RETENTION_ENFORCE: 'retention enforcement switch',
   // PROCESS_*
+  PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS: 'retention sweep pacing knob',
+  PROCESS_SAMPLE_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   PROCESS_SAMPLE_RETENTION_DAYS: 'data retention window',
+  PROCESS_SAMPLE_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // PROMPT_*
   PROMPT_HOST_ENABLED_KINDS: 'on-device prompt kinds rollout flag / kill switch (#10190)',
   // PROVISION_*
