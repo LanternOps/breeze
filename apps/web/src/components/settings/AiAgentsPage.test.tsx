@@ -2234,17 +2234,22 @@ describe('AiAgentsPage — high-impact confirmation inside the editor drawer (#1
   it('Escape closes the confirmation and leaves the drawer open; a second Escape closes the drawer', async () => {
     mockEndpoints([PARTNER_AGENT]);
     const base = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
-      url === '/ai/agents/tool-catalog' ? Promise.resolve(json({ data: TOOL_CATALOG })) : base(url, init));
-    render(<AiAgentsPage />);
-
-    await waitFor(() => screen.getByTestId('ai-agent-edit-a1'));
-    fireEvent.click(screen.getByTestId('ai-agent-edit-a1'));
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/ai/agents/tool-catalog') return Promise.resolve(json({ data: TOOL_CATALOG }));
+      if (url.startsWith('/flows?')) return Promise.resolve(json({ flows: [], total: 0 }));
+      return base(url, init);
+    });
+    // Let the in-memory list and catalog requests settle before interacting
+    // with the drawer. The checkbox click itself opens the dialog synchronously.
+    await act(async () => { render(<AiAgentsPage />); });
+    await act(async () => { fireEvent.click(screen.getByTestId('ai-agent-edit-a1')); });
 
     const highCap = TOOL_CATALOG.capabilities.find((c) => c.tone === 'high')!.id;
-    const headerBox = (await screen.findByTestId(`capability-checkbox-${highCap}`)) as HTMLInputElement;
+    const headerBox = screen.getByTestId(`capability-checkbox-${highCap}`);
+    expect(headerBox).toBeEnabled();
+    expect(headerBox).not.toBeChecked();
     fireEvent.click(headerBox);
-    const confirmation = await screen.findByTestId('capability-high-impact-confirm');
+    const confirmation = screen.getByTestId('capability-high-impact-confirm');
 
     fireEvent.keyDown(confirmation, { key: 'Escape' });
     expect(screen.queryByTestId('capability-high-impact-confirm')).toBeNull();

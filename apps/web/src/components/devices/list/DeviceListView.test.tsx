@@ -203,7 +203,7 @@ describe('DeviceListView: the shared list with the device preset', () => {
     const onAccessDenied = vi.fn();
     renderView({ onAccessDenied });
     expect(await screen.findByTestId(`${LIST}-state-forbidden`)).toBeInTheDocument();
-    expect(onAccessDenied).toHaveBeenLastCalledWith(true);
+    await waitFor(() => expect(onAccessDenied).toHaveBeenLastCalledWith(true));
     expect(screen.queryByTestId('toolbar-stub')).toBeNull();
   });
 
