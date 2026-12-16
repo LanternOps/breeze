@@ -2,6 +2,30 @@
 
 Tracking file for post-implementation feature verification results. Entries are logged most-recent-first.
 
+## Device-move IdP MFA: hosted CI contract repair (#14206) — 2026-12-15
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PASS for local checks below; a new hosted CI run remains required.
+
+### Root cause and repair
+- Web shard 1: add the ten new keys to all seven non-English catalogs. The earlier scoped checks omitted locale parity.
+- Web shard 4: mark the dynamic device-move translation namespace with the existing `i18n-dynamic` convention.
+- API shard 5: classify the new browser MFA route module as identity-only MCP coverage and register its existing start/result permission middleware directly. The conditional wrappers already enforced permissions, but hid the contract marker. No permission-contract exemption or weaker guard was added.
+
+### What was tested
+- [x] Reproduced 15 localization/key-usage failures and both API contract failures on the exact published head `26ca24b89`.
+- [x] Web: 217 tests passed, including locale parity, key usage, translation coverage, the popup client, move dialog, provider list and CSV export.
+- [x] API: 580 tests passed (two opt-in Redis skips), including mounted-route permissions, MCP coverage, device-move authorization and self-managed database-context guards.
+- [x] Changed-file ESLint, changed popup-client typecheck and migration ordering passed.
+- [x] The unrelated CSV test passed all 14 cases on both the original published head and unchanged upstream base `88ed3d381`, and passed again after repair. Its first hosted attempt passed before the retry failed. No CSV source or assertions were changed.
+
+### Notes
+- Localized strings are machine-drafted pending native review; the PR description records the required language-review notices.
+- No migration, IdP configuration change, new service or change to the shared development system was made.
+- The previous read-only contribution review and hosted security review reported no significant/open findings. This follow-up repairs the concrete CI omissions rather than repeating that review.
+
 ## Device-move IdP MFA: publication verification (#11880) — 2026-12-15
 
 **Branch:** `feat/11880-oidc-device-move-step-up`

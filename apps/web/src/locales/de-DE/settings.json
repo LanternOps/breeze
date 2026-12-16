@@ -6213,6 +6213,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Kontext für neue MFA-Verifizierung bei Geräteverschiebungen (ACR)",
+    "stepUpAcrHelp": "Optional, für partnerverwaltete OIDC-Anbieter mit vertrauenswürdiger MFA. Geben Sie den exakten ACR ein, der bei jeder Verifizierung verpflichtende MFA verlangt. Ordnen Sie ihn in Keycloak einer MFA-Authentifizierungsstufe mit LoA Max Age 0 zu und nehmen Sie acr, auth_time und amr (mfa oder phr) in das signierte ID-Token auf. Eine gespeicherte MFA-Sitzung darf diesen Kontext nicht erfüllen. Lassen Sie das Feld leer, um nur Breeze-Faktoren zu verwenden.",
     "providerNameIsRequired": "Der Name des Anbieters ist erforderlich",
     "emailAttributeIsRequired": "E-Mail-Attribut ist erforderlich",
     "nameAttributeIsRequired": "Namensattribut ist erforderlich",

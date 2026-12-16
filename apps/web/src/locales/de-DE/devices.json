@@ -3466,6 +3466,14 @@
     "submitting": "Wird gesendet…"
   },
   "moveDeviceOrgDialog": {
+    "ssoMethodLabel": "Verifizieren mit",
+    "ssoLocalMethod": "Breeze-Authentifikator oder Passkey",
+    "ssoNote": "Ihr Identitätsanbieter öffnet sich in einem separaten Fenster und verlangt eine neue MFA-Verifizierung für diese Verschiebung.",
+    "ssoUnavailable": "Die Verifizierungsoptionen konnten nicht geladen werden. Versuchen Sie es erneut.",
+    "ssoPopupBlocked": "Erlauben Sie Pop-up-Fenster für Breeze und versuchen Sie es erneut.",
+    "ssoFailed": "Ihr Identitätsanbieter konnte keine neue MFA-Verifizierung für diese Verschiebung bestätigen. Versuchen Sie es erneut oder verwenden Sie einen Breeze-Faktor.",
+    "ssoCancelled": "Die Verifizierung beim Identitätsanbieter wurde abgebrochen.",
+    "ssoExpired": "Die Verifizierung beim Identitätsanbieter ist abgelaufen. Versuchen Sie es erneut.",
     "title": "In eine andere Organisation verschieben",
     "description": "Verschiebt {{hostname}} aus {{orgName}}. Verlauf und Tickets wandern mit, und der Agent verbindet sich unter der neuen Organisation neu.",
     "targetOrgLabel": "Zielorganisation",

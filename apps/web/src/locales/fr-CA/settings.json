@@ -6203,6 +6203,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Contexte de nouvelle MFA pour les déplacements d'appareils (ACR)",
+    "stepUpAcrHelp": "Facultatif, pour les fournisseurs OIDC gérés par le partenaire dont la MFA est approuvée. Saisissez l'ACR exact associé à une MFA obligatoire à chaque vérification. Dans Keycloak, associez-le à un niveau d'authentification MFA avec LoA Max Age 0 et incluez acr, auth_time et amr (mfa ou phr) dans le jeton d'ID signé. Une session MFA mémorisée ne doit pas satisfaire ce contexte. Laissez le champ vide pour utiliser uniquement les facteurs Breeze.",
     "providerNameIsRequired": "Le nom du fournisseur est requis",
     "emailAttributeIsRequired": "L’attribut courriel est requis",
     "nameAttributeIsRequired": "L’attribut nom est requis",

@@ -142,8 +142,10 @@ export function createDeviceMoveSsoStepUp(deps: Dependencies) {
   const organizationsWrite = requirePermission('organizations', 'write');
   const mfa = requireMfa();
   routes.use('*', (c, next) => localDiscovery(c) ? next() : partnerScope(c, next));
-  routes.use('*', (c, next) => localDiscovery(c) ? next() : devicesWrite(c, next));
-  routes.use('*', (c, next) => localDiscovery(c) ? next() : organizationsWrite(c, next));
+  routes.use('/options', (c, next) => localDiscovery(c) ? next() : devicesWrite(c, next));
+  routes.use('/options', (c, next) => localDiscovery(c) ? next() : organizationsWrite(c, next));
+  routes.use('/start', devicesWrite, organizationsWrite);
+  routes.use('/result/:requestId', devicesWrite, organizationsWrite);
   routes.use('*', (c, next) => localDiscovery(c) ? next() : mfa(c, next));
 
   const system = <T>(fn: () => Promise<T>) =>

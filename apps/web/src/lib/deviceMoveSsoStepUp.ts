@@ -9,7 +9,7 @@ const BASE = '/sso/step-up/device-move';
 const TIMEOUT_MS = 10 * 60 * 1000;
 
 function message(key: string): string {
-  return i18n.t(`devices:moveDeviceOrgDialog.${key}`);
+  return i18n.t(/* i18n-dynamic */ `devices:moveDeviceOrgDialog.${key}`);
 }
 
 function record(value: unknown): value is Record<string, unknown> {

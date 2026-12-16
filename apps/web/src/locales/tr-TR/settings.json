@@ -6213,6 +6213,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Cihaz taşımaları için yeni MFA bağlamı (ACR)",
+    "stepUpAcrHelp": "İsteğe bağlıdır; MFA doğrulamasına güvenilen, iş ortağı tarafından yönetilen OIDC sağlayıcıları içindir. Her doğrulamada zorunlu MFA ile eşleştirilen tam ACR değerini girin. Keycloak içinde bunu LoA Max Age 0 olan bir MFA kimlik doğrulama düzeyiyle eşleştirin ve imzalı ID token içine acr, auth_time ve amr (mfa veya phr) ekleyin. Hatırlanan bir MFA oturumu bu bağlamı karşılamamalıdır. Yalnızca Breeze faktörlerini kullanmak için boş bırakın.",
     "providerNameIsRequired": "Sağlayıcı adı gerekli",
     "emailAttributeIsRequired": "E-posta özelliği gerekli",
     "nameAttributeIsRequired": "Ad özelliği gerekli",

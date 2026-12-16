@@ -6213,6 +6213,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Contexto de nova MFA para movimentações de dispositivos (ACR)",
+    "stepUpAcrHelp": "Opcional, para provedores OIDC gerenciados pelo parceiro com MFA confiável. Informe o ACR exato associado à MFA obrigatória em cada verificação. No Keycloak, associe-o a um nível de autenticação MFA com LoA Max Age 0 e inclua acr, auth_time e amr (mfa ou phr) no token de ID assinado. Uma sessão MFA lembrada não deve satisfazer este contexto. Deixe em branco para usar apenas fatores do Breeze.",
     "providerNameIsRequired": "O nome do provedor é obrigatório",
     "emailAttributeIsRequired": "O atributo de e-mail é obrigatório",
     "nameAttributeIsRequired": "O atributo nome é obrigatório",
