@@ -39,13 +39,16 @@ describe('DEVICE_LIST_SORT', () => {
       'patch.lastInstalledAt',
       'patch.lastScannedAt',
       'quarantine.at',
+      'managementPosture.status',
+      'managementPosture.version',
+      'managementPosture.scannedAt',
     ]);
     for (const key of DEVICE_LIST_PROJECTION_SORT_KEYS) {
       expect(isDeviceListSortKey(key)).toBe(true);
       expect((DEVICE_LIST_SORT_KEYS as readonly string[]).includes(key)).toBe(false);
     }
     expect(isDeviceListSortKey('software.app')).toBe(false);
-    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x']) {
+    for (const unknown of ['patch.unknown', 'patch', 'patch.attention.x', 'managementPosture.detected', 'managementPosture']) {
       expect(isDeviceListSortKey(unknown)).toBe(false);
     }
   });

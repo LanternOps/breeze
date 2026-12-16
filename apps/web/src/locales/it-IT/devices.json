@@ -3123,7 +3123,8 @@
       "software": "Software",
       "hierarchy": "Gerarchia",
       "computed": "Calcolati",
-      "custom": "Campi personalizzati"
+      "custom": "Campi personalizzati",
+      "patches": "Patch"
     },
     "fields": {
       "hostname": "Nome host",
@@ -5746,7 +5747,8 @@
     "reload": "Ricarica",
     "updateConfirm": "Aggiorna gruppo",
     "updated": "La regola del gruppo «{{name}}» è stata aggiornata",
-    "updateFailed": "Impossibile aggiornare il gruppo"
+    "updateFailed": "Impossibile aggiornare il gruppo",
+    "saveAsGroupPageFields": "Questo filtro usa campi che solo questo elenco può leggere, quindi non può diventare un gruppo di dispositivi"
   },
   "deviceListV2": {
     "label": "Dispositivi",
@@ -5805,8 +5807,10 @@
         "notAgent": "Non dispositivi con agente: {{formatted}}",
         "notManual": "Non asset manuali: {{formatted}}",
         "decommissioned": "Rimossi: {{formatted}}",
-        "status": "In uno stato che questa azione salta: {{formatted}}"
+        "status": "In uno stato che questa azione salta: {{formatted}}",
+        "admissionState": "Lo stato di revisione non consente questa azione: {{formatted}}"
       },
+      "devices": "Dispositivi a cui si applica questa decisione",
       "deviceReported": "Selezionati in base a {{fields}}, valori che i dispositivi riportano su sé stessi.",
       "groupHidden": "Selezionati da un gruppo di dispositivi la cui regola può usare valori che i dispositivi riportano su sé stessi.",
       "projectionFields": {
@@ -5845,6 +5849,7 @@
       "remove": "Rimuovi",
       "keep": "Mantieni ammesso",
       "undismiss": "Annulla scarto",
+      "notInState": "Questa decisione non si applica allo stato di revisione del dispositivo.",
       "confirmAdmitTitle_one": "Ammettere {{count}} dispositivo in {{group}}?",
       "confirmAdmitTitle_other": "Ammettere {{count}} dispositivi in {{group}}?",
       "confirmAdmitMessage_one": "I job di questo gruppo verranno eseguiti su di esso.",

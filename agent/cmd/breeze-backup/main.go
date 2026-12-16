@@ -1144,16 +1144,42 @@ func runBackupRunCommand(ctx context.Context, req backupipc.BackupCommandRequest
 	mgr.SetProgressFn(func(p backup.RunProgress) {
 		sendBackupRunProgress(conn, req.CommandID, backupRunProgressFrame(req.CommandID, p))
 	})
+	completion := runCompletion{builder: runBuilder{commandID: req.CommandID}}
 	job, runErr := mgr.RunBackupContext(ctx, excludes)
 	// Auto-sync to vault after successful backup (async — don't block command response)
 	source := mgr.GetProvider()
-	built := (runBuilder{commandID: req.CommandID}).finishBackupRun(job, runErr, func(id string) {
+	built := completion.finish(job, runErr, func(id string) {
 		autoSyncToVault(id, vaultState, conn, source)
 	})
 	if out, ok := ctx.Value(runResultKey{}).(*runDelivery); ok {
 		out.built = &built
 	}
 	return built.result
+}
+
+// A streaming run calls consume before releasing its workspace. Retain only
+// the fitted result so vault sync can start after the run has returned.
+type runCompletion struct {
+	builder runBuilder
+	built   *builtRunResult
+}
+
+func (c *runCompletion) consume(job *backup.BackupJob, err error, index backup.ResultFileIndex) {
+	if index != nil {
+		built := c.builder.buildBackupRunResult(job, err, index)
+		c.built = &built
+	}
+}
+
+func (c *runCompletion) finish(job *backup.BackupJob, err error, syncVault func(string)) builtRunResult {
+	if c.built == nil {
+		// Today's run, an in-memory fallback, or an early error.
+		return c.builder.finishBackupRun(job, err, syncVault)
+	}
+	if c.built.result.Success && job != nil && job.Snapshot != nil && job.Snapshot.ID != "" && syncVault != nil {
+		go syncVault(job.Snapshot.ID)
+	}
+	return *c.built
 }
 
 // backupRunProgressFrame is the wire frame for one backup_run progress report.

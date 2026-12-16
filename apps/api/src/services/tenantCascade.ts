@@ -994,6 +994,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // partner sweep (partner_id column).
   'report_series_org_targets',
   'reports',
+  // BitLocker restart event receipts (#12321): device FK ON DELETE CASCADE.
+  'restart_bitlocker_event_receipts',
   'restore_jobs',
   'roles',
   's1_actions',

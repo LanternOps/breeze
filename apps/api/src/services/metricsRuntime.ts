@@ -45,6 +45,7 @@ import {
   getWedgedBackendSideClientCloseFailures,
 } from '../db/wedgedBackends';
 import { ABANDONED_RETURN_KINDS, getRequestPoolAdmission } from '../db/poolAdmission';
+import { POOL_LANES } from '../db/poolLane';
 import { getDeadlineExpiryTotals } from '../db/prologueDeadline';
 import { getDbContextCounts } from '../db/dbContextCounts';
 import { TIMER_LATENESS_VALUES } from '../db/lagTolerantTimeout';
@@ -297,6 +298,31 @@ const dbPoolAdmissionAbandonedReturnedGauge = new Gauge({
   labelNames: ['how'] as const,
   registers: [register]
 });
+// #8840 - pool lanes. `lane` is a bounded enum (interactive|agent|background).
+// -1 when this process has no request pool, as above.
+const dbPoolLaneInUseGauge = new Gauge({
+  name: 'breeze_db_pool_lane_in_use',
+  help: 'Transaction permits held, by the lane they are charged to (interactive, agent, background); -1 when no request pool',
+  labelNames: ['lane'] as const,
+  registers: [register]
+});
+const dbPoolLaneWaitingGauge = new Gauge({
+  name: 'breeze_db_pool_lane_waiting',
+  help: 'Requests waiting for a transaction permit, by lane; -1 when no request pool',
+  labelNames: ['lane'] as const,
+  registers: [register]
+});
+const dbPoolLaneGrantWaitP95Gauge = new Gauge({
+  name: 'breeze_db_pool_lane_grant_wait_p95_seconds',
+  help: 'p95 wait of permits granted in the admission wait-stats window (POOL_WAIT_STATS_WINDOW_MS), by lane; 0 with no grants',
+  labelNames: ['lane'] as const,
+  registers: [register]
+});
+const dbPoolInteractiveReserveGauge = new Gauge({
+  name: 'breeze_db_pool_interactive_reserve',
+  help: 'Permits held back for interactive (console/API) work that agent and background work never take (DB_POOL_INTERACTIVE_RESERVE); -1 when no request pool',
+  registers: [register]
+});
 const dbPoolAcquireTimeoutsGauge = new Gauge({
   name: 'breeze_db_pool_acquire_timeouts_total',
   help: 'Requests that hit DB_POOL_ACQUIRE_TIMEOUT_MS (#8229), by whether the timer fired late (event-loop stall); monotonic',
@@ -544,6 +570,13 @@ function updateDbPoolAdmissionMetrics(): void {
   dbPoolAdmissionWaitingGauge.set(snapshot?.waiting ?? -1);
   dbPoolAdmissionAbandonedGauge.set(snapshot?.abandoned ?? -1);
   dbPoolAdmissionEffectivePermitsGauge.set(snapshot?.effectivePermits ?? -1);
+  dbPoolInteractiveReserveGauge.set(snapshot?.interactiveReserve ?? -1);
+  const laneWaits = gate?.laneWaitStats();
+  for (const lane of POOL_LANES) {
+    dbPoolLaneInUseGauge.labels(lane).set(snapshot?.lanes[lane].inUse ?? -1);
+    dbPoolLaneWaitingGauge.labels(lane).set(snapshot?.lanes[lane].waiting ?? -1);
+    dbPoolLaneGrantWaitP95Gauge.labels(lane).set((laneWaits?.[lane].grantWaitP95Ms ?? 0) / 1000);
+  }
   const totals = gate?.totals();
   dbPoolAdmissionCancelledWaitersGauge.set(totals?.cancelledWaiters ?? 0);
   dbPoolAdmissionAbandonedTotalGauge.set(totals?.abandoned ?? 0);

@@ -2,7 +2,7 @@
  * Patch scan and patch install as server-resolved bulk actions (feature
  * #13852, W6a2): "select all matching" resolves `patch-scan` and
  * `patch-install` through `POST /devices/query/targets`, and
- * `POST /patches/install` queues an install on up to 500 devices through the
+ * `POST /patches/install` queues an install on up to 100 devices through the
  * patch job mechanism. Real Postgres as `breeze_app`, through the real auth
  * middleware and RLS context.
  */
@@ -333,12 +333,16 @@ describe('POST /patches/install', () => {
     expect(await getTestDb().select().from(patchJobs).where(eq(patchJobs.orgId, f.p1.orgA))).toEqual([]);
   });
 
-  runDb('more ids than the cap is 400 for install and for scan', async () => {
+  runDb('install refuses 101 ids and accepts 100; scan refuses 501 and accepts 500', async () => {
     const f = await seedTwoPartners();
     const caller = await patchCaller({ partnerId: f.p1.id });
-    const ids = Array.from({ length: DEVICE_BULK_ACTIONS['patch-install'].maxTargets + 1 }, () => randomUUID());
-    expect((await caller.post('/install', { deviceIds: ids })).status).toBe(400);
-    expect((await caller.post('/scan', { deviceIds: ids.slice(0, DEVICE_BULK_ACTIONS['patch-scan'].maxTargets + 1) })).status).toBe(400);
+    const ids = (n: number) => Array.from({ length: n }, () => randomUUID());
+    const refused = await caller.post('/install', { deviceIds: ids(101) });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain('at most 100 devices');
+    expect((await caller.post('/install', { deviceIds: ids(100) })).status).toBe(200);
+    expect((await caller.post('/scan', { deviceIds: ids(501) })).status).toBe(400);
+    expect((await caller.post('/scan', { deviceIds: ids(500) })).status).not.toBe(400);
   });
 });
 
@@ -346,7 +350,7 @@ describe('POST /devices/query/targets resolves patch scan and patch install', ()
   async function resolve(caller: Caller, body: Record<string, unknown>) {
     const res = await caller.post(body, '/query/targets');
     if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
-    return res.json() as Promise<{ eligibleIds: string[]; eligibleCount: number; maxTargets: number; skipped: Record<string, number>; deviceReportedFields: string[] }>;
+    return res.json() as Promise<{ eligibleIds: string[]; eligibleCount: number; maxTargets: number; overCap: boolean; skipped: Record<string, number>; deviceReportedFields: string[] }>;
   }
 
   runDb('organization, site and group scope limit the resolved set; decommissioned devices are skipped', async () => {
@@ -376,6 +380,17 @@ describe('POST /devices/query/targets resolves patch scan and patch install', ()
       const grouped = await resolve(partner, { query: listQuery({ scope: { groupIds: [group!.id] } }), excluded: [], action });
       expect(grouped.eligibleIds, action).toEqual([a2]);
     }
+  });
+
+  runDb('a matching set above 100 is over the cap for install and within it for scan', async () => {
+    const f = await seedTwoPartners();
+    await insertDevices(Array.from({ length: 101 }, () => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1 })));
+    const partner = await partnerCaller(f.p1.id);
+    expect(await resolve(partner, { query: listQuery(), excluded: [], action: 'patch-install' }))
+      .toMatchObject({ eligibleIds: [], eligibleCount: 101, maxTargets: 100, overCap: true });
+    const scan = await resolve(partner, { query: listQuery(), excluded: [], action: 'patch-scan' });
+    expect(scan).toMatchObject({ eligibleCount: 101, maxTargets: 500, overCap: false });
+    expect(scan.eligibleIds).toHaveLength(101);
   });
 
   runDb('a set chosen by a device-reported patch filter names that field for the confirmation', async () => {

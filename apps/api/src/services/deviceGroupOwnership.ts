@@ -232,9 +232,26 @@ export async function acquireGroupOrgMembershipLocks(
 export async function tryAcquireGroupOrgMembershipLocksExclusive(
   pairs: readonly GroupOrgMembershipPair[],
 ): Promise<boolean> {
+  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock`);
+}
+
+/**
+ * The shared keys of `pairs` without waiting, for a per-device job that
+ * already holds keys and learns of more groups after its read phase
+ * (deviceMembershipReferences.ts): it cannot wait for them in key order, so a
+ * miss means a writer holds one exclusively and the job rolls back and retries.
+ * True when this transaction now holds every one; on false some may be held.
+ */
+export async function tryAcquireGroupOrgMembershipLocksShared(
+  pairs: readonly GroupOrgMembershipPair[],
+): Promise<boolean> {
+  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock_shared`);
+}
+
+async function tryAcquireGroupOrgMembershipLocks(pairs: readonly GroupOrgMembershipPair[], lock: SQL): Promise<boolean> {
   if (pairs.length === 0) return true;
   const [row] = await db.execute<{ locked: boolean }>(sql`SELECT coalesce(bool_and(attempts.locked), true) AS locked
-    FROM (SELECT pg_try_advisory_xact_lock(keys.key) AS locked FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key) AS attempts`);
+    FROM (SELECT ${lock}(keys.key) AS locked FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key) AS attempts`);
   return row?.locked === true;
 }
 

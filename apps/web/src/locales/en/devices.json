@@ -3123,7 +3123,8 @@
       "software": "Software",
       "hierarchy": "Hierarchy",
       "computed": "Computed",
-      "custom": "Custom Fields"
+      "custom": "Custom Fields",
+      "patches": "Patches"
     },
     "fields": {
       "hostname": "Hostname",
@@ -5746,7 +5747,8 @@
     "reload": "Reload",
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
-    "updateFailed": "Could not update the group"
+    "updateFailed": "Could not update the group",
+    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group"
   },
   "deviceListV2": {
     "label": "Devices",
@@ -5805,8 +5807,10 @@
         "notAgent": "Not agent devices: {{formatted}}",
         "notManual": "Not manual assets: {{formatted}}",
         "decommissioned": "Removed: {{formatted}}",
-        "status": "In a status this action skips: {{formatted}}"
+        "status": "In a status this action skips: {{formatted}}",
+        "admissionState": "Review state does not allow this action: {{formatted}}"
       },
+      "devices": "Devices this decision covers",
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",
       "groupHidden": "Selected by a device group whose rule may use values devices report about themselves.",
       "projectionFields": {
@@ -5845,6 +5849,7 @@
       "remove": "Remove",
       "keep": "Keep admitted",
       "undismiss": "Undo dismissal",
+      "notInState": "This decision does not apply to the device's review state.",
       "confirmAdmitTitle_one": "Admit {{count}} device to {{group}}?",
       "confirmAdmitTitle_other": "Admit {{count}} devices to {{group}}?",
       "confirmAdmitMessage_one": "Jobs on this group will run on it.",

@@ -60,6 +60,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
       else withoutFacts += 1;
     }
     const selected = input.rows.size;
+    if (action.blockedReason) return { eligible, selected, reason: action.blockedReason };
     if (eligible === 0) return { eligible, selected, reason: i18n.t('common:list.bulk.noneEligible', { action: action.label }) };
     if (withoutFacts > 0 && import.meta.env.DEV && !warnedSameOrgWithoutFacts.has(action.id)) {
       warnedSameOrgWithoutFacts.add(action.id);
@@ -70,6 +71,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
   }
 
   const { selected, count } = input;
+  if (action.blockedReason) return { eligible: 0, selected, reason: action.blockedReason };
   if (count === 'pending') return { eligible: selected, selected, reason: i18n.t('common:list.bulk.counting') };
   if (count === 'unavailable') return { eligible: 0, selected, reason: i18n.t('common:list.bulk.countFailed') };
   if (count === null) return { eligible: selected, selected, reason: capReason(action, selected) };

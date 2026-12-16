@@ -112,6 +112,7 @@ describe('start-up policy pass', () => {
   it('the scratch database starts with the listed tables in the one-argument form', async () => {
     expect(listed).toEqual(expect.arrayContaining([
       'public.devices', 'public.metric_rollups', 'public.device_custom_field_values', 'public.organizations',
+      'public.device_patches',
     ]));
     expect(await remainingIn(scratch.owner, listed)).toBeGreaterThan(0);
   });
@@ -187,15 +188,20 @@ describe('start-up policy pass', () => {
     expect(await run()).toMatchObject({ status: 'completed', converted: 1, remainingTables: 0, remainingPolicies: 0 });
   }, 120_000);
 
-  it('a reader on organizations: organizations is skipped and logged, a later run converts it', async () => {
+  it.each([
+    ['organizations', 'reader', 'ACCESS SHARE'],
+    // A patch scan's upserts hold this mode until they commit.
+    ['device_patches', 'writer', 'ROW EXCLUSIVE'],
+  ] as const)('%s held by a %s: it is skipped and logged, a later run converts it', async (name, _who, mode) => {
+    const table = `public.${name}`;
     await perRowCanary();
     const logger = makeLogger();
-    const hold = await holdLocks(scratch.url, ['public.organizations']);
+    const hold = await holdLocks(scratch.url, [table], mode);
     let o: PolicyPredicatePassOutcome;
     try {
       o = await run(logger);
-      // The reader still holds organizations: every policy on it is still in the one-argument form.
-      expect(await remainingIn(scratch.owner, ['public.organizations'])).toBe(4);
+      // The other session still holds the table: every policy on it is still in the one-argument form.
+      expect(await remainingIn(scratch.owner, [table])).toBe(4);
     } finally {
       await hold.release();
     }
@@ -203,26 +209,53 @@ describe('start-up policy pass', () => {
       status: 'completed', skipped: 1, remainingTables: 1, remainingPolicies: 4, sqlstates: { '55P03': 1 },
     });
     expect(logger.lines).toEqual(expect.arrayContaining([
-      expect.stringMatching(/^\[policy-predicates\] table \{.*"table":"public.organizations".*"sqlstate":"55P03"/),
+      expect.stringMatching(new RegExp(`^\\[policy-predicates\\] table \\{.*"table":"${table}".*"sqlstate":"55P03"`)),
     ]));
-    expect(await remainingIn(scratch.owner, listed.filter((t) => t !== 'public.organizations'))).toBe(0);
+    expect(await remainingIn(scratch.owner, listed.filter((t) => t !== table))).toBe(0);
     const ledger = await scratch.owner.begin(async (tx) => {
       await tx`SELECT set_config('breeze.scope', 'system', true)`;
       return tx<{ state: string; last_sqlstate: string | null }[]>`
         SELECT state, last_sqlstate FROM public.breeze_policy_predicate_ledger
-         WHERE table_schema = 'public' AND table_name = 'organizations' ORDER BY policy_name`;
+         WHERE table_schema = 'public' AND table_name = ${name} ORDER BY policy_name`;
     });
     expect(ledger).toEqual(Array(4).fill({ state: 'lock_skipped', last_sqlstate: '55P03' }));
 
     expect(await run()).toMatchObject({ status: 'completed', converted: 1, remainingTables: 0, remainingPolicies: 0 });
-    expect(await remainingIn(scratch.owner, ['public.organizations'])).toBe(0);
+    expect(await remainingIn(scratch.owner, [table])).toBe(0);
     const after = await scratch.owner.begin(async (tx) => {
       await tx`SELECT set_config('breeze.scope', 'system', true)`;
       return tx<{ state: string; last_sqlstate: string | null; hashed: boolean }[]>`
         SELECT state, last_sqlstate, installed_hash IS NOT NULL AS hashed FROM public.breeze_policy_predicate_ledger
-         WHERE table_schema = 'public' AND table_name = 'organizations' ORDER BY policy_name`;
+         WHERE table_schema = 'public' AND table_name = ${name} ORDER BY policy_name`;
     });
     expect(after).toEqual(Array(4).fill({ state: 'per_statement', last_sqlstate: null, hashed: true }));
+  }, 120_000);
+
+  it('a write that queues behind the pass on device_patches completes while the table is still held', async () => {
+    await perRowCanary();
+    const table = 'public.device_patches';
+    const hold = await holdLocks(scratch.url, [table], 'ROW EXCLUSIVE');
+    const writer = postgres(scratch.url, { max: 1, onnotice: () => {} });
+    let o: PolicyPredicatePassOutcome;
+    try {
+      await writer`SELECT 1`;
+      const pass = run();
+      const queued = await waitFor(async () => {
+        const [row] = await scratch.owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_catalog.pg_locks
+           WHERE relation = ${table}::regclass AND mode = 'AccessExclusiveLock' AND NOT granted`;
+        return row!.n > 0;
+      }, 30_000);
+      expect(queued).toBe(true);
+      // The holder keeps its lock until after both have finished.
+      await writer.unsafe(`UPDATE ${table} SET status = status WHERE false`);
+      o = await pass;
+    } finally {
+      await hold.release();
+      await writer.end({ timeout: 5 });
+    }
+    expect(o).toMatchObject({ status: 'completed', skipped: 1, remainingTables: 1, sqlstates: { '55P03': 1 } });
+    expect(await run()).toMatchObject({ status: 'completed', converted: 1, remainingTables: 0 });
   }, 120_000);
 
   it('a reader on every listed table: returns within the budget and converts nothing', async () => {

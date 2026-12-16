@@ -125,6 +125,7 @@ another. "Merges after" is a merge-order gate, not a base branch.
 | O1b | Benchmark re-run with classes and the targets case | operator | — | W3a1 | targets p95 ≤ 500 ms; class cases within C6 targets |
 | W3a2 | Devices list completion behind the flag: select all matching, classes, grid on the source, CSV, live updates, test ports | web | L | W2c, W3a1 | merged; Playwright green with the preview on |
 | W3a4 | Default on, old list reachable for one release; C8 writers switch to new keys | web + shared key | S | W3a2, W3a3, O1b | merged |
+| W3a5 | Group review in the new device list (#14079): `admission` projection and filter, server-resolved Admit and Dismiss, column, state filter, counts and decisions on the Devices page | API + shared + web | M | W3a2, W3a3, #13833, #13834, #13835 | merged before W3a4 |
 | W3a3 | Action registry drives `DeviceActions.tsx`; org Devices tab (behind the flag); the whole deploy hand-off by reference (writer and reader) | web | M | W2c, W3a1 | merged |
 | W3b | Remove the old list, the Devices page's `fetchAllDevices` call and group-membership fetch, `DeviceFilterBar` and its switch; stop writing old hash keys | web | S | W3a4 in a release | merged one release after W3a4 |
 | W4a | `software` projection | API | M | W1a | merged |
@@ -401,7 +402,7 @@ export interface DeviceListProjection {
   sort keys choose and order their rows under the list's scope, and a ring the caller cannot read is
   the same 404 `PATCH_RING_NOT_FOUND` (pinned in `deviceListPatchProjection.integration.test.ts`).
 
-  W5 (#13866, Quarantined Devices) registers a third projection, `quarantine`: no args, no
+  W5 (#13866, Quarantined Devices) registers a projection, `quarantine`: no args, no
   filter fields, no read check. Its lateral names only the listed device's own `quarantined_at` and
   `quarantined_reason`, each null unless `devices.status = 'quarantined'`, so a row shows what
   `GET /agents/quarantined` shows for that device and nothing for a device in another status.
@@ -409,6 +410,17 @@ export interface DeviceListProjection {
   Pinned in `deviceListQuarantineProjection.integration.test.ts`, including the same devices and
   values as `GET /agents/quarantined` for partner, organization, site-restricted and empty-allowlist
   callers.
+
+  W3a5 as built (#14079): projection `admission`, args `{ groupId }`, value
+  `{ state, decidedBy, decidedAt, ruleMatches, groupRevision }` (`GroupAdmissionState` or null), filter field
+  `admission.state` (`equals`, `in`), no sort key (the old list has none). The values are those of
+  `GET /groups/:id/admissions` and so is the check of who reads them (`services/groupAdmissionAccess.ts`,
+  used by both). A caller with no review list for the group gets 200 with no state on every row and a
+  filter that matches nothing, the same answer for every reason and for an unknown id. The group's rule is
+  part of the SQL, so `DeviceListProjection` gains an optional `resolveArgs(args, auth, permissions)`: it
+  runs in one bounded read of its own after the reference read, and the request is compiled again with its
+  answer (until then the projection compiles to "no state"). `run.ts` `prepareDeviceListQuery` does the
+  whole sequence for the list, the targets and the export.
 
 ### C3. Per-list preferences (W1b)
 
@@ -507,6 +519,11 @@ keys are the server's (`MatchingSkipReason`: `excluded`, `notAgent`, `notManual`
 `status`). The three CSV exports (this page, the ticked rows, all matching) all go through
 `/devices/query/export`, the page by its row ids, so every file has the one format of the owner ruling.
 
+W3a5 as built (additive): `ObjectList` gains `narrowKey` (the page's own narrowing outside the filter: a
+change goes to page one and clears the selection) and `selectionKey` (a change clears the selection);
+`ObjectAction` gains `blockedReason` (disabled everywhere with that reason); `RowFacts` gains
+`admission`. `DeviceListView` gains `groupReview` (`components/devices/list/useDeviceListReview.tsx`).
+
 Exports from `components/shared/list/index.ts`: `ObjectList`, `ColumnChooser`, `BulkBar`, `ListPager`,
 `ListStates`, `useListHashState`, `useListSelection`, `useListPreferences`, `DeviceCell` (W7).
 
@@ -602,6 +619,17 @@ from `DEVICE_PAGE_ACTION_PERMISSIONS` (`devices:execute`), ticked rows go to its
 matching" goes through the resolution, `MatchingConfirmDialog` and `onMatchingTargets(id, …)`. The bulk
 endpoints are `POST /patches/scan` (at most 500 `deviceIds`) and `POST /patches/install`
 (`{ deviceIds }`, one patch job per organization; see `services/patchBulkInstall.ts`).
+
+**W3a5 as built (#14079, additive).** `DeviceBulkActionId` gains the page-only `group-admit` and
+`group-dismiss` (agent class, decommissioned skipped, `matching: true`, at most
+`MAX_GROUP_ADMISSION_DEVICE_IDS`, with `admissionStates`: the review states each takes). They resolve
+against the query's `admission` projection (400 without one); a row in another state is skipped as
+`admissionState`. Their resolution adds `groupRevision` (sent back with the decision) and `reviewDevices`
+(the resolved devices with name, organization, site, enrollment time and state): the confirmation lists
+them and the decision is made on exactly those, so a device proposed after the confirmation opened is
+never admitted. A set chosen by its review state reports the group rule's device-reported fields. The
+endpoint stays `devices:read`: `POST /groups/:id/admissions` alone decides who may decide. Remove, Keep
+and Undo dismissal take ticked rows only.
 
 `POST /devices/query/export` body `{ query, columns: DeviceListColumnId[], rowIds?: string[] /* ≤
 10,000, ids-mode selection, intersected with the query's scope */ }` → `text/csv`. One read of at
@@ -1593,6 +1621,15 @@ table. Order and treatment (amended 2026-12-12, #13867):
    and the catalog's `system.rebootRequired`. The bulk Scan and Install move onto the page actions;
    "select all matching" with Install resolves through C7. The PR states two visible changes: compliant
    devices now show last scan and install times, and the final tie-breaker follows the sort direction.
+   **As built:** with `device_list_v2` off the page keeps its table, as the W5 pages do. C5 gains
+   additive props, for the pages that follow: `ObjectList` `defaultSort` and `sourceKey` (a change of the
+   projection's arguments or the preset clears the selection and returns to page 1), `DeviceListView`
+   `defaultSort`, `filterFields` (a projection's filter fields, offered and labelled in this list's filter
+   controls only; a filter that uses one is neither previewed nor saved as a device group) and
+   `quickFilters` (the page's one-click filters in place of the standard ones); an `extraColumns` entry
+   with a standard column's id takes its place. The status select becomes quick filters, and a
+   `#compliance&status=…` link becomes the list's own filter. A bulk install links to each organization's
+   patch job, whose results say what each device's update ring let it install.
 2. `patches/VendorUpdatesView`: API PR first for an `oemUpdate` projection (evaluation time and the
    trusted OEM policy side; today's population includes parked devices, the list does not; the PR
    states it).
@@ -1601,6 +1638,26 @@ table. Order and treatment (amended 2026-12-12, #13867):
    in memory; on the list they filter and sort in SQL.
 4. `onedrive/OneDriveFleetPage`: API PR first for `onedrive`, preset "has a reported state".
 5. `devices/FleetPostureReport` drill-down: API PR first for `managementPosture`.
+   **As built (API, #13868).** `projections/managementPosture.ts`, args `{ category, product, status? }`
+   (strict; the drill-down's own bounds). `projections.managementPosture = { detected, status, version,
+   scannedAt }`: the detection shown is the drill-down's (active, then installed, then any other; among
+   equals the first the scan lists, where the drill-down's `LIMIT 1` had no tie-breaker). Sort keys
+   `managementPosture.status`, `.version` (natural order), `.scannedAt`; filter fields
+   `managementPosture.detected` and `managementPosture.scannedAt`, both `deviceReported` (the agent sends
+   the scan and its `collectedAt`). Shared types in `types/deviceListManagementPosture.ts`. Deviation from
+   the W6a table: the projection reads no other table, only the listed row's own `devices.management_posture`
+   (each value is an expression on that row, flattened into the scan of `devices`), so it needs no
+   tenancy table of its own and no `verifyArgs`; the read permission is the drill-down's, `devices:read`,
+   which `POST /devices/query` already requires. The page's preset is `managementPosture.detected equals
+   true` with `scope.orgIds` the drill-down's organization; parity with
+   `GET /devices/management-posture/devices` is pinned for partner, organization, site-restricted and
+   out-of-scope callers in `deviceListManagementPosture.integration.test.ts`, and the plan work of every
+   sort and filter in `deviceListManagementPostureQueryWork.integration.test.ts`. `scannedAt` is ISO
+   8601 UTC (the drill-down returns `collectedAt` as stored) and null unless it is an ISO date-time with a
+   zone. Entries match in strict, silent jsonpath mode: a stored shape the ingest schema refuses (nested
+   arrays, a non-array category, a non-string name) matches nothing and never fails the request. No C6 benchmark
+   case was added in this PR (the benchmark script is shared with the parallel projection PRs); whether
+   one is wanted for a value read from the row itself is open for the owner.
 6. `fleet/FindingDrawer`: API PR first for `fleetFinding` (membership checks the finding's
    organization and the caller's site and device limits).
 7. **Deferred group B**, each closed with a written reason and no move until its rule compiles to
@@ -1728,6 +1785,35 @@ timeout and an `EXPLAIN` of the sorted case in the benchmark, with competing ret
   SQL builder that both the compliance page and the projection use (so they agree by construction)
   and states the one edge where it differs from the JavaScript decoder; persisting outcomes is a
   later change if that edge matters.
+
+**W3a5 round (2026-12-15, #14079).** Own position first, then one independent `codex exec` read
+(`gpt-6.3-astra`, `high`, read-only) of the built design on three questions. Verdict: agree with
+changes.
+
+- **Projection and permission shape.** Both: the `admission` projection with `{ groupId }`, read
+  through the admissions route's own check (`groupAdmissionAccess.ts`) and `isReviewableGroup`, and one
+  answer (200, no state, a state filter that matches nothing) for an unknown id and for every refusal,
+  so the device list itself stays readable. The advisor's objection: "no state" does not tell "not in
+  the review list" from "no review list"; the web reads the review list's own endpoint for that, as
+  built.
+- **Admit and Dismiss on all matching.** Both: resolve a bounded set through `/devices/query/targets`
+  (read only), show the exact devices, then send exactly those ids with the resolved revision to
+  `POST /groups/:id/admissions`, which alone decides who may decide. A one-step query-and-decide
+  endpoint was rejected by both: it could decide on devices proposed after the person looked. Folded:
+  the confirmation's devices are now read in the statement that resolves the ids (one read, the
+  organization and site the scope matched), not a second read by id.
+- **The confirmation note.** Both: name the group rule's device-reported fields and list each device
+  with organization, site and enrollment time. Folded: each row also shows the start of the device id,
+  so devices with the same name, site and enrollment time can be told apart.
+
+**Where W3a5's advisor and the build differ** (kept, for the owner): a decision made after another
+person decided the same device (same group revision) replaces it, as on the old list; a dismissed
+device that has left the members, or a pinned device outside a site group's site, is offered Admit and
+answered `not_member` per device, as on the old list; an organization named in the hash that has no
+count narrows nothing, and the bar shows the unnarrowed state (the old list's rule); the group row is
+read once per request, before the page, and not again for it: a rule saved between the two reads is
+caught by the decision's revision check, and the page's rows stay within the caller's own scope
+whatever the group row says.
 
 ## Owner rulings (2026-12-13)
 

@@ -23,6 +23,7 @@ import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
 import { FilterAddDropdown } from "./FilterAddDropdown";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
+import { useFilterFieldLookup, type FilterFieldLookup } from "./pageFilterFields";
 import { QUICK_ADD_CHIPS } from "./QuickAddChips";
 import { DeviceGroupMenu } from "./DeviceGroupMenu";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
@@ -33,6 +34,7 @@ import type { ListFilters } from "./deviceListFilters";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { usePermissions } from "../../lib/permissions";
+import { formatNumber } from "../../lib/i18n/format";
 
 type Org = { id: string; name: string };
 type Site = { id: string; name: string };
@@ -60,6 +62,18 @@ export interface DeviceFilterToolbarProps {
   deviceClass?: DeviceClassFilter;
   // Field keys the Add filter picker leaves out (an org-pinned list: orgId).
   hiddenFields?: readonly string[];
+  // The page's own one-click filters, in place of the standard set.
+  quickFilters?: readonly QuickFilter[];
+}
+
+/** A one-click filter a page draws in the bar, in place of the standard chips. */
+export interface QuickFilter {
+  id: string;
+  /** Already translated. */
+  label: string;
+  /** How many devices it matches, when the page knows. */
+  count?: number;
+  condition: FilterCondition;
 }
 
 /**
@@ -198,6 +212,7 @@ function isConcrete(v: unknown): boolean {
 // advanced sentence keeps its meaning.
 function normalizeGroup(
   group: FilterConditionGroup | null,
+  pageField: FilterFieldLookup["pageField"],
 ): FilterConditionGroup | null {
   if (!group || group.operator !== "AND") return group;
   const concreteCount = new Map<string, number>();
@@ -213,6 +228,9 @@ function normalizeGroup(
   let acc: FilterConditionGroup | null = group;
   for (const [field, count] of concreteCount) {
     if (count < 2) continue; // single value (plus any blank rows) → leave as-is
+    // A page's own field that takes no `in` (a count, a yes/no) cannot be merged into one.
+    const own = pageField(field);
+    if (own && !own.operators.includes("in")) continue;
     const vals: unknown[] = [];
     for (const v of fieldEqualsValues(acc, field)) {
       if (isConcrete(v) && !vals.some((x) => sameValue(x, v))) vals.push(v);
@@ -234,8 +252,11 @@ export function DeviceFilterToolbar({
   onSoftwareSearch,
   deviceClass,
   hiddenFields,
+  quickFilters,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation("devices");
+  const fieldLookup = useFilterFieldLookup();
+  const usesPageFields = fieldLookup.usesPageFields(value);
   // Save as group and New group (#13184 W3b): the shared group dialog, opened
   // in place with the list's filter. Mounted only while open, so each opening
   // starts from the list as it is then.
@@ -302,7 +323,7 @@ export function DeviceFilterToolbar({
   // entry points (preset toggle already produces merged output; chip edit and
   // the Advanced drawer would not without this).
   const onChange = (next: FilterConditionGroup | null) =>
-    rawOnChange(normalizeGroup(next));
+    rawOnChange(normalizeGroup(next, fieldLookup.pageField));
 
   const patch = (next: Partial<ListFilters>) =>
     onListFiltersChange({ ...listFilters, ...next });
@@ -368,6 +389,14 @@ export function DeviceFilterToolbar({
     );
   };
 
+  const quickChips = quickFilters
+    ? quickFilters.map(({ id, label, count, condition }) => ({
+        id,
+        condition,
+        label: count === undefined ? label : `${label} (${formatNumber(count)})`,
+      }))
+    : QUICK_ADD_CHIPS.map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
+
   const activeConditions = topLevelConditions(value);
   const hasSearch = listFilters.search.trim().length > 0;
   const hasChips = activeConditions.length > 0;
@@ -383,7 +412,7 @@ export function DeviceFilterToolbar({
   // (Save as group is unavailable in that state.)
   const openGroupDialog = () =>
     setGroupDialog({
-      initialFilter: value && value.conditions.length > 0 && referencedGroupId(value) === null ? value : null,
+      initialFilter: value && value.conditions.length > 0 && referencedGroupId(value) === null && !usesPageFields ? value : null,
       notSaved: activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash })
         .map((key) => notSavedLabel(t, key)),
     });
@@ -437,7 +466,7 @@ export function DeviceFilterToolbar({
             role="group"
             aria-label={t("deviceFilterToolbar.quickFilters")}
           >
-            {QUICK_ADD_CHIPS.map((chip) => {
+            {quickChips.map((chip) => {
               const active = presetActive(chip.condition);
               return (
                 <button
@@ -453,7 +482,7 @@ export function DeviceFilterToolbar({
                   }`}
                 >
                   {active && <Check className="h-3 w-3" />}
-                  {t(/* i18n-dynamic */ chip.translationKey)}
+                  {chip.label}
                 </button>
               );
             })}
@@ -538,6 +567,7 @@ export function DeviceFilterToolbar({
             // `normalizeGroup` would change what a stored rule matches.
             onApply={rawOnChange}
             onSaveAsGroup={canCreateGroup ? openGroupDialog : undefined}
+            ruleBlockedReason={usesPageFields ? t("deviceGroupMenu.saveAsGroupPageFields") : undefined}
             reloadKey={groupsReloadKey}
           />
 

@@ -3123,7 +3123,8 @@
       "software": "Logiciels",
       "hierarchy": "Hiérarchie",
       "computed": "Calculé",
-      "custom": "Champs personnalisés"
+      "custom": "Champs personnalisés",
+      "patches": "Correctifs"
     },
     "fields": {
       "hostname": "Nom d’hôte",
@@ -5746,7 +5747,8 @@
     "reload": "Recharger",
     "updateConfirm": "Mettre à jour le groupe",
     "updated": "La règle du groupe « {{name}} » a été mise à jour",
-    "updateFailed": "Impossible de mettre à jour le groupe"
+    "updateFailed": "Impossible de mettre à jour le groupe",
+    "saveAsGroupPageFields": "Ce filtre utilise des champs que seule cette liste peut lire ; il ne peut donc pas devenir un groupe d’appareils"
   },
   "deviceListV2": {
     "label": "Appareils",
@@ -5805,8 +5807,10 @@
         "notAgent": "Pas des appareils avec agent : {{formatted}}",
         "notManual": "Pas des actifs manuels : {{formatted}}",
         "decommissioned": "Retirés : {{formatted}}",
-        "status": "Dans un état que cette action ignore : {{formatted}}"
+        "status": "Dans un état que cette action ignore : {{formatted}}",
+        "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}"
       },
+      "devices": "Appareils concernés par cette décision",
       "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",
       "groupHidden": "Sélectionnés par un groupe d’appareils dont la règle peut utiliser des valeurs que les appareils déclarent eux-mêmes.",
       "projectionFields": {
@@ -5845,6 +5849,7 @@
       "remove": "Retirer",
       "keep": "Garder admis",
       "undismiss": "Annuler le rejet",
+      "notInState": "Cette décision ne s’applique pas à l’état de révision de l’appareil.",
       "confirmAdmitTitle_one": "Admettre {{count}} appareil dans {{group}} ?",
       "confirmAdmitTitle_other": "Admettre {{count}} appareils dans {{group}} ?",
       "confirmAdmitMessage_one": "Les tâches de ce groupe s’exécuteront sur cet appareil.",

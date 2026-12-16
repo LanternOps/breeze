@@ -33,8 +33,8 @@ const OPERATOR_LABELS: Record<FilterOperator, string> = {
   isEmpty: 'is empty',
   isNotEmpty: 'is not empty',
   // Null
-  isNull: 'is empty',
-  isNotNull: 'is not empty',
+  isNull: 'is null',
+  isNotNull: 'is not null',
   // Date
   before: 'is before',
   after: 'is after',

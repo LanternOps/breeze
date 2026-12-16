@@ -358,7 +358,9 @@ describe('POST /devices/query/targets: assets, skip order and preflight agreemen
     await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
     await insertManualAssets([{ orgId: f.p1.orgB, siteId: f.p1.siteB1 }]);
     const partner = await partnerCaller(f.p1.id);
-    const body = { query: listQuery({ class: 'all', includeDecommissioned: true }), excluded: [`agent:${excluded}`] };
+    // The group decisions are resolved against the group the admission projection names (here: none the caller reviews).
+    const include = [{ name: 'admission', args: { groupId: randomUUID() } }];
+    const body = { query: listQuery({ class: 'all', includeDecommissioned: true, include }), excluded: [`agent:${excluded}`] };
     const actions = Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.matching).map(([id]) => id);
     expect(actions.length).toBeGreaterThan(5);
 

@@ -63,10 +63,24 @@ export interface ObjectListProps<Row, Q = unknown> {
   toolbar?: ReactNode | ((api: ListToolbarApi) => ReactNode);
   /** A locked preset filter, shown as a chip the user cannot remove. */
   presetChip?: { label: string };
-  /** The order a list opens in when the URL and the user's saved preferences name none. */
-  defaultSort?: ListSort;
   states?: ListStateOverrides;
   requiresOrg?: boolean;
+  /** The order until the user picks one (a saved sort or one in the URL wins). */
+  defaultSort?: ListSort;
+  /**
+   * What the source reads beyond the list's own state (a preset, a
+   * projection's arguments), serialized. A change is another set of rows: it
+   * clears the selection, so an "all matching" query captured for the old set
+   * never runs, and goes back to page 1.
+   */
+  sourceKey?: string;
+  /**
+   * The page's own narrowing of the list, kept outside its filter (a review
+   * state). A change goes back to page one and clears the selection.
+   */
+  narrowKey?: string;
+  /** Anything else that changes what a captured selection would act on; a change clears the selection. */
+  selectionKey?: string;
   /**
    * Draws the page's rows instead of the table (a grid of cards): the same
    * source, page, states and pager; no row checkboxes.
@@ -125,13 +139,16 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     actions = [],
     toolbar,
     presetChip,
-    defaultSort,
     states,
     requiresOrg = false,
+    narrowKey = '',
+    selectionKey = '',
     onMatchingPreflight,
     renderBody,
     liveRow,
     onForbiddenChange,
+    defaultSort,
+    sourceKey = '',
     testId,
   } = props;
   const { t } = useTranslation('common');
@@ -161,7 +178,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
-  const sort: ListSort | null = hash.sort ?? prefs.preferences.sort ?? defaultSort ?? null;
+  const ownSort: ListSort | null = prefs.preferences.sort ?? defaultSort ?? null;
+  const sort: ListSort | null = hash.sort ?? ownSort;
 
   const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
   const { shown, chooserItems } = useMemo(
@@ -176,9 +194,18 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
     if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
-    if (inUrl.sort === null && prefs.preferences.sort) patch.sort = prefs.preferences.sort;
+    if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.preferences.pageSize, prefs.preferences.sort, update]);
+  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
+
+  // Another set of rows starts at page 1. A layout effect, so the request for
+  // the new set (a passive effect) never carries the old page.
+  const shownSourceKey = useRef(sourceKey);
+  useIsomorphicLayoutEffect(() => {
+    if (shownSourceKey.current === sourceKey) return;
+    shownSourceKey.current = sourceKey;
+    update({ page: 1 });
+  }, [sourceKey, update]);
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
@@ -197,7 +224,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
-  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey]);
+  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey]);
+  const shownNarrowKey = useRef(narrowKey);
+  useIsomorphicLayoutEffect(() => {
+    if (shownNarrowKey.current === narrowKey) return;
+    shownNarrowKey.current = narrowKey;
+    update({ page: 1 });
+  }, [narrowKey, update]);
   const staticRows = source.kind === 'static' ? source.rows : null;
   const getRowIdRef = useRef(getRowId);
   getRowIdRef.current = getRowId;

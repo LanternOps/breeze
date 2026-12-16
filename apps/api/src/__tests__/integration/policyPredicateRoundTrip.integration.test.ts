@@ -83,10 +83,10 @@ describe('policy predicate checks over the real catalog', () => {
 
   it('a table list limits the sweep to those tables', async () => {
     const report = await roundTripEveryPolicy(owner, {
-      tables: ['public.devices', 'public.organizations', 'public.device_custom_field_values'],
+      tables: ['public.devices', 'public.organizations', 'public.device_custom_field_values', 'public.device_patches'],
     });
-    expect(report.tables).toBe(3);
-    expect(report.policies).toBe(12);
+    expect(report.tables).toBe(4);
+    expect(report.policies).toBe(16);
     expect(report.failures).toEqual([]);
     expect(report.converted).toBe(report.policies);
   });
@@ -100,7 +100,9 @@ describe('policy predicate checks over the real catalog', () => {
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
        ORDER BY 1`;
     const listed = rows.map((r) => r.t);
-    expect(listed).toEqual(expect.arrayContaining(['public.organizations', 'public.device_custom_field_values']));
+    expect(listed).toEqual(expect.arrayContaining([
+      'public.organizations', 'public.device_custom_field_values', 'public.device_patches',
+    ]));
     const report = await roundTripEveryPolicy(owner, { tables: listed });
     expect(report.tables).toBe(listed.length);
     expect(report.failures).toEqual([]);

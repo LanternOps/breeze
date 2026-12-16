@@ -12,7 +12,9 @@
 import type { SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
-import type { DeviceListAuth } from '../scope';
+import type { DeviceListAuth, DeviceListPermissions } from '../scope';
+import { admissionProjection } from './admission';
+import { managementPostureProjection } from './managementPosture';
 import { patchProjection } from './patch';
 import { quarantineProjection } from './quarantine';
 import { softwareProjection } from './software';
@@ -39,6 +41,21 @@ export interface DeviceListProjectionFilterField {
  * 404 for anything the caller cannot read.
  */
 export type DeviceListArgsCheck = (tx: FilterQueryTx, auth: DeviceListAuth) => Promise<void>;
+
+/**
+ * A device group's review list as a projection reads it (`admission`): what the
+ * group decisions of the targets endpoint resolve against.
+ */
+export interface DeviceListReview {
+  /** The device's review state as one text value on `devices`, NULL when it has none. */
+  state: SQL;
+  /** The projection's filter field that selects by that state. */
+  field: string;
+  /** The group whose rule decides the states, or null when the caller has no review list for the one it named. */
+  groupId: string | null;
+  /** The group's `filter_revision` the states were compiled for. */
+  revision: number | null;
+}
 
 export interface DeviceListProjection {
   name: string;
@@ -82,10 +99,23 @@ export interface DeviceListProjection {
    * request's first read.
    */
   verifyArgs?(args: unknown): DeviceListArgsCheck | undefined;
+  /**
+   * Reads what the projection's SQL needs from the database (`admission`: the
+   * group, its rule, and whether the caller may read its review list). Runs on
+   * the ambient `db` inside the request's reference read; its answer replaces
+   * the parsed args and the request is compiled again with it. Before that, and
+   * when the caller may not read what the args name, the projection compiles to
+   * its empty value and its filter fields to FALSE.
+   */
+  resolveArgs?(args: unknown, auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
+  /** The review list this projection reads, for the group decisions of the targets endpoint. */
+  review?(args: unknown): DeviceListReview;
 }
 
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
   patch: patchProjection,
   quarantine: quarantineProjection,
+  admission: admissionProjection,
+  managementPosture: managementPostureProjection,
 });

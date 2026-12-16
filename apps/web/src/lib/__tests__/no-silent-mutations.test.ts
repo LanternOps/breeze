@@ -210,6 +210,8 @@ const TARGET_GLOBS = [
   'src/components/settings/LoginBrandingCard.tsx',
   'src/components/settings/ConnectSsoCard.tsx',
   'src/components/patches/PatchesPage.tsx',
+  // Bulk scan (aggregate outcome, exempt by marker) and bulk install (runAction).
+  'src/components/patches/patchBulkRequests.ts',
   'src/components/settings/RolesPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.

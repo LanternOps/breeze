@@ -23,7 +23,6 @@ components/devices/DeviceList.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
-components/patches/PatchComplianceView.tsx
 components/patches/PatchDetailsDrawer.tsx
 components/patches/UpdateRingList.tsx
 components/patches/patchHelpers.ts
