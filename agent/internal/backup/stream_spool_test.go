@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -238,7 +239,8 @@ func TestStreamSpoolManifestENOSPC(t *testing.T) {
 // A downloaded base has been decoded and its staging files removed by
 // preflight. Only its keyed sort belongs in the workspace projection.
 func TestStreamProjectionSplit(t *testing.T) {
-	const reserve = 1 << 30
+	forceSplitVolumes(t)
+	const reserve = (1 << 34) / 50
 	var tempChecks int
 	s := fileSpool{path: t.TempDir(), free: func(dir string) (uint64, uint64, error) {
 		if dir == os.TempDir() {
@@ -261,9 +263,79 @@ func TestStreamWorkspaceProbeFull(t *testing.T) {
 	old := fileSpoolFreeSpace
 	defer func() { fileSpoolFreeSpace = old }()
 	fileSpoolFreeSpace = func(string) (uint64, uint64, error) { return 0, 0, syscall.ENOSPC }
-	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{"unused"}, StagingDir: t.TempDir()})
+	m := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: []string{createTempFile(t, t.TempDir(), "a", "a")}, StagingDir: t.TempDir()})
 	job, err := runStreamingBackup(t.Context(), m, nil, 1, func(*BackupJob, error, ResultFileIndex) {})
-	if job.Status != jobStatusFailed || !errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ") {
+	if job.Status != jobStatusCompleted || err != nil || len(job.Snapshot.Files) != 1 {
 		t.Fatalf("status=%s err=%v", job.Status, err)
+	}
+}
+
+func forceSplitVolumes(t *testing.T) {
+	old := spoolVolume
+	t.Cleanup(func() { spoolVolume = old })
+	spoolVolume = func(dir string) (string, error) {
+		if dir == os.TempDir() {
+			return "temp", nil
+		}
+		return "workspace", nil
+	}
+}
+
+func TestCombinedProjection(t *testing.T) {
+	const reserve = 1 << 30
+	workspace, temp := streamSpoolVolumes(1, 1, 0)
+	s := fileSpool{path: t.TempDir(), free: func(string) (uint64, uint64, error) { return reserve + workspace + temp - 1, 4 << 40, nil }}
+	if err := s.checkProjection(1, 1, 0); !errors.Is(err, extsort.ErrDiskFull) {
+		t.Fatalf("shared volume: %v", err)
+	}
+}
+
+type checkpointFull struct{ err error }
+
+func (w checkpointFull) Write([]byte) (int, error) { return 0, w.err }
+
+func TestStreamCheckpointFull(t *testing.T) {
+	codes := []syscall.Errno{syscall.ENOSPC, syscall.EDQUOT}
+	if runtime.GOOS == "windows" {
+		codes = []syscall.Errno{112, 1295}
+	}
+	for _, code := range codes {
+		t.Run(fmt.Sprint(uintptr(code)), func(t *testing.T) {
+			stage := t.TempDir()
+			w, err := openWalkSpool(stage, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := filepath.Join(stage, "journal")
+			p := newMockProvider()
+			func() {
+				defer closeDecisionTest(t, w)
+				j, _, err := openSpoolingJournal(name, "test", time.Hour, w, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				j.writer = bufio.NewWriter(checkpointFull{code})
+				walk := newWalkSink(w.Dir, 1)
+				defer closeDecisionTest(t, walk.sorted)
+				f := settledFile(t, t.TempDir(), "src", "data")
+				if err := walk.add(backupFile{sourcePath: f, snapshotPath: "file", size: 4}); err != nil {
+					t.Fatal(err)
+				}
+				var result streamResult
+				_, err = createStreamingSnapshot(t.Context(), w, streamPass{provider: p, journal: j}, walk, nil, nil, nil, &result)
+				if result.reader != nil {
+					defer closeDecisionTest(t, result.reader)
+				}
+				if !errors.Is(err, extsort.ErrDiskFull) || !strings.HasPrefix(err.Error(), "disk_full: ") || countManifestUploads(p) != 0 {
+					t.Errorf("checkpoint error: %v, published %d", err, countManifestUploads(p))
+				}
+			}()
+			if _, err := readJournal(name); err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Stat(w.path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("workspace survived: %v", err)
+			}
+		})
 	}
 }

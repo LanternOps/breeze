@@ -1145,7 +1145,7 @@ func runBackupRunCommand(ctx context.Context, req backupipc.BackupCommandRequest
 		sendBackupRunProgress(conn, req.CommandID, backupRunProgressFrame(req.CommandID, p))
 	})
 	completion := runCompletion{builder: runBuilder{commandID: req.CommandID}}
-	job, runErr := mgr.RunBackupContext(ctx, excludes)
+	job, runErr := mgr.RunBackupContext(backup.WithResultConsumer(ctx, completion.consume), excludes)
 	// Auto-sync to vault after successful backup (async — don't block command response)
 	source := mgr.GetProvider()
 	built := completion.finish(job, runErr, func(id string) {

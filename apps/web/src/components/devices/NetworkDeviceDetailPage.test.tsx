@@ -1355,7 +1355,7 @@ describe('NetworkDeviceDetailPage', () => {
       render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
       await screen.findByTestId('network-device-detail');
       const back = screen.getByRole('link', { name: 'Devices & Assets' });
-      expect(back.getAttribute('href')).toBe('/devices#deviceClass=network');
+      expect(back.getAttribute('href')).toBe('/devices#class=network');
     });
 
     it('sends skipTlsVerify only when HTTPS is chosen and the self-signed box is ticked', async () => {

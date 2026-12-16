@@ -6,6 +6,7 @@ import (
 	"iter"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -412,24 +413,32 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	return s, nil
 }
 
-// streamRun owns resources through command serialization. Only tests wire
-// the two function values while the streaming pass is dark.
+type resultConsumerKey struct{}
+type spillBudgetKey struct{}
+
+// WithResultConsumer scopes command serialization to this run. The index
+// borrows the open workspace and must not escape consume.
+func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, ResultFileIndex)) context.Context {
+	return context.WithValue(ctx, resultConsumerKey{}, consume)
+}
+
+// streamRun owns resources through command serialization.
 type streamRun struct {
-	source      func(*walkSink) error // synthetic walk for the whole-run memory gate
-	budget      int
-	open        func(string, string, time.Duration, *fileSpool, int) (*snapshotJournal, bool, error)
-	emit        func(context.Context, *fileSpool, streamPass, *walkSink, *baseSpool, ProgressFn, sourceLivenessFn, *streamResult, ...createSnapshotOption) (*Snapshot, error)
-	consume     func(*BackupJob, error, ResultFileIndex)
-	workspace   *fileSpool
-	result      streamResult
-	walk        *walkSink
-	base        *baseSpool
-	reason      string
-	scanCount   int
-	scanDetails []error
-	shadows     map[string]string
-	spilled     bool
-	oldLimit    int64
+	source       func(*walkSink) error // synthetic walk for the whole-run memory gate
+	budget       int
+	consume      func(*BackupJob, error, ResultFileIndex)
+	workspace    *fileSpool
+	result       streamResult
+	walk         *walkSink
+	base         *baseSpool
+	reason       string
+	scanCount    int
+	directErrors []error
+	directBytes  int
+	scanDetails  []error
+	shadows      map[string]string
+	spilled      bool
+	oldLimit     int64
 }
 
 func (r *streamRun) spill() {
@@ -458,14 +467,14 @@ func (r *streamRun) close() (err error) {
 	return err
 }
 
-func (r *streamRun) prepare(ctx context.Context, m *BackupManager, j *snapshotJournal) error {
+func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
 	var size, count uint64
-	if j != nil && j.file != nil {
-		info, err := j.file.Stat()
-		if err != nil {
-			return err
+	// Estimate replay without opening, consuming or modifying a checkpoint.
+	if dir, ok := resolveJournalDir(m.GetStagingDir()); ok {
+		name := journalFileName(journalIdentity(m.config.Provider, m.config.Paths))
+		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
+			size = uint64(info.Size())
 		}
-		size = uint64(info.Size())
 	}
 	if len(m.config.Paths) > 0 {
 		opts := r.workspace.baseOptions(r.budget)
@@ -500,6 +509,14 @@ func (r *streamRun) previous() (*Snapshot, string) {
 
 func (r *streamRun) recordScan(err error) {
 	for _, e := range flattenJoinedErrors(err) {
+		// Direct callers inspect the joined error on successful small runs.
+		// Cap that compatibility copy independently of the five wire samples.
+		if r.consume == nil && len(r.directErrors) == r.scanCount {
+			r.directBytes += len(e.Error()) + 1
+			if r.directBytes <= 64<<10 {
+				r.directErrors = append(r.directErrors, e)
+			}
+		}
 		r.scanCount++
 		if len(r.scanDetails) < maxUploadFailureDetails {
 			r.scanDetails = append(r.scanDetails, e)
@@ -518,7 +535,9 @@ func (r *streamRun) deliver(job *BackupJob, err error) {
 		index = manifestIndex{reader: strings.NewReader("[]"), length: 2}
 	}
 	index.spilled = r.spilled
-	r.consume(job, err, index)
+	if r.consume != nil {
+		r.consume(job, err, index)
+	}
 }
 
 // Preserve the sampled causes for errors.Is and the ordinary summary path.

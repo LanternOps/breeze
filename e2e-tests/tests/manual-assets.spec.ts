@@ -11,7 +11,8 @@ test.describe('Manual assets', () => {
     const name = `E2E Manual Asset ${Date.now()}`;
     const updatedName = `${name} (edited)`;
 
-    await devices.goto();
+    // The old list stays for one release (#13852 W3a4); W3b ports this spec to the new list.
+    await devices.gotoClassic();
 
     await devices.openAddManualAssetModal();
     await devices.fillOrgAndSiteIfNeeded();

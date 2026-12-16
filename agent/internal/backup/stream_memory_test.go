@@ -142,7 +142,7 @@ func measureStreamingRun(t *testing.T, n int) (peaks streamPeaks) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := &streamRun{budget: 512 << 10, open: openSpoolingJournal, emit: createStreamingSnapshot}
+	run := &streamRun{budget: 512 << 10}
 	run.source = func(w *walkSink) error {
 		for root := range 2 {
 			for i := range n / 2 {
@@ -177,6 +177,12 @@ func measureStreamingRun(t *testing.T, n int) (peaks streamPeaks) {
 		}
 		return 1 << 34, 1 << 34, nil
 	}
+	// The planner samples while the decision merge is live. Each open run
+	// retains a 32 KiB reader and one encoded head (at most extsort.MaxRuns,
+	// 64). In a 20k -> 40k probe the live merge grew from 38 to 45 readers:
+	// 11.47 B per added file just for buffers, before heads and span rounding.
+	// Compaction caps this source of the observed ~14.5 B/file growth.
+	// Claim and taint bitmaps still scale in bits per row.
 	p.sample = func() { peaks.emission = max(peaks.emission, memoryHeap()) }
 	run.consume = func(job *BackupJob, err error, index ResultFileIndex) {
 		if err != nil {
@@ -221,15 +227,22 @@ func TestStreamingRunMemory(t *testing.T) {
 	log = slog.New(slog.DiscardHandler)
 	defer func() { log = previous }()
 	small, large := measureStreamingRun(t, 20_000), measureStreamingRun(t, 40_000)
-	check := func(stage string, a, b uint64) {
-		t.Logf("%s HeapInuse %d -> %d (%.2f B per added file)", stage, a, b, (float64(b)-float64(a))/20_000)
-		if a == 0 || b == 0 || b > a+64*20_000 {
-			t.Errorf("%s: missing sample or growth above 64 B/file", stage)
+	compare := func(t *testing.T, small, large streamPeaks, added, limit uint64) {
+		t.Helper()
+		check := func(stage string, a, b uint64) {
+			t.Logf("%s HeapInuse %d -> %d (%.2f B per added file)", stage, a, b, (float64(b)-float64(a))/float64(added))
+			if a == 0 || b == 0 || b > a+limit*added {
+				t.Errorf("%s: missing sample or growth above %d B/file", stage, limit)
+			}
 		}
+		check("walk", small.walk, large.walk)
+		check("join", small.join, large.join)
+		check("emission", small.emission, large.emission)
+		check("result", small.result, large.result)
+		check("closed", small.closed, large.closed)
 	}
-	check("walk", small.walk, large.walk)
-	check("join", small.join, large.join)
-	check("emission", small.emission, large.emission)
-	check("result", small.result, large.result)
-	check("closed", small.closed, large.closed)
+	compare(t, small, large, 20_000, 64)
+	t.Run("40k-80k", func(t *testing.T) {
+		compare(t, large, measureStreamingRun(t, 80_000), 40_000, 24)
+	})
 }

@@ -1,7 +1,7 @@
 /**
- * The Linked Profiles tab's members as its own table, shown while the
- * `device_list_v2` preview is off (feature #13852 W5, #13866). With the
- * preview on the tab mounts the shared device list instead.
+ * The Linked Profiles tab's members as its own table (feature #13852 W5,
+ * #13866). Unreachable now, since the tab mounts the shared device list; goes
+ * in W3b.
  */
 import { Circle } from "lucide-react";
 import { useTranslation } from "react-i18next";

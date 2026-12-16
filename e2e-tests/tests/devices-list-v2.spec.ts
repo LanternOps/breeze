@@ -2,34 +2,23 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import {
-  DEVICE_LIST_PREVIEW_KEY as FEATURE_KEY,
   DEVICES_LIST_TESTID as LIST,
-  PARTNER_OF_TEMPLATE,
   TEMPLATE_AGENT_ID,
   hashParams,
   pinTemplateOrg,
-  removePreviewIfUnused,
   sql,
-  waitForPreviewList,
+  waitForDevicesList,
 } from '../helpers/devicesListPreview';
 
-// Devices list v2 (#13852 W2c): with the per-partner preview `device_list_v2` switched on, /devices
-// mounts the shared ObjectList (testId `devices-list-v2`) instead of the old DeviceList. Filter, sort,
-// page and search live in window.location.hash (C8: filters, q, sort, page, size; unprefixed on
-// /devices) and survive a reload. data-testid selectors only.
-//
-// The preview is switched on by a direct row in partner_feature_previews (the admin API needs a
-// platform-admin session with MFA, which the seeded user does not have). The API caches a partner's
-// grants for 60 s, so the first page load polls until the new list appears.
+// Devices list v2 (#13852 W2c; the default list since W3a4): /devices mounts the shared ObjectList
+// (testId `devices-list-v2`). Filter, sort, page and search live in window.location.hash (C8: filters,
+// q, sort, page, size; unprefixed on /devices) and survive a reload. data-testid selectors only.
 
 const SEED_PREFIX = 'e2e-listv2-';
 const SEED_COUNT = 25;
 
 function seed(): void {
   sql(`
-    INSERT INTO partner_feature_previews (partner_id, feature_key, reason)
-    SELECT (${PARTNER_OF_TEMPLATE}), '${FEATURE_KEY}', 'e2e: devices list v2 spec'
-    ON CONFLICT (partner_id, feature_key) DO NOTHING;
     INSERT INTO devices (id, org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version, status)
     SELECT gen_random_uuid(), t.org_id, t.site_id, '${SEED_PREFIX}' || lpad(n::text, 2, '0'),
       '${SEED_PREFIX}' || lpad(n::text, 2, '0'), 'linux', 'test', 'amd64', '0.117.0', 'offline'
@@ -41,7 +30,6 @@ function seed(): void {
 
 function cleanup(): void {
   sql(`DELETE FROM devices WHERE agent_id LIKE '${SEED_PREFIX}%';`);
-  removePreviewIfUnused();
 }
 
 /** Rows carry `devices-list-v2-table-row-<deviceId>`; the id is data, so match the stable prefix. */
@@ -56,7 +44,7 @@ async function openDevices(page: Page, hash = ''): Promise<void> {
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Devices list v2 (preview device_list_v2)', () => {
+test.describe('Devices list v2 (default list)', () => {
   test.beforeAll(() => {
     seed();
   });
@@ -70,11 +58,9 @@ test.describe('Devices list v2 (preview device_list_v2)', () => {
   });
 
   test('filter, sort, page and search are in the hash and survive a reload', async ({ authedPage: page }) => {
-    // The API caches partner grants for 60 s; reload until the new list mounts.
-    test.setTimeout(150_000);
-    await waitForPreviewList(page);
+    await waitForDevicesList(page);
 
-    // The old list is not mounted with the preview on.
+    // The old list is not mounted by default.
     await expect(page.getByTestId('device-list-table-card')).toHaveCount(0);
 
     // Search: narrows to the seeded rows.

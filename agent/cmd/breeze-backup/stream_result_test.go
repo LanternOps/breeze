@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -206,5 +207,116 @@ func TestBackupCommandDelivery(t *testing.T) {
 				t.Fatalf("missing source in %s", got.Stdout)
 			}
 		})
+	}
+}
+
+// Supply the same one-byte sort budget as TestStreamWholeRun without
+// exporting the backup package's private context key to production callers.
+type spillContext struct{ context.Context }
+
+func (c spillContext) Value(key any) any {
+	if fmt.Sprintf("%T", key) == "backup.spillBudgetKey" {
+		return 1
+	}
+	return c.Context.Value(key)
+}
+
+type commandStore struct {
+	*sessionIDProvider
+	fail  bool
+	syncs int
+}
+
+func (p *commandStore) UploadWithDigest(ctx context.Context, src, key string) (providers.UploadDigest, error) {
+	if p.fail && strings.HasSuffix(key, "/manifest.json") {
+		return providers.UploadDigest{}, errors.New("publish refused")
+	}
+	return p.LocalProvider.UploadWithDigest(ctx, src, key)
+}
+
+func (p *commandStore) Download(key, dst string) error {
+	// Only vault sync reads the published manifest on this fresh run.
+	if key == "snapshots/"+p.id+"/manifest.json" {
+		p.syncs++
+	}
+	return p.LocalProvider.Download(key, dst)
+}
+
+func TestBackupCommandSpilledDelivery(t *testing.T) {
+	defer backup.SetUploadRetryDelaysForTest(0)()
+	root := t.TempDir()
+	for name, data := range map[string]string{"a": "one", "b": "four"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := backupipc.BackupCommandRequest{CommandID: "spill"}
+	run := func(mode string, fail bool) (built builtRunResult, manifest []byte) {
+		t.Setenv("BREEZE_BACKUP_FILE_PASS", mode)
+		synctest.Test(t, func(t *testing.T) {
+			dir := privateStoreTempDir(t)
+			p := &commandStore{sessionIDProvider: &sessionIDProvider{LocalProvider: providers.NewLocalProvider(dir), id: wiringIssuedSnapshotID}, fail: fail}
+			mgr := backup.NewBackupManager(backup.BackupConfig{Provider: p, Paths: []string{root}, StagingDir: t.TempDir()})
+			vault, err := backup.NewVaultManager(backup.VaultConfig{VaultPath: privateStoreTempDir(t)}, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := &vaultManagerRef{}
+			state.Set(vault)
+			delivery := new(runDelivery)
+			ctx := context.WithValue(spillContext{t.Context()}, runResultKey{}, delivery)
+			result := runBackupRunCommand(ctx, req, mgr, state, nil)
+			synctest.Wait()
+			if delivery.built == nil || delivery.built.result != result {
+				t.Fatal("IPC result differs from command result")
+			}
+			built = *delivery.built
+			if fail {
+				if result.Success || !strings.Contains(result.Stderr, "publish refused") || p.syncs != 0 {
+					t.Fatalf("failure: %+v, syncs %d", result, p.syncs)
+				}
+				return
+			}
+			if !result.Success || p.syncs != 1 {
+				t.Fatalf("success: %+v, syncs %d", result, p.syncs)
+			}
+			manifest, err = os.ReadFile(filepath.Join(dir, "snapshots", p.id, "manifest.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+		return
+	}
+	memory, original := run("inmemory", false)
+	got, published := run("", false)
+	run("", true)
+	if len(original) == 0 || !bytes.Equal(original, published) {
+		t.Fatalf("manifest differs: %s vs %s", original, published)
+	}
+	var oracle backup.BackupJob
+	if err := json.Unmarshal([]byte(memory.result.Stdout), &oracle); err != nil {
+		t.Fatal(err)
+	}
+	if oracle.Snapshot == nil || len(oracle.Snapshot.Files) != 2 || oracle.FilesBackedUp != 2 || oracle.BytesBackedUp != 7 || oracle.Snapshot.Size != 7 {
+		t.Fatal(memory.result.Stdout)
+	}
+	var doc struct {
+		ID       string
+		Warning  string
+		Snapshot map[string]json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(got.result.Stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	const warning = "bounded: snapshot file index not sent with the result (2 entries): the result exceeded the in-memory file list bound; the server reads it from the snapshot manifest"
+	if doc.Snapshot == nil || doc.Snapshot["files"] != nil || doc.Warning != warning {
+		t.Errorf("unexpected spill wire result: %s", got.result.Stdout)
+	}
+	// Apply the identical spill bound to the in-memory job. Only the random
+	// job ID varies between bubbles. Compare the complete delivered result.
+	oracle.ID = doc.ID
+	want := (runBuilder{commandID: req.CommandID}).buildBackupRunResult(&oracle, nil, capturedIndex{Count: len(oracle.Snapshot.Files), Spill: true})
+	if got != want {
+		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }

@@ -28,7 +28,9 @@ func Available(dir string) (uint64, uint64, error) {
 }
 
 func IsFull(err error) bool {
-	return errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL)
+	// A quota-limited volume reports ERROR_DISK_QUOTA_EXCEEDED, not ERROR_DISK_FULL.
+	return errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL) ||
+		errors.Is(err, windows.ERROR_DISK_QUOTA_EXCEEDED)
 }
 
 func reparse(fi os.FileInfo) bool {

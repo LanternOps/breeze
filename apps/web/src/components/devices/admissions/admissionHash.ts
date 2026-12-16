@@ -7,7 +7,7 @@
 // filter (ui-coherence rule 5).
 import { GROUP_ADMISSION_STATES, type GroupAdmissionState } from '@breeze/shared';
 import { replaceUrl } from '../../../lib/replaceUrl';
-import { encodeFilterToHash } from '../filterUrl';
+import { devicesListHref } from '../list/devicesHref';
 import { groupReference } from '../deviceGroupMenuData';
 
 export const ADMISSION_HASH_KEY = 'admission';
@@ -59,7 +59,8 @@ export function writeAdmissionStateToHash(state: GroupAdmissionState | null, org
 
 /** The Devices list showing `groupId`'s review list, optionally narrowed to one admission state. */
 export function reviewListHref(groupId: string, state?: GroupAdmissionState): string {
-  const parts = [encodeFilterToHash(groupReference(groupId))];
-  if (state) parts.push(`${ADMISSION_HASH_KEY}=${state}`);
-  return `/devices#${parts.join('&')}`;
+  return devicesListHref({
+    filter: groupReference(groupId),
+    extra: state ? { [ADMISSION_HASH_KEY]: state } : undefined,
+  });
 }
