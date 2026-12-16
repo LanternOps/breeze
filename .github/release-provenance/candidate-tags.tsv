@@ -11,3 +11,4 @@
 v0.121.1-hotfix.1	2600d57eb543d53d2b8f9520aafaeca4064ef74e	#8052/#8050	Surgical US API perf hotfix on v0.121.0 (cherry-picks #8055, #8054); deployed API-only by explicit exception
 v0.121.1-hotfix.2	08f62107ff043eeb32fff6bf938f6e9d1829e2a1	#8053	API perf hotfix 2 on v0.121.1-hotfix.1 (backport of #8128); deployed API+worker only by explicit exception
 v0.130.0-rc.2	4c5bcf7c1d72ee5e46612e7c0992f03025b98d01	release/v0.130.0-rc.2 (#11868)	Release candidate: main at 94e33438d0 plus #11868 (held until checked on a signed build) and its lint and test-seam fixes
+v0.132.2-hotfix.1	5f2f87bfa6594e20374ed7c57584ced0590abca9	release/v0.132.2 (#13031)	Surgical API performance hotfix on v0.132.1: 15 cherry-picks (#13819, #13914, #13929, #13931, #13941, #13946, #13948, #13961, #14061, #14067, #14115, #14149, #14170, #14173, #14208) plus one CI list entry; no agent change
