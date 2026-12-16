@@ -107,10 +107,10 @@ export interface DeviceLiveSource {
 /** Row fields a live event may change in place. */
 type LivePatch = Partial<Pick<DeviceRow, 'status' | 'lastSeenAt' | 'agentVersion'>>;
 
-/** Fields whose change can move a row in or out of the page, or within it. */
 /** Actions that skip rows by status; the page is handed only the rows they apply to. */
 const STATUS_GATED_ACTIONS: ReadonlySet<string> = new Set(['wake', 'maintenance-off']);
 
+/** Fields whose change can move a row in or out of the page, or within it. */
 const STATUS_FIELDS: ReadonlySet<string> = new Set(['status', 'lastSeenAt']);
 const STATUS_SORT_KEYS: ReadonlySet<string> = new Set(['status', 'lastSeen']);
 
