@@ -154,7 +154,7 @@ import { markCommandResultProcessingFailed } from '../services/commandResultProc
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../services/commandTypes';
 import { redactResultAgainstCommandSecrets } from '../services/commandSecretRedaction';
 import { INSTANCE_ID } from '../services/instanceIdentity';
-import { clearAgentPresence, createAgentPresenceHolder, type AgentPresenceHolder } from '../services/agentPresence';
+import { clearAgentPresence, createAgentPresenceHolder, type AgentPresenceClearResult, type AgentPresenceHolder } from '../services/agentPresence';
 import {
   ORPHANED_RESULT_EXPECTATION_TTL_MS,
   consumeOrphanedResultExpectation,
@@ -704,8 +704,21 @@ function evictAgentSocket(agentId: string): void {
   agentSocketEpochs.delete(agentId);
   // Fenced by the evicted connection's own token (#13656 W2a): a newer socket's
   // lease, here or on another process, is never touched.
-  if (evicted?.presence) void evicted.presence.release();
-  else if (evicted) void clearAgentPresence(agentId, evicted.connectionToken);
+  const released = evicted?.presence
+    ? evicted.presence.release()
+    : evicted ? clearAgentPresence(agentId, evicted.connectionToken) : null;
+  released?.catch((err: unknown) => console.error(`[AgentWs] Presence release on evict failed for agent ${agentId}:`, err));
+}
+
+/**
+ * Whether a close may write the device offline, from its presence release
+ * (#13656 W2a). `cleared` and `absent` (the lease expired or was never
+ * written) are the old behaviour. `not_owner`: another connection, here or on
+ * another process, holds the lease and the agent may be online through it.
+ * `error`: Redis could not say; the offline detector ages the device out.
+ */
+function presenceReleaseAllowsOffline(result: AgentPresenceClearResult): boolean {
+  return result === 'cleared' || result === 'absent';
 }
 
 /**
@@ -3345,10 +3358,10 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
   // socket on another process that is older can never take it back.
   const presence = createAgentPresenceHolder(agentId, INSTANCE_ID, connectionToken);
   // Write or refresh this socket's lease. `superseded`: a newer socket for this
-  // agent holds it, so this one closes itself. `error`: nothing changes and
-  // the next pong retries.
+  // agent holds it, so this one closes itself. `error` and `deferred`: nothing
+  // changes and the next pong retries.
   const renewPresence = (ws: WSContext): void => {
-    void presence.renew().then((result) => {
+    presence.renew().then((result) => {
       if (result !== 'superseded' || activeConnections.get(agentId)?.ws !== ws) return;
       console.warn(`[AgentWs] Agent ${agentId} presence lease is held by a newer connection; closing this one`);
       recordAgentWsCredentialClose('superseded');
@@ -3357,7 +3370,7 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
       } catch {
         // Already torn down.
       }
-    });
+    }).catch((err: unknown) => console.error(`[AgentWs] Presence renew failed for agent ${agentId}:`, err));
   };
 
   // Credential lease (#5474, #8838). `credentialValidUntil` is the end of the
@@ -4963,19 +4976,16 @@ onClose: async (_event: unknown, ws: WSContext) => {
         if (agentSocketEpochs.get(agentId) === socketEpoch) {
           agentSocketEpochs.delete(agentId);
         }
-        // #13656 W2a: the device is written offline only when this socket's
-        // own lease was removed. `not_owner`: a newer socket (here or on
-        // another process) holds it, or none does, and the device may be
-        // online elsewhere. `error`: Redis could not answer; the offline
-        // detector ages the device out (jobs/offlineDetector.ts).
+        // #13656 W2a: no offline write while another connection holds the
+        // lease (presenceReleaseAllowsOffline).
         const presenceReleased = presence.release();
         // Tunnels not yet attached by a browser are released if the agent
         // does not reconnect within the grace (routes/tunnelRelayState.ts).
         noteTunnelAgentDisconnected(agentId);
         console.log(`Agent ${agentId} disconnected. Active connections: ${activeConnections.size}`);
         const presenceResult = await presenceReleased;
-        if (presenceResult !== 'cleared') {
-          console.log(`[AgentWs] Agent ${agentId} closed without holding its presence lease (${presenceResult}); not writing it offline`);
+        if (!presenceReleaseAllowsOffline(presenceResult)) {
+          console.log(`[AgentWs] Agent ${agentId}: not writing offline on close (presence ${presenceResult}${presenceResult === 'error' ? '; the offline detector will' : ': another connection holds the lease'})`);
           return;
         }
 
@@ -5058,14 +5068,14 @@ onClose: async (_event: unknown, ws: WSContext) => {
       if (agentSocketEpochs.get(agentId) === socketEpoch) {
         agentSocketEpochs.delete(agentId);
       }
-      // #13656 W2a: as in onClose, the offline write follows only a release
-      // that removed this socket's own lease. A superseded or stale socket's
-      // error (previously written offline unconditionally) writes nothing.
+      // #13656 W2a: as in onClose, no offline write while another connection
+      // holds the lease. A stale socket's error (previously written offline
+      // unconditionally) writes nothing.
       const presenceReleased = presence.release();
       noteTunnelAgentDisconnected(agentId);
-      void presenceReleased.then((presenceResult) => {
-        if (presenceResult !== 'cleared') {
-          console.log(`[AgentWs] Agent ${agentId} errored without holding its presence lease (${presenceResult}); not writing it offline`);
+      presenceReleased.then((presenceResult) => {
+        if (!presenceReleaseAllowsOffline(presenceResult)) {
+          console.log(`[AgentWs] Agent ${agentId}: not writing offline on error (presence ${presenceResult}${presenceResult === 'error' ? '; the offline detector will' : ': another connection holds the lease'})`);
           return;
         }
         // W08 / #9520: same admission gate as onClose.
@@ -5094,6 +5104,8 @@ onClose: async (_event: unknown, ws: WSContext) => {
           console.error(`[AgentWs] Failed to mark agent ${agentId} offline after error:`, err);
           captureException(err instanceof Error ? err : new Error(String(err)));
         }).finally(releaseOfflineWrite);
+      }).catch((err: unknown) => {
+        console.error(`[AgentWs] Presence release failed for agent ${agentId} on error:`, err);
       });
     }
   };

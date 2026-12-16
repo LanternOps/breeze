@@ -321,8 +321,11 @@ vi.mock('../services/partnerTrust', () => ({
 // Defaults are chosen so every OTHER describe block in this file, which never
 // asserts on presence, sees harmless behaviour: renew writes, release clears
 // (so the close and error handlers still write the device offline).
-const { presenceRenewMock, presenceClearMock } = vi.hoisted(() => ({
+const { presenceRenewMock, presenceReleaseMock, presenceClearMock } = vi.hoisted(() => ({
   presenceRenewMock: vi.fn(async (_agentId: string, _lease: { instanceId: string; connectionToken: string }): Promise<string> => 'written'),
+  // The holder's release; distinct from the bare fenced clear, so a lifecycle
+  // path that bypassed the holder (and its call order) would be seen.
+  presenceReleaseMock: vi.fn(async (_agentId: string, _connectionToken: string): Promise<string> => 'cleared'),
   presenceClearMock: vi.fn(async (_agentId: string, _connectionToken: string): Promise<string> => 'cleared'),
 }));
 vi.mock('../services/agentPresence', () => ({
@@ -337,7 +340,7 @@ vi.mock('../services/agentPresence', () => ({
       renew: () => (released ? Promise.resolve('released') : presenceRenewMock(agentId, { instanceId, connectionToken })),
       release: () => {
         released = true;
-        return presenceClearMock(agentId, connectionToken);
+        return presenceReleaseMock(agentId, connectionToken);
       },
     };
   }),
@@ -5120,9 +5123,21 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
     await closeWithOnlineDevice(handlers, ws);
 
-    expect(clearAgentPresence).toHaveBeenCalledWith('agent-p5', token);
+    expect(presenceReleaseMock).toHaveBeenCalledWith('agent-p5', token);
+    expect(clearAgentPresence).not.toHaveBeenCalled(); // through the holder, never around it
     expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5', ['online']);
     expect(isAgentConnected('agent-p5')).toBe(false);
+  });
+
+  it('onClose still writes offline when the lease had already expired (absent: a half-open drop with one process)', async () => {
+    const handlers = createAgentWsHandlers('agent-p5a', agent('agent-p5a'));
+    const ws = wsMock();
+    await handlers.onOpen({}, ws as any);
+    presenceReleaseMock.mockResolvedValueOnce('absent');
+
+    await closeWithOnlineDevice(handlers, ws);
+
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5a', ['online']);
   });
 
   it.each(['not_owner', 'error'] as const)(
@@ -5131,11 +5146,11 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
       const handlers = createAgentWsHandlers(`agent-p5-${answer}`, agent(`agent-p5-${answer}`));
       const ws = wsMock();
       await handlers.onOpen({}, ws as any);
-      presenceClearMock.mockResolvedValueOnce(answer);
+      presenceReleaseMock.mockResolvedValueOnce(answer);
 
       await closeWithOnlineDevice(handlers, ws);
 
-      expect(clearAgentPresence).toHaveBeenCalledTimes(1);
+      expect(presenceReleaseMock).toHaveBeenCalledTimes(1);
       expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
       expect(beginOfflineTransitionMock).not.toHaveBeenCalled();
       // Local state still goes: this process no longer holds a socket.
@@ -5153,6 +5168,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
     await closeWithOnlineDevice(handlers, ws1); // orphan's late close
 
+    expect(presenceReleaseMock).not.toHaveBeenCalled();
     expect(clearAgentPresence).not.toHaveBeenCalled();
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
   });
@@ -5170,15 +5186,16 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     await new Promise((r) => setImmediate(r));
     spy.mockRestore();
 
-    expect(clearAgentPresence).toHaveBeenCalledWith('agent-p7', token);
+    expect(presenceReleaseMock).toHaveBeenCalledWith('agent-p7', token);
+    expect(clearAgentPresence).not.toHaveBeenCalled();
     expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p7', ['online']);
   });
 
-  it('onError does not write offline when the release answers not_owner', async () => {
-    const handlers = createAgentWsHandlers('agent-p7n', agent('agent-p7n'));
+  it.each(['not_owner', 'error'] as const)('onError does not write offline when the release answers %s', async (answer) => {
+    const handlers = createAgentWsHandlers(`agent-p7n-${answer}`, agent(`agent-p7n-${answer}`));
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
-    presenceClearMock.mockResolvedValueOnce('not_owner');
+    presenceReleaseMock.mockResolvedValueOnce(answer);
     transitionDeviceOfflineMock.mockClear();
     vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ status: 'online' }]) as any);
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -5204,6 +5221,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     await new Promise((r) => setImmediate(r));
     spy.mockRestore();
 
+    expect(presenceReleaseMock).not.toHaveBeenCalled();
     expect(clearAgentPresence).not.toHaveBeenCalled();
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
     expect(isAgentConnected('agent-p7o')).toBe(true);
@@ -5222,8 +5240,9 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     await flush();
 
     expect(isAgentConnected('agent-p-evict')).toBe(false);
-    expect(clearAgentPresence).toHaveBeenCalledTimes(1);
-    expect(clearAgentPresence).toHaveBeenCalledWith('agent-p-evict', token);
+    expect(presenceReleaseMock).toHaveBeenCalledTimes(1);
+    expect(presenceReleaseMock).toHaveBeenCalledWith('agent-p-evict', token);
+    expect(clearAgentPresence).not.toHaveBeenCalled();
     // The evicted socket's later pong never re-takes the lease.
     vi.mocked(presenceRenewMock).mockClear();
     await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
@@ -9840,7 +9859,7 @@ describe('W08 admission integration', () => {
     await openThenClose(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
     expect(beginOfflineTransitionMock).toHaveBeenCalledWith('close');
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
-    expect(vi.mocked(clearAgentPresence)).toHaveBeenCalled(); // presence still cleared at once
+    expect(presenceReleaseMock).toHaveBeenCalled(); // presence still cleared at once
   });
 
   it('flips offline at once when admission admits the write, and returns the write slot after it', async () => {
@@ -9879,7 +9898,7 @@ describe('W08 admission integration', () => {
     await openThenError(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
     expect(beginOfflineTransitionMock).toHaveBeenCalledWith('error');
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
-    expect(vi.mocked(clearAgentPresence)).toHaveBeenCalled();
+    expect(presenceReleaseMock).toHaveBeenCalled();
   });
 
   it('onError flips offline at once when admission admits the write, and returns the write slot after it', async () => {

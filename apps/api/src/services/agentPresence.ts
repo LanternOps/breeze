@@ -14,6 +14,11 @@ import { getRedis } from './redis';
 // `superseded`. So an older socket on another process can never take the lease
 // back from a newer one, whatever the order its pongs arrive in. A lease
 // written by a process that predates the epoch has none and counts as epoch 0.
+// Two cases where an epoch's order against the holder's is unknown never
+// displace another socket's lease: an epoch taken after open (the take at open
+// failed, so a socket that opened later may hold a lower one) writes only into
+// an empty key until its first write lands, and an epoch above the counter
+// (the counter was lost, e.g. a flush) answers `superseded`.
 // The live-instance registry (instanceRegistry.ts) is never consulted here: a
 // registry miss does not prove the other process is dead.
 const PRESENCE_KEY_PREFIX = 'agent-presence:';
@@ -33,34 +38,57 @@ export interface FencedAgentPresenceLease extends AgentPresenceLease {
   epoch: number;
 }
 
-/** `superseded`: the key holds a lease with an epoch at least this one's. */
-export type AgentPresenceWriteResult = 'written' | 'superseded' | 'error';
-/** `cleared`: this connection's own lease was removed. Only then is the agent gone. */
-export type AgentPresenceClearResult = 'cleared' | 'not_owner' | 'error';
+/**
+ * `superseded`: another connection's lease is newer (or of unknown order and
+ * this epoch is from a lost counter). `deferred`: an absent-only write found
+ * another connection's lease; nothing changed, retry later.
+ */
+export type AgentPresenceWriteResult = 'written' | 'superseded' | 'deferred' | 'error';
+/**
+ * `cleared`: this connection's lease was removed. `absent`: there was no lease
+ * (it expired, or was never written). `not_owner`: another connection holds
+ * it. `error`: Redis could not answer. The socket lifecycle writes the device
+ * offline on `cleared` and `absent` only: with `not_owner` the agent may be
+ * online through that other connection.
+ */
+export type AgentPresenceClearResult = 'cleared' | 'absent' | 'not_owner' | 'error';
+type WriteMode = 'newer' | 'absent';
 
 // Runs server-side in Redis (ioredis Lua API, not JS eval). Values come in as
 // ARGV, never interpolated into a script. Both keys belong to one agent; Redis
 // runs as a standalone primary (services/remoteWsRedisTopology.ts).
 //
 // KEYS[1] lease, KEYS[2] epoch counter. ARGV: value, token, epoch, lease TTL,
-// counter TTL. 1 = written (or refreshed), 0 = superseded.
+// counter TTL, mode (`newer` | `absent`). 1 = written (or refreshed),
+// 0 = superseded, 2 = deferred (absent-only, another connection holds it).
+// A malformed value is no lease at all (readers treat it so) and is replaced.
 const WRITE_IF_NEWER_LUA = `
+local epoch = tonumber(ARGV[3])
 local raw = redis.call('GET', KEYS[1])
 if raw then
   local ok, lease = pcall(cjson.decode, raw)
   if ok and type(lease) == 'table' and lease.connectionToken ~= ARGV[2] then
+    if ARGV[6] == 'absent' then return 2 end
     local held = tonumber(lease.epoch) or 0
-    if held >= tonumber(ARGV[3]) then return 0 end
+    if held >= epoch then return 0 end
+    local counter = tonumber(redis.call('GET', KEYS[2])) or 0
+    if epoch > counter then return 0 end
   end
 end
 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[4])
-redis.call('PEXPIRE', KEYS[2], ARGV[5])
+local counter = tonumber(redis.call('GET', KEYS[2])) or 0
+if counter < epoch then
+  redis.call('SET', KEYS[2], epoch, 'PX', ARGV[5])
+else
+  redis.call('PEXPIRE', KEYS[2], ARGV[5])
+end
 return 1
 `;
 
 // KEYS[1] epoch counter, KEYS[2] lease. ARGV[1] counter TTL. The counter is
 // raised past the held lease's epoch, so a counter lost while a lease lives
-// (expired, flushed) still hands the next socket a newer epoch.
+// still hands the next socket a newer epoch. (Every lease write also raises
+// the counter to the writer's epoch.)
 const TAKE_EPOCH_LUA = `
 local epoch = redis.call('INCR', KEYS[1])
 local raw = redis.call('GET', KEYS[2])
@@ -78,9 +106,10 @@ redis.call('PEXPIRE', KEYS[1], ARGV[1])
 return epoch
 `;
 
+// 1 = cleared, 2 = absent, 0 = another connection's lease (or a malformed one).
 const DELETE_IF_TOKEN_MATCHES_LUA = `
 local raw = redis.call('GET', KEYS[1])
-if not raw then return 0 end
+if not raw then return 2 end
 local ok, lease = pcall(cjson.decode, raw)
 if not ok or type(lease) ~= 'table' or lease.connectionToken ~= ARGV[1] then return 0 end
 redis.call('DEL', KEYS[1])
@@ -97,6 +126,28 @@ export function agentPresenceEpochKey(agentId: string): string {
 
 function shortId(agentId: string): string {
   return agentId.slice(0, 12);
+}
+
+// During a Redis outage every socket's pong fails; one line per operation per
+// minute, with a count of what was suppressed, keeps the log readable.
+const FAILURE_LOG_INTERVAL_MS = 60_000;
+const failureLog = new Map<string, { at: number; suppressed: number }>();
+
+function warnPresenceFailure(operation: string, agentId: string, err: unknown): void {
+  const now = Date.now();
+  const entry = failureLog.get(operation);
+  if (entry && now - entry.at < FAILURE_LOG_INTERVAL_MS) {
+    entry.suppressed += 1;
+    return;
+  }
+  failureLog.set(operation, { at: now, suppressed: 0 });
+  const more = entry && entry.suppressed > 0 ? ` (${entry.suppressed} more since the last report)` : '';
+  console.warn(`[AgentPresence] ${operation} failed for ${shortId(agentId)}${more}:`, err instanceof Error ? err.message : err);
+}
+
+/** TEST ONLY: forget the failure-log rate limit. */
+export function __resetAgentPresenceFailureLogForTests(): void {
+  failureLog.clear();
 }
 
 /**
@@ -125,18 +176,20 @@ export async function takeAgentPresenceEpoch(agentId: string): Promise<number | 
     const epoch = Number(res);
     return Number.isSafeInteger(epoch) && epoch > 0 ? epoch : null;
   } catch (err) {
-    console.warn(`[AgentPresence] epoch take failed for ${shortId(agentId)}:`, err);
+    warnPresenceFailure('epoch take', agentId, err);
     return null;
   }
 }
 
 /**
  * The one lease write: install or refresh `lease` unless the key holds another
- * connection's lease with an epoch at least `lease.epoch`.
+ * connection's lease with an epoch at least `lease.epoch`. `mode: 'absent'`
+ * writes only into an empty key (or over this connection's own lease).
  */
 export async function writeAgentPresenceFenced(
   agentId: string,
   lease: FencedAgentPresenceLease,
+  mode: WriteMode = 'newer',
 ): Promise<AgentPresenceWriteResult> {
   const redis = getRedis();
   if (!redis) return recordLeaseWrite('error');
@@ -144,11 +197,11 @@ export async function writeAgentPresenceFenced(
     const value = JSON.stringify({ instanceId: lease.instanceId, connectionToken: lease.connectionToken, epoch: lease.epoch });
     const res = await redis.eval(
       WRITE_IF_NEWER_LUA, 2, presenceKey(agentId), agentPresenceEpochKey(agentId),
-      value, lease.connectionToken, String(lease.epoch), String(AGENT_PRESENCE_TTL_MS), String(AGENT_PRESENCE_EPOCH_TTL_MS),
+      value, lease.connectionToken, String(lease.epoch), String(AGENT_PRESENCE_TTL_MS), String(AGENT_PRESENCE_EPOCH_TTL_MS), mode,
     );
-    return recordLeaseWrite(res === 1 ? 'written' : 'superseded');
+    return recordLeaseWrite(res === 1 ? 'written' : res === 2 ? 'deferred' : 'superseded');
   } catch (err) {
-    console.warn(`[AgentPresence] fenced write failed for ${shortId(agentId)}:`, err);
+    warnPresenceFailure('fenced write', agentId, err);
     return recordLeaseWrite('error');
   }
 }
@@ -159,9 +212,9 @@ export async function clearAgentPresence(agentId: string, connectionToken: strin
   if (!redis) return 'error';
   try {
     const res = await redis.eval(DELETE_IF_TOKEN_MATCHES_LUA, 1, presenceKey(agentId), connectionToken);
-    return res === 1 ? 'cleared' : 'not_owner';
+    return res === 1 ? 'cleared' : res === 2 ? 'absent' : 'not_owner';
   } catch (err) {
-    console.warn(`[AgentPresence] clear failed for ${shortId(agentId)}:`, err);
+    warnPresenceFailure('clear', agentId, err);
     return 'error';
   }
 }
@@ -174,7 +227,9 @@ export type AgentPresenceRenewResult = AgentPresenceWriteResult | 'released';
  * and on every pong and heartbeat, and `release()` once from close or error
  * (or the evict path). Calls run one at a time in call order, so a release
  * never overtakes a write still in flight and leaves a closed socket's lease
- * behind. An epoch that could not be taken at open is taken at the next renew.
+ * behind. An epoch that could not be taken at open is taken at the next renew;
+ * such a late epoch may be higher than that of a socket that opened after this
+ * one, so until its first write lands it writes only into an empty key.
  */
 export interface AgentPresenceHolder {
   readonly agentId: string;
@@ -191,6 +246,9 @@ export function createAgentPresenceHolder(
   connectionToken: string,
 ): AgentPresenceHolder {
   let epoch: number | null = null;
+  let lateEpoch = false;
+  let written = false;
+  let renews = 0;
   let released = false;
   let tail: Promise<unknown> = Promise.resolve();
   const serialize = <T>(op: () => Promise<T>): Promise<T> => {
@@ -206,9 +264,17 @@ export function createAgentPresenceHolder(
     },
     renew: () => serialize(async (): Promise<AgentPresenceRenewResult> => {
       if (released) return 'released';
-      epoch ??= await takeAgentPresenceEpoch(agentId);
-      if (epoch === null) return recordLeaseWrite('error');
-      return writeAgentPresenceFenced(agentId, { instanceId, connectionToken, epoch });
+      renews += 1;
+      if (epoch === null) {
+        epoch = await takeAgentPresenceEpoch(agentId);
+        if (epoch === null) return recordLeaseWrite('error');
+        lateEpoch = renews > 1;
+      }
+      const result = await writeAgentPresenceFenced(
+        agentId, { instanceId, connectionToken, epoch }, lateEpoch && !written ? 'absent' : 'newer',
+      );
+      if (result === 'written') written = true;
+      return result;
     }),
     release: () => serialize(async (): Promise<AgentPresenceClearResult> => {
       released = true;
@@ -327,7 +393,7 @@ const leaseWritesTotal: Counter<'result'> =
     labelNames: ['result'],
     registers: [metricsRegistry],
   });
-for (const result of ['written', 'superseded', 'error'] as const) leaseWritesTotal.inc({ result }, 0);
+for (const result of ['written', 'superseded', 'deferred', 'error'] as const) leaseWritesTotal.inc({ result }, 0);
 
 function recordLeaseWrite<R extends AgentPresenceWriteResult>(result: R): R {
   leaseWritesTotal.inc({ result });

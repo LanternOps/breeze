@@ -111,11 +111,12 @@ describe('epoch-fenced lease writes (W2a task 1)', () => {
 
   it('re-acquire succeeds when the key is absent or holds a lower epoch', async () => {
     const agent = agentId('reacquire');
-    const first = { instanceId: A.id, connectionToken: 'tok-1', epoch: 1 };
+    const first = { instanceId: A.id, connectionToken: 'tok-1', epoch: (await A.presence.takeAgentPresenceEpoch(agent))! };
     await expect(A.presence.writeAgentPresenceFenced(agent, first)).resolves.toBe('written');
     expect(await leaseValue(agent)).toEqual(first);
 
-    const second = { instanceId: B.id, connectionToken: 'tok-2', epoch: 2 };
+    const second = { instanceId: B.id, connectionToken: 'tok-2', epoch: (await B.presence.takeAgentPresenceEpoch(agent))! };
+    expect(second.epoch).toBeGreaterThan(first.epoch);
     await expect(B.presence.writeAgentPresenceFenced(agent, second)).resolves.toBe('written');
     expect(await leaseValue(agent)).toEqual(second);
 
@@ -210,6 +211,59 @@ describe('epoch-fenced lease writes (W2a task 1)', () => {
     expect(next.h.epoch).toBeGreaterThan(first.h.epoch!);
   });
 
+  it('a counter lost together with the lease (a flush) never lets the older socket displace the newer', async () => {
+    const agent = agentId('flush');
+    // Earlier sockets for this agent have raised the counter.
+    await redisA.getRedis()!.set(A.presence.agentPresenceEpochKey(agent), 5);
+    const older = holder(A, agent);
+    await expect(older.h.renew()).resolves.toBe('written');
+    await redisA.getRedis()!.del(presenceKey(agent), A.presence.agentPresenceEpochKey(agent));
+
+    const newer = holder(B, agent);
+    await expect(newer.h.renew()).resolves.toBe('written');
+    // The restarted counter hands the newer socket a LOWER epoch than the older one's.
+    expect(newer.h.epoch).toBeLessThan(older.h.epoch!);
+    // The older socket's cached epoch is above the restarted counter: order unknown, so it yields.
+    await expect(older.h.renew()).resolves.toBe('superseded');
+    expect((await leaseValue(agent))?.connectionToken).toBe(newer.token);
+    await expect(newer.h.renew()).resolves.toBe('written');
+  });
+
+  it('a lone socket that survived a flush takes its lease back and restores the counter', async () => {
+    const agent = agentId('flush-alone');
+    const socket = holder(A, agent);
+    await expect(socket.h.renew()).resolves.toBe('written');
+    await redisA.getRedis()!.del(presenceKey(agent), A.presence.agentPresenceEpochKey(agent));
+
+    await expect(socket.h.renew()).resolves.toBe('written');
+    const next = holder(B, agent);
+    await expect(next.h.renew()).resolves.toBe('written');
+    expect(next.h.epoch).toBeGreaterThan(socket.h.epoch!);
+  });
+
+  it('an epoch taken after open never displaces a lease another socket holds, and takes an empty key', async () => {
+    const agent = agentId('late-epoch');
+    // `late` opened first, but its epoch could not be taken at open.
+    const late = holder(A, agent);
+    const spy = failNextEvals(A, 1);
+    await expect(late.h.renew()).resolves.toBe('error');
+    spy.mockRestore();
+    // A socket that opened after it holds the lease.
+    const later = holder(B, agent);
+    await expect(later.h.renew()).resolves.toBe('written');
+
+    // Its late epoch is higher, but its order is unknown: it does not displace, and does not close.
+    await expect(late.h.renew()).resolves.toBe('deferred');
+    expect(late.h.epoch).toBeGreaterThan(later.h.epoch!);
+    expect((await leaseValue(agent))?.connectionToken).toBe(later.token);
+    await expect(later.h.renew()).resolves.toBe('written');
+
+    // Once the key is empty (the other socket closed), it takes it.
+    await expect(later.h.release()).resolves.toBe('cleared');
+    await expect(late.h.renew()).resolves.toBe('written');
+    expect((await leaseValue(agent))?.connectionToken).toBe(late.token);
+  });
+
   it('clearAgentPresenceUnfenced no longer exists', async () => {
     const mod = await import('../../services/agentPresence');
     expect('clearAgentPresenceUnfenced' in mod).toBe(false);
@@ -243,6 +297,30 @@ describe('fenced close side effects (W2a task 1b)', () => {
 
     await expect(onB.h.release()).resolves.toBe('cleared');
     expect(await leaseValue(agent)).toBeNull();
+  });
+
+  it('a close after this socket\'s lease expired still writes offline (absent: the single-process half-open case)', async () => {
+    const agent = agentId('close-expired');
+    const socket = holder(A, agent);
+    await expect(socket.h.renew()).resolves.toBe('written');
+    // The lease (90 s) lapsed before the close ran (pong timeout plus the close handshake timeout).
+    await redisA.getRedis()!.del(presenceKey(agent));
+    await expect(socket.h.release()).resolves.toBe('absent');
+  });
+
+  it('an older socket that still holds the lease while the newer socket\'s first write failed clears it (the newer one re-takes it at its next pong)', async () => {
+    const agent = agentId('close-before-newer-write');
+    const older = holder(A, agent);
+    await expect(older.h.renew()).resolves.toBe('written');
+    const newer = holder(B, agent);
+    const spy = failNextEvals(B, 1, 1);
+    await expect(newer.h.renew()).resolves.toBe('error');
+    spy.mockRestore();
+
+    // Redis still names the older socket, so its close is a normal last close.
+    await expect(older.h.release()).resolves.toBe('cleared');
+    await expect(newer.h.renew()).resolves.toBe('written');
+    expect((await leaseValue(agent))?.connectionToken).toBe(newer.token);
   });
 
   it('a close during a Redis outage leaves the offline flip to the offline detector', async () => {
@@ -307,21 +385,26 @@ describe('live-instance registry (W2a task 2)', () => {
     // The gauge follows the verdict (instanceRegistry.test.ts pins that).
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+    const t0 = Date.now();
+    const past = t0 + A.registry.UNSUPPORTED_TOPOLOGY_GRACE_MS;
     await register(A);
-    await expect(A.registry.checkInstanceTopology()).resolves.toBe('supported');
+    await expect(A.registry.checkInstanceTopology(t0)).resolves.toBe('supported');
 
     await register(B);
-    await expect(A.registry.checkInstanceTopology()).resolves.toBe('unsupported');
-    await expect(A.registry.checkInstanceTopology()).resolves.toBe('unsupported');
+    // Inside the grace a second record may be a crashed predecessor's key.
+    await expect(A.registry.checkInstanceTopology(t0)).resolves.toBe('overlap');
+    await expect(A.registry.checkInstanceTopology(past)).resolves.toBe('unsupported');
+    await expect(A.registry.checkInstanceTopology(past + 10_000)).resolves.toBe('unsupported');
     // B sees the same registry.
-    await expect(B.registry.checkInstanceTopology()).resolves.toBe('unsupported');
+    await expect(B.registry.checkInstanceTopology(t0)).resolves.toBe('overlap');
+    await expect(B.registry.checkInstanceTopology(past)).resolves.toBe('unsupported');
     const topologyLogs = errors.mock.calls.filter((args) => String(args[0]).includes('unsupported topology'));
     // Once per process: A logged once, B once.
     expect(topologyLogs).toHaveLength(2);
 
     // Back to one all-role process: the verdict clears.
     await redisA.getRedis()!.del(A.registry.instanceOwnerKey(B.id));
-    await expect(A.registry.checkInstanceTopology()).resolves.toBe('supported');
+    await expect(A.registry.checkInstanceTopology(past + 20_000)).resolves.toBe('supported');
   });
 
   it('an api-role process beside one all-role process is a supported topology', async () => {

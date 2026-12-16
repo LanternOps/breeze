@@ -38,6 +38,13 @@ export const UNSUPPORTED_TOPOLOGY_METRIC = 'breeze_api_unsupported_topology';
 export const LIVE_INSTANCES_METRIC = 'breeze_api_live_instances';
 /** How often {@link startInstanceRegistry} re-reads the topology: the shard refresh interval. */
 export const INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS = 10_000;
+/**
+ * How long two live `all` records must overlap before the topology counts as
+ * unsupported: longer than the owner key's 30 s TTL plus one refresh, so the
+ * key a crashed process left behind has expired by then (a restart gets a new
+ * instance id and briefly sees its predecessor).
+ */
+export const UNSUPPORTED_TOPOLOGY_GRACE_MS = 40_000;
 
 /** Captured once per process. */
 const PROCESS_STARTED_AT = new Date().toISOString();
@@ -127,8 +134,12 @@ export async function listLiveInstances(): Promise<InstanceRecord[]> {
     else gone.push(id);
   });
   // A live instance pruned here by a race with its own lapse re-adds itself
-  // on its next refresh.
-  if (gone.length > 0) await redis.srem(INSTANCE_INDEX_KEY, ...gone);
+  // on its next refresh. A failed prune is retried by the next listing.
+  if (gone.length > 0) {
+    await redis.srem(INSTANCE_INDEX_KEY, ...gone).catch((err: unknown) => {
+      console.warn('[instanceRegistry] pruning expired instances failed:', err instanceof Error ? err.message : err);
+    });
+  }
   return live;
 }
 
@@ -157,16 +168,22 @@ unsupportedTopology.set(0);
 
 let unsupportedTopologyLogged = false;
 let registryReadFailing = false;
+let overlapSince: number | null = null;
 
-export type InstanceTopology = 'supported' | 'unsupported' | 'unknown';
+/**
+ * `overlap`: more than one live `all` record, not yet for longer than
+ * {@link UNSUPPORTED_TOPOLOGY_GRACE_MS}. `unknown`: the registry could not be read.
+ */
+export type InstanceTopology = 'supported' | 'overlap' | 'unsupported' | 'unknown';
 
 /**
  * Read the registry and publish the topology. More than one live `all`
  * process multiplies the global loops (topology, retention, event dispatch),
- * which run in every `all` process: the gauge goes to 1 and one error line is
- * logged per episode. A failed read changes nothing and answers `unknown`.
+ * which run in every `all` process: once that has lasted past the grace, the
+ * gauge goes to 1 and one error line is logged per episode. A failed read
+ * changes nothing and answers `unknown`.
  */
-export async function checkInstanceTopology(): Promise<InstanceTopology> {
+export async function checkInstanceTopology(now: number = Date.now()): Promise<InstanceTopology> {
   let live: InstanceRecord[];
   try {
     live = await listLiveInstances();
@@ -177,6 +194,7 @@ export async function checkInstanceTopology(): Promise<InstanceTopology> {
     }
     return 'unknown';
   }
+  if (registryReadFailing) console.warn('[instanceRegistry] the registry can be read again; topology checks resumed');
   registryReadFailing = false;
   const byRole = new Map<string, number>();
   for (const instance of live) {
@@ -188,6 +206,8 @@ export async function checkInstanceTopology(): Promise<InstanceTopology> {
 
   const allRole = live.filter((instance) => instance.role === 'all');
   if (allRole.length > 1) {
+    overlapSince ??= now;
+    if (now - overlapSince < UNSUPPORTED_TOPOLOGY_GRACE_MS) return 'overlap';
     unsupportedTopology.set(1);
     if (!unsupportedTopologyLogged) {
       unsupportedTopologyLogged = true;
@@ -198,6 +218,7 @@ export async function checkInstanceTopology(): Promise<InstanceTopology> {
     }
     return 'unsupported';
   }
+  overlapSince = null;
   unsupportedTopology.set(0);
   unsupportedTopologyLogged = false;
   return 'supported';

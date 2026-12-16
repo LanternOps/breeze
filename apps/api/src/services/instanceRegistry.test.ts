@@ -17,6 +17,7 @@ import { relayShardOwnerKey } from './agentCommandRelay';
 import {
   INSTANCE_INDEX_KEY,
   INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS,
+  UNSUPPORTED_TOPOLOGY_GRACE_MS,
   UNSUPPORTED_TOPOLOGY_METRIC,
   checkInstanceTopology,
   encodeInstanceRecord,
@@ -44,6 +45,8 @@ describe('instanceRegistry', () => {
     expect(instanceOwnerKey('abc')).toBe(relayShardOwnerKey('abc'));
     expect(INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS).toBe(RELAY_SHARD_REFRESH_INTERVAL_MS);
     expect(RELAY_SHARD_OWNER_TTL_MS).toBe(30_000);
+    // A crashed predecessor's key expires inside the grace.
+    expect(UNSUPPORTED_TOPOLOGY_GRACE_MS).toBeGreaterThanOrEqual(RELAY_SHARD_OWNER_TTL_MS + RELAY_SHARD_REFRESH_INTERVAL_MS);
   });
 
   it('encodes this process: token, instance, role, version, startedAt and a null slot', () => {
@@ -87,27 +90,44 @@ describe('instanceRegistry', () => {
     expect(redisMock.srem).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'b');
   });
 
+  it('a failed prune does not fail the listing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redisMock.smembers.mockResolvedValueOnce(['a', 'b']);
+    redisMock.mget.mockResolvedValueOnce([record('all'), null]);
+    redisMock.srem.mockRejectedValueOnce(new Error('down') as never);
+    await expect(listLiveInstances()).resolves.toHaveLength(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('flags a second live all-role process once per episode; a failed read changes nothing', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t0 = 1_000_000;
     redisMock.smembers.mockResolvedValue(['a', 'b']);
     redisMock.mget.mockResolvedValue([record('all'), record('all')]);
-    await expect(checkInstanceTopology()).resolves.toBe('unsupported');
-    await checkInstanceTopology();
+    // Inside the grace: a restarted process briefly sees its crashed predecessor.
+    await expect(checkInstanceTopology(t0)).resolves.toBe('overlap');
+    await expect(checkInstanceTopology(t0 + UNSUPPORTED_TOPOLOGY_GRACE_MS - 1)).resolves.toBe('overlap');
+    expect(await gaugeValue()).toBe(0);
+    expect(error).not.toHaveBeenCalled();
+    await expect(checkInstanceTopology(t0 + UNSUPPORTED_TOPOLOGY_GRACE_MS)).resolves.toBe('unsupported');
+    await checkInstanceTopology(t0 + UNSUPPORTED_TOPOLOGY_GRACE_MS + 10_000);
     expect(await gaugeValue()).toBe(1);
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0]![0])).toContain('unsupported topology');
 
     redisMock.smembers.mockRejectedValueOnce(new Error('down') as never);
-    await expect(checkInstanceTopology()).resolves.toBe('unknown');
+    await expect(checkInstanceTopology(t0 + 60_000)).resolves.toBe('unknown');
     expect(await gaugeValue()).toBe(1);
 
     redisMock.mget.mockResolvedValue([record('all'), record('api')]);
-    await checkInstanceTopology();
+    await expect(checkInstanceTopology(t0 + 70_000)).resolves.toBe('supported');
     expect(await gaugeValue()).toBe(0);
-    // A new episode logs again.
+    // A new episode starts its own grace, then logs again.
     redisMock.mget.mockResolvedValue([record('all'), record('all')]);
-    await checkInstanceTopology();
+    await expect(checkInstanceTopology(t0 + 80_000)).resolves.toBe('overlap');
+    await expect(checkInstanceTopology(t0 + 80_000 + UNSUPPORTED_TOPOLOGY_GRACE_MS)).resolves.toBe('unsupported');
     expect(error).toHaveBeenCalledTimes(2);
     error.mockRestore();
     warn.mockRestore();
