@@ -117,6 +117,16 @@ export const LIST_COUNT_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9]{0,31}$/;
  * `POST /devices/query/counts` (feature #13852): the list's query and the
  * counts to read over it. Each count's filter is bounded as the list's own
  * (`checkListFilterBounds`) and ANDed beside it, never nested in it.
+ *
+ * `query` is the list's whole query and is validated as the list validates it,
+ * but its `page`, `pageSize`, `sort`, `fields` and `includeTotal` do not change
+ * any count. A counts request and a list request are separate reads: a page
+ * read beside it may see a different moment.
+ *
+ * The API adds what one statement of every count needs: each count with the
+ * query's filter must itself be a filter the list takes, and the query's
+ * filter and every count's together hold at most 64 conditions and 2,000
+ * operand values (`services/deviceListQuery/counts.ts`).
  */
 export const deviceListCountsSchema = z
   .object({

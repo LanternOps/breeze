@@ -173,3 +173,66 @@ describe('compileDeviceListFilter with conditions that share a read', () => {
       .toThrow(expect.objectContaining({ status: 400, details: { path: ['filter', 'conditions', 1, 'conditions', 1] } }));
   });
 });
+
+describe('validateDeviceListFilter: operand shape', () => {
+  const leaf = (field: string, operator: string, value?: unknown) =>
+    group([(value === undefined ? { field, operator } : { field, operator, value })] as FilterConditionGroup['conditions']);
+
+  it.each([
+    ['a scalar for in', leaf('hostname', 'in', 'x')],
+    ['a scalar for notIn', leaf('osType', 'notIn', 'windows')],
+    ['a scalar for hasAny', leaf('tags', 'hasAny', 'x')],
+    ['a scalar for hasAll', leaf('tags', 'hasAll', 'x')],
+    ['a scalar for a software list', leaf('software.installed', 'in', 'chrome')],
+    ['an array for equals', leaf('hostname', 'equals', ['a', 'b'])],
+    ['an array for contains', leaf('hostname', 'contains', ['a'])],
+    ['an array for greaterThan', leaf('metrics.cpuPercent', 'greaterThan', [1, 2])],
+    ['an array for before', leaf('lastSeenAt', 'before', ['2026-01-01'])],
+    ['a range for equals', leaf('metrics.cpuPercent', 'equals', { from: 1, to: 2 })],
+    ['a number for matches', leaf('hostname', 'matches', 5)],
+    ['a scalar for between', leaf('metrics.cpuPercent', 'between', 5)],
+    ['a scalar for withinLast', leaf('lastSeenAt', 'withinLast', 5)],
+    ['a scalar for notWithinLast', leaf('lastSeenAt', 'notWithinLast', '7 days')],
+    ['a missing value for equals', leaf('hostname', 'equals')],
+    ['a missing value for in', leaf('hostname', 'in')],
+    ['a missing value for between', leaf('metrics.cpuPercent', 'between')],
+    ['a missing value for withinLast', leaf('lastSeenAt', 'withinLast')],
+    ['a list for a yes/no field', leaf('patches.pending', 'equals', ['yes'])],
+  ])('%s is 400 at the value', (_name, filter) => {
+    expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({
+      status: 400,
+      errorCode: 'INVALID_LIST_QUERY',
+      details: { path: ['filter', 'conditions', 0, 'value'] },
+    }));
+  });
+
+  it.each([
+    ['in with a list', leaf('hostname', 'in', ['a', 'b'])],
+    ['in with an empty list', leaf('hostname', 'in', [])],
+    ['hasAny with a list', leaf('tags', 'hasAny', ['x'])],
+    ['equals with a string', leaf('hostname', 'equals', 'a')],
+    ['equals with a number', leaf('metrics.cpuPercent', 'equals', 5)],
+    ['before with a date string', leaf('lastSeenAt', 'before', '2026-01-01')],
+    ['before with a date', leaf('lastSeenAt', 'before', new Date('2026-01-01'))],
+    ['between with numbers', leaf('metrics.cpuPercent', 'between', { from: 1, to: 90 })],
+    ['between with dates', leaf('lastSeenAt', 'between', { from: new Date('2026-01-01'), to: new Date('2026-02-01') })],
+    ['withinLast with an amount and unit', leaf('lastSeenAt', 'withinLast', { amount: 7, unit: 'days' })],
+    ['isNull with no value', leaf('hostname', 'isNull')],
+    ['isEmpty with no value', leaf('tags', 'isEmpty')],
+    ['a yes/no field with no value', leaf('patches.pending', 'equals')],
+    ['a yes/no field with yes', leaf('patches.pending', 'equals', 'yes')],
+    ['software.version with its name and version', leaf('software.version', 'below', { name: 'Chrome', version: '120' })],
+  ])('%s passes', (_name, filter) => {
+    expect(() => validateDeviceListFilter(filter)).not.toThrow();
+  });
+
+  it('a condition nested in an OR names its own path', () => {
+    const filter = group([
+      { field: 'hostname', operator: 'equals', value: 'a' },
+      group([{ field: 'hostname', operator: 'in', value: 'x' }] as FilterConditionGroup['conditions'], 'OR'),
+    ] as FilterConditionGroup['conditions']);
+    expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({
+      details: { path: ['filter', 'conditions', 1, 'conditions', 0, 'value'] },
+    }));
+  });
+});

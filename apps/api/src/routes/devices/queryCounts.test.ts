@@ -46,7 +46,14 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
 });
 
 /** Every statement the counts read sent (JIT off excluded), rendered, and the row it answers with. */
-const reads = vi.hoisted(() => ({ statements: [] as string[], row: {} as Record<string, unknown> }));
+const reads = vi.hoisted(() => ({
+  statements: [] as string[],
+  /** The bound parameters of each statement, in order. */
+  params: [] as number[],
+  row: {} as Record<string, unknown>,
+  /** A SQLSTATE the counts read fails with. */
+  failWith: null as string | null,
+}));
 
 vi.mock('../../services/filterEngine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/filterEngine')>();
@@ -57,6 +64,8 @@ vi.mock('../../services/filterEngine', async (importOriginal) => {
         const text = new PgDialect().sqlToQuery(query).sql;
         if (text.includes("set_config('jit'")) return [];
         reads.statements.push(text);
+        reads.params.push(new PgDialect().sqlToQuery(query).params.length);
+        if (reads.failWith) throw Object.assign(new Error('invalid input syntax'), { code: reads.failWith });
         return [reads.row];
       },
     })),
@@ -84,7 +93,9 @@ const post = (body: unknown) => app.request('/devices/query/counts', {
 
 beforeEach(() => {
   reads.statements.length = 0;
+  reads.params.length = 0;
   reads.row = {};
+  reads.failWith = null;
   gates.denyPermission = false;
 });
 
@@ -126,10 +137,46 @@ describe('POST /devices/query/counts', () => {
     expect(statement).toContain('onedrive_device_state');
   });
 
-  it('a missing count reads as 0, never as a missing key', async () => {
-    reads.row = {};
+  it('an answer without a count\'s column is a fault of ours, never a 0', async () => {
+    reads.row = { count_0: 4 };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await post({ query: QUERY, counts: [{ key: 'total' }, { key: 'other' }] });
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('"counts"');
+    error.mockRestore();
+  });
+
+  it('a value the database refuses while counting is 400 with an empty path: its filter cannot be named', async () => {
+    reads.failWith = '22P02';
     const res = await post({ query: QUERY, counts: [{ key: 'total' }] });
-    expect(await res.json()).toMatchObject({ counts: { total: 0 } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: [] } });
+  });
+
+  it('a refusal of the base filter names it under query: semantic and schema alike', async () => {
+    const semantic = await post({ query: { ...QUERY, filter: where({ field: 'nope', operator: 'equals', value: 'x' }) }, counts: [{ key: 'total' }] });
+    expect(semantic.status).toBe(400);
+    expect(await semantic.json()).toMatchObject({ details: { path: ['query', 'filter', 'conditions', 0, 'field'] } });
+
+    const shape = await post({ query: { ...QUERY, filter: where({ field: 'hostname', operator: 'in', value: 'x' }) }, counts: [{ key: 'total' }] });
+    expect(shape.status).toBe(400);
+    expect(await shape.json()).toMatchObject({ details: { path: ['query', 'filter', 'conditions', 0, 'value'] } });
+
+    const schema = await post({ query: { ...QUERY, filter: where({ field: 'hostname', operator: 'nope', value: 'x' }) }, counts: [{ key: 'total' }] });
+    expect(schema.status).toBe(400);
+    expect((await schema.json() as { details: { path: unknown[] } }).details.path.slice(0, 2)).toEqual(['query', 'filter']);
+
+    const sort = await post({ query: { ...QUERY, class: 'all', sort: { key: 'cpu', dir: 'asc' } }, counts: [{ key: 'total' }] });
+    expect(sort.status).toBe(400);
+    expect(await sort.json()).toMatchObject({ details: { path: ['query', 'sort', 'key'] } });
+    expect(reads.statements).toHaveLength(0);
+  });
+
+  it('a count\'s operand of the wrong shape is 400 at that count\'s value, before any statement', async () => {
+    const res = await post({ query: QUERY, counts: [{ key: 'x', filter: where({ field: 'hostname', operator: 'in', value: 'x' }) }] });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['counts', 0, 'filter', 'conditions', 0, 'value'] } });
+    expect(reads.statements).toHaveLength(0);
   });
 
   it('a body that is not JSON, no count, over 8 counts, a duplicate or malformed key is 400 before any statement', async () => {
@@ -191,5 +238,71 @@ describe('POST /devices/query/counts', () => {
     expect(statement).toMatch(/from "discovered_assets"/i);
     expect(statement).toMatch(/from "manual_assets"/i);
     expect(statement).toContain('sum(per_class.count_0)');
+  });
+
+  describe('every count is a list query: base AND count within the list\'s own bounds', () => {
+    const leaves = (n: number, prefix = 'h') => Array.from({ length: n }, (_, i) => ({ field: 'hostname', operator: 'equals', value: `${prefix}${i}` }));
+
+    it('a 20-leaf base and a one-leaf count is 400 at that count', async () => {
+      const res = await post({ query: { ...QUERY, include: undefined, filter: where(...leaves(20)) }, counts: [{ key: 'total' }, { key: 'one', filter: where(...leaves(1, 'c')) }] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['counts', 1, 'filter'] } });
+      expect(reads.statements).toHaveLength(0);
+    });
+
+    it('a 19-leaf base and a one-leaf count passes', async () => {
+      reads.row = { count_0: 0 };
+      const res = await post({ query: { ...QUERY, include: undefined, filter: where(...leaves(19)) }, counts: [{ key: 'one', filter: where(...leaves(1, 'c')) }] });
+      expect(res.status).toBe(200);
+    });
+
+    it('a count nested one level deeper than the list allows beside the base is 400', async () => {
+      const deep = { operator: 'OR', conditions: [{ operator: 'AND', conditions: [{ operator: 'OR', conditions: leaves(1) }] }] };
+      const res = await post({ query: { ...QUERY, include: undefined, filter: where(...leaves(1)) }, counts: [{ key: 'deep', filter: deep }] });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ details: { path: ['counts', 0, 'filter'] } });
+    });
+  });
+
+  describe('one budget over the base filter and every count', () => {
+    const LIMIT_CONDITIONS = 64;
+    const LIMIT_VALUES = 2000;
+    const eq = (i: number) => ({ field: 'hostname', operator: 'equals', value: `h${i}` });
+    const list = (n: number, tag: string) => ({ field: 'hostname', operator: 'in', value: Array.from({ length: n }, (_, i) => `${tag}-${i}`) });
+    const ALL = { ...QUERY, class: 'all', include: undefined };
+
+    /** `base` leaves on the query, then 8 counts sharing `perCount` leaves as evenly as it splits. */
+    function request(baseLeaves: unknown[], countLeaves: unknown[][]) {
+      return { query: { ...ALL, filter: where(...baseLeaves) }, counts: countLeaves.map((c, i) => ({ key: `k${i}`, filter: where(...c) })) };
+    }
+
+    it(`${LIMIT_CONDITIONS} conditions in all passes with class all; ${LIMIT_CONDITIONS + 1} is 400`, async () => {
+      // 8 on the base, 7 on each of 8 counts: 64.
+      const base = Array.from({ length: 8 }, (_, i) => eq(i));
+      const counts = Array.from({ length: 8 }, (_, c) => Array.from({ length: 7 }, (_, i) => eq(100 + c * 10 + i)));
+      reads.row = Object.fromEntries(counts.map((_, i) => [`count_${i}`, 0]));
+      expect((await post(request(base, counts))).status).toBe(200);
+
+      const over = await post(request([...base, eq(99)], counts));
+      expect(over.status).toBe(400);
+      expect(await over.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['counts'] }, error: expect.stringMatching(/64 conditions/) });
+    });
+
+    it(`${LIMIT_VALUES} operand values in all passes with class all, far below the driver's parameter limit; ${LIMIT_VALUES + 1} is 400`, async () => {
+      // The base holds 500 values; 3 counts hold 500 each, and 5 more hold one condition each:
+      // 2000 values with the 5 single ones taking 5, so the last list is 495.
+      const base = [list(500, 'b')];
+      const counts = [[list(500, 'c0')], [list(500, 'c1')], [list(495, 'c2')], ...Array.from({ length: 5 }, (_, i) => [eq(i)])];
+      reads.row = Object.fromEntries(counts.map((_, i) => [`count_${i}`, 0]));
+      const res = await post(request(base, counts));
+      expect(res.status).toBe(200);
+      // Each filter is compiled once per class: three times here. Still under a quarter of 65,534.
+      expect(reads.params[0]).toBeGreaterThan(3 * 2000);
+      expect(reads.params[0]).toBeLessThan(16_384);
+
+      const over = await post(request(base, [[list(500, 'c0')], [list(500, 'c1')], [list(496, 'c2')], ...Array.from({ length: 5 }, (_, i) => [eq(i)])]));
+      expect(over.status).toBe(400);
+      expect(await over.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['counts'] }, error: expect.stringMatching(/2,?000 values/) });
+    });
   });
 });

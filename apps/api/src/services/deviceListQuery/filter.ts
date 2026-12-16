@@ -57,7 +57,72 @@ export function validateDeviceListFilter(
     // preview routes run before they evaluate a filter.
     const { valid, errors } = validateFilter(node);
     if (!valid) throw invalidListQuery(errors[0] ?? 'Invalid filter condition', path);
+    const shape = operandShapeError(node);
+    if (shape) throw invalidListQuery(shape, [...path, 'value']);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Operand shape
+// ---------------------------------------------------------------------------
+
+/** Operators that take a list of values. */
+const LIST_OPERATORS = new Set(['in', 'notIn', 'hasAny', 'hasAll']);
+/** Operators that read no value. */
+const NO_VALUE_OPERATORS = new Set(['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty']);
+/** Operators that take `{ amount, unit }`. */
+const RELATIVE_OPERATORS = new Set(['withinLast', 'notWithinLast']);
+const TIME_UNITS = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
+/**
+ * Yes/no fields whose value only chooses the polarity (`buildConditionSQL`):
+ * no value, true/false or yes/no. No value reads as yes.
+ */
+const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing']);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
+/** One value: a string, a finite number, a boolean, or a date (the shared schema turns some date inputs into one). */
+const isSingle = (value: unknown): boolean =>
+  typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+  || (value instanceof Date && !Number.isNaN(value.getTime()));
+
+/**
+ * Why the condition's operand does not have the shape its operator takes, or
+ * null. The list, targets, export and counts all validate here, so each
+ * answers 400 at the condition's `value`. This holds only list requests: the
+ * shared compiler (`filterEngine.ts`) also compiles stored filters (device
+ * groups, saved filters, alert and automation targeting), and is unchanged.
+ *
+ * Checked, per operator (a catalog or custom field; a projection field checks
+ * its own operands when it compiles):
+ * - `isNull`, `isNotNull`, `isEmpty`, `isNotEmpty`: any value, unread.
+ * - `in`, `notIn`, `hasAny`, `hasAll`: a list (empty allowed).
+ * - `between`: `{ from, to }`, each one value.
+ * - `withinLast`, `notWithinLast`: `{ amount, unit }`, amount a positive number.
+ * - `matches`: a string.
+ * - every other operator: one value (not a list, an object or nothing).
+ * - `software.version` takes `{ name, version }` (`validateFilter` checks it);
+ *   the yes/no fields above take no value, or one.
+ */
+export function operandShapeError(condition: FilterCondition): string | null {
+  const { field, operator, value } = condition as { field: string; operator: string; value?: unknown };
+  if (NO_VALUE_OPERATORS.has(operator) || field === 'software.version') return null;
+  if (POLARITY_FIELDS.has(field)) {
+    return value === undefined || isSingle(value) ? null : `${field} takes true or false, or no value`;
+  }
+  if (LIST_OPERATORS.has(operator)) {
+    return Array.isArray(value) ? null : `The ${operator} operator takes a list of values`;
+  }
+  if (operator === 'between') {
+    return isRecord(value) && isSingle(value.from) && isSingle(value.to) ? null : 'The between operator takes { from, to }';
+  }
+  if (RELATIVE_OPERATORS.has(operator)) {
+    const ok = isRecord(value) && typeof value.amount === 'number' && Number.isFinite(value.amount) && value.amount > 0
+      && typeof value.unit === 'string' && TIME_UNITS.has(value.unit);
+    return ok ? null : `The ${operator} operator takes { amount, unit }`;
+  }
+  if (operator === 'matches') return typeof value === 'string' ? null : 'The matches operator takes a string';
+  return isSingle(value) ? null : `The ${operator} operator takes one value`;
 }
 
 /**
