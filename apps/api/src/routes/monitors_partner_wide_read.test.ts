@@ -76,9 +76,11 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 vi.mock('../services/redis', () => ({ isRedisAvailable: vi.fn().mockReturnValue(true) }));
-vi.mock('../routes/agentWs', () => ({
-  sendCommandToAgent: vi.fn().mockReturnValue(true),
-  isAgentConnected: vi.fn().mockReturnValue(true),
+vi.mock('../services/agentRouting', () => ({
+  dispatch: vi.fn().mockResolvedValue({ status: 'sent', via: 'local' }),
+  isOnline: vi.fn().mockResolvedValue(true),
+  dispatchDisposition: (o: { status: string }) =>
+    o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered',
 }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../jobs/monitorWorker', () => ({ enqueueMonitorCheck: vi.fn() }));

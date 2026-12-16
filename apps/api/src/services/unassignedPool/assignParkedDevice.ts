@@ -55,7 +55,7 @@ import { isDeviceUninstallDraining } from '../deviceUninstallDrain';
 import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
 import { invalidateOrgDeviceCount } from '../agentOrgRateLimit';
 import { getRedis } from '../redis';
-import { disconnectAgent } from '../../routes/agentWs';
+import { disconnect } from '../agentRouting';
 import { raiseDeviceIdentityCollisionAlert } from '../deviceIdentityCollisionAlert';
 import { writeAuditEvent, type RequestLike } from '../auditEvents';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
@@ -508,9 +508,9 @@ function afterCommit(
     });
   });
   // The agent reconnects and authenticates as an ordinary device of its new org.
-  safely(item.deviceId, 'agent disconnect', () => {
-    disconnectAgent(committed.agentId, 4040, 'device assigned to an organization, reconnecting');
-  });
+  // Returned, not awaited: `safely` reports a rejection of the promise too.
+  safely(item.deviceId, 'agent disconnect', () =>
+    disconnect(committed.agentId, 4040, 'device assigned to an organization, reconnecting'));
 
   if (collidingDeviceIds.length > 0) {
     const existing = committed.collisions.find((c) => c.status === 'online') ?? committed.collisions[0]!;

@@ -6,7 +6,7 @@ import { authMiddleware, requireMfa, requirePermission, requireScope } from '../
 import { db } from '../db';
 import { networkMonitors, networkMonitorResults, networkMonitorAlertRules, discoveredAssets } from '../db/schema';
 import { isRedisAvailable } from '../services/redis';
-import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { dispatch, dispatchDisposition, isOnline } from '../services/agentRouting';
 import { writeRouteAudit } from '../services/auditEvents';
 import { enqueueMonitorCheck } from '../jobs/monitorWorker';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
@@ -548,7 +548,7 @@ monitorRoutes.post(
     if (agentId === 'SITE_ACCESS_DENIED') {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
-    if (!agentId || !isAgentConnected(agentId)) {
+    if (!agentId || !(await isOnline(agentId))) {
       return c.json({
         data: { monitorId, status: 'failed', error: 'No online agent available', testedAt: new Date().toISOString() }
       });
@@ -560,13 +560,15 @@ monitorRoutes.post(
     if ('error' in current) return c.json({ error: current.error }, current.status);
     const eligible = await selectExecutionAgentForMonitor(current.monitor, c.get('permissions') as UserPermissions | undefined, agentId);
     if (eligible === 'SITE_ACCESS_DENIED') return c.json({ error: 'Access to this site denied' }, 403);
-    if (current.monitor.orgId !== monitor.orgId || eligible !== agentId || !isAgentConnected(agentId)) {
+    if (current.monitor.orgId !== monitor.orgId || eligible !== agentId || !(await isOnline(agentId))) {
       return c.json({
         data: { monitorId, status: 'failed', error: 'No online agent available', testedAt: new Date().toISOString() }
       });
     }
     const command = buildMonitorCommand(current.monitor);
-    const sent = sendCommandToAgent(agentId, command);
+    // 'uncertain' (relay answer lost) may have been written: report it queued,
+    // never failed; only a definite non-delivery is a failure.
+    const sent = dispatchDisposition(await dispatch(agentId, command)) !== 'not_delivered';
 
     writeRouteAudit(c, {
       orgId: monitor.orgId,

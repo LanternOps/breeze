@@ -12,7 +12,7 @@ import {
 import { CommandTypes } from './commandQueue';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { cancelledCommandError } from './commandCancelMessage';
-import { isAgentConnected, sendCommandToAgent } from '../routes/agentWs';
+import { dispatch, dispatchDisposition, isOnline } from './agentRouting';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -340,7 +340,7 @@ async function selectRelay(
     if (!row.ip) continue;
     const computed = computeBroadcast(row.ip, row.mask || FALLBACK_MASK_24);
     if (!computed || computed.network !== targetNetwork) continue;
-    if (!isAgentConnected(row.agentId)) continue;
+    if (!(await isOnline(row.agentId))) continue;
     if (!best || row.lastSeen.getTime() > best.lastSeen.getTime()) {
       best = {
         deviceId: row.deviceId,
@@ -446,7 +446,7 @@ export async function dispatchWake(
       .from(devices)
       .where(eq(devices.id, options.relayDeviceIdOverride))
       .limit(1);
-    if (!override || override.siteId !== target.siteId || override.status !== 'online' || override.id === target.id || !isAgentConnected(override.agentId)) {
+    if (!override || override.siteId !== target.siteId || override.status !== 'online' || override.id === target.id || !(await isOnline(override.agentId))) {
       return refuse({ ok: false, code: 'RELAY_OVERRIDE_INVALID', message: 'Override relay must be a different online device at the target\'s site with a live agent connection.' });
     }
     // Override: use the first candidate subnet (best-guess broadcast).
@@ -601,13 +601,16 @@ export async function dispatchWake(
     // #8318 §6.4: to the relay's agent_id read IN the claim, not the one the
     // relay selection read before it (a reattach or re-enroll may have
     // committed since).
-    const sent = sendCommandToAgent(claimed.agentId, {
+    const disposition = dispatchDisposition(await dispatch(claimed.agentId, {
       id: command.id,
       type: CommandTypes.WAKE_ON_LAN,
       payload,
-    });
+    }));
 
-    if (!sent) {
+    // 'uncertain' (the relay answer was lost) may have been written: keep the
+    // claim and the open attempt and report the wake as sent; the relay's
+    // result or the sweep settles it. Only a definite non-delivery releases.
+    if (disposition === 'not_delivered') {
       if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
       await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
       return { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' };

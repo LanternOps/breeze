@@ -121,7 +121,12 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(() => true), sendCommandToAgent: vi.fn(() => true) }));
+vi.mock('./agentRouting', () => ({
+  isOnline: vi.fn(async () => true),
+  dispatch: vi.fn(async () => ({ status: 'sent', via: 'local' })),
+  dispatchDisposition: (o: { status: string }) =>
+    o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered',
+}));
 vi.mock('./commandQueue', () => ({ CommandTypes: { WAKE_ON_LAN: 'wake_on_lan' } }));
 vi.mock('./wakeAvailability', async () => ({
   ...(await vi.importActual<typeof import('./wakeAvailability')>('./wakeAvailability')),
@@ -129,9 +134,9 @@ vi.mock('./wakeAvailability', async () => ({
 }));
 import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY, type WakeAvailability } from './wakeAvailability';
 import { openOrJoinWakeAttempt, applyWakeRelayResult, recordWakeRefusal } from './wakeAttempts';
-import { claimPendingCommandForDelivery } from './commandDispatch';
+import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { dispatchWake } from './wakeOnLan';
-import { sendCommandToAgent } from '../routes/agentWs';
+import { dispatch as sendCommandToAgent, isOnline } from './agentRouting';
 import { deviceStatusEnum } from '../db/schema/devices';
 
 function chain(rows: unknown[]) {
@@ -199,9 +204,25 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
   it.each([false, true])('preserves an existing attempt on failed WebSocket send (joined %s)', async joined => {
     seedWake('offline', [networkMac]);
     vi.mocked(openOrJoinWakeAttempt).mockResolvedValueOnce({ attemptId: 'attempt', joined });
-    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    vi.mocked(sendCommandToAgent).mockResolvedValueOnce({ status: 'offline' });
     expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(joined ? 0 : 1);
+  });
+
+  it('uses agentRouting', async () => {
+    seedWake('offline', [networkMac]);
+    expect(await wake()).toMatchObject({ ok: true });
+    expect(isOnline).toHaveBeenCalledWith('relay-agent');
+    expect(sendCommandToAgent).toHaveBeenCalledWith('relay-agent', expect.objectContaining({ type: 'wake_on_lan' }));
+  });
+
+  it.each([false, true])('keeps the claim and the attempt when delivery is uncertain (joined %s)', async joined => {
+    seedWake('offline', [networkMac]);
+    vi.mocked(openOrJoinWakeAttempt).mockResolvedValueOnce({ attemptId: 'attempt', joined });
+    vi.mocked(sendCommandToAgent).mockResolvedValueOnce({ status: 'indeterminate' });
+    expect(await wake()).toMatchObject({ ok: true });
+    expect(applyWakeRelayResult).not.toHaveBeenCalled();
+    expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('preserves an existing attempt on command cancellation (joined %s)', async joined => {

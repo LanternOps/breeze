@@ -76,9 +76,11 @@ vi.mock('../services/redis', () => ({
   isRedisAvailable: vi.fn().mockReturnValue(true),
 }));
 
-vi.mock('../routes/agentWs', () => ({
-  sendCommandToAgent: vi.fn().mockReturnValue(true),
-  isAgentConnected: vi.fn().mockReturnValue(true),
+vi.mock('../services/agentRouting', () => ({
+  dispatch: vi.fn().mockResolvedValue({ status: 'sent', via: 'local' }),
+  isOnline: vi.fn().mockResolvedValue(true),
+  dispatchDisposition: (o: { status: string }) =>
+    o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered',
 }));
 
 vi.mock('../services/auditEvents', () => ({
@@ -93,7 +95,7 @@ import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { monitorRoutes, buildMonitorCommand } from './monitors';
 import { isRedisAvailable } from '../services/redis';
-import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { dispatch, isOnline } from '../services/agentRouting';
 import { enqueueMonitorCheck } from '../jobs/monitorWorker';
 
 // ── Constants ──────────────────────────────────────────────────────

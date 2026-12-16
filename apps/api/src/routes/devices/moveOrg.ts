@@ -22,7 +22,7 @@ import {
 } from './helpers';
 import { moveOrgSchema } from './schemas';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { disconnectAgent } from '../agentWs';
+import { disconnect } from '../../services/agentRouting';
 import { captureException } from '../../services/sentry';
 import {
   TicketMoveCurrencyBlockedError,
@@ -421,7 +421,7 @@ moveOrgRoutes.post(
     // (status, IP history, event publish, command result) writes telemetry
     // under the OLD org's RLS context until the agent eventually reconnects.
     if (updated?.agentId) {
-      disconnectAgent(updated.agentId, 4040, 'device moved to a different organization, reconnecting');
+      await disconnect(updated.agentId, 4040, 'device moved to a different organization, reconnecting');
     }
 
     // Audit on BOTH orgs so the move shows up in source and target feeds.

@@ -69,7 +69,7 @@ vi.mock('../../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluation: v
 vi.mock('../agentOrgRateLimit', () => ({ invalidateOrgDeviceCount: vi.fn(async () => undefined) }));
 vi.mock('../devicePolicyCache', () => ({ invalidateDevicePolicyCaches: vi.fn(async () => undefined) }));
 vi.mock('../redis', () => ({ getRedis: vi.fn(() => ({ redis: true })) }));
-vi.mock('../../routes/agentWs', () => ({ disconnectAgent: vi.fn(() => 'disconnected') }));
+vi.mock('../agentRouting', () => ({ disconnect: vi.fn(async () => 'closed') }));
 vi.mock('../deviceIdentityCollisionAlert', () => ({
   raiseDeviceIdentityCollisionAlert: vi.fn(async () => { calls.push(`alert:${ctx.stack.join('>')}`); return 'alert'; }),
 }));
@@ -103,7 +103,7 @@ import { captureException } from '../sentry';
 import { scheduleTicketLinkRemovalNotes } from '../ticketLinkMoveNotes';
 import { invalidateOrgDeviceCount } from '../agentOrgRateLimit';
 import { invalidateDevicePolicyCaches } from '../devicePolicyCache';
-import { disconnectAgent } from '../../routes/agentWs';
+import { disconnect as disconnectAgent } from '../agentRouting';
 import { raiseDeviceIdentityCollisionAlert } from '../deviceIdentityCollisionAlert';
 import { writeAuditEvent } from '../auditEvents';
 import { db } from '../../db';
@@ -573,6 +573,15 @@ describe('assignParkedDevice — refusals raised by the move engine', () => {
   });
 });
 
+describe('assignParkedDevice — agentRouting', () => {
+  it('uses agentRouting', async () => {
+    expect(await single()).toMatchObject({ ok: true });
+    expect(disconnectAgent).toHaveBeenCalledWith(
+      `agent-${DEVICE.slice(0, 4)}`, 4040, 'device assigned to an organization, reconnecting',
+    );
+  });
+});
+
 describe('assignParkedDevice — post-commit work never turns a committed assignment into a failure', () => {
   it('single: a throwing post-commit effect still answers ok', async () => {
     vi.mocked(disconnectAgent).mockImplementationOnce(() => { throw new Error('socket registry down'); });
@@ -580,7 +589,7 @@ describe('assignParkedDevice — post-commit work never turns a committed assign
   });
 
   it('bulk: a throwing post-commit effect still reports the moved device as assigned', async () => {
-    vi.mocked(disconnectAgent).mockImplementationOnce(() => { throw new Error('socket registry down'); });
+    vi.mocked(disconnectAgent).mockRejectedValueOnce(new Error('socket registry down'));
     const out = await assignParkedDevicesBulk({
       actor: { auth, partnerId: PARTNER, allowedSiteIds: undefined },
       items: [
