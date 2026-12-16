@@ -30,7 +30,7 @@
  * shard module can both import it.
  */
 import { Gauge } from 'prom-client';
-import { breezeRole } from '../config/env';
+import { breezeInstanceSlot, breezeRole } from '../config/env';
 import { API_VERSION } from '../version';
 import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
@@ -79,7 +79,7 @@ export interface InstanceRecord {
   role: string | null;
   version: string | null;
   startedAt: string | null;
-  /** The process's stable slot name; `null` until slots exist (W3a1). */
+  /** The process's stable slot name (`BREEZE_INSTANCE_SLOT`), or `null`. Not proof of identity: a restart keeps it. */
   slot: string | null;
 }
 
@@ -96,7 +96,7 @@ export function encodeInstanceRecord(token: string): string {
     role: breezeRole(),
     version: API_VERSION,
     startedAt: PROCESS_STARTED_AT,
-    slot: null,
+    slot: breezeInstanceSlot(),
   });
 }
 
@@ -137,6 +137,14 @@ export async function readInstanceLiveness(instanceId: string): Promise<boolean 
   const redis = getRedis();
   if (!redis) return null;
   return (await redis.exists(instanceOwnerKey(instanceId))) === 1;
+}
+
+/** The slot `instanceId` registered, or `null` (none, or not live). Rejects when the read fails. */
+export async function readInstanceSlot(instanceId: string): Promise<string | null> {
+  const redis = getRedis();
+  if (!redis) throw new Error('[instanceRegistry] Redis unavailable: cannot read a slot');
+  const raw = await redis.get(instanceOwnerKey(instanceId));
+  return raw ? parseInstanceRecord(instanceId, raw).slot : null;
 }
 
 /** Every instance whose owner key exists. Throws when Redis cannot answer. */

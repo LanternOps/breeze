@@ -6,6 +6,7 @@ const redisMock = {
   smembers: vi.fn(async (): Promise<string[]> => []),
   mget: vi.fn(async (..._keys: string[]): Promise<Array<string | null>> => []),
   exists: vi.fn(async () => 1),
+  get: vi.fn(async (): Promise<string | null> => null),
 };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redisMock) }));
 
@@ -25,6 +26,7 @@ import {
   listLiveInstances,
   parseInstanceRecord,
   readInstanceLiveness,
+  readInstanceSlot,
   registerInstance,
   instanceIdFromRelayQueueName,
 } from './instanceRegistry';
@@ -62,6 +64,23 @@ describe('instanceRegistry', () => {
     expect(parseInstanceRecord(INSTANCE_ID, raw)).toEqual({
       instanceId: INSTANCE_ID, role: 'all', version: parsed.version, startedAt: parsed.startedAt, slot: null,
     });
+  });
+
+  it('registers the slot of this process, and reads another one back by instance id', async () => {
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+    const raw = encodeInstanceRecord('tok-1');
+    vi.unstubAllEnvs();
+    expect(parseInstanceRecord(INSTANCE_ID, raw).slot).toBe('api-2');
+
+    redisMock.get.mockResolvedValueOnce(raw);
+    expect(await readInstanceSlot('other')).toBe('api-2');
+    expect(redisMock.get).toHaveBeenCalledWith(instanceOwnerKey('other'));
+    for (const none of [null, 'bare-token', record('api')]) {
+      redisMock.get.mockResolvedValueOnce(none);
+      expect(await readInstanceSlot('other')).toBeNull();
+    }
+    vi.mocked(getRedis).mockReturnValueOnce(null);
+    await expect(readInstanceSlot('other')).rejects.toThrow(/Redis unavailable/);
   });
 
   it('reads a bare token (an older process) as a live instance of unknown role', () => {

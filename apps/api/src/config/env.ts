@@ -887,6 +887,33 @@ export function breezeRole(): BreezeRole {
   return 'all';
 }
 
+/** A slot goes into a URL path (`/i/<slot>`), so: one DNS-label-like segment. */
+const INSTANCE_SLOT_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+export function isValidInstanceSlot(value: string): boolean {
+  return INSTANCE_SLOT_PATTERN.test(value);
+}
+
+/**
+ * This API process's stable name among several (`api-1`, `api-2`, …), or `null`
+ * (#13656 W3a1). Unlike the instance id it survives a restart, so it can be
+ * routed to; it therefore never proves which process holds a socket. An invalid
+ * value refuses boot (validate.ts); here it reads as unset.
+ */
+export function breezeInstanceSlot(): string | null {
+  const raw = (process.env.BREEZE_INSTANCE_SLOT ?? '').trim();
+  return isValidInstanceSlot(raw) ? raw : null;
+}
+
+/**
+ * Whether viewer tickets are minted as V3, bound to the agent socket's owner
+ * (#13656 W3a1). Every process reads V3 whatever this says; it may be on only
+ * once no process of a release without the V3 reader is left.
+ */
+export function remoteTicketV3Enabled(): boolean {
+  return envFlag('BREEZE_REMOTE_TICKET_V3', false);
+}
+
 // Recognizes an AFFIRMATIVE self-host declaration: IS_HOSTED explicitly set to
 // a recognized falsey signal ('false'/'0'/'no'/'off'). Unset / empty / garbage /
 // truthy all return false, so security-weakening, self-host-only features stay

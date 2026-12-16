@@ -293,6 +293,41 @@ beforeEach(() => {
   mocks.tightenStatementTimeout.mockResolvedValue(0);
 });
 
+describe('V3 tickets (#13656 W3a1)', () => {
+  const owner = { instanceId: 'i', connectionToken: 't', epoch: 7, slot: 'api-1' };
+
+  it('carry the same MFA assurance as V2, refused when unassured', async () => {
+    for (const mfaSatisfied of [true, false]) {
+      mocks.consumeWsTicket.mockResolvedValueOnce({ ...v2Ticket('terminal'), version: 3, owner, mfaSatisfied });
+      const result = await consumeRemoteWsUpgradeTicket({
+        sessionId: SESSION_ID, expectedType: 'terminal', ticket: 'x', mode: 'pre_upgrade', caller: { ip: '', userAgent: '' },
+      });
+      expect(result).toEqual(mfaSatisfied
+        ? { ok: true, ticket: { ...consumed('terminal'), owner } }
+        : { ok: false, status: 403, reason: 'mfa_unassured' });
+    }
+  });
+
+  it('answers 503, not 401, when the registry could not be read: nothing is known to be wrong with the ticket', async () => {
+    const intake = async (reason: string) => {
+      mocks.consumeWsTicket.mockResolvedValueOnce({ ok: false, reason });
+      return consumeRemoteWsUpgradeTicket({
+        sessionId: SESSION_ID, expectedType: 'terminal', ticket: 'x', mode: 'pre_upgrade', caller: { ip: '', userAgent: '' },
+      });
+    };
+    expect(await intake('registry_unavailable')).toEqual({ ok: false, status: 503, reason: 'authorization_unavailable' });
+    for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance']) {
+      expect(await intake(reason)).toEqual({ ok: false, status: 401, reason: 'ticket_invalid' });
+    }
+  });
+
+  it('hand their owner through the live authorization to the route', async () => {
+    installAuthorizationRows({ kind: 'terminal' });
+    const result = await authorizeConsumedRemoteWsTicket({ ...consumed('terminal'), owner });
+    expect(result).toMatchObject({ ok: true, context: { owner, agentId: expect.any(String) } });
+  });
+});
+
 describe('consumeRemoteWsUpgradeTicket', () => {
   it('rejects missing and invalid tickets without entering system DB context', async () => {
     expect(await consumeRemoteWsUpgradeTicket({

@@ -1,6 +1,14 @@
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { getRedis } from './redis';
 import { VIEWER_ACCESS_TOKEN_EXPIRY_SECONDS } from './jwt';
+import { remoteTicketV3Enabled } from '../config/env';
+import {
+  readTicketOwner,
+  refuseOwnedTicket,
+  refuseUnboundTicket,
+  type RemoteTicketOwner,
+  type TicketOwnerRefusal,
+} from './remoteTicketOwner';
 
 export type RemoteWsTicketSessionType = 'terminal' | 'desktop' | 'tunnel' | 'tunnel-http';
 
@@ -58,10 +66,23 @@ export interface RemoteWsTicketRecordV2 {
   uaHash?: string;
 }
 
+/**
+ * V2 plus the agent socket generation the ticket was minted for (#13656 W3a1).
+ * A release without this version deletes such a ticket and refuses it.
+ */
+export interface RemoteWsTicketRecordV3 extends Omit<RemoteWsTicketRecordV2, 'version'> {
+  version: 3;
+  ownerInstanceId: string;
+  ownerConnectionToken: string;
+  ownerEpoch: number;
+  slot: string | null;
+}
+
 export type RemoteWsTicketRecord =
   | RemoteWsTicketRecordV0
   | RemoteWsTicketRecordV1
-  | RemoteWsTicketRecordV2;
+  | RemoteWsTicketRecordV2
+  | RemoteWsTicketRecordV3;
 
 interface DesktopConnectCodeRecord {
   sessionId: string;
@@ -163,9 +184,10 @@ export type ConsumeWsTicketResult =
         | { version?: 0; ticketJti?: null }
         | { version: 1; ticketJti: string }
         | { version: 2; ticketJti: string; mfaSatisfied: boolean }
+        | { version: 3; ticketJti: string; mfaSatisfied: boolean; owner: RemoteTicketOwner }
       )
     )
-  | { ok: false; reason: 'not_found' | 'expired' | 'ip_mismatch' | 'ua_mismatch' };
+  | { ok: false; reason: 'not_found' | 'expired' | 'ip_mismatch' | 'ua_mismatch' | TicketOwnerRefusal };
 
 function isExpired(expiresAt: number): boolean {
   return Date.now() >= expiresAt;
@@ -249,12 +271,20 @@ function parseRemoteWsTicketRecord(value: unknown): RemoteWsTicketRecord | null 
     return candidate as unknown as RemoteWsTicketRecordV1;
   }
   if (
-    candidate.version === 2
+    (candidate.version === 2 || candidate.version === 3)
     && typeof candidate.jti === 'string'
     && candidate.jti.length > 0
     && typeof candidate.mfaSatisfied === 'boolean'
   ) {
-    return candidate as unknown as RemoteWsTicketRecordV2;
+    if (candidate.version === 2) return candidate as unknown as RemoteWsTicketRecordV2;
+    if (
+      typeof candidate.ownerInstanceId === 'string'
+      && typeof candidate.ownerConnectionToken === 'string'
+      && typeof candidate.ownerEpoch === 'number'
+      && (candidate.slot === null || typeof candidate.slot === 'string')
+    ) {
+      return candidate as unknown as RemoteWsTicketRecordV3;
+    }
   }
   return null;
 }
@@ -280,19 +310,39 @@ export async function createWsTicket(input: {
   sessionType: RemoteWsTicketSessionType;
   userId: string;
   mfaSatisfied: true;
+  /**
+   * The agent the session runs on. With BREEZE_REMOTE_TICKET_V3 on, the ticket
+   * is bound to the process that holds this agent's socket now. Without it, or
+   * when no such process can be proven, the ticket is V2.
+   */
+  agentId?: string | null;
   /** Trusted client IP of the issuer (the user agent that just authenticated). */
   ip?: string;
   /** User-Agent of the issuer; stored as sha256(ua)[:16]. */
   userAgent?: string;
   /** Override TTL in milliseconds. Defaults to WS_TICKET_TTL_MS (60s). Use HTTP_TICKET_TTL_MS for tunnel-http tickets. */
   ttlMs?: number;
-}): Promise<{ ticket: string; expiresInSeconds: number }> {
+}): Promise<{
+  ticket: string;
+  expiresInSeconds: number;
+  /** Path prefix that routes to the owner's slot, on the origin the viewer already uses. Absent when unknown. */
+  slotUrl?: string;
+}> {
   purgeExpiredRecords(wsTickets);
+  const owner = input.agentId && remoteTicketV3Enabled() ? await readTicketOwner(input.agentId) : null;
   const ticket = generateSecret(32);
   const effectiveTtlMs = input.ttlMs
     ?? (input.sessionType === 'tunnel-http' ? HTTP_TICKET_TTL_MS : WS_TICKET_TTL_MS);
-  const record: RemoteWsTicketRecordV2 = {
-    version: 2,
+  const record: RemoteWsTicketRecordV2 | RemoteWsTicketRecordV3 = {
+    ...(owner
+      ? {
+          version: 3 as const,
+          ownerInstanceId: owner.instanceId,
+          ownerConnectionToken: owner.connectionToken,
+          ownerEpoch: owner.epoch,
+          slot: owner.slot,
+        }
+      : { version: 2 as const }),
     jti: randomUUID(),
     sessionId: input.sessionId,
     sessionType: input.sessionType,
@@ -310,7 +360,8 @@ export async function createWsTicket(input: {
 
   return {
     ticket,
-    expiresInSeconds: ttlSeconds
+    expiresInSeconds: ttlSeconds,
+    ...(owner?.slot ? { slotUrl: `/i/${owner.slot}` } : {}),
   };
 }
 
@@ -404,6 +455,24 @@ export async function consumeWsTicket(
     return { ok: false, reason: 'ua_mismatch' };
   }
 
+  // Only the process that holds the agent's socket may go on (#13656 W3a1).
+  // Last, so the refusals above keep their reasons. The ticket is already
+  // deleted: a refused one cannot be replayed on its owner.
+  const owner: RemoteTicketOwner | null = record.version === 3
+    ? {
+        instanceId: record.ownerInstanceId,
+        connectionToken: record.ownerConnectionToken,
+        epoch: record.ownerEpoch,
+        slot: record.slot,
+      }
+    : null;
+  // An unbound ticket from this process's own memory needs no registry: no
+  // other process could have minted it or can redeem it.
+  const refusal = owner
+    ? await refuseOwnedTicket(owner)
+    : shouldUseRedis() ? await refuseUnboundTicket() : null;
+  if (refusal) return { ok: false, reason: refusal };
+
   const base = {
     ok: true as const,
     sessionId: record.sessionId,
@@ -411,6 +480,15 @@ export async function consumeWsTicket(
     userId: record.userId,
     expiresAt: record.expiresAt,
   };
+  if (owner && record.version === 3) {
+    return {
+      ...base,
+      version: 3,
+      ticketJti: record.jti,
+      mfaSatisfied: record.mfaSatisfied,
+      owner,
+    };
+  }
   if (record.version === 2) {
     return {
       ...base,

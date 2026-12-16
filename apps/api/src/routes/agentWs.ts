@@ -718,6 +718,18 @@ export function getAgentPresenceEpoch(agentId: string): number | null {
   return activeConnections.get(agentId)?.presence?.identity.epoch ?? null;
 }
 
+/**
+ * The agent whose socket here carries `connectionToken`, with that socket's
+ * presence epoch (`null` while unknown); `null` when this process holds no such
+ * socket. A scan: called when a viewer connects, never per agent message. #13656 W3a1.
+ */
+export function findAgentSocketByToken(connectionToken: string): { agentId: string; epoch: number | null } | null {
+  for (const [agentId, conn] of activeConnections) {
+    if (conn.connectionToken === connectionToken) return { agentId, epoch: conn.presence?.identity.epoch ?? null };
+  }
+  return null;
+}
+
 // Track per-agent ping/pong state for stale connection detection
 interface AgentPingState {
   pingInterval: ReturnType<typeof setInterval>;
