@@ -364,7 +364,7 @@ func (p *WriteProvider) resolveBatch(ctx context.Context, reqs []writeRequest) (
 		} `json:"denied"`
 	}
 	var hdr http.Header
-	if err := p.callWithHeader(ctx, "objects:resolve", map[string]any{"requests": reqs}, &wire, &hdr); err != nil {
+	if err := p.callWithHeader(ctx, "objects:resolve", resolveBody{Requests: reqs}, &wire, &hdr); err != nil {
 		return nil, nil, err
 	}
 	received := time.Now()
@@ -466,31 +466,23 @@ func (p *WriteProvider) planBinding(ctx context.Context, r *writeRequest, file i
 // same neighbors. Multipart uploads have independent upload IDs. The gate
 // is released before any storage transfer.
 func (p *WriteProvider) resolveBound(ctx context.Context, r *writeRequest, file io.ReaderAt, offset, total int64, tier string, wrong bool) (*resolvedWrite, providers.UploadDigest, error) {
-	var d providers.UploadDigest
-	if r.Method == http.MethodPut {
-		p.mu.Lock()
+	k := cacheKeyOf(*r)
+	p.mu.Lock()
+	binding, ok := p.batch.bindings[k]
+	var gate chan struct{}
+	if _, planned := p.batch.uploadIdx[r.Key]; planned && r.Method == http.MethodPut {
 		if p.batch.planning == nil {
 			p.batch.planning = make(chan struct{}, 1)
 		}
-		gate := p.batch.planning
-		p.mu.Unlock()
-		select {
-		case gate <- struct{}{}:
-			defer func() { <-gate }()
-		case <-ctx.Done():
-			return nil, d, ctx.Err()
-		}
+		gate = p.batch.planning
+	} else {
+		delete(p.batch.bindings, k)
 	}
-	k := cacheKeyOf(*r)
-	p.mu.Lock()
-	// Retire this file from lookahead, even if it needs a fresh URL.
-	// PrepareUploads copied the plan, so the caller keeps its source path.
-	if idx, planned := p.batch.uploadIdx[r.Key]; planned && r.Method == http.MethodPut {
-		p.batch.uploads[idx].LocalPath = ""
-	}
-	binding, ok := p.batch.bindings[k]
-	delete(p.batch.bindings, k)
 	p.mu.Unlock()
+
+	// Only the shared lookahead needs the gate. A worker without a binding
+	// can hash its own source while other workers plan or resolve their URLs.
+	var d providers.UploadDigest
 	if ok && binding.offset == offset && binding.tier == tier && !wrong {
 		*r, d = binding.req, binding.digest
 	} else {
@@ -500,12 +492,34 @@ func (p *WriteProvider) resolveBound(ctx context.Context, r *writeRequest, file 
 			return nil, d, err
 		}
 	}
+	if gate != nil {
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		case <-ctx.Done():
+			return nil, d, ctx.Err()
+		}
+		p.mu.Lock()
+		// Retire this file from lookahead, even if it needs a fresh URL.
+		// PrepareUploads copied the plan, so the caller keeps its source path.
+		if idx, planned := p.batch.uploadIdx[r.Key]; planned {
+			p.batch.uploads[idx].LocalPath = ""
+		}
+		// A sibling may have batched our key while we hashed. Consume its
+		// binding with its original signed identity rather than re-resolve.
+		late, found := p.batch.bindings[k]
+		delete(p.batch.bindings, k)
+		p.mu.Unlock()
+		if found && late.offset == offset && late.tier == tier && !wrong {
+			*r, d = late.req, late.digest
+		}
+	}
 	obj := p.takeCached(*r)
 	if obj == nil {
 		var extra []writeRequest
-		if r.Method == http.MethodPut {
+		if gate != nil {
 			extra = p.plannedUploadsAfter(ctx, r.Key, tier)
-		} else {
+		} else if r.Method != http.MethodPut {
 			next := offset + *r.Size
 			parts := p.nextParts(r.Key, r.UploadID, r.PartNumber, next, total, *r.Size)
 			for i := range parts {

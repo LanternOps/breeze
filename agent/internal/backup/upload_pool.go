@@ -52,12 +52,31 @@ type fileUploadTask struct {
 	backupPath string
 }
 
+// A receipt belongs to one successful attempt. Keep it alongside that
+// attempt's SHA-256 through retries, writer fencing and live-file re-uploads.
+type fileUploadDigest struct {
+	providers.UploadDigest
+	receipt *uploadEvidence
+}
+
+func (d fileUploadDigest) record(j *snapshotJournal, entry SnapshotFile) error {
+	if d.receipt != nil {
+		return j.recordDigestUpload(entry, d.receipt.Tier, d.receipt.Digest)
+	}
+	return j.Record(entry)
+}
+
+type uploadEvidenceProvider interface {
+	DigestsEnabled() bool
+	WithUploadEvidence(context.Context, func(tier, digest string)) context.Context
+}
+
 // fileUploadOutcome is what a worker hands back for one file. At most one of
 // writerStillActive, sourceGone, endRun, stopped and err is set; none set means the
 // upload succeeded and stored/volatile describe it. The coordinator acts on
 // it in walk order, exactly where the serial loop acted on the same result.
 type fileUploadOutcome struct {
-	stored   providers.UploadDigest
+	stored   fileUploadDigest
 	volatile bool
 
 	// writerStillActive ends the run: the snapshot cannot be written at all.
