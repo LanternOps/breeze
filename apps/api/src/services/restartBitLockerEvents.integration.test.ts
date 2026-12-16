@@ -185,24 +185,29 @@ describe('restartBitLockerEvents (real Postgres)', () => {
     expect((await receipts(f.deviceId)).map((r) => r.event_id).sort()).toEqual([good.id, alsoGood.id].sort());
   });
 
-  it('keeps the batch when one event in it has a broken device link', async () => {
-    const f = await createFixture();
-    const good = event();
-    const orphan = event();
-    // The heartbeat passes one context for the beat. To break the device link
-    // of the middle event only, the id is read per access: the first event
-    // reads it twice (receipt, then audit row), so the third read is the
-    // middle event's receipt.
-    let call = 0;
-    const ctx: RestartBitLockerIngestContext = {
-      ...ctxFor(f),
-      get deviceId() { call += 1; return call === 3 ? randomUUID() : f.deviceId; },
-    } as RestartBitLockerIngestContext;
-    const acked = await recordRestartBitLockerEvents(agentContext(f.orgId), ctx, [good, orphan, event()]);
-    expect(acked).toHaveLength(2);
-    expect(acked).toContain(good.id);
-    expect(acked).not.toContain(orphan.id);
-    expect(await receipts(f.deviceId)).toHaveLength(2);
+  // #14163 review: a direct fixture instead of a context whose device id
+  // changed per read. The context names another organization's existing device
+  // with the own organization's id: RLS passes (the row's org_id is the own
+  // org), so only the composite device FK can refuse it.
+  //
+  // The heartbeat passes one context per beat, so every event of a beat has
+  // the same device link and a real beat cannot have one broken event among
+  // good ones; per-event FK isolation inside one beat cannot be shown without
+  // that getter. The entry point keeps the FK IMMEDIATE as defence in depth
+  // (see recordRestartBitLockerEvents), and the test above shows it per call.
+  it('acknowledges and persists nothing for a beat whose device link is broken', async () => {
+    const own = await createFixture();
+    const other = await createFixture();
+    const raws = [event(), event({ outcome: 'resumed_by_windows' })];
+    const ctx: RestartBitLockerIngestContext = { ...ctxFor(own), deviceId: other.deviceId };
+    await expect(recordRestartBitLockerEvents(agentContext(own.orgId), ctx, raws)).resolves.toEqual([]);
+    expect(await receipts(other.deviceId)).toHaveLength(0);
+    expect(await receipts(own.deviceId)).toHaveLength(0);
+    expect(await audits(other.deviceId)).toHaveLength(0);
+    const [count] = await getTestDb().execute(sql`
+      SELECT count(*)::int AS n FROM restart_bitlocker_event_receipts WHERE org_id = ${own.orgId}
+    `) as unknown as Array<{ n: number }>;
+    expect(count?.n).toBe(0);
   });
 
   it('refuses a receipt for another organization\'s device (RLS)', async () => {

@@ -73,6 +73,37 @@ describe('recordRestartBitLockerEvents', () => {
     await expect(recordRestartBitLockerEvents(access, ctx, ['junk', { outcome: 'x' }])).resolves.toEqual([]);
     expect(withDbAccessContext).not.toHaveBeenCalled();
   });
+
+  // #14163 review: the request counts as audited only once the audit rows
+  // are committed, not while their transaction can still roll back.
+  it('marks the request audited once, after the context commits', async () => {
+    await recordRestartBitLockerEvents(access, ctx, [event('1'), event('2')]);
+    expect(markRequestAuditWritten).toHaveBeenCalledTimes(1);
+    expect(state.calls.filter((c) => c === 'audit-insert')).toHaveLength(2);
+    expect(state.calls.at(-1)).toBe('mark');
+    expect(state.calls.indexOf('mark')).toBeGreaterThan(state.calls.indexOf('commit'));
+  });
+
+  it('does not mark the request audited when the commit fails', async () => {
+    state.commitFails = true;
+    await recordRestartBitLockerEvents(access, ctx, [event('1')]);
+    expect(markRequestAuditWritten).not.toHaveBeenCalled();
+  });
+
+  it('does not mark the request audited when no event wrote an audit row (resends)', async () => {
+    state.duplicate = true;
+    await expect(recordRestartBitLockerEvents(access, ctx, [event('1')])).resolves.toEqual(['1'.repeat(32)]);
+    expect(markRequestAuditWritten).not.toHaveBeenCalled();
+  });
+
+  it('ingest itself never marks the request; it reports what it audited', async () => {
+    await expect(ingestRestartBitLockerEvent(ctx, parseRestartBitLockerEvent(event('1'))))
+      .resolves.toEqual({ ack: '1'.repeat(32), audited: true });
+    state.duplicate = true;
+    await expect(ingestRestartBitLockerEvent(ctx, parseRestartBitLockerEvent(event('1'))))
+      .resolves.toEqual({ ack: '1'.repeat(32), audited: false });
+    expect(markRequestAuditWritten).not.toHaveBeenCalled();
+  });
 });
 
 // #13202 Task 3b.5: a failed suspend on a patch job's restart is recorded on

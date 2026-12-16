@@ -105,8 +105,10 @@ export interface RestartBitLockerIngestContext {
 
 /**
  * Records one event. Call it inside `withDbTransaction` (one per event), with
- * the catch outside. Returns the id to acknowledge, or null when there is
- * nothing to acknowledge (an unreadable event).
+ * the catch outside. Returns the id to acknowledge (null when there is nothing
+ * to acknowledge: an unreadable event) and whether it wrote an audit row. It
+ * does not mark the request audited: the row is not committed yet, so the
+ * caller does that once its transaction has committed.
  *
  * A new `failed` event whose owner is a patch job's restart also records the
  * hold on the job (services/patchRestartHold.ts), in the same transaction.
@@ -114,8 +116,8 @@ export interface RestartBitLockerIngestContext {
 export async function ingestRestartBitLockerEvent(
   ctx: RestartBitLockerIngestContext,
   parsed: ParsedRestartBitLockerEvent,
-): Promise<{ ack: string | null }> {
-  if (parsed.kind === 'unreadable') return { ack: null };
+): Promise<{ ack: string | null; audited: boolean }> {
+  if (parsed.kind === 'unreadable') return { ack: null, audited: false };
 
   const eventId = parsed.kind === 'valid' ? parsed.event.id : parsed.id;
   const outcome = parsed.kind === 'valid' ? parsed.event.outcome : 'rejected';
@@ -133,6 +135,7 @@ export async function ingestRestartBitLockerEvent(
     .returning({ id: restartBitLockerEventReceipts.id });
 
   // A duplicate (no row inserted) or a rejected event writes no audit row.
+  let audited = false;
   if (inserted.length > 0 && parsed.kind === 'valid') {
     const ev = parsed.event;
     const { trigger: _trigger, partnerId: _partnerId, ...row } = buildAuditLogParams(ctx.c, {
@@ -155,13 +158,13 @@ export async function ingestRestartBitLockerEvent(
       },
     });
     await db.insert(auditLogs).values({ ...row, actorType: row.actorType ?? 'agent' });
-    markRequestAuditWritten();
+    audited = true;
 
     if (ev.outcome === 'failed' && ev.owner) {
       await holdPatchRestartForFailedSuspend({ deviceId: ctx.deviceId, orgId: ctx.orgId }, ev.owner);
     }
   }
-  return { ack: eventId };
+  return { ack: eventId, audited };
 }
 
 /**
@@ -171,7 +174,9 @@ export async function ingestRestartBitLockerEvent(
  * before the commit could be lost: the agent deletes what the server
  * acknowledges, and a failure at COMMIT (the audit chain seal, a dropped
  * connection) rolls back every receipt of the beat. On any such failure
- * nothing is acknowledged and the agent sends the events again.
+ * nothing is acknowledged and the agent sends the events again. For the same
+ * reason the request is marked audited (markRequestAuditWritten) only then,
+ * once, when any event wrote an audit row.
  */
 export async function recordRestartBitLockerEvents(
   access: DbAccessContext,
@@ -186,18 +191,23 @@ export async function recordRestartBitLockerEvents(
   if (parsed.every((p) => p.kind === 'unreadable')) return [];
 
   const pending: string[] = [];
+  let audited = false;
   try {
     await withDbAccessContext(access, async () => {
       // The device FK is DEFERRABLE INITIALLY DEFERRED for the device-move
       // restamp. Checked at COMMIT, one event with a broken device link would
       // roll back the whole beat; immediate, it fails in its own savepoint.
+      // Every event of a beat shares one device link today, so this is
+      // defence in depth: it keeps an event whose write breaks the FK from
+      // taking the beat's other events with it.
       // Transaction-local: nothing else in this context writes the table.
       await db.execute(sql`SET CONSTRAINTS public.restart_bitlocker_event_receipts_device_org_fk IMMEDIATE`);
       for (const item of parsed) {
         if (item.kind === 'unreadable') continue;
         try {
-          const { ack } = await withDbTransaction(() => ingestRestartBitLockerEvent(ctx, item));
-          if (ack) pending.push(ack);
+          const result = await withDbTransaction(() => ingestRestartBitLockerEvent(ctx, item));
+          if (result.ack) pending.push(result.ack);
+          if (result.audited) audited = true;
         } catch (err) {
           console.error(`[restart-bitlocker] event not recorded for agentId=${ctx.agentId}: ${safeErrorMessage(err)}`);
           captureException(err);
@@ -209,5 +219,6 @@ export async function recordRestartBitLockerEvents(
     captureException(err);
     return [];
   }
+  if (audited) markRequestAuditWritten();
   return pending;
 }

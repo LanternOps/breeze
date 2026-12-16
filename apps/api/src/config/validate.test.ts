@@ -1584,13 +1584,14 @@ describe('validateConfig', () => {
     warnSpy.mockRestore();
   });
 
-  // Retention enforce-by-default (the four operational-telemetry jobs): the boot
+  // Retention enforce-by-default (the operational-telemetry jobs): the boot
   // log must say what the unset default now does, and how to opt out.
   const ENFORCE_BY_DEFAULT_RETENTION = [
     'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
     'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
     'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
     'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+    'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
   ];
   const retentionLines = (warnSpy: { mock: { calls: unknown[][] } }) =>
     warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('RETENTION_ENFORCE'));
@@ -1631,7 +1632,7 @@ describe('validateConfig', () => {
     warnSpy.mockRestore();
   });
 
-  it('names the same four flags the code enforces by default', () => {
+  it('names the same flags the code enforces by default', () => {
     expect([...RETENTION_ENFORCE_BY_DEFAULT_FLAGS]).toEqual(ENFORCE_BY_DEFAULT_RETENTION);
   });
 
