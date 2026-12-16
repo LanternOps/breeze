@@ -415,12 +415,23 @@ filterRoutes.get(
   deprecated,
   requireScope('organization', 'partner', 'system'),
   requireFilterRead,
-  zValidator('query', savedFilterQuerySchema.pick({ search: true })),
+  zValidator('query', savedFilterQuerySchema.pick({ search: true }).extend({ orgId: z.string().guid().optional() })),
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
 
-    const orgIds = await getOrgIdsForAuth(auth);
+    // An explicit orgId narrows the list to that organization (#14310); it
+    // never widens it. The web client sends the organization it shows (an
+    // organization record pins its own).
+    if (query.orgId && !(await ensureOrgAccess(query.orgId, auth))) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+    const accessibleOrgIds = await getOrgIdsForAuth(auth);
+    const orgIds = !query.orgId
+      ? accessibleOrgIds
+      : accessibleOrgIds
+        ? accessibleOrgIds.filter((orgId) => orgId === query.orgId)
+        : [query.orgId];
     if (auth.scope !== 'system' && (!orgIds || orgIds.length === 0)) {
       return c.json({ data: [], total: 0 });
     }
@@ -452,7 +463,8 @@ filterRoutes.get(
         continue;
       }
       const group = groups.get(filter.id);
-      if (group) results.push(mapConvertedGroup(group));
+      // A group that now belongs to another organization is not this one's entry.
+      if (group && (!query.orgId || group.orgId === query.orgId)) results.push(mapConvertedGroup(group));
     }
 
     if (query.search) {

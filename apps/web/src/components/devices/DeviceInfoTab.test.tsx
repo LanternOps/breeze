@@ -29,6 +29,13 @@ vi.mock('./DeviceWarrantyCard', () => ({
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const showToastMock = vi.mocked(showToast);
 
+/**
+ * The custom field read follows the device read (#14310). Wait for it before
+ * arming a one-shot mock meant for a save, or the read can take it.
+ */
+const customFieldsRead = () =>
+  waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => url === '/custom-fields')).toBe(true));
+
 const deviceId = '11111111-1111-1111-1111-111111111111';
 
 const baseDeviceInfoPayload = {
@@ -73,6 +80,24 @@ describe('DeviceInfoTab — warranty section', () => {
     render(<DeviceInfoTab deviceId={deviceId} onWarrantyChanged={onWarrantyChanged} />);
     fireEvent.click(await screen.findByTestId('warranty-changed'));
     expect(onWarrantyChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DeviceInfoTab — custom field definitions (#14310)', () => {
+  it("reads the device's organization's definitions, whatever the switcher points at", async () => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `/devices/${deviceId}`) return makeJsonResponse({ ...baseDeviceInfoPayload, orgId: 'org-of-device' });
+      if (url === '/custom-fields') return makeJsonResponse({ data: [] });
+      return makeJsonResponse({}, false, 404);
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    await waitFor(() =>
+      expect(fetchWithAuthMock.mock.calls.filter(([url]) => url === '/custom-fields')).toHaveLength(1),
+    );
+    const [, init] = fetchWithAuthMock.mock.calls.find(([url]) => url === '/custom-fields')!;
+    expect(init).toEqual({ orgIdOverride: 'org-of-device' });
   });
 });
 
@@ -499,6 +524,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     await screen.findByText('Old Name');
 
     // Wire the PATCH response BEFORE the click.
+    await customFieldsRead();
     fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
@@ -524,6 +550,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing Name');
 
+    await customFieldsRead();
     fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
@@ -550,6 +577,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing');
 
+    await customFieldsRead();
     fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
@@ -588,6 +616,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
+    await customFieldsRead();
     fetchWithAuthMock.mockImplementationOnce(async () =>
       makeJsonResponse({ error: 'Invalid display name' }, false, 400),
     );
@@ -611,6 +640,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
+    await customFieldsRead();
     fetchWithAuthMock.mockImplementationOnce(async () =>
       makeJsonResponse({ error: 'Conflict — name already used' }, false, 409),
     );
@@ -751,6 +781,7 @@ describe('DeviceInfoTab — role + custom-field mutations also use runAction', (
     await screen.findByText('TST-LAPTOP-01');
 
     // PATCH succeeds with 200.
+    await customFieldsRead();
     fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
 
     const editRoleBtn = screen.getByTitle('Change role');

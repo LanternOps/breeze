@@ -823,3 +823,16 @@ describe('AddPackageModal', () => {
     });
   });
 });
+
+describe('AddPackageModal custom field vocabulary (#14310)', () => {
+  it("reads every accessible organization's fields, not only the switcher's", async () => {
+    fetchMock.mockReset();
+    routeMock({});
+    render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/custom-fields'))).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([url]) => String(url).startsWith('/custom-fields'))!;
+    // GET /custom-fields narrows to the organization a request names, and the
+    // switcher's organization is added unless the request opts out.
+    expect(init).toEqual({ skipOrgIdInjection: true });
+  });
+});

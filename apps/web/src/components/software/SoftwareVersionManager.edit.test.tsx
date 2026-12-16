@@ -122,3 +122,16 @@ describe('SoftwareVersionManager edit & prefill', () => {
     expect(screen.getByTestId('version-form-editing')).toBeInTheDocument();
   });
 });
+
+describe('SoftwareVersionManager custom field vocabulary (#14310)', () => {
+  it("reads every accessible organization's fields, not only the switcher's", async () => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(jsonResponse({ data: String(url).startsWith('/custom-fields') ? [] : [EXISTING_VERSION] })),
+    );
+    await renderLoaded();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/custom-fields'))).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([url]) => String(url).startsWith('/custom-fields'))!;
+    expect(init).toEqual({ skipOrgIdInjection: true });
+  });
+});

@@ -183,7 +183,10 @@ export default function AddPackageModal({
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetchWithAuth("/custom-fields?limit=100");
+        // Every accessible organization's fields (#14310): a package is not
+        // one organization's, and GET /custom-fields narrows to the
+        // organization a request names, which would be the switcher's.
+        const res = await fetchWithAuth("/custom-fields?limit=100", { skipOrgIdInjection: true });
         if (!res.ok || cancelled) return;
         const payload = await res.json();
         const rows = asList(payload);

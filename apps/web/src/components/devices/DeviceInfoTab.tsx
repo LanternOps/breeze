@@ -81,6 +81,7 @@ type CustomFieldDef = {
 };
 
 type DeviceInfo = {
+  orgId?: string | null;
   hostname?: string | null;
   displayName?: string | null;
   osType?: string | null;
@@ -758,8 +759,15 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
     fetchInfo();
   }, [fetchInfo]);
 
+  // The definitions of the device's organization (#14310): GET /custom-fields
+  // honours the orgId the request names, and the switcher's organization can
+  // be another one (a device opened from an organization record). Read once
+  // the device is loaded; a payload without its organization reads in the
+  // switcher's scope as before.
+  const deviceOrgId = info ? (typeof info.orgId === "string" && info.orgId ? info.orgId : null) : undefined;
   useEffect(() => {
-    fetchWithAuth("/custom-fields")
+    if (deviceOrgId === undefined) return;
+    (deviceOrgId ? fetchWithAuth("/custom-fields", { orgIdOverride: deviceOrgId }) : fetchWithAuth("/custom-fields"))
       .then((r) => {
         if (!r.ok) {
           console.error(
@@ -775,7 +783,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       .catch((err) => {
         console.error("Failed to load custom field definitions:", err);
       });
-  }, []);
+  }, [deviceOrgId]);
 
   const handleSaveRole = async () => {
     setSavingRole(true);

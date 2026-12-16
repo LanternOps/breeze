@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { customFieldWriteConflict } from '../services/customFields/writeErrors';
 import {
@@ -73,6 +73,13 @@ customFieldRoutes.get(
     const auth = c.get('auth');
     const query = c.req.valid('query');
 
+    // An explicit orgId narrows the list to that organization plus the
+    // partner-wide definitions (#14310); it never widens it. The web client
+    // sends the organization it shows (an organization record pins its own).
+    if (query.orgId && !(await ensureOrgAccess(query.orgId, auth))) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+
     const conditions = [] as ReturnType<typeof eq>[];
 
     if (auth.scope === 'organization') {
@@ -89,7 +96,10 @@ customFieldRoutes.get(
         return c.json({ data: [], total: 0 });
       }
       const partnerCondition = eq(customFieldDefinitions.partnerId, auth.partnerId);
-      const orgIds = await getOrgIdsForAuth(auth);
+      const accessibleOrgIds = await getOrgIdsForAuth(auth);
+      const orgIds = query.orgId
+        ? (accessibleOrgIds ?? []).filter((orgId) => orgId === query.orgId)
+        : accessibleOrgIds;
       if (orgIds && orgIds.length > 0) {
         conditions.push(
           or(partnerCondition, inArray(customFieldDefinitions.orgId, orgIds)) as ReturnType<typeof eq>
@@ -97,6 +107,11 @@ customFieldRoutes.get(
       } else {
         conditions.push(partnerCondition);
       }
+    } else if (query.orgId) {
+      // System scope: the named organization's definitions and partner-wide ones.
+      conditions.push(
+        or(eq(customFieldDefinitions.orgId, query.orgId), isNull(customFieldDefinitions.orgId)) as ReturnType<typeof eq>
+      );
     }
 
     if (query.type) {

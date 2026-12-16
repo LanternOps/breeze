@@ -42,7 +42,7 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
-import { orgScopeKey as orgScopeKeyOf, useOrgScope } from '@/hooks/useOrgScope';
+import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse } from '../../services/deviceActions';
@@ -57,6 +57,7 @@ import { useFeatureAvailable } from '@/lib/featureMaturity';
 import type { DeviceRow } from '@/lib/deviceList/types';
 import {
   DeviceListView,
+  type DeviceListViewProps,
   type DeviceLiveEvent,
   type DeviceLiveSource,
   type DeviceMatchingHandler,
@@ -307,13 +308,34 @@ export default function DevicesPage() {
   );
 }
 
+/**
+ * One organization's devices inside another page (an organization record's
+ * Devices tab, #14310), with this page's row and bulk actions, dialogs and
+ * filter value pickers. The list, and the reads its pickers and dialogs make,
+ * run in `orgId` whatever the organization switcher points at. The page's own
+ * header, empty states and old list are not drawn.
+ */
+export interface PinnedDeviceListProps {
+  orgId: string;
+  orgName: string;
+  /** The host's list settings and empty state. */
+  list: Pick<DeviceListViewProps, 'listId' | 'hashPrefix' | 'defaultColumns' | 'emptyState' | 'testId'>;
+}
+
+const noop = () => {};
+
+export function PinnedDeviceList(props: PinnedDeviceListProps) {
+  return <DevicesPageContent classic={false} onShowClassic={noop} onShowNew={noop} pinned={props} />;
+}
+
 interface DevicesPageContentProps {
   classic: boolean;
   onShowClassic: () => void;
   onShowNew: () => void;
+  pinned?: PinnedDeviceListProps;
 }
 
-function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageContentProps) {
+function DevicesPageContent({ classic, onShowClassic, onShowNew, pinned }: DevicesPageContentProps) {
   const { t } = useTranslation('devices');
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
@@ -339,7 +361,16 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   // context is still loading, then fetch — and refetch — whenever the scope
   // changes. Deliberately keyed, not merely gated: a gate alone would still
   // leave a resolved-later change unobserved.
-  const orgScope = useOrgScope();
+  const ambientOrgScope = useOrgScope();
+  // A pinned list (#14310) works in its own organization, whatever the switcher says.
+  const pinnedOrgId = pinned?.orgId ?? null;
+  const pinnedOrgName = pinned?.orgName ?? '';
+  const orgScope: OrgScopeState = pinnedOrgId
+    ? { ready: true, status: 'resolved', scope: 'org', orgId: pinnedOrgId, org: null, error: null }
+    : ambientOrgScope;
+  // Reads for the pinned list's pickers name its organization; none otherwise (the switcher's).
+  const pinnedReadInit = useMemo(() => (pinnedOrgId ? { orgIdOverride: pinnedOrgId } : {}), [pinnedOrgId]);
+  const switcherOrgId = useOrgStore((s) => s.currentOrgId);
   const orgScopeResolving = orgScope.status === 'loading';
   // 'error' gets its own render branch (see OrgLoadFailedState below) rather
   // than an unscoped fetch. 'empty' — list loaded, this partner genuinely has
@@ -360,7 +391,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     useState<Record<string, string | null>>({});
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroup[]>([]);
   const [groupMembershipMap, setGroupMembershipMap] = useState<Map<string, Set<string>>>(new Map());
-  const [loading, setLoading] = useState(true);
+  // A pinned list draws at once; its pickers fill in when their reads land.
+  const [loading, setLoading] = useState(!pinnedOrgId);
   // True while a user-initiated (header button) refetch is in flight. Kept
   // separate from `loading` so the rendered list stays mounted instead of
   // swapping to the skeleton — the whole point of the button is to avoid a
@@ -504,7 +536,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   // FILTER alone — it never re-runs when the org changes, so a preview that fired
   // first would be computed against the wrong org and never corrected.
   // Pinned by DevicesPage.deepLink.test.tsx.
-  useOrgIdFromHash();
+  useOrgIdFromHash(!pinnedOrgId);
   // Resolve the advanced filter to the complete (uncapped) matching id set
   // once, here, so the list AND grid views render the same filtered fleet.
   // The grid previously mapped the raw devices array and ignored the filter.
@@ -547,7 +579,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
       try {
         const res = await fetchWithAuth(
           `/software-inventory/names?q=${encodeURIComponent(term)}`,
-          { signal: ctrl.signal }
+          { signal: ctrl.signal, ...pinnedReadInit }
         );
         if (!res.ok) return;
         const body = await res.json();
@@ -557,7 +589,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
         console.warn('Failed to fetch software names:', err);
       }
     }, 250);
-  }, []);
+  }, [pinnedReadInit]);
 
   // Track every in-flight wake watcher so navigating away aborts the
   // long-running poll loop. Without this, each wake fired on this page
@@ -1039,20 +1071,22 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   const fetchListV2Support = useCallback(async (signal: AbortSignal) => {
     try {
       const [orgsResponse, sitesResult, groupsResponse] = await Promise.all([
-        fetchWithAuth('/orgs', { signal }),
-        fetchAllSites<Site>('/orgs/sites', { signal }).catch((err) => {
+        // A pinned list names its one organization itself.
+        pinnedOrgId ? null : fetchWithAuth('/orgs', { signal }),
+        fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit }).catch((err) => {
           if (err instanceof Error && err.name === 'AbortError') throw err;
           console.warn('Failed to fetch sites:', err);
           return [] as Site[];
         }),
-        fetchWithAuth('/device-groups', { signal }).catch((err) => {
+        fetchWithAuth('/device-groups', { signal, ...pinnedReadInit }).catch((err) => {
           if (err instanceof Error && err.name === 'AbortError') throw err;
           console.warn('Failed to fetch device groups:', err);
           return null;
         }),
       ]);
       let orgsList: Org[] = [];
-      if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
+      if (!orgsResponse) orgsList = pinnedOrgId ? [{ id: pinnedOrgId, name: pinnedOrgName }] : [];
+      else if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
       else console.warn('Failed to fetch orgs:', orgsResponse.status);
       let groupsList: DeviceGroup[] = [];
       if (groupsResponse?.ok) {
@@ -1067,7 +1101,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
       setDeviceGroups(groupsList);
       const orgIdsForVersions = [...new Set(orgsList.map((o) => o.id))];
       if (orgIdsForVersions.length > 0) {
-        const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal });
+        const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal, ...pinnedReadInit });
         const data = res.ok ? (await res.json())?.data : null;
         if (!signal.aborted && data && typeof data === 'object' && !Array.isArray(data)) setEffectiveAgentVersionByOrgId(data);
       }
@@ -1078,7 +1112,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [pinnedOrgId, pinnedOrgName, pinnedReadInit]);
 
   /**
    * The post-change refresh — use this, not `fetchDevices`, anywhere something
@@ -1198,7 +1232,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     }
   }, [refreshDevices, orgScopeResolving, orgContextFailed]);
 
-  const { subscribe } = useEventStream({ onEvent: handleDeviceEvent });
+  // The stream follows the switcher's organization, so a pinned list (#14310) does not open it.
+  const { subscribe } = useEventStream({ onEvent: handleDeviceEvent, enabled: !pinnedOrgId });
 
   useEffect(() => {
     subscribe(['device.online', 'device.offline', 'device.updated', 'device.enrolled']);
@@ -2600,9 +2635,14 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
   // Every bulk action the new list offers goes to this page's bulk handler
   // (which also serves a single row), under the id that handler uses.
   // Compare only while it is previewed.
+  // Deploy software opens the Software page, which works in the switcher's
+  // organization: a pinned list offers it only when that is the list's own,
+  // or all organizations (#14310).
+  const deployLeavesListOrg = pinnedOrgId !== null && switcherOrgId !== null && switcherOrgId !== pinnedOrgId;
   const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
     DEVICE_STANDARD_BULK_ACTION_IDS
       .filter((id) => id !== 'compare' || compareAvailable)
+      .filter((id) => id !== 'deploy-software' || !deployLeavesListOrg)
       .map((id) => [
         id,
         (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
@@ -2785,6 +2825,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
     <>
       {addNetworkAssetModal}
       <div className="space-y-6">
+      {/* A pinned list sits inside its host page, which has its own header. */}
+      {!pinned && (
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           {/* #9035: the scope rides in the heading instead of a separate
@@ -2867,6 +2909,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
           </div>
         )}
       </div>
+      )}
 
       {listIsEmpty || listV2Mode ? null : filtersV2 ? (
         <DeviceFilterToolbar
@@ -3000,8 +3043,8 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
           onRowsLoaded={handleListV2RowsLoaded}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
-          groupReview
-          toolbarEnd={viewToggle}
+          groupReview={!pinned}
+          toolbarEnd={pinned ? undefined : viewToggle}
           effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
           refreshKey={listV2RefreshKey}
           onAccessDenied={setListV2Denied}
@@ -3035,6 +3078,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
               </div>
             </div>
           }
+          {...pinned?.list}
         />
       ) : viewMode === 'list' ? (
         <DeviceList
@@ -3234,6 +3278,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
 
       <ScriptPickerModal
         isOpen={scriptPickerOpen}
+        orgId={pinnedOrgId ?? undefined}
         onClose={closeScriptPicker}
         onSelect={handleScriptSelect}
         deviceHostname={scriptTargetLabel}
