@@ -35,6 +35,8 @@ import {
   EXECUTABLE_RULES_MFA_REQUIRED_MESSAGE,
 } from './softwarePolicyExecutableRulesAuthorization';
 import { assertPamAuthority, PamLinkWriteError, policyEffectivelyCarriesPamLink } from './configPolicyPamLink';
+import { policyEffectivelyArmsPatchBitLocker } from './configurationPolicy';
+import { PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE } from './patchBitLockerLinkWrite';
 
 export * from './softwareInventoryReads';
 
@@ -96,10 +98,13 @@ export async function ensureDefaultConfigPolicyLink(
   userId: string | null,
   /**
    * Resolves the approving person's authority. Called only when the found
-   * policy carries PAM settings, or when the write brings the list's
-   * executable rules into force; absent means no person is judged (refused).
+   * policy carries PAM settings, when the write brings the list's
+   * executable rules into force, or when the new org-level assignment puts
+   * BitLocker suspension into effect; absent means no person is judged (refused).
    */
   resolveAuthority?: () => Promise<ConfigPolicyCodeAuthority | null>,
+  /** The write is the assistant's: refused whenever the assignment puts BitLocker suspension into effect. */
+  viaAssistant = false,
 ): Promise<void> {
   // Find or create the named config policy for this org
   let configPolicy = await findDefaultConfigPolicy(orgId, configPolicyName);
@@ -170,10 +175,46 @@ export async function ensureDefaultConfigPolicyLink(
       .returning({ id: configPolicyAssignments.id });
 
     if (linkWritten.length === 0 && assignmentWritten.length === 0) return;
+
+    // #13202: a new org-level assignment of a policy whose patch settings in
+    // effect (own or inherited) turn BitLocker suspension before restarts on
+    // puts it into effect on the org's Windows devices: devices.execute and
+    // MFA, as on the assignment routes; the assistant is always refused. The
+    // software_policy link alone changes no patch setting, so an assignment
+    // already in place is not judged.
+    if (assignmentWritten.length > 0 && await policyEffectivelyArmsPatchBitLocker(configPolicyId)) {
+      assertBitLockerAuthority(viaAssistant ? null : resolveAuthority ? await resolveAuthority() : null);
+    }
+
     if (!(await softwarePolicyExecutableRulesInForce(softwarePolicyId))) return;
     assertRelinkAuthority(resolveAuthority ? await resolveAuthority() : null);
   });
 }
+
+/** The re-link assigned a policy that suspends BitLocker before restarts, for a caller without the authority. */
+export class DefaultListBitLockerRefusedError extends Error {
+  readonly status = 403 as const;
+  readonly body: { error: string; code: typeof PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE | 'MFA_REQUIRED' };
+
+  constructor(code: typeof PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE | 'MFA_REQUIRED') {
+    super(INVENTORY_BITLOCKER_MESSAGE);
+    this.name = 'DefaultListBitLockerRefusedError';
+    this.body = { error: INVENTORY_BITLOCKER_MESSAGE, code };
+  }
+}
+
+/** devices.execute and MFA, as checkPatchBitLockerArmAllowed judges them; an agent or flow run is refused. */
+function assertBitLockerAuthority(authority: ConfigPolicyCodeAuthority | null): void {
+  if (!authority || authority.automationRun || authority.devicesExecute !== true) {
+    throw new DefaultListBitLockerRefusedError(PATCH_BITLOCKER_EXECUTE_REQUIRED_CODE);
+  }
+  if (authority.mfaSatisfied !== true) throw new DefaultListBitLockerRefusedError('MFA_REQUIRED');
+}
+
+export const INVENTORY_BITLOCKER_MESSAGE =
+  'This assigns the organization\'s default software configuration policy to the whole organization, and its patch '
+  + 'settings suspend BitLocker on Windows devices before each restart Breeze sends. That needs a signed-in person '
+  + 'with the devices.execute permission and MFA.';
 
 /** The re-link brought the list's executable rules into force for a person without the authority. */
 export class DefaultListRelinkRefusedError extends Error {
@@ -311,11 +352,16 @@ async function relinkDefaultList(
     await ensureDefaultConfigPolicyLink(
       params.orgId, softwarePolicyId, configPolicyName, params.actorUserId,
       () => codeAuthorityForToolCaller(params.auth),
+      (params.actor ?? 'user') === 'ai',
     );
     return { linked: true };
   } catch (err) {
     console.warn(`[softwareInventory] Failed to auto-link config policy ${configPolicyName}:`, err);
-    if (err instanceof PamLinkWriteError || err instanceof DefaultListRelinkRefusedError) {
+    if (
+      err instanceof PamLinkWriteError
+      || err instanceof DefaultListRelinkRefusedError
+      || err instanceof DefaultListBitLockerRefusedError
+    ) {
       return { linked: false, ...err.body };
     }
     return { linked: false, error: DEFAULT_LINK_FAILED_MESSAGE };
