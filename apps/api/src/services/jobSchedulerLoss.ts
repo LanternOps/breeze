@@ -1,5 +1,5 @@
 /**
- * Detects that Redis lost this process's BullMQ job schedulers (#13592).
+ * Detects that Redis lost this process's BullMQ job schedulers, and restores them (#13592).
  *
  * Each worker's `init()` registers its recurring jobs once, and they live only
  * in Redis. If Redis loses them while the process keeps running (volume
@@ -13,13 +13,16 @@
  *   loss that kept the sentinel. Losing only some of a queue's schedulers is
  *   not detected.
  *
- * A loss is logged once and fails readiness until the process restarts, which
- * registers everything again. Nothing is re-registered here.
+ * On a loss, the schedulers registered through `registerScheduler` are written
+ * back. If any scheduler seen before the loss is still missing, because it was
+ * registered another way or the replay failed, the loss is logged once and fails
+ * readiness until the process restarts, which registers everything again.
  */
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { Redis } from 'ioredis';
 import { breezeRole } from '../config/env';
+import { replaySchedulers } from '../jobs/registerScheduler';
 import { getRedisConnection } from './redis';
 import { captureException } from './sentry';
 import { workerReadinessRegistry, type WorkerReadinessRegistry } from './workerReadinessRegistry';
@@ -42,8 +45,8 @@ export function createJobSchedulerLossDetector(options: {
 }) {
   const { redis, registry, confirmDelayMs = CONFIRM_DELAY_MS } = options;
   const sentinelKey = `breeze:job-schedulers:sentinel:${randomUUID()}`;
-  /** Queue name by the Redis key of its schedulers, once seen with any. */
-  const seen = new Map<string, string>();
+  /** Scheduler keys by queue, as last read while Redis still had them. */
+  const known = new Map<string, string[]>();
   let armed = false;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
@@ -54,27 +57,43 @@ export function createJobSchedulerLossDetector(options: {
     armed = true;
   };
 
-  const emptyQueues = async (): Promise<string[]> => {
-    const empty: string[] = [];
+  const readSchedulers = async (): Promise<Map<string, string[]>> => {
+    const current = new Map<string, string[]>();
     for (const worker of registry.attachedWorkers()) {
-      if (RUNTIME_SCHEDULER_QUEUES.has(worker.name)) continue;
-      const key = worker.toKey('repeat');
-      if (await redis.exists(key)) seen.set(key, worker.name);
-      else if (seen.has(key)) empty.push(worker.name);
+      current.set(worker.name, await redis.zrange(worker.toKey('repeat'), 0, -1));
     }
-    return empty;
+    return current;
   };
 
+  const emptied = (current: Map<string, string[]>): string[] =>
+    [...current].filter(([queue, keys]) =>
+      keys.length === 0 && known.get(queue)?.length && !RUNTIME_SCHEDULER_QUEUES.has(queue),
+    ).map(([queue]) => queue);
+
   const findLoss = async (): Promise<string | null> => {
+    // Read before the sentinel: if that is still there, this read was complete.
+    const current = await readSchedulers();
     // A sentinel that was never written proves nothing by being absent.
     if (!armed) await arm();
     else if (!(await redis.expire(sentinelKey, SENTINEL_TTL_SECONDS))) return 'Redis lost its data';
-    const suspects = await emptyQueues();
+    const suspects = emptied(current);
+    for (const [queue, keys] of current) if (!suspects.includes(queue)) known.set(queue, keys);
     if (suspects.length === 0) return null;
     await new Promise((resolve) => setTimeout(resolve, confirmDelayMs).unref());
     if (stopped) return null;
-    const lost = (await emptyQueues()).filter((queue) => suspects.includes(queue));
+    const lost = emptied(await readSchedulers()).filter((queue) => suspects.includes(queue));
     return lost.length > 0 ? `Redis lost the schedulers of ${lost.join(', ')}` : null;
+  };
+
+  /** Throws unless every scheduler known before the loss is back. */
+  const recover = async (): Promise<number> => {
+    if (known.size === 0) throw new Error('lost before the first check');
+    await arm();
+    const replayed = await replaySchedulers();
+    const current = await readSchedulers();
+    const missing = [...known].filter(([queue, keys]) => keys.some((key) => !current.get(queue)?.includes(key)));
+    if (missing.length > 0) throw new Error(`not restored: ${missing.map(([queue]) => queue).join(', ')}`);
+    return replayed;
   };
 
   const stop = (): void => {
@@ -85,9 +104,19 @@ export function createJobSchedulerLossDetector(options: {
   const check = async (): Promise<void> => {
     const loss = await findLoss();
     if (!loss || stopped) return;
+    let cause: unknown;
+    try {
+      const replayed = await recover();
+      console.warn(`[jobSchedulerLoss] ${loss}; registered ${replayed} again`);
+      return;
+    } catch (error) {
+      cause = error;
+    }
+    if (stopped) return;
     stop();
     const error = new JobSchedulersLost(
-      `${loss}; recurring jobs have stopped. Restart ${breezeRole()} process ${process.pid} on ${hostname()} to register them again`,
+      `${loss}; recurring jobs have stopped (${cause instanceof Error ? cause.message : cause}). Restart ${breezeRole()} process ${process.pid} on ${hostname()} to register them again`,
+      { cause },
     );
     console.error('[CRITICAL] [jobSchedulerLoss]', error.message);
     captureException(error);

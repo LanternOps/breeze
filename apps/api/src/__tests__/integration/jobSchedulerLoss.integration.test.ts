@@ -1,6 +1,7 @@
 /**
- * #13592: a process whose job schedulers vanish from Redis stops reporting
- * ready. Real Redis, because the bug is Redis state disappearing under a live
+ * #13592: a process whose job schedulers vanish from Redis restores the ones it
+ * registered through `registerScheduler`, and stops reporting ready if any other
+ * is gone. Real Redis, because the bug is Redis state disappearing under a live
  * process; a mocked queue cannot lose it.
  */
 import './setup';
@@ -9,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { getFleetRemediationDispatchQueue } from '../../jobs/fleetRemediationDispatch';
+import { registerScheduler, removeLegacyRepeatables } from '../../jobs/registerScheduler';
 import { createJobSchedulerLossDetector, type JobSchedulerLossDetector } from '../../services/jobSchedulerLoss';
 import { createReadinessEvaluator } from '../../services/readiness';
 import { REDIS_CLIENT_BASE_OPTIONS } from '../../services/redis';
@@ -67,11 +69,12 @@ describe('job scheduler loss detection', () => {
   it('is not ready one check after a flush, and logs the loss once', async () => {
     const queue = await startWorker(`jsl-flush-${Date.now()}`);
     await queue.upsertJobScheduler('tick', EVERY);
+    await queue.add('legacy-tick', {}, { repeat: EVERY });
     await detector.check();
     await vi.waitFor(async () => expect(await ready()).toBe(true));
 
     await redis.flushdb();
-    // Another process restarting first must not hide this process's loss.
+    // Another process restoring part of the queue must not hide the rest.
     await queue.upsertJobScheduler('tick', EVERY);
     await detector.check();
     await detector.check();
@@ -79,6 +82,75 @@ describe('job scheduler loss detection', () => {
     expect(await ready()).toBe(false);
     expect(lossLogs()).toHaveLength(1);
     expect(lossLogs()[0]![1]).toContain(`process ${process.pid}`);
+  });
+
+  it('restores helper schedulers after each flush and stays ready', async () => {
+    const queue = await startWorker(`jsl-restore-${Date.now()}`);
+    const job = { name: 'scan', data: { source: 'boot' }, opts: { removeOnComplete: { count: 10 } } };
+    await registerScheduler(queue, 'nightly', { pattern: '17 3 * * *', tz: 'America/Denver' }, job);
+    await registerScheduler(queue, 'tick', EVERY, job);
+    const definitions = async () =>
+      (await queue.getJobSchedulers(0, -1, true)).map(({ key, name, pattern, tz, every, template }) =>
+        ({ key, name, pattern, tz, every, template })).sort((a, b) => a.key.localeCompare(b.key));
+    const before = await definitions();
+    expect(before).toHaveLength(2);
+    await detector.check();
+
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (let flush = 0; flush < 2; flush += 1) {
+      await redis.flushdb();
+      await detector.check();
+      await detector.check();
+      expect(await definitions()).toEqual(before);
+      expect(await queue.getDelayedCount()).toBeGreaterThan(0);
+    }
+    await vi.waitFor(async () => expect(await ready()).toBe(true));
+    expect(lossLogs()).toHaveLength(0);
+    expect(consoleWarn.mock.calls.filter(([line]) => String(line).includes('registered 2 again'))).toHaveLength(2);
+    expect(consoleWarn.mock.calls.filter(([line]) => String(line).startsWith('[jobSchedulerLoss]'))).toHaveLength(2);
+    consoleWarn.mockRestore();
+  });
+
+  it('is not ready when only some of the lost schedulers could be restored', async () => {
+    const queue = await startWorker(`jsl-partial-${Date.now()}`);
+    await registerScheduler(queue, 'tick', EVERY, { name: 'tick', data: {} });
+    await queue.add('legacy-tick', {}, { repeat: EVERY });
+    await detector.check();
+
+    await redis.flushdb();
+    await detector.check();
+
+    expect(await queue.getJobScheduler('tick')).toBeDefined();
+    expect(await ready()).toBe(false);
+    expect(lossLogs()[0]![1]).toContain(`not restored: ${queue.name}`);
+  });
+
+  it('is not ready when the loss came before any check had read the schedulers', async () => {
+    const queue = await startWorker(`jsl-early-${Date.now()}`);
+    await queue.upsertJobScheduler('tick', EVERY);
+    await redis.flushdb();
+    await detector.check();
+    expect(await ready()).toBe(false);
+  });
+
+  it('is not ready when a flush takes a running fleet remediation poll', async () => {
+    const queue = await startWorker(getFleetRemediationDispatchQueue().name);
+    closers.push(() => getFleetRemediationDispatchQueue().close());
+    await queue.upsertJobScheduler('poll', EVERY);
+    await detector.check();
+    await redis.flushdb();
+    await detector.check();
+    expect(await ready()).toBe(false);
+  });
+
+  it('removes a legacy repeatable and keeps a scheduler with the same job name', async () => {
+    const queue = await startWorker(`jsl-legacy-${Date.now()}`);
+    await queue.add('scan', {}, { repeat: EVERY });
+    await registerScheduler(queue, 'scan', EVERY, { name: 'scan', data: {} });
+
+    expect(await removeLegacyRepeatables(queue, ['scan'])).toBe(1);
+    expect((await queue.getJobSchedulers()).map(({ key }) => key)).toEqual(['scan']);
+    expect(await removeLegacyRepeatables(queue, ['scan'])).toBe(0);
   });
 
   it('is not ready one check after a single queue loses its schedulers', async () => {
