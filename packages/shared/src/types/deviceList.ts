@@ -1,6 +1,7 @@
 import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
+import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
 export type DeviceRowClass = Exclude<DeviceListClass, 'all'>;
@@ -110,6 +111,53 @@ export interface DeviceListReviewTarget {
   siteName: string | null;
   enrolledAt: string | null;
   state: GroupAdmissionState;
+}
+
+/** Args of the `fleetFinding` projection: the fleet finding whose current member devices the row is tested against. */
+export interface DeviceListFleetFindingProjectionArgs {
+  findingId: string;
+}
+
+/**
+ * `projections.fleetFinding` of a row: whether the device is a current member
+ * of the finding (it is still in the finding's organization). A finding the
+ * caller cannot read, or that does not exist, reads as no member on every row.
+ */
+export interface DeviceListFleetFindingProjection {
+  member: boolean;
+  /** What put the device in the finding (`metric_anomaly_episode`, `log_correlation`, `device_reliability`); null when not a member. */
+  sourceKind: string | null;
+  /** When the device first joined the finding (ISO 8601, UTC); null when not a member. */
+  firstSeenAt: string | null;
+  /** When the device was last seen in the finding (ISO 8601, UTC); null when not a member. */
+  lastSeenAt: string | null;
+}
+
+/**
+ * `projections.oemUpdate` of a row: the device's vendor updates (Dell, Surface,
+ * HP, Lenovo), as `GET /oem-updates/fleet` reports them, with the state
+ * evaluated at the request's time.
+ */
+export interface DeviceListOemUpdateProjection {
+  /** What the device shows for vendor updates (never null). */
+  state: OemDisplayState;
+  /** The vendor lane the hardware offers, else the lane of a past run; null when none. */
+  lane: OemLane | null;
+  /** The outcome of the last run. */
+  lastOutcome: OemOutcome | null;
+  /** When the last run was sent (ISO 8601, UTC). */
+  lastAttemptAt: string | null;
+  /** When a run last succeeded (ISO 8601, UTC). */
+  lastSuccessAt: string | null;
+  /** Since when the device has owed a reboot a run asked for (ISO 8601, UTC). */
+  rebootPendingSince: string | null;
+  /** The vendor tool's own update schedule could not be handed back to the device. */
+  scheduleNotHandedBack: boolean;
+  /**
+   * The device's policy side is not computed yet for the current gates and
+   * occurrence, so it reads as not managed until the next refresh.
+   */
+  pendingRefresh: boolean;
 }
 
 export interface DeviceListQuery {
