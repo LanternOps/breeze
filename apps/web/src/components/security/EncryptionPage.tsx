@@ -197,15 +197,19 @@ export default function EncryptionPage() {
         operator: "equals",
         value: true,
       }),
-      // A key is missing where something is encrypted: an unencrypted device
-      // has no key to escrow. "Not unencrypted" is encrypted or partial (the
-      // projection has no other state), and leaves the status chips' own
-      // choice of encrypted or partial to them.
+      // The rows whose Recovery Key cell reads Missing: no escrowed key where
+      // one is expected, which is on an encrypted or partial device that is
+      // not Linux (the column's rule). "Not unencrypted" is encrypted or
+      // partial (the projection has no other state). Both are notEquals, so
+      // the status and OS chips' own choices stay theirs.
       quickFilter(
         "escrow-missing",
         t("securityEncryptionPage.keyMissing"),
         { field: "securityStatus.recoveryKeyEscrowed", operator: "equals", value: false },
-        [{ field: "securityStatus.encryptionStatus", operator: "notEquals", value: "unencrypted" }],
+        [
+          { field: "securityStatus.encryptionStatus", operator: "notEquals", value: "unencrypted" },
+          { field: "osType", operator: "notEquals", value: "linux" },
+        ],
       ),
     ],
     [t],

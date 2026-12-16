@@ -77,8 +77,9 @@ export interface QuickFilter {
   /**
    * Conditions the chip applies with `condition` and clears with it: the chip
    * is on only while all of them hold ("Key missing" is no escrowed key on an
-   * encrypted or partially encrypted device). An `equals` or `in` sets its
-   * field's values, as the field's own chips do.
+   * encrypted or partially encrypted device that is not Linux). An `equals` or
+   * `in` sets its field's values, as the field's own chips do; any other
+   * condition is added and removed as itself.
    */
   requires?: readonly FilterCondition[];
 }
