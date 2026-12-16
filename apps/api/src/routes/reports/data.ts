@@ -5,12 +5,12 @@ import { db } from '../../db';
 import {
   devices,
   deviceSoftware,
-  deviceMetrics,
   deviceHardware,
   alerts,
   alertRules
 } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
+import { latest, reportRange, sampleAverages, type TenantScope } from '../../services/metricsStore';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../../services/permissions';
 import {
   resolveRequestReportAuthority,
@@ -650,9 +650,8 @@ dataRoutes.get(
 
     const deviceWhereCondition = deviceConditions.length > 0 ? and(...deviceConditions) : undefined;
 
-    // Get device IDs for the org
     const orgDevices = await db
-      .select({ id: devices.id })
+      .select({ id: devices.id, orgId: devices.orgId, hostname: devices.hostname })
       .from(devices)
       .where(deviceWhereCondition);
 
@@ -664,83 +663,36 @@ dataRoutes.get(
       });
     }
 
-    // Build time range conditions
-    const metricsConditions: ReturnType<typeof eq>[] = [
-      inArray(deviceMetrics.deviceId, deviceIds)
-    ];
+    const scope: TenantScope = {
+      orgIds: [...new Set(orgDevices.map((d) => d.orgId))],
+      siteIds: query.siteId ? [query.siteId] : perms?.allowedSiteIds,
+      deviceIds,
+    };
+    const range = reportRange(
+      query.startDate ? new Date(query.startDate) : null,
+      query.endDate ? new Date(query.endDate) : null,
+    );
 
-    if (query.startDate) {
-      metricsConditions.push(gte(deviceMetrics.timestamp, new Date(query.startDate)));
-    }
+    const averages = await sampleAverages(scope, range);
 
-    if (query.endDate) {
-      metricsConditions.push(lte(deviceMetrics.timestamp, new Date(query.endDate)));
-    }
-
-    const metricsWhereCondition = and(...metricsConditions);
-
-    // Get average metrics
-    const averages = await db
-      .select({
-        avgCpu: sql<number>`avg(${deviceMetrics.cpuPercent})`,
-        avgRam: sql<number>`avg(${deviceMetrics.ramPercent})`,
-        avgDisk: sql<number>`avg(${deviceMetrics.diskPercent})`
-      })
-      .from(deviceMetrics)
-      .where(metricsWhereCondition);
-
-    // Get latest metrics per device for top consumers
-    const latestMetrics = await db
-      .select({
-        deviceId: deviceMetrics.deviceId,
-        hostname: devices.hostname,
-        cpuPercent: deviceMetrics.cpuPercent,
-        ramPercent: deviceMetrics.ramPercent,
-        diskPercent: deviceMetrics.diskPercent,
-        timestamp: deviceMetrics.timestamp
-      })
-      .from(deviceMetrics)
-      .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-      .where(inArray(deviceMetrics.deviceId, deviceIds))
-      .orderBy(desc(deviceMetrics.timestamp))
-      .limit(100);
-
-    // Get unique latest metrics per device
-    const latestPerDevice = new Map<string, typeof latestMetrics[0]>();
-    for (const metric of latestMetrics) {
-      if (!latestPerDevice.has(metric.deviceId)) {
-        latestPerDevice.set(metric.deviceId, metric);
-      }
-    }
-
-    const latestArray = Array.from(latestPerDevice.values());
-
-    // Sort by each metric to get top consumers
-    const topCpu = [...latestArray]
-      .sort((a, b) => b.cpuPercent - a.cpuPercent)
+    // Top consumers: each device's latest sample in the range, then the highest.
+    const hostnames = new Map(orgDevices.map((d) => [d.id, d.hostname]));
+    const samples = await latest(scope, deviceIds, ['cpuPercent', 'ramPercent', 'diskPercent'], range);
+    const top = (metric: 'cpuPercent' | 'ramPercent' | 'diskPercent') => [...samples]
+      .sort((a, b) => b[metric] - a[metric])
       .slice(0, 10)
-      .map(m => ({ deviceId: m.deviceId, hostname: m.hostname, value: m.cpuPercent }));
-
-    const topRam = [...latestArray]
-      .sort((a, b) => b.ramPercent - a.ramPercent)
-      .slice(0, 10)
-      .map(m => ({ deviceId: m.deviceId, hostname: m.hostname, value: m.ramPercent }));
-
-    const topDisk = [...latestArray]
-      .sort((a, b) => b.diskPercent - a.diskPercent)
-      .slice(0, 10)
-      .map(m => ({ deviceId: m.deviceId, hostname: m.hostname, value: m.diskPercent }));
+      .map((s) => ({ deviceId: s.deviceId, hostname: hostnames.get(s.deviceId) ?? '', value: s[metric] }));
 
     return c.json({
       data: {
         averages: {
-          cpu: Math.round((averages[0]?.avgCpu ?? 0) * 10) / 10,
-          ram: Math.round((averages[0]?.avgRam ?? 0) * 10) / 10,
-          disk: Math.round((averages[0]?.avgDisk ?? 0) * 10) / 10
+          cpu: Math.round((averages.avgCpu ?? 0) * 10) / 10,
+          ram: Math.round((averages.avgRam ?? 0) * 10) / 10,
+          disk: Math.round((averages.avgDisk ?? 0) * 10) / 10
         },
-        topCpu,
-        topRam,
-        topDisk
+        topCpu: top('cpuPercent'),
+        topRam: top('ramPercent'),
+        topDisk: top('diskPercent')
       }
     });
   }

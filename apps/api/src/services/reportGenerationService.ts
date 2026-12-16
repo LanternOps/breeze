@@ -5,7 +5,6 @@ import {
   devices,
   manualAssets,
   deviceSoftware,
-  deviceMetrics,
   deviceHardware,
   alerts,
   alertRules,
@@ -56,6 +55,7 @@ import {
 } from './reportErrors';
 
 import { managedDeviceConditions } from './managedDeviceScope';
+import { reportRange, sampleSummaryByDevice } from './metricsStore';
 export {
   StoredArtifactOnlyReportError,
   UnexecutableReportScopeError,
@@ -719,31 +719,15 @@ export async function generatePerformanceReport(
     return { rows: [], rowCount: 0 };
   }
 
-  const conditions: SQL[] = [inArray(deviceMetrics.deviceId, deviceIds)];
-
   const reportWindow = resolveReportDateRange(config.dateRange);
-  if (reportWindow.start) conditions.push(gte(deviceMetrics.timestamp, reportWindow.start));
-  if (reportWindow.end) conditions.push(lte(deviceMetrics.timestamp, reportWindow.end));
-
-  const whereCondition = and(...conditions);
-
-  // Get aggregated metrics per device
-  const data = await db
-    .select({
-      deviceId: deviceMetrics.deviceId,
-      hostname: devices.hostname,
-      avgCpu: sql<number>`avg(${deviceMetrics.cpuPercent})`,
-      maxCpu: sql<number>`max(${deviceMetrics.cpuPercent})`,
-      avgRam: sql<number>`avg(${deviceMetrics.ramPercent})`,
-      maxRam: sql<number>`max(${deviceMetrics.ramPercent})`,
-      avgDisk: sql<number>`avg(${deviceMetrics.diskPercent})`,
-      maxDisk: sql<number>`max(${deviceMetrics.diskPercent})`
-    })
-    .from(deviceMetrics)
-    .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-    .where(whereCondition)
-    .groupBy(deviceMetrics.deviceId, devices.hostname)
-    .orderBy(devices.hostname);
+  const data = await sampleSummaryByDevice(
+    {
+      orgIds: [orgId],
+      siteIds: authority.scope.kind === 'restricted' ? authority.scope.siteIds : undefined,
+      deviceIds,
+    },
+    reportRange(reportWindow.start, reportWindow.end),
+  );
 
   const rows = data.map(d => ({
     hostname: d.hostname,
