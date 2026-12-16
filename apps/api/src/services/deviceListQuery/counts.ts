@@ -40,11 +40,12 @@ import type { DeviceListAuth, DeviceListPermissions } from './scope';
 /** A count's extra condition on each class's rows; null: the class's whole matching set. */
 type CountConditions = Record<DeviceRowClass, SQL> | null;
 
-const CLASS_TABLES: Record<DeviceRowClass, SQL> = {
-  agent: sql`${devices}`,
-  network: sql`${discoveredAssets}`,
-  manual: sql`${manualAssets}`,
-};
+/** Each class's table. Read per call: route tests mock the schema module partially. */
+function classTable(cls: DeviceRowClass): SQL {
+  if (cls === 'network') return sql`${discoveredAssets}`;
+  if (cls === 'manual') return sql`${manualAssets}`;
+  return sql`${devices}`;
+}
 
 /** A refusal about a count's filter names the count: `counts.<i>.filter…` in place of `filter…`. */
 function underCount(error: unknown, index: number): unknown {
@@ -88,7 +89,7 @@ export function countsStatement(compiled: Pick<CompiledDeviceListQuery, 'classes
     const columns = conditions.map((condition, index) => (condition
       ? sql`count(*) FILTER (WHERE ${condition[cls]}) AS ${alias(index)}`
       : sql`count(*) AS ${alias(index)}`));
-    return sql`SELECT ${sql.join(columns, sql`, `)} FROM ${CLASS_TABLES[cls]} WHERE ${compiled.where[cls]}`;
+    return sql`SELECT ${sql.join(columns, sql`, `)} FROM ${classTable(cls)} WHERE ${compiled.where[cls]}`;
   });
   const sums = conditions.map((_, index) => sql`coalesce(sum(per_class.${alias(index)}), 0)::int AS ${alias(index)}`);
   return sql`SELECT ${sql.join(sums, sql`, `)} FROM (${sql.join(perClass, sql` UNION ALL `)}) per_class`;
