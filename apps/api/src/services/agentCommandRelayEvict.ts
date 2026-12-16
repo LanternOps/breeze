@@ -42,6 +42,7 @@
 import { randomUUID } from 'crypto';
 import type { Redis } from 'ioredis';
 import { hasDbAccessContext } from '../db';
+import { breezeRole } from '../config/env';
 import { captureException } from './sentry';
 import { getRedis } from './redis';
 import { INSTANCE_ID } from './instanceIdentity';
@@ -60,6 +61,7 @@ import {
   TRANSPORT_DEADLINE,
   writeRelayAckPayload,
 } from './agentCommandRelay';
+import type { AgentWsDisconnectResult } from '../routes/agentWs';
 import {
   recordAgentRoutingDisconnectReceived,
   recordAgentRoutingFanout,
@@ -554,11 +556,15 @@ export async function broadcastAgentDisconnect(requests: readonly EvictRequest[]
   }
 }
 
+/** This process's unfenced socket close: `disconnectAgent` of routes/agentWs.ts. */
+export type LocalAgentDisconnect = (agentId: string, code: number, reason: string) => AgentWsDisconnectResult;
+
 /**
- * Apply one fan-out message on this process. Exported for the tests and the
- * subscriber; answers how many local sockets it closed.
+ * Apply one fan-out message on this process with `closeLocal` (this process's
+ * socket map). Exported for the tests and the subscriber; answers how many
+ * local sockets it closed.
  */
-export async function handleAgentDisconnectBroadcast(raw: string): Promise<number> {
+export function handleAgentDisconnectBroadcast(raw: string, closeLocal: LocalAgentDisconnect): number {
   const message = parseAgentDisconnectBroadcast(raw);
   if (!message) {
     recordAgentRoutingDisconnectReceived('malformed');
@@ -569,11 +575,10 @@ export async function handleAgentDisconnectBroadcast(raw: string): Promise<numbe
     return 0;
   }
   recordAgentRoutingDisconnectReceived('applied');
-  const local = await closeLocalAgentSockets(
-    message.agentIds.map((agentId) => ({ agentId, code: message.code, reason: message.reason })),
-  );
   let closed = 0;
-  for (const result of local?.values() ?? []) if (result === 'closed') closed += 1;
+  for (const agentId of message.agentIds) {
+    if (closeLocal(agentId, message.code, message.reason) === 'closed') closed += 1;
+  }
   return closed;
 }
 
@@ -588,9 +593,16 @@ let disconnectSubscriber: Redis | null = null;
  * while it is away are lost (the header's at-most-once).
  */
 export async function startAgentDisconnectSubscriber(): Promise<'subscribed' | 'unavailable' | 'timeout' | 'failed'> {
-  if (disconnectSubscriber) return 'subscribed';
+  // The worker role holds no sockets and must never load the socket map.
+  if (breezeRole() === 'worker') return 'unavailable';
   const redis = sharedRedis();
   if (!redis || typeof redis.duplicate !== 'function') return 'unavailable';
+  // This process's socket map, resolved once here rather than per message.
+  // Loaded lazily for the reason the relay's socket-local calls are (#4141).
+  const { disconnectAgent } = await import('../routes/agentWs');
+  // Checked after the only await before the subscriber is set: two starts
+  // never make two subscribers.
+  if (disconnectSubscriber) return 'subscribed';
   const subscriber = redis.duplicate({
     connectionName: 'breeze:agent-routing:disconnect',
     // A subscriber waits on Redis indefinitely by design.
@@ -599,9 +611,11 @@ export async function startAgentDisconnectSubscriber(): Promise<'subscribed' | '
   disconnectSubscriber = subscriber;
   subscriber.on('message', (channel: string, message: string) => {
     if (channel !== AGENT_DISCONNECT_CHANNEL) return;
-    void handleAgentDisconnectBroadcast(message).catch((err) => {
+    try {
+      handleAgentDisconnectBroadcast(message, disconnectAgent);
+    } catch (err) {
       logRelayDispatchIssue('agent disconnect fan-out message could not be applied', err);
-    });
+    }
   });
   subscriber.on('error', (err: Error) => logRelayRedisFailure('agent disconnect subscriber', err));
   try {

@@ -156,14 +156,14 @@ describe('broadcastAgentDisconnect', () => {
 describe('handleAgentDisconnectBroadcast (receiver)', () => {
   it('closes this process\'s sockets for a message from another process', async () => {
     vi.mocked(disconnectAgent).mockReturnValue('closed');
-    expect(await handleAgentDisconnectBroadcast(message({ agentIds: ['agent-1', 'agent-2'] }))).toBe(2);
+    expect(handleAgentDisconnectBroadcast(message({ agentIds: ['agent-1', 'agent-2'] }), disconnectAgent)).toBe(2);
     expect(disconnectAgent).toHaveBeenCalledWith('agent-1', 4040, 'moved');
     expect(disconnectAgent).toHaveBeenCalledWith('agent-2', 4040, 'moved');
   });
 
   it('ignores its own message: the publisher already closed its sockets', async () => {
     const before = await counter(AGENT_ROUTING_DISCONNECT_RECEIVED_METRIC, { result: 'self' });
-    expect(await handleAgentDisconnectBroadcast(message({ origin: INSTANCE_ID }))).toBe(0);
+    expect(handleAgentDisconnectBroadcast(message({ origin: INSTANCE_ID }), disconnectAgent)).toBe(0);
     expect(disconnectAgent).not.toHaveBeenCalled();
     expect(await counter(AGENT_ROUTING_DISCONNECT_RECEIVED_METRIC, { result: 'self' })).toBe(before + 1);
   });
@@ -177,13 +177,7 @@ describe('handleAgentDisconnectBroadcast (receiver)', () => {
     ['a non-string agent id', message({ agentIds: [7] })],
     ['too many agents', message({ agentIds: Array.from({ length: RELAY_EVICT_MAX_ENTRIES + 1 }, (_, i) => `a${i}`) })],
   ])('closes nothing for %s', async (_label, raw) => {
-    expect(await handleAgentDisconnectBroadcast(raw)).toBe(0);
-    expect(disconnectAgent).not.toHaveBeenCalled();
-  });
-
-  it('closes nothing on the worker role, which never loads the socket map', async () => {
-    vi.mocked(breezeRole).mockReturnValue('worker');
-    expect(await handleAgentDisconnectBroadcast(message({}))).toBe(0);
+    expect(handleAgentDisconnectBroadcast(raw, disconnectAgent)).toBe(0);
     expect(disconnectAgent).not.toHaveBeenCalled();
   });
 });
@@ -214,6 +208,12 @@ describe('startAgentDisconnectSubscriber', () => {
 
     await stopAgentDisconnectSubscriber();
     expect(subscriber.quit).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not subscribe on the worker role, which holds no sockets', async () => {
+    vi.mocked(breezeRole).mockReturnValue('worker');
+    expect(await startAgentDisconnectSubscriber()).toBe('unavailable');
+    expect(redisMock.duplicate).not.toHaveBeenCalled();
   });
 
   it('a failed subscribe is reported and leaves no subscriber behind', async () => {
