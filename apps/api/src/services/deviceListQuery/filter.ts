@@ -78,6 +78,36 @@ const TIME_UNITS = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
  * no value, true/false or yes/no. No value reads as yes.
  */
 const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing']);
+/** Text matches: the compiler reads their value as one string. */
+const TEXT_MATCH_OPERATORS = new Set(['contains', 'notContains', 'startsWith', 'endsWith']);
+/** Operators whose value is not one value: a list, a range, `{ amount, unit }`, or none. */
+const NOT_ONE_VALUE_OPERATORS = new Set([...LIST_OPERATORS, ...NO_VALUE_OPERATORS, ...RELATIVE_OPERATORS, 'between']);
+
+/**
+ * The filter with each one-item list read as its value where the operator
+ * takes one value, yes/no fields included; a new tree, the request's own is
+ * not changed. A stored rule keeps its list when its operator changes (an `in`
+ * switched to `equals` keeps `['online']`), and the Devices list sends stored
+ * rules inline, so the list query reads such a rule as the rule means. Every
+ * consumer of the list's filter (the list, targets, export and counts) checks
+ * and compiles this tree, never the request's.
+ *
+ * `groupId` keeps its list: the compiler reads one id or several for
+ * `equals` and `notEquals` alike. `software.version` takes `{ name, version }`.
+ */
+export function withScalarOperands<T extends FilterConditionGroup>(filter: T): T {
+  return {
+    ...filter,
+    conditions: filter.conditions.map((child) => {
+      const node = child as FilterCondition | FilterConditionGroup;
+      if (isGroup(node)) return withScalarOperands(node);
+      const { field, operator, value } = node as { field: string; operator: string; value?: unknown };
+      if (!Array.isArray(value) || value.length !== 1) return node;
+      if (field === 'groupId' || field === 'software.version' || NOT_ONE_VALUE_OPERATORS.has(operator)) return node;
+      return { ...node, value: value[0] };
+    }),
+  } as T;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
@@ -103,13 +133,27 @@ const isSingle = (value: unknown): boolean =>
  * - every other operator: one value (not a list, an object or nothing).
  * - `software.version` takes `{ name, version }` (`validateFilter` checks it);
  *   the yes/no fields above take no value, or one.
+ *
+ * A one-item list where one value is expected has already been read as that
+ * value ({@link withScalarOperands}). Lists of any other length are accepted
+ * where the compiler reads them, as it did before this check:
+ * - `contains`, `notContains`, `startsWith`, `endsWith` and every operator of
+ *   a `software.*` field read a list as one string;
+ * - `workloadRuntimes contains` reads a list as all of its runtimes, an empty
+ *   one as no condition;
+ * - a yes/no field reads a list as yes;
+ * - `groupId` reads one id or several (any-of for `equals`, none-of for
+ *   `notEquals`).
  */
 export function operandShapeError(condition: FilterCondition): string | null {
   const { field, operator, value } = condition as { field: string; operator: string; value?: unknown };
-  if (NO_VALUE_OPERATORS.has(operator) || field === 'software.version') return null;
+  // groupId: one id or several, for every operator (checked as device group ids above).
+  if (NO_VALUE_OPERATORS.has(operator) || field === 'software.version' || field === 'groupId') return null;
   if (POLARITY_FIELDS.has(field)) {
-    return value === undefined || isSingle(value) ? null : `${field} takes true or false, or no value`;
+    return value === undefined || isSingle(value) || Array.isArray(value) ? null : `${field} takes true or false, or no value`;
   }
+  if (Array.isArray(value) && (TEXT_MATCH_OPERATORS.has(operator) || field.startsWith('software.')
+    || (field === 'workloadRuntimes' && operator === 'contains'))) return null;
   if (LIST_OPERATORS.has(operator)) {
     return Array.isArray(value) ? null : `The ${operator} operator takes a list of values`;
   }

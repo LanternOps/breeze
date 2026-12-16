@@ -55,7 +55,7 @@ import {
 } from './classes';
 import { candidateKeysCtes, LIST_KEYS, listKeyId } from './candidates';
 import { invalidListQuery, listQueryTimeout } from './errors';
-import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
+import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
 import {
   compileDeviceListProjections,
@@ -113,6 +113,8 @@ export function compileDeviceListQuery(
   query: DeviceListQueryInput,
   resolved?: ResolvedProjectionArgs,
 ): CompiledDeviceListQuery {
+  // Checked and compiled with each one-item list read as its value where one value is expected.
+  if (query.filter) query = { ...query, filter: withScalarOperands(query.filter) };
   const projections = compileDeviceListProjections(query.include, resolved);
   if (query.filter) validateDeviceListFilter(query.filter, new Set(projections.filterFields.keys()));
   const classes = classesOf(query.class);

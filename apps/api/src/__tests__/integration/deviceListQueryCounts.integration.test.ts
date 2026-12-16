@@ -20,7 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import type { DeviceListQueryInput } from '@breeze/shared';
 import { runOutsideDbContext, withDbAccessContext } from '../../db';
-import { devices, onedriveDeviceState } from '../../db/schema';
+import { devices, onedriveDeviceState, softwareInventory } from '../../db/schema';
 import { readDeviceListCounts } from '../../services/deviceListQuery/counts';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
 import { createAccessToken } from '../../services/jwt';
@@ -304,3 +304,92 @@ describe('POST /devices/query/counts: the OneDrive tiles count what the list sho
     expect((await post('/query/counts', countsBody())).status).toBe(403);
   });
 });
+
+describe('POST /devices/query and /query/counts: a one-item list where one value is expected', () => {
+  // A stored rule keeps its list when its operator changes (an `in` switched to
+  // `equals` keeps ['online']), and the Devices list sends stored rules inline.
+  runDb('each single-value operator answers the same devices for [value] as for value, on the list and on counts', async () => {
+    const f = await seedTwoPartners();
+    const now = Date.now();
+    const day = 86_400_000;
+    const [alpha, beta, gamma] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'op-alpha', status: 'online', uptimeSeconds: 100, workloadRuntimes: ['docker'], lastSeenAt: new Date(now - 3 * day), pendingReboot: true },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'op-beta', status: 'offline', uptimeSeconds: 200, workloadRuntimes: ['docker', 'podman'], lastSeenAt: new Date(now - 10 * day) },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'op-gamma', status: 'online', uptimeSeconds: 300, workloadRuntimes: [], lastSeenAt: new Date(now) },
+    ]);
+    await insertDevices([{ orgId: f.p1.orgB, siteId: f.p1.siteB1, hostname: 'op-org-b' }]);
+    await getTestDb().insert(softwareInventory).values([{ orgId: f.p1.orgA, deviceId: alpha!, name: 'Example Browser', version: '1.0', vendor: 'Example' }]);
+    const names = new Map([[alpha!, 'alpha'], [beta!, 'beta'], [gamma!, 'gamma']]);
+    const caller = await partnerCaller(f.p1.id);
+    const scope = { orgIds: [f.p1.orgA] };
+
+    const cases: Array<[string, string, unknown, string[]]> = [
+      ['hostname', 'equals', 'op-alpha', ['alpha']],
+      ['hostname', 'notEquals', 'op-alpha', ['beta', 'gamma']],
+      ['hostname', 'contains', 'alp', ['alpha']],
+      ['hostname', 'notContains', 'alp', ['beta', 'gamma']],
+      ['hostname', 'startsWith', 'op-b', ['beta']],
+      ['hostname', 'endsWith', 'mma', ['gamma']],
+      ['hostname', 'matches', '^op-(a|b)', ['alpha', 'beta']],
+      ['status', 'equals', 'online', ['alpha', 'gamma']],
+      ['status', 'notEquals', 'online', ['beta']],
+      ['uptimeSeconds', 'equals', 200, ['beta']],
+      ['uptimeSeconds', 'notEquals', 200, ['alpha', 'gamma']],
+      ['uptimeSeconds', 'greaterThan', 200, ['gamma']],
+      ['uptimeSeconds', 'greaterThanOrEquals', 200, ['beta', 'gamma']],
+      ['uptimeSeconds', 'lessThan', 200, ['alpha']],
+      ['uptimeSeconds', 'lessThanOrEquals', 200, ['alpha', 'beta']],
+      ['lastSeenAt', 'before', new Date(now - 5 * day).toISOString(), ['beta']],
+      ['lastSeenAt', 'after', new Date(now - 5 * day).toISOString(), ['alpha', 'gamma']],
+      ['daysSinceLastSeen', 'greaterThan', 5, ['beta']],
+      ['siteId', 'equals', f.p1.siteA2, ['beta']],
+      ['workloadRuntimes', 'contains', 'podman', ['beta']],
+      ['software.installed', 'contains', 'Browser', ['alpha']],
+      ['software.installed', 'equals', 'Example Browser', ['alpha']],
+      ['software.notInstalled', 'equals', 'Example Browser', ['beta', 'gamma']],
+      ['software.vendor', 'equals', 'Example', ['alpha']],
+      ['system.rebootRequired', 'equals', 'yes', ['alpha']],
+      ['system.rebootRequired', 'equals', 'no', ['beta', 'gamma']],
+      ['system.rebootRequired', 'notEquals', 'no', ['alpha']],
+      ['patches.pending', 'equals', 'no', ['alpha', 'beta', 'gamma']],
+    ];
+    for (const [field, operator, value, expected] of cases) {
+      const filter = (v: unknown) => where({ field, operator, value: v });
+      const listed = async (v: unknown) => {
+        const res = await caller.post(listQuery({ scope, filter: filter(v) }));
+        expect(res.status, `${field} ${operator} ${JSON.stringify(v)}: ${res.status === 200 ? '' : await res.clone().text()}`).toBe(200);
+        return (await res.json() as { data: Array<{ id: string }> }).data.map((row) => names.get(row.id) ?? 'other').sort();
+      };
+      expect(await listed(value), `${field} ${operator} value`).toEqual(expected);
+      expect(await listed([value]), `${field} ${operator} [value]`).toEqual(expected);
+
+      const res = await caller.post({
+        query: listQuery({ scope, filter: filter([value]) }),
+        counts: [{ key: 'scalar', filter: filter(value) }, { key: 'one', filter: filter([value]) }],
+      }, '/query/counts');
+      expect(res.status, `${field} ${operator} counts`).toBe(200);
+      const { counts } = await res.json() as { counts: Record<string, number> };
+      expect(counts, `${field} ${operator} counts`).toEqual({ scalar: expected.length, one: expected.length });
+    }
+
+    // Lists of other lengths: what the compiler reads a list for answers as it did
+    // before (a text match reads it as one string, workloadRuntimes as all of its
+    // runtimes, a yes/no field as yes); every other operator refuses it.
+    const answer = async (field: string, operator: string, value: unknown) => {
+      const res = await caller.post(listQuery({ scope, filter: where({ field, operator, value }) }));
+      if (res.status !== 200) return res.status;
+      return (await res.json() as { data: Array<{ id: string }> }).data.map((row) => names.get(row.id) ?? 'other').sort();
+    };
+    expect(await answer('hostname', 'contains', [])).toEqual(['alpha', 'beta', 'gamma']);
+    expect(await answer('hostname', 'notContains', ['op-alpha', 'op-beta'])).toEqual(['alpha', 'beta', 'gamma']);
+    expect(await answer('workloadRuntimes', 'contains', ['docker', 'podman'])).toEqual(['beta']);
+    expect(await answer('workloadRuntimes', 'contains', [])).toEqual(['alpha', 'beta', 'gamma']);
+    expect(await answer('system.rebootRequired', 'equals', ['yes', 'no'])).toEqual(['alpha']);
+    expect(await answer('software.notInstalled', 'equals', ['Example Browser', 'Other'])).toEqual(['alpha', 'beta', 'gamma']);
+    expect(await answer('hostname', 'equals', ['op-alpha', 'op-beta'])).toBe(400);
+    expect(await answer('status', 'equals', [])).toBe(400);
+    expect(await answer('uptimeSeconds', 'greaterThan', [100, 200])).toBe(400);
+    expect(await answer('lastSeenAt', 'before', [])).toBe(400);
+  });
+});
+

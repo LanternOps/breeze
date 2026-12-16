@@ -179,6 +179,20 @@ describe('POST /devices/query/counts', () => {
     expect(reads.statements).toHaveLength(0);
   });
 
+  it('a one-item list where one value is expected counts as that value, in the base and in a count', async () => {
+    const statementFor = async (value: unknown) => {
+      reads.statements.length = 0;
+      reads.row = { count_0: 1 };
+      const res = await post({
+        query: { ...QUERY, filter: where({ field: 'status', operator: 'equals', value }) },
+        counts: [{ key: 'x', filter: where({ field: 'patches.pending', operator: 'equals', value: Array.isArray(value) ? ['no'] : 'no' }) }],
+      });
+      expect(res.status).toBe(200);
+      return reads.statements.at(-1);
+    };
+    expect(await statementFor(['online'])).toBe(await statementFor('online'));
+  });
+
   it('a body that is not JSON, no count, over 8 counts, a duplicate or malformed key is 400 before any statement', async () => {
     const bad = [
       '{not json',

@@ -43,7 +43,7 @@ import {
 import { devices, discoveredAssets, manualAssets } from '../../db/schema';
 import { buildGroupSQLForClass } from './classes';
 import { DeviceListQueryError, invalidListQuery } from './errors';
-import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
+import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
 import { groupIdsInFilter } from './groups';
 import type { CompiledDeviceListProjections } from './projections/compile';
 import {
@@ -190,12 +190,14 @@ function compileCounts(
   const fieldNames = new Set(projections.filterFields.keys());
   return counts.map((count, index) => {
     if (!count.filter) return null;
+    // As the list reads its own filter: a one-item list where one value is expected is that value.
+    const filter = withScalarOperands(count.filter);
     try {
-      validateDeviceListFilter(count.filter, fieldNames);
+      validateDeviceListFilter(filter, fieldNames);
       return {
-        agent: compileDeviceListFilter(count.filter, projections.filterFields, projections.filterReads),
-        network: buildGroupSQLForClass(count.filter, 'network'),
-        manual: buildGroupSQLForClass(count.filter, 'manual'),
+        agent: compileDeviceListFilter(filter, projections.filterFields, projections.filterReads),
+        network: buildGroupSQLForClass(filter, 'network'),
+        manual: buildGroupSQLForClass(filter, 'manual'),
       };
     } catch (error) {
       throw underCount(error, index);

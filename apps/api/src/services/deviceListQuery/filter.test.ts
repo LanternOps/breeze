@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sql } from 'drizzle-orm';
-import { PgDialect } from 'drizzle-orm/pg-core';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { eq, sql, type SQL } from 'drizzle-orm';
+import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
+import type { DeviceListQueryInput, FilterConditionGroup } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
-import { compileDeviceListFilter, validateDeviceListFilter } from './filter';
+import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
+import { compileDeviceListQuery } from './run';
+import type { DeviceListAuth } from './scope';
 import { DeviceListQueryError } from './errors';
 import { FilterValueError } from '../filterEngine';
 
@@ -185,9 +187,11 @@ describe('validateDeviceListFilter: operand shape', () => {
     ['a scalar for hasAll', leaf('tags', 'hasAll', 'x')],
     ['a scalar for a software list', leaf('software.installed', 'in', 'chrome')],
     ['an array for equals', leaf('hostname', 'equals', ['a', 'b'])],
-    ['an array for contains', leaf('hostname', 'contains', ['a'])],
+    ['an empty list for equals', leaf('hostname', 'equals', [])],
+    ['two values for matches', leaf('hostname', 'matches', ['a', 'b'])],
+    ['an empty list for greaterThan', leaf('metrics.cpuPercent', 'greaterThan', [])],
     ['an array for greaterThan', leaf('metrics.cpuPercent', 'greaterThan', [1, 2])],
-    ['an array for before', leaf('lastSeenAt', 'before', ['2026-01-01'])],
+    ['an array for before', leaf('lastSeenAt', 'before', ['2026-01-01', '2026-02-01'])],
     ['a range for equals', leaf('metrics.cpuPercent', 'equals', { from: 1, to: 2 })],
     ['a number for matches', leaf('hostname', 'matches', 5)],
     ['a scalar for between', leaf('metrics.cpuPercent', 'between', 5)],
@@ -197,7 +201,6 @@ describe('validateDeviceListFilter: operand shape', () => {
     ['a missing value for in', leaf('hostname', 'in')],
     ['a missing value for between', leaf('metrics.cpuPercent', 'between')],
     ['a missing value for withinLast', leaf('lastSeenAt', 'withinLast')],
-    ['a list for a yes/no field', leaf('patches.pending', 'equals', ['yes'])],
   ])('%s is 400 at the value', (_name, filter) => {
     expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({
       status: 400,
@@ -226,6 +229,25 @@ describe('validateDeviceListFilter: operand shape', () => {
     expect(() => validateDeviceListFilter(filter)).not.toThrow();
   });
 
+  // What `origin/main` answered with rows for, kept as it was: these operators
+  // read a list as one string (`contains` and its kin, the software fields), as
+  // all of its values (`workloadRuntimes contains`), or a yes/no field reads any
+  // list as yes.
+  it.each([
+    ['two values for contains', leaf('hostname', 'contains', ['a', 'b'])],
+    ['an empty list for contains', leaf('hostname', 'contains', [])],
+    ['two values for notContains', leaf('hostname', 'notContains', ['a', 'b'])],
+    ['an empty list for startsWith', leaf('hostname', 'startsWith', [])],
+    ['two values for endsWith', leaf('hostname', 'endsWith', ['a', 'b'])],
+    ['two values for a yes/no field', leaf('patches.pending', 'equals', ['yes', 'no'])],
+    ['an empty list for a yes/no field', leaf('logShippingFailing', 'notEquals', [])],
+    ['two runtimes for workloadRuntimes contains', leaf('workloadRuntimes', 'contains', ['docker', 'podman'])],
+    ['two names for software.installed equals', leaf('software.installed', 'equals', ['a', 'b'])],
+    ['an empty list for software.notInstalled contains', leaf('software.notInstalled', 'contains', [])],
+  ])('%s passes, as before', (_name, filter) => {
+    expect(() => validateDeviceListFilter(filter)).not.toThrow();
+  });
+
   it('a condition nested in an OR names its own path', () => {
     const filter = group([
       { field: 'hostname', operator: 'equals', value: 'a' },
@@ -234,5 +256,79 @@ describe('validateDeviceListFilter: operand shape', () => {
     expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({
       details: { path: ['filter', 'conditions', 1, 'conditions', 0, 'value'] },
     }));
+  });
+});
+
+describe('a one-item list where one value is expected reads as that value', () => {
+  const ORG = '00000000-0000-4000-8000-000000000001';
+  const auth = {
+    scope: 'organization', orgId: ORG, partnerId: null, partnerOrgAccess: null, accessibleOrgIds: [ORG],
+    canAccessOrg: (id: string) => id === ORG,
+    orgCondition: (column: PgColumn): SQL => eq(column, ORG),
+  } as unknown as DeviceListAuth;
+  const dialect = new PgDialect();
+  const compiled = (value: unknown, field: string, operator: string, cls: DeviceListQueryInput['class'] = 'all') => {
+    const out = compileDeviceListQuery(auth, undefined, {
+      scope: {}, class: cls, page: 1, pageSize: 50,
+      filter: group([{ field, operator, value }] as FilterConditionGroup['conditions']),
+    } as DeviceListQueryInput);
+    return (['agent', 'network', 'manual'] as const).map((branch) => dialect.sqlToQuery(out.where[branch]));
+  };
+
+  // A stored rule keeps its list when its operator changes (an `in` switched to
+  // `equals` keeps ['online']), and the Devices list sends stored rules inline.
+  it.each([
+    ['hostname', 'equals', 'alpha'],
+    ['hostname', 'notEquals', 'alpha'],
+    ['hostname', 'contains', 'alp'],
+    ['hostname', 'notContains', 'alp'],
+    ['hostname', 'startsWith', 'alp'],
+    ['hostname', 'endsWith', 'pha'],
+    ['hostname', 'matches', '^al'],
+    ['status', 'equals', 'online'],
+    ['status', 'notEquals', 'online'],
+    ['metrics.cpuPercent', 'greaterThan', 50],
+    ['metrics.cpuPercent', 'greaterThanOrEquals', 50],
+    ['metrics.cpuPercent', 'lessThan', 50],
+    ['metrics.cpuPercent', 'lessThanOrEquals', 50],
+    ['uptimeSeconds', 'equals', 200],
+    ['lastSeenAt', 'before', '2026-01-01'],
+    ['lastSeenAt', 'after', '2026-01-01'],
+    ['daysSinceLastSeen', 'greaterThan', 5],
+    ['warranty.status', 'equals', 'expired'],
+    ['orgId', 'equals', ORG],
+    ['custom.color', 'equals', 'red'],
+    ['workloadRuntimes', 'contains', 'docker'],
+    ['software.installed', 'contains', 'Browser'],
+    ['software.vendor', 'equals', 'Example'],
+    ['patches.pending', 'equals', 'yes'],
+    ['patches.pending', 'equals', 'no'],
+    ['system.rebootRequired', 'notEquals', 'no'],
+    ['logShippingFailing', 'equals', 'no'],
+  ])('%s %s [%s] compiles as the value, on every branch', (field, operator, value) => {
+    expect(compiled([value], field, operator)).toEqual(compiled(value, field, operator));
+  });
+
+  it('groupId keeps its list: one id and several compile as before', () => {
+    const [g1, g2] = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2'];
+    for (const operator of ['equals', 'notEquals']) {
+      const [one] = compiled([g1], 'groupId', operator, 'agent');
+      const [scalar] = compiled(g1, 'groupId', operator, 'agent');
+      const [two] = compiled([g1, g2], 'groupId', operator, 'agent');
+      expect(one).toEqual(scalar);
+      expect(two!.params).toEqual(expect.arrayContaining([g1, g2]));
+    }
+  });
+
+  it('a list operator, a range and a nested condition keep their shape; the request is not changed', () => {
+    const filter = group([
+      { field: 'hostname', operator: 'in', value: ['alpha'] },
+      group([{ field: 'hostname', operator: 'equals', value: ['beta'] }], 'OR'),
+    ] as FilterConditionGroup['conditions']);
+    const before = JSON.stringify(filter);
+    const out = withScalarOperands(filter);
+    expect(out.conditions[0]).toMatchObject({ value: ['alpha'] });
+    expect((out.conditions[1] as FilterConditionGroup).conditions[0]).toMatchObject({ value: 'beta' });
+    expect(JSON.stringify(filter)).toBe(before);
   });
 });
