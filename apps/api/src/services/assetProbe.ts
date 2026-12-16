@@ -24,6 +24,7 @@
  *     the wait.
  */
 
+import { randomBytes } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, withDbTransactionIfHeld } from '../db';
 import { discoveredAssets } from '../db/schema';
@@ -34,29 +35,28 @@ export const PROBE_WAIT_MS = 8_000;
 export const PROBE_IN_FLIGHT_MS = 120_000;
 
 const PROBE_ID_PREFIX = 'probe-';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** `probe-<uuid>-<epochMillis>[-<nonce>]`; ids minted before the nonce have none. */
+const PROBE_ID = /^probe-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-\d+(?:-[0-9a-f]{16})?$/i;
 
 export type ProbeOutcome = { status: 'ok' | 'failed'; responseMs: number | null; error: string | null };
 
+/**
+ * `probe-<uuid>-<epochMillis>-<nonce>`: unique per dispatch, so a late answer
+ * for one probe never settles a later probe of the same asset, even within one
+ * millisecond (at most 73 characters; `last_probe_ref` is varchar(80)).
+ */
 export function buildProbeCommandId(assetId: string): string {
-  return `${PROBE_ID_PREFIX}${assetId}-${Date.now()}`;
+  return `${PROBE_ID_PREFIX}${assetId}-${Date.now()}-${randomBytes(8).toString('hex')}`;
 }
 
 /**
- * `probe-<uuid>-<epochMillis>` → the uuid. Anything else → null. The uuid check
+ * A probe command id → its asset uuid. Anything else → null. The uuid check
  * is what keeps this from claiming `probe-something-else`, and the trailing
- * digits requirement keeps it from claiming a bare `probe-<uuid>`.
+ * digits requirement keeps it from claiming a bare `probe-<uuid>`. An id
+ * without the nonce (minted before it) still parses.
  */
 export function parseProbeCommandId(commandId: string): string | null {
-  if (!commandId.startsWith(PROBE_ID_PREFIX)) return null;
-  const rest = commandId.slice(PROBE_ID_PREFIX.length);
-  const split = rest.lastIndexOf('-');
-  if (split <= 0) return null;
-  const assetId = rest.slice(0, split);
-  const stamp = rest.slice(split + 1);
-  if (!UUID.test(assetId)) return null;
-  if (!/^\d+$/.test(stamp)) return null;
-  return assetId;
+  return PROBE_ID.exec(commandId)?.[1] ?? null;
 }
 
 /** The owner writes the result to `discovered_assets`, so another process can read it: remote resolve. */

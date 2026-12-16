@@ -20,15 +20,17 @@ export type ClusterWaiterOp = 'resolved' | 'cancel';
  * `unavailable`: no usable Redis client. `failed` / `timeout`: the PUBLISH
  * failed, or had no answer within the deadline. `invalid`:
  * the signal could not be put on the wire (an id or code outside the wire's
- * rules); nothing was sent.
+ * rules, or a cancel its namespace takes from no other process); nothing was
+ * sent.
  */
 export type ClusterWaiterPublishResult = 'published' | 'no_peer' | 'unavailable' | 'failed' | 'timeout' | 'invalid';
 /**
  * `resolved` / `cancelled`: a local waiter was settled. `no_waiter`: no local
  * waiter had that id (it timed out already, or is on another process).
  * `self`: this process sent it. `rejected`: not a well-formed signal (an
- * unknown or extra field among them), or a namespace that takes no remote
- * resolve. `unknown_namespace`: no waiter set of that name in this process.
+ * unknown or extra field among them), a resolve for a namespace that takes no
+ * remote resolve, or a cancel whose prefix or code is not the shape its
+ * namespace declares for a remote cancel. `unknown_namespace`: no waiter set of that name in this process.
  */
 export type ClusterWaiterReceived = 'resolved' | 'cancelled' | 'no_waiter' | 'self' | 'rejected' | 'unknown_namespace';
 /** Why the subscription is down, as for the agent disconnect subscriber. */

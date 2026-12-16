@@ -105,6 +105,9 @@ function freshNamespace(prefix = 'test'): string {
   return `${prefix}-${nsCounter}`;
 }
 
+/** A namespace's remote-cancel declaration for these tests: `tunnel-http-T<n>-` with `tunnel_closed`. */
+const tunnelShape = (prefix: string, code: string) => /^tunnel-http-T\d+-$/.test(prefix) && code === 'tunnel_closed';
+
 function recorder<T>() {
   const outcomes: ClusterWaitOutcome<T>[] = [];
   return { outcomes, settle: (outcome: ClusterWaitOutcome<T>) => { outcomes.push(outcome); } };
@@ -143,12 +146,12 @@ describe('one API process: the waiter set is the old in-memory map', () => {
   it('with no proven peer, an announce and a cancel send nothing to Redis', async () => {
     seam.client = recordingClient();
     const ns = freshNamespace();
-    const waiters = createClusterWaiters<string>(ns, { remoteResolve: true });
+    const waiters = createClusterWaiters<string>(ns, { remoteResolve: true, remoteCancel: tunnelShape });
     const { outcomes, settle } = recorder<string>();
-    waiters.register('tunnel-T1-a', 60_000, settle);
+    waiters.register('tunnel-http-T1-a', 60_000, settle);
 
     waiters.announceResolved('probe-x');
-    expect(waiters.cancelByPrefix('tunnel-T1-', 'tunnel_closed')).toBe(1);
+    expect(waiters.cancelByPrefix('tunnel-http-T1-', 'tunnel_closed')).toBe(1);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(outcomes).toEqual([{ kind: 'cancelled', code: 'tunnel_closed' }]);
@@ -262,7 +265,7 @@ describe('the wire carries ids and fixed codes only', () => {
     seam.client = recordingClient();
     seam.peers = ['peer-1'];
     const ns = freshNamespace();
-    const waiters = createClusterWaiters<string>(ns, { remoteResolve: true });
+    const waiters = createClusterWaiters<string>(ns, { remoteResolve: true, remoteCancel: tunnelShape });
     waiters.announceResolved('probe-abc');
     waiters.cancelByPrefix('tunnel-http-T9-', 'tunnel_closed');
     await vi.advanceTimersByTimeAsync(0);
@@ -289,6 +292,25 @@ describe('the wire carries ids and fixed codes only', () => {
     expect(published).toEqual([]);
     expect(await counter(CLUSTER_WAITER_PUBLISHED_METRIC, { ns, op: 'cancel', result: 'invalid' })).toBe(1);
     expect(await counter(CLUSTER_WAITER_PUBLISHED_METRIC, { ns, op: 'resolved', result: 'invalid' })).toBe(1);
+  });
+
+  it('a cancel the namespace would not take from another process is not sent; the local cancel still runs', async () => {
+    seam.client = recordingClient();
+    seam.peers = ['peer-1'];
+    const declared = freshNamespace();
+    const undeclared = freshNamespace();
+    const withShape = createClusterWaiters<string>(declared, { remoteResolve: false, remoteCancel: tunnelShape });
+    const withNone = createClusterWaiters<string>(undeclared, { remoteResolve: true });
+    const { outcomes, settle } = recorder<string>();
+    withShape.register('tunnel-http-T1-a', 60_000, settle);
+    withNone.register('tunnel-http-T2-a', 60_000, settle);
+    expect(withShape.cancelByPrefix('tunnel-http-', 'tunnel_closed')).toBe(1);
+    expect(withNone.cancelByPrefix('tunnel-http-T2-', 'tunnel_closed')).toBe(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcomes).toEqual([{ kind: 'cancelled', code: 'tunnel_closed' }, { kind: 'cancelled', code: 'tunnel_closed' }]);
+    expect(published).toEqual([]);
+    expect(await counter(CLUSTER_WAITER_PUBLISHED_METRIC, { ns: declared, op: 'cancel', result: 'invalid' })).toBe(1);
+    expect(await counter(CLUSTER_WAITER_PUBLISHED_METRIC, { ns: undeclared, op: 'cancel', result: 'invalid' })).toBe(1);
   });
 
   it('a publish Redis never answers is given up at the deadline and counted', async () => {
@@ -329,7 +351,7 @@ describe('a received signal', () => {
 
   it('cancel: settles the matching local waiters with the code', () => {
     const ns = freshNamespace();
-    const waiters = createClusterWaiters<string>(ns, { remoteResolve: false });
+    const waiters = createClusterWaiters<string>(ns, { remoteResolve: false, remoteCancel: tunnelShape });
     const { outcomes, settle } = recorder<string>();
     waiters.register('tunnel-http-T1-a', 60_000, settle);
     waiters.register('tunnel-http-T2-a', 60_000, settle);
@@ -357,6 +379,44 @@ describe('a received signal', () => {
     applyClusterWaiterMessage(signal({ op: 'resolved', ns, id: 'cmd-1' }));
     expect(outcomes).toEqual([]);
     expect(await counter(CLUSTER_WAITER_RECEIVED_METRIC, { ns, op: 'resolved', result: 'rejected' })).toBe(1);
+  });
+
+  it('cancel: a namespace that declares no remote cancel takes none (rejected, counted, nothing settles)', async () => {
+    const ns = freshNamespace();
+    const waiters = createClusterWaiters<string>(ns, { remoteResolve: true });
+    const { outcomes, settle } = recorder<string>();
+    waiters.register('tunnel-http-T1-a', 60_000, settle);
+    applyClusterWaiterMessage(signal({ op: 'cancel', ns, prefix: 'tunnel-http-T1-', code: 'tunnel_closed' }));
+    expect(outcomes).toEqual([]);
+    expect(waiters.size()).toBe(1);
+    expect(await counter(CLUSTER_WAITER_RECEIVED_METRIC, { ns, op: 'cancel', result: 'rejected' })).toBe(1);
+    // Its own cancels still settle here.
+    expect(waiters.cancelByPrefix('tunnel-http-T1-', 'tunnel_closed')).toBe(1);
+    expect(outcomes).toEqual([{ kind: 'cancelled', code: 'tunnel_closed' }]);
+  });
+
+  it('cancel: only the shape the namespace declares is taken; anything else is rejected and counted', async () => {
+    const ns = freshNamespace();
+    const waiters = createClusterWaiters<string>(ns, { remoteResolve: false, remoteCancel: tunnelShape });
+    const { outcomes, settle } = recorder<string>();
+    waiters.register('tunnel-http-T1-a', 60_000, settle);
+    for (const [prefix, code] of [['tunnel-http-', 'tunnel_closed'], ['tunnel-', 'tunnel_closed'], ['tunnel-http-T1-', 'timeout'], ['t', 'tunnel_closed']]) {
+      applyClusterWaiterMessage(signal({ op: 'cancel', ns, prefix, code }));
+    }
+    expect(outcomes).toEqual([]);
+    expect(await counter(CLUSTER_WAITER_RECEIVED_METRIC, { ns, op: 'cancel', result: 'rejected' })).toBe(4);
+    applyClusterWaiterMessage(signal({ op: 'cancel', ns, prefix: 'tunnel-http-T1-', code: 'tunnel_closed' }));
+    expect(outcomes).toEqual([{ kind: 'cancelled', code: 'tunnel_closed' }]);
+  });
+
+  it('cancel: a declaration that throws is a rejection, never a throw out of the subscriber', async () => {
+    const ns = freshNamespace();
+    const waiters = createClusterWaiters<string>(ns, { remoteResolve: false, remoteCancel: () => { throw new Error('boom'); } });
+    const { outcomes, settle } = recorder<string>();
+    waiters.register('tunnel-http-T1-a', 60_000, settle);
+    expect(() => applyClusterWaiterMessage(signal({ op: 'cancel', ns, prefix: 'tunnel-http-T1-', code: 'tunnel_closed' }))).not.toThrow();
+    expect(outcomes).toEqual([]);
+    expect(await counter(CLUSTER_WAITER_RECEIVED_METRIC, { ns, op: 'cancel', result: 'rejected' })).toBe(1);
   });
 
   it('its own message, and an unknown namespace, settle nothing', async () => {

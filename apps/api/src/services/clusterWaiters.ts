@@ -26,6 +26,9 @@
  * it under its own DB context (the asset probe re-reads the asset row). A
  * namespace whose results exist only in memory (`remoteResolve: false`, the
  * command-result await) rejects `resolved` signals: its result cannot cross.
+ * A `cancel` is taken only in the exact shape its namespace declares
+ * (`remoteCancel`); a namespace that declares none takes no cancel from another
+ * process, and sends none. Anything else is rejected and counted.
  *
  * Publishes run after the surrounding transaction commits
  * (`runAfterDbContextCommit`), are bounded by
@@ -97,10 +100,11 @@ export interface ClusterWaiters<T> {
    * Cancel every waiter whose id starts with `prefix`: here now, synchronously,
    * and on the other processes after commit (best effort, and only with a
    * proven peer). Answers how many were cancelled here. Other processes are
-   * told only when `prefix` is 1-256 printable ASCII characters without spaces
-   * and `code` is a fixed identifier (a lower-case letter, then up to 63 lower-
-   * case letters, digits or `_`); otherwise only this process cancels and the
-   * publish is counted `invalid`.
+   * told only when `prefix` is 1-256 printable ASCII characters without spaces,
+   * `code` is a fixed identifier (a lower-case letter, then up to 63 lower-
+   * case letters, digits or `_`), and the namespace's `remoteCancel` accepts
+   * both; otherwise only this process cancels and the publish is counted
+   * `invalid`.
    */
   cancelByPrefix(prefix: string, code: string): number;
   /** Waiters registered in this process. */
@@ -112,8 +116,22 @@ interface Entry<T> {
   timer: ReturnType<typeof setTimeout>;
 }
 
+export interface ClusterWaiterOptions {
+  /** Whether a `resolved` signal from another process may settle a waiter (the result is readable there). */
+  remoteResolve: boolean;
+  /**
+   * The cancels another process may send this set: true only for the exact
+   * prefix and code its own cancels use. The receiver checks it before any
+   * waiter is touched, and the sender before publishing. Omitted: no cancel
+   * crosses processes for this set (cancels stay local). Must not throw; one
+   * that does rejects.
+   */
+  remoteCancel?: (prefix: string, code: string) => boolean;
+}
+
 interface Namespace {
   remoteResolve: boolean;
+  acceptsRemoteCancel(prefix: string, code: string): boolean;
   settleRemote(id: string): boolean;
   cancelLocal(prefix: string, code: string): number;
 }
@@ -130,7 +148,7 @@ const CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const RESOLVED_KEYS = ['id', 'ns', 'op', 'origin', 'v'].join();
 const CANCEL_KEYS = ['code', 'ns', 'op', 'origin', 'prefix', 'v'].join();
 
-export function createClusterWaiters<T>(ns: string, options: { remoteResolve: boolean }): ClusterWaiters<T> {
+export function createClusterWaiters<T>(ns: string, options: ClusterWaiterOptions): ClusterWaiters<T> {
   if (!NAMESPACE.test(ns)) throw new Error(`[clusterWaiters] invalid namespace "${ns}"`);
   if (namespaces.has(ns)) throw new Error(`[clusterWaiters] namespace "${ns}" is already registered`);
   const waiters = new Map<string, Entry<T>>();
@@ -148,8 +166,20 @@ export function createClusterWaiters<T>(ns: string, options: { remoteResolve: bo
     return matched.length;
   };
 
+  const { remoteCancel } = options;
+  const acceptsRemoteCancel = (prefix: string, code: string): boolean => {
+    if (!remoteCancel || !ID.test(prefix) || !CODE.test(code)) return false;
+    try {
+      return remoteCancel(prefix, code) === true;
+    } catch (err) {
+      logFailure(`remote cancel check of ${ns}`, err);
+      return false;
+    }
+  };
+
   namespaces.set(ns, {
     remoteResolve: options.remoteResolve,
+    acceptsRemoteCancel,
     settleRemote: (id) => {
       const entry = take(id);
       if (entry) safeSettle(ns, entry.settle, { kind: 'remote' });
@@ -181,7 +211,7 @@ export function createClusterWaiters<T>(ns: string, options: { remoteResolve: bo
     },
     cancelByPrefix(prefix, code) {
       const cancelled = cancelLocal(prefix, code);
-      if (!ID.test(prefix) || !CODE.test(code)) {
+      if (!acceptsRemoteCancel(prefix, code)) {
         recordClusterWaiterPublished(ns, 'cancel', 'invalid');
       } else {
         publishAfterCommit({ v: 1, op: 'cancel', origin: INSTANCE_ID, ns, prefix, code });
@@ -277,6 +307,10 @@ export function applyClusterWaiterMessage(raw: string): void {
     if (!namespace.remoteResolve) return recordClusterWaiterReceived(signal.ns, signal.op, 'rejected');
     const settled = namespace.settleRemote(signal.id);
     return recordClusterWaiterReceived(signal.ns, signal.op, settled ? 'resolved' : 'no_waiter');
+  }
+  // Default deny: only the shape this namespace declared, before any waiter is touched.
+  if (!namespace.acceptsRemoteCancel(signal.prefix, signal.code)) {
+    return recordClusterWaiterReceived(signal.ns, signal.op, 'rejected');
   }
   const cancelled = namespace.cancelLocal(signal.prefix, signal.code);
   recordClusterWaiterReceived(signal.ns, signal.op, cancelled > 0 ? 'cancelled' : 'no_waiter');

@@ -178,7 +178,7 @@ describe('cancel by prefix across processes (tunnel Close)', () => {
   it('a cancel inside a transaction that rolls back reaches no other process', async () => {
     const agent = `agent-waiters-${randomUUID()}`;
     installSocket(A, agent);
-    const prefix = `tunnel-http-${randomUUID()}-`;
+    const prefix = tunnelHttpCommandPrefix(randomUUID());
     const waiting = A.await.sendCommandToAgentAwaitResult(agent, { id: `${prefix}a`, type: 'http_request', payload: {} }, 30_000);
 
     await expect(C.db.withSystemDbAccessContext(async () => {
@@ -187,11 +187,50 @@ describe('cancel by prefix across processes (tunnel Close)', () => {
     })).rejects.toThrow('roll back');
 
     // A positive control on the same channel, sent after: once it lands, the rolled-back one would have.
-    const controlPrefix = `tunnel-http-${randomUUID()}-`;
+    const controlPrefix = tunnelHttpCommandPrefix(randomUUID());
     const control = A.await.sendCommandToAgentAwaitResult(agent, { id: `${controlPrefix}a`, type: 'http_request', payload: {} }, 30_000);
     C.await.cancelPendingAgentCommandsByPrefix(controlPrefix, 'tunnel_closed');
     await expect(within(control, 5_000)).resolves.toEqual({ status: 'failed', error: 'tunnel_closed' });
     await expect(within(waiting, 300)).resolves.toBe('pending');
+  });
+});
+
+describe('a remote cancel is validated per namespace', () => {
+  /** Published straight on Redis, as a peer (or anything else on the channel) could. */
+  const sendCancel = (ns: string, prefix: string, code: string) => getTestRedis().publish(
+    'breeze:cluster-waiters', JSON.stringify({ v: 1, op: 'cancel', origin: B.id, ns, prefix, code }),
+  );
+
+  it('anything but one tunnel\'s Close shape is rejected and counted on A, and no waiter settles', async () => {
+    const agent = `agent-waiters-${randomUUID()}`;
+    installSocket(A, agent);
+    const tunnel = randomUUID();
+    const prefix = tunnelHttpCommandPrefix(tunnel);
+    const commandId = `${prefix}${randomUUID()}`;
+    const waiting = A.await.sendCommandToAgentAwaitResult(agent, { id: commandId, type: 'http_request', payload: {} }, 30_000);
+    const probe = await seedPendingProbe();
+    const probeWaiting = (await waitOn(A, probe.orgId, probe.commandId, 8_000)).waiting;
+
+    const cases: Array<[string, string, string, string]> = [
+      ['a bare tunnel prefix', 'agent-command', 'http-req-', TUNNEL_CLOSED_ERROR],
+      ['another namespace\'s prefix', 'agent-command', `probe-${probe.assetId}-`, TUNNEL_CLOSED_ERROR],
+      ['an unknown code', 'agent-command', prefix, 'timeout'],
+      ['a prefix longer than one tunnel\'s', 'agent-command', commandId, TUNNEL_CLOSED_ERROR],
+      ['a cancel for the probe waiters', 'asset-probe', 'probe-', TUNNEL_CLOSED_ERROR],
+    ];
+    for (const [label, ns, sentPrefix, code] of cases) {
+      const before = await received(A, { ns, op: 'cancel', result: 'rejected' });
+      await sendCancel(ns, sentPrefix, code);
+      await vi.waitFor(async () => expect(await received(A, { ns, op: 'cancel', result: 'rejected' }), label).toBe(before + 1));
+    }
+    await expect(within(waiting, 200)).resolves.toBe('pending');
+    await expect(within(probeWaiting, 50)).resolves.toBe('pending');
+
+    // The real Close from C still reaches A.
+    C.await.cancelPendingAgentCommandsByPrefix(prefix, TUNNEL_CLOSED_ERROR);
+    await expect(within(waiting, 5_000)).resolves.toEqual({ status: 'failed', error: TUNNEL_CLOSED_ERROR });
+    expect(await applyOn(B, probe, 4)).toBe(true);
+    await expect(within(probeWaiting, 5_000)).resolves.toEqual({ status: 'ok', responseMs: 4, error: null });
   });
 });
 
@@ -332,7 +371,7 @@ describe('one API process: today\'s behaviour, no Redis on the resolve path', ()
     // B knows its peers: the hot path (every command_result) still never touches Redis.
     const agent = `agent-waiters-${randomUUID()}`;
     installSocket(B, agent);
-    const id = `tunnel-http-${randomUUID()}-a`;
+    const id = `${tunnelHttpCommandPrefix(randomUUID())}a`;
     let settled: unknown = 'not yet';
     void B.await.sendCommandToAgentAwaitResult(agent, { id, type: 'http_request', payload: {} }, 30_000).then((r) => { settled = r; });
     const { result, commands } = await commandsOf(B, () => [
@@ -360,14 +399,14 @@ describe('one API process: today\'s behaviour, no Redis on the resolve path', ()
   it('with no peer proven, a cancel and a late probe result send nothing', async () => {
     const before = wire.length;
     const probe = await seedPendingProbe();
-    const silentPrefix = `tunnel-http-${randomUUID()}-`;
+    const silentPrefix = tunnelHttpCommandPrefix(randomUUID());
     const { commands } = await commandsOf(A, async () => {
       A.await.cancelPendingAgentCommandsByPrefix(silentPrefix, 'tunnel_closed');
       return applyOn(A, probe, 3);
     });
     expect(commands).toEqual([]);
     // A positive control from C, which knows its peers: once it is on the wire, A's would be too.
-    const controlPrefix = `tunnel-http-${randomUUID()}-`;
+    const controlPrefix = tunnelHttpCommandPrefix(randomUUID());
     C.await.cancelPendingAgentCommandsByPrefix(controlPrefix, 'tunnel_closed');
     await vi.waitFor(() => expect(wire.slice(before).some((m) => m.includes(controlPrefix))).toBe(true));
     expect(wire.slice(before).filter((m) => m.includes(silentPrefix) || m.includes(probe.commandId))).toEqual([]);
@@ -431,7 +470,7 @@ describe('the waiter subscriber', () => {
 
       const agent = `agent-waiters-${randomUUID()}`;
       installSocket(D, agent);
-      const prefix = `tunnel-http-${randomUUID()}-`;
+      const prefix = tunnelHttpCommandPrefix(randomUUID());
       const waiting = D.await.sendCommandToAgentAwaitResult(agent, { id: `${prefix}a`, type: 'http_request', payload: {} }, 30_000);
       C.await.cancelPendingAgentCommandsByPrefix(prefix, 'tunnel_closed');
       await expect(within(waiting, 5_000)).resolves.toEqual({ status: 'failed', error: 'tunnel_closed' });

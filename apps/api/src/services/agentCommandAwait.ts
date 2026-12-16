@@ -30,6 +30,7 @@
 import { sendCommandToAgent } from '../routes/agentWs';
 import { breezeRole } from '../config/env';
 import { createClusterWaiters, type ClusterWaitOutcome } from './clusterWaiters';
+import { TUNNEL_HTTP_COMMAND_ID_PREFIX } from './tunnelHttpCommandId';
 
 export type AgentCommandAwaitResult = {
   status: string;
@@ -41,8 +42,23 @@ export type AgentCommandAwaitResult = {
   error?: string;
 };
 
+/**
+ * The only cancel another API process may send this set: tunnel Close, as
+ * routes/tunnels.ts sends it, `tunnelHttpCommandPrefix(<tunnel uuid>)` with
+ * TUNNEL_CLOSED_ERROR (routes/tunnelHttpCore.ts, not imported: it imports this
+ * module; the integration suite sends the real constant). One tunnel's
+ * requests, never a wider prefix.
+ */
+const REMOTE_CANCEL_PREFIX = new RegExp(
+  `^${TUNNEL_HTTP_COMMAND_ID_PREFIX}[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-$`,
+);
+const REMOTE_CANCEL_CODE = 'tunnel_closed';
+
 /** Results stay in memory on the socket owner: no remote resolve. */
-const pending = createClusterWaiters<AgentCommandAwaitResult>('agent-command', { remoteResolve: false });
+const pending = createClusterWaiters<AgentCommandAwaitResult>('agent-command', {
+  remoteResolve: false,
+  remoteCancel: (prefix, code) => code === REMOTE_CANCEL_CODE && REMOTE_CANCEL_PREFIX.test(prefix),
+});
 
 function toResult(outcome: ClusterWaitOutcome<AgentCommandAwaitResult>): AgentCommandAwaitResult {
   switch (outcome.kind) {
@@ -117,8 +133,9 @@ export function resolvePendingAgentCommand(
  * cancel that tunnel's proxied requests. Settles this process's waiters at once
  * and answers how many; the waiters of other API processes are settled after
  * the surrounding transaction commits (#13656 W2d), best-effort: a process that
- * misses it waits out its timeout. `error` reaches other processes only when it
- * is a fixed code such as `tunnel_closed`. Requests that have passed their
+ * misses it waits out its timeout. Other processes are told only for one
+ * tunnel's prefix (`http-req-<tunnel uuid>-`) with `tunnel_closed`; any other
+ * prefix or error cancels here only. Requests that have passed their
  * gates but not yet been sent are refused by the status re-read in
  * `dispatchTunnelHttpRequest` (routes/tunnelHttpCore.ts), which holds across
  * replicas.
