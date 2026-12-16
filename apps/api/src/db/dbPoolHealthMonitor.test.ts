@@ -643,12 +643,19 @@ describe('dbPoolHealthMonitor (#3214)', () => {
     it('a rejecting refresher cannot wedge the tick guard', async () => {
       vi.useFakeTimers();
       try {
-        __setConnectionBudgetRefresherForTests(vi.fn(async () => { throw new Error('boom'); }));
+        const refresher = vi.fn(async () => { throw new Error('boom'); });
+        __setConnectionBudgetRefresherForTests(refresher);
         process.env.DB_POOL_HEALTH_INTERVAL_MS = '5000';
         startDbPoolHealthMonitor();
         await vi.advanceTimersByTimeAsync(5_000);
         await vi.advanceTimersByTimeAsync(5_000);
         expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('skipping tick'));
+        // Boot read + two ticks: the guard was released after every rejection.
+        expect(refresher).toHaveBeenCalledTimes(3);
+        expect(console.warn).toHaveBeenCalledWith(
+          expect.stringContaining('[db-connection-budget] the budget refresher failed'),
+          expect.anything(),
+        );
       } finally {
         vi.useRealTimers();
       }

@@ -23,11 +23,20 @@ describe('connection budget read (real Postgres)', () => {
       }
     };
 
-    const reading = await readConnectionBudget(run);
+    // One request-pool-named connection held open, so the count is proved to
+    // include breeze-api backends rather than passing at a constant 0.
+    const requestLike = postgres(url!, { max: 1, connection: { application_name: 'breeze-api' } });
+    let reading: Awaited<ReturnType<typeof readConnectionBudget>>;
+    try {
+      await requestLike`select 1`;
+      reading = await readConnectionBudget(run);
+    } finally {
+      await requestLike.end({ timeout: 5 });
+    }
 
     expect(reading.maxConnections).toBeGreaterThan(0);
     expect(Number.isInteger(reading.backends)).toBe(true);
-    expect(reading.backends).toBeGreaterThanOrEqual(0);
+    expect(reading.backends).toBeGreaterThanOrEqual(1);
     expect(Number.isFinite(reading.ratio)).toBe(true);
     expect(reading.ratio).toBe(reading.backends / reading.maxConnections);
   });

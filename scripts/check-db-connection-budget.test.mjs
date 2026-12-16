@@ -219,6 +219,72 @@ test('main: warn mode exits 0 on a failing budget, --enforce exits 1', async () 
   assert.equal(await main(['--config-json', '-', '--enforce'], io), 1);
 });
 
+test('an unknown BREEZE_ROLE counts as all, as the API treats it (console-serving)', () => {
+  const config = { services: { api: { environment: { BREEZE_ROLE: 'apii', DB_POOL_MAX: '9' } } } };
+  const { processes } = processesFromComposeConfig(config);
+  assert.equal(processes[0].role, 'all');
+  assert.equal(evaluateBudget(processes, { maxConnections: 1000, sideConnections: 4 }).ok, false);
+});
+
+test('a project with no API process fails instead of passing an empty sum', () => {
+  for (const processes of [[], [api(30, 0)]]) {
+    const result = evaluateBudget(processes, { maxConnections: 100, sideConnections: 4 });
+    assert.equal(result.ok, false);
+    assert.ok(result.failures.some((f) => /no API or worker process/.test(f)), result.failures.join('\n'));
+  }
+});
+
+test('an unreadable replica count fails', () => {
+  const config = { services: { api: { environment: { BREEZE_ROLE: 'api', DB_POOL_MAX: '15' }, deploy: { replicas: 'abc' } } } };
+  const { processes } = processesFromComposeConfig(config);
+  const result = evaluateBudget(processes, { maxConnections: 1000, sideConnections: 4 });
+  assert.equal(result.ok, false);
+  assert.ok(result.failures.some((f) => /replicas/.test(f)), result.failures.join('\n'));
+});
+
+function ioFor(config) {
+  const out = [];
+  return { out, io: { stdout: (s) => out.push(s), stderr: (s) => out.push(s), readConfig: async () => config } };
+}
+
+test('main: --max-connections overrides the detected value', async () => {
+  const config = JSON.stringify({
+    services: { api: { environment: { BREEZE_ROLE: 'all', DB_POOL_MAX: '' } }, postgres: { command: ['postgres'] } },
+  });
+  // 43 needed: 100 (detected) passes, an explicit 40 fails.
+  assert.equal(await main(['--config-json', '-', '--enforce'], ioFor(config).io), 0);
+  const { out, io } = ioFor(config);
+  assert.equal(await main(['--config-json', '-', '--enforce', '--max-connections', '40'], io), 1);
+  assert.match(out.join('\n'), /max_connections >= 43, but it is 40/);
+});
+
+test('main: an external database without --max-connections fails under --enforce', async () => {
+  const config = JSON.stringify({ services: { api: { environment: { BREEZE_ROLE: 'all' } } } });
+  assert.equal(await main(['--config-json', '-', '--enforce'], ioFor(config).io), 1);
+  assert.equal(await main(['--config-json', '-', '--enforce', '--max-connections', '100'], ioFor(config).io), 0);
+});
+
+test('main: a bad flag or an unreadable config exits 2, even without --enforce', async () => {
+  assert.equal(await main(['--overlap', 'sideways'], ioFor('{}').io), 2);
+  assert.equal(await main(['--max-connections', 'many'], ioFor('{}').io), 2);
+  assert.equal(await main(['--config-json', '-'], ioFor('not json').io), 2);
+});
+
+test('main: --json prints the evaluation', async () => {
+  const config = JSON.stringify({ services: { api: { environment: { BREEZE_ROLE: 'all' } }, postgres: {} } });
+  const { out, io } = ioFor(config);
+  assert.equal(await main(['--config-json', '-', '--json'], io), 0);
+  assert.equal(JSON.parse(out[0]).required, 43);
+});
+
+test('main renders a real compose project', { skip: dockerSkip }, async () => {
+  const out = [];
+  const io = { stdout: (s) => out.push(s), stderr: (s) => out.push(s), render: (args) => renderComposeConfig(args, { cwd: ROOT, env: cleanEnv() }) };
+  assert.equal(await main([...MULTI_API_ARGS, '--enforce'], io), 0);
+  assert.match(out.join('\n'), /required 133/);
+  assert.match(out.join('\n'), /PASS/);
+});
+
 test('the default compose passes', { skip: dockerSkip }, () => {
   const config = renderComposeConfig(DEFAULT_ARGS, { cwd: ROOT, env: cleanEnv() });
   const { processes, maxConnections } = processesFromComposeConfig(config);

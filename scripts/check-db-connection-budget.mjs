@@ -144,10 +144,12 @@ function environmentOf(service) {
   return env;
 }
 
+/** deploy.replicas, else scale, else 1. NaN when set to something that is not a count. */
 function replicasOf(service) {
   const value = service?.deploy?.replicas ?? service?.scale;
-  const count = Number(value);
-  return Number.isSafeInteger(count) && count >= 0 ? count : 1;
+  if (value === undefined || value === null) return 1;
+  const count = typeof value === 'number' ? value : (/^\s*\d+\s*$/.test(String(value)) ? Number(value) : Number.NaN);
+  return Number.isSafeInteger(count) && count >= 0 ? count : Number.NaN;
 }
 
 /**
@@ -162,7 +164,9 @@ export function processesFromComposeConfig(config) {
   for (const [name, service] of Object.entries(services)) {
     const env = environmentOf(service);
     if (!Object.hasOwn(env, 'BREEZE_ROLE') && !Object.hasOwn(env, 'DB_POOL_MAX')) continue;
-    const role = String(env.BREEZE_ROLE ?? '').trim().toLowerCase() || 'all';
+    // As breezeRole() in apps/api/src/config/env.ts: empty or unknown is `all`.
+    const rawRole = String(env.BREEZE_ROLE ?? '').trim().toLowerCase();
+    const role = rawRole === 'api' || rawRole === 'worker' ? rawRole : 'all';
     processes.push({
       service: name,
       role,
@@ -204,6 +208,10 @@ export function evaluateBudget(processes, {
   let consoleProcesses = 0;
 
   for (const proc of processes) {
+    if (!Number.isSafeInteger(proc.replicas)) {
+      failures.push(`${proc.service}: its replica count (deploy.replicas or scale) is not a non-negative integer.`);
+      continue;
+    }
     const side = sideConnections + (proc.auditAdmin ? AUDIT_ADMIN_SIDE_CONNECTIONS : 0);
     const perProcess = proc.pool + side;
     const consoleServing = CONSOLE_ROLES.has(proc.role);
@@ -230,6 +238,12 @@ export function evaluateBudget(processes, {
         + `${lanes.reserve === 0 ? ', and 0 also removes the pre-auth cap' : ''}.`,
       );
     }
+  }
+
+  // Nothing to check is not a pass: a wrong -f, an inactive profile or a
+  // renamed variable would otherwise print PASS for an empty project.
+  if (!processes.some((proc) => Number.isSafeInteger(proc.replicas) && proc.replicas > 0)) {
+    failures.push('no API or worker process found (no running service sets BREEZE_ROLE or DB_POOL_MAX); check the compose files and profiles.');
   }
 
   const overlapMode = overlap === 'auto' ? (consoleProcesses >= 2 ? 'max' : 'none') : overlap;

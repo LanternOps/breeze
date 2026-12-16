@@ -486,9 +486,15 @@ export function __setConnectionBudgetRefresherForTests(fn: ConnectionBudgetRefre
 
 /** Never rejects: the budget read is best-effort and must not wedge `checkInFlight`. */
 function refreshBudgetOnSideClient(): Promise<void> {
+  // The real refresher never rejects (it counts and logs its own failures);
+  // this only keeps a broken one from wedging the guard, and says so.
+  const logged = (err: unknown) => {
+    console.warn('[db-connection-budget] the budget refresher failed:', err);
+  };
   try {
-    return connectionBudgetRefresher(withPoolHealthSideClient).catch(() => {});
-  } catch {
+    return connectionBudgetRefresher(withPoolHealthSideClient).catch(logged);
+  } catch (err) {
+    logged(err);
     return Promise.resolve();
   }
 }
@@ -644,8 +650,8 @@ export function startDbPoolHealthMonitor(): number | null {
     // Never silent: a skipped tick is itself a signal.
     if (checkInFlight) {
       console.warn(
-        '[db-pool-health] skipping tick — the previous check is still in flight, '
-        + 'so the probe outlived its interval.',
+        '[db-pool-health] skipping tick — the previous check (or connection-budget read) is still in flight, '
+        + 'so the probe or the read outlived its interval.',
       );
       return;
     }
