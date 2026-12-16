@@ -33,7 +33,14 @@ type Progress struct {
 	SeedInventoryComplete bool   `json:"seedInventoryComplete,omitempty"`
 }
 
+// Coverage fills the inventory bitmap by physical run ordinal before admission.
+// The scan supplies live source paths, including the root itself for file roots.
+type Coverage func(done []byte, scan func(add func(string, int) error) error) error
+
 type Options struct {
+	Coverage  Coverage
+	JoinRoots []string
+
 	// StateRoot is borrowed from the layout lock holder. Dir remains the
 	// display name and exclusion path when this handle is supplied.
 	StateRoot                                 *os.Root
