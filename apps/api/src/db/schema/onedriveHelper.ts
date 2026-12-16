@@ -74,11 +74,13 @@ export const onedriveDeviceState = pgTable('onedrive_device_state', {
   // row is written: NULL when the value is JSON null (stored by the heartbeat
   // for a field over its bound: unknown), 0 for any other wrong JSON type
   // (onedriveStateBounds.ts). The four JSON columns above hold JSON null then.
-  kfmFolderCount: integer('kfm_folder_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_folder_count)),
-  kfmRedirectedCount: integer('kfm_redirected_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_redirected_count)),
-  mountedLibraryCount: integer('mounted_library_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.mounted_library_count)),
-  entitledLibraryCount: integer('entitled_library_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.entitled_library_count)),
-  driftEntryCount: integer('drift_entry_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.drift_entry_count)),
+  // A callback, so the SQL is built only when DDL is (never at import): test files
+  // that mock drizzle-orm with a partial `sql` can still import the schema.
+  kfmFolderCount: integer('kfm_folder_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_folder_count)),
+  kfmRedirectedCount: integer('kfm_redirected_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_redirected_count)),
+  mountedLibraryCount: integer('mounted_library_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.mounted_library_count)),
+  entitledLibraryCount: integer('entitled_library_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.entitled_library_count)),
+  driftEntryCount: integer('drift_entry_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.drift_entry_count)),
 }, (t) => ({
   orgIdx: index('onedrive_device_state_org_idx').on(t.orgId),
 }));

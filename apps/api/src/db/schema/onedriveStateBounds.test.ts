@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { getTableConfig } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { onedriveDeviceState } from './onedriveHelper';
 import { ONEDRIVE_STATE_COUNT_SQL } from './onedriveStateBounds';
 
@@ -31,5 +32,16 @@ describe('onedrive_device_state stored counts', () => {
       .map((column) => column.name)
       .sort();
     expect(generated).toEqual(Object.keys(ONEDRIVE_STATE_COUNT_SQL).sort());
+  });
+
+  it('each generated column builds exactly its count expression, stored', () => {
+    const dialect = new PgDialect();
+    for (const column of getTableConfig(onedriveDeviceState).columns.filter((c) => c.generated !== undefined)) {
+      const { as, type, mode } = column.generated!;
+      expect({ type, mode }, column.name).toEqual({ type: 'always', mode: 'stored' });
+      const built = typeof as === 'function' ? (as as () => SQL)() : as;
+      expect(dialect.sqlToQuery(built as SQL).sql, column.name)
+        .toBe(ONEDRIVE_STATE_COUNT_SQL[column.name as keyof typeof ONEDRIVE_STATE_COUNT_SQL]);
+    }
   });
 });
