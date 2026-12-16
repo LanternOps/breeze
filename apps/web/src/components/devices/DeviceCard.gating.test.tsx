@@ -9,7 +9,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
 }));
 
-const perms = vi.hoisted(() => ({ granted: new Set<string>(['remote:access']) }));
+const perms = vi.hoisted(() => ({ granted: new Set<string>() }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => perms.granted.has(`${r}:${a}`) }),
 }));
@@ -52,21 +52,43 @@ const terminalBtn = () => screen.getByRole('button', { name: /remote terminal/i 
 const runScriptBtn = () => screen.getByRole('button', { name: /run script/i });
 const rebootBtn = () => screen.getByRole('button', { name: /^reboot/i });
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  // Exercise status gates with permission for each command and removal.
+  perms.granted = new Set(['remote:access', 'scripts:execute', 'devices:execute', 'devices:delete']);
+  fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
+});
+
 // #2488: the grid DeviceCard menu previously had zero gating — Run Script fired
 // on decommissioned devices (reproducing #2426 in grid view) and Remote
 // Terminal fired doomed requests on offline devices.
 describe('DeviceCard action gating (#2488)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    perms.granted = new Set(['remote:access']);
-    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
-  });
-
   it('hides Remote Terminal without remote:access (the terminal session requires it)', () => {
-    perms.granted = new Set(['devices:read']);
+    perms.granted = new Set(['devices:read', 'scripts:execute']);
     openCardMenu('online');
     expect(runScriptBtn()).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /remote terminal/i })).toBeNull();
+  });
+
+  it.each([
+    ['wake', 'offline', 'wake'],
+    ['move-site', 'online', 'move-site'],
+    ['maintenance-on', 'online', 'maintenance'],
+    ['maintenance-off', 'maintenance', 'maintenance'],
+  ] as const)('dispatches %s and closes the menu without opening the card', (id, status, action) => {
+    perms.granted.add('devices:write');
+    const device: Device = { ...baseDevice, status,
+      wakeAvailability: { show: true, mode: 'always', state: 'ready', testWakeAllowed: false, flaggedTimeouts: false },
+    };
+    const onAction = vi.fn();
+    const onClick = vi.fn();
+    render(<DeviceCard device={device} onClick={onClick} onAction={onAction} />);
+    fireEvent.click(screen.getByTestId(`device-${device.id}-actions-menu`));
+    const item = document.querySelector(`[data-device-action="${id}"]`)!;
+    fireEvent.click(item);
+    expect(onAction).toHaveBeenCalledWith(action, device);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(item).not.toBeInTheDocument();
   });
 
   it('online device: all command actions are enabled', () => {
@@ -175,11 +197,6 @@ describe('DeviceCard action gating (#2488)', () => {
 // literally unreachable. The reason is therefore also visible text, wired to the
 // disabled control via aria-describedby (pattern: QuoteActions, #1975).
 describe('DeviceCard disabled-action reason is reachable without hover (#2630)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
-  });
-
   const hint = () => screen.queryByTestId(`device-${baseDevice.id}-action-gate-hint`);
 
   it('online device: no gate, so no hint and no description on any action', () => {

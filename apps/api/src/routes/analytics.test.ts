@@ -1276,10 +1276,10 @@ describe('analytics routes', () => {
         const calls = isDeviceInMaintenanceMock.mock.calls as Array<[string, { scan?: unknown }?]>;
         expect(calls.map(([id]) => id)).toEqual([...devices, ...devices.slice(0, 2)].map((d) => d.id));
         const first = calls[0]![1]?.scan;
-        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map) });
+        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
         expect(calls.slice(0, 23).every(([, opts]) => opts?.scan === first)).toBe(true);
         const second = calls[23]![1]?.scan;
-        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map) });
+        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
         expect(second).not.toBe(first);
         expect(calls[24]![1]?.scan).toBe(second);
       });
@@ -1481,8 +1481,10 @@ describe('analytics routes', () => {
         headers: { Authorization: 'Bearer token' }
       });
       expect(live.status).toBe(200);
+      // metricsStore takes resolved org ids (#14216): the selection intersected
+      // with the token's reach, so only the selected org, and never the rest.
       expect(whereOf(1)).toContain(selectedOrg(ORG_A, 'metricRollups.orgId'));
-      expect(whereOf(1)).toContain(tokenReach('metricRollups.orgId'));
+      expect(whereOf(1)).not.toContain(tokenReach('metricRollups.orgId'));
 
       vi.mocked(db.select).mockClear();
       mockSelectOnce([]); // no stored predictions

@@ -18,6 +18,7 @@ const dev = (n: number) => `0d000000-0000-4000-8000-${String(n).padStart(12, '0'
 const h = vi.hoisted(() => ({
   groups: [] as Array<{ orgId: string; deviceIds: string[]; devices: Array<{ id: string; siteId: string; agentVersion: string | null }> }>,
   denied: [] as Array<{ deviceId: string; orgId: string | null }>,
+  refused: [] as Array<{ id: string; refusedFields: string[]; reason: string; causeGroupId: string }>,
   resolveTargetsDetailed: vi.fn(),
   queue: vi.fn(),
   flag: vi.fn(),
@@ -161,7 +162,8 @@ describe('POST /endpoint-messages (#8741)', () => {
     h.auth = { user: { id: USER, email: 'tech@example.com' }, scope: 'partner', partnerId: PARTNER, orgId: null, accessibleOrgIds: [ORG_A, ORG_B] };
     h.groups = [group(ORG_A, [1])];
     h.denied = [];
-    h.resolveTargetsDetailed.mockImplementation(async () => ({ groups: h.groups, denied: h.denied }));
+    h.refused = [];
+    h.resolveTargetsDetailed.mockImplementation(async () => ({ groups: h.groups, denied: h.denied, refusedGroups: h.refused }));
     h.queue.mockImplementation(async (deviceId: string) => ({ command: { id: `cmd-${deviceId}`, status: 'sent' }, delivery: 'delivered' }));
     h.flag.mockResolvedValue({ endpointMessaging: { enabled: true } });
     h.maybeEnabled.mockResolvedValue(true);
@@ -322,6 +324,26 @@ describe('POST /endpoint-messages (#8741)', () => {
     const { res, json } = await post(baseBody({ targets: { siteIds: [SITE] } }));
     expect(res.status).toBe(400);
     expect(json.error).toBe('no_devices_resolved');
+  });
+
+  it('names a refused target group in warnings on a 200 and on a 400, and omits warnings when none is refused', async () => {
+    const G = '20000000-0000-4000-8000-000000000001';
+    h.refused = [{ id: G, refusedFields: ['hostname'], reason: 'agent_reported_fields', causeGroupId: G }];
+    const ok = await post(baseBody({ targets: { deviceIds: [dev(1)] } }));
+    expect(ok.res.status).toBe(200);
+    expect(ok.json.warnings).toHaveLength(1);
+    expect(ok.json.warnings[0]).toContain(G);
+
+    h.groups = [];
+    const none = await post(baseBody({ targets: { deviceGroupIds: [G] } }));
+    expect(none.res.status).toBe(400);
+    expect(none.json.error).toBe('no_devices_resolved');
+    expect(none.json.warnings[0]).toContain(G);
+
+    h.refused = [];
+    h.groups = [group(ORG_A, [1])];
+    const clean = await post(baseBody({ targets: { deviceIds: [dev(1)] } }));
+    expect(clean.json).not.toHaveProperty('warnings');
   });
 
   it('passes the caller\'s site permissions to target resolution', async () => {

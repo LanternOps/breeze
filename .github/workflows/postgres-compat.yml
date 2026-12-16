@@ -258,37 +258,8 @@ jobs:
       - name: Restore pnpm cache
         uses: ./.github/actions/restore-pnpm-cache
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Start test-stack containers
-        run: |
-          attempts=3
-          for attempt in $(seq 1 "${attempts}"); do
-            if docker compose -f docker-compose.test.yml pull; then
-              echo "Test-stack images pulled (attempt ${attempt})."
-              break
-            fi
-            if [ "${attempt}" -eq "${attempts}" ]; then
-              echo "::error::Failed to pull test-stack images after ${attempts} attempts — see the last attempt's output above. A repeated Docker Hub ECONNRESET/connection-reset is the known transient case this retry targets; any other error (e.g. a bad image tag or registry auth failure) means retrying will never help."
-              exit 1
-            fi
-            echo "::warning::docker compose pull failed (attempt ${attempt}/${attempts}); retrying in $((attempt * 10))s"
-            sleep $((attempt * 10))
-          done
-          docker compose -f docker-compose.test.yml up -d
-          timeout 60 bash -c 'until docker exec breeze-postgres-test pg_isready -U breeze_test -d breeze_test; do sleep 1; done'
-          timeout 60 bash -c 'until docker exec breeze-redis-test valkey-cli ping | grep -q PONG; do sleep 1; done'
-
-      - name: Start second test stack
-        env:
-          COMPOSE_PROJECT_NAME: breeze-test-b
-          BREEZE_TEST_PG_PORT: '5434'
-          BREEZE_TEST_REDIS_PORT: '6381'
-          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
-          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
-          BREEZE_TEST_NETWORK: breeze-test-network-b
-        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 60
+      - name: Install dependencies and start both test stacks
+        run: bash .github/scripts/prepare-integration.sh
 
       - name: Assert the server major
         env:

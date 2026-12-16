@@ -17,6 +17,7 @@ import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
+import { DeviceCell } from '../shared/list';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -341,7 +342,9 @@ export default function SLADashboard() {
                   return (
                     <tr key={evt.id} className="border-b last:border-0">
                       <td className="py-2.5 pr-4 font-medium text-foreground">
-                        {evt.deviceName ?? evt.deviceId?.slice(0, 8) ?? '--'}
+                        {evt.deviceId ? (
+                          <DeviceCell device={{ id: evt.deviceId, name: evt.deviceName ?? evt.deviceId.slice(0, 8) }} showOrg={false} />
+                        ) : (evt.deviceName ?? '--')}
                       </td>
                       <td className="py-2.5 pr-4">
                         <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', badge.className)}>

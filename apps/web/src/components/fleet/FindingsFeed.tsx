@@ -37,13 +37,16 @@ const STATUS_GROUP_LABEL_KEYS: Record<StatusGroup, string> = {
 // ─── Hash-backed selection ──────────────────────────────────────────────
 
 /** Parses the fragment into a finding id. `undefined` means "no selection",
- *  which `useHashState` maps back to the SSR-safe default (null). */
+ *  which `useHashState` maps back to the SSR-safe default (null). The id is
+ *  the first token; the drawer's members list writes its own `members.*`
+ *  keys after it (`#<id>&members.sort=…`). */
 function parseHashId(raw: string): string | null | undefined {
-  if (!raw) return undefined;
+  const token = raw.split('&')[0] ?? '';
+  if (!token || token.includes('=')) return undefined;
   try {
-    return decodeURIComponent(raw);
+    return decodeURIComponent(token);
   } catch {
-    return raw;
+    return token;
   }
 }
 

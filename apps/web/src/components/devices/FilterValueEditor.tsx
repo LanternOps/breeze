@@ -55,6 +55,7 @@ function defaultValueForOp(field: FilterFieldDefinition, op: FilterOperator): Fi
   if (op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll') return [];
   if (op === 'withinLast' || op === 'notWithinLast') return { amount: 7, unit: 'days' };
   if (field.type === 'number') return 0;
+  if (field.category === 'patches' && field.type === 'boolean') return true;
   if (field.type === 'enum' && field.enumValues?.length) return field.enumValues[0];
   return '';
 }
@@ -444,7 +445,11 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
     // Scalar equals/notEquals on org/site/group carry a bare id — resolve it
     // to a name too (#9262); unknown ids keep the raw value.
     const named = lookupTable?.find(o => o.id === raw)?.name;
-    v = named ?? CHIP_VALUE_DISPLAY_OVERRIDES[raw] ?? raw;
+    v = named ?? CHIP_VALUE_DISPLAY_OVERRIDES[raw] ?? (typeof c.value === 'boolean' ? (c.value ? 'Yes' : 'No') : raw);
+  }
+  // "Software installed: any of 7-Zip" reads as a sentence; "Software installed has any of 7-Zip" did not.
+  if (field.key.startsWith('software.') && (c.operator === 'hasAny' || c.operator === 'hasAll')) {
+    return `${field.label}: ${c.operator === 'hasAny' ? 'any of' : 'all of'} ${v}`;
   }
   return `${field.label} ${op} ${v}`;
 }

@@ -375,7 +375,6 @@ describe('BackupTab', () => {
   });
 
   it('moves focus to the path field and explains next to Save when paths are missing (#11554)', async () => {
-    Element.prototype.scrollIntoView = vi.fn() as unknown as typeof Element.prototype.scrollIntoView;
     render(
       <BackupTab
         policyId="policy-1"

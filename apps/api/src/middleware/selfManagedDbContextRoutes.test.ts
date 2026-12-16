@@ -258,6 +258,10 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/configuration-policies/policy-1/patch-job'],
     ['POST', '/api/v1/configuration-policies/policy-1/patch-job/'],
     ['post', '/api/v1/configuration-policies/policy-1/patch-job'], // method is case-insensitive
+    // #13852 W6a2 — bulk patch install writes one patch job per organization
+    // and enqueues each strictly after the block that wrote it commits.
+    ['POST', '/api/v1/patches/install'],
+    ['POST', '/api/v1/patches/install/'],
     // #6593 — Gmail inbound connect makes a DWD Google probe between short DB
     // contexts; it must own its context so that probe isn't inside a held tx.
     ['POST', '/api/v1/tickets/mailbox/connect/gmail'],
@@ -297,6 +301,9 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/ticket-imports/runs/abc-123/cancel', 'cancel enqueues nothing'],
     ['GET', '/api/v1/configuration-policies/policy-1/patch-job', 'wrong method (only POST opts out)'],
     ['POST', '/api/v1/configuration-policies/policy-1/patch-settings', 'sibling route keeps the ambient tx'],
+    ['GET', '/api/v1/patches/install', 'only the POST writes patch jobs'],
+    ['POST', '/api/v1/patches/scan', 'scan keeps the ambient tx'],
+    ['POST', '/api/v1/devices/device-1/patches/install', 'the device install keeps the ambient tx'],
     ['GET', '/api/v1/backup/jobs/run-all/preview', 'read-only preview keeps the ambient tx'],
     ['POST', '/api/v1/backup/jobs/job-1/cancel', 'cancel enqueues nothing'],
     ['POST', '/api/v1/backup/jobs/run/device-1/extra', 'deeper path is not the run route'],
@@ -937,6 +944,10 @@ describe('routes that wait on another host self-manage their DB context', () => 
     ['POST', '/api/v1/unifi/connect'],
     ['POST', '/api/v1/unifi/test'],
     ['GET', '/api/v1/unifi/hosts'],
+    // #11808 W3: adding or replacing a key validates it against UniFi first.
+    ['POST', '/api/v1/unifi/keys'],
+    ['PATCH', `/api/v1/unifi/keys/${ID}`],
+    ['POST', `/api/v1/unifi/keys/${ID}/test`],
     ['POST', '/api/v1/pax8/integration/test'],
     ['POST', `/api/v1/catalog/${ID}/image/from-url`],
     ['POST', `/api/v1/remote/support-sessions/${ID}/end`],
@@ -954,6 +965,9 @@ describe('routes that wait on another host self-manage their DB context', () => 
     ['GET', '/api/v1/google/connection'],
     ['DELETE', '/api/v1/google/connection'],
     ['POST', '/api/v1/unifi/disconnect'],
+    ['GET', '/api/v1/unifi/keys'],
+    ['DELETE', `/api/v1/unifi/keys/${ID}`],
+    ['POST', `/api/v1/unifi/keys/${ID}/test/extra`],
     ['POST', `/api/v1/catalog/${ID}/image`],
     ['GET', `/api/v1/catalog/${ID}/image`],
     ['GET', `/api/v1/remote/support-sessions/${ID}`],

@@ -3,6 +3,8 @@ package audit
 import (
 	"os"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -81,5 +83,34 @@ func TestAgentStartsAfterReportsATornStartAsUnknown(t *testing.T) {
 	}
 	if want := []string{""}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("AgentStartsAfter with a torn start = %q, want %q", got, want)
+	}
+}
+
+// The scan runs at agent start under the audit lock (#12833). A huge line
+// must not be buffered whole: it is skipped, or, if it is an agent_start,
+// reported as unknown.
+func TestAgentStartsAfterDoesNotBufferAHugeLine(t *testing.T) {
+	l := newTestLogger(t)
+	writer := l.LogEntry(EventAgentStart, "", map[string]any{"version": "1.0.0"})
+	huge := strings.Repeat("x", 32<<20)
+	for _, prefix := range []string{`{"timestamp":"x","eventType":"command_received","details":{"out":"`, `{"timestamp":"x","eventType":"agent_start","details":{"version":"`} {
+		if _, err := l.file.WriteString(prefix + huge + `"}}` + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Log(EventAgentStart, "", map[string]any{"version": "0.9.0"})
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got, found, err := l.AgentStartsAfter(writer)
+	runtime.ReadMemStats(&after)
+	if err != nil || !found {
+		t.Fatalf("AgentStartsAfter = %v, found %v, err %v", got, found, err)
+	}
+	if want := []string{"", "0.9.0"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("AgentStartsAfter returned %d versions, first %d bytes long; want %q", len(got), len(got[0]), want)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 4<<20 {
+		t.Fatalf("the scan allocated %d bytes for a 32 MiB line", alloc)
 	}
 }

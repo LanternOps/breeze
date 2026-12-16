@@ -49,6 +49,9 @@ New config-ish tables (policies, templates, rules, windows, baselines) default t
 ### File Size Guideline
 Aim for files under ~500 lines, by judgment, not as a hard rule. Declarative files (`aiTools*.ts`, schemas) can run longer. Follow the `aiTools*.ts` pattern: a thin hub file plus per-domain files. Split route files by resource and services by domain. Do not proactively split working files just to meet a count.
 
+### Device lists
+Every device list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`); never draw device rows by hand. `no-new-device-tables.test.ts` enforces it.
+
 ### URL State in Components
 Use `window.location.hash` for transient UI state (selected tab, selected list item) — see `DeviceDetails.tsx`, `OrganizationsPage.tsx`. Not query params.
 

@@ -1,0 +1,258 @@
+diff --git a/postgres-js/driver.cjs b/postgres-js/driver.cjs
+index 61b2778586cdf37121a128966e01d923a629203f..407536c65fdad271715f88ed7e8d391f04f4f32e 100644
+--- a/postgres-js/driver.cjs
++++ b/postgres-js/driver.cjs
+@@ -70,7 +70,7 @@ function construct(client, config = {}) {
+       tableNamesMap: tablesConfig.tableNamesMap
+     };
+   }
+-  const session = new import_session.PostgresJsSession(client, dialect, schema, { logger, cache: config.cache });
++  const session = new import_session.PostgresJsSession(client, dialect, schema, { logger, cache: config.cache, autoPrepare: config.autoPrepare });
+   const db = new PostgresJsDatabase(dialect, session, schema);
+   db.$client = client;
+   db.$cache = config.cache;
+diff --git a/postgres-js/driver.d.cts b/postgres-js/driver.d.cts
+index df7a2a6fa18d9a0613c61ed5b116055a7910f69b..83a687d86c7b461426a248a4840ddd1a660a7219 100644
+--- a/postgres-js/driver.d.cts
++++ b/postgres-js/driver.d.cts
+@@ -2,7 +2,7 @@ import { type Options, type PostgresType, type Sql } from 'postgres';
+ import { entityKind } from "../entity.cjs";
+ import { PgDatabase } from "../pg-core/db.cjs";
+ import { type DrizzleConfig } from "../utils.cjs";
+-import type { PostgresJsQueryResultHKT } from "./session.cjs";
++import type { PostgresJsAutoPrepare, PostgresJsQueryResultHKT } from "./session.cjs";
+ export declare class PostgresJsDatabase<TSchema extends Record<string, unknown> = Record<string, never>> extends PgDatabase<PostgresJsQueryResultHKT, TSchema> {
+     static readonly [entityKind]: string;
+ }
+@@ -10,7 +10,9 @@ export declare function drizzle<TSchema extends Record<string, unknown> = Record
+     TClient | string
+ ] | [
+     TClient | string,
+-    DrizzleConfig<TSchema>
++    DrizzleConfig<TSchema> & {
++        autoPrepare?: PostgresJsAutoPrepare;
++    }
+ ] | [
+     (DrizzleConfig<TSchema> & ({
+         connection: string | ({
+diff --git a/postgres-js/driver.d.ts b/postgres-js/driver.d.ts
+index dc2aa08c21b4c4c26844c2ea699b3e9a28b7ce1c..3cbd62e83ed13098909dffda84ca5a4d29ed7a70 100644
+--- a/postgres-js/driver.d.ts
++++ b/postgres-js/driver.d.ts
+@@ -2,7 +2,7 @@ import { type Options, type PostgresType, type Sql } from 'postgres';
+ import { entityKind } from "../entity.js";
+ import { PgDatabase } from "../pg-core/db.js";
+ import { type DrizzleConfig } from "../utils.js";
+-import type { PostgresJsQueryResultHKT } from "./session.js";
++import type { PostgresJsAutoPrepare, PostgresJsQueryResultHKT } from "./session.js";
+ export declare class PostgresJsDatabase<TSchema extends Record<string, unknown> = Record<string, never>> extends PgDatabase<PostgresJsQueryResultHKT, TSchema> {
+     static readonly [entityKind]: string;
+ }
+@@ -10,7 +10,9 @@ export declare function drizzle<TSchema extends Record<string, unknown> = Record
+     TClient | string
+ ] | [
+     TClient | string,
+-    DrizzleConfig<TSchema>
++    DrizzleConfig<TSchema> & {
++        autoPrepare?: PostgresJsAutoPrepare;
++    }
+ ] | [
+     (DrizzleConfig<TSchema> & ({
+         connection: string | ({
+diff --git a/postgres-js/driver.js b/postgres-js/driver.js
+index 393eee1bae792f1fc613fc0d9f2bc37ddcb52793..745f781f4a0b3c2ab8661d669b0e525e1bc055d3 100644
+--- a/postgres-js/driver.js
++++ b/postgres-js/driver.js
+@@ -39,7 +39,7 @@ function construct(client, config = {}) {
+       tableNamesMap: tablesConfig.tableNamesMap
+     };
+   }
+-  const session = new PostgresJsSession(client, dialect, schema, { logger, cache: config.cache });
++  const session = new PostgresJsSession(client, dialect, schema, { logger, cache: config.cache, autoPrepare: config.autoPrepare });
+   const db = new PostgresJsDatabase(dialect, session, schema);
+   db.$client = client;
+   db.$cache = config.cache;
+diff --git a/postgres-js/session.cjs b/postgres-js/session.cjs
+index 4422b0337397da3c61cc65f1ec706f8944f08dc6..af0c850ee86792000554b249bbab9c4e4fce456c 100644
+--- a/postgres-js/session.cjs
++++ b/postgres-js/session.cjs
+@@ -32,7 +32,7 @@ var import_sql = require("../sql/sql.cjs");
+ var import_tracing = require("../tracing.cjs");
+ var import_utils = require("../utils.cjs");
+ class PostgresJsPreparedQuery extends import_session.PgPreparedQuery {
+-  constructor(client, queryString, params, logger, cache, queryMetadata, cacheConfig, fields, _isResponseInArrayMode, prepare, customResultMapper) {
++  constructor(client, queryString, params, logger, cache, queryMetadata, cacheConfig, fields, _isResponseInArrayMode, prepare, customResultMapper, autoPrepare) {
+     super({ sql: queryString, params }, cache, queryMetadata, cacheConfig);
+     this.client = client;
+     this.queryString = queryString;
+@@ -42,6 +42,10 @@ class PostgresJsPreparedQuery extends import_session.PgPreparedQuery {
+     this._isResponseInArrayMode = _isResponseInArrayMode;
+     this.prepare = prepare;
+     this.customResultMapper = customResultMapper;
++    // breeze patch (#13913): an optional admission callback decides AT EXECUTION
++    // whether an unnamed query is sent as a server-prepared statement. Absent
++    // (the default), `prepare` is exactly what it was before the patch.
++    this.autoPrepare = autoPrepare;
+   }
+   static [import_entity.entityKind] = "PostgresJsPreparedQuery";
+   async execute(placeholderValues = {}) {
+@@ -57,7 +61,7 @@ class PostgresJsPreparedQuery extends import_session.PgPreparedQuery {
+         return import_tracing.tracer.startActiveSpan("drizzle.driver.execute", () => {
+           return this.queryWithCache(query, params, async () => {
+             return await client.unsafe(query, params, {
+-              prepare: this.prepare
++              prepare: this.prepare || this.autoPrepare?.(query, params) === true
+             });
+           });
+         });
+@@ -69,7 +73,7 @@ class PostgresJsPreparedQuery extends import_session.PgPreparedQuery {
+         });
+         return this.queryWithCache(query, params, async () => {
+           return await client.unsafe(query, params, {
+-            prepare: this.prepare
++            prepare: this.prepare || this.autoPrepare?.(query, params) === true
+           }).values();
+         });
+       });
+@@ -93,7 +97,7 @@ class PostgresJsPreparedQuery extends import_session.PgPreparedQuery {
+         });
+         return this.queryWithCache(this.queryString, params, async () => {
+           return this.client.unsafe(this.queryString, params, {
+-            prepare: this.prepare
++            prepare: this.prepare || this.autoPrepare?.(this.queryString, params) === true
+           });
+         });
+       });
+@@ -128,7 +132,9 @@ class PostgresJsSession extends import_session.PgSession {
+       fields,
+       isResponseInArrayMode,
+       name !== void 0,
+-      customResultMapper
++      customResultMapper,
++      // breeze patch (#13913): never consulted for an explicitly named prepare.
++      name === void 0 ? this.options.autoPrepare : void 0
+     );
+   }
+   query(query, params) {
+diff --git a/postgres-js/session.d.cts b/postgres-js/session.d.cts
+index 452a3dc465647d95b5eb4de3e34c595c84dc3449..495bfad0af77555ed33ba49ff76ec917b4599f4a 100644
+--- a/postgres-js/session.d.cts
++++ b/postgres-js/session.d.cts
+@@ -20,17 +20,24 @@ export declare class PostgresJsPreparedQuery<T extends PreparedQueryConfig> exte
+     private _isResponseInArrayMode;
+     private prepare;
+     private customResultMapper?;
++    private autoPrepare?;
+     static readonly [entityKind]: string;
+     constructor(client: Sql, queryString: string, params: unknown[], logger: Logger, cache: Cache, queryMetadata: {
+         type: 'select' | 'update' | 'delete' | 'insert';
+         tables: string[];
+-    } | undefined, cacheConfig: WithCacheConfig | undefined, fields: SelectedFieldsOrdered | undefined, _isResponseInArrayMode: boolean, prepare: boolean, customResultMapper?: ((rows: unknown[][]) => T["execute"]) | undefined);
++    } | undefined, cacheConfig: WithCacheConfig | undefined, fields: SelectedFieldsOrdered | undefined, _isResponseInArrayMode: boolean, prepare: boolean, customResultMapper?: ((rows: unknown[][]) => T["execute"]) | undefined, autoPrepare?: PostgresJsAutoPrepare | undefined);
+     execute(placeholderValues?: Record<string, unknown> | undefined): Promise<T['execute']>;
+     all(placeholderValues?: Record<string, unknown> | undefined): Promise<T['all']>;
+ }
++/**
++ * breeze patch (#13913): called at execution for every unnamed query; `true`
++ * sends it as a server-prepared statement. Never called for `.prepare(name)`.
++ */
++export type PostgresJsAutoPrepare = (query: string, params: unknown[]) => boolean;
+ export interface PostgresJsSessionOptions {
+     logger?: Logger;
+     cache?: Cache;
++    autoPrepare?: PostgresJsAutoPrepare;
+ }
+ export declare class PostgresJsSession<TSQL extends Sql, TFullSchema extends Record<string, unknown>, TSchema extends TablesRelationalConfig> extends PgSession<PostgresJsQueryResultHKT, TFullSchema, TSchema> {
+     client: TSQL;
+diff --git a/postgres-js/session.d.ts b/postgres-js/session.d.ts
+index 96d7004824aa9cd2839fa732ffd3c992d02be6da..71b6e6d083668d4888600a06d1a6209f68e8e2ef 100644
+--- a/postgres-js/session.d.ts
++++ b/postgres-js/session.d.ts
+@@ -20,17 +20,24 @@ export declare class PostgresJsPreparedQuery<T extends PreparedQueryConfig> exte
+     private _isResponseInArrayMode;
+     private prepare;
+     private customResultMapper?;
++    private autoPrepare?;
+     static readonly [entityKind]: string;
+     constructor(client: Sql, queryString: string, params: unknown[], logger: Logger, cache: Cache, queryMetadata: {
+         type: 'select' | 'update' | 'delete' | 'insert';
+         tables: string[];
+-    } | undefined, cacheConfig: WithCacheConfig | undefined, fields: SelectedFieldsOrdered | undefined, _isResponseInArrayMode: boolean, prepare: boolean, customResultMapper?: ((rows: unknown[][]) => T["execute"]) | undefined);
++    } | undefined, cacheConfig: WithCacheConfig | undefined, fields: SelectedFieldsOrdered | undefined, _isResponseInArrayMode: boolean, prepare: boolean, customResultMapper?: ((rows: unknown[][]) => T["execute"]) | undefined, autoPrepare?: PostgresJsAutoPrepare | undefined);
+     execute(placeholderValues?: Record<string, unknown> | undefined): Promise<T['execute']>;
+     all(placeholderValues?: Record<string, unknown> | undefined): Promise<T['all']>;
+ }
++/**
++ * breeze patch (#13913): called at execution for every unnamed query; `true`
++ * sends it as a server-prepared statement. Never called for `.prepare(name)`.
++ */
++export type PostgresJsAutoPrepare = (query: string, params: unknown[]) => boolean;
+ export interface PostgresJsSessionOptions {
+     logger?: Logger;
+     cache?: Cache;
++    autoPrepare?: PostgresJsAutoPrepare;
+ }
+ export declare class PostgresJsSession<TSQL extends Sql, TFullSchema extends Record<string, unknown>, TSchema extends TablesRelationalConfig> extends PgSession<PostgresJsQueryResultHKT, TFullSchema, TSchema> {
+     client: TSQL;
+diff --git a/postgres-js/session.js b/postgres-js/session.js
+index 8dbbe0721ce7483f2789e28fcd59fda0f0d48aba..7b8de98cd9ccaf0e7d4649e10070fc5b081b9e51 100644
+--- a/postgres-js/session.js
++++ b/postgres-js/session.js
+@@ -7,7 +7,7 @@ import { fillPlaceholders } from "../sql/sql.js";
+ import { tracer } from "../tracing.js";
+ import { mapResultRow } from "../utils.js";
+ class PostgresJsPreparedQuery extends PgPreparedQuery {
+-  constructor(client, queryString, params, logger, cache, queryMetadata, cacheConfig, fields, _isResponseInArrayMode, prepare, customResultMapper) {
++  constructor(client, queryString, params, logger, cache, queryMetadata, cacheConfig, fields, _isResponseInArrayMode, prepare, customResultMapper, autoPrepare) {
+     super({ sql: queryString, params }, cache, queryMetadata, cacheConfig);
+     this.client = client;
+     this.queryString = queryString;
+@@ -17,6 +17,10 @@ class PostgresJsPreparedQuery extends PgPreparedQuery {
+     this._isResponseInArrayMode = _isResponseInArrayMode;
+     this.prepare = prepare;
+     this.customResultMapper = customResultMapper;
++    // breeze patch (#13913): an optional admission callback decides AT EXECUTION
++    // whether an unnamed query is sent as a server-prepared statement. Absent
++    // (the default), `prepare` is exactly what it was before the patch.
++    this.autoPrepare = autoPrepare;
+   }
+   static [entityKind] = "PostgresJsPreparedQuery";
+   async execute(placeholderValues = {}) {
+@@ -32,7 +36,7 @@ class PostgresJsPreparedQuery extends PgPreparedQuery {
+         return tracer.startActiveSpan("drizzle.driver.execute", () => {
+           return this.queryWithCache(query, params, async () => {
+             return await client.unsafe(query, params, {
+-              prepare: this.prepare
++              prepare: this.prepare || this.autoPrepare?.(query, params) === true
+             });
+           });
+         });
+@@ -44,7 +48,7 @@ class PostgresJsPreparedQuery extends PgPreparedQuery {
+         });
+         return this.queryWithCache(query, params, async () => {
+           return await client.unsafe(query, params, {
+-            prepare: this.prepare
++            prepare: this.prepare || this.autoPrepare?.(query, params) === true
+           }).values();
+         });
+       });
+@@ -68,7 +72,7 @@ class PostgresJsPreparedQuery extends PgPreparedQuery {
+         });
+         return this.queryWithCache(this.queryString, params, async () => {
+           return this.client.unsafe(this.queryString, params, {
+-            prepare: this.prepare
++            prepare: this.prepare || this.autoPrepare?.(this.queryString, params) === true
+           });
+         });
+       });
+@@ -103,7 +107,9 @@ class PostgresJsSession extends PgSession {
+       fields,
+       isResponseInArrayMode,
+       name !== void 0,
+-      customResultMapper
++      customResultMapper,
++      // breeze patch (#13913): never consulted for an explicitly named prepare.
++      name === void 0 ? this.options.autoPrepare : void 0
+     );
+   }
+   query(query, params) {

@@ -287,9 +287,9 @@ type AuthRequest struct {
 	// on older helpers, which therefore get the native fallback.
 	SupportsMessaging bool `json:"supportsMessaging,omitempty"`
 
-	// SupportsChat advertises that this Assist helper renders endpoint live
-	// chat windows (#8743). Drives the chat scope grant. Additive.
-	SupportsChat bool `json:"supportsChat,omitempty"`
+	// Preserve older Assist auth payloads on round trip. This retired flag
+	// grants no scope and is ignored by the broker.
+	LegacyChat bool `json:"supportsChat,omitempty"`
 
 	// SupportsTargetedPamDismiss advertises that this SYSTEM helper honours
 	// PamDismissConsentRequest.Instance (dismiss one specific consent.exe and
@@ -439,6 +439,9 @@ type PamRequestDialog struct {
 	Reason         string `json:"reason"`
 	IntentSummary  string `json:"intentSummary"`
 	TimeoutSeconds int    `json:"timeoutSeconds"`
+	// AutoApproved marks a request an IT rule already approved (#12647). The
+	// user's click is still required; only the dialog's wording changes.
+	AutoApproved bool `json:"autoApproved,omitempty"`
 }
 
 // PamDialogResult is the user helper's response after showing a PAM dialog.

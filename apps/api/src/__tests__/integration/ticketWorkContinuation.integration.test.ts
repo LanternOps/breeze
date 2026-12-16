@@ -111,7 +111,7 @@ async function mintCard(s: Scenario, runId: string, status = 'pending_approval')
 
 async function emailReply(s: Scenario, senderContactId: string | null) {
   const { commentId } = await withSystemDbAccessContext(() => insertEmailAuthoredComment({
-    ticketId: s.ticket.id, senderContactId, authorName: 'Customer', content: 'Still broken after lunch.', emitEvent: false,
+    ticketId: s.ticket.id, authorRole: 'participant', senderContactId, authorName: 'Customer', content: 'Still broken after lunch.', emitEvent: false,
   }));
   return commentId;
 }

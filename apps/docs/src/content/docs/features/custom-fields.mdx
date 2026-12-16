@@ -290,7 +290,7 @@ To read a custom field value back into a script as an input, bind a script param
 
 Since v0.117.0 custom fields are available on the fleet-wide device views, not only on a device's detail page:
 
-- **Advanced filter** -- custom fields appear in the device filter's field picker under their display names, so you can build a condition such as "Asset owner equals Finance" and save it as a saved filter. Before v0.117.0 a custom field could only be filtered by hand-editing the filter.
+- **Advanced filter** -- custom fields appear in the device filter's field picker under their display names, so you can build a condition such as "Asset owner equals Finance". To keep that filter, open the **Groups** menu on the Devices list and select **Save as group**; this saves it as a dynamic device group whose membership re-evaluates from the rule. See [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group). Before v0.117.0 a custom field could only be filtered by hand-editing the filter.
 - **Device list column** -- each custom field can be added as a column from the device list's column picker. Custom-field columns are off by default.
 
 Custom fields are not yet available as fields in the ad-hoc report builder or the device CSV export.

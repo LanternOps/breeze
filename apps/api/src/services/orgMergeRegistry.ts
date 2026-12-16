@@ -948,6 +948,7 @@ const REPOINT_TABLES: readonly string[] = [
   "backup_provider_devices",
   // Restore authorizations travel with their target device and snapshot.
   "backup_restore_authorizations",
+  "backup_seed_series",
   "backup_sla_configs",
   "backup_sla_events",
   // Snapshot attestations travel with their device and snapshot.
@@ -1044,6 +1045,10 @@ const REPOINT_TABLES: readonly string[] = [
   "device_filesystem_cleanup_runs",
   "device_filesystem_scan_state",
   "device_filesystem_snapshots",
+  // #13824: repointed with their device and group, like memberships; the
+  // device-org trigger's merge fence keeps them, and the deferred owner check
+  // sees the group and the row in the survivor at COMMIT.
+  "device_group_admissions",
   "device_group_memberships",
   "device_groups",
   "device_hardware",
@@ -1316,6 +1321,9 @@ const REPOINT_TABLES: readonly string[] = [
   "report_runs",
   "report_schedule_recipients",
   // "reports" is SPECIAL (custom) — see its note there.
+  // BitLocker restart event receipts (#12321): plain repoint; the (device_id,
+  // org_id) composite FK re-resolves at commit under SET CONSTRAINTS ALL DEFERRED.
+  "restart_bitlocker_event_receipts",
   "restore_jobs",
   "roles",
   "s1_actions",

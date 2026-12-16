@@ -139,7 +139,7 @@ describe('compact menu', () => {
     const runScript = runScriptWhenOnline();
     expect(runScript).not.toHaveAttribute('aria-disabled');
     expect(runScript).toHaveAttribute('title', QUEUED_HINT);
-    for (const name of [/refresh/i, /^reboot$/i, /reboot to safe mode/i]) {
+    for (const name of [/refresh/i, /^reboot$/i, /reboot in safe mode/i]) {
       expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
     }
     await userEvent.click(runScript);
@@ -181,7 +181,7 @@ describe('phone width', () => {
     // A sheet item's first line is its label; a disabled one adds its reason below.
     const sheetItem = (label: string) =>
       screen.getAllByRole('menuitem').find((el) => el.querySelector('span.block')?.textContent === label);
-    for (const label of ['Reboot', 'Reboot to Safe Mode', 'Shutdown', 'Refresh']) {
+    for (const label of ['Reboot', 'Reboot in safe mode', 'Shut down', 'Refresh']) {
       const item = sheetItem(label);
       expect(item, label).toBeDefined();
       expect(item).toHaveAttribute('aria-disabled', 'true');

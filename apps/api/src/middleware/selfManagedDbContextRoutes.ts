@@ -63,6 +63,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/google\/connection\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/unifi\/(?:connect|test)\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/unifi\/hosts\/?$/ },
+  // UniFi key add and replace validate the key against UniFi first; the key
+  // test reads with it (#11808 W3). Rename, enable and delete need no call
+  // but share the PATCH path, so they open their own short context too.
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/?$/ },
+  { method: 'PATCH', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/?$/i },
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/test\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
   // Catalog image import downloads a caller-supplied URL between a short
@@ -710,6 +716,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // writes the job row(s) in a short withAuthDbAccessContext block and
   // enqueues each one strictly after that block commits.
   { method: 'POST', pattern: /^\/api\/v1\/configuration-policies\/[^/]+\/patch-job\/?$/ },
+  // Bulk patch install (#13852 W6a2): the same shape for the patch jobs it
+  // writes, one per organization, each enqueued strictly after the block that
+  // wrote it commits.
+  { method: 'POST', pattern: /^\/api\/v1\/patches\/install\/?$/ },
   // #6593 — Gmail inbound connect. createGmailConnection reads the org + Google
   // Workspace credential in short withSystemDbAccessContext blocks, then makes a
   // domain-wide-delegation probe to Google (Gmail history + OpenID identity, a

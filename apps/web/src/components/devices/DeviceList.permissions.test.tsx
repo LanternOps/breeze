@@ -29,6 +29,7 @@ const offline: Device = {
   os: 'linux',
   osVersion: '22.04',
   status: 'offline',
+  wakeAvailability: { show: true, mode: 'always', state: 'ready', testWakeAllowed: false, flaggedTimeouts: false },
   cpuPercent: 1,
   ramPercent: 1,
   lastSeen: new Date().toISOString(),
@@ -44,6 +45,8 @@ describe('DeviceList — Wake is gated on devices:execute (#7215)', () => {
   beforeEach(() => granted.clear());
 
   it('hides Wake from the row menu without the permission (other items still render)', () => {
+    // Run script has its own grant, independent of Wake.
+    granted.add('scripts:execute');
     render(<DeviceList devices={[offline]} pageSize={50} />);
     fireEvent.click(screen.getByRole('button', { name: 'Device actions' }));
     expect(screen.getByRole('button', { name: /run script/i })).toBeTruthy();
@@ -64,6 +67,7 @@ describe('DeviceList — Remote terminal is gated on remote:access', () => {
 
   it('hides Remote terminal from the row menu without remote:access', () => {
     granted.add('devices:read');
+    granted.add('scripts:execute');
     render(<DeviceList devices={[online]} pageSize={50} />);
     fireEvent.click(screen.getByRole('button', { name: 'Device actions' }));
     expect(screen.getByRole('button', { name: /run script/i })).toBeTruthy();

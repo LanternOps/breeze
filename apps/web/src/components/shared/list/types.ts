@@ -1,0 +1,161 @@
+/**
+ * Types of the shared list: the generic `ObjectList` core and the presets built
+ * on it. See docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, C4.
+ */
+import type {
+  DeviceListReviewTarget,
+  DeviceRowClass,
+  FilterConditionGroup,
+  GroupAdmissionState,
+  ListPageSize,
+  ListPreferences,
+} from '@breeze/shared';
+import type { ReactNode } from 'react';
+
+export type { ListPreferences };
+
+export interface ListContext {
+  scope: 'all' | 'org';
+  orgId: string | null;
+  permissions: ReadonlySet<string>;
+}
+
+export interface ListColumn<Row> {
+  id: string; // stable; stored in preferences
+  label: string; // i18n'd
+  cell: (row: Row) => ReactNode;
+  sortKey?: string; // present only if the source can sort on it
+  /** Set without `sortKey`: why the column cannot be sorted right now (shown on its header). */
+  sortDisabledReason?: string;
+  defaultVisible?: boolean;
+  locked?: boolean; // cannot be hidden
+  available?: (ctx: ListContext) => boolean | { reason: string };
+  card?: 'title' | 'subtitle' | 'field' | 'hidden'; // phone layout
+  align?: 'left' | 'right';
+  exportValue?: (row: Row) => string | number | null; // CSV
+  testId?: string;
+}
+
+/** What the list source is asked for, before it is turned into a server query. */
+export interface ListQueryState {
+  filter: FilterConditionGroup | null;
+  search: string;
+  sort: { key: string; dir: 'asc' | 'desc' } | null; // null = the source's natural order
+  page: number; // 1-based
+  pageSize: ListPageSize;
+  cls?: string;
+  groupIds?: string[]; // group scope
+  columns?: string[]; // visible column ids, so a source can ask for optional fields
+  includeTotal?: boolean; // false while the core reuses the last total
+}
+
+export interface Page<Row> {
+  rows: Row[];
+  total: number | null;
+  classCounts?: Record<string, number>;
+}
+
+/** What a server source rejects with, so the list can pick its state. */
+export interface ListLoadError {
+  kind: 'forbidden' | 'timeout' | 'invalid' | 'network';
+  message: string;
+  /**
+   * Set with `invalid` when the server named the query's sort as what it
+   * refused: the list then falls back to its default order once instead of
+   * showing the error.
+   */
+  refused?: 'sort';
+}
+
+export type ListSource<Row, Q> =
+  | {
+      kind: 'server';
+      toServerQuery(state: ListQueryState): Q;
+      load(q: Q, signal: AbortSignal): Promise<Page<Row>>;
+    }
+  | {
+      kind: 'static';
+      /** Every row: the list sorts and pages them in the browser. */
+      rows: Row[];
+      /** The page is fetching the rows. With no rows yet the list shows its loading state; otherwise it dims them. */
+      loading?: boolean;
+      /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
+      error?: ListLoadError | null;
+      onRetry?(): void;
+    };
+
+/** The facts actions gate on, kept for a ticked row after its page is gone. */
+export interface RowFacts {
+  class: DeviceRowClass;
+  status: string;
+  orgId: string;
+  siteId: string | null;
+  decommissioned: boolean;
+  /** A list reviewing a device group: the row's state in the review list, and the group revision it was read at. */
+  admission?: { state: GroupAdmissionState | null; groupRevision: number | null };
+}
+
+/** `query` is the effective server query, captured when "all matching" was chosen. */
+export type Selection<Q> =
+  | { mode: 'ids'; rows: Map<string, RowFacts> }
+  | { mode: 'matching'; query: Q; excluded: Set<string>; total: number };
+
+export type ActionTargets<Q> =
+  | { mode: 'ids'; ids: string[]; facts: RowFacts[] }
+  | { mode: 'matching'; query: Q; excluded: string[] };
+
+export interface ObjectAction<Row, Q> {
+  id: string;
+  label: string;
+  permission?: string; // `resource:action`; absent from menus without it
+  appliesTo: (row: Row) => true | { reason: string };
+  /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */
+  appliesToFacts?: (facts: RowFacts) => true | { reason: string };
+  minTargets?: number; // absent = no minimum
+  maxTargets?: number; // absent = no cap
+  /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
+  sameOrg?: boolean;
+  /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */
+  matching?: boolean;
+  /**
+   * Row menus and the inline slot leave the action out for a row where this is
+   * false, instead of showing it disabled: it does not belong to that kind of
+   * row at all (a network asset has no Connect). Bulk eligibility still comes
+   * from `appliesTo` / `appliesToFacts`.
+   */
+  visibleFor?: (row: Row) => boolean;
+  /** Why the action cannot run at all right now (the server refused this session); shown, disabled, on every surface. */
+  blockedReason?: string;
+  confirm?: 'destructive' | 'none';
+  run: (targets: ActionTargets<Q>) => Promise<void>;
+  surfaces: Array<'row' | 'bulk' | 'record'>;
+  primary?: boolean; // the inline row action: the first primary action visible for the row
+}
+
+export type BlockReason = 'mixedOrg' | 'belowMin';
+
+/** One action's preflight answer for an "all matching" selection. */
+export interface MatchingCount {
+  eligible: number;
+  overCap: boolean;
+  blockReason: BlockReason | null;
+}
+
+/** Why a matching row is not a target of the action (contract C7), in the order the server applies them. */
+export type MatchingSkipReason = 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState';
+
+/** The server's answer when an "all matching" selection is confirmed for one action. */
+export interface MatchingResolution<Id = string> {
+  eligibleIds: Id[]; // empty when overCap or blocked
+  eligibleCount: number;
+  maxTargets: number;
+  overCap: boolean;
+  blockReason: BlockReason | null;
+  skipped: Partial<Record<MatchingSkipReason, number>>;
+  moveFacts?: Array<{ id: Id; siteId: string }>; // site move: each row's current site
+  deviceReportedFields: string[];
+  /** A device group decision: the group revision the set was resolved at. */
+  groupRevision?: number;
+  /** A device group decision: the devices of `eligibleIds`, which the confirmation lists. */
+  reviewDevices?: DeviceListReviewTarget[];
+}

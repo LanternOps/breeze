@@ -2,12 +2,19 @@ import './setup';
 
 import { describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
   backupJobs,
+  backupPolicies,
+  backupSeedSeries,
+  backupSnapshotFiles,
   backupSnapshots,
   backupSnapshotRetirements,
+  backupTreeCheckpoints,
+  backupTreeCheckpointEntries,
+  configurationPolicies,
+  configPolicyFeatureLinks,
   deviceCommands,
   devices,
   organizations,
@@ -46,6 +53,7 @@ async function seedNewerSnapshot(orgId: string, deviceId: string, configId: stri
     timestamp: new Date(Date.now() + 60 * 60 * 1000),
     expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
   });
+  return job!.id;
 }
 
 // D18 §3.2: a base-pinned snapshot must survive retention even though its
@@ -801,5 +809,238 @@ describe('full_backup_reason (#11027)', () => {
     const { row } = await stampedReason(ctx, { path: `/tmp/gc-test-${unique}` });
 
     expect(row.fullBackupReason).toBe('key_root_changed');
+  });
+});
+
+async function seedCheckpointBase() {
+  return withSystemDbAccessContext(async () => {
+    const unique = crypto.randomUUID();
+    const key = await seedOrgDeviceConfig(unique);
+    const storageIdentity = `local::/tmp/gc-test-${unique}`;
+    const [series] = await db.insert(backupSeedSeries).values({
+      ...key, storageIdentity, phase: 'seeding', layoutFingerprint: 'a'.repeat(64), filterFingerprint: 'b'.repeat(64),
+    }).returning();
+    const seriesId = series!.id;
+    const slice = async (ordinal: number, paths: string[]) => {
+      const stamp = { ...key, storageIdentity, seedSeriesId: seriesId, seedOrdinal: ordinal };
+      const [job] = await db.insert(backupJobs).values({
+        ...stamp, status: 'checkpointed', seedResult: { seedFilesDroppedByFilter: 0, seedFilesDroppedDeleted: 0 },
+      }).returning();
+      const [row] = await db.insert(backupSnapshots).values({
+        ...stamp, snapshotId: `slice-${ordinal}-${unique}`, jobId: job!.id, coverageKind: 'seed_checkpoint',
+        captureEndedAt: new Date(Date.now() - 60_000), seedPromotedAt: ordinal === 1 ? new Date() : null,
+        fileIndexStatus: ordinal === 1 ? 'complete' : 'none', fileCount: paths.length,
+      }).returning();
+      await db.insert(backupSnapshotFiles).values(paths.map(sourcePath => ({
+        snapshotDbId: row!.id, sourcePath, backupPath: sourcePath,
+      })));
+      return row!;
+    };
+    const base = await slice(1, ['keep', 'remove']);
+    return { key, unique, storageIdentity, seriesId, base, slice };
+  });
+}
+
+async function seedCheckpointPair() {
+  return withSystemDbAccessContext(async () => {
+    const { key, unique, seriesId, base, slice } = await seedCheckpointBase();
+    const next = await slice(2, ['keep', 'added']);
+    const setPointers = (baseSnapshotDbId: string, pendingSnapshotDbId: string | null) =>
+      db.update(backupSeedSeries).set({ baseSnapshotDbId, pendingSnapshotDbId }).where(eq(backupSeedSeries.id, seriesId));
+    await setPointers(base.id, next.id);
+    const promote = async () => {
+      await setPointers(next.id, null);
+      await db.update(backupSnapshots).set({ seedPromotedAt: new Date() }).where(eq(backupSnapshots.id, next.id));
+    };
+    const cleanup = () => cleanupExpiredSnapshots(key.orgId);
+    const remaining = () => withSystemDbAccessContext(async () =>
+      (await db.select().from(backupSnapshots).where(eq(backupSnapshots.orgId, key.orgId))).map(row => row.id));
+    const ready = async () => {
+      await promote();
+      await db.update(backupSnapshots).set({ fileIndexStatus: 'complete' }).where(eq(backupSnapshots.id, next.id));
+      await db.update(backupJobs).set({ seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0 } })
+        .where(eq(backupJobs.id, next.jobId));
+    };
+    return { ...key, unique, base, next, seriesId, promote, cleanup, remaining, ready, slice, setPointers };
+  });
+}
+
+runDb('retains the promoted and pending pair through promotion, indexing, drop accounting and legal hold', async () => {
+  const f = await seedCheckpointPair();
+  expect((await f.cleanup()).deleted).toBe(0);
+  await withSystemDbAccessContext(f.promote);
+  expect((await f.cleanup()).deleted).toBe(0);
+  await withSystemDbAccessContext(() => db.update(backupSnapshots).set({ fileIndexStatus: 'complete' })
+    .where(eq(backupSnapshots.id, f.next.id)));
+  expect((await f.cleanup()).deleted).toBe(0); // same total, one unaccounted path
+  await withSystemDbAccessContext(async () => {
+    await db.update(backupJobs).set({ seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0 } })
+      .where(eq(backupJobs.id, f.next.jobId));
+    await db.update(backupSnapshots).set({ legalHold: true }).where(eq(backupSnapshots.id, f.base.id));
+  });
+  expect((await f.cleanup()).skippedLegalHold).toBe(1);
+  await withSystemDbAccessContext(() => db.update(backupSnapshots).set({ legalHold: false }).where(eq(backupSnapshots.id, f.base.id)));
+  expect((await f.cleanup()).deleted).toBe(1);
+  expect(await f.remaining()).toEqual([f.next.id]);
+});
+
+runDb('a pinned first slice keeps the second until both can retire in order', async () => {
+  const f = await seedCheckpointPair();
+  const third = await withSystemDbAccessContext(async () => {
+    await f.ready();
+    const last = await f.slice(3, ['keep', 'added']);
+    await db.update(backupSnapshots).set({ seedPromotedAt: new Date(), fileIndexStatus: 'complete' })
+      .where(eq(backupSnapshots.id, last.id));
+    await f.setPointers(last.id, null);
+    await db.insert(restoreJobs).values({
+      orgId: f.orgId, deviceId: f.deviceId, snapshotId: f.base.id, restoreType: 'selective', status: 'running',
+    });
+    return last;
+  });
+  expect(await f.cleanup()).toMatchObject({ deleted: 0, skippedPinned: 1, seedRetained: { olderCheckpoint: 1 } });
+  await withSystemDbAccessContext(() => db.delete(restoreJobs).where(eq(restoreJobs.snapshotId, f.base.id)));
+  expect((await f.cleanup()).deleted).toBe(2);
+  expect(await f.remaining()).toEqual([third.id]);
+});
+
+runDb('delta inherits keep, tombstones remove and accounts for dropped directory and symlink entries', async () => {
+  const f = await seedCheckpointPair();
+  await withSystemDbAccessContext(async () => {
+    await f.ready();
+    await db.insert(backupSnapshotFiles).values((['dir', 'symlink'] as const).map(kind => ({
+      snapshotDbId: f.base.id, sourcePath: kind, backupPath: '', kind,
+    })));
+    await db.update(backupSnapshots).set({ fileCount: 4 }).where(eq(backupSnapshots.id, f.base.id));
+    const [header] = await db.insert(backupTreeCheckpoints).values({
+      orgId: f.orgId, deviceId: f.deviceId, configId: f.configId, storageIdentity: f.base.storageIdentity!,
+      backupType: 'file', keyLayout: 'legacy_flat', entryCount: 2, sourceManifestSha256: 'a'.repeat(64),
+    }).returning();
+    await db.insert(backupTreeCheckpointEntries).values(['keep', 'remove'].map((sourcePath, i) => ({
+      checkpointId: header!.id, entryNo: i + 1, sourcePath, backupPath: sourcePath,
+    })));
+    await db.delete(backupSnapshotFiles).where(eq(backupSnapshotFiles.snapshotDbId, f.next.id));
+    await db.insert(backupSnapshotFiles).values([
+      { snapshotDbId: f.next.id, sourcePath: 'remove', backupPath: '', checkpointEntryNo: 2 },
+      { snapshotDbId: f.next.id, sourcePath: 'added', backupPath: 'added' },
+    ]);
+    await db.update(backupSnapshots).set({ fileIndexFormat: 'delta', fileIndexCheckpointId: header!.id })
+      .where(eq(backupSnapshots.id, f.next.id));
+  });
+  expect(await f.cleanup()).toMatchObject({ deleted: 0, seedRetained: { indexMismatch: 1 } });
+  await withSystemDbAccessContext(() => db.update(backupJobs)
+    .set({ seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 2 } })
+    .where(eq(backupJobs.id, f.next.jobId)));
+  expect((await f.cleanup()).deleted).toBe(1);
+  expect(await f.remaining()).toEqual([f.next.id]);
+});
+
+runDb('a locked series defers an otherwise releasable predecessor until the next pass', async () => {
+  const f = await seedCheckpointPair();
+  await withSystemDbAccessContext(f.ready);
+  await withSystemDbAccessContext(async () => {
+    await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.id, f.seriesId)).for('update');
+    expect(await runOutsideDbContext(f.cleanup)).toMatchObject({ deleted: 0, failed: 0 });
+  });
+  expect((await f.cleanup()).deleted).toBe(1);
+  expect(await f.remaining()).toEqual([f.next.id]);
+});
+
+runDb('retention does not wait for the promoting transaction', async () => {
+  const f = await seedCheckpointPair();
+  await withSystemDbAccessContext(async () => {
+    // Pause the promoting transaction before its FK update takes a key-share
+    // lock on the pending snapshot. Cleanup must defer to the series lock.
+    await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.id, f.seriesId)).for('update');
+    expect(await runOutsideDbContext(f.cleanup)).toMatchObject({ deleted: 0, failed: 0 });
+    await f.promote();
+  });
+  expect(await f.remaining()).toEqual(expect.arrayContaining([f.base.id, f.next.id]));
+});
+
+runDb('superseded base waits for the same selection and a dropped pending row respects a restore pin', async () => {
+  const f = await seedCheckpointPair();
+  const laterJobId = await withSystemDbAccessContext(async () => {
+    await db.update(backupSeedSeries).set({ phase: 'superseded', closedAt: new Date(), pendingSnapshotDbId: null })
+      .where(eq(backupSeedSeries.id, f.seriesId));
+    await db.update(backupSnapshots).set({ seedDroppedAt: new Date() }).where(eq(backupSnapshots.id, f.next.id));
+    await db.insert(restoreJobs).values({
+      orgId: f.orgId, deviceId: f.deviceId, snapshotId: f.next.id, restoreType: 'selective', status: 'running',
+    });
+    const jobId = await seedNewerSnapshot(f.orgId, f.deviceId, f.configId, f.unique);
+    await db.update(backupJobs).set({ backupMode: 'file' }).where(eq(backupJobs.id, jobId));
+    return jobId;
+  });
+  expect(await f.cleanup()).toMatchObject({ deleted: 0, skippedPinned: 1 });
+  const linkId = await withSystemDbAccessContext(async () => {
+    await db.update(backupJobs).set({ backupMode: null }).where(eq(backupJobs.id, laterJobId));
+    await db.update(backupSnapshots).set({ configId: null }).where(eq(backupSnapshots.jobId, laterJobId));
+    const [policy] = await db.insert(configurationPolicies).values({
+      orgId: f.orgId, name: 'Other selection', status: 'active',
+    }).returning();
+    const [link] = await db.insert(configPolicyFeatureLinks).values({
+      configPolicyId: policy!.id, featureType: 'backup',
+    }).returning();
+    return link!.id;
+  });
+  expect((await f.cleanup()).deleted).toBe(0); // only config differs
+  await withSystemDbAccessContext(async () => {
+    await db.update(backupSnapshots).set({ configId: f.configId }).where(eq(backupSnapshots.jobId, laterJobId));
+    await db.update(backupJobs).set({ featureLinkId: linkId }).where(eq(backupJobs.id, laterJobId));
+  });
+  expect((await f.cleanup()).deleted).toBe(0); // only feature link differs
+  await withSystemDbAccessContext(() => db.update(backupJobs).set({ featureLinkId: null }).where(eq(backupJobs.id, laterJobId)));
+  expect((await f.cleanup()).deleted).toBe(1);
+  expect(await f.remaining()).not.toContain(f.base.id);
+});
+
+runDb('an orphan ages from its capture end using the job policy even without a series', async () => {
+  const f = await seedCheckpointPair();
+  await withSystemDbAccessContext(async () => {
+    await db.delete(backupSeedSeries).where(eq(backupSeedSeries.id, f.seriesId));
+    const [policy] = await db.insert(backupPolicies).values({
+      orgId: f.orgId, configId: f.configId, name: 'orphan', schedule: {}, retention: {}, targets: {},
+      gfsConfig: { retentionDays: 2 },
+    }).returning();
+    await db.update(backupJobs).set({ policyId: policy!.id }).where(eq(backupJobs.id, f.base.jobId));
+  });
+  expect((await f.cleanup()).deleted).toBe(0);
+  await withSystemDbAccessContext(() => db.update(backupSnapshots).set({ captureEndedAt: new Date(Date.now() - 3 * 86_400_000) })
+    .where(eq(backupSnapshots.id, f.base.id)));
+  expect((await f.cleanup()).deleted).toBe(1);
+  expect(await f.remaining()).not.toContain(f.base.id);
+});
+
+runDb('result persistence leaves checkpoint tags and expiry unset', async () => {
+  await withSystemDbAccessContext(async () => {
+    // Publication inserts slice two itself. Start just after promotion of slice one.
+    const { key, unique, storageIdentity, seriesId, base } = await seedCheckpointBase();
+    const stamp = { seedSeriesId: seriesId, seedOrdinal: 2, seedBaseEpoch: 1 };
+    await db.update(backupSeedSeries).set({
+      baseSnapshotDbId: base.id, epoch: stamp.seedBaseEpoch, nextOrdinal: stamp.seedOrdinal,
+    }).where(eq(backupSeedSeries.id, seriesId));
+    const [job] = await db.insert(backupJobs).values({
+      ...key, ...stamp, storageIdentity, status: 'running', seedSliceKind: 'seed', baseSnapshotId: base.snapshotId,
+    }).returning();
+    const snapshotId = `slice-2-${unique}`;
+    const outcome = await applyBackupCommandResultToJob({
+      jobId: job!.id, deviceId: key.deviceId, orgId: key.orgId, resultStatus: 'completed',
+      dispatchExpectationVerified: true,
+      result: {
+        ...stamp, snapshotId, filesBackedUp: 2, seedCoverageKind: 'seed_checkpoint',
+        seedCaptureStartedAt: new Date(Date.now() - 30_000).toISOString(), seedCaptureEndedAt: new Date().toISOString(),
+        seedFilesCovered: 2, seedBytesCovered: 10, seedFilesInventoried: 5, seedBytesInventoried: 20,
+        // Carry "keep", filter out "remove", and add one new file outside the base count.
+        seedFilesCarried: 1, seedFilesReplaced: 0, seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0,
+        seedInventoryComplete: false, seedStopReason: 'slice_time',
+        seedUnknownSubtrees: 0, seedOutstandingFiles: 0, seedLiveRoots: 0,
+      },
+    });
+    const [row] = await db.select().from(backupSnapshots).where(eq(backupSnapshots.jobId, job!.id));
+    expect(row).toMatchObject({
+      snapshotId, coverageKind: 'seed_checkpoint', parentSnapshotId: base.id, gfsTags: null, expiresAt: null,
+    });
+    expect(outcome.snapshotDbId).toBe(row!.id);
+    const [series] = await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.id, seriesId));
+    expect(series!.pendingSnapshotDbId).toBe(row!.id);
   });
 });

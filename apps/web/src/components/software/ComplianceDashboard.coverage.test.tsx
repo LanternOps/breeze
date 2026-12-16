@@ -88,6 +88,15 @@ describe('ComplianceDashboard — security agent coverage strip', () => {
     expect(url).toContain('orgId=org-1');
   });
 
+  it('links coverage rows that have a device and leaves agent-only rows as text', async () => {
+    route(serverCoverage());
+    render(<ComplianceDashboard />);
+    expect(await screen.findByRole('link', { name: 'Device-01' })).toHaveAttribute('href', '/devices/dev-x');
+    const agentOnly = screen.getAllByTestId('coverage-row')[2]!;
+    expect(agentOnly).toHaveTextContent('Vendor-only agent');
+    expect(within(agentOnly).queryByRole('link')).toBeNull();
+  });
+
   it('clicking a chip writes #coverage=<state> and filters the table', async () => {
     route(serverCoverage());
     render(<ComplianceDashboard />);

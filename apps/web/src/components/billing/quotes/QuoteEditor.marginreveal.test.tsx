@@ -5,6 +5,9 @@ import QuoteEditor from './QuoteEditor';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { updateLine } from '../../../lib/api/quotes';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 // Task 3 of the quote-editor UX pass: the rail's "missing cost" notice becomes
 // an actionable button that reveals the first offending line; the missing-cost
 // figure is flagged even while a line's internal band is collapsed; and a dirty
@@ -107,9 +110,6 @@ describe('QuoteEditor — actionable missing-cost reveal', () => {
     vi.clearAllMocks();
     localStorage.clear();
     state.permissions = [{ resource: '*', action: '*' }];
-    // jsdom doesn't implement scrollIntoView; stub it so the reveal effect's
-    // call is observable and doesn't throw.
-    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it('is a real button (not a static <p>) that reveals the first offending line', async () => {
@@ -132,7 +132,7 @@ describe('QuoteEditor — actionable missing-cost reveal', () => {
     // Expands line-2 (the FIRST offender, not line-3) and scrolls it into view.
     await waitFor(() => expect(screen.getByTestId('quote-line-internal-toggle-line-2')).toHaveAttribute('aria-expanded', 'true'));
     expect(screen.getByTestId('quote-line-internal-toggle-line-3')).toHaveAttribute('aria-expanded', 'false');
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('quote-line-line-2'), { block: 'center', behavior: 'smooth' });
 
     // Focuses the cost input once the band is reachable (not `inert`).
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('quote-line-cost-line-2')));

@@ -266,6 +266,9 @@ const OUT_OF_SCOPE_SITES: Record<string, string> = {
   "services/ticketService.ts:case 'ai_agent': return actor.runId ? { agentRunId: actor.runId } : {};": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent':": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent': return 'ai_agent';": 'TicketActor discriminant',
+  // #13964: the comment author role of an ai_agent TicketActor. A flow principal is never
+  // mapped to that actor (aiToolsTicketing actorFrom) and its manage_tickets comment is refused.
+  "services/ticketService.ts:case 'ai_agent': return 'ai_assistant';": 'TicketActor discriminant',
   // AI-run helpdesk loop W06 (#4176): addTicketComment's reply-intent gate.
   "services/ticketService.ts:const aiAuthor = actor.kind === 'ai_agent' ? actor : null;": 'TicketActor discriminant',
 };

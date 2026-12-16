@@ -136,7 +136,7 @@ assignmentRoutes.post(
     // grants an execution-gated feature; say so with the result rather than
     // leave the operator to find out from the device. Worked out before the
     // write, so a failure here can never undo a written assignment.
-    const warnings = await selfReportedGroupAssignmentWarnings(id, [{ level: data.level, targetId }]);
+    const warnings = await selfReportedGroupAssignmentWarnings(id, [{ level: data.level, targetId }], auth);
 
     // assignPolicy returns null (instead of throwing) on a duplicate — see the
     // comment on its onConflictDoNothing insert in configurationPolicy.ts for

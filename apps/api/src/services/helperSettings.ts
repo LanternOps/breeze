@@ -17,14 +17,14 @@ import {
 import { z } from 'zod';
 import { revokePrincipalTokens } from './helperPrincipalTokens';
 import { hierarchyFor } from './deviceHierarchy';
-import { candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
+import { policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from './devicePolicySet';
+import { candidateGroupIdsForDevice, executionCandidatesWithLink, keepExecutionGroupAssignments } from './executionGatedAssignments';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   devices,
   organizations,
 } from '../db/schema';
@@ -233,7 +233,7 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   // #8142: the heartbeat passes the beat's one-statement policy set.
   const set = policySetFor(deviceId, opts);
   if (set) {
-    const linked = candidatesWithLink(set, 'helper', HELPER_APPLICABILITY);
+    const linked = await executionCandidatesWithLink(set, 'helper', HELPER_APPLICABILITY);
     return attachHelperBranding(
       helperSettingsFromRows(linked.map(({ candidate, link }) => ({
         level: candidate.level,
@@ -266,13 +266,9 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       .where(eq(organizations.id, device.orgId))
       .limit(1);
 
-  // 3. Load device group memberships
-  const groupIds = passed
-    ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+  // 3. Candidate groups: stored and admitted. `helper` is execution-gated: a
+  // group's row applies only where the device executes in the group (kept below).
+  const groupIds = await candidateGroupIdsForDevice(deviceId, passed);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -292,9 +288,10 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
   }
 
   // 5. Single query: assignments → active policies → helper feature link (pure JSONB)
-  const rows = await db
+  const candidateRows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
@@ -310,6 +307,7 @@ export async function resolveDeviceHelperSettings(deviceId: string, opts?: Devic
       or(...targetConditions),
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
+  const rows = await keepExecutionGroupAssignments(deviceId, candidateRows);
 
   return attachHelperBranding(
     helperSettingsFromRows(rows),

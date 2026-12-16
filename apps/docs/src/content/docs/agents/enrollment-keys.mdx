@@ -88,9 +88,11 @@ Share the resulting URL with on-site contacts. Public download links are rate-li
 
 ### Short Codes (`/s/<code>`)
 
-Public installer links are also issued with a short, human-friendly URL of the form `https://breeze.yourdomain.com/s/<code>`. The short URL automatically detects the requester's platform and serves the correct installer (Windows MSI or macOS PKG), and increments the enrollment key's `usageCount` atomically — so the same `maxUsage` limit applies whether the installer is downloaded via the long-form link or the short link.
+Public installer links are also issued with a short, human-friendly URL of the form `https://breeze.yourdomain.com/s/<code>`. The short URL serves the installer itself, in the response body (no redirect): a Windows MSI or a macOS zip, for the platform chosen when the link was created. Each download that returns the installer spends one of the link's uses (its device count); a download that fails with an error gives the use back. A `HEAD` request on the link spends nothing.
 
-Short codes are convenient for sharing in email, chat, or printed runbooks. The platform is selected per-request from the User-Agent and can be overridden with a `?platform=windows` or `?platform=macos` query parameter.
+Short codes are convenient for sharing in email, chat, or printed runbooks. Link-preview fetchers in chat and mail tools can open the link before the person does and use up a single-use link, so create links with a device count above 1 when you send them through such tools.
+
+When a short link has expired or spent all its uses, it answers `410 Gone` with a `reason` field: `expired` when the link's expiry has passed, or `usage_limit_reached` when every use has been spent. The same `reason=` appears on the API's request log line for that request.
 
 In the dashboard, the enrollment key list shows each key's short code in a **Short code** column with a copy-to-clipboard button — this replaces the previous always-masked KEY column, which never revealed anything useful. A **Hide expired** toggle above the list filters out keys that have already expired.
 
@@ -455,10 +457,10 @@ All routes are prefixed with `/api/v1/enrollment-keys` and require JWT authentic
 | `POST` | `/enrollment-keys/:id/rotate` | `organizations:write` + MFA | Regenerate key material, reset usage count. Returns the new raw key. |
 | `DELETE` | `/enrollment-keys/:id` | `organizations:write` + MFA | Permanently delete an enrollment key. |
 | `POST` | `/enrollment-keys/purge-expired` | `organizations:write` + MFA | Delete all expired enrollment keys in the caller's scope. Returns the number of keys deleted. |
-| `GET` | `/enrollment-keys/:id/installer/:platform` | `organizations:read` | Download a pre-configured MSI or PKG installer. |
+| `GET` | `/enrollment-keys/:id/installer/:platform` | `organizations:read` | Download a pre-configured Windows MSI or macOS zip installer. |
 | `POST` | `/enrollment-keys/:id/installer-link` | `organizations:write` | Generate a public download link for an installer. |
 | `GET` | `/enrollment-keys/public-download/:platform` | Token (public) | Download an installer via a public link token. |
-| `GET` | `/s/:code` | Public (short code) | Auto-detects platform and redirects to the matching installer download. Increments enrollment-key usage atomically. |
+| `GET` | `/s/:code` | Public (short code) | Serves the installer for the link's platform inline (no redirect). Each served installer spends one use of the link; a `HEAD` spends none. Answers `410` with `reason` `expired` or `usage_limit_reached` once the link is spent. |
 
 The agent enrollment endpoint is separate:
 

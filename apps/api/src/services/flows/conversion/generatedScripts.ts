@@ -25,7 +25,7 @@
  * Nothing here commits: a refusal anywhere later in the switch rolls these
  * scripts back with it.
  */
-import type { FlowDocumentV1 } from '@breeze/shared';
+import type { FlowDocument } from '@breeze/shared';
 import type { AuthContext } from '../../../middleware/auth';
 import { hasPermission, type UserPermissions } from '../../permissions';
 import { findSecretVariableReferences } from '../../scriptBundle';
@@ -67,12 +67,12 @@ export function plannedGeneratedScripts(automationId: string, specs: readonly Ge
   return out;
 }
 
-type Step = FlowDocumentV1['steps'][number];
+type Step = FlowDocument['steps'][number];
 const literalScriptId = (step: Step): string | null =>
   typeof step.input.scriptId === 'string' ? step.input.scriptId : null;
 
 /** The planned scripts the draft still names, in step order (each once). */
-export function placeholdersNamedBy(doc: FlowDocumentV1, planned: ReadonlyMap<string, PlannedGeneratedScript>): PlannedGeneratedScript[] {
+export function placeholdersNamedBy(doc: FlowDocument, planned: ReadonlyMap<string, PlannedGeneratedScript>): PlannedGeneratedScript[] {
   const seen = new Set<string>();
   const out: PlannedGeneratedScript[] = [];
   for (const step of doc.steps) {
@@ -86,7 +86,7 @@ export function placeholdersNamedBy(doc: FlowDocumentV1, planned: ReadonlyMap<st
 }
 
 /** The draft with every placeholder `input.scriptId` replaced by its generated script's id. */
-export function rewriteScriptIds(doc: FlowDocumentV1, idByPlaceholder: ReadonlyMap<string, string>): FlowDocumentV1 {
+export function rewriteScriptIds(doc: FlowDocument, idByPlaceholder: ReadonlyMap<string, string>): FlowDocument {
   return {
     ...doc,
     steps: doc.steps.map((step) => {

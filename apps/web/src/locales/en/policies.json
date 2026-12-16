@@ -192,7 +192,9 @@
         "unnamedChannel": "Unnamed Channel",
         "deploySoftware2": "deploy_software",
         "software": "Software",
-        "unnamedSoftware": "Unnamed Software"
+        "unnamedSoftware": "Unnamed Software",
+        "runHistory": "Run history",
+        "allRuns": "All runs"
       },
       "backupTab": {
         "daily": "Daily",
@@ -691,8 +693,6 @@
         "portalUrl": "portalUrl",
         "endpointMessaging": "Endpoint messaging",
         "endpointMessagingHelp": "Lets technicians send messages to the person at the device.",
-        "allowUserReply": "Allow replies from the user",
-        "allowUserReplyHelp": "Lets the person at the device reply in a chat a technician starts. When off, chats are one-way.",
         "brandingTitle": "Assist branding",
         "brandingHelp": "Text and colors shown in Assist. Leave a field blank to inherit. Logos, links and custom styles are not supported.",
         "brandingDisplayName": "Display name",
@@ -1556,6 +1556,10 @@
         "helperCeiling": "Through this group, the Helper applies only its permission level, and only where it is lower than what the device otherwise gets.",
         "notApplied": "{{features}} will not apply to devices through this group.",
         "advice": "Match the group on details Breeze controls (site, organization, operating system) for these features to apply in full."
+      },
+      "brokenGroup": {
+        "intro": "The group \"{{group}}\" selects no devices to run on until it is fixed.",
+        "otherFeatures": "The policy's other features still apply through this group."
       }
     },
     "targetPicker": {
@@ -1725,7 +1729,10 @@
     "restricting": {
       "line_one": "Applies as a restriction on {{count}} device",
       "line_other": "Applies as a restriction on {{count}} devices",
-      "detail": "It reaches them through {{groups}}, which matches on details the device reports about itself, so here it can only make settings stricter: each device gets the stricter value of this policy and the one that otherwise applies."
+      "detail": "It reaches them through {{groups}}, which matches on details the device reports about itself, so here it can only make settings stricter: each device gets the stricter value of this policy and the one that otherwise applies.",
+      "peripheralDetail": "It reaches them through {{groups}}, which they are members of but do not run in, so there it applies only to the device classes where it is at least as strict as the rule they otherwise get.",
+      "awaitingAdmission_one": "{{count}} of them is not admitted to the group yet; it applies to that device in full once it is.",
+      "awaitingAdmission_other": "{{count}} of them are not admitted to the group yet; it applies to those devices in full once they are."
     },
     "copyPolicy": {
       "action": "Copy",
@@ -2175,7 +2182,8 @@
       "deployingTo": "Deploying to",
       "customer": "Customer",
       "allTargetsBelongToThisCustomer": "All selected targets belong to this customer.",
-      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment."
+      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment.",
+      "savedWithNotes": "Saved. Notes from the server: {{notes}}"
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",

@@ -2411,6 +2411,13 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 
 	logProcessStartup(currentProcessStartup("user-helper", role, false))
 
+	// Put back a wallpaper a reboot or crash mid-session left black (#13043).
+	// Runs after logging is set up so the outcome reaches Agent Logs, and
+	// under the panic recovery above.
+	if helperRecoversWallpaper(runtime.GOOS, role, context) {
+		_ = desktop.GetWallpaperManager()
+	}
+
 	// Handle shutdown signals via a done channel so multiple selects
 	// can observe the shutdown without racing on a buffered sigChan.
 	sigChan := make(chan os.Signal, 1)
@@ -2427,10 +2434,10 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 	// breeze-desktop-helper binary runs the identical logic — it used to have
 	// its own single-shot copy that exited on the first IPC error (#4194).
 	//
-	// The 30s floor is intentionally conservative because most helper
-	// disconnects in production are caused by permanent identity/auth problems
-	// (binary path mismatch, SID lookup failure on headless Windows, etc.),
-	// not transient socket hiccups. See issue #387.
+	// The policy (userhelper.UserHelperReconnectPolicy) keeps a conservative
+	// 30s floor because most helper disconnects that never reach auth are
+	// permanent identity problems (#387), and reconnects fast once after a
+	// healthy connection drops (#12792).
 	// The helper is the same build as the agent: its prompt renderer
 	// version is the agent version (#10190 AuthRequest.rendererVersion).
 	userhelper.SetRendererVersion(version)
@@ -2439,14 +2446,8 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 		return
 	}
 	sup := &userhelper.Supervisor{
-		Name: name,
-		Policy: userhelper.ReconnectPolicy{
-			MinBackoff:      30 * time.Second,
-			MaxBackoff:      5 * time.Minute,
-			StableThreshold: 60 * time.Second,
-			WarnLimit:       3,
-			WarnWindow:      5 * time.Minute,
-		},
+		Name:   name,
+		Policy: userhelper.UserHelperReconnectPolicy(),
 		NewClient: func() userhelper.SupervisedClient {
 			return userhelper.NewWithOptions(socketPath, role, binaryKind, context)
 		},

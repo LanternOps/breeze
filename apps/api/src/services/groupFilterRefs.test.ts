@@ -31,6 +31,13 @@ describe('collectGroupRefs', () => {
     } as any;
     expect([...collectGroupRefs(f)].sort()).toEqual([A, B].sort());
   });
+  it('reads every id in lower case, so spellings of one group are one reference', () => {
+    expect([...collectGroupRefs(cond('in', [A.toUpperCase(), A, B.toUpperCase()]))].sort()).toEqual([A, B].sort());
+  });
+  it('collects a node that carries both a groupId field and a conditions list both ways', () => {
+    const f = { operator: 'AND', conditions: [{ field: 'groupId', operator: 'in', value: [A], conditions: [{ field: 'groupId', operator: 'equals', value: B }] }] };
+    expect([...collectGroupRefs(f)].sort()).toEqual([A, B].sort());
+  });
   it('returns empty for filters without groupId', () => {
     expect(collectGroupRefs({ operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } as any).size).toBe(0);
   });
@@ -131,11 +138,17 @@ describe('findCycleInGraph', () => {
   const graph = (edges: Record<string, string[]>) => new Map(Object.entries(edges).map(([id, refs]) => [id, new Set(refs)]));
   const refsTo = (...ids: string[]) => ({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'in', value: ids }] });
 
+  // Graph ids are stored group ids (lower case); a rule's references are read in that form.
   it('finds a self reference, a cycle through other groups, and no cycle', () => {
-    expect(findCycleInGraph('S', refsTo('S'), graph({}))).toEqual(['S', 'S']);
-    expect(findCycleInGraph('S', refsTo('A'), graph({ A: ['B'], B: ['S'] }))).toEqual(['S', 'A', 'B', 'S']);
-    expect(findCycleInGraph('S', refsTo('A'), graph({ A: ['B'] }))).toBeNull();
-    expect(findCycleInGraph('S', { operator: 'AND', conditions: [] }, graph({ A: ['S'] }))).toBeNull();
+    expect(findCycleInGraph('s', refsTo('s'), graph({}))).toEqual(['s', 's']);
+    expect(findCycleInGraph('s', refsTo('a'), graph({ a: ['b'], b: ['s'] }))).toEqual(['s', 'a', 'b', 's']);
+    expect(findCycleInGraph('s', refsTo('a'), graph({ a: ['b'] }))).toBeNull();
+    expect(findCycleInGraph('s', { operator: 'AND', conditions: [] }, graph({ a: ['s'] }))).toBeNull();
+  });
+
+  it('reads a reference spelled in upper case as the group it names', () => {
+    expect(findCycleInGraph(A, refsTo(A.toUpperCase()), graph({}))).toEqual([A, A]);
+    expect(findCycleInGraph(A, refsTo(B.toUpperCase()), graph({ [B]: [A] }))).toEqual([A, B, A]);
   });
 });
 

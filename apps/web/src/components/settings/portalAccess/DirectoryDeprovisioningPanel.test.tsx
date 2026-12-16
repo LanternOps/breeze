@@ -3,6 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { DirectoryDeprovisioningPanel } from './DirectoryDeprovisioningPanel';
 import type { PortalDirectoryActionRow, PortalDirectoryRunSummary, PortalDirectoryStatusView } from './types';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
@@ -168,12 +171,10 @@ describe('DirectoryDeprovisioningPanel', () => {
     // The settings page selects its tab from the hash, so this scrolls instead of re-hashing.
     const target = document.createElement('div');
     target.id = 'entra-tenant';
-    const scroll = vi.fn();
-    target.scrollIntoView = scroll;
     document.body.appendChild(target);
     render(<DirectoryDeprovisioningPanel orgId={ORG} canEdit providers={BOTH} />);
     fireEvent.click(await screen.findByTestId('portal-directory-tenant-link'));
-    expect(scroll).toHaveBeenCalled();
+    expect(scrollWithinNearest).toHaveBeenCalledWith(target, { block: 'start', behavior: 'smooth' });
     target.remove();
     expect(screen.getByTestId('portal-directory-empty')).toHaveTextContent('No one is flagged');
   });

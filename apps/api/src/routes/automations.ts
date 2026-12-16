@@ -10,7 +10,6 @@ import {
   automationActionResults,
   automationRuns,
   automationRunDeviceResults,
-  configurationPolicies,
   devices,
   scriptExecutions,
   scripts,
@@ -55,6 +54,7 @@ import {
   type AutomationTargetValidationResult,
 } from '../services/automationTargetValidation';
 import { AutomationReferenceAuthorizationError } from '../services/automationReferenceAuthorization';
+import { canAccessAutomation } from '../services/automationAccess';
 import { enqueueAutomationRun } from '../jobs/automationWorker';
 import {
   canManagePartnerWidePolicies,
@@ -73,6 +73,7 @@ import { UUID_REGEX } from '../utils/uuid';
 import { captureException } from '../services/sentry';
 import { resolveAutomationWebhookOwnerContext } from '../services/automationWebhookContext';
 import { projectAutomationRunsToSites, scanProjectedAutomationRuns, type ProjectedAutomationRun } from '../services/automationReadProjection';
+import { projectConfigPolicyRunsForReader, readableConfigPolicy, serializeRunLogs, toRunStatus } from '../services/configPolicyAutomationRuns';
 import { managedByMonitorResponse } from '../services/monitors/managedRowGuard';
 import { conversionSummariesFor, resetShadowIfChanged } from '../services/flows/conversion/ledger';
 import { OccurrenceClaimedError, claimOccurrence, currentConversionForAutomation } from '../services/flows/conversion/claims';
@@ -352,23 +353,6 @@ async function enforceAutomationSiteScope(
   };
 }
 
-// Dual-ownership (#2133): an automation is org-owned (orgId set) or
-// partner-wide (orgId NULL, partnerId set).
-
-// Access to a LOADED automation row: org-owned keeps the org check; partner-
-// wide rows are visible to system scope and the owning partner's own tokens.
-// Org tokens never see partner-wide automations (RLS is stricter than the app
-// layer — org contexts never pass breeze_has_partner_access).
-function canAccessAutomation(
-  auth: AuthContext,
-  automation: { orgId: string | null; partnerId: string | null },
-): boolean {
-  if (automation.orgId !== null) {
-    return auth.canAccessOrg(automation.orgId);
-  }
-  if (auth.scope === 'system') return true;
-  return auth.scope === 'partner' && !!auth.partnerId && automation.partnerId === auth.partnerId;
-}
 
 /**
  * Tool Catalog W06 (#5221, Decision 9): a switched Job is frozen. Its flow is
@@ -510,23 +494,6 @@ function shapeRestrictedAutomationForResponse(automation: typeof automations.$in
   return safe;
 }
 
-function toRunStatus(status: (typeof automationRuns.$inferSelect)['status']) {
-  if (status === 'completed') return 'success';
-  return status;
-}
-
-function serializeRunLogs(logs: unknown): string[] {
-  if (!Array.isArray(logs)) return [];
-  return logs
-    .map((entry) => {
-      if (!isPlainRecord(entry)) return null;
-      const level = asString(entry.level) ?? 'info';
-      const message = asString(entry.message) ?? '';
-      if (!message) return null;
-      return `[${level}] ${message}`;
-    })
-    .filter((line): line is string => Boolean(line));
-}
 
 // This response is re-fetched by the run-history panel on every progress tick
 // (4s while a run is live), and `script_executions.stdout` accepts up to 5MB per
@@ -862,7 +829,7 @@ const updateAutomationSchema = z.object({
 const listRunsSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  status: z.enum(['running', 'completed', 'failed', 'partial']).optional(),
+  status: z.enum(['running', 'completed', 'failed', 'partial', 'skipped']).optional(),
 });
 
 automationRoutes.use('*', authMiddleware);
@@ -1036,37 +1003,26 @@ automationRoutes.get(
       return c.json({ error: 'Automation run not found' }, 404);
     }
 
-    // For config policy runs (automationId is null), return a lightweight response.
-    // These runs have no automation row to org-check against, so resolve the
-    // owning org via the config policy and enforce tenant access the same way
-    // getAutomationWithOrgCheck does. 404 (not 403) on cross-tenant to avoid an
-    // existence oracle, matching the automation-backed branch below.
+    // A configuration-policy run (automationId null) answers to a caller who
+    // may read its policy (the policy's own read predicate, partner-owned
+    // policies included; RLS on automation_runs decides which runs exist for
+    // the caller). Counts are the recorded ones; devices and per-device log
+    // lines pass through the caller's device access and site scope. 404, not
+    // 403, so a run id is no existence oracle.
     if (!run.automationId) {
       if (!run.configPolicyId) {
         return c.json({ error: 'Automation run not found' }, 404);
       }
-      const [policy] = await db
-        .select({ orgId: configurationPolicies.orgId })
-        .from(configurationPolicies)
-        .where(eq(configurationPolicies.id, run.configPolicyId))
-        .limit(1);
-      // Partner-owned policies (org_id NULL, #1724) have no owning org to
-      // tenant-check against on this org-scoped path; treat as not found.
-      if (!policy || policy.orgId === null || !ensureOrgAccess(policy.orgId, auth)) {
+      const reader = { ...auth, allowedSiteIds: permissions?.allowedSiteIds };
+      const policy = await readableConfigPolicy(run.configPolicyId, reader);
+      if (!policy) {
         return c.json({ error: 'Automation run not found' }, 404);
       }
-
-      const [visibleRun] = await projectAutomationRunsToSites([run], permissions?.allowedSiteIds);
-      if (!visibleRun) return c.json({ error: 'Automation run not found' }, 404);
-
+      const [view] = await projectConfigPolicyRunsForReader([run], reader);
       return c.json({
-        ...visibleRun,
-        status: toRunStatus(visibleRun.status),
-        logs: serializeRunLogs(visibleRun.logs),
+        ...view,
         deviceResults: await fetchRunDeviceResults(run.id, auth, permissions?.allowedSiteIds),
         automation: null,
-        configPolicyId: run.configPolicyId,
-        configItemName: run.configItemName,
       });
     }
 
@@ -1146,9 +1102,8 @@ automationRoutes.post(
       return c.json({ error: 'Automation run not found' }, 404);
     }
 
-    // OD10-B: config-policy runs are out of scope. automation_runs' RLS admits
-    // that arm only through breeze_has_org_access(cp.org_id), so partner-owned
-    // policy runs are invisible today. 404 matches the GET above.
+    // A configuration-policy run has no automation row to authorize a stop
+    // against, so it is not stoppable here (404, as in the GET above).
     if (!run.automationId) {
       return c.json({ error: 'Automation run not found' }, 404);
     }
@@ -1472,7 +1427,7 @@ automationRoutes.post(
 
     // #8598 — the target shape and every group/device id it names, checked
     // against the resolved owner before anything is written.
-    const targetCheck = await validateAutomationTargetConditions({ owner, conditions: data.conditions });
+    const targetCheck = await validateAutomationTargetConditions({ owner, conditions: data.conditions, caller: auth });
     if (!targetCheck.ok) {
       return automationTargetInvalid(c, targetCheck);
     }
@@ -1545,7 +1500,8 @@ automationRoutes.post(
         details: { enabled: automation.enabled },
       });
 
-      return c.json(shapeAutomationForResponse(automation), 201);
+      // Same shape as the software deployment saves: present only when a target group runs on no device.
+      return c.json({ ...shapeAutomationForResponse(automation), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) }, 201);
     } catch (error) {
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
@@ -1601,14 +1557,15 @@ async function handleUpdateAutomation(c: Context) {
 
   // #8598 — only when the update replaces the target; ownership never changes
   // on update, so the stored owner is the one to check against.
-  if (data.conditions !== undefined) {
-    const targetCheck = await validateAutomationTargetConditions({
+  const targetCheck = data.conditions !== undefined
+    ? await validateAutomationTargetConditions({
       owner: { orgId: automation.orgId, partnerId: automation.partnerId },
       conditions: data.conditions,
-    });
-    if (!targetCheck.ok) {
-      return automationTargetInvalid(c, targetCheck);
-    }
+      caller: auth,
+    })
+    : { ok: true as const };
+  if (!targetCheck.ok) {
+    return automationTargetInvalid(c, targetCheck);
   }
 
   try {
@@ -1762,7 +1719,7 @@ async function handleUpdateAutomation(c: Context) {
       details: { changedFields: Object.keys(data) },
     });
 
-    return c.json(shapeAutomationForResponse(updated));
+    return c.json({ ...shapeAutomationForResponse(updated), ...(targetCheck.warnings?.length ? { warnings: targetCheck.warnings } : {}) });
   } catch (error) {
     if (error instanceof AutomationSaveRefused) return error.response;
     if (error instanceof AutomationValidationError) {

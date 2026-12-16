@@ -24,7 +24,9 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'services/configPolicyAssignmentDevices.ts': { guards: 2, reason: 'shared patch assignment expansion for the patch scheduler and update rings (#8442): partner-level fan-out leaves the holding org out; the update-ring partner clamp leaves it out of every subset level' },
   'services/networkExecutorSelection.ts': { guards: 1, reason: 'network monitor executor candidates' },
   'services/automationRuntime.ts': { guards: 2, reason: 'automation owner orgs and target devices' },
+  'services/executionGroupMemberRows.ts': { guards: 1, reason: "the shared execution member reader's rows (#13824): a reviewed group's admitted devices in effect leave the holding org out; stored members are read as the callers read them, each caller classified here on its own" },
   'services/partnerGroupTargets.ts': { guards: 2, reason: "a partner group as an execution target (a partner-wide automation's groups target, a partner user's script run): the partner's owner organizations leave Quick Support and the holding org out, and stored members carry the parked-device predicate" },
+  'services/deviceListQuery/scope.ts': { guards: 1, reason: 'POST /devices/query (#13852): the device list scope keeps Quick Support and parked devices out of every page, total and (later) select-all-matching resolution' },
   'services/automationWebhookContext.ts': { guards: 1, reason: 'partner-wide automation webhook: owner-context org allowlist the run targets' },
   // --- workers and schedulers ---------------------------------------------
   'jobs/alertWorker.ts': { guards: 2, reason: 'scheduled alert rule evaluation over orgs and devices, filtered through alertSweepEligibility' },
@@ -34,6 +36,8 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'jobs/monitorWorker.ts': { guards: 1, reason: 'partner-wide network monitor org fan-out' },
   'jobs/monitorScriptWorker.ts': { guards: 2, reason: 'partner-wide script monitor org and device fan-out' },
   'jobs/automationWorker.ts': { guards: 2, reason: 'automation assignment devices and event triggers' },
+  'jobs/backupSeedMonitor.ts': { guards: 1, reason: 'open series sweep for continuation and stall detection' },
+  'services/backupSeedContinuation.ts': { guards: 1, reason: 'selection eligibility rechecked under lock before a seed slice starts' },
   'jobs/backupWorker.ts': { guards: 3, reason: 'scheduled backup org enumeration and dispatch' },
   'jobs/backupCatchUp.ts': { guards: 1, reason: 'per-tick sweep of connected devices with a backup waiting for them (#11013)' },
   'jobs/cisJobs.ts': { guards: 1, reason: 'scheduled CIS scan targets' },
@@ -123,3 +127,10 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
 // work, so parkedFanout.contract.test.ts does not discover it. dispatchWake
 // (classified above) gates both target and relay before opening an attempt;
 // result ingestion only updates an existing pending row in the caller context.
+
+/** These lookups follow an existing backup command or job and never choose work. */
+export const SEED_EXEMPT_MODULES = {
+  'services/backupProgressiveSeedingFlag.ts': 'delivery rechecks helper capability for the exact queued job and device under the command delivery gate',
+  'services/backupSeedBlock.ts': 'dispatch reads the helper version for one in-flight job on the device already checked by backupWorker, then validates its base',
+  'services/backupSeedPromotion.ts': 'publication reads the result device version for the selection lock, and settlement follows one series pending snapshot',
+};

@@ -474,7 +474,7 @@ export default function OrganizationRecordPage({ orgId }: { orgId: string }) {
         <ContactsCard orgId={orgId} onContactsChanged={() => void refreshSummary()} />
       )}
       {effectiveTab === 'sites' && <OrgSitesTab orgId={orgId} orgName={loadedOrg.name} onSitesChanged={() => void refreshSummary()} />}
-      {effectiveTab === 'devices' && <OrgDevicesTab orgId={orgId} orgName={loadedOrg.name} orgFetch={orgFetch} />}
+      {effectiveTab === 'devices' && <OrgDevicesTab orgId={orgId} orgName={loadedOrg.name} />}
       {effectiveTab === 'activity' && <OrgActivityTab orgId={orgId} />}
       {effectiveTab === 'tickets' && <OrgTicketsTab orgId={orgId} orgFetch={orgFetch} />}
       {effectiveTab === 'billing' && <OrgBillingTab orgId={orgId} />}

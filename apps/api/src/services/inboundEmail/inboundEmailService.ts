@@ -20,7 +20,7 @@ import { normalizeMailgunForm } from './mailgun';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../unassignedPool/orgType';
 import { maybeSendAutoresponse } from './autoresponder';
 import { applyDefaultInboundAssignee } from './defaultAssignee';
-import { insertEmailAuthoredComment } from './emailComments';
+import { emailAuthorRole, insertEmailAuthoredComment } from './emailComments';
 import { matchContactByEmail } from '../contacts/crud';
 import { hasStoredAttachments, persistInboundAttachments, withInboundAttachmentNote } from './inboundAttachments';
 import { captureException, captureMessage } from '../sentry';
@@ -39,8 +39,9 @@ import {
 function isPolledProvider(p: string): p is PolledMailboxProvider {
   return (POLLED_MAILBOX_PROVIDERS as readonly string[]).includes(p);
 }
-import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type SenderResolver } from './threadMatcher';
+import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type MatchedTicket, type SenderResolver } from './threadMatcher';
 import { claimMessageLink, findLinkByMessageId, normalizeMessageId } from '../ticketEmailLinks';
+import { isSubmitterReply } from './submitterReply';
 import { ownOutboundReason, ticketCreationLoopReason } from './loopPrevention';
 import { loopFactsOf } from './loopFacts';
 import { TicketMergedError } from '../ticketMerge/errors';
@@ -496,7 +497,7 @@ export async function processInboundEmail(
       }
 
       // Append a public inbound comment, then reopen if resolved.
-      const commentId = await appendInboundComment(matched.id, matched.orgId, n, partnerId, senderResolver);
+      const commentId = await appendInboundComment(matched, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
       if (matched.status === 'resolved') {
         await reopenResolvedTicket(matched.id, partnerId);
@@ -1018,6 +1019,7 @@ async function createFromEmail(
   if (hasStoredAttachments(n)) {
     const { commentId } = await insertEmailAuthoredComment({
       ticketId: ticket.id,
+      authorRole: 'requester',
       senderPortalUserId: requester?.kind === 'portal' ? requester.portalUserId : null,
       authorName: n.fromName ?? n.from,
       content: 'Attachments from the original email.',
@@ -1121,12 +1123,12 @@ function warnLostClaim(
 /**
  * #4176 W05 (#12388): does this message's verdict NAME its sender, so the From
  * address may be attributed to a person? The one predicate every reply
- * attribution rests on (the contact stamp and the portal-login attribution), so
- * the two cannot drift. Needs a `verified` verdict (the caller is already past
- * the R4 gate; this re-checks it so attribution never rides on an
- * unauthenticated From; intake also records it as `sender_verified` on every
- * row, the AI reply release gate's requester evidence) whose provenance shows the receiving system
- * authenticated the From domain (`senderAuthNamesSender`, the same rule the
+ * attribution rests on (the contact stamp, the portal-login attribution and the
+ * submitter-address match), so they cannot drift. Needs a `verified` verdict
+ * (the caller is already past the R4 gate; this re-checks it so attribution
+ * never rides on an unauthenticated From; intake also records it as
+ * `sender_verified` on every row, the AI reply release gate's requester
+ * evidence) whose provenance shows the receiving system authenticated the From domain (`senderAuthNamesSender`, the same rule the
  * ticket's requester verification applies). An `exchange-internal` or
  * `mailbox-domain-stamp` verdict passes the R4 gate (it proves where the mail
  * came from, not who sent it) but names nobody; unknown provenance fails closed.
@@ -1149,8 +1151,7 @@ async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string
 }
 
 async function appendInboundComment(
-  ticketId: string,
-  ticketOrgId: string,
+  ticket: MatchedTicket,
   n: NormalizedInboundEmail,
   partnerId: string,
   senderResolver: SenderResolver
@@ -1162,10 +1163,23 @@ async function appendInboundComment(
   // who is not a known portal user.
   const sender = verdictNamesSender(n) ? await senderResolver.portalUser() : null;
   const authorName = sender?.name ?? n.fromName ?? n.from;
-  const senderContactId = await senderContactIdFor(n, ticketOrgId);
+  const ticketId = ticket.id;
+  const senderContactId = await senderContactIdFor(n, ticket.orgId);
+  const senderPortalUserId = sender?.id ?? null;
+  const staff = await loadPartnerStaffAccess(n.from, partnerId);
+  let role = emailAuthorRole({
+    ticket, senderPortalUserId, senderContactId,
+    ...(staff ? { fromEmail: n.from, technicianEmail: n.from } : {}),
+  });
+  // #14084: the ticket may name nobody and still record who asked. After the
+  // staff check, because a staff-forwarded ticket records the staff address.
+  if (role === 'participant' && verdictNamesSender(n)
+    && await isSubmitterReply(n.from, ticket, partnerId)) role = 'requester';
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
-    senderPortalUserId: sender?.id ?? null,
+    authorRole: role,
+    announceRequesterReply: role !== 'technician',
+    senderPortalUserId,
     senderContactId,
     authorName,
     content: withInboundAttachmentNote(n.text, n)
