@@ -113,8 +113,11 @@ describe('QuarantinedDevices deny confirmation (#3531)', () => {
     render(<QuarantinedDevices />);
     await screen.findByText('ROGUE-LAPTOP');
     expect(listFetches()).toBe(1);
+    // The button is enabled once the table reports its first read finished (a passive effect after the rows render).
+    const refresh = screen.getByTestId('quarantined-devices-refresh');
+    await waitFor(() => expect(refresh).not.toBeDisabled());
 
-    fireEvent.click(screen.getByTestId('quarantined-devices-refresh'));
+    fireEvent.click(refresh);
     await waitFor(() => expect(listFetches()).toBe(2));
   });
 });
