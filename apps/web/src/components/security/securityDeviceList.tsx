@@ -117,8 +117,13 @@ export function useListAccessDenied(): [denied: boolean, onAccessDenied: (denied
 // ---------------------------------------------------------------------------
 
 /** A one-click filter: `equals` presets on one field are single-select in the toolbar. */
-export function quickFilter(id: string, label: string, condition: FilterCondition): QuickFilter {
-  return { id, label, condition };
+export function quickFilter(
+  id: string,
+  label: string,
+  condition: FilterCondition,
+  requires?: readonly FilterCondition[],
+): QuickFilter {
+  return requires ? { id, label, condition, requires } : { id, label, condition };
 }
 
 /** The operating system quick filters, on the catalog's `osType`. */

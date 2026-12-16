@@ -197,11 +197,16 @@ export default function EncryptionPage() {
         operator: "equals",
         value: true,
       }),
-      quickFilter("escrow-missing", t("securityEncryptionPage.keyMissing"), {
-        field: "securityStatus.recoveryKeyEscrowed",
-        operator: "equals",
-        value: false,
-      }),
+      // A key is missing where something is encrypted: an unencrypted device
+      // has no key to escrow. "Not unencrypted" is encrypted or partial (the
+      // projection has no other state), and leaves the status chips' own
+      // choice of encrypted or partial to them.
+      quickFilter(
+        "escrow-missing",
+        t("securityEncryptionPage.keyMissing"),
+        { field: "securityStatus.recoveryKeyEscrowed", operator: "equals", value: false },
+        [{ field: "securityStatus.encryptionStatus", operator: "notEquals", value: "unencrypted" }],
+      ),
     ],
     [t],
   );
