@@ -19,7 +19,7 @@ import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroupMemberships, deviceGroups, devices } from '../../db/schema';
 import {
   deviceGroupReevaluationJobId,
@@ -36,11 +36,6 @@ const LOW_RAM: FilterConditionGroup = {
   operator: 'AND',
   conditions: [{ field: 'hardware.ramTotalMb', operator: 'lessThan', value: 16384 }],
 };
-
-/** The RLS context agentAuthMiddleware gives an org-scoped agent route. */
-function agentRequestContext(orgId: string): DbAccessContext {
-  return { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: null };
-}
 
 async function seedDevice(orgId: string, siteId: string): Promise<{ id: string; agentId: string }> {
   const agentId = `agent-hw-${randomUUID()}`;
@@ -81,20 +76,19 @@ async function memberDeviceIds(groupId: string): Promise<string[]> {
   return rows.map((row) => row.deviceId).sort();
 }
 
-/** Sends a hardware report through the real handler, inside the agent's request context. */
+/** Sends a hardware report through the real handler, which opens its own org context (#13958). */
 async function reportHardware(orgId: string, agentId: string, body: Record<string, unknown>) {
   const app = new Hono();
   app.use('*', async (c: any, next: any) => {
-    c.set('agent', { orgId, agentId, role: 'agent' });
+    c.set('agent', { orgId, agentId, partnerId: null, role: 'agent' });
     await next();
   });
   app.route('/agents', inventoryRoutes);
-  const res = await withDbAccessContext(agentRequestContext(orgId), async () =>
-    app.request(`/agents/${agentId}/hardware`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }));
+  const res = await app.request(`/agents/${agentId}/hardware`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
   expect(res.status).toBe(200);
 }
 

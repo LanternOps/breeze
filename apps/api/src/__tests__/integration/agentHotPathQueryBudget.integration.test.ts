@@ -630,15 +630,16 @@ function agentRequest(device: EnrolledDevice, method: string, action: string, bo
 /**
  * agentAuthMiddleware in front of stub handlers that touch no database, so a
  * measurement is the middleware's own cost. `heartbeat` is in
- * SELF_MANAGED_DB_CONTEXT_ACTIONS (no request-long transaction); `hardware`
- * is not, so its stub also pays the org transaction every wrapped route pays.
- * (`software` was the wrapped example until #13612 made it self-managed.)
+ * SELF_MANAGED_DB_CONTEXT_ACTIONS (no request-long transaction);
+ * `hardware-health` is not, so its stub also pays the org transaction every
+ * wrapped route pays. (`software`, then `hardware`, were the wrapped example
+ * until #13612 and #13958 made them self-managed.)
  */
-function authOnlyRequest(device: EnrolledDevice, method: 'POST' | 'PUT', action: 'heartbeat' | 'hardware'): Promise<Response> {
+function authOnlyRequest(device: EnrolledDevice, method: 'POST' | 'PUT', action: 'heartbeat' | 'hardware-health'): Promise<Response> {
   const app = new Hono();
   app.use('/api/v1/agents/:id/*', agentAuthMiddleware);
   app.post('/api/v1/agents/:id/heartbeat', (c) => c.json({ ok: true }));
-  app.put('/api/v1/agents/:id/hardware', (c) => c.json({ ok: true }));
+  app.put('/api/v1/agents/:id/hardware-health', (c) => c.json({ ok: true }));
   return Promise.resolve(app.request(`/api/v1/agents/${device.agentId}/${action}`, {
     method,
     headers: { authorization: `Bearer ${device.authToken}` },
@@ -1263,7 +1264,7 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     expect((await authOnlyRequest(sibling, 'POST', 'heartbeat')).status).toBe(200);
     const cold = await measureQuiet(() => authOnlyRequest(device, 'POST', 'heartbeat'));
     const selfManaged = await measureQuiet(() => authOnlyRequest(device, 'POST', 'heartbeat'));
-    const wrapped = await measureQuiet(() => authOnlyRequest(device, 'PUT', 'hardware'));
+    const wrapped = await measureQuiet(() => authOnlyRequest(device, 'PUT', 'hardware-health'));
     console.log(
       '[W0d budget] agent auth cold:', JSON.stringify(cold),
       'self-managed:', JSON.stringify(selfManaged),
