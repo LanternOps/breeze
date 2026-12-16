@@ -9,8 +9,8 @@
  * - no value, sort or filter reads a stored folder map or list: the counts are
  *   columns of the state row (`ONEDRIVE_STATE_COUNT_SQL`), so a device whose
  *   JSON is several MB, compressible or not, adds no work to a page, a count, a
- *   sort or 20 filter conditions, and its counts over the entry bounds read as
- *   blank;
+ *   sort or 20 filter conditions, and its counts are exact; a map or list
+ *   stored as unknown (JSON null) reads as blank;
  * - 20 conditions read a device's state row as often as one does, and beside
  *   another projection's filter fields each projection makes its one shared
  *   read per device.
@@ -259,7 +259,7 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
    * Organization A with six devices, each with a state row of three folders and
    * one entry per list. `big` then replaces the first device's (`odl-1`) folder
    * map and lists, written straight to the table as a row stored before the
-   * heartbeat applied its bounds would be.
+   * heartbeat applied its bounds would be (its counts are still exact).
    */
   async function seedSix(big?: { entries: number; compressible: boolean }) {
     const f = await seedTwoPartners();
@@ -325,21 +325,31 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
   for (const compressible of [false, true]) {
     const kind = compressible ? 'compressible' : 'incompressible';
 
-    runDb(`an old ${kind} map and lists of several MB read as blank in the value, every sort and every filter`, async () => {
-      const { f, sizes } = await seedSix({ entries: compressible ? 200_000 : 50_000, compressible });
+    runDb(`an old ${kind} map and lists of several MB read their exact counts in the value, every sort and every filter; JSON null reads as blank`, async () => {
+      const entries = compressible ? 200_000 : 50_000;
+      const { f, sizes } = await seedSix({ entries, compressible });
       expect(sizes.text).toBeGreaterThan(3 * MB);
       if (compressible) expect(sizes.stored, 'stored far below its size').toBeLessThan(sizes.text / 20);
+      // odl-2's map and lists were over the heartbeat's bounds: stored as unknown (JSON null).
+      await getTestDb().execute(sql`
+        UPDATE onedrive_device_state SET kfm_folder_states = 'null'::jsonb, mounted_libraries = 'null'::jsonb,
+          entitled_libraries = 'null'::jsonb, drift_entries = 'null'::jsonb
+        WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'odl-2')`);
       const { result } = await listPlans(f, {});
       const device = rowOf(result);
-      // The state is reported, and what is stored beside the JSON still reads.
+      // Exact: no bound applied to a stored count.
       expect(device.projections.onedrive).toMatchObject({
         reported: true, signedIn: true, filesOnDemandOn: true,
-        kfmFolders: null, kfmRedirected: null, kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null,
+        kfmFolders: entries, kfmRedirected: entries, kfmProtected: true, mountedCount: entries, entitledCount: entries, driftCount: entries,
       });
-      expect(device.projections.onedrive.lastReportedAt).not.toBeNull();
-      expect(rowOf(result, 'odl-2').projections.onedrive).toMatchObject({ kfmFolders: 3, kfmRedirected: 2, mountedCount: 1, entitledCount: 1, driftCount: 1 });
+      const unknown = rowOf(result, 'odl-2');
+      expect(unknown.projections.onedrive).toMatchObject({
+        reported: true, signedIn: true, kfmFolders: null, kfmRedirected: null, kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null,
+      });
+      expect(rowOf(result, 'odl-3').projections.onedrive).toMatchObject({ kfmFolders: 3, kfmRedirected: 2, mountedCount: 1, entitledCount: 1, driftCount: 1 });
 
-      // A device with no state, to sort beside: both are blank, so both are at the same end.
+      // A device with no state, to sort beside: it and the unknown one are blank, so both are at the same end;
+      // the large device sorts by its count.
       await getTestDb().execute(sql`
         INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
         VALUES (${f.p1.orgA}::uuid, ${f.p1.siteA1}::uuid, gen_random_uuid()::text, 'odl-none', 'windows', '11', 'amd64', '1')`);
@@ -347,25 +357,32 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
         for (const dir of ['asc', 'desc']) {
           const names = ((await listPlans(f, { sort: { key: `onedrive.${key}`, dir } })).result.data as unknown as Row[]).map((row) => row.hostname);
           expect(names, `${key} ${dir}`).toHaveLength(7);
-          const blank = [names.indexOf('odl-1'), names.indexOf('odl-none')].sort();
+          const blank = [names.indexOf('odl-2'), names.indexOf('odl-none')].sort();
           expect([[0, 1], [5, 6]], `${key} ${dir} ${names.join()}`).toContainEqual(blank);
+          const counted = names.filter((name) => name !== 'odl-2' && name !== 'odl-none');
+          expect(counted.indexOf('odl-1'), `${key} ${dir} ${names.join()}`).toBe(dir === 'desc' ? 0 : 4);
         }
       }
-      // A blank value matches no comparison, as a device with no state.
+      // A filter compares the exact count; a blank value matches no comparison, as a device with no state.
+      for (const name of COUNTS) {
+        const over = (await listPlans(f, filter(`onedrive.${name}`, 'greaterThan', entries - 1))).result;
+        expect((over.data as unknown as Row[]).map((row) => row.hostname), name).toEqual(['odl-1']);
+        const all = (await listPlans(f, filter(`onedrive.${name}`, 'greaterThanOrEquals', 0))).result;
+        expect(all.pagination.total, name).toBe(5);
+      }
       const matches: string[] = [];
       for (const name of COUNTS) {
-        for (const [operator, value] of [['equals', 0], ['notEquals', 0], ['notEquals', 1_000_000], ['greaterThan', 0], ['greaterThanOrEquals', 0], ['lessThan', 1_000_000], ['lessThanOrEquals', 1_000_000]] as const) {
+        for (const [operator, value] of [['equals', 0], ['notEquals', 0], ['notEquals', 1_000_000], ['greaterThan', 0], ['lessThan', 1_000_000], ['lessThanOrEquals', 1_000_000]] as const) {
           const found = (await listPlans(f, filter(`onedrive.${name}`, operator, value))).result;
-          if ((found.data as unknown as Row[]).some((row) => row.id === device.id)) matches.push(`${name} ${operator} ${value}`);
-          if (operator === 'greaterThanOrEquals') expect(found.pagination.total, name).toBe(5);
+          if ((found.data as unknown as Row[]).some((row) => row.id === unknown.id)) matches.push(`${name} ${operator} ${value}`);
         }
       }
       for (const [operator, value] of [['equals', true], ['equals', false], ['notEquals', true], ['notEquals', false]] as const) {
         const found = (await listPlans(f, filter('onedrive.kfmProtected', operator, value))).result;
-        if ((found.data as unknown as Row[]).some((row) => row.id === device.id)) matches.push(`kfmProtected ${operator} ${value}`);
+        if ((found.data as unknown as Row[]).some((row) => row.id === unknown.id)) matches.push(`kfmProtected ${operator} ${value}`);
       }
       expect(matches).toEqual([]);
-      // It did report.
+      // Both reported.
       expect((await listPlans(f, filter('onedrive.reported', 'equals', true))).result.pagination.total).toBe(6);
     }, 180_000);
   }
@@ -409,8 +426,8 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
       for (const fields of [['kfmFolders'], COUNTS]) {
         const few = await listPlans(f, conditions(operator, fields.length, fields));
         const many = await listPlans(f, conditions(operator, 20, fields));
-        // AND: the five devices with counts; odl-1's are blank and match no comparison.
-        const total = operator === 'AND' ? 5 : 0;
+        // AND: all six devices (odl-1's counts are exact, 50,000 each, and equal none of the values).
+        const total = operator === 'AND' ? 6 : 0;
         expect([few.result.pagination.total, many.result.pagination.total]).toEqual([total, total]);
         const name = `${operator} ${fields.join()}`;
         for (const kind of ['page', 'count'] as const) {

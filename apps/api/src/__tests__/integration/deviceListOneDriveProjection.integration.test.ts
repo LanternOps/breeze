@@ -383,12 +383,12 @@ describe('POST /devices/query: onedrive projection', () => {
     expect(withDecommissioned.ids.sort()).toEqual([a1, a2, b1, decommissioned].sort());
   });
 
-  runDb('stored lists of an unexpected shape read as empty, never as an error', async () => {
+  runDb('stored lists of an unexpected shape read as empty, never as an error; JSON null reads as unknown', async () => {
     const f = await seedTwoPartners();
     const [odd] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-odd' }]);
     await report(odd!, f.p1.orgA, { signedIn: true });
     await getTestDb().execute(sql`UPDATE onedrive_device_state SET kfm_folder_states = '["redirected"]'::jsonb,
-      mounted_libraries = '{"a": 1}'::jsonb, entitled_libraries = '"x"'::jsonb, drift_entries = 'null'::jsonb WHERE device_id = ${odd!}::uuid`);
+      mounted_libraries = '{"a": 1}'::jsonb, entitled_libraries = '"x"'::jsonb, drift_entries = '7'::jsonb WHERE device_id = ${odd!}::uuid`);
     const partner = await partnerCaller(f.p1.id);
     const result = await ok(partner, { include });
     expect(result.onedrive[odd!]).toMatchObject({ reported: true, kfmFolders: 0, kfmRedirected: 0, kfmProtected: false, mountedCount: 0, entitledCount: 0, driftCount: 0 });
@@ -397,9 +397,20 @@ describe('POST /devices/query: onedrive projection', () => {
     }
     const none = await ok(partner, { include, filter: where({ field: 'onedrive.kfmProtected', operator: 'equals', value: false }) });
     expect(none.ids).toEqual([odd]);
+
+    // JSON null is what the heartbeat stores for a field over its bound: unknown,
+    // so every count reads blank and matches no comparison, never 0.
+    await getTestDb().execute(sql`UPDATE onedrive_device_state SET kfm_folder_states = 'null'::jsonb,
+      mounted_libraries = 'null'::jsonb, entitled_libraries = 'null'::jsonb, drift_entries = 'null'::jsonb WHERE device_id = ${odd!}::uuid`);
+    const unknown = await ok(partner, { include });
+    expect(unknown.onedrive[odd!]).toMatchObject({ reported: true, signedIn: true, kfmFolders: null, kfmRedirected: null, kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null });
+    for (const [field, operator, value] of [['kfmProtected', 'equals', false], ['kfmProtected', 'notEquals', true], ['driftCount', 'equals', 0], ['mountedCount', 'lessThan', 1]] as const) {
+      const found = await ok(partner, { include, filter: where({ field: `onedrive.${field}`, operator, value }) });
+      expect(found.ids, `${field} ${operator}`).toEqual([]);
+    }
   });
 
-  runDb('a folder map or list at the heartbeat\'s entry bound counts; one over it, stored before the bound, reads as blank', async () => {
+  runDb('counts are exact: a stored map or list over the heartbeat\'s bound (an older row) reads its true count', async () => {
     const f = await seedTwoPartners();
     const [atBound, overBound] = await insertDevices([
       { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-at-bound' },
@@ -408,17 +419,17 @@ describe('POST /devices/query: onedrive projection', () => {
     const folders = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`F${i}`, 'redirected']));
     const list = (n: number) => Array.from({ length: n }, (_, i) => `lib-${i}`);
     await report(atBound!, f.p1.orgA, { signedIn: true, kfm: folders(64), mounted: list(1000), entitled: list(1000), drift: list(1000).map((libraryId) => ({ libraryId })) });
-    await report(overBound!, f.p1.orgA, { signedIn: true, kfm: folders(65), mounted: list(1001), entitled: list(1001), drift: list(1001).map((libraryId) => ({ libraryId })) });
+    await report(overBound!, f.p1.orgA, { signedIn: true, kfm: folders(65), mounted: list(25_000), entitled: list(1001), drift: list(1001).map((libraryId) => ({ libraryId })) });
     const partner = await partnerCaller(f.p1.id);
     const result = await ok(partner, { include });
     expect(result.onedrive[atBound!]).toMatchObject({ reported: true, signedIn: true, kfmFolders: 64, kfmRedirected: 64, kfmProtected: true, mountedCount: 1000, entitledCount: 1000, driftCount: 1000 });
-    expect(result.onedrive[overBound!]).toMatchObject({ reported: true, signedIn: true, kfmFolders: null, kfmRedirected: null, kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null });
-    for (const field of ['kfmFolders', 'mountedCount', 'entitledCount', 'driftCount']) {
-      const found = await ok(partner, { include, filter: where({ field: `onedrive.${field}`, operator: 'greaterThan', value: 0 }) });
-      expect(found.ids, field).toEqual([atBound]);
+    expect(result.onedrive[overBound!]).toMatchObject({ reported: true, signedIn: true, kfmFolders: 65, kfmRedirected: 65, kfmProtected: true, mountedCount: 25_000, entitledCount: 1001, driftCount: 1001 });
+    for (const [field, over] of [['kfmFolders', 64], ['mountedCount', 20_000], ['entitledCount', 1000], ['driftCount', 1000]] as const) {
+      const found = await ok(partner, { include, filter: where({ field: `onedrive.${field}`, operator: 'greaterThan', value: over }) });
+      expect(found.ids, field).toEqual([overBound]);
     }
-    const blank = await ok(partner, { include, filter: where({ field: 'onedrive.kfmProtected', operator: 'notEquals', value: true }) });
-    expect(blank.ids).toEqual([]);
+    const sorted = await ok(partner, { include, sort: { key: 'onedrive.mountedCount', dir: 'desc' } });
+    expect(sorted.ids).toEqual([overBound, atBound]);
   });
 
   runDb('a caller without devices:read gets no projection values, as the OneDrive page\'s endpoint', async () => {
@@ -440,19 +451,22 @@ describe('POST /devices/query: onedrive projection', () => {
 describe('POST /devices/query onedrive agrees with GET /onedrive/state', () => {
   interface PageRow {
     deviceId: string; signedIn: boolean; filesOnDemandOn: boolean; oneDriveVersion: string | null;
-    kfmFolderStates: Record<string, string>; mountedLibraries: string[]; entitledLibraries: string[];
-    driftEntries: unknown[]; lastReportedAt: string;
+    kfmFolderStates: Record<string, string> | null; mountedLibraries: string[] | null; entitledLibraries: string[] | null;
+    driftEntries: unknown[] | null; lastReportedAt: string;
   }
   interface PageBody { devices: PageRow[]; stats: { total: number; signedIn: number; kfmProtected: number; withDrift: number } }
 
-  /** The page's row as the projection's value: what each column of the OneDrive page shows. */
+  /**
+   * The page's row as the projection's value: what each column of the OneDrive page
+   * shows. A map or list the page returns as null (stored as unknown) is a blank count.
+   */
   function asValue(row: PageRow): Value {
-    const kfm = Object.values(row.kfmFolderStates);
-    const redirected = kfm.filter((v) => v === 'redirected').length;
+    const kfm = row.kfmFolderStates === null ? null : Object.values(row.kfmFolderStates);
+    const redirected = kfm?.filter((v) => v === 'redirected').length ?? null;
     return {
       reported: true, signedIn: row.signedIn, filesOnDemandOn: row.filesOnDemandOn, oneDriveVersion: row.oneDriveVersion,
-      kfmFolders: kfm.length, kfmRedirected: redirected, kfmProtected: kfm.length > 0 && redirected === kfm.length,
-      mountedCount: row.mountedLibraries.length, entitledCount: row.entitledLibraries.length, driftCount: row.driftEntries.length,
+      kfmFolders: kfm?.length ?? null, kfmRedirected: redirected, kfmProtected: kfm === null ? null : kfm.length > 0 && redirected === kfm.length,
+      mountedCount: row.mountedLibraries?.length ?? null, entitledCount: row.entitledLibraries?.length ?? null, driftCount: row.driftEntries?.length ?? null,
       lastReportedAt: new Date(row.lastReportedAt).toISOString(),
     };
   }
@@ -480,6 +494,9 @@ describe('POST /devices/query onedrive agrees with GET /onedrive/state', () => {
       [parked, f.p1.holding, { signedIn: true }],
     ];
     for (const [deviceId, orgId, state] of states) await report(deviceId, orgId, state);
+    // a2's folder map and lists were over the heartbeat's bounds: stored as unknown.
+    await getTestDb().execute(sql`UPDATE onedrive_device_state SET kfm_folder_states = 'null'::jsonb,
+      mounted_libraries = 'null'::jsonb, entitled_libraries = 'null'::jsonb, drift_entries = 'null'::jsonb WHERE device_id = ${a2!}::uuid`);
     return { a1: a1!, a2: a2!, b1: b1!, foreign: foreign!, ephemeral: ephemeral!, decommissioned: decommissioned!, moved: moved!, unreported: unreported!, parked };
   }
 
@@ -529,7 +546,7 @@ describe('POST /devices/query onedrive agrees with GET /onedrive/state', () => {
         total: pageRows.length,
         signedIn: pageRows.filter((row) => row.signedIn).length,
         kfmProtected: pageRows.filter((row) => asValue(row).kfmProtected).length,
-        withDrift: pageRows.filter((row) => row.driftEntries.length > 0).length,
+        withDrift: pageRows.filter((row) => (row.driftEntries?.length ?? 0) > 0).length,
       };
       expect(stats, name).toEqual(pageStats);
       // Nothing outside the caller's scope on either side.

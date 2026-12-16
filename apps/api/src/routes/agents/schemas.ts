@@ -494,17 +494,18 @@ export const heartbeatSchema = z.object({
   flapDetected: z.boolean().optional().catch(undefined),
   osType: z.string().optional().catch(undefined),
   // Each list, map and string below is bounded (db/schema/onedriveStateBounds.ts, where
-  // the bounds and what shipped agents send are written down). A field over its
-  // bound degrades alone through its .catch: the rest of the state is stored.
+  // the bounds and what shipped agents send are written down). A map or list over
+  // its bound degrades alone through its .catch(null) and is stored as JSON null
+  // (unknown; its stored count is NULL); the rest of the state is stored.
   onedriveDeviceState: z.object({
     signedIn: z.boolean(),
     oneDriveVersion: z.string().max(64).optional().catch(undefined),
     filesOnDemandOn: z.boolean(),
     kfmFolderStates: z.record(z.string().max(ONEDRIVE_KFM_FOLDER_NAME_MAX), z.string().max(ONEDRIVE_KFM_STATE_MAX))
       .refine((folders) => Object.keys(folders).length <= ONEDRIVE_KFM_FOLDERS_MAX)
-      .default({}).catch({}),
-    mountedLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_MOUNTED_LIBRARIES_MAX).default([]).catch([]),
-    entitledLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_ENTITLED_LIBRARIES_MAX).default([]).catch([]),
+      .default({}).catch(null),
+    mountedLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_MOUNTED_LIBRARIES_MAX).default([]).catch(null),
+    entitledLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_ENTITLED_LIBRARIES_MAX).default([]).catch(null),
     // Cap mirrored by the agent (onedrivehelper_windows.go readDeviceState) —
     // lowering it silently degrades reports from already-shipped agents. The
     // field-level .catch([]) means a violating value (17+ UPNs, oversized
@@ -513,7 +514,7 @@ export const heartbeatSchema = z.object({
     driftEntries: z.array(
       z.record(z.string().max(ONEDRIVE_DRIFT_KEY_MAX), z.string().max(ONEDRIVE_DRIFT_VALUE_MAX))
         .refine((entry) => Object.keys(entry).length <= ONEDRIVE_DRIFT_ENTRY_KEYS_MAX),
-    ).max(ONEDRIVE_DRIFT_ENTRIES_MAX).default([]).catch([]),
+    ).max(ONEDRIVE_DRIFT_ENTRIES_MAX).default([]).catch(null),
   }).optional().catch(undefined),
   // Wave 6 Task 4 (security remediation) — outbound-network-policy capability
   // handshake. Old agents omit this object entirely; a capable agent sends

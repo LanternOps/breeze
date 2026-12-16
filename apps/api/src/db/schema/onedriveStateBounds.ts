@@ -1,27 +1,34 @@
 /**
  * Bounds on the OneDrive state an agent reports in its heartbeat
- * (`onedriveDeviceState`, stored in `onedrive_device_state`).
+ * (`onedriveDeviceState`, stored in `onedrive_device_state`), and the stored
+ * counts of that state.
  *
- * The heartbeat schema (`routes/agents/schemas.ts`) drops a field over its
- * bound and keeps the rest of the report. The stored count columns of
- * `onedrive_device_state` (`ONEDRIVE_STATE_COUNT_SQL` below, added by migration
- * `2027-02-19-170000-onedrive-device-state-counts.sql`) use the same entry bounds: a folder map or a list stored with more entries
- * than its bound (a row written before the heartbeat applied them) counts as
- * NULL, which the device list reads as blank.
+ * Ingest (`routes/agents/schemas.ts`): a folder map or list over its bound
+ * (entries, or a string in it over its length) is stored as JSON `null`:
+ * unknown. It replaces what the row held for that field, and the rest of the
+ * report is stored. A version over its length is stored as no version.
  *
- * What shipped agents send (`agent/internal/onedrivehelper`, `readDeviceState`):
- * - the folder map: exactly three folders (Desktop, Documents, Pictures), each
- *   `redirected`, `not_redirected` or `unknown`;
- * - entitled libraries: the ids of the policy's libraries the agent applies,
- *   deduplicated, so at most the 100 libraries a OneDrive policy holds;
- * - drift entries: at most one per applied library, so at most 100, each
- *   `{ libraryId, displayName, reason }`;
- * - mounted libraries: the union of every signed-in business account's synced
- *   folders over all sessions, policy libraries and the user's own alike.
+ * Stored counts (`ONEDRIVE_STATE_COUNT_SQL`, generated columns added by
+ * migration `2027-02-19-170000-onedrive-device-state-counts.sql`): each is the
+ * exact entry count of its map or list, NULL when the stored value is JSON
+ * `null` (unknown), and 0 for any other value that is not an object (the map)
+ * or an array (a list). No bound is applied to a stored count: a row written
+ * before the heartbeat applied these bounds reads its true count.
  *
- * The bounds stay well above that, so no shipped agent's report is dropped.
- * A change to an entry bound needs a new migration for the stored counts
- * (`onedriveStateBounds.test.ts` pins the migration to `ONEDRIVE_STATE_COUNT_SQL`).
+ * What shipped agents send (`agent/internal/onedrivehelper`: `Apply`,
+ * `readDeviceState`, `ComputeDrift`):
+ * - the folder map: read from the first signed-in session only, exactly three
+ *   folders (Desktop, Documents, Pictures), each `redirected`,
+ *   `not_redirected` or `unknown`;
+ * - entitled libraries: the ids of the policy libraries applied in any
+ *   session, deduplicated across sessions, so at most the 100 libraries a
+ *   OneDrive policy holds, however many sessions are active;
+ * - drift entries: at most one per applied library (deduplicated the same
+ *   way), so at most 100, each `{ libraryId, displayName, reason }`;
+ * - mounted libraries: the union, over every active session, of the synced
+ *   folder paths of that session's primary business account, with no cap.
+ *   Worst case: 200 concurrent sessions on one multi-session host × 50 synced
+ *   folders per account = 10,000 paths; the bound doubles that.
  */
 
 /** Folders of the Known Folder Move map. Agents send three. */
@@ -31,9 +38,9 @@ export const ONEDRIVE_KFM_FOLDER_NAME_MAX = 256;
 /** Length of a folder's state. Agents send `redirected`, `not_redirected`, `unknown`. */
 export const ONEDRIVE_KFM_STATE_MAX = 64;
 
-/** Mounted libraries (synced folders). */
-export const ONEDRIVE_MOUNTED_LIBRARIES_MAX = 1000;
-/** Entitled libraries. A policy holds at most 100. */
+/** Mounted libraries: 200 sessions × 50 synced folders = 10,000, doubled. */
+export const ONEDRIVE_MOUNTED_LIBRARIES_MAX = 20_000;
+/** Entitled libraries. Deduplicated across sessions; a policy holds at most 100. */
 export const ONEDRIVE_ENTITLED_LIBRARIES_MAX = 1000;
 /** Drift entries. At most one per applied library, so at most 100. */
 export const ONEDRIVE_DRIFT_ENTRIES_MAX = 1000;
@@ -48,26 +55,26 @@ export const ONEDRIVE_DRIFT_KEY_MAX = 64;
 /** Length of a drift entry's value (a library id holds at most 1024, a display name 255). */
 export const ONEDRIVE_DRIFT_VALUE_MAX = 1024;
 
-/** The entries of the folder map, as a JSON array (empty for anything that is not an object). */
+/** The values of the folder map, as a JSON array (empty for anything that is not an object). */
 const KFM_VALUES = "jsonb_path_query_array(kfm_folder_states, 'strict $.*', '{}', true)";
+/** The map's values that are `"redirected"`. */
+const KFM_REDIRECTED = "jsonb_path_query_array(kfm_folder_states, 'strict $.* ? (@ == \"redirected\")', '{}', true)";
 
-/** A list's length; 0 for anything that is not an array, NULL over `max`. */
-const listCount = (column: string, max: number): string =>
-  `CASE WHEN jsonb_typeof(${column}) <> 'array' THEN 0 WHEN jsonb_array_length(${column}) <= ${max} THEN jsonb_array_length(${column}) END`;
+/** A list's exact length; NULL for JSON null (unknown), 0 for anything else that is not an array. */
+const listCount = (column: string): string =>
+  `CASE jsonb_typeof(${column}) WHEN 'array' THEN jsonb_array_length(${column}) WHEN 'null' THEN NULL ELSE 0 END`;
 
 /**
  * The expression of each stored count column of `onedrive_device_state`
  * (`GENERATED ALWAYS AS (...) STORED`). Postgres computes them when a row is
- * written, so a reader of a count never reads the JSON. Over its entry bound a
- * count is NULL.
+ * written, so a reader of a count never reads the JSON.
  */
 export const ONEDRIVE_STATE_COUNT_SQL = {
   kfm_folder_count:
-    `CASE WHEN jsonb_array_length(${KFM_VALUES}) <= ${ONEDRIVE_KFM_FOLDERS_MAX} THEN jsonb_array_length(${KFM_VALUES}) END`,
+    `CASE jsonb_typeof(kfm_folder_states) WHEN 'null' THEN NULL ELSE jsonb_array_length(${KFM_VALUES}) END`,
   kfm_redirected_count:
-    `CASE WHEN jsonb_array_length(${KFM_VALUES}) <= ${ONEDRIVE_KFM_FOLDERS_MAX} `
-    + `THEN jsonb_array_length(jsonb_path_query_array(kfm_folder_states, 'strict $.* ? (@ == "redirected")', '{}', true)) END`,
-  mounted_library_count: listCount('mounted_libraries', ONEDRIVE_MOUNTED_LIBRARIES_MAX),
-  entitled_library_count: listCount('entitled_libraries', ONEDRIVE_ENTITLED_LIBRARIES_MAX),
-  drift_entry_count: listCount('drift_entries', ONEDRIVE_DRIFT_ENTRIES_MAX),
+    `CASE jsonb_typeof(kfm_folder_states) WHEN 'null' THEN NULL ELSE jsonb_array_length(${KFM_REDIRECTED}) END`,
+  mounted_library_count: listCount('mounted_libraries'),
+  entitled_library_count: listCount('entitled_libraries'),
+  drift_entry_count: listCount('drift_entries'),
 } as const;

@@ -171,6 +171,27 @@ describe('OneDriveFleetPage', () => {
     expect(within(desktop).getByTestId('onedrive-fleet-row-d5')).not.toHaveTextContent('redirected');
   });
 
+  it('reads maps and lists the server stored as unknown (null) as a dash and not protected', async () => {
+    const unknown: OneDriveFleetRow = {
+      ...DEVICES[0],
+      deviceId: 'd6',
+      hostname: 'foxtrot',
+      kfmFolderStates: null,
+      mountedLibraries: null,
+      entitledLibraries: null,
+      driftEntries: null,
+    };
+    vi.mocked(api.fetchOneDriveFleetState).mockResolvedValue({ devices: [...DEVICES, unknown], stats: STATS });
+    render(<OneDriveFleetPage />);
+    const desktop = await screen.findByTestId('responsive-table-desktop');
+
+    const row = within(desktop).getByTestId('onedrive-fleet-row-d6');
+    expect(row).not.toHaveTextContent('redirected');
+    expect(within(desktop).getByTestId('onedrive-fleet-mounted-d6')).toHaveTextContent('—');
+    expect(within(desktop).getByTestId('onedrive-fleet-entitled-d6')).toHaveTextContent('—');
+    expect(within(desktop).getByTestId('onedrive-fleet-drift-d6')).toHaveTextContent('—');
+  });
+
   it('renders the drift count in amber for a drifting device', async () => {
     render(<OneDriveFleetPage />);
     const desktop = await screen.findByTestId('responsive-table-desktop');

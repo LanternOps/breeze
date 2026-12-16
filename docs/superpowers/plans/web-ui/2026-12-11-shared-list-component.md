@@ -1721,10 +1721,12 @@ table. Order and treatment (amended 2026-12-12, #13867):
    `2027-02-19-170000-onedrive-device-state-counts.sql`, expressions in
    `db/schema/onedriveStateBounds.ts`), computed when the row is written: no value, sort or filter
    reads the stored JSON, so a device's work does not depend on what it stored, compressed or not.
-   A count is NULL (blank) over the entry bound the heartbeat applies (64 folders; 1000 mounted,
-   entitled or drift entries), which only a row stored before the bound can reach. The heartbeat
-   (`routes/agents/schemas.ts`) caps each list and map by entries and each string by length; a field
-   over its bound is stored empty and the rest of the report is kept. Sort keys (`candidateSortKeys`,
+   Counts are exact, with no bound inside them: a row stored before the heartbeat's bounds reads
+   its true count. The heartbeat (`routes/agents/schemas.ts`) caps each list and map by entries
+   (64 folders; 20,000 mounted, from the agent's union over every session's synced folders; 1000
+   entitled or drift entries, deduplicated per device by the agent) and each string by length; a
+   field over its bound is stored as JSON null (unknown), replacing the previous value, and the rest
+   of the report is kept. A JSON null reads as a NULL (blank) count; any other unexpected type as 0. Sort keys (`candidateSortKeys`,
    one join of `list_candidates` to the state rows; blanks last): `onedrive.signedIn`,
    `filesOnDemandOn`, `kfmRedirected`, `mountedCount`, `entitledCount`, `driftCount`,
    `lastReportedAt`. Filter fields (a blank matches no comparison): `onedrive.reported`, `signedIn`,

@@ -676,8 +676,8 @@ describe('heartbeatSchema — onedriveDeviceState signedInUpns bounds', () => {
 });
 
 // Each list, map and string of onedriveDeviceState is bounded: a field over its
-// bound degrades alone (the field is empty), and the rest of the state block
-// is kept. A report at every bound keeps everything.
+// bound degrades alone (a map or list to null, stored as unknown; the version to
+// none), and the rest of the state block is kept. A report at every bound keeps everything.
 describe('heartbeatSchema — onedriveDeviceState field bounds', () => {
   const minimal = { status: 'ok' as const, agentVersion: '0.65.15' };
   const folders = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`F${i}`, 'redirected']));
@@ -711,7 +711,7 @@ describe('heartbeatSchema — onedriveDeviceState field bounds', () => {
     const atBound = {
       oneDriveVersion: 'v'.repeat(64),
       kfmFolderStates: { ...folders(63), ['n'.repeat(256)]: 's'.repeat(64) },
-      mountedLibraries: [...strings(999), 'm'.repeat(1024)],
+      mountedLibraries: [...strings(19_999), 'm'.repeat(1024)],
       entitledLibraries: [...strings(999), 'e'.repeat(1024)],
       driftEntries: [
         ...drift(999),
@@ -723,21 +723,21 @@ describe('heartbeatSchema — onedriveDeviceState field bounds', () => {
 
   const oversized: Array<[keyof State, unknown, unknown]> = [
     ['oneDriveVersion', 'v'.repeat(65), undefined],
-    ['kfmFolderStates', folders(65), {}],
-    ['kfmFolderStates', { Desktop: 's'.repeat(65) }, {}],
-    ['kfmFolderStates', { ['n'.repeat(257)]: 'redirected' }, {}],
-    ['kfmFolderStates', ['Desktop'], {}],
-    ['mountedLibraries', strings(1001), []],
-    ['mountedLibraries', ['m'.repeat(1025)], []],
-    ['entitledLibraries', strings(1001), []],
-    ['entitledLibraries', ['e'.repeat(1025)], []],
-    ['driftEntries', drift(1001), []],
-    ['driftEntries', [{ libraryId: 'l'.repeat(1025) }], []],
-    ['driftEntries', [{ ['k'.repeat(65)]: 'x' }], []],
-    ['driftEntries', [Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, 'x']))], []],
-    ['driftEntries', [{ libraryId: { nested: 'x'.repeat(10_000) } }], []],
+    ['kfmFolderStates', folders(65), null],
+    ['kfmFolderStates', { Desktop: 's'.repeat(65) }, null],
+    ['kfmFolderStates', { ['n'.repeat(257)]: 'redirected' }, null],
+    ['kfmFolderStates', ['Desktop'], null],
+    ['mountedLibraries', strings(20_001), null],
+    ['mountedLibraries', ['m'.repeat(1025)], null],
+    ['entitledLibraries', strings(1001), null],
+    ['entitledLibraries', ['e'.repeat(1025)], null],
+    ['driftEntries', drift(1001), null],
+    ['driftEntries', [{ libraryId: 'l'.repeat(1025) }], null],
+    ['driftEntries', [{ ['k'.repeat(65)]: 'x' }], null],
+    ['driftEntries', [Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, 'x']))], null],
+    ['driftEntries', [{ libraryId: { nested: 'x'.repeat(10_000) } }], null],
   ];
-  it.each(oversized)('%s over its bound is dropped alone; the rest of the report is kept', (field, value, dropped) => {
+  it.each(oversized)('%s over its bound is dropped alone (a map or list as null: unknown); the rest of the report is kept', (field, value, dropped) => {
     const state = parse({ [field]: value });
     expect(state[field]).toEqual(dropped);
     const { kept, expected } = rest(state, field);

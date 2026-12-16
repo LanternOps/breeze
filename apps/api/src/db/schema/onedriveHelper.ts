@@ -70,9 +70,10 @@ export const onedriveDeviceState = pgTable('onedrive_device_state', {
   driftEntries: jsonb('drift_entries').notNull().default([]),
   lastReportedAt: timestamp('last_reported_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-  // Counts of the folder map and the lists, computed by Postgres when the row is
-  // written: NULL over the entry bounds the heartbeat applies, 0 for a value of
-  // the wrong JSON type (onedriveStateBounds.ts).
+  // Exact counts of the folder map and the lists, computed by Postgres when the
+  // row is written: NULL when the value is JSON null (stored by the heartbeat
+  // for a field over its bound: unknown), 0 for any other wrong JSON type
+  // (onedriveStateBounds.ts). The four JSON columns above hold JSON null then.
   kfmFolderCount: integer('kfm_folder_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_folder_count)),
   kfmRedirectedCount: integer('kfm_redirected_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_redirected_count)),
   mountedLibraryCount: integer('mounted_library_count').generatedAlwaysAs(sql.raw(ONEDRIVE_STATE_COUNT_SQL.mounted_library_count)),

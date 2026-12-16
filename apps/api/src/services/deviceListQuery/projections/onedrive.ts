@@ -38,10 +38,10 @@
  * the state row that Postgres computes when the row is written
  * (`ONEDRIVE_STATE_COUNT_SQL`, `db/schema/onedriveStateBounds.ts`), so a value,
  * a sort and a filter read the same few integers of every device however much
- * JSON it stored. A count is NULL when its map or list holds more entries than
- * the heartbeat accepts (only a row stored before the heartbeat applied the
- * bounds can): the value is then blank on a device that did report, the same in
- * the column, every sort and every filter.
+ * JSON it stored. A count is the exact entry count; it is NULL when the
+ * heartbeat stored that field as unknown (over its bound): the value is then
+ * blank on a device that did report, the same in the column, every sort and
+ * every filter.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -88,7 +88,7 @@ const inRead = (alias: string): Source => (column) => sql.raw(`${alias}.${column
 
 type ValueName = Exclude<keyof DeviceListOneDriveProjection, 'reported'>;
 
-/** Each value of a state row. A count is NULL over its entry bound; every other value but the version is non-null on a row. */
+/** Each value of a state row. A count is NULL when its field was stored as unknown; every other value but the version is non-null on a row. */
 const VALUES: Readonly<Record<ValueName, (from: Source) => SQL>> = {
   signedIn: (from) => from('signed_in'),
   filesOnDemandOn: (from) => from('files_on_demand_on'),
@@ -182,7 +182,7 @@ function booleanField(name: 'signedIn' | 'filesOnDemandOn'): DeviceListProjectio
   };
 }
 
-/** A condition on the shared read; a device with no state, or with the value over its size limit, reads NULL there and never matches. */
+/** A condition on the shared read; a device with no state, or with the field stored as unknown, reads NULL there and never matches. */
 const onFilterRow = (condition: SQL): SQL => sql`(${condition}) IS TRUE`;
 
 const kfmProtectedField: DeviceListProjectionFilterField = {

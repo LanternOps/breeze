@@ -88,9 +88,11 @@ export interface DeviceListQuarantineProjection {
  * The `onedrive` projection takes no args. A device with no reported state has
  * `reported: false` and every other field null.
  *
- * A device that did report can also have a null count: a folder map of more
- * than 64 folders, or a library or drift list of more than 1000 entries (more
- * than the agent's heartbeat is accepted with) counts as null.
+ * A device that did report can also have a null count (and then a null
+ * `kfmProtected`): the heartbeat stores a folder map or list that is over its
+ * bound (more than 64 folders, 20,000 mounted libraries, 1000 entitled
+ * libraries or 1000 drift entries, or an over-long string in it) as unknown.
+ * Otherwise every count is the exact number of entries stored.
  */
 export interface DeviceListOneDriveProjection {
   /** The device has reported a OneDrive state. */
@@ -98,17 +100,17 @@ export interface DeviceListOneDriveProjection {
   signedIn: boolean | null;
   filesOnDemandOn: boolean | null;
   oneDriveVersion: string | null;
-  /** Known Folder Move folders the device reports; null over 64. */
+  /** Known Folder Move folders the device reports; null when unknown. */
   kfmFolders: number | null;
   /** Of those, the folders reported as redirected. */
   kfmRedirected: number | null;
   /** At least one folder reported and every one redirected. */
   kfmProtected: boolean | null;
-  /** Libraries mounted on the device; null over 1000. */
+  /** Libraries mounted on the device; null when unknown. */
   mountedCount: number | null;
-  /** Libraries the device's user is entitled to; null over 1000. */
+  /** Libraries the device's user is entitled to; null when unknown. */
   entitledCount: number | null;
-  /** Mount drift entries; null over 1000. */
+  /** Mount drift entries; null when unknown. */
   driftCount: number | null;
   /** When the state was last reported (ISO 8601, UTC). */
   lastReportedAt: string | null;

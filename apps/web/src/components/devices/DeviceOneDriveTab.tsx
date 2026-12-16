@@ -161,7 +161,8 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
         <h3 className="text-sm font-semibold">Known Folder Move</h3>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {KFM_FOLDERS.map((folder) => {
-            const stateVal = state.kfmFolderStates[folder] ?? 'unknown';
+            // An unknown map (null: over what the server stores) shows every folder as unknown.
+            const stateVal = state.kfmFolderStates?.[folder] ?? 'unknown';
             const badge = KFM_BADGES[stateVal] ?? KFM_BADGES.unknown;
             return (
               <div key={folder} className="rounded-md border bg-card px-3 py-2">
@@ -182,7 +183,9 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">Entitled libraries</h3>
-          {state.entitledLibraries.length === 0 ? (
+          {state.entitledLibraries === null ? (
+            <p data-testid="onedrive-entitled-unknown" className="text-sm text-muted-foreground">Unknown: the device reported more than is stored.</p>
+          ) : state.entitledLibraries.length === 0 ? (
             <p className="text-sm text-muted-foreground">None entitled.</p>
           ) : (
             <ul className="space-y-1">
@@ -202,7 +205,9 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
 
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">Mounted paths</h3>
-          {state.mountedLibraries.length === 0 ? (
+          {state.mountedLibraries === null ? (
+            <p data-testid="onedrive-mounted-unknown" className="text-sm text-muted-foreground">Unknown: the device reported more than is stored.</p>
+          ) : state.mountedLibraries.length === 0 ? (
             <p className="text-sm text-muted-foreground">None mounted.</p>
           ) : (
             <ul className="space-y-1">
@@ -221,7 +226,13 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
       </section>
 
       {/* Drift */}
-      {state.driftEntries.length > 0 && (
+      {state.driftEntries === null && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Drift</h3>
+          <p data-testid="onedrive-drift-unknown" className="text-sm text-muted-foreground">Unknown: the device reported more than is stored.</p>
+        </section>
+      )}
+      {state.driftEntries !== null && state.driftEntries.length > 0 && (
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Drift</h3>
           <div className="space-y-1">
