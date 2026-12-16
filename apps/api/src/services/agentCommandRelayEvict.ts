@@ -15,6 +15,15 @@
  *      carries the lease's `connectionToken` (`disconnectAgentConnection`), so
  *      an eviction never closes a newer connection that replaced the one the
  *      producer saw.
+ *   4. Fan-out to every live API process (#13656 W2c): one pub/sub message on
+ *      {@link AGENT_DISCONNECT_CHANNEL}, for every request, whether or not
+ *      step 1 closed it. With more than one API process an agent can hold a
+ *      socket on a process the lease does not name (a superseded socket that
+ *      has not noticed yet), so a local close or the lease owner's close does
+ *      not prove the agent is gone everywhere. Each receiver closes its own
+ *      sockets for those agents, unfenced like step 1. At-most-once and never
+ *      awaited by anyone beyond a short publish bound: a receiver that misses
+ *      it still meets the credential and org re-checks on its socket.
  *
  * Every entry gets its own typed {@link EvictOutcome}; callers audit it.
  * Nothing secret travels, so the job is not sealed. The job deliberately has
@@ -31,8 +40,11 @@
  * relay, it refuses to wait on Redis inside a held context (#1105).
  */
 import { randomUUID } from 'crypto';
+import type { Redis } from 'ioredis';
 import { hasDbAccessContext } from '../db';
 import { captureException } from './sentry';
+import { getRedis } from './redis';
+import { INSTANCE_ID } from './instanceIdentity';
 import { readAgentPresenceBatch, type AgentPresenceLease } from './agentPresence';
 import {
   agentCommandRelayQueueName,
@@ -41,12 +53,18 @@ import {
   getAgentCommandRelayQueue,
   isRelayShardLive,
   logRelayDispatchIssue,
+  logRelayRedisFailure,
   pollRelayAck,
   RELAY_DELIVERY_DEADLINE_MS,
   RELAY_TRANSPORT_DEADLINE_MS,
   TRANSPORT_DEADLINE,
   writeRelayAckPayload,
 } from './agentCommandRelay';
+import {
+  recordAgentRoutingDisconnectReceived,
+  recordAgentRoutingFanout,
+  type AgentRoutingFanoutResult,
+} from './agentRoutingMetrics';
 
 /**
  * Close codes an eviction may use: 4001 credential/tenant cutoff, 4040 org
@@ -266,20 +284,37 @@ async function evictUnguarded(
     else if (result === 'close-failed') outcomes.set(request.agentId, { status: 'close_failed', via: 'local' });
     else remote.push(request);
   }
-  if (remote.length === 0) return;
 
-  // 2. The relay waits on Redis; inside a held DB context that would pin a
-  // pooled connection idle-in-transaction (#1105). Refuse: nothing is read or
-  // enqueued. Callers evict post-commit.
-  const answerRemote = (outcome: EvictOutcome) => {
-    for (const request of remote) outcomes.set(request.agentId, outcome);
-  };
+  // 2. The relay and the fan-out wait on Redis; inside a held DB context that
+  // would pin a pooled connection idle-in-transaction (#1105). Refuse: nothing
+  // is read, enqueued or published. Callers evict post-commit.
   if (hasDbAccessContext()) {
-    logRelayDispatchIssue('eviction refused inside a held DB context', `${remote.length} remote agent(s)`);
-    answerRemote({ status: 'unavailable', reason: 'held_db_context' });
+    logRelayDispatchIssue(
+      'eviction refused inside a held DB context',
+      `${remote.length} remote agent(s); the fan-out to other processes was skipped`,
+    );
+    for (const request of remote) outcomes.set(request.agentId, { status: 'unavailable', reason: 'held_db_context' });
     return;
   }
 
+  // 3. The fan-out (step 4 of the module header) carries every request, the
+  // ones closed here included, beside the lease-routed relay of the rest. It
+  // changes no outcome: each stays the local close's or the relay's answer.
+  await Promise.all([
+    broadcastAgentDisconnect(valid),
+    remote.length > 0 ? evictRemote(remote, awaitAck, outcomes, issued) : Promise.resolve(),
+  ]);
+}
+
+async function evictRemote(
+  remote: readonly EvictRequest[],
+  awaitAck: boolean,
+  outcomes: Map<string, EvictOutcome | null>,
+  issued: Set<string>,
+): Promise<void> {
+  const answerRemote = (outcome: EvictOutcome) => {
+    for (const request of remote) outcomes.set(request.agentId, outcome);
+  };
   const deadlineAt = Date.now() + RELAY_TRANSPORT_DEADLINE_MS;
   let leases: Map<string, AgentPresenceLease | null> | typeof TRANSPORT_DEADLINE;
   try {
@@ -295,7 +330,7 @@ async function evictUnguarded(
     return;
   }
 
-  // 3. Group by the instance each lease names.
+  // 4. Group by the instance each lease names.
   const byInstance = new Map<string, RemoteEntry[]>();
   for (const request of remote) {
     const lease = leases.get(request.agentId);
@@ -421,4 +456,179 @@ async function enqueueEvictJob(
   }
   const mapped = outcomesFromAck(ack, entries.map((e) => e.agentId));
   for (const [agentId, outcome] of mapped) outcomes.set(agentId, outcome);
+}
+
+// ---------------------------------------------------------------------------
+// Fan-out to every live API process (#13656 W2c)
+// ---------------------------------------------------------------------------
+
+/** Every socket-owning process subscribes (see {@link startAgentDisconnectSubscriber}). */
+export const AGENT_DISCONNECT_CHANNEL = 'breeze:agent-routing:disconnect';
+/** A publish that has not settled by then is counted `timeout`; no caller waits longer. */
+export const AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS = 1_000;
+export const AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS = 1_000;
+
+/** One close code and reason for up to {@link RELAY_EVICT_MAX_ENTRIES} agents. Ids only: nothing secret. */
+interface AgentDisconnectBroadcast {
+  v: 1;
+  origin: string;
+  code: AgentEvictCloseCode;
+  reason: string;
+  agentIds: string[];
+}
+
+export type DisconnectBroadcastOutcome = AgentRoutingFanoutResult;
+
+function parseAgentDisconnectBroadcast(raw: string): AgentDisconnectBroadcast | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const m = parsed as Partial<AgentDisconnectBroadcast>;
+  if (m.v !== 1 || typeof m.origin !== 'string' || m.origin.length === 0) return null;
+  if (!Array.isArray(m.agentIds) || m.agentIds.length === 0 || m.agentIds.length > RELAY_EVICT_MAX_ENTRIES) return null;
+  // The code and reason are checked by the same rule as an eviction request.
+  if (!m.agentIds.every((agentId) => isValidEvictRequest({ agentId, code: m.code, reason: m.reason }))) return null;
+  return m as AgentDisconnectBroadcast;
+}
+
+function sharedRedis(): Redis | null {
+  try {
+    return getRedis();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ask every other API process to close its sockets for these agents. Never
+ * rejects; waits at most {@link AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS}. One
+ * PUBLISH per distinct (code, reason) per {@link RELAY_EVICT_MAX_ENTRIES}
+ * agents. Invalid requests are dropped. This process ignores its own message:
+ * the caller has closed (or is closing) its sockets here already.
+ */
+export async function broadcastAgentDisconnect(requests: readonly EvictRequest[]): Promise<DisconnectBroadcastOutcome> {
+  const groups = new Map<string, { code: AgentEvictCloseCode; reason: string; agentIds: Set<string> }>();
+  for (const request of requests) {
+    if (!isValidEvictRequest(request)) continue;
+    const key = `${request.code}\n${request.reason}`;
+    const group = groups.get(key) ?? { code: request.code, reason: request.reason, agentIds: new Set<string>() };
+    group.agentIds.add(request.agentId);
+    groups.set(key, group);
+  }
+  if (groups.size === 0) return 'published';
+
+  const finish = (result: DisconnectBroadcastOutcome, detail?: unknown): DisconnectBroadcastOutcome => {
+    recordAgentRoutingFanout('disconnect_broadcast', result);
+    if (result === 'failed' || result === 'timeout') {
+      logRelayDispatchIssue(`agent disconnect fan-out ${result}; sockets on other processes stay open until their re-check`, detail);
+    }
+    return result;
+  };
+
+  const redis = sharedRedis();
+  if (!redis || typeof redis.publish !== 'function') return finish('unavailable');
+
+  const messages: string[] = [];
+  for (const { code, reason, agentIds } of groups.values()) {
+    const ids = [...agentIds];
+    for (let i = 0; i < ids.length; i += RELAY_EVICT_MAX_ENTRIES) {
+      const message: AgentDisconnectBroadcast = {
+        v: 1, origin: INSTANCE_ID, code, reason, agentIds: ids.slice(i, i + RELAY_EVICT_MAX_ENTRIES),
+      };
+      messages.push(JSON.stringify(message));
+    }
+  }
+  try {
+    const sent = await beforeTransportDeadline(
+      Promise.all(messages.map((message) => redis.publish(AGENT_DISCONNECT_CHANNEL, message))),
+      Date.now() + AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS,
+    );
+    if (sent === TRANSPORT_DEADLINE) return finish('timeout', `${messages.length} message(s)`);
+    return finish('published');
+  } catch (err) {
+    return finish('failed', err);
+  }
+}
+
+/**
+ * Apply one fan-out message on this process. Exported for the tests and the
+ * subscriber; answers how many local sockets it closed.
+ */
+export async function handleAgentDisconnectBroadcast(raw: string): Promise<number> {
+  const message = parseAgentDisconnectBroadcast(raw);
+  if (!message) {
+    recordAgentRoutingDisconnectReceived('malformed');
+    return 0;
+  }
+  if (message.origin === INSTANCE_ID) {
+    recordAgentRoutingDisconnectReceived('self');
+    return 0;
+  }
+  recordAgentRoutingDisconnectReceived('applied');
+  const local = await closeLocalAgentSockets(
+    message.agentIds.map((agentId) => ({ agentId, code: message.code, reason: message.reason })),
+  );
+  let closed = 0;
+  for (const result of local?.values() ?? []) if (result === 'closed') closed += 1;
+  return closed;
+}
+
+let disconnectSubscriber: Redis | null = null;
+
+/**
+ * Subscribe this process to {@link AGENT_DISCONNECT_CHANNEL}. Started with the
+ * relay consumer, so exactly the processes that may own sockets subscribe.
+ * Never rejects; waits at most {@link AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS}.
+ * After a timeout the subscriber is kept and the SUBSCRIBE lands when Redis
+ * answers; ioredis re-subscribes on its own after a reconnect. Messages sent
+ * while it is away are lost (the header's at-most-once).
+ */
+export async function startAgentDisconnectSubscriber(): Promise<'subscribed' | 'unavailable' | 'timeout' | 'failed'> {
+  if (disconnectSubscriber) return 'subscribed';
+  const redis = sharedRedis();
+  if (!redis || typeof redis.duplicate !== 'function') return 'unavailable';
+  const subscriber = redis.duplicate({
+    connectionName: 'breeze:agent-routing:disconnect',
+    // A subscriber waits on Redis indefinitely by design.
+    commandTimeout: undefined,
+  });
+  disconnectSubscriber = subscriber;
+  subscriber.on('message', (channel: string, message: string) => {
+    if (channel !== AGENT_DISCONNECT_CHANNEL) return;
+    void handleAgentDisconnectBroadcast(message).catch((err) => {
+      logRelayDispatchIssue('agent disconnect fan-out message could not be applied', err);
+    });
+  });
+  subscriber.on('error', (err: Error) => logRelayRedisFailure('agent disconnect subscriber', err));
+  try {
+    const subscribed = await beforeTransportDeadline(
+      subscriber.subscribe(AGENT_DISCONNECT_CHANNEL),
+      Date.now() + AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS,
+    );
+    if (subscribed === TRANSPORT_DEADLINE) {
+      logRelayRedisFailure('agent disconnect subscribe (still pending)', 'timed out');
+      return 'timeout';
+    }
+    return 'subscribed';
+  } catch (err) {
+    logRelayRedisFailure('agent disconnect subscribe', err);
+    if (disconnectSubscriber === subscriber) disconnectSubscriber = null;
+    subscriber.disconnect();
+    return 'failed';
+  }
+}
+
+export async function stopAgentDisconnectSubscriber(): Promise<void> {
+  const subscriber = disconnectSubscriber;
+  disconnectSubscriber = null;
+  if (!subscriber) return;
+  try {
+    await subscriber.quit();
+  } catch {
+    subscriber.disconnect();
+  }
 }
