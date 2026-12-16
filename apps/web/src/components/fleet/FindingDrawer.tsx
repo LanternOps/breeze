@@ -13,6 +13,7 @@ import {
   RUN_STATUS_CHIP_CLASSES, RUN_STATUS_LABEL_KEYS, STATUS_CHIP_CLASSES, STATUS_LABEL_KEYS,
 } from './findingLabels';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { FindingMembersList } from './FindingMembersList';
 
 /** Evidence blobs are producer-authored JSON of unbounded shape; render them
  *  preformatted and capped rather than trying to pretty-print every variant. */
@@ -42,7 +43,10 @@ export default function FindingDrawer({
 }: FindingDrawerProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [finding, setFinding] = useState<FleetFindingDetail | null>(null);
+  const [loadedFinding, setFinding] = useState<FleetFindingDetail | null>(null);
+  // Another finding's details (and its members list) never show under this id
+  // while this one loads; the lifecycle buttons act on `findingId`.
+  const finding = loadedFinding?.id === findingId ? loadedFinding : null;
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<FleetFindingLifecycleAction | null>(null);
@@ -279,48 +283,7 @@ export default function FindingDrawer({
                 <h3 className="mb-2 text-sm font-semibold">
                   {t('longTail.fleet.FindingDrawer.membersHeading')}
                 </h3>
-                {finding.members.length === 0 ? (
-                  <p className="text-sm text-muted-foreground" data-testid="finding-members-empty">
-                    {t('longTail.fleet.FindingDrawer.membersEmpty')}
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto rounded-md border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/50 text-xs text-muted-foreground">
-                        <tr>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.device')}
-                          </th>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.source')}
-                          </th>
-                          <th className="p-2 text-left font-medium">
-                            {t('longTail.fleet.FindingDrawer.table.lastSeen')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {finding.members.map((m) => (
-                          <tr key={m.deviceId} data-testid={`finding-member-${m.deviceId}`}>
-                            <td className="p-2">
-                              <a
-                                href={`/devices/${m.deviceId}`}
-                                data-testid={`finding-member-link-${m.deviceId}`}
-                                className="text-primary hover:underline"
-                              >
-                                {m.displayName || m.hostname}
-                              </a>
-                            </td>
-                            <td className="p-2 text-muted-foreground">{m.sourceKind}</td>
-                            <td className="p-2 text-muted-foreground">
-                              {formatRelativeTime(new Date(m.lastSeenAt))}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <FindingMembersList findingId={finding.id} orgId={finding.orgId} />
               </section>
 
               <section>

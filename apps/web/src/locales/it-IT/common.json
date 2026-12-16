@@ -2295,9 +2295,8 @@
         "membersHeading": "Dispositivi interessati",
         "membersEmpty": "Nessun dispositivo registrato per questa rilevazione.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origine",
-          "lastSeen": "Vista l'ultima volta"
+          "memberLastSeen": "Vista l'ultima volta nella rilevazione"
         },
         "runsHeading": "Cronologia delle correzioni",
         "runsEmpty": "Nessuna correzione è ancora stata eseguita per questa rilevazione.",

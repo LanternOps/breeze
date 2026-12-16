@@ -2295,9 +2295,8 @@
         "membersHeading": "Appareils touchés",
         "membersEmpty": "Aucun appareil n'est enregistré pour ce constat.",
         "table": {
-          "device": "Appareil",
           "source": "Provenance",
-          "lastSeen": "Dernière détection"
+          "memberLastSeen": "Dernière détection dans le constat"
         },
         "runsHeading": "Historique des correctifs",
         "runsEmpty": "Aucun correctif n'a encore été exécuté pour ce constat.",
