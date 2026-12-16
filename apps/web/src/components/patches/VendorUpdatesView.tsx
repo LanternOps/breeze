@@ -197,7 +197,9 @@ export default function VendorUpdatesView() {
     if (current.done && !current.reread && current.leftToWorker === 0) reread();
   }, [reread]);
 
-  // --- Row action: the device's own vendor updates, on its Patches tab.
+  // --- Row action: the device's own vendor updates, on its Patches tab. In the
+  // row menu, as on the Compliance tab: inline, its three words wrapped the
+  // button and widened the sticky actions column over the last data column.
   const pageActions = useMemo<DeviceAction[]>(() => {
     const isAgent = (row: DeviceRow) => row.class === 'agent';
     const rowOf = (targets: ActionTargets<DeviceListQuery>) =>
@@ -209,7 +211,6 @@ export default function VendorUpdatesView() {
         appliesTo: () => true,
         visibleFor: isAgent,
         surfaces: ['row'],
-        primary: true,
         run: async (targets) => {
           const row = rowOf(targets);
           if (row && isAgent(row)) await navigateTo(`/devices/${row.id}#patches`);

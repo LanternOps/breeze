@@ -182,12 +182,28 @@ describe('VendorUpdatesView on the shared device list', () => {
     expect(screen.queryByTestId(`vendor-updates-${uuid(7)}-state`)).toBeNull();
   });
 
-  it('View opens the device on its Patches tab, where its vendor updates are', async () => {
+  it('View vendor updates, in the row menu, opens the device on its Patches tab', async () => {
     serve();
     render(<VendorUpdatesView />);
     await table();
-    fireEvent.click(screen.getAllByTestId(`${LIST}-inline-view-vendor-updates-agent:${uuid(1)}`)[0]);
+    fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(1)}`)[0]);
+    const item = await screen.findByTestId(`${LIST}-action-view-vendor-updates-agent:${uuid(1)}`);
+    expect(item).toHaveTextContent('View vendor updates');
+    fireEvent.click(item);
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(1)}#patches`));
+  });
+
+  it('keeps the row narrow: no inline action button, and the state and dates never wrap', async () => {
+    serve({ rows: () => [device(1, { lastSuccessAt: '2027-02-19T02:00:00.000Z' })] });
+    render(<VendorUpdatesView />);
+    const t = await table();
+    const row = within(t).getByText('host-1').closest('tr')!;
+    // The three-word action lives in the row menu (an icon button with an accessible name), as on the Compliance tab.
+    expect(within(row).queryByTestId(`${LIST}-inline-view-vendor-updates-agent:${uuid(1)}`)).toBeNull();
+    expect(within(row).getByTestId(`${LIST}-menu-agent:${uuid(1)}`)).toHaveAccessibleName(/host-1/);
+    for (const cell of ['state', 'last-run', 'last-success']) {
+      expect(within(row).getByTestId(`vendor-updates-${uuid(1)}-${cell}`)).toHaveClass('whitespace-nowrap');
+    }
   });
 
   it('says so when nothing matches', async () => {
