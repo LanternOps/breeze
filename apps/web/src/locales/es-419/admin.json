@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Nombre de host",
+        "agentId": "ID del agente",
         "os": "OS",
         "quarantinedAt": "En cuarentena en",
         "reason": "Razón",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "¿Está seguro de que desea negarlo?",
         "descriptionSuffix": "Esto desmantelará permanentemente el dispositivo y revocará su certificado. El agente dejará de informar y el dispositivo ya no será administrado.",
         "cancel": "Cancelar",
-        "denying": "Negando...",
         "confirm": "Denegar y desmantelar"
       }
     },

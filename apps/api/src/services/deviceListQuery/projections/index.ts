@@ -18,6 +18,7 @@ import { managementPostureProjection } from './managementPosture';
 import { fleetFindingProjection } from './fleetFinding';
 import { oemUpdateProjection } from './oemUpdate';
 import { patchProjection } from './patch';
+import { quarantineProjection } from './quarantine';
 import { securityStatusProjection } from './securityStatus';
 import { softwareProjection } from './software';
 
@@ -131,6 +132,7 @@ export interface DeviceListProjection {
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
   patch: patchProjection,
+  quarantine: quarantineProjection,
   admission: admissionProjection,
   managementPosture: managementPostureProjection,
   fleetFinding: fleetFindingProjection,

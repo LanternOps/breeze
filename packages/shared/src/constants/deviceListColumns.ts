@@ -183,7 +183,7 @@ export const DEVICE_LIST_SORT_KEYS: readonly DeviceListColumnSortKey[] = DEVICE_
 );
 
 /**
- * Sort keys a projection (`software`, `patch`) adds when the request includes
+ * Sort keys a projection (`software`, `patch`, `quarantine`) adds when the request includes
  * it (`include: [{ name: 'software', ... }]`); the API answers 400 for one whose
  * projection is not included. Not column ids: the column belongs to the page
  * that mounts the projection.
@@ -202,6 +202,7 @@ export const DEVICE_LIST_PROJECTION_SORT_KEYS = [
   'patch.lastActivity',
   'patch.lastInstalledAt',
   'patch.lastScannedAt',
+  'quarantine.at',
   'managementPosture.status',
   'managementPosture.version',
   'managementPosture.scannedAt',
