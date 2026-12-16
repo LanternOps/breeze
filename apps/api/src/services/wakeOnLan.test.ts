@@ -208,25 +208,124 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(joined ? 0 : 1);
   });
 
-  // #13656 W2b: every send outcome. Not connected and not delivered are main's
-  // one answer (attempt send_failed, claim released). `uncertain` (a relay to
-  // another API process that could not confirm the write) is never recorded as
-  // sent: the attempt stays pending and the claim is kept, for the relay's
-  // result or the attempt sweep to settle.
+  // #13656 W2b: every send outcome. With one API process, not connected and
+  // not delivered are main's one answer (attempt send_failed, claim released).
+  // `uncertain` (a relay to another API process that could not confirm the
+  // write) is a sent-shaped answer that says so: the attempt stays pending and
+  // the claim is kept, for the relay's result or the attempt sweep to settle.
+  const OFFLINE = { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' };
   it.each([
     ['delivered', { ok: true }, 0, 0],
-    ['not_connected', { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' }, 1, 1],
-    ['not_delivered', { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' }, 1, 1],
-    ['uncertain', { ok: false, code: 'WS_SEND_FAILED' }, 0, 0],
-  ] as const)('send %s → its result, attempt and claim', async (outcome, result, attemptFailed, claimReleased) => {
+    ['not_connected', OFFLINE, 1, 1],
+    ['not_delivered', OFFLINE, 1, 1],
+  ] as const)('one API process: send %s → its result, attempt and claim', async (outcome, result, attemptFailed, claimReleased) => {
     seedWake('offline', [networkMac]);
     vi.mocked(sendIfConnected).mockResolvedValueOnce(outcome);
     const answered = await wake();
     expect(answered).toMatchObject(result);
-    if (outcome === 'uncertain') expect((answered as { message: string }).message).not.toMatch(/went offline|Try again/);
+    expect(answered).not.toHaveProperty('delivery');
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(attemptFailed);
     if (attemptFailed) expect(applyWakeRelayResult).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', false);
     expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(claimReleased);
+  });
+
+  describe('another API process known', () => {
+    beforeEach(() => { vi.mocked(otherSocketOwnersKnown).mockReturnValue(true); });
+    afterEach(() => { vi.mocked(otherSocketOwnersKnown).mockReturnValue(false); });
+
+    it('send uncertain → the sent answer marked unconfirmed, with the attempt id; attempt open, claim kept', async () => {
+      seedWake('offline', [networkMac]);
+      vi.mocked(sendIfConnected).mockResolvedValueOnce('uncertain');
+      expect(await wake()).toMatchObject({
+        ok: true, delivery: 'unconfirmed', commandId: 'command', wakeAttemptId: '11111111-1111-4111-8111-111111111111',
+      });
+      expect(applyWakeRelayResult).not.toHaveBeenCalled();
+      expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+    });
+
+    // A command that can still be delivered by a heartbeat never sits behind a
+    // terminal attempt: a later relay result only moves a pending one.
+    it.each(['not_connected', 'not_delivered'] as const)('send %s → the claim is released for the heartbeat and the attempt stays open', async outcome => {
+      seedWake('offline', [networkMac]);
+      vi.mocked(sendIfConnected).mockResolvedValueOnce(outcome);
+      expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED', message: expect.stringContaining('next check-in') });
+      expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+      expect(applyWakeRelayResult).not.toHaveBeenCalled();
+    });
+  });
+
+  // `held` leaves the row for the next heartbeat claim, `not_claimable` can be
+  // a heartbeat that already claimed it: neither ends delivery. With one API
+  // process main's answer stands.
+  it.each([
+    ['held', false, 1], ['not_claimable', false, 1], ['held', true, 0], ['not_claimable', true, 0],
+  ] as const)('a push claim answered %s (another API process known: %s) closes the attempt %d time(s)', async (status, others, closed) => {
+    seedWake('offline', [networkMac]);
+    vi.mocked(otherSocketOwnersKnown).mockReturnValue(others);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValueOnce({ status, id: 'command', reason: 'claim_lock_conflict' } as never);
+    try {
+      expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
+      expect(applyWakeRelayResult).toHaveBeenCalledTimes(closed);
+      expect(sendIfConnected).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
+    }
+  });
+
+  it('a cancelled command closes the attempt with another API process known too: it is never delivered', async () => {
+    seedWake('offline', [networkMac]);
+    vi.mocked(otherSocketOwnersKnown).mockReturnValue(true);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValueOnce({ status: 'cancelled', id: 'command', reason: 'requester_inactive' });
+    try {
+      expect(await wake()).toMatchObject({ ok: false, code: 'COMMAND_CANCELLED' });
+      expect(applyWakeRelayResult).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
+    }
+  });
+
+  // Relay selection over two candidate subnets, in priority order.
+  describe('relay selection across candidate subnets', () => {
+    const FIRST = '192.0.2'; // the preferred subnet
+    const SECOND = '198.51.100';
+    const peer = (id: string, net: string, lastSeen = new Date()) =>
+      ({ deviceId: id, agentId: `${id}-agent`, hostname: id, ip: `${net}.9`, mask: '255.255.255.0', lastSeen });
+    const joined = (rows: unknown[]) => ({ from: () => ({ innerJoin: () => ({ where: () => ({ orderBy: async () => rows }) }) }) });
+
+    async function select(peers: unknown[], here: string[], others: boolean) {
+      selectMock
+        .mockReturnValueOnce(chain([{ id: 'target', orgId: 'org', siteId: 'site', hostname: 'target', status: 'offline', lastSeenAt: null }]))
+        .mockReturnValueOnce(chain([networkMac]))
+        .mockReturnValueOnce(chain([]))
+        .mockReturnValueOnce(chain([FIRST, SECOND].map(net => ({ ip: `${net}.20`, mask: '255.255.255.0', lastSeen: new Date() }))))
+        .mockReturnValue(joined(peers));
+      vi.mocked(isOnline).mockImplementation(async id => here.includes(id));
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(others);
+      return dispatchWake('target', 'user');
+    }
+    afterEach(() => {
+      vi.mocked(isOnline).mockImplementation(async () => true);
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
+    });
+
+    it.each([false, true])('a relay connected here on a later subnet wins over one only online in the database on the first (another process known: %s)', async others => {
+      const result = await select([peer('db-online', FIRST), peer('connected', SECOND)], ['connected-agent'], others);
+      expect(result).toMatchObject({ ok: true, relayDeviceId: 'connected', network: '198.51.100.0', broadcast: '198.51.100.255' });
+    });
+
+    it('with none connected here, the first subnet\'s online device stands in, only with another API process known', async () => {
+      const peers = [peer('later', SECOND), peer('first', FIRST)];
+      expect(await select(peers, [], true)).toMatchObject({ ok: true, relayDeviceId: 'first', network: '192.0.2.0' });
+      selectMock.mockReset();
+      expect(await select(peers, [], false)).toMatchObject({ ok: false, code: 'NO_RELAY' });
+    });
+
+    it('with one API process the choice is main\'s: first subnet with a connected relay, newest address there', async () => {
+      const result = await select([
+        peer('older', FIRST, new Date(1_000)), peer('newer', FIRST, new Date(2_000)), peer('not-connected', FIRST), peer('second', SECOND),
+      ], ['older-agent', 'newer-agent', 'second-agent'], false);
+      expect(result).toMatchObject({ ok: true, relayDeviceId: 'newer', network: '192.0.2.0' });
+    });
   });
 
   // Selection runs inside the caller's transaction, so it sees this process's

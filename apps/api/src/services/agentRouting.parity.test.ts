@@ -14,7 +14,7 @@
  * unchanged (routes/agents/enrollment.test.ts, routes/devices/core.decommission.test.ts,
  * and the real publish count in deviceReattachProtocol.integration.test.ts).
  */
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 vi.mock('./redis', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./redis')>()),
@@ -63,6 +63,7 @@ import {
   type AgentCommand,
 } from '../routes/agentWs';
 import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline, sendIfConnected } from './agentRouting';
+import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
 import { hasDbAccessContext } from '../db';
 import { readAgentPresence } from './agentPresence';
@@ -194,6 +195,49 @@ describe('one API process: sendIfConnected answers as isAgentConnected + sendCom
 
     expect(result).toBe(!connected ? 'not_connected' : sent ? 'delivered' : 'not_delivered');
     expect(routed.ws?.send.mock.calls ?? []).toEqual(direct.ws?.send.mock.calls ?? []);
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * With no proven peer a send is main's: one check and one write in the
+ * caller's tick. Nothing may run in between, so a socket that goes away right
+ * after the call cannot turn a sent command into a relay, and a lease this
+ * process left in Redis (a stale self-lease) is never read.
+ */
+describe('one API process: check and write happen in the caller\'s tick, whatever the lease says', () => {
+  const SENDS: Array<[string, (id: string) => Promise<unknown>, unknown, unknown]> = [
+    ['sendIfConnected', (id) => sendIfConnected(id, command()), 'delivered', 'not_connected'],
+    ['dispatch', (id) => dispatch(id, command()), { status: 'sent', via: 'local' }, { status: 'offline' }],
+  ];
+
+  beforeEach(() => {
+    vi.mocked(readAgentPresence).mockClear();
+    // A stale lease naming this very process.
+    vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: INSTANCE_ID, connectionToken: 'gone', epoch: 1 });
+  });
+  afterEach(() => { vi.mocked(readAgentPresence).mockResolvedValue(null); });
+
+  it.each(SENDS)('%s: the frame is written before the call returns, so a socket removed next changes nothing', async (_label, send, sent) => {
+    const { agentId, ws } = agentWith({});
+    const pending = send(agentId);
+    expect(ws!.send).toHaveBeenCalledTimes(1);
+    disconnectAgent(agentId);
+    expect(await pending).toEqual(sent);
+    expect(ws!.send).toHaveBeenCalledTimes(1);
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+
+  it.each(SENDS)('%s: no socket here and a stale self-lease is offline, with no lease read', async (_label, send, _sent, offline) => {
+    const { agentId } = agentWith({ absent: true });
+    expect(await send(agentId)).toEqual(offline);
+    expect(readAgentPresence).not.toHaveBeenCalled();
+  });
+
+  // Wake-on-LAN's `delivery: "unconfirmed"` answer comes only from `uncertain`.
+  it.each(SEND_CASES)('never answers uncertain: %s', async (_label, setup) => {
+    const { agentId } = agentWith(setup);
+    expect(['delivered', 'not_delivered', 'not_connected']).toContain(await sendIfConnected(agentId, command()));
     expect(readAgentPresence).not.toHaveBeenCalled();
   });
 });

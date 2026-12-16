@@ -53,9 +53,9 @@ const ROUTING = 'routing implementation (permanent)';
 const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['jobs/agentCommandRelayWorker.ts', { names: new Set(['isAgentConnected', 'writeCommandToLocalSocket', 'sendCommandToAgentOnce', 'disconnectAgentConnection']), why: ROUTING }],
   ['services/agentCommandRelay.ts', { names: new Set(['isAgentConnected', 'writeCommandToLocalSocket', 'sendCommandToAgentOnce', 'disconnectAgent']), why: ROUTING }],
-  ['services/agentRouting.ts', { names: new Set(['isAgentConnected', 'disconnectAgent', 'disconnectAgentCredentialGeneration', 'publishAgentCredentialRevocation']), why: ROUTING }],
+  ['services/agentRouting.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'disconnectAgent', 'disconnectAgentCredentialGeneration', 'publishAgentCredentialRevocation']), why: ROUTING }],
   ['services/agentCommandRelayEvict.ts', { names: new Set(['disconnectAgent']), why: ROUTING }],
-  ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
+  ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
   ['services/agentCredentialRevocation.ts', { names: new Set(['publishAgentCredentialRevocation']), why: ROUTING }],
 ]);
 

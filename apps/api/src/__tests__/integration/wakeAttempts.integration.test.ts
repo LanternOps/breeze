@@ -18,7 +18,7 @@ vi.mock('../../services/commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-import { sendIfConnected } from '../../services/agentRouting';
+import { otherSocketOwnersKnown, sendIfConnected } from '../../services/agentRouting';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { runBulkIsolated } from '../../lib/bulkOps';
 import { commandResultHandlers } from '../../services/commandResultHandlers';
@@ -293,9 +293,29 @@ describe('wake attempts (real Postgres)', () => {
   it('an uncertain send leaves the attempt pending and keeps the command claim', async () => {
     await seedNetwork();
     vi.mocked(sendIfConnected).mockResolvedValue('uncertain');
-    expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
-    expect(await rows()).toMatchObject([{ outcome: 'pending', resolvedAt: null }]);
+    const result = await wake();
+    const [attempt] = await rows();
+    expect(attempt).toMatchObject({ outcome: 'pending', resolvedAt: null });
+    expect(result).toMatchObject({ ok: true, delivery: 'unconfirmed', wakeAttemptId: attempt!.id });
     expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+  });
+
+  // With another API process known, a send that did not happen gives the
+  // command back for the heartbeat, so the attempt stays open for its result.
+  it('a failed send beside another API process: the command is released, and a later relay result still completes the attempt', async () => {
+    await seedNetwork();
+    vi.mocked(otherSocketOwnersKnown).mockReturnValue(true);
+    vi.mocked(sendIfConnected).mockResolvedValue('not_delivered');
+    try {
+      expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
+    } finally {
+      vi.mocked(otherSocketOwnersKnown).mockReturnValue(false);
+    }
+    expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+    const [attempt] = await rows();
+    expect(attempt).toMatchObject({ outcome: 'pending', resolvedAt: null });
+    await withSystemDbAccessContext(() => applyWakeRelayResult(attempt!.id, true));
+    expect(await rows()).toMatchObject([{ outcome: 'sent' }]);
   });
 
   it.each(['WS_SEND_FAILED', 'COMMAND_CANCELLED'] as const)('%s closes pending but preserves a joined sent attempt', async code => {

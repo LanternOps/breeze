@@ -40,7 +40,7 @@ import { createInstrumentedQueue } from './bullmqQueue';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { captureException } from './sentry';
 import { INSTANCE_ID } from './instanceIdentity';
-import { instanceOwnerKey, readInstanceLiveness } from './instanceRegistry';
+import { instanceOwnerKey, provenPeerInstances, readInstanceLiveness } from './instanceRegistry';
 import type { AgentCommand, AgentWsDisconnectResult, LocalCommandWrite } from '../routes/agentWs';
 import { recordAgentRelayOutcome, type AgentRelayOutcome } from './agentRelayMetrics';
 import {
@@ -302,7 +302,16 @@ export type RelaySendAck =
 
 const KNOWN_SEND_ACK_STATUSES: ReadonlySet<string> = new Set<string>([...KNOWN_OUTCOME_STATUSES, 'send_failed']);
 
-/** The answer a caller gets for an ack: `send_failed` is `indeterminate`, and the before-claim marker is dropped. */
+/**
+ * The answer a caller gets for an ack: `send_failed` is `indeterminate`, and the before-claim marker is dropped.
+ *
+ * Mixed versions: a consumer of a build from before #13656 W2b also acks
+ * `offline`, unmarked, for a write that threw, so from one of those it can
+ * stand for a partly written frame. It is answered as that build's producer
+ * answered it: not delivered, so the caller may release its claim for the
+ * heartbeat (never relayed again here). No shipped topology runs such a
+ * consumer beside this producer: several API processes ship only after W2b.
+ */
 function outcomeOfAck(ack: RelaySendAck): DispatchOutcome {
   if (ack.status === 'send_failed') return { status: 'indeterminate' };
   if (ack.status === 'offline') return { status: 'offline' };
@@ -715,6 +724,8 @@ async function dispatchUnguarded(
         case 'superseded':
           // The socket here closed itself for a newer connection on another
           // process (#13656 W2a): the lease names that one, so relay to it.
+          // With no such process proven, `offline`, as the direct send answered.
+          if (provenPeerInstances().length === 0) return { status: 'offline' };
           break;
         default:
           // Not open, refused, or a write that threw: `offline`, as the
@@ -754,14 +765,17 @@ async function dispatchUnguarded(
   const expiresAt = Date.now() + RELAY_DELIVERY_DEADLINE_MS;
   let target: RelayTarget = lease;
   for (let attempt = 0; ; attempt += 1) {
-    const result = await relayToOwner(agentId, command, opts, target, expiresAt, deadlineAt, progress);
+    const result = await relayToOwner(agentId, command, opts, target, expiresAt, deadlineAt, progress, attempt > 0);
     recordAgentRelayOutcome(result.label);
     if (!result.beforeSend) return result.outcome;
 
     // Nothing was sent and the owner took no claim: the lease named an
     // instance that no longer holds the agent's socket. Retry on the owner
     // the lease names now, a bounded number of times, inside the deadline.
-    if (attempt >= RELAY_PRESEND_RETRY_LIMIT) return result.outcome;
+    // Only another API process can hold the socket instead: with none proven
+    // the first answer stands, as on main, and the lease is not read again. A
+    // worker-role process runs no registry check, so it never retries.
+    if (attempt >= RELAY_PRESEND_RETRY_LIMIT || provenPeerInstances().length === 0) return result.outcome;
     const delayMs = relayRetryDelayMs(attempt);
     if (Date.now() + delayMs >= Math.min(expiresAt, deadlineAt)) return result.outcome;
     await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -772,6 +786,8 @@ async function dispatchUnguarded(
     if (next === TRANSPORT_DEADLINE || !next) return result.outcome;
     // The same owner and connection would give the same answer.
     if (next.instanceId === target.instanceId && next.connectionToken === target.connectionToken) return result.outcome;
+    // The re-read is a Redis round trip: the delivery deadline may have passed in it.
+    if (Date.now() >= expiresAt) return result.outcome;
     target = next;
   }
 }
@@ -812,6 +828,7 @@ async function relayToOwner(
   expiresAt: number,
   deadlineAt: number,
   progress: { enqueueIssued: boolean },
+  isRetry: boolean,
 ): Promise<RelayAttempt> {
   const answer = (outcome: DispatchOutcome): RelayAttempt => ({ outcome, label: outcome.status, beforeSend: false });
 
@@ -834,6 +851,9 @@ async function relayToOwner(
     return answer({ status: 'infrastructure_error', message });
   }
   if (!shardLive) return answer({ status: 'offline' });
+  // A retry keeps the first relay's deadline, which the shard read may have
+  // used up. Same rule as the consumer: expired AT `expiresAt`.
+  if (isRetry && Date.now() >= expiresAt) return answer({ status: 'expired' });
 
   const relayId = randomUUID();
   const binding: RelayEnvelopeBinding = {

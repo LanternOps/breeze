@@ -335,8 +335,13 @@ const CLASSIFICATION: Record<string, Classification> = {
   },
   'services/agentRouting.ts': {
     kind: 'primitive',
-    reason: 'The routing module (#13656 W2c): its dispatch is the relay facade dispatchCommandToAgent, unchanged',
-    defines: /export function dispatch\(/,
+    reason: 'The routing module (#13656 W2c): its dispatch is the relay facade dispatchCommandToAgent, or with one API process sendCommandToAgent through the socket map registration',
+    defines: /export async function dispatch\(/,
+  },
+  'services/localAgentSockets.ts': {
+    kind: 'primitive',
+    reason: 'Types the socket map registration; the function behind it is the one routes/agentWs.ts defines',
+    defines: /export interface LocalAgentSockets\b/,
   },
   'jobs/agentCommandRelayWorker.ts': {
     kind: 'primitive',

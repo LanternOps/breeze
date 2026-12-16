@@ -84,6 +84,18 @@ describe('processAgentCommandRelayJob', () => {
     expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
+  // The producer never enqueues at or after `expiresAt`; the consumer reads the same instant the same way.
+  it('a job is expired exactly at expiresAt, not one millisecond later', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      await processAgentCommandRelayJob(fakeJob({ expiresAt: 1_700_000_000_000 }));
+    } finally {
+      now.mockRestore();
+    }
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'expired' });
+    expect(claimRelaySend).not.toHaveBeenCalled();
+  });
+
   it('acks offline when there is no local socket, without taking a claim', async () => {
     vi.mocked(isAgentConnected).mockReturnValue(false);
 
@@ -229,9 +241,9 @@ describe('processAgentCommandRelayJob', () => {
     const realNow = Date.now.bind(Date);
     const expiresAt = realNow() + 50;
     let claimed = false;
-    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (claimed ? expiresAt + 1 : realNow()));
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (claimed ? expiresAt : realNow()));
     vi.mocked(claimRelaySend).mockImplementation(async () => {
-      claimed = true; // the clock passes expiresAt while the claim round trip is in flight
+      claimed = true; // the clock reaches expiresAt while the claim round trip is in flight
       return 'claimed';
     });
     try {

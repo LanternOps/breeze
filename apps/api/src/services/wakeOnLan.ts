@@ -55,6 +55,13 @@ export interface WakeSuccess {
   /** 'agent' = mask came from the agent's report; 'fallback_24' = mask was null and we defaulted to /24. */
   maskSource: 'agent' | 'fallback_24';
   macs: string[];
+  /**
+   * Set when another API process was asked to send the command and did not
+   * confirm it (#13656 W2b): it may have been sent. The attempt stays
+   * `pending` until the relay reports back or the sweep closes it. Absent when
+   * the send is confirmed, which with one API process is every success.
+   */
+  delivery?: 'unconfirmed';
 }
 
 export interface WakeFailure {
@@ -298,11 +305,17 @@ async function resolveTargetSubnetCandidates(
   return { candidates: [], sawIpv6: ipv6.length > 0 };
 }
 
+/**
+ * The best relay on one subnet: `here`, connected to this process, and
+ * `elsewhere`, only online in the database. `elsewhere` is always null unless
+ * `elsewhereAllowed`.
+ */
 async function selectRelay(
   siteId: string,
   targetDeviceId: string,
   targetNetwork: string,
-): Promise<RelayCandidate | null> {
+  elsewhereAllowed: boolean,
+): Promise<{ here: RelayCandidate | null; elsewhere: RelayCandidate | null }> {
   // Candidates: online devices at the same site, excluding the target itself,
   // each with their most-recent active IPv4 history entry. Drizzle doesn't
   // give us a clean SQL DISTINCT ON, so we fetch and dedupe in-memory.
@@ -339,10 +352,8 @@ async function selectRelay(
   // from this process's sockets only: no Redis wait (#1105). With one API
   // process that is every socket, as on main. When another API process is
   // known (#13656 W2b), a relay connected there cannot be confirmed here, so
-  // an online device on the subnet stands in for it when no relay is
-  // connected here; delivery, after commit, reaches it through routing or
-  // answers WS_SEND_FAILED.
-  const elsewhereAllowed = otherSocketOwnersKnown();
+  // an online device can stand in for it; the caller decides. Delivery, after
+  // commit, reaches it through routing or answers WS_SEND_FAILED.
   let bestHere: RelayCandidate | null = null;
   let bestElsewhere: RelayCandidate | null = null;
   for (const row of newestByDevice.values()) {
@@ -364,7 +375,7 @@ async function selectRelay(
       else bestElsewhere = candidate;
     }
   }
-  return bestHere ?? bestElsewhere;
+  return { here: bestHere, elsewhere: bestElsewhere };
 }
 
 interface DispatchWakeOptions {
@@ -487,14 +498,23 @@ export async function dispatchWake(
     // failed match. Pre-fix, an arbitrary LIMIT 1 row pick produced
     // intermittent NO_RELAY for any target with multiple active IPv4
     // rows.
+    //
+    // First match means a relay connected to this process, on any candidate
+    // subnet. One that is only online in the database (possible only when
+    // another API process is known) may be polling or gone, so the first such
+    // device is used only when no subnet has a connected relay.
+    const elsewhereAllowed = otherSocketOwnersKnown();
+    let standIn: { relay: RelayCandidate; subnet: TargetSubnet } | null = null;
     for (const candidate of candidates) {
-      const found = await selectRelay(target.siteId, target.id, candidate.network);
-      if (found) {
-        relay = found;
+      const { here, elsewhere } = await selectRelay(target.siteId, target.id, candidate.network, elsewhereAllowed);
+      if (here) {
+        relay = here;
         subnet = candidate;
         break;
       }
+      if (elsewhere && !standIn) standIn = { relay: elsewhere, subnet: candidate };
     }
+    if (!relay && standIn) ({ relay, subnet } = standIn);
   }
 
   if (!relay || !subnet) {
@@ -594,6 +614,15 @@ export async function dispatchWake(
     maskSource: subnet.maskSource,
     macs,
   };
+  // The push did not send the command, but a heartbeat still may. With one API
+  // process main closes the attempt anyway. With several it stays open, so the
+  // attempt agrees with the command: a later relay result moves only a
+  // `pending` attempt, and the sweep closes one nothing reports on.
+  const closeAttemptUnlessSeveral = async (several: boolean): Promise<void> => {
+    if (joined || several) return;
+    await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
+  };
+  const QUEUED_MESSAGE = 'The wake command is queued but could not be sent right away. The relay may still send it at its next check-in.';
   const deliver = async (): Promise<WakeResult> => {
     let claimed: Awaited<ReturnType<typeof claimPendingCommandForDelivery>>;
     try {
@@ -604,14 +633,15 @@ export async function dispatchWake(
       // open for the sweep to resolve.
       console.error('[wakeOnLan] wake claim failed after commit', { commandId: command.id, wakeAttemptId, error });
       captureException(error);
-      return { ok: false, code: 'WS_SEND_FAILED', message: 'The wake command is queued but could not be sent right away. The relay may still send it at its next check-in.' };
+      return { ok: false, code: 'WS_SEND_FAILED', message: QUEUED_MESSAGE };
     }
     if (claimed.status === 'cancelled') {
       if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
       return { ok: false, code: 'COMMAND_CANCELLED', message: cancelledCommandError(claimed.reason) };
     }
     if (claimed.status !== 'claimed') {
-      if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
+      // Held for the next heartbeat, or already taken by one.
+      await closeAttemptUnlessSeveral(otherSocketOwnersKnown());
       return { ok: false, code: 'WS_SEND_FAILED', message: 'Failed to claim wake command for dispatch.' };
     }
 
@@ -629,20 +659,21 @@ export async function dispatchWake(
     });
 
     if (result === 'uncertain') {
-      // The command may have reached the relay agent: never recorded or
-      // reported as sent, and not as failed either. The claim is kept (no
+      // The command may have reached the relay agent. Not a failure: a caller
+      // told to try again would send a second one. The claim is kept (no
       // second delivery) and the attempt stays `pending`; the relay's result
-      // or the attempt sweep resolves both.
+      // or the attempt sweep resolves both. Never with one API process.
+      return { ...success, delivery: 'unconfirmed' };
+    }
+    if (result !== 'delivered') {
+      const several = otherSocketOwnersKnown();
+      await closeAttemptUnlessSeveral(several);
+      await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
       return {
         ok: false,
         code: 'WS_SEND_FAILED',
-        message: 'The wake command was handed to the relay agent\'s server, but its delivery could not be confirmed. The wake attempt updates when the relay reports back.',
+        message: several ? QUEUED_MESSAGE : 'Relay agent went offline before the command could be sent. Try again.',
       };
-    }
-    if (result !== 'delivered') {
-      if (!joined) await withSystemDbAccessContext(() => applyWakeRelayResult(wakeAttemptId, false));
-      await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
-      return { ok: false, code: 'WS_SEND_FAILED', message: 'Relay agent went offline before the command could be sent. Try again.' };
     }
 
     return success;

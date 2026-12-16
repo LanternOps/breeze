@@ -28,6 +28,12 @@ vi.mock('./agentPresence', () => ({
   readAgentPresence: vi.fn(),
   probeAgentPresence: vi.fn(),
 }));
+// Another API process proven, unless a test says otherwise.
+const peers = vi.hoisted(() => ({ ids: ['inst-b'] as string[] }));
+vi.mock('./instanceRegistry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./instanceRegistry')>()),
+  provenPeerInstances: vi.fn(() => peers.ids),
+}));
 vi.mock('../db', () => ({ hasDbAccessContext: vi.fn(() => false) }));
 vi.mock('./bullmqQueue', () => ({ createInstrumentedQueue: vi.fn() }));
 vi.mock('../config/env', () => ({ breezeRole: vi.fn(() => 'all') }));
@@ -89,10 +95,12 @@ async function outcomeDelta(run: () => Promise<unknown>): Promise<Record<string,
 beforeEach(async () => {
   vi.clearAllMocks();
   vi.mocked(readAgentPresence).mockReset();
+  peers.ids = ['inst-b'];
   enqueued = [];
   acks = [];
   ackByRelayId.clear();
   vi.mocked(isAgentConnected).mockReturnValue(false);
+  redisMock.exists.mockReset();
   redisMock.exists.mockResolvedValue(1); // every shard has a consumer
   vi.mocked(createInstrumentedQueue).mockImplementation(((name: string) => ({
     add: vi.fn(async (_job: string, data: RelayJobData) => {
@@ -225,6 +233,50 @@ describe('pre-send retry (#13656 W2b Task 1)', () => {
     }
   });
 
+  // With no proven peer the relay is main's: one lease read, one relay.
+  it.each([
+    ['owner_mismatch', { status: 'owner_mismatch' }, { status: 'owner_mismatch' }],
+    ['a before-claim offline', { status: 'offline', beforeClaim: true }, { status: 'offline' }],
+  ])('no other API process proven: %s is final, with no retry and no lease re-read', async (_label, ack, outcome) => {
+    peers.ids = [];
+    leases(A, B);
+    acks = [ack, { status: 'sent', via: 'relay' }];
+
+    await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual(outcome);
+    expect(enqueued).toHaveLength(1);
+    expect(readAgentPresence).toHaveBeenCalledTimes(1);
+  });
+
+  // The re-reads are Redis round trips: the deadline can pass inside them.
+  it.each([
+    ['the lease re-read', 'lease', { status: 'owner_mismatch' }, 1],
+    ['the shard re-read', 'shard', { status: 'expired' }, 2],
+  ] as const)('a deadline reached during %s enqueues no retry', async (_label, during, outcome, shardReads) => {
+    const realNow = Date.now.bind(Date);
+    let now: number | null = null;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now ?? realNow());
+    const toDeadline = () => { now = enqueued[0]!.data.expiresAt; }; // exactly at it: `>=`
+    try {
+      vi.mocked(readAgentPresence)
+        .mockResolvedValueOnce(A as never)
+        .mockImplementationOnce(async () => {
+          if (during === 'lease') toDeadline();
+          return B as never;
+        });
+      redisMock.exists.mockResolvedValueOnce(1).mockImplementationOnce(async () => {
+        if (during === 'shard') toDeadline();
+        return 1;
+      });
+      acks = [{ status: 'owner_mismatch' }, { status: 'sent', via: 'relay' }];
+
+      await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual(outcome);
+      expect(enqueued).toHaveLength(1);
+      expect(redisMock.exists).toHaveBeenCalledTimes(shardReads);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('the wait before a retry is jittered and grows with each retry, within bounds', () => {
     expect(relayRetryDelayMs(0, () => 0)).toBe(20);
     expect(relayRetryDelayMs(0, () => 0.999)).toBe(49);
@@ -278,6 +330,16 @@ describe('local fast path (#13656 W2b Task 0)', () => {
 
     await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'sent', via: 'relay' });
     expect(enqueued.map((e) => e.data.targetInstanceId)).toEqual(['inst-b']);
+  });
+
+  it('with no other API process proven, a superseded socket is offline, as on main: no lease read, no relay', async () => {
+    peers.ids = [];
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('superseded');
+
+    await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'offline' });
+    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(enqueued).toHaveLength(0);
   });
 
   it.each(['not_connected', 'refused', 'write_failed'] as const)('a local write that answers %s is offline, as the direct send was, with no relay', async (written) => {

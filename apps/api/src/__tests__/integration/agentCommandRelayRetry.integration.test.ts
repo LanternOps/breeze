@@ -36,6 +36,7 @@ import * as presenceA from '../../services/agentPresence';
 import * as relayA from '../../services/agentCommandRelay';
 import * as wsA from '../../routes/agentWs';
 import * as workerA from '../../jobs/agentCommandRelayWorker';
+import * as registryA from '../../services/instanceRegistry';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import type { AgentCommand } from '../../routes/agentWs';
 import type { RelayJobData } from '../../services/agentCommandRelay';
@@ -47,9 +48,10 @@ interface Instance {
   relay: typeof import('../../services/agentCommandRelay');
   ws: typeof import('../../routes/agentWs');
   worker: typeof import('../../jobs/agentCommandRelayWorker');
+  registry: typeof import('../../services/instanceRegistry');
 }
 
-const A: Instance = { id: INSTANCE_ID, redis: redisA, presence: presenceA, relay: relayA, ws: wsA, worker: workerA };
+const A: Instance = { id: INSTANCE_ID, redis: redisA, presence: presenceA, relay: relayA, ws: wsA, worker: workerA, registry: registryA };
 
 /** A second API process as far as the relay can tell. Imports run one at a time (#11483). */
 async function loadInstance(): Promise<Instance> {
@@ -60,7 +62,8 @@ async function loadInstance(): Promise<Instance> {
   const relay = await import('../../services/agentCommandRelay');
   const ws = await import('../../routes/agentWs');
   const worker = await import('../../jobs/agentCommandRelayWorker');
-  return { id: identity.INSTANCE_ID, redis, presence, relay, ws, worker };
+  const registry = await import('../../services/instanceRegistry');
+  return { id: identity.INSTANCE_ID, redis, presence, relay, ws, worker, registry };
 }
 
 const RUN = randomUUID().slice(0, 8);
@@ -93,6 +96,15 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs = 3_000): Promis
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error('condition not met in time');
     await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** The registry's own checks over the grace that ends now: every other live process is then a proven peer. */
+async function watchRegistry(instance: Instance): Promise<void> {
+  const { UNSUPPORTED_TOPOLOGY_GRACE_MS, INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS, checkInstanceTopology } = instance.registry;
+  const now = Date.now();
+  for (let ago = UNSUPPORTED_TOPOLOGY_GRACE_MS; ago >= 0; ago -= INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS) {
+    await checkInstanceTopology(now - ago);
   }
 }
 
@@ -150,6 +162,9 @@ describe('relay pre-send retry and split outcomes — two API instances, real Re
     // A's shard is claimed (producers enqueue on it) but not consumed yet.
     await A.worker.claimAgentCommandRelayShard();
     await B.worker.initializeAgentCommandRelayWorker();
+    // Only a producer that has proven another API process retries.
+    await watchRegistry(B);
+    expect(B.registry.provenPeerInstances()).toEqual([A.id]);
     const onA = staleSocketOnA ? installSocket(A, id) : null;
     await A.presence.setAgentPresence(id, { instanceId: A.id, connectionToken: 'tok-a' });
 

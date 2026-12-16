@@ -6259,10 +6259,12 @@ export async function revalidateLocalAgentSockets(): Promise<AgentSocketRevalida
   return outcome;
 }
 
-// #13656 W2c: services/agentRouting.ts closes this process's sockets through
-// this registration, synchronously (services/localAgentSockets.ts).
+// #13656 W2c: services/agentRouting.ts closes this process's sockets, and
+// with one API process writes to them (W2b), through this registration,
+// synchronously (services/localAgentSockets.ts).
 registerLocalAgentSockets({
   isAgentConnected,
+  sendCommandToAgent,
   disconnectAgent,
   disconnectAgentCredentialGeneration,
   getAgentPresenceEpoch,

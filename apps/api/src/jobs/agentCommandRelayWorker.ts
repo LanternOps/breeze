@@ -117,7 +117,7 @@ export async function processAgentCommandRelayJob(job: Job<RelayQueueJobData>): 
 async function processRelaySendJob(d: RelayJobData): Promise<void> {
   const ack = (outcome: RelaySendAck) => writeRelayAckPayload(d.relayId, outcome);
 
-  if (Date.now() > d.expiresAt) return ack({ status: 'expired' });
+  if (Date.now() >= d.expiresAt) return ack({ status: 'expired' });
   if (!isAgentConnected(d.agentId)) return ack({ status: 'offline', beforeClaim: true });
 
   const lease = await readAgentPresence(d.agentId);
@@ -165,7 +165,7 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
   // Re-checked here, not only on entry (#4142): the presence read and the
   // claim are Redis round trips, and once `expiresAt` passes the producer may
   // already have answered its caller, which then acts on that answer.
-  if (Date.now() > d.expiresAt) {
+  if (Date.now() >= d.expiresAt) {
     await releaseRelaySendClaim(d.agentId, d.commandId);
     return ack({ status: 'expired' });
   }

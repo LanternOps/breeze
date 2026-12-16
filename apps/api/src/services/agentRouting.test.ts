@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const local = vi.hoisted(() => ({
   sockets: {
     isAgentConnected: vi.fn((_agentId: string) => false),
+    sendCommandToAgent: vi.fn((_agentId: string, _command: unknown) => false),
     disconnectAgent: vi.fn((_agentId: string, _code: number, _reason: string) => 'closed'),
     disconnectAgentCredentialGeneration: vi.fn((..._args: unknown[]) => 'closed'),
     getAgentPresenceEpoch: vi.fn(() => null),
@@ -239,7 +240,28 @@ describe('disconnectWhere', () => {
 });
 
 describe('dispatch and isOnline', () => {
-  it('dispatch is the relay facade\'s dispatch', async () => {
+  // The real socket map's answers are in agentRouting.parity.test.ts.
+  it('with one API process, dispatch is the direct local send and never reaches the relay facade', async () => {
+    const command = { id: 'c1', type: 'network_ping', payload: {} };
+    local.sockets.sendCommandToAgent.mockReturnValueOnce(true);
+    expect(await dispatch('agent-1', command)).toEqual({ status: 'sent', via: 'local' });
+    expect(await dispatch('agent-1', command)).toEqual({ status: 'offline' });
+    expect(local.sockets.sendCommandToAgent).toHaveBeenCalledWith('agent-1', command);
+    expect(dispatchCommandToAgent).not.toHaveBeenCalled();
+  });
+
+  it('dispatch never rejects: a local send that throws is infrastructure_error, as the facade answers it', async () => {
+    local.sockets.sendCommandToAgent.mockImplementationOnce(() => { throw new Error('boom'); });
+    expect(await dispatch('agent-1', { id: 'c1', type: 'network_ping', payload: {} }))
+      .toEqual({ status: 'infrastructure_error', message: 'local send threw: boom' });
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another API process known', () => { vi.mocked(provenPeerInstances).mockReturnValue(['peer-1']); }],
+    ['no socket map here (the worker role)', () => { local.registered = false; }],
+  ])('%s: dispatch is the relay facade\'s dispatch', async (_label, arrange) => {
+    arrange();
     vi.mocked(dispatchCommandToAgent).mockResolvedValue({ status: 'sent', via: 'local' });
     const command = { id: 'c1', type: 'network_ping', payload: {} };
     expect(await dispatch('agent-1', command, { priority: 'probe' })).toEqual({ status: 'sent', via: 'local' });
