@@ -2,12 +2,11 @@
  * Custom field definitions for a device list's organization (#14214).
  *
  * `orgId` is the organization the list's options are read for
- * (`listOptionsOrg.ts`); `null`, or the switcher's own organization, reads the
- * shared cache in the switcher's scope, as every other surface does. Any other
- * organization is read for itself and cached by organization.
+ * (`listOptionsOrg.ts`); `null` reads the shared cache in the switcher's
+ * scope, as every other surface does. An organization is read for itself and
+ * cached by organization.
  */
 import { useEffect } from 'react';
-import { useOrgStore } from '../../stores/orgStore';
 import {
   useCustomFieldDefinitionsStore,
   type CustomFieldDefinition,
@@ -16,10 +15,7 @@ import { useListOptionsOrgId } from './listOptionsOrg';
 
 const NONE: CustomFieldDefinition[] = [];
 
-export function useCustomFieldDefinitionsFor(orgId: string | null): CustomFieldDefinition[] {
-  const switcherOrgId = useOrgStore((s) => s.currentOrgId);
-  // The switcher's own organization is the shared cache: same request, read once.
-  const pinnedOrgId = orgId !== null && orgId !== switcherOrgId ? orgId : null;
+export function useCustomFieldDefinitionsFor(pinnedOrgId: string | null): CustomFieldDefinition[] {
   const switcherDefinitions = useCustomFieldDefinitionsStore((s) => s.definitions);
   const fetchForSwitcher = useCustomFieldDefinitionsStore((s) => s.fetchCustomFieldDefinitions);
   const pinned = useCustomFieldDefinitionsStore((s) => (pinnedOrgId ? s.byOrg[pinnedOrgId] : undefined));

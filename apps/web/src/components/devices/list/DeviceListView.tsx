@@ -64,6 +64,7 @@ import { URL_CHANGE_EVENT, replaceUrl } from '../../../lib/replaceUrl';
 import { useAuthStore } from '../../../stores/auth';
 import { DeviceClassSegment } from '../DeviceClassSegment';
 import { ListOptionsOrgContext, listOptionsOrgId } from '../listOptionsOrg';
+import { useOrgStore } from '../../../stores/orgStore';
 import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
 import { PageFilterFieldsContext } from '../pageFilterFields';
@@ -477,7 +478,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
   // The list's organization, when it is scoped to one, is where its filter
   // options and custom field columns come from (#14214).
-  const optionsOrgId = listOptionsOrgId(context);
+  const switcherOrgId = useOrgStore((s) => s.currentOrgId);
+  const optionsOrgId = listOptionsOrgId(context, switcherOrgId);
   const customFields = useCustomFieldDefinitionsFor(optionsOrgId);
   const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');

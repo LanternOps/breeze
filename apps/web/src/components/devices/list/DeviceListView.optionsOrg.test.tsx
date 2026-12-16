@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '../../../lib/i18n';
@@ -112,6 +112,14 @@ async function expectEveryOptionReadIn(optionReads: Array<{ path: string; org: s
   for (const read of optionReads) expect(read.org, read.path).toBe(org);
 }
 
+function expectNoOverride() {
+  for (const [url, init] of fetchMock.mock.calls) {
+    if ((OPTION_PATHS as readonly string[]).includes(String(url))) {
+      expect((init as FetchWithAuthOptions | undefined)?.orgIdOverride, String(url)).toBeUndefined();
+    }
+  }
+}
+
 beforeEach(() => {
   fetchMock.mockReset();
   window.history.replaceState(null, '', '/devices');
@@ -149,6 +157,9 @@ describe('DeviceListView: the organization the filter options are read for (#142
     renderList({ scope: 'org', orgId: SWITCHER_ORG });
     await screen.findAllByText('host-1');
     await expectEveryOptionReadIn(optionReads, SWITCHER_ORG);
+    // The reads are the ones the page made before: none names an organization
+    // of its own, so each runs in the switcher's scope.
+    expectNoOverride();
     fireEvent.click(screen.getByTestId('filter-more-button'));
     expect(await screen.findByTestId('filter-add-field-custom.switcher_field')).toBeInTheDocument();
   });
@@ -160,11 +171,7 @@ describe('DeviceListView: the organization the filter options are read for (#142
     await screen.findAllByText('host-1');
     await expectEveryOptionReadIn(optionReads, SWITCHER_ORG);
     // No read names an organization of its own: each runs in the switcher's scope.
-    for (const [url, init] of fetchMock.mock.calls) {
-      if ((OPTION_PATHS as readonly string[]).includes(String(url))) {
-        expect((init as FetchWithAuthOptions | undefined)?.orgIdOverride, String(url)).toBeUndefined();
-      }
-    }
+    expectNoOverride();
   });
 
   it('a pinned list keeps its options when the switcher moves to another organization', async () => {
@@ -173,11 +180,13 @@ describe('DeviceListView: the organization the filter options are read for (#142
     renderList({ scope: 'org', orgId: RECORD_ORG });
     await screen.findAllByText('host-1');
     await expectEveryOptionReadIn(optionReads, RECORD_ORG);
-    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
-    // Re-reads after the switch (the custom field cache is dropped on any
-    // switch) still name the pinned organization.
-    await waitFor(() => expect(optionReads.filter((r) => r.path === '/custom-fields').length).toBeGreaterThan(1));
+    const readsBefore = optionReads.length;
+    act(() => useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never));
+    await new Promise((r) => setTimeout(r, 20));
+    // Nothing is read for the switcher's new scope; the pinned organization's
+    // options are kept.
     for (const read of optionReads) expect(read.org, read.path).toBe(RECORD_ORG);
+    expect(optionReads.length).toBe(readsBefore);
     fireEvent.click(screen.getByTestId('filter-more-button'));
     expect(await screen.findByTestId('filter-add-field-custom.record_field')).toBeInTheDocument();
   });

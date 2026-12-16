@@ -61,6 +61,10 @@ interface CustomFieldDefinitionsState {
 // Bumped whenever the header org/partner scope changes so a response that was
 // in flight for the previous scope is discarded instead of repopulating the cache (#8946).
 let scopeGeneration = 0;
+// The same for the per-organization reads, bumped only when they stop being
+// valid: a partner change or a sign-out. An organization's fields do not
+// depend on the organization switcher, so switching keeps them.
+let orgReadsGeneration = 0;
 
 export const useCustomFieldDefinitionsStore = create<CustomFieldDefinitionsState>()((set, get) => ({
   definitions: [],
@@ -92,16 +96,16 @@ export const useCustomFieldDefinitionsStore = create<CustomFieldDefinitionsState
   fetchCustomFieldDefinitionsForOrg: async (orgId) => {
     const current = get().byOrg[orgId];
     if (current?.status === 'loading' || current?.status === 'loaded') return;
-    const generation = scopeGeneration;
+    const generation = orgReadsGeneration;
     const setEntry = (entry: OrgCustomFieldDefinitions) => {
-      if (generation !== scopeGeneration) return;
+      if (generation !== orgReadsGeneration) return;
       set((state) => ({ byOrg: { ...state.byOrg, [orgId]: entry } }));
     };
     setEntry({ definitions: current?.definitions ?? [], status: 'loading' });
     try {
       const res = await fetchWithAuth('/custom-fields', { orgIdOverride: orgId });
       if (!res.ok) {
-        if (generation === scopeGeneration) {
+        if (generation === orgReadsGeneration) {
           console.error(`Failed to fetch custom field definitions for org ${orgId} (HTTP ${res.status})`);
         }
         setEntry({ definitions: [], status: 'error' });
@@ -110,7 +114,7 @@ export const useCustomFieldDefinitionsStore = create<CustomFieldDefinitionsState
       const body = await res.json();
       setEntry({ definitions: asDefinitionList(body), status: 'loaded' });
     } catch (err) {
-      if (generation === scopeGeneration) console.error(`Failed to load custom field definitions for org ${orgId}:`, err);
+      if (generation === orgReadsGeneration) console.error(`Failed to load custom field definitions for org ${orgId}:`, err);
       setEntry({ definitions: [], status: 'error' });
     }
   },
@@ -133,12 +137,18 @@ void import('./orgStore')
       }
       scopeGeneration += 1;
       const wasInUse = useCustomFieldDefinitionsStore.getState().status !== 'idle';
-      // The per-organization reads go too: a partner change or a sign-out
-      // changes what any organization's list holds. A pinned list reads its
-      // organization again on its next render (useListCustomFieldDefinitions).
-      useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle', byOrg: {} });
       // Logout/reset clears the whole scope; don't fire an unauthenticated fetch then.
       const scopeResolved = !!(state.currentOrgId || state.currentPartnerId || state.allOrgs);
+      // The per-organization reads (#14214) outlive an organization switch;
+      // a partner change or a sign-out drops them, and a pinned list reads its
+      // organization again (useListCustomFieldDefinitions).
+      const dropOrgReads = !scopeResolved || state.currentPartnerId !== prev.currentPartnerId;
+      if (dropOrgReads) orgReadsGeneration += 1;
+      useCustomFieldDefinitionsStore.setState({
+        definitions: [],
+        status: 'idle',
+        ...(dropOrgReads ? { byOrg: {} } : {}),
+      });
       if (wasInUse && scopeResolved) void useCustomFieldDefinitionsStore.getState().fetchCustomFieldDefinitions();
     });
   })
