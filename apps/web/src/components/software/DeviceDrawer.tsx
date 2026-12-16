@@ -21,9 +21,8 @@ type DeviceDrawerProps = {
   onClose: () => void;
 };
 /**
- * The Software Inventory application drawer: the shared device list when the
- * `device_list_v2` preview is on, otherwise the list below. Nothing is read
- * until the preview answer is known.
+ * The Software Inventory application drawer: the shared device list. The list
+ * below is unreachable now and goes in W3b (#13852).
  */
 export default function DeviceDrawer(props: DeviceDrawerProps) {
   const preview = useDeviceListPreview();

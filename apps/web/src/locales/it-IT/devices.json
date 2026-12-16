@@ -3107,6 +3107,12 @@
       "guestsAdded_other": "{{count}} VM guest aggiunte sotto {{host}}.",
       "profilesAdded_one": "{{count}} profilo di avvio aggiunto al gruppo collegato.",
       "profilesAdded_other": "{{count}} profili di avvio aggiunti al gruppo collegato."
+    },
+    "moreActions": "Altre azioni",
+    "listMode": {
+      "useClassic": "Usa l’elenco classico",
+      "useClassicDescription": "Il precedente elenco dei dispositivi, disponibile ancora per una versione.",
+      "useNew": "Usa il nuovo elenco"
     }
   },
   "filterAddDropdown": {

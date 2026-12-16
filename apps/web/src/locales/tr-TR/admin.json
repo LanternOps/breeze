@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Ekran seçici (görüntüleyici)",
         "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
-      },
-      "device_list_v2": {
-        "name": "Yeni cihaz listesi",
-        "description": "Sunucuda filtreleyen, sıralayan ve sayfalayan Cihazlar sayfası listesi."
       }
     }
   }

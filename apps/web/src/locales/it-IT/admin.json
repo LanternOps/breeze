@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Selettore schermo (viewer)",
         "description": "Scegli quale schermo visualizzare nel viewer del desktop remoto."
-      },
-      "device_list_v2": {
-        "name": "Nuovo elenco dispositivi",
-        "description": "L'elenco della pagina Dispositivi che filtra, ordina e pagina sul server."
       }
     }
   }

@@ -18,6 +18,13 @@ const flagState = vi.hoisted(() => ({
   ENABLE_NETWORK_DEVICES_IN_LIST: true,
   ENABLE_ENDPOINT_AV_FEATURES: false,
 }));
+// The old list (`#list=classic`, kept for one release by #13852 W3a4): these
+// cases drive it. W3b removes the old list and ports or drops them.
+vi.mock('./list/classicList', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./list/classicList')>()),
+  useClassicDeviceList: () => ({ classic: true, showClassic: () => {}, showNew: () => {} }),
+}));
+
 vi.mock('@/lib/featureFlags', () => flagState);
 
 // ---------------------------------------------------------------------------
@@ -1216,10 +1223,11 @@ describe('DevicesPage — device class segment filter (#1424)', () => {
     const list = await renderMixedFleetRaw();
     await waitFor(() => expect(list.getAttribute('data-device-count')).toBe('1'));
 
-    // "Add network asset" replaces the whole hash; closing the modal clears it.
+    // "Add network asset" puts its token first and keeps the list's keys (#13862);
+    // an outside writer may still clear the whole hash, as below.
     fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
     fireEvent.click(screen.getByTestId('devices-page-add-menu-network-asset'));
-    expect(window.location.hash).toBe('#add-network-asset');
+    expect(window.location.hash).toBe('#add-network-asset&deviceClass=network');
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
     window.location.hash = '';
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
