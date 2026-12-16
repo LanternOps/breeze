@@ -26,6 +26,8 @@ The owner approved all eight decisions in section 9 as recommended. The wave pla
 
 The rest of this document is the review as it was approved; the "decision needed" wording in the summary and section 9 is kept as the record of what was asked.
 
+**Plan Gate B (2026-12-16).** The wave plan's approval refined three points of this review without changing a decision above: the raw writer switch stays automatic but gains a self-hosted hold setting and a disk-space preflight (this contradicts the "no operator switch" wording in 6.3, which is kept as the record); tenant exports lose the fields named in 9.2 and 9.4 only after a published field mapping and one release of advance notice; and the narrow rollup history is retired seven days after the narrow writes stop, by default, so an operator can export it first. Details: the plan's "Gate B decisions" table.
+
 ## Summary
 
 **Keep metrics in plain Postgres and change the shape of the data. Do not add a second database now.**
@@ -260,7 +262,7 @@ Why the conversion should change. The spec rejected "start empty and read both" 
 |---|---|
 | Next | Paced deletes with settings. Lower peaks, same total work. Optionally set five-minute retention to 30 days |
 | Then (step 2) | Rollup disk grows slightly while both shapes are written, then falls sharply as old partitions drop. The rollup job writes about a seventeenth of the rows. **At 2,000 agents: summaries fall from about 0.9 TB at steady state to under 0.03 TB (INFERRED from measured row sizes).** |
-| After that (step 3) | Retention on raw tables becomes a partition drop. No long conversion and no operator switch for it. Free disk needed: one window of the new raw table, about the size of the old one |
+| After that (step 3) | Retention on raw tables becomes a partition drop. No long conversion and no operator switch for it (Gate B later added a hold setting and a disk preflight; see Decisions). Free disk needed: one window of the new raw table, about the size of the old one |
 
 They never have to change image, add a service or change their backup. The cost of this order is that partitioned raw tables arrive later than under #14168 alone; paced deletes cover that gap. If field data after #14166 still shows raw deletes as the main pressure, step 3 can go before step 2b: the two touch different tables and share only the module and the partition functions.
 

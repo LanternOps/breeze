@@ -1,7 +1,7 @@
 ---
 title: Partition the raw time-series tables by time
 tracking_issue: LanternOps/breeze#14168
-status: approved direction (revision 3, aligned with the metrics storage review, section 6.2)
+status: approved direction (revision 3, aligned with the metrics storage review, section 6.2); OD 4 and OD 7 settled at plan Gate B, 2026-12-16
 date: 2026-12-15
 base: main @ 09c55789de (code references in §3–§6 were read there unless marked otherwise)
 revised: main @ cb92ec51ec
@@ -11,6 +11,10 @@ related: [13031, 14166, 14168, 7531, 10829, 11733, 2827, 4342, 10977]
 # Partition the raw time-series tables by time
 
 Evidence labels: **VERIFIED** = read in code at `09c55789de`, reported field data on a linked issue, or (where a postgresql.org page is named) read in the upstream documentation; **INFERRED** = reasoned from code or arithmetic, not run; **UNVERIFIED** = a vendor or upstream claim not confirmed from a primary source. Paths are under `apps/api/` unless they start with `apps/`, `docs/` or `.github/`. `M/` is `apps/api/migrations/`.
+
+## Gate B note (2026-12-16)
+
+The wave plan (`docs/superpowers/plans/platform-ci/2026-12-15-metrics-storage-plan.md`) was approved at Gate B with changes that touch this spec: the automatic writer switch gains a self-hosted hold setting and a disk-space preflight (OD 7); the old tables keep paced deletes plus an early-truncate setting, with truncation completion recorded per table because the two tables keep different windows (OD 4); partition drops default off for self-hosters until the release after the lifecycle lab gate passes on Postgres 16, 17 and 18, with an alarm on overdue drops meanwhile (§5.5); rollback is supported to the immediately previous release only (§5.3). Where this spec and the plan's "Gate B decisions" table differ, the table wins.
 
 ## Change note (revision 3)
 
@@ -172,7 +176,7 @@ A plain table cannot be turned into a partitioned one in place. Revision 2 attac
 
 Why two releases for steps 1 and 2: an install that rolls back from R+1 to R still has a release that knows the new table, reads it, maintains its partitions and registers it for tenant operations. Rolling back from R+1 to R shows **no gap** (R reads both); R writes to the old table again until it is upgraded. Rolling back further, to a release that predates the new table, is not supported in general: on installs where the boot tenancy sweep runs, a release refuses to start when `public` holds a parent table its Drizzle schema does not declare (`src/extensions/tenancyTripwire.ts:380-417`, details in §11). The plan narrows this: the first wave (2a-1) adds every new table name to the sweep's known list, so every release from then on boots beside the new tables, and the new tables' `ON DELETE CASCADE` keys (§3.1) let such a release still delete devices and orgs. What an older release cannot do is read, merge or export rows in a table it does not know. The release notes say so.
 
-**Disk.** The old heap keeps its size until `TRUNCATE`: rows deleted by the paced job free space inside the file, and with no new inserts that space is not reused. So for one retention window an install holds the old table at full size plus the new table filling to full size: free disk of about the old table's current size, with its indexes, is needed for one window (30 days for metrics, 7 for process samples). An operator short of disk can empty the old table early (OD 4, option C).
+**Disk.** The old heap keeps its size until `TRUNCATE`: rows deleted by the paced job free space inside the file, and with no new inserts that space is not reused. So for one retention window an install holds the old table at full size plus the new table filling to full size: free disk of about the old table's current size, with its indexes, is needed for one window (30 days for metrics, 7 for process samples). An operator short of disk can empty the old table early (OD 4, option C). Before the switch, a preflight compares that need with the headroom under the operator's stated storage limit and waits when it is short; an operator can also hold the switch (OD 7, as decided at Gate B). SQL cannot see the volume's free space, so with no stated limit the preflight can only report the need.
 
 **Readers during the overlap** (module rules, plan wave 3):
 
@@ -182,7 +186,7 @@ Why two releases for steps 1 and 2: an install that rolls back from R+1 to R sti
 
 **Older workers must be fenced.** Two jobs change meaning when the writer switches. (1) The old table's retention: an older worker keeps pruning the old table with its own cutoff, which is harmless while the old table exists, but must not run against the new name (it cannot: it does not know it) and must not race the `TRUNCATE` in a way that matters (it does not: a delete on an empty table is a no-op). (2) The rollup pass: an older worker reads raw rows from the old table only, and after the switch would recompute the last 15 minutes of buckets from partial or no rows and overwrite good rollups. A queue snapshot alone is not a fence: an older worker can re-register its schedule, manual backfills bypass it, and prune jobs enqueue follow-ups. So the release **before** the switch adds a generation check to every metric job at scheduling, enqueue and execution, and a generation heartbeat per worker; the switching release raises the generation, moves the rollup pass and the raw prunes to new queue names, removes the old repeatable jobs, and switches writers only when no live worker reports an older generation and the old queues are empty. A worker older than the generation check cannot be detected; running two versions side by side is already unsupported, and the release notes repeat it (plan P7).
 
-**What this removes from revision 2.** No CHECK constraint and so no write deadline; no committed conversion states and no recovery before readiness; no swap and so no `ACCESS EXCLUSIVE` on `devices` and `organizations` at cutover; no conversion switch or disk confirmation setting; no private staging schema for a prebuilt parent (partition creation still builds each new partition in a private schema, §5.5).
+**What this removes from revision 2.** No CHECK constraint and so no write deadline; no committed conversion states and no recovery before readiness; no swap and so no `ACCESS EXCLUSIVE` on `devices` and `organizations` at cutover; no conversion switch (Gate B adds back a narrower hold setting and a disk preflight for the writer switch, OD 7); no private staging schema for a prebuilt parent (partition creation still builds each new partition in a private schema, §5.5).
 
 #### Where it runs
 
@@ -210,7 +214,7 @@ These functions are written once, for a fixed list of tables with a grain per ta
   - *Rollup pass* (five-minute wide table): the pass is a worker job; a missing partition fails the run, which is retried and alarmed. No savepoint needed.
   - None of these paths runs DDL (OD 5).
 - **How a partition is created.** As a standalone table (`CREATE TABLE … (LIKE parent INCLUDING ALL)`) built in a private schema with privileges revoked from `PUBLIC` (the `metric_rollups_staging` precedent), then `ATTACH PARTITION`, which takes `SHARE UPDATE EXCLUSIVE` on the parent, moved and attached in one transaction. `CREATE TABLE … PARTITION OF` takes `ACCESS EXCLUSIVE` on the parent (**VERIFIED**, postgresql.org `sql-createtable`), which queues every insert behind it. The private schema also keeps a half-built partition out of `public`, where the boot tenancy check exempts only attached partitions (`src/extensions/tenancyTripwire.ts:138-147`, `:383-425` at `09c55789de`).
-- **How drops are scheduled.** A daily job calls `breeze_drop_timeseries_partition(table, day)`, which refuses a partition whose upper bound is after the cutoff (floor enforced in the function, as the rollup and topology functions do).
+- **How drops are scheduled.** A daily job calls `breeze_drop_timeseries_partition(table, day)`, which refuses a partition whose upper bound is after the cutoff (floor enforced in the function, as the rollup and topology functions do). Drops are behind a setting that defaults off for self-hosters until the release after the lifecycle lab gate passes on 16, 17 and 18 (Gate B); while they are off, partitions past the cutoff are counted and alarmed as overdue.
 - **Three different operations, three lock sets.** They must not be treated as one:
 
 | Operation | When | Parent | `devices`, `organizations` |
@@ -286,6 +290,7 @@ The module's contract test holds the line: it fails when a file outside the modu
    - B. Stop deleting, and `TRUNCATE` when its newest row passes the cutoff. No delete cost; a row may live up to twice the window, once.
    - C. An operator setting to `TRUNCATE` the old table early. Returns the disk at once and avoids the peak; raw history older than the switch is gone (rollups remain).
    - **Recommend A as the default, with C as an operator setting.** A retention window is a stated promise; an operator short of disk needs C.
+   - **Decided at Gate B (2026-12-16): A with C,** and completion of the truncate is recorded **per table**: `device_metrics` keeps 30 days and `device_process_samples` 7 by default, so one shared marker would either hide retained history or invite a second irreversible truncate after a rollback. The early-truncate setting acts once per table.
 
 5. **Missing-partition behaviour and the drop mechanism. NEEDS MEASUREMENT.**
    - A. No default partition; 14 days premade; hourly reconcile; alarm at three; a missing partition drops the sample, not the request; no DDL on the request path; attached `DROP` with single `NOWAIT` attempts in short transactions, retried outside them.
@@ -303,6 +308,7 @@ The module's contract test holds the line: it fails when a file outside the modu
    - A. No switch: tables created empty by migration in release R; writer switch in release R+1 or later; `TRUNCATE` automatic one window after the switch. The release notes state the disk need and the early-truncate setting.
    - B. As A, but the writer switch is an operator setting, default off, turned on by hosted first.
    - **Recommend A,** as the review states (section 6.3: "no long conversion and no operator switch"). There is no long conversion to supervise; the only cost is the disk overlap, and option C of OD 4 covers an install short of disk. Hosted can still hold the writer-switch release until its own disk check passes. This revision changes the recommendation of revision 2 (switch, default off), which existed to protect a conversion that no longer happens.
+   - **Decided at Gate B (2026-12-16): A, automatic, plus a self-hosted hold setting and a disk-space preflight,** because the old heap keeps its space during the overlap and an ordinary upgrade could otherwise fill the database volume. The writer switch waits while the hold is set or the preflight fails.
 
 ## 9. Test & rollout notes
 
