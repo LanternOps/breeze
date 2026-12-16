@@ -185,6 +185,7 @@ function createSelectChain(rows: any[] = []) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
+  chain.for = vi.fn(() => chain);
   chain.limit = vi.fn(() => Promise.resolve(rows));
   return chain;
 }
@@ -3621,7 +3622,12 @@ describe('install still running when the poll window closes', () => {
 
   const POLL_WINDOW_MS = 30 * 60 * 1000;
 
-  async function runPastPollWindow(afterWindow: { status: string; result: unknown }) {
+  async function runPastPollWindow(
+    afterWindow: { status: string; result: unknown },
+    // false = the fenced pending → queued UPDATE matched no row (the
+    // completion check already zeroed devices_pending or failed the job).
+    moveAccepted = true,
+  ) {
     const inserted: any[] = [];
     const updates: any[] = [];
 
@@ -3668,10 +3674,11 @@ describe('install still running when the poll window closes', () => {
     vi.mocked(db.update).mockImplementation(() => ({
       set: vi.fn((v: any) => {
         updates.push(v);
+        const returned = moveAccepted ? [{ id: 'w0' }] : [];
         return {
           where: vi.fn(() =>
-            Object.assign(Promise.resolve([{ id: 'w0' }]), {
-              returning: vi.fn(() => Promise.resolve([{ id: 'w0' }])),
+            Object.assign(Promise.resolve(returned), {
+              returning: vi.fn(() => Promise.resolve(returned)),
             }),
           ),
         };
@@ -3703,6 +3710,23 @@ describe('install still running when the poll window closes', () => {
     expect(updates).toHaveLength(1);
     expect(Object.keys(updates[0]).sort()).toEqual(['devicesPending', 'devicesQueued']);
     expect(outcome).toMatchObject({ deviceId: 'device-1', commandId: 'cmd-1', stillRunning: true });
+  });
+
+  // A late starter (more devices than the worker concurrency) reaches the
+  // hand-off after the 35-minute completion check already counted it failed.
+  // The real fence is SQL (see patchJobHandOffAfterCompletionCheck.integration
+  // .test.ts); here: a refused move writes no rows and records no terminal.
+  it('writes nothing more when the completion check already timed the device out', async () => {
+    const { outcome, inserted, updates } = await runPastPollWindow(
+      { status: 'completed', result: { stdout: '{}', exitCode: 0 } },
+      false,
+    );
+
+    expect(inserted).toHaveLength(0);
+    // Only the refused move was attempted: no finalizer counter write.
+    expect(updates).toHaveLength(1);
+    expect(Object.keys(updates[0]).sort()).toEqual(['devicesPending', 'devicesQueued']);
+    expect(outcome).toMatchObject({ deviceId: 'device-1', commandId: 'cmd-1', handedOff: false, reason: 'job_timed_out_device' });
   });
 
   it('records a result that landed during the hand-off instead of losing it', async () => {

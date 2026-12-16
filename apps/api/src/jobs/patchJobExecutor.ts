@@ -17,7 +17,7 @@ import {
   devices,
   deviceCommands,
 } from '../db/schema';
-import { eq, and, sql, inArray } from 'drizzle-orm';
+import { eq, and, gt, sql, inArray } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import {
@@ -889,10 +889,17 @@ async function markDeviceDispatchFailed(
 async function processCheckCompletion(data: CheckCompletionData): Promise<unknown> {
   const { patchJobId } = data;
 
+  // FOR UPDATE: this check reads the counters and then writes from what it
+  // read (whether queued devices keep the job open), in one transaction. A
+  // per-device task moving a device pending → queued (recordDeviceQueued) in
+  // between would otherwise be missed, and the job flipped to `failed` with a
+  // queued device on it. Holding the row serialises the two: the move either
+  // committed first and is read here, or waits and then finds no pending slot.
   const [patchJob] = await db
     .select()
     .from(patchJobs)
     .where(eq(patchJobs.id, patchJobId))
+    .for('update')
     .limit(1);
 
   if (!patchJob || patchJob.status !== 'running') {
@@ -1706,7 +1713,15 @@ async function prepareDeviceExecution(
   await linkRestorePointCommand(restorePoint, commandId);
 
   if (res.delivery === 'queued_offline') {
-    await recordDeviceQueued(patchJobId, deviceId, approvedPatches);
+    if (!(await recordDeviceQueued(patchJobId, deviceId, approvedPatches))) {
+      // Same late-starter case as handOffRunningDevice: the completion check
+      // already failed this device, so it is not queued on top of that.
+      console.warn(
+        `[PatchJobExecutor] device ${deviceId} of job ${patchJobId} was already timed out by the completion check; `
+          + `not queueing its offline install (command ${commandId})`,
+      );
+      return { kind: 'error', error: 'job_timed_out_device' };
+    }
     return {
       kind: 'queued',
       commandId,
@@ -1779,12 +1794,20 @@ function synchronousContext(
  * Deliberately does NOT call `checkAndFinalizeJob`: a queued device leaves the
  * job non-terminal by construction, and the counters below cannot bring
  * `devicesPending + devicesQueued` to zero.
+ *
+ * Returns `false`, writing nothing, when the job no longer holds this device
+ * as pending: the 35-minute completion check already force-failed it (it adds
+ * `devices_pending` to `devices_failed` and zeroes it). With more devices than
+ * the worker concurrency, a device that started late reaches this point after
+ * that check has run. Moving it then would push `devices_pending` below zero,
+ * count the device both failed and queued, and land `queued` rows on a job
+ * that may already be `failed`. The device stays as the check recorded it.
  */
 async function recordDeviceQueued(
   patchJobId: string,
   deviceId: string,
   approvedPatches: readonly Pick<ApprovedPatchRef, 'patchId' | 'requiresReboot'>[],
-): Promise<void> {
+): Promise<boolean> {
   // ONE TRANSACTION, deliberately. The `install_patches` row is ALREADY
   // committed and deliverable by the time this runs, so a partial write here is
   // unrecoverable: with the counter moved but no rows (or some rows and no
@@ -1792,7 +1815,28 @@ async function recordDeviceQueued(
   // expiry — finds a shape the finalizer must treat as "not mine", the outcome
   // is dropped, and the job never reaches devicesPending = devicesQueued = 0.
   // All-or-nothing means the worst case is a retryable task failure instead.
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
+    // The counter move FIRST, fenced in its own WHERE: the job must still be
+    // `running` with a pending slot left. Checked in the UPDATE, not read
+    // beforehand, so it cannot race the completion check — the row lock taken
+    // here makes that check's `devices_failed + devices_pending` see this move,
+    // or makes this UPDATE re-evaluate the fence after the check zeroed
+    // `devices_pending` and match nothing. The fence is also the floor:
+    // `devices_pending` cannot go below zero.
+    const moved = await tx
+      .update(patchJobs)
+      .set({
+        devicesPending: sql`${patchJobs.devicesPending} - 1`,
+        devicesQueued: sql`${patchJobs.devicesQueued} + 1`,
+      })
+      .where(and(
+        eq(patchJobs.id, patchJobId),
+        eq(patchJobs.status, 'running'),
+        gt(patchJobs.devicesPending, 0),
+      ))
+      .returning({ id: patchJobs.id });
+    if (moved.length === 0) return false;
+
     for (const patch of approvedPatches) {
       await tx.insert(patchJobResults).values({
         jobId: patchJobId,
@@ -1804,14 +1848,7 @@ async function recordDeviceQueued(
         rebootRequired: patch.requiresReboot,
       });
     }
-
-    await tx
-      .update(patchJobs)
-      .set({
-        devicesPending: sql`${patchJobs.devicesPending} - 1`,
-        devicesQueued: sql`${patchJobs.devicesQueued} + 1`,
-      })
-      .where(eq(patchJobs.id, patchJobId));
+    return true;
   });
 }
 
@@ -1887,7 +1924,27 @@ async function handOffRunningDevice(
   data: ExecutePatchJobDeviceData,
   prep: PreparedDeviceExecution,
 ): Promise<unknown> {
-  await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches);
+  const queued = await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches);
+  if (!queued) {
+    // The completion check got here first: it already counted this device in
+    // `devices_failed` and zeroed `devices_pending` (a late starter when the
+    // job has more devices than the worker concurrency). Record nothing more —
+    // a second terminal would count the device twice. With no rows written,
+    // the agent's eventual result and the reaper find nothing to close and
+    // leave the device as the check recorded it.
+    console.warn(
+      `[PatchJobExecutor] device ${data.deviceId} still installing after ${PATCH_POLL_WINDOW_MS / 60_000} min, `
+        + `but job ${data.patchJobId} already timed it out (command ${prep.commandId}); not handing it off`,
+    );
+    return {
+      deviceId: data.deviceId,
+      patchCount: prep.approvedPatches.length,
+      commandId: prep.commandId,
+      stillRunning: true,
+      handedOff: false,
+      reason: 'job_timed_out_device',
+    };
+  }
 
   const latest = await readPatchCommand(prep.commandId);
   if (!latest || TERMINAL_COMMAND_STATUSES.has(latest.status)) {
@@ -2052,5 +2109,7 @@ export const __testOnly = {
    * Postgres without a Redis connection.
    */
   processExecuteDevice,
+  processCheckCompletion,
+  handOffRunningDevice,
   MAX_PARENT_NOT_RUNNING_RECHECKS,
 };
