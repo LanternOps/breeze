@@ -101,12 +101,8 @@ export const FLEET_POSTURE_DEFAULT_COLUMNS: readonly string[] = [
 
 const DASH = '—';
 
-/** The scan time as the report showed it; a value that is not a date stays as it is. */
-export function formatScannedAt(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return formatDateTime(date, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
+/** The report's date and time style for the scan (the API sends ISO 8601 UTC or null). */
+const SCANNED_AT_FORMAT = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } as const;
 
 function badgeClass(status: string): string {
   return STATUS_BADGE[status as DeviceListManagementPostureStatus] ?? STATUS_BADGE.unknown;
@@ -152,7 +148,7 @@ export function postureColumns(t: T): ListColumn<DeviceRow>[] {
         const at = postureProjection(row)?.scannedAt;
         return (
           <span className="whitespace-nowrap" data-testid={`posture-${row.id}-scanned`}>
-            {at ? formatScannedAt(at) : DASH}
+            {at ? formatDateTime(at, SCANNED_AT_FORMAT) : DASH}
           </span>
         );
       },
