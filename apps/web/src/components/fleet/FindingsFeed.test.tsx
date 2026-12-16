@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { listFindingsMock, getFindingMock, patchFindingMock } = vi.hoisted(() => ({
@@ -22,6 +22,7 @@ vi.mock('./FindingMembersList', () => ({
 }));
 
 import FindingsFeed from './FindingsFeed';
+import { useOrgStore } from '@/stores/orgStore';
 import type { FleetFinding, FleetFindingDetail } from '@/services/fleetFindings';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
@@ -65,8 +66,26 @@ function detail(overrides: Partial<FleetFindingDetail> = {}): FleetFindingDetail
   };
 }
 
+/** Puts the header's organization switcher on one org, or on All organizations. */
+function setSwitcher(orgId: string | null) {
+  act(() => {
+    useOrgStore.setState(
+      (orgId ? { currentOrgId: orgId, allOrgs: false } : { currentOrgId: null, allOrgs: true }) as never
+    );
+  });
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   window.location.hash = '';
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null } as never);
+  listFindingsMock.mockReset();
+  getFindingMock.mockReset();
   listFindingsMock.mockResolvedValue({ findings: [finding()], total: 1 });
   getFindingMock.mockResolvedValue(detail());
   patchFindingMock.mockImplementation(async (id: string) => finding({ id, status: 'acknowledged' }));
@@ -328,5 +347,165 @@ describe('FindingsFeed drawer wiring', () => {
     // The drawer keeps rendering (and reflecting the new status) throughout.
     expect(screen.getByTestId('finding-drawer')).toBeTruthy();
     expect(screen.getByTestId('finding-drawer').textContent?.toLowerCase()).toContain('dismissed');
+  });
+});
+
+describe('FindingsFeed follows the organization switcher (#13852)', () => {
+  it("requests the switcher's organization and hides the page's own organization dropdown", async () => {
+    setSwitcher(ORG_A);
+    render(<FindingsFeed />);
+
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
+    expect(listFindingsMock.mock.calls[0][0]).toMatchObject({ orgId: ORG_A, statuses: ['open', 'acknowledged'] });
+    expect(screen.queryByTestId('findings-filter-org')).toBeNull();
+    // The other filters stay.
+    expect(screen.getByTestId('findings-filter-kind')).toBeTruthy();
+  });
+
+  it('keeps the organization on every later request (filters and load more)', async () => {
+    setSwitcher(ORG_A);
+    listFindingsMock.mockResolvedValue({ findings: [finding()], total: 2 });
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId('findings-load-more')).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId('findings-load-more'));
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(2));
+    expect(listFindingsMock.mock.calls[1][0]).toMatchObject({ orgId: ORG_A, offset: 1 });
+
+    fireEvent.change(screen.getByTestId('findings-filter-kind'), { target: { value: 'log_correlation' } });
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(3));
+    expect(listFindingsMock.mock.calls[2][0]).toMatchObject({ orgId: ORG_A, kind: 'log_correlation' });
+  });
+
+  it('on "All organizations" asks for every organization and keeps the page dropdown as today', async () => {
+    setSwitcher(null);
+    render(<FindingsFeed />);
+
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
+    expect(listFindingsMock.mock.calls[0][0].orgId).toBeUndefined();
+    const select = screen.getByTestId('findings-filter-org') as HTMLSelectElement;
+    expect(select.value).toBe('');
+  });
+
+  it('reloads the list when the switcher moves to another organization', async () => {
+    setSwitcher(ORG_A);
+    render(<FindingsFeed />);
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
+
+    setSwitcher(ORG_B);
+
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(2));
+    expect(listFindingsMock.mock.calls[1][0]).toMatchObject({ orgId: ORG_B, offset: 0 });
+  });
+
+  it('waits for the switcher to resolve before asking for anything', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: null, organizationsLoaded: false } as never);
+    render(<FindingsFeed />);
+    expect(screen.getByTestId('findings-loading')).toBeTruthy();
+    expect(listFindingsMock).not.toHaveBeenCalled();
+
+    setSwitcher(ORG_A);
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
+    expect(listFindingsMock.mock.calls[0][0]).toMatchObject({ orgId: ORG_A });
+  });
+
+  it('drops a late answer for the previous organization', async () => {
+    const forA = deferred<{ findings: FleetFinding[]; total: number }>();
+    listFindingsMock
+      .mockImplementationOnce(() => forA.promise)
+      .mockResolvedValueOnce({ findings: [finding({ id: FINDING_B, orgId: ORG_B, orgName: 'Globex' })], total: 1 });
+    setSwitcher(ORG_A);
+    render(<FindingsFeed />);
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
+
+    setSwitcher(ORG_B);
+    await waitFor(() => expect(screen.getByTestId(`finding-row-${FINDING_B}`)).toBeTruthy());
+
+    // Organization A's answer lands after B's: it must not replace B's list.
+    await act(async () => { forA.resolve({ findings: [finding()], total: 1 }); await forA.promise; });
+
+    expect(screen.queryByTestId(`finding-row-${FINDING_A}`)).toBeNull();
+    expect(screen.getByTestId(`finding-row-${FINDING_B}`)).toBeTruthy();
+  });
+
+  it('drops a late load-more page for the previous organization', async () => {
+    const pageTwoForA = deferred<{ findings: FleetFinding[]; total: number }>();
+    listFindingsMock
+      .mockResolvedValueOnce({ findings: [finding()], total: 2 })
+      .mockImplementationOnce(() => pageTwoForA.promise)
+      .mockResolvedValueOnce({ findings: [finding({ id: FINDING_B, orgId: ORG_B, orgName: 'Globex' })], total: 1 });
+    setSwitcher(ORG_A);
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId('findings-load-more')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('findings-load-more'));
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(2));
+
+    setSwitcher(ORG_B);
+    await waitFor(() => expect(screen.getByTestId(`finding-row-${FINDING_B}`)).toBeTruthy());
+    const late = finding({ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' });
+    await act(async () => { pageTwoForA.resolve({ findings: [late], total: 2 }); await pageTwoForA.promise; });
+
+    expect(screen.queryByTestId(`finding-row-${late.id}`)).toBeNull();
+  });
+
+  it("ignores the page dropdown's earlier choice once the switcher names an organization, and resets it on return to All", async () => {
+    listFindingsMock.mockResolvedValue({
+      findings: [finding(), finding({ id: FINDING_B, orgId: ORG_B, orgName: 'Globex' })],
+      total: 2,
+    });
+    setSwitcher(null);
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId(`finding-row-${FINDING_B}`)).toBeTruthy());
+    fireEvent.change(screen.getByTestId('findings-filter-org'), { target: { value: ORG_B } });
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(2));
+
+    setSwitcher(ORG_A);
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(3));
+    expect(listFindingsMock.mock.calls[2][0]).toMatchObject({ orgId: ORG_A });
+
+    setSwitcher(null);
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(4));
+    expect(listFindingsMock.mock.calls[3][0].orgId).toBeUndefined();
+    expect((screen.getByTestId('findings-filter-org') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('closes an open drawer when the switcher moves to another organization', async () => {
+    setSwitcher(null);
+    window.location.hash = `#${FINDING_A}`;
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId('finding-ack')).toBeTruthy());
+
+    setSwitcher(ORG_B);
+
+    await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
+    expect(window.location.hash).toBe('');
+  });
+
+  it("keeps the drawer open when the switcher moves to the finding's own organization", async () => {
+    setSwitcher(null);
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toBeTruthy());
+    fireEvent.click(screen.getByTestId(`finding-row-${FINDING_A}`));
+    await waitFor(() => expect(screen.getByTestId('finding-drawer')).toBeTruthy());
+
+    setSwitcher(ORG_A);
+
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('finding-drawer')).toBeTruthy();
+    expect(window.location.hash).toBe(`#${FINDING_A}`);
+  });
+
+  it("closes the drawer when a detail that was still loading turns out to be another organization's", async () => {
+    const pending = deferred<FleetFindingDetail>();
+    getFindingMock.mockImplementationOnce(() => pending.promise);
+    setSwitcher(null);
+    window.location.hash = `#${FINDING_A}`;
+    render(<FindingsFeed />);
+    await waitFor(() => expect(getFindingMock).toHaveBeenCalledWith(FINDING_A));
+
+    setSwitcher(ORG_B);
+    await act(async () => { pending.resolve(detail()); await pending.promise; });
+
+    await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
   });
 });
