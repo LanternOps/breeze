@@ -223,7 +223,8 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 					break
 				}
 				want := mode == "match" || (i == 1 && mode != "502")
-				if err != nil || !checked || reuse != want || (j.verifications[f.sourcePath].Upload != nil) != want {
+				// Item e: a failed seed HEAD batch counts as no checked progress.
+				if err != nil || checked != (mode != "502") || reuse != want || (j.verifications[f.sourcePath].Upload != nil) != want {
 					t.Fatalf("file %d reuse %v checked %v err %v", i, reuse, checked, err)
 				}
 			}

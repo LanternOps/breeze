@@ -359,6 +359,7 @@ import {
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
+import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
@@ -1665,6 +1666,8 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         // #13656 W2c: agent sockets can stay open until the process exits, so
         // these stop only now, before Redis and the DB pool do.
         stopAgentDisconnectSubscriber,
+        // #13656 W2d: waiters can be settled from other processes until exit.
+        stopClusterWaiterSubscriber,
         stopAgentSocketRecheck,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,
@@ -2203,6 +2206,8 @@ async function bootstrap(): Promise<void> {
   // Redis answers. Neither blocks boot; both are no-ops on the worker role.
   startAgentSocketRecheck();
   startAgentDisconnectSubscriber();
+  // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
+  startClusterWaiterSubscriber();
 
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);

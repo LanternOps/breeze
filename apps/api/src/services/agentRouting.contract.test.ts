@@ -38,7 +38,11 @@ const SOCKET_LOCAL = new Set([
   'publishAgentCredentialRevocation',
 ]);
 
-/** The in-memory command-result waiter (services/agentCommandAwait.ts): process-local until W2d. */
+/**
+ * The in-memory command-result waiter (services/agentCommandAwait.ts). The await
+ * stays on the socket owner: W2d (#14252) kept command results off Redis, so
+ * the request must reach the owner instead (W3a2, #14257).
+ */
 const AWAIT_RESULT = new Set(['sendCommandToAgentAwaitResult']);
 
 /** The socket owner: it defines every name, and is the one whole-file entry. Permanent. */
@@ -70,7 +74,7 @@ const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
  * plan wave W2b (#14249).
  */
 const W3 = 'W3: remote sessions run on the socket owner';
-const W2D = 'W2d: command-result waiters across processes';
+const W3A2_AWAIT = 'W3a2 (#14257): the await runs on the socket owner; the request is routed to it (W2d kept results off Redis)';
 const W2B = 'W2b (#14249): owns the relay and what a send through it reports';
 const EXEMPT = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['routes/tunnels.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
@@ -78,13 +82,13 @@ const EXEMPT = new Map<string, { names: ReadonlySet<string>; why: string }>([
   ['routes/desktopWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: W3 }],
   ['routes/tunnelWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
   ['routes/tunnelRelayState.ts', { names: new Set(['isAgentConnected']), why: W3 }],
-  ['routes/tunnelHttpCore.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgentAwaitResult']), why: W3 }],
+  ['routes/tunnelHttpCore.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgentAwaitResult']), why: W3A2_AWAIT }],
   ['routes/remote/sessions.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: W3 }],
   ['routes/monitors.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W2B }],
   ['routes/devPush.ts', { names: new Set(['sendCommandToAgent']), why: W2B }],
   ['services/wakeOnLan.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W2B }],
-  ['services/agentCommandAwait.ts', { names: new Set(['sendCommandToAgent', 'sendCommandToAgentAwaitResult']), why: W2D }],
-  ['routes/devices/sessions.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: W2D }],
+  ['services/agentCommandAwait.ts', { names: new Set(['sendCommandToAgent', 'sendCommandToAgentAwaitResult']), why: W3A2_AWAIT }],
+  ['routes/devices/sessions.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: W3A2_AWAIT }],
 ]);
 
 interface Reference {
@@ -246,7 +250,7 @@ describe('agent socket calls go through services/agentRouting.ts (#13656 W2c)', 
       + 'disconnectGeneration); sendCommandToAgentAwaitResult waits in this process only').toEqual([]);
   }, SCAN_TIMEOUT_MS);
 
-  it('the await-result ban is live: the real scan finds every current user of it, each admitted only by its W2d/W3 entry', () => {
+  it('the await-result ban is live: the real scan finds every current user of it, each admitted only by its W3a2 entry', () => {
     const awaitUsers = rawReferences(BANNED)
       .filter((r) => r.name === 'sendCommandToAgentAwaitResult')
       .map((r) => r.path);
@@ -258,7 +262,7 @@ describe('agent socket calls go through services/agentRouting.ts (#13656 W2c)', 
       'services/agentCommandAwait.ts',
     ]);
     for (const path of new Set(awaitUsers)) {
-      expect(EXEMPT.get(path)?.why, `${path} uses the await without a wave that removes it`).toMatch(/^W2d|^W3/);
+      expect(EXEMPT.get(path)?.why, `${path} uses the await without the wave that removes it`).toBe(W3A2_AWAIT);
     }
     // And with those exemptions taken away, the same scan fails.
     const withoutAwaitExemptions = new Map([...EXEMPT].map(([path, entry]) => [
