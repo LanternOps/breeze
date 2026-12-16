@@ -883,14 +883,15 @@ test('CLI go: a quarantined test failing twice in an untouched package → exit 
 // SETUP_ALLOWANCE covers the steps before and after the wrapped one: measured
 // at most 1.3 min before and 1.4 min after (test-api / integration shard 1,
 // six CI runs 2026-10-29..30); 5 leaves room for a cold pnpm/Go cache.
-// MAX_STEP_MIN is the slowest successful wrapped step in those runs.
+// MAX_STEP_MIN is the slowest successful wrapped step in those runs, except
+// test-agent-race: the slowest first attempt seen since (2026-12-16).
 
 const SETUP_ALLOWANCE = 5;
 const MAX_STEP_MIN = {
   'test-api': 11.7,
   'test-web': 11.9,
   'test-agent': 5.9,
-  'test-agent-race': 19.2,
+  'test-agent-race': 27.6,
   'integration-test': 24.3,
 };
 const ciYml = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8');
