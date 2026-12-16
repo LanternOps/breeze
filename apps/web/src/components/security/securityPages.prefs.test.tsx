@@ -21,6 +21,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import EncryptionPage from './EncryptionPage';
+import FirewallPage from './FirewallPage';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const PREFS_PATH = '/users/me/preferences/lists/';
@@ -48,6 +49,7 @@ beforeEach(() => {
 
 const PAGES: Array<[string, () => ReactElement, string, string, string, string]> = [
   ['Encryption', () => <EncryptionPage />, '/security/encryption', 'encryption-list', 'Status', 'securityStatus.encryptionStatus'],
+  ['Firewall', () => <FirewallPage />, '/security/firewall', 'firewall-list', 'Firewall', 'securityStatus.firewallEnabled'],
 ];
 
 describe('security pages save list preferences under their list id', () => {

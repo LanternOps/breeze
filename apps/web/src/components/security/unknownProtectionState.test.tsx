@@ -4,12 +4,14 @@
  * Since #8043 the API returns `realTimeProtection` / `firewallEnabled` as null
  * when the agent's collector failed. These views used to coerce null to
  * "off" and paint the device red.
+ *
+ * The Firewall page lists devices on the shared device list, where a reading
+ * the device did not give stays blank (FirewallPage.test.tsx).
  */
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AntivirusPage from './AntivirusPage';
-import FirewallPage from './FirewallPage';
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 import SecurityDashboard from './SecurityDashboard';
 import { fetchWithAuth } from '@/stores/auth';
@@ -107,30 +109,6 @@ describe('unknown AV / firewall state (#8252)', () => {
     expect(row.textContent).toContain('Unknown');
     expect(row.textContent).not.toContain('ServerFallbackName');
     expect(screen.queryByText('ServerFallbackName')).toBeNull();
-  });
-
-  it('FirewallPage shows Unknown, not Disabled, for a null firewall reading', async () => {
-    routeFetch({
-      '/security/firewall': {
-        data: [
-          {
-            deviceId: 'dev-1',
-            deviceName: 'UNKNOWN-FW-PC',
-            os: 'windows',
-            firewallEnabled: null,
-            profiles: [],
-            rulesCount: null,
-          },
-        ],
-        pagination: page,
-        summary: { total: 1, enabled: 0, disabled: 0, unknown: 1, coveragePercent: 0 },
-      },
-    });
-
-    render(<FirewallPage />);
-    const row = (await screen.findByText('UNKNOWN-FW-PC')).closest('tr')!;
-    expect(row.textContent).toContain('Unknown');
-    expect(row.textContent).not.toContain('Disabled');
   });
 
   it('DeviceSecurityStatus shows Unknown for null real-time protection and firewall', async () => {
