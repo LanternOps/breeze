@@ -4124,7 +4124,7 @@
     "colFresh": "Scansioni recenti",
     "colDetectedVersion": "Versione rilevata",
     "colScannedAt": "Ultima scansione",
-    "presetDetected": "{{product}} ({{status}})",
+    "presetDetected": "{{product}} rilevato ({{status}})",
     "fieldDetected": "Prodotto rilevato",
     "drilldownUnavailable": "Questo stato di rilevamento non può essere elencato.",
     "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato."

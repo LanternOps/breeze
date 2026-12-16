@@ -4124,7 +4124,7 @@
     "colFresh": "Yeni taramalar",
     "colDetectedVersion": "Algılanan sürüm",
     "colScannedAt": "Son tarama",
-    "presetDetected": "{{product}} ({{status}})",
+    "presetDetected": "{{product}} algılandı ({{status}})",
     "fieldDetected": "Ürün algılandı",
     "drilldownUnavailable": "Bu algılama durumu listelenemez.",
     "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor."

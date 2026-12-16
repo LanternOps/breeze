@@ -4124,7 +4124,7 @@
     "colFresh": "Aktuelle Scans",
     "colDetectedVersion": "Erkannte Version",
     "colScannedAt": "Letzter Scan",
-    "presetDetected": "{{product}} ({{status}})",
+    "presetDetected": "{{product}} erkannt ({{status}})",
     "fieldDetected": "Produkt erkannt",
     "drilldownUnavailable": "Dieser Erkennungsstatus kann nicht aufgelistet werden.",
     "drilldownEmpty": "Kein Gerät in dieser Organisation meldet dieses Produkt derzeit mit diesem Status."

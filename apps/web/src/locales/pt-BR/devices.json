@@ -4124,7 +4124,7 @@
     "colFresh": "Verificações recentes",
     "colDetectedVersion": "Versão detectada",
     "colScannedAt": "Última verificação",
-    "presetDetected": "{{product}} ({{status}})",
+    "presetDetected": "{{product}} detectado ({{status}})",
     "fieldDetected": "Produto detectado",
     "drilldownUnavailable": "Este status de detecção não pode ser listado.",
     "drilldownEmpty": "Nenhum dispositivo desta organização informa este produto com este status no momento."
