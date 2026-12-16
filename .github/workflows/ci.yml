@@ -3895,7 +3895,7 @@ jobs:
     runs-on: macos-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
-    # Room for a package retry (W1, #10744). "go test -race" first attempts took
+    # Room for a whole-run retry (W1, #10744). "go test -race" first attempts took
     # 23.2 and 27.6 min on 2026-12-16 (16.5 median / 19.2 max in late October;
     # macOS runners vary ~2×), and the 45-min budget refused both retries.
     # 2 × 27.6 = 55.2, so a 60-min budget fits one (first attempt up to 30 min).
