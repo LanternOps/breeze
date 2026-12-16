@@ -8,7 +8,8 @@
  * anywhere else — would silently starve the per-org circuit breaker of the
  * failures it exists to count.
  *
- * Mirrors `jobs/agentDispatchBoundary.contract.test.ts`'s source-scan
+ * Mirrors the source scan of the former `jobs/agentDispatchBoundary.contract.test.ts` (#4084):
+ * the same
  * mechanism: a plain regex over every production `.ts` file's TEXT, not a
  * type-level or AST check. `transitionRunStatus` itself sets
  * `status: to` — a PARAMETER, never a quoted literal — so the pattern below

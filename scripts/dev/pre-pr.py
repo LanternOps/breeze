@@ -53,6 +53,7 @@ CONTRACTS = [
     "scripts/release/attest-macos-pkg.test.mjs",
     "scripts/release/macho-min-os.test.mjs",
     "scripts/release/package-viewer-windows-updater.test.mjs",
+    "scripts/release/tauri-wix-file-refs.test.mjs",
     "scripts/security/check-env-example-version-pin.test.mjs",
     "scripts/security/pin-github-actions.test.mjs",
 ]
