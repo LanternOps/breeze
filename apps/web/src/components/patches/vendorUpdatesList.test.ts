@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeListFilter, encodeListFilter } from '../shared/list/useListHashState';
-import { adoptVendorUpdatesLink, countsDescribeList } from './vendorUpdatesList';
+import { adoptVendorUpdatesLink, fleetCountsView } from './vendorUpdatesList';
 
 const filterOf = (hash: string) => {
   const raw = new URLSearchParams(hash.replace(/^#/, '').split('&').slice(1).join('&')).get('vendor.filters');
@@ -37,17 +37,42 @@ describe('adoptVendorUpdatesLink', () => {
   });
 });
 
-describe('countsDescribeList', () => {
-  it('holds with no narrowing, and with state chips only', () => {
-    expect(countsDescribeList('#vendor-updates')).toBe(true);
-    expect(countsDescribeList(listHash([failing]))).toBe(true);
+const dell = { field: 'oemUpdate.lane', operator: 'equals', value: 'dell' } as const;
+const all = { apply: true, lane: null };
+const hidden = { apply: false, lane: null };
+
+describe('fleetCountsView', () => {
+  it('is every lane’s counts with no narrowing, and with state chips only', () => {
+    expect(fleetCountsView('#vendor-updates')).toEqual(all);
+    expect(fleetCountsView(listHash([failing]))).toEqual(all);
   });
 
-  it('does not hold with any other filter, a search, a group or another class', () => {
-    expect(countsDescribeList(listHash([failing, hp]))).toBe(false);
-    expect(countsDescribeList(listHash([{ ...failing, operator: 'notEquals' }]))).toBe(false);
-    expect(countsDescribeList('#vendor-updates&vendor.q=lap')).toBe(false);
-    expect(countsDescribeList('#vendor-updates&vendor.group=g1')).toBe(false);
-    expect(countsDescribeList('#vendor-updates&vendor.class=all')).toBe(false);
+  it('is one lane’s counts when the list is filtered to exactly one lane, alone or with a state chip', () => {
+    expect(fleetCountsView(listHash([hp]))).toEqual({ apply: true, lane: 'hp' });
+    expect(fleetCountsView(listHash([failing, hp]))).toEqual({ apply: true, lane: 'hp' });
+    expect(fleetCountsView(listHash([{ ...hp, operator: 'in', value: ['hp'] }]))).toEqual({ apply: true, lane: 'hp' });
+    // Two conditions that leave one lane between them.
+    expect(fleetCountsView(listHash([{ ...hp, operator: 'in', value: ['hp', 'dell'] }, dell]))).toEqual({ apply: true, lane: 'dell' });
+  });
+
+  it('is every lane’s counts when more than one lane is selected', () => {
+    expect(fleetCountsView(listHash([{ ...hp, operator: 'in', value: ['hp', 'dell'] }]))).toEqual(all);
+    expect(fleetCountsView(listHash([failing, { ...hp, operator: 'in', value: ['hp', 'dell', 'lenovo'] }]))).toEqual(all);
+    expect(fleetCountsView(`#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'OR', conditions: [hp, dell] } as never)}`)).toEqual(all);
+  });
+
+  it('shows no counts for any other filter, a search, a group or another class', () => {
+    expect(fleetCountsView(listHash([{ ...failing, operator: 'notEquals' }]))).toEqual(hidden);
+    expect(fleetCountsView(listHash([{ ...hp, operator: 'notEquals' }]))).toEqual(hidden);
+    expect(fleetCountsView(listHash([{ ...hp, operator: 'isNull' }]))).toEqual(hidden);
+    expect(fleetCountsView(listHash([{ ...hp, value: 'acer' }]))).toEqual(hidden);
+    // Lanes that leave none between them.
+    expect(fleetCountsView(listHash([hp, dell]))).toEqual(hidden);
+    // A lane or a state: neither the lane's counts nor every lane's describe it.
+    expect(fleetCountsView(`#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'OR', conditions: [failing, hp] } as never)}`)).toEqual(hidden);
+    expect(fleetCountsView(`${listHash([hp])}&vendor.q=lap`)).toEqual(hidden);
+    expect(fleetCountsView('#vendor-updates&vendor.q=lap')).toEqual(hidden);
+    expect(fleetCountsView('#vendor-updates&vendor.group=g1')).toEqual(hidden);
+    expect(fleetCountsView('#vendor-updates&vendor.class=all')).toEqual(hidden);
   });
 });
