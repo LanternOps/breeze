@@ -2,6 +2,20 @@
 
 Tracking file for post-implementation feature verification results. Entries are logged most-recent-first.
 
+## Device-move IdP MFA: non-UTC callback mock repair (#14206) — 2026-12-16
+
+**Branch:** `feat/11880-oidc-device-move-step-up`
+**Commit:** See the commit containing this entry.
+**Tested by:** Copilot
+**Result:** PASS for the complete non-UTC auth suite; hosted CI remains a separate gate.
+
+- Exact-head CI on `823131557e` passed all four web shards, but the additional API shard 3 non-UTC pass exposed a stale SSO service mock: the newly shared `REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS` export was absent. Reproduced all 37 failing callback cases locally, then added the existing 300-second value to the mock without changing production behavior or assertions.
+- The complete `TZ=America/Denver` suite passes: 53 files, 1,881 tests. Changed-file ESLint passes.
+- The regular UTC callback suite also passes: all 56 tests. This fixes the same missing-export failure in ordinary API shard 5 as well as the non-UTC follow-up in shard 3.
+- Required `pnpm pre-pr` passes again after the mock repair: 57 passed, 0 failed, 0 skipped, including all four package typechecks.
+- Independently, hosted Docker image pulls failed with authentication errors and HTTP 429 before migration/integration tests could run. The lint job could not pull Caddy; the security-audit job could not pull its Node image. No workflow bypass or unrelated infrastructure change was made.
+- The shared development system and Keycloak remain unchanged. No task-created services remain running.
+
 ## Device-move IdP MFA: maintainer review revisions (#14206) — 2026-12-15
 
 **Branch:** `feat/11880-oidc-device-move-step-up`
