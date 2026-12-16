@@ -335,23 +335,24 @@ async function selectRelay(
     if (!newestByDevice.has(row.deviceId)) newestByDevice.set(row.deviceId, row);
   }
 
-  let best: RelayCandidate | null = null;
+  // Newest first (the query orders by lastSeen, and the map keeps each device's
+  // first row), so the first candidate that passes is the one the old
+  // keep-the-newest scan picked. Stopping there keeps the online checks, which
+  // may each read a presence lease, to the candidates actually tried.
   for (const row of newestByDevice.values()) {
     if (!row.ip) continue;
     const computed = computeBroadcast(row.ip, row.mask || FALLBACK_MASK_24);
     if (!computed || computed.network !== targetNetwork) continue;
     if (!(await isOnline(row.agentId))) continue;
-    if (!best || row.lastSeen.getTime() > best.lastSeen.getTime()) {
-      best = {
-        deviceId: row.deviceId,
-        agentId: row.agentId,
-        hostname: row.hostname,
-        network: computed.network,
-        lastSeen: row.lastSeen,
-      };
-    }
+    return {
+      deviceId: row.deviceId,
+      agentId: row.agentId,
+      hostname: row.hostname,
+      network: computed.network,
+      lastSeen: row.lastSeen,
+    };
   }
-  return best;
+  return null;
 }
 
 interface DispatchWakeOptions {

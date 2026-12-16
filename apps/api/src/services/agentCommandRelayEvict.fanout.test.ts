@@ -25,7 +25,11 @@ vi.mock('./agentPresence', () => ({
   probeAgentPresence: vi.fn(),
   readAgentPresenceBatch: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, null]))),
 }));
-vi.mock('../db', () => ({ hasDbAccessContext: vi.fn(() => false) }));
+const afterCommit = vi.hoisted(() => [] as Array<() => unknown>);
+vi.mock('../db', () => ({
+  hasDbAccessContext: vi.fn(() => false),
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { afterCommit.push(work); }),
+}));
 vi.mock('./bullmqQueue', () => ({ createInstrumentedQueue: vi.fn() }));
 vi.mock('../config/env', () => ({ breezeRole: vi.fn(() => 'all') }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
@@ -33,6 +37,7 @@ vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 import {
   AGENT_DISCONNECT_CHANNEL,
   AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS,
+  AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS,
   RELAY_EVICT_MAX_ENTRIES,
   broadcastAgentDisconnect,
   evictAgentSockets,
@@ -74,6 +79,7 @@ const message = (fields: Record<string, unknown>) => JSON.stringify({
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.clearAllMocks();
+  afterCommit.length = 0;
   __resetRelayRedisFailureLogForTests();
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.mocked(breezeRole).mockReturnValue('all');
@@ -105,12 +111,32 @@ describe('evictAgentSockets fans out to every process (#13656 W2c)', () => {
     expect(published().flatMap((m) => m.agentIds)).toEqual(['agent-1', 'agent-2']);
   });
 
-  it('publishes nothing inside a held DB context', async () => {
+  it('inside a held DB context the fan-out waits for the commit, and the local close stands', async () => {
     vi.mocked(hasDbAccessContext).mockReturnValue(true);
     vi.mocked(disconnectAgent).mockReturnValue('closed');
 
-    await evictAgentSockets([req('agent-1')]);
+    const out = await evictAgentSockets([req('agent-1')]);
+    expect(out.get('agent-1')).toEqual({ status: 'closed', via: 'local' });
     expect(redisMock.publish).not.toHaveBeenCalled();
+    // An all-local eviction refuses nothing, so nothing is logged.
+    expect(warn).not.toHaveBeenCalled();
+
+    expect(afterCommit).toHaveLength(1);
+    await afterCommit[0]!();
+    expect(published().flatMap((m) => m.agentIds)).toEqual(['agent-1']);
+  });
+
+  it('a publish that hangs holds an unawaited eviction for at most the publish bound', async () => {
+    vi.useFakeTimers();
+    vi.mocked(disconnectAgent).mockReturnValue('closed');
+    redisMock.publish.mockReturnValue(new Promise(() => {}));
+    let settled = false;
+    const pending = evictAgentSockets([req('agent-1')], { awaitAck: false }).then((out) => { settled = true; return out; });
+
+    await vi.advanceTimersByTimeAsync(AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    expect((await pending).get('agent-1')).toEqual({ status: 'closed', via: 'local' });
   });
 
   it('a failed publish changes no outcome, and is counted and logged', async () => {
@@ -214,6 +240,37 @@ describe('startAgentDisconnectSubscriber', () => {
     vi.mocked(breezeRole).mockReturnValue('worker');
     expect(await startAgentDisconnectSubscriber()).toBe('unavailable');
     expect(redisMock.duplicate).not.toHaveBeenCalled();
+  });
+
+  it('never rejects: a client that throws while subscribing answers failed', async () => {
+    redisMock.duplicate.mockImplementation(() => { throw new Error('duplicate failed'); });
+    await expect(startAgentDisconnectSubscriber()).resolves.toBe('failed');
+  });
+
+  it('a stop that runs while a start waits on the import wins: no subscriber is created', async () => {
+    redisMock.duplicate.mockReturnValue(Object.assign(new EventEmitter(), {
+      subscribe: vi.fn(async () => 1), quit: vi.fn(async () => 'OK'), disconnect: vi.fn(),
+    }));
+    const starting = startAgentDisconnectSubscriber();
+    await stopAgentDisconnectSubscriber();
+    expect(await starting).toBe('unavailable');
+    expect(redisMock.duplicate).not.toHaveBeenCalled();
+  });
+
+  it('a QUIT that never answers is bounded, then the connection is dropped', async () => {
+    const subscriber = Object.assign(new EventEmitter(), {
+      subscribe: vi.fn(async () => 1),
+      quit: vi.fn(() => new Promise(() => {})),
+      disconnect: vi.fn(),
+    });
+    redisMock.duplicate.mockReturnValue(subscriber);
+    expect(await startAgentDisconnectSubscriber()).toBe('subscribed');
+
+    vi.useFakeTimers();
+    const stopping = stopAgentDisconnectSubscriber();
+    await vi.advanceTimersByTimeAsync(AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS + 1);
+    await stopping;
+    expect(subscriber.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it('a failed subscribe is reported and leaves no subscriber behind', async () => {

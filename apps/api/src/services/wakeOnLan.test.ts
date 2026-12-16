@@ -121,11 +121,11 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-vi.mock('./agentRouting', () => ({
+vi.mock('./agentRouting', async () => ({
   isOnline: vi.fn(async () => true),
   dispatch: vi.fn(async () => ({ status: 'sent', via: 'local' })),
-  dispatchDisposition: (o: { status: string }) =>
-    o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered',
+  // The real mapping, so a change to it reaches this suite (#13656 W2c).
+  dispatchDisposition: (await vi.importActual<typeof import('./agentCommandRelay')>('./agentCommandRelay')).dispatchDisposition,
 }));
 vi.mock('./commandQueue', () => ({ CommandTypes: { WAKE_ON_LAN: 'wake_on_lan' } }));
 vi.mock('./wakeAvailability', async () => ({
@@ -145,7 +145,7 @@ function chain(rows: unknown[]) {
     groupBy: () => ({ orderBy: () => ({ limit: async () => rows }) }),
     orderBy: () => Object.assign(Promise.resolve(rows), { limit: async () => rows }),
   });
-  return { from: () => ({ where: () => result }) };
+  return { from: () => ({ where: () => result, innerJoin: () => ({ where: () => result }) }) };
 }
 
 function seedWake(status: string, network: unknown[] = [], history: unknown[] = [], lastSeenAt: Date | null = new Date()) {
@@ -207,6 +207,28 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     vi.mocked(sendCommandToAgent).mockResolvedValueOnce({ status: 'offline' });
     expect(await wake()).toMatchObject({ ok: false, code: 'WS_SEND_FAILED' });
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(joined ? 0 : 1);
+  });
+
+  it('picks the newest same-subnet candidate that is online, and checks no older one (#13656 W2c)', async () => {
+    const now = Date.now();
+    selectMock
+      .mockReturnValueOnce(chain([{ id: 'target', orgId: 'org', siteId: 'site', hostname: 'target', status: 'offline', lastSeenAt: new Date() }]))
+      .mockReturnValueOnce(chain([networkMac]))
+      .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([{ ip: '192.0.2.20', mask: '255.255.255.0', lastSeen: new Date() }]))
+      // Newest first, as the query orders them.
+      .mockReturnValueOnce(chain([
+        { deviceId: 'd-newest', agentId: 'a-newest', hostname: 'newest', ip: '192.0.2.31', mask: '255.255.255.0', lastSeen: new Date(now) },
+        { deviceId: 'd-other-net', agentId: 'a-other-net', hostname: 'other', ip: '198.51.100.9', mask: '255.255.255.0', lastSeen: new Date(now - 1) },
+        { deviceId: 'd-second', agentId: 'a-second', hostname: 'second', ip: '192.0.2.32', mask: '255.255.255.0', lastSeen: new Date(now - 2) },
+        { deviceId: 'd-oldest', agentId: 'a-oldest', hostname: 'oldest', ip: '192.0.2.33', mask: '255.255.255.0', lastSeen: new Date(now - 3) },
+      ]));
+    vi.mocked(isOnline).mockImplementation(async (agentId) => agentId !== 'a-newest');
+
+    const prepared = await dispatchWake('target', 'user', {});
+    expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-second', relayHostname: 'second' });
+    expect(vi.mocked(isOnline).mock.calls.map(([id]) => id)).toEqual(['a-newest', 'a-second']);
+    vi.mocked(isOnline).mockImplementation(async () => true);
   });
 
   it('uses agentRouting', async () => {

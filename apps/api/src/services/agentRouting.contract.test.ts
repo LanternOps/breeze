@@ -51,26 +51,24 @@ const ALLOWLIST = new Set([
 ]);
 
 /**
- * Remote sessions run on the process that owns the agent's socket. W3 routes
- * the viewer to that process and then empties this list.
+ * Exempt references, by file and by name: a file may reference only the names
+ * listed for it. Each entry names the wave that removes it.
+ *
+ * Remote sessions (owner-local) run on the process that owns the agent's
+ * socket; W3 routes the viewer to that process and then removes them.
  */
-const OWNER_LOCAL = new Set([
-  'routes/tunnels.ts',
-  'routes/terminalWs.ts',
-  'routes/desktopWs.ts',
-  'routes/tunnelWs.ts',
-  'routes/tunnelRelayState.ts',
-  'routes/tunnelHttpCore.ts',
-  'routes/remote/sessions.ts',
-]);
-
-/** Temporary entries; each names the wave that removes it. */
-const TEMPORARY_SOCKET_LOCAL = new Map([
-  ['services/agentCommandAwait.ts', 'W2d moves the command-result waiter across processes'],
-]);
-const TEMPORARY_AWAIT_RESULT = new Map([
-  ['services/agentCommandAwait.ts', 'defines it; W2d replaces it'],
-  ['routes/devices/sessions.ts', 'W2d migrates the session-list await'],
+const W3 = 'W3: remote sessions run on the socket owner';
+const W2D = 'W2d: command-result waiters across processes';
+const EXEMPT = new Map<string, { names: ReadonlySet<string>; why: string }>([
+  ['routes/tunnels.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
+  ['routes/terminalWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
+  ['routes/desktopWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: W3 }],
+  ['routes/tunnelWs.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent']), why: W3 }],
+  ['routes/tunnelRelayState.ts', { names: new Set(['isAgentConnected']), why: W3 }],
+  ['routes/tunnelHttpCore.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgentAwaitResult']), why: W3 }],
+  ['routes/remote/sessions.ts', { names: new Set(['sendCommandToAgent', 'sendDesktopIceCandidateToAgent']), why: W3 }],
+  ['services/agentCommandAwait.ts', { names: new Set(['sendCommandToAgent', 'sendCommandToAgentAwaitResult']), why: W2D }],
+  ['routes/devices/sessions.ts', { names: new Set(['sendCommandToAgentAwaitResult']), why: W2D }],
 ]);
 
 interface Reference {
@@ -139,6 +137,12 @@ function productionSources(dir: string): string[] {
 
 const rel = (full: string) => relative(SRC, full).split('\\').join('/');
 const files = productionSources(SRC).map((full) => ({ path: rel(full), source: readFileSync(full, 'utf8') }));
+/** First-party extensions compiled into the API image (ee/<name>/src). */
+const EE = fileURLToPath(new URL('../../../../ee', import.meta.url));
+const eeFiles = readdirSync(EE)
+  .filter((name) => existsSync(join(EE, name, 'src')))
+  .flatMap((name) => productionSources(join(EE, name, 'src')))
+  .map((full) => ({ path: `ee/${relative(EE, full).split('\\').join('/')}`, source: readFileSync(full, 'utf8') }));
 
 describe('findReferences (the scanner itself)', () => {
   it('a synthetic offender importing sendCommandToAgent outside the allowlist fails', () => {
@@ -183,37 +187,38 @@ describe('agent socket calls go through services/agentRouting.ts (#13656 W2c)', 
     expect(files.some((f) => f.path.includes('__tests__/'))).toBe(false);
   });
 
-  it('no file outside the allowlist references a socket-local agent function', () => {
-    const offenders = files
-      .filter((f) => !ALLOWLIST.has(f.path) && !OWNER_LOCAL.has(f.path) && !TEMPORARY_SOCKET_LOCAL.has(f.path))
-      .flatMap((f) => findReferences(f.source, f.path, SOCKET_LOCAL).map((r) => `${f.path}:${r.line} ${r.name}`));
-    expect(offenders, 'route through services/agentRouting.ts (dispatch, isOnline, disconnect, disconnectWhere, disconnectGeneration)')
-      .toEqual([]);
+  it('also scans the first-party extensions, and apps/api/src has no .tsx a .ts scan would miss', () => {
+    expect(eeFiles.length).toBeGreaterThan(0);
+    const tsx = (dir: string): string[] => readdirSync(dir).flatMap((entry) => {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) return entry === 'node_modules' ? [] : tsx(full);
+      return entry.endsWith('.tsx') ? [rel(full)] : [];
+    });
+    expect(tsx(SRC)).toEqual([]);
   });
 
-  it('no file outside the allowlist uses the in-memory command-result await', () => {
-    const offenders = files
-      .filter((f) => !ALLOWLIST.has(f.path) && !OWNER_LOCAL.has(f.path) && !TEMPORARY_AWAIT_RESULT.has(f.path))
-      .flatMap((f) => findReferences(f.source, f.path, AWAIT_RESULT).map((r) => `${f.path}:${r.line} ${r.name}`));
-    expect(offenders, 'sendCommandToAgentAwaitResult waits in this process only; it reports an agent on another process offline')
-      .toEqual([]);
+  it('no file outside the allowlist references a socket-local agent function or the in-memory await', () => {
+    const names = new Set([...SOCKET_LOCAL, ...AWAIT_RESULT]);
+    const offenders = [...files, ...eeFiles]
+      .filter((f) => !ALLOWLIST.has(f.path))
+      .flatMap((f) => findReferences(f.source, f.path, names)
+        .filter((r) => !EXEMPT.get(f.path)?.names.has(r.name))
+        .map((r) => `${f.path}:${r.line} ${r.name}`));
+    expect(offenders, 'route through services/agentRouting.ts (dispatch, isOnline, disconnect, disconnectWhere, '
+      + 'disconnectGeneration); sendCommandToAgentAwaitResult waits in this process only').toEqual([]);
   });
 
   it('every listed file exists', () => {
-    const listed = [...ALLOWLIST, ...OWNER_LOCAL, ...TEMPORARY_SOCKET_LOCAL.keys(), ...TEMPORARY_AWAIT_RESULT.keys()];
+    const listed = [...ALLOWLIST, ...EXEMPT.keys()];
     expect(listed.filter((path) => !existsSync(join(SRC, path)))).toEqual([]);
   });
 
-  it('the owner-local and temporary lists hold only files that still need their entry', () => {
+  it('every exempt name is still referenced by its file (remove the entry once it is not)', () => {
     const byPath = new Map(files.map((f) => [f.path, f.source]));
-    const stale = [
-      ...[...OWNER_LOCAL].filter((path) =>
-        findReferences(byPath.get(path) ?? '', path, new Set([...SOCKET_LOCAL, ...AWAIT_RESULT])).length === 0),
-      ...[...TEMPORARY_SOCKET_LOCAL.keys()].filter((path) =>
-        findReferences(byPath.get(path) ?? '', path, SOCKET_LOCAL).length === 0),
-      ...[...TEMPORARY_AWAIT_RESULT.keys()].filter((path) =>
-        findReferences(byPath.get(path) ?? '', path, AWAIT_RESULT).length === 0),
-    ];
-    expect(stale, 'remove the entry: the file no longer references a socket-local function').toEqual([]);
+    const stale = [...EXEMPT].flatMap(([path, { names }]) => {
+      const used = new Set(findReferences(byPath.get(path) ?? '', path, names).map((r) => r.name));
+      return [...names].filter((name) => !used.has(name)).map((name) => `${path} ${name}`);
+    });
+    expect(stale).toEqual([]);
   });
 });

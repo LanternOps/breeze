@@ -41,7 +41,7 @@
  */
 import { randomUUID } from 'crypto';
 import type { Redis } from 'ioredis';
-import { hasDbAccessContext } from '../db';
+import { hasDbAccessContext, runAfterDbContextCommit } from '../db';
 import { breezeRole } from '../config/env';
 import { captureException } from './sentry';
 import { getRedis } from './redis';
@@ -287,14 +287,17 @@ async function evictUnguarded(
     else remote.push(request);
   }
 
-  // 2. The relay and the fan-out wait on Redis; inside a held DB context that
-  // would pin a pooled connection idle-in-transaction (#1105). Refuse: nothing
-  // is read, enqueued or published. Callers evict post-commit.
+  // 2. The relay waits on Redis; inside a held DB context that would pin a
+  // pooled connection idle-in-transaction (#1105). Refuse it: nothing is read
+  // or enqueued. Callers evict post-commit.
   if (hasDbAccessContext()) {
-    logRelayDispatchIssue(
-      'eviction refused inside a held DB context',
-      `${remote.length} remote agent(s); the fan-out to other processes was skipped`,
-    );
+    // The fan-out is a plain publish: it still reaches the other processes,
+    // after this context commits (never on a rollback), as agentRouting's
+    // disconnect does. Only the awaited relay is refused.
+    runAfterDbContextCommit('agentCommandRelayEvict.fanout', () => broadcastAgentDisconnect(valid));
+    if (remote.length > 0) {
+      logRelayDispatchIssue('eviction refused inside a held DB context', `${remote.length} remote agent(s)`);
+    }
     for (const request of remote) outcomes.set(request.agentId, { status: 'unavailable', reason: 'held_db_context' });
     return;
   }
@@ -593,15 +596,30 @@ let disconnectSubscriber: Redis | null = null;
  * while it is away are lost (the header's at-most-once).
  */
 export async function startAgentDisconnectSubscriber(): Promise<'subscribed' | 'unavailable' | 'timeout' | 'failed'> {
+  try {
+    return await startSubscriberUnguarded();
+  } catch (err) {
+    // The fan-out is an addition to the relay consumer, never a reason for it not to start.
+    logRelayRedisFailure('agent disconnect subscriber start', err);
+    return 'failed';
+  }
+}
+
+/** Bumped by every stop, so a start that was waiting on the import gives up. */
+let subscriberGeneration = 0;
+
+async function startSubscriberUnguarded(): Promise<'subscribed' | 'unavailable' | 'timeout' | 'failed'> {
   // The worker role holds no sockets and must never load the socket map.
   if (breezeRole() === 'worker') return 'unavailable';
   const redis = sharedRedis();
   if (!redis || typeof redis.duplicate !== 'function') return 'unavailable';
+  const generation = subscriberGeneration;
   // This process's socket map, resolved once here rather than per message.
   // Loaded lazily for the reason the relay's socket-local calls are (#4141).
   const { disconnectAgent } = await import('../routes/agentWs');
   // Checked after the only await before the subscriber is set: two starts
-  // never make two subscribers.
+  // never make two subscribers, and a stop that ran meanwhile wins.
+  if (generation !== subscriberGeneration) return 'unavailable';
   if (disconnectSubscriber) return 'subscribed';
   const subscriber = redis.duplicate({
     connectionName: 'breeze:agent-routing:disconnect',
@@ -636,13 +654,18 @@ export async function startAgentDisconnectSubscriber(): Promise<'subscribed' | '
   }
 }
 
+/** Waits at most {@link AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS} for a clean QUIT, then drops the connection. */
 export async function stopAgentDisconnectSubscriber(): Promise<void> {
+  subscriberGeneration += 1;
   const subscriber = disconnectSubscriber;
   disconnectSubscriber = null;
   if (!subscriber) return;
   try {
-    await subscriber.quit();
-  } catch {
-    subscriber.disconnect();
+    const quit = await beforeTransportDeadline(subscriber.quit(), Date.now() + AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS);
+    if (quit !== TRANSPORT_DEADLINE) return;
+    logRelayRedisFailure('agent disconnect subscriber quit', 'timed out; disconnecting');
+  } catch (err) {
+    logRelayRedisFailure('agent disconnect subscriber quit', err);
   }
+  subscriber.disconnect();
 }

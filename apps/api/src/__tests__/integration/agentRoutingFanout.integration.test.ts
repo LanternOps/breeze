@@ -37,6 +37,8 @@ import * as wsA from '../../routes/agentWs';
 import * as dbA from '../../db';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { createOrganization, createPartner, createSite, createDevice, deviceAgentId } from './db-utils';
+import { eq } from 'drizzle-orm';
+import { organizations as orgsTable } from '../../db/schema';
 
 interface Instance {
   id: string;
@@ -174,6 +176,17 @@ describe('agent routing fan-out across three API processes (#13656 W2c)', () => 
       expect(ownerOnB.close).toHaveBeenCalledWith(4041, 'quick support session ended');
       expect(staleOnA.close).toHaveBeenCalledWith(4041, 'quick support session ended');
     });
+  });
+
+  it('a disconnectWhere whose read fails inside a held context leaves that transaction usable', async () => {
+    const tenant = await seedOrgWithAgents(1);
+    const outcome = await C.db.withSystemDbAccessContext(async () => {
+      // Not a uuid: the device read fails in Postgres.
+      const result = await C.routing.disconnectWhere(['not-a-uuid'], 4001, 'Tenant suspended');
+      const [row] = await C.db.db.select({ id: orgsTable.id }).from(orgsTable).where(eq(orgsTable.id, tenant.orgId));
+      return { result, stillUsable: row?.id === tenant.orgId };
+    });
+    expect(outcome).toEqual({ result: { status: 'read_failed' }, stillUsable: true });
   });
 
   // Last: it stops A's subscriber, and a restart now would resolve C's socket map.

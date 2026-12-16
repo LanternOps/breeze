@@ -102,10 +102,10 @@ vi.mock('./devices/helpers', () => ({
 }));
 
 const mockSendCommandToAgent = vi.fn();
-vi.mock('../services/agentRouting', () => ({
+vi.mock('../services/agentRouting', async () => ({
   dispatch: (...args: any[]) => mockSendCommandToAgent(...args),
-  dispatchDisposition: (o: { status: string }) =>
-    o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered',
+  // The real mapping, so a change to it reaches this suite (#13656 W2c).
+  dispatchDisposition: (await vi.importActual<typeof import('../services/agentCommandRelay')>('../services/agentCommandRelay')).dispatchDisposition,
 }));
 
 vi.mock('fs/promises', () => ({

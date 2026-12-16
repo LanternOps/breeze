@@ -29,11 +29,11 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-vi.mock('./agentRouting', () => ({
+vi.mock('./agentRouting', async () => ({
   isOnline: vi.fn(async () => true),
   dispatch: vi.fn(async () => ({ status: 'sent', via: 'local' })),
-  dispatchDisposition: (o: { status: string }) =>
-    o.status === 'sent' ? 'delivered' : o.status === 'indeterminate' ? 'uncertain' : 'not_delivered',
+  // The real mapping, so a change to it reaches this suite (#13656 W2c).
+  dispatchDisposition: (await vi.importActual<typeof import('./agentCommandRelay')>('./agentCommandRelay')).dispatchDisposition,
 }));
 vi.mock('./commandQueue', () => ({ CommandTypes: { WAKE_ON_LAN: 'wake_on_lan' } }));
 // No Wake-on-LAN policy applies: the gate is covered in wakeOnLan.test.ts.
