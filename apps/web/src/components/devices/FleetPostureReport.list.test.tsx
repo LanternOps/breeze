@@ -104,6 +104,7 @@ describe('FleetPostureReport drill-down: which list', () => {
     render(<FleetPostureReport />);
     fireEvent.click((await productRows())[0]!);
     expect(await screen.findByTestId('posture-drilldown-pending')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(server.queries).toHaveLength(0);
     expect(legacyCalls(server)).toHaveLength(0);
   });
@@ -186,6 +187,9 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     render(<FleetPostureReport />);
     fireEvent.click((await productRows())[0]!);
     await table();
+    // Control: the preset and the toolbar are drawn, only the link is not.
+    expect(screen.getByTestId(`${LIST}-preset`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-filters`)).toBeInTheDocument();
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
   });
 
@@ -214,6 +218,20 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     fireEvent.click(rows[2]!);
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-table`)).toBeNull());
     expect(window.location.hash).toBe('#rmm');
+  });
+
+  it('another category closes the drill-down without reading the old product under the new category', async () => {
+    const server = serve();
+    render(<FleetPostureReport />);
+    fireEvent.click((await productRows())[0]!);
+    await table();
+    const before = server.queries.length;
+    fireEvent.change(screen.getByTestId('posture-category-select'), { target: { value: 'mdm' } });
+    await waitFor(() => expect(screen.queryByTestId(`${LIST}-table`)).toBeNull());
+    await productRows();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.slice(before)).toEqual([]);
+    expect(window.location.hash).toBe('#mdm');
   });
 
   it('keeps the category of a URL that also carries the list’s keys', async () => {
