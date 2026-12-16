@@ -21,6 +21,7 @@ import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
 import { type NamedRef } from "./FilterValueEditor";
 import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
 import { FilterAddDropdown } from "./FilterAddDropdown";
+import { NO_VALUE_OPERATORS } from "./filterMigration";
 import { Chip, defaultConditionForField } from "./FilterChipBar";
 import { useSyncCustomFilterFields } from "./customFilterFieldsSync";
 import { useFilterFieldLookup, type FilterFieldLookup } from "./pageFilterFields";
@@ -82,6 +83,8 @@ export interface QuickFilter {
  * and applying it would filter on nothing (#14049).
  */
 export function conditionHasValue(cond: FilterCondition): boolean {
+  // An operator that takes no value says everything it needs to (#14308).
+  if (NO_VALUE_OPERATORS.includes(cond.operator)) return true;
   const { value } = cond;
   if (typeof value === "string") return value.trim().length > 0;
   if (Array.isArray(value)) return value.length > 0;
