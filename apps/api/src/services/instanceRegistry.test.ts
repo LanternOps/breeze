@@ -92,14 +92,14 @@ describe('instanceRegistry', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     redisMock.smembers.mockResolvedValue(['a', 'b']);
     redisMock.mget.mockResolvedValue([record('all'), record('all')]);
-    await checkInstanceTopology();
+    await expect(checkInstanceTopology()).resolves.toBe('unsupported');
     await checkInstanceTopology();
     expect(await gaugeValue()).toBe(1);
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0]![0])).toContain('unsupported topology');
 
     redisMock.smembers.mockRejectedValueOnce(new Error('down') as never);
-    await checkInstanceTopology();
+    await expect(checkInstanceTopology()).resolves.toBe('unknown');
     expect(await gaugeValue()).toBe(1);
 
     redisMock.mget.mockResolvedValue([record('all'), record('api')]);

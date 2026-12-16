@@ -21,14 +21,12 @@
 import './setup';
 
 import { randomUUID } from 'crypto';
-import type { Gauge } from 'prom-client';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import * as redisA from '../../services/redis';
 import * as presenceA from '../../services/agentPresence';
 import * as registryA from '../../services/instanceRegistry';
 import * as shardA from '../../services/agentCommandRelayShard';
-import { metricsRegistry as metricsA } from '../../services/metricsRegistry';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 
 interface Instance {
@@ -306,24 +304,24 @@ describe('live-instance registry (W2a task 2)', () => {
   });
 
   it('a second live all-role process raises breeze_api_unsupported_topology and logs once', async () => {
-    const gauge = () => metricsA.getSingleMetric(registryA.UNSUPPORTED_TOPOLOGY_METRIC) as Gauge | undefined;
+    // The gauge follows the verdict (instanceRegistry.test.ts pins that).
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await register(A);
-    await A.registry.checkInstanceTopology();
-    expect((await gauge()!.get()).values[0]?.value).toBe(0);
+    await expect(A.registry.checkInstanceTopology()).resolves.toBe('supported');
 
     await register(B);
-    await A.registry.checkInstanceTopology();
-    await A.registry.checkInstanceTopology();
-    expect((await gauge()!.get()).values[0]?.value).toBe(1);
+    await expect(A.registry.checkInstanceTopology()).resolves.toBe('unsupported');
+    await expect(A.registry.checkInstanceTopology()).resolves.toBe('unsupported');
+    // B sees the same registry.
+    await expect(B.registry.checkInstanceTopology()).resolves.toBe('unsupported');
     const topologyLogs = errors.mock.calls.filter((args) => String(args[0]).includes('unsupported topology'));
-    expect(topologyLogs).toHaveLength(1);
+    // Once per process: A logged once, B once.
+    expect(topologyLogs).toHaveLength(2);
 
-    // Back to one all-role process: the gauge clears.
+    // Back to one all-role process: the verdict clears.
     await redisA.getRedis()!.del(A.registry.instanceOwnerKey(B.id));
-    await A.registry.checkInstanceTopology();
-    expect((await gauge()!.get()).values[0]?.value).toBe(0);
+    await expect(A.registry.checkInstanceTopology()).resolves.toBe('supported');
   });
 
   it('an api-role process beside one all-role process is a supported topology', async () => {
@@ -339,9 +337,7 @@ describe('live-instance registry (W2a task 2)', () => {
     }
     const live = await A.registry.listLiveInstances();
     expect(live.find((i) => i.instanceId === B.id)?.role).toBe('api');
-    await A.registry.checkInstanceTopology();
-    const gauge = metricsA.getSingleMetric(registryA.UNSUPPORTED_TOPOLOGY_METRIC) as Gauge;
-    expect((await gauge.get()).values[0]?.value).toBe(0);
+    await expect(A.registry.checkInstanceTopology()).resolves.toBe('supported');
     expect(errors.mock.calls.filter((args) => String(args[0]).includes('unsupported topology'))).toHaveLength(0);
   });
 });

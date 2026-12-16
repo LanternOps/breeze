@@ -158,13 +158,15 @@ unsupportedTopology.set(0);
 let unsupportedTopologyLogged = false;
 let registryReadFailing = false;
 
+export type InstanceTopology = 'supported' | 'unsupported' | 'unknown';
+
 /**
  * Read the registry and publish the topology. More than one live `all`
  * process multiplies the global loops (topology, retention, event dispatch),
  * which run in every `all` process: the gauge goes to 1 and one error line is
- * logged per episode. A failed read changes nothing.
+ * logged per episode. A failed read changes nothing and answers `unknown`.
  */
-export async function checkInstanceTopology(): Promise<void> {
+export async function checkInstanceTopology(): Promise<InstanceTopology> {
   let live: InstanceRecord[];
   try {
     live = await listLiveInstances();
@@ -173,7 +175,7 @@ export async function checkInstanceTopology(): Promise<void> {
       registryReadFailing = true;
       console.warn('[instanceRegistry] topology check skipped until the registry can be read:', err instanceof Error ? err.message : err);
     }
-    return;
+    return 'unknown';
   }
   registryReadFailing = false;
   const byRole = new Map<string, number>();
@@ -194,10 +196,11 @@ export async function checkInstanceTopology(): Promise<void> {
         + `(${allRole.map((instance) => instance.instanceId).join(', ')}). Run BREEZE_ROLE=api on every API process plus one worker.`,
       );
     }
-  } else {
-    unsupportedTopology.set(0);
-    unsupportedTopologyLogged = false;
+    return 'unsupported';
   }
+  unsupportedTopology.set(0);
+  unsupportedTopologyLogged = false;
+  return 'supported';
 }
 
 let topologyTimer: ReturnType<typeof setInterval> | null = null;
