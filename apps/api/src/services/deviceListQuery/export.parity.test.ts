@@ -124,19 +124,45 @@ describe('custom-field columns and unknown metrics (#14305, #14306)', () => {
     ].join('\n'));
   });
 
-  it("heads a custom column with the field's name and writes a dropdown's choice label, per the row's organization", () => {
-    const [frontDesk, mac] = FLEET;
-    const otherOrg = '00000000-0000-4000-8000-0000000000a2';
-    const csv = devicesToCsv(exportableColumns(['custom.tier']), [
-      { ...frontDesk!, customFields: { tier: 'g1' } },
-      { ...mac!, orgId: otherOrg, customFields: { tier: 'g1' } },
-    ], {
-      definitions: [
-        { fieldKey: 'tier', name: 'Support Tier', type: 'dropdown', orgId: null, options: { choices: [{ label: 'Gold', value: 'g1' }] } },
-        { fieldKey: 'tier', name: 'Tier (Org B)', type: 'dropdown', orgId: otherOrg, options: { choices: [{ label: 'Bronze', value: 'g1' }] } },
-      ],
+  describe("a custom column's name and choice labels", () => {
+    const [orgA, orgB, orgC] = ['a1', 'a2', 'a3'].map((end) => `00000000-0000-4000-8000-0000000000${end}`) as [string, string, string];
+    const [p1, p2] = ['b1', 'b2'].map((end) => `00000000-0000-4000-8000-0000000000${end}`) as [string, string];
+    const tier = (owner: { orgId: string } | { partnerId: string }, name: string, label: string) => ({
+      fieldKey: 'tier', name, type: 'dropdown', orgId: null, partnerId: null, options: { choices: [{ label, value: 'g1' }] }, ...owner,
     });
-    expect(csv).toBe('"Device","Support Tier"\n"Front Desk","Gold"\n"mac-02","Bronze"');
+    const device = (n: number, orgId: string) => row(n, 'agent', { hostname: `d${n}`, status: 'online', orgId, customFields: { tier: 'g1' } });
+    const partnerByOrg = new Map([[orgA, p1], [orgB, p1], [orgC, p2]]);
+    const lines = (rows: DeviceSummary[], definitions: ReturnType<typeof tier>[]) =>
+      devicesToCsv(exportableColumns(['custom.tier']), rows, { definitions, partnerByOrg }).split('\n');
+
+    it("come from the row's partner's definition, never another partner's", () => {
+      // The other partner's definition sorts first.
+      const definitions = [tier({ partnerId: p2 }, 'Account Level', 'Gold'), tier({ partnerId: p1 }, 'Support Tier', 'Bronze')];
+      expect(lines([device(1, orgA), device(2, orgB)], definitions)).toEqual(['"Device","Support Tier"', '"d1","Bronze"', '"d2","Bronze"']);
+      expect(lines([device(3, orgC)], definitions)).toEqual(['"Device","Account Level"', '"d3","Gold"']);
+    });
+
+    it('head the column with the key when the rows\' definitions disagree on the name, and with the name when they agree', () => {
+      const rows = [device(1, orgA), device(3, orgC)];
+      expect(lines(rows, [tier({ partnerId: p2 }, 'Account Level', 'Gold'), tier({ partnerId: p1 }, 'Support Tier', 'Bronze')]))
+        .toEqual(['"Device","tier"', '"d1","Bronze"', '"d3","Gold"']);
+      expect(lines(rows, [tier({ partnerId: p2 }, 'Tier', 'Gold'), tier({ partnerId: p1 }, 'Tier', 'Bronze')]))
+        .toEqual(['"Device","Tier"', '"d1","Bronze"', '"d3","Gold"']);
+    });
+
+    it("come from the organization's own definition where it has one", () => {
+      expect(lines([device(1, orgA), device(2, orgB)], [tier({ orgId: orgA }, 'Tier', 'Silver'), tier({ orgId: orgB }, 'Tier', 'Bronze')]))
+        .toEqual(['"Device","Tier"', '"d1","Silver"', '"d2","Bronze"']);
+    });
+
+    it('fall back to the stored value where no definition applies to the row', () => {
+      expect(lines([device(1, orgA)], [tier({ partnerId: p2 }, 'Account Level', 'Gold')])[1]).toBe('"d1","g1"');
+    });
+
+    it('head a column with no applicable definition by the name every readable definition agrees on, else the key', () => {
+      expect(lines([], [tier({ partnerId: p1 }, 'Support Tier', 'Bronze')])).toEqual(['"Device","Support Tier"']);
+      expect(lines([], [tier({ partnerId: p1 }, 'Support Tier', 'Bronze'), tier({ partnerId: p2 }, 'Account Level', 'Gold')])).toEqual(['"Device","tier"']);
+    });
   });
 
   it('writes a boolean custom field as Yes/No', () => {
@@ -157,6 +183,9 @@ describe('custom-field columns and unknown metrics (#14305, #14306)', () => {
   it('refuses a malformed custom column id', () => {
     expect(deviceListExportBodySchema.safeParse({ query: Q, columns: ['custom.Bad Key'] }).success).toBe(false);
     expect(deviceListExportBodySchema.safeParse({ query: Q, columns: ['custom.qa_tag'] }).success).toBe(true);
+    // A field key is at most 100 characters.
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: [`custom.${'a'.repeat(100)}`] }).success).toBe(true);
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: [`custom.${'a'.repeat(101)}`] }).success).toBe(false);
   });
 });
 

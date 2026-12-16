@@ -53,7 +53,7 @@ import {
   type DeviceRowClass,
   type DeviceSummary,
 } from '@breeze/shared';
-import { customFieldDefinitions, devices, discoveredAssets, manualAssets } from '../../db/schema';
+import { customFieldDefinitions, devices, discoveredAssets, manualAssets, organizations } from '../../db/schema';
 import { invalidListQuery } from './errors';
 import type { DeviceListField } from './rows';
 import { DEVICE_LIST_PROJECTIONS } from './projections';
@@ -81,8 +81,8 @@ export const DEVICE_LIST_EXPORT_DEADLINE_MS = 15_000;
 /** The most row ids an ids-mode selection may name. */
 export const DEVICE_LIST_EXPORT_MAX_ROW_IDS = 10_000;
 
-/** A custom-field column: `custom.` and the field key (the key shape `filterFieldCatalog` accepts). */
-const CUSTOM_COLUMN_PATTERN = /^custom\.[a-z][a-z0-9_]*$/;
+/** A custom-field column: `custom.` and the field key (the key shape `filterFieldCatalog` accepts, at most 100 characters). */
+const CUSTOM_COLUMN_PATTERN = /^custom\.[a-z][a-z0-9_]{0,99}$/;
 
 const ROW_ID_PATTERN = /^(agent|network|manual):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
@@ -218,6 +218,8 @@ export interface ExportCellContext {
   attention?: Readonly<Record<string, DeviceAttentionCounts>>;
   /** Definitions of the exported custom columns. */
   definitions?: readonly CustomFieldExportDefinition[];
+  /** The partner of each exported row's organization, read with the definitions. */
+  partnerByOrg?: ReadonlyMap<string, string>;
 }
 
 /** The value of each column for one row. A new column id fails typecheck until it is mapped here or refused above. */
@@ -282,7 +284,9 @@ export interface CustomFieldExportDefinition {
   fieldKey: string;
   name: string;
   type: string;
+  /** The owner: exactly one of the two is set. */
   orgId: string | null;
+  partnerId: string | null;
   options: unknown;
 }
 
@@ -297,9 +301,20 @@ function choiceLabel(definition: CustomFieldExportDefinition, value: string): st
 }
 
 /**
+ * The definition of a key that applies to an organization: its own, else its
+ * partner's partner-wide one. Never another partner's: a system-scope caller
+ * reads every partner's definitions, and two partners may use one key.
+ */
+function definitionFor(orgId: string, key: string, ctx: ExportCellContext): CustomFieldExportDefinition | undefined {
+  const matching = ctx.definitions?.filter((d) => d.fieldKey === key) ?? [];
+  const partnerId = ctx.partnerByOrg?.get(orgId);
+  return matching.find((d) => d.orgId === orgId)
+    ?? (partnerId === undefined ? undefined : matching.find((d) => d.partnerId === partnerId));
+}
+
+/**
  * A custom-field cell as the list shows it: booleans Yes/No, a dropdown's
- * choice label (from the row's organization's definition, else the
- * partner-wide one), blank with no value.
+ * choice label (the stored value with no definition), blank with no value.
  */
 function customFieldCell(row: DeviceSummary, column: CustomExportColumn, ctx: ExportCellContext): Cell {
   const key = customKeyOf(column);
@@ -307,16 +322,23 @@ function customFieldCell(row: DeviceSummary, column: CustomExportColumn, ctx: Ex
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number') return value;
   if (typeof value !== 'string') return null;
-  const matching = ctx.definitions?.filter((d) => d.fieldKey === key) ?? [];
-  const definition = matching.find((d) => d.orgId === row.orgId) ?? matching.find((d) => d.orgId === null);
+  const definition = definitionFor(row.orgId, key, ctx);
   return definition?.type === 'dropdown' ? choiceLabel(definition, value) : value;
 }
 
-/** A custom column's header is the field's name (the partner-wide one first), or its key with no definition. */
-function columnHeader(column: ExportColumn, ctx: ExportCellContext): string {
+/**
+ * A custom column has one header for rows of several owners: the field's name
+ * when every definition that applies to the rows has the same one, else the
+ * field key. With none that applies (an empty file), every definition the
+ * caller can read is asked instead.
+ */
+function columnHeader(column: ExportColumn, rows: readonly DeviceSummary[], ctx: ExportCellContext): string {
   if (!isCustomColumn(column)) return deviceListExportHeader(column);
-  const matching = ctx.definitions?.filter((d) => d.fieldKey === customKeyOf(column)) ?? [];
-  return (matching.find((d) => d.orgId === null) ?? matching[0])?.name ?? customKeyOf(column);
+  const key = customKeyOf(column);
+  const applied = [...new Set(rows.map((row) => row.orgId))].flatMap((orgId) => definitionFor(orgId, key, ctx) ?? []);
+  const asked = applied.length > 0 ? applied : ctx.definitions?.filter((d) => d.fieldKey === key) ?? [];
+  const names = new Set(asked.map((d) => d.name));
+  return names.size === 1 ? [...names][0]! : key;
 }
 
 /**
@@ -394,7 +416,7 @@ export function devicesToCsv(
   projectionColumns: readonly ExportProjectionColumn[] = [],
 ): string {
   return [
-    csvRow([...columns.map((column) => columnHeader(column, ctx)), ...projectionColumns.map((column) => column.header)]),
+    csvRow([...columns.map((column) => columnHeader(column, rows, ctx)), ...projectionColumns.map((column) => column.header)]),
     ...rows.map((row) =>
       csvRow([
         ...columns.map((column) => (isCustomColumn(column) ? customFieldCell(row, column, ctx) : COLUMN_VALUE[column](row, ctx))),
@@ -431,19 +453,29 @@ export async function runDeviceListExport(
   const ctx: ExportCellContext = {};
   const customKeys = columns.filter(isCustomColumn).map(customKeyOf);
   if (customKeys.length > 0) {
-    // RLS limits the definitions to the caller's organizations and partner.
+    // RLS limits both reads to the caller's organizations and partner; a system-scope caller reads every partner's.
     const d = customFieldDefinitions;
-    ctx.definitions = await boundedRead(
+    const orgIds = [...new Set(rows.map((row) => row.orgId))];
+    const read = await boundedRead(
       deadline,
       clock,
-      (tx) =>
-        tx
-          .select({ fieldKey: d.fieldKey, name: d.name, type: d.type, orgId: d.orgId, options: d.options })
+      async (tx) => ({
+        definitions: await tx
+          .select({ fieldKey: d.fieldKey, name: d.name, type: d.type, orgId: d.orgId, partnerId: d.partnerId, options: d.options })
           .from(d)
           .where(inArray(d.fieldKey, customKeys))
           .orderBy(d.name, d.id),
+        orgs: orgIds.length > 0
+          ? await tx
+            .select({ id: organizations.id, partnerId: organizations.partnerId })
+            .from(organizations)
+            .where(inArray(organizations.id, orgIds))
+          : [],
+      }),
       DEVICE_LIST_EXPORT_STATEMENT_MS,
     );
+    ctx.definitions = read.definitions;
+    ctx.partnerByOrg = new Map(read.orgs.map((org) => [org.id, org.partnerId]));
   }
   if (columns.includes('attention')) {
     // The list's own counts (GET /devices/attention-counts), for every agent row of the file in one bounded read.
