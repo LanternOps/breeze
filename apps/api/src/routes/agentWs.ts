@@ -3452,6 +3452,8 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
   let onlineRepairPending = false;
 
   const closeSuperseded = (ws: WSContext, why: string): void => {
+    // Closing from here on: a repair already queued must not write online.
+    socketClosed = true;
     console.warn(`[AgentWs] Agent ${agentId} ${why}; closing this connection`);
     recordAgentWsCredentialClose('superseded');
     try {
@@ -3997,6 +3999,13 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
           agentPingStates.delete(agentId);
         }
       }, AGENT_PING_INTERVAL_MS);
+      // #13656 W2a: replaced or closed while onOpen was still running: no
+      // ping loop. Its interval would otherwise own (and on a failed send,
+      // delete) the newer socket's ping state, whose pongs renew the lease.
+      if (!isLiveSocket(ws)) {
+        clearInterval(pingInterval);
+        return;
+      }
       agentPingStates.set(agentId, { pingInterval, lastPongAt: now, ws });
     },
 

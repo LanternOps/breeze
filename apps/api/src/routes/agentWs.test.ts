@@ -5324,6 +5324,54 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     }
   });
 
+  it('a socket replaced while its onOpen is still running never takes or deletes the live socket\'s ping state', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const gate = deferred<unknown[]>();
+      const ws1 = wsMock();
+      const ws2 = wsMock();
+      // The first socket pauses on its first read after install (the device lookup).
+      vi.mocked(db.select).mockImplementationOnce((() => ({ from: () => ({ where: () => ({ limit: () => gate.promise }) }) })) as any);
+      const first = createAgentWsHandlers('agent-ping', agent('agent-ping'));
+      const opening = first.onOpen({}, ws1 as any);
+      for (let i = 0; i < 6; i += 1) await flush();
+      expect(isAgentConnected('agent-ping')).toBe(true);
+      const second = createAgentWsHandlers('agent-ping', agent('agent-ping'));
+      await second.onOpen({}, ws2 as any); // replaces the first
+      gate.resolve([]);
+      await opening; // the first socket's onOpen finishes after the replacement
+      ws1.send.mockImplementation(() => { throw new Error('socket closed'); });
+
+      await vi.advanceTimersByTimeAsync(2 * 30_000 + 1);
+      presenceRenewMock.mockClear();
+      await second.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws2 as any);
+
+      expect(ws2.send).toHaveBeenCalledWith(expect.stringContaining('"type":"ping"'));
+      expect(presenceRenewMock).toHaveBeenCalledTimes(1); // the live socket still renews on its pongs
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a socket closing as superseded writes no online repair that was already owed', async () => {
+    presenceRenewMock.mockResolvedValueOnce('error'); // the first write: a repair is owed
+    const handlers = createAgentWsHandlers('agent-sup-repair', agent('agent-sup-repair'));
+    const ws = wsMock();
+    await handlers.onOpen({}, ws as any);
+    expect(db.update).toHaveBeenCalledTimes(1);
+    presenceRenewMock.mockResolvedValueOnce('superseded');
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    expect(ws.close).toHaveBeenCalledWith(4042, 'superseded');
+    // A write that lands before the close event (a renew already in flight).
+    presenceRenewMock.mockResolvedValueOnce('refreshed');
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    await flush();
+
+    expect(db.update).toHaveBeenCalledTimes(1);
+  });
+
   it('does NOT renew when the pong arrives on a socket replaced in this process', async () => {
     const ws1 = wsMock();
     const ws2 = wsMock();
