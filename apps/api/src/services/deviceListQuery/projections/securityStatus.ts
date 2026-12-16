@@ -25,7 +25,9 @@
  *   (`filterRead`), made once per device however many conditions test it.
  *
  * Every read of a JSON list is bounded, the same way everywhere
- * (`VOLUMES_READ`, `CHECKS_READ`, `ACCOUNTS_READ`).
+ * (`VOLUMES_READ`, `CHECKS_READ`, `ACCOUNTS_READ`). The lateral, a sort and the
+ * shared filter read each take the report's JSON through `reportRead`, which
+ * reads a JSON column from storage once per device, not once per entry.
  *
  * Every filter field is device-reported: the report, and the escrowed key, are
  * what the device's agent sent.
@@ -54,8 +56,11 @@ import {
   providerId,
   providerName,
   providerVendor,
+  reportRead,
+  securityReport,
   securityRow,
   THRESHOLD_CHECKS,
+  type SecurityReport,
   type SecurityRow,
 } from './securityStatusValues';
 
@@ -76,31 +81,30 @@ const alias = sql.raw(SECURITY_STATUS_PROJECTION_ALIAS);
 const online = sql`${devices.status} = 'online'`;
 
 function lateral(): SQL {
-  const reported = securityRow('ss');
-  // The report's columns, and the two values several others read, once each.
-  const row = securityRow('b');
+  // The report's columns, its JSON, and the two values several others read, once each.
+  const report = securityReport('b');
   const state = sql.raw('b.encryption_state');
   const method = sql.raw('b.encryption_method');
-  const posture = onlinePosture(row, state);
+  const posture = onlinePosture(report, state);
+  const columns = sql`ss.provider, ss.provider_version, ss.definitions_version, ss.definitions_date, ss.real_time_protection,
+               ss.threat_count, ss.last_scan, ss.last_scan_type, ss.gatekeeper_enabled, ss.firewall_enabled,
+               ${encryptionState(securityRow('ss'))} AS encryption_state`;
   return sql`LEFT JOIN LATERAL (
     SELECT b.*,
            (CASE WHEN ${online} THEN ${posture.status} ELSE ${OFFLINE_POSTURE.status} END) AS status,
            (CASE WHEN ${online} THEN ${posture.riskLevel} ELSE ${OFFLINE_POSTURE.riskLevel} END) AS risk_level,
-           ${encryptionVolumes(row, sql`${devices.osType}`, state, method)} AS volumes,
+           ${encryptionVolumes(report, sql`${devices.osType}`, state, method)} AS volumes,
            EXISTS (SELECT 1 FROM ${deviceRecoveryKeys} k
                     WHERE k.device_id = ${devices.id} AND k.org_id = ${devices.orgId} AND k.status = 'active') AS escrowed,
-           ${passwordCompliant(row)} AS compliant,
-           ${passwordChecks(row)} AS checks,
-           ${localAccounts(row)} AS local_accounts,
-           ${adminAccounts(row)} AS admin_accounts
+           ${passwordCompliant(report)} AS compliant,
+           ${passwordChecks(report)} AS checks,
+           ${localAccounts(report)} AS local_accounts,
+           ${adminAccounts(report)} AS admin_accounts
       FROM (
-        SELECT ss.provider, ss.provider_version, ss.definitions_version, ss.definitions_date, ss.real_time_protection,
-               ss.threat_count, ss.last_scan, ss.last_scan_type, ss.gatekeeper_enabled, ss.firewall_enabled,
-               ss.encryption_status, ss.encryption_details, ss.local_admin_summary, ss.password_policy_summary,
-               ${encryptionState(reported)} AS encryption_state,
-               ${encryptionMethod(reported)} AS encryption_method
-          FROM (SELECT 1) one
-          LEFT JOIN ${securityStatus} ss ON ss.device_id = ${devices.id} AND ss.org_id = ${devices.orgId}
+        SELECT r.*, ${encryptionMethod(securityReport('r'), sql.raw('r.encryption_state'))} AS encryption_method
+          FROM ${reportRead('r', 'ss', columns, sql`FROM (SELECT 1) one
+          LEFT JOIN ${securityStatus} ss ON ss.device_id = ${devices.id} AND ss.org_id = ${devices.orgId}`)}
+        OFFSET 0
       ) b
   ) ${alias} ON true`;
 }
@@ -169,6 +173,11 @@ function perCandidate(value: (row: SecurityRow) => SQL, { deviceStatus = false }
       LEFT JOIN ${securityStatus} sk ON sk.device_id = c.id AND sk.org_id = c.org_id`;
 }
 
+/** The same for a value made from the report's JSON. */
+const reportPerCandidate = (value: (report: SecurityReport) => SQL): SQL => sql`SELECT r.id, ${value(securityReport('r'))} AS sort_value
+      FROM ${reportRead('r', 'sk', sql`c.id, sk.encryption_status`, sql`FROM ${candidates}
+      LEFT JOIN ${securityStatus} sk ON sk.device_id = c.id AND sk.org_id = c.org_id`)}`;
+
 const rank = (value: SQL, order: readonly string[]): SQL =>
   sql`(CASE ${value} ${sql.join(order.map((name, i) => sql`WHEN ${name} THEN ${sql.raw(String(i))}`), sql` `)} END)`;
 
@@ -198,11 +207,11 @@ const SORT_VALUES: Record<string, { type: string; value: () => SQL }> = {
   'securityStatus.definitionsUpdatedAt': { type: 'timestamp without time zone', value: column('definitions_date') },
   'securityStatus.firewallEnabled': { type: 'boolean', value: column('firewall_enabled') },
   'securityStatus.encryptionStatus': { type: 'integer', value: () => perCandidate((row) => rank(encryptionState(row), ENCRYPTION_STATE_ORDER)) },
-  'securityStatus.encryptionMethod': { type: 'text', value: () => perCandidate((row) => natural(encryptionMethod(row))) },
+  'securityStatus.encryptionMethod': { type: 'text', value: () => reportPerCandidate((report) => natural(encryptionMethod(report))) },
   'securityStatus.recoveryKeyEscrowed': { type: 'boolean', value: escrowedCandidates },
-  'securityStatus.passwordPolicyCompliant': { type: 'boolean', value: () => perCandidate(passwordCompliant) },
-  'securityStatus.localAccounts': { type: 'double precision', value: () => perCandidate(localAccounts) },
-  'securityStatus.adminAccounts': { type: 'double precision', value: () => perCandidate(adminAccounts) },
+  'securityStatus.passwordPolicyCompliant': { type: 'boolean', value: () => reportPerCandidate(passwordCompliant) },
+  'securityStatus.localAccounts': { type: 'double precision', value: () => reportPerCandidate(localAccounts) },
+  'securityStatus.adminAccounts': { type: 'double precision', value: () => reportPerCandidate(adminAccounts) },
 };
 
 // ---------------------------------------------------------------------------
@@ -227,7 +236,7 @@ function onReport(value: (row: SecurityRow) => SQL, never: Value, comparison: Co
 
 /** The values made from the report's JSON lists, by their column in the shared read. */
 const LIST_VALUES = {
-  encryption_method: (row: SecurityRow) => encryptionMethod(row),
+  encryption_method: (report: SecurityReport) => encryptionMethod(report),
   compliant: passwordCompliant,
   local_accounts: localAccounts,
   admin_accounts: adminAccounts,
@@ -240,12 +249,12 @@ const LIST_VALUES = {
  * computes one that none does.
  */
 function listValuesRead(): SQL {
-  const row = securityRow('sf');
-  const columns = Object.entries(LIST_VALUES).map(([name, value]) => sql`${value(row)} AS ${sql.raw(name)}`);
+  const report = securityReport('r');
+  const columns = Object.entries(LIST_VALUES).map(([name, value]) => sql`${value(report)} AS ${sql.raw(name)}`);
   return sql`LEFT JOIN LATERAL (
     SELECT ${sql.join(columns, sql`, `)}
-      FROM (SELECT 1) one
-      LEFT JOIN ${securityStatus} sf ON sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId}
+      FROM ${reportRead('r', 'sf', sql`sf.encryption_status`, sql`FROM (SELECT 1) one
+      LEFT JOIN ${securityStatus} sf ON sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId}`)}
     OFFSET 0
   ) ${sql.raw(SECURITY_STATUS_FILTER_ALIAS)} ON true`;
 }

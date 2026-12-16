@@ -75,6 +75,10 @@ export interface DeviceListPatchProjection {
  * (`onedrive_device_state`, one row per device), as the OneDrive page shows it.
  * The `onedrive` projection takes no args. A device with no reported state has
  * `reported: false` and every other field null.
+ *
+ * A device that did report can also have a null: the folder map (`kfm*`) and
+ * each library or drift list is read only up to a stored size (4 KB and 32 KB),
+ * well above ordinary reports. Over it the value is null, not read.
  */
 export interface DeviceListOneDriveProjection {
   /** The device has reported a OneDrive state. */

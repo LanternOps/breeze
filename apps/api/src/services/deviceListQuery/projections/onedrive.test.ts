@@ -8,7 +8,7 @@ vi.mock('../../../db', () => ({ db: {} }));
 import { FilterValueError } from '../../filterEngine';
 import { DEVICE_LIST_PROJECTIONS } from './index';
 import { compileDeviceListProjections } from './compile';
-import { KFM_ENTRIES_READ, ONEDRIVE_PROJECTION_ALIAS, ONEDRIVE_PROJECTION_EMPTY, ONEDRIVE_SORT_KEY_TYPES, onedriveProjection } from './onedrive';
+import { KFM_ENTRIES_READ, KFM_MAP_BYTES, LIST_BYTES, ONEDRIVE_PROJECTION_ALIAS, ONEDRIVE_PROJECTION_EMPTY, ONEDRIVE_SORT_KEY_TYPES, onedriveProjection } from './onedrive';
 
 const dialect = new PgDialect();
 const render = (query: SQL) => dialect.sqlToQuery(query);
@@ -112,8 +112,6 @@ describe('onedrive projection: sort values', () => {
     for (const [key, value] of Object.entries(onedriveProjection.candidateSortKeys!)) {
       const { sql } = render(value({}));
       expect(sql, key).toMatch(/^SELECT c\.id, .* AS sort_value\s+FROM list_candidates c LEFT JOIN "onedrive_device_state" ods ON /s);
-      // A device with no state row sorts as blank, never as a count of 0.
-      expect(sql, key).toMatch(/^SELECT c\.id, \(CASE WHEN ods\.device_id IS NULL THEN NULL ELSE /);
       expect(sql, key).not.toContain('"devices"');
       expect(sql, key).not.toContain(ONEDRIVE_PROJECTION_ALIAS);
       expect(sql, key).not.toMatch(/GROUP BY|LATERAL/i);
@@ -145,7 +143,7 @@ describe('onedrive projection: filter fields', () => {
       const pinned = (sql.match(/ods\.device_id = "devices"\."id" AND ods\.org_id IS NOT DISTINCT FROM "devices"\."org_id"/g) ?? []).length;
       expect({ name, reads, pinned }).toEqual({ name, reads: shared ? 0 : 1, pinned: shared ? 0 : 1 });
       // A device with no state reads NULL there, so it matches no comparison.
-      if (shared) expect(sql, name).toMatch(/^\(.*list_filter_onedrive\..*\) IS TRUE$|^list_filter_onedrive\.reported IS TRUE$/);
+      if (shared) expect(sql, name).toMatch(/^\(.*list_filter_onedrive\..*\) IS TRUE$/);
     }
     const compiled = compileDeviceListProjections([{ name: 'onedrive' }]);
     expect([...compiled.filterReads.keys()].sort()).toEqual([...JSON_FIELDS].sort());
@@ -157,14 +155,32 @@ describe('onedrive projection: filter fields', () => {
     expect(read).toContain('ods.device_id = "devices"."id" AND ods.org_id IS NOT DISTINCT FROM "devices"."org_id"');
   });
 
+  it('every read of the folder map and the lists tests the stored size first, and names the column once behind it', () => {
+    const compiled = compileDeviceListProjections([{ name: 'onedrive' }]);
+    const sorts = Object.values(onedriveProjection.candidateSortKeys!).map((value) => value({}));
+    const limits = { kfm_folder_states: KFM_MAP_BYTES, mounted_libraries: LIST_BYTES, entitled_libraries: LIST_BYTES, drift_entries: LIST_BYTES };
+    const seen = new Set<string>();
+    for (const part of [...compiled.joins, ...compiled.filterReads.values(), ...sorts, ...everyLeaf().map(([, leaf]) => leaf)]) {
+      const { sql } = render(part);
+      for (const [column, bytes] of Object.entries(limits)) {
+        const names = sql.match(new RegExp(`\\b${column}\\b`, 'g')) ?? [];
+        if (names.length === 0) continue;
+        seen.add(column);
+        expect(names, column).toHaveLength(2);
+        expect(sql).toMatch(new RegExp(`CASE WHEN pg_column_size\\(ods\\.${column}\\) <= ${bytes} THEN [^;]*?jsonb_path_query(_first)?\\(ods\\.${column}, 'strict `));
+      }
+    }
+    expect([...seen].sort()).toEqual(Object.keys(limits).sort());
+  });
+
   it('every read of the folder map is bounded, and expands it once', () => {
     const compiled = compileDeviceListProjections([{ name: 'onedrive' }]);
     const reads = [compiled.joins[0]!, [...compiled.filterReads.values()][0]!, onedriveProjection.candidateSortKeys!['onedrive.kfmRedirected']!({})];
     for (const read of reads) {
       const { sql } = render(read);
-      expect(sql.match(/jsonb_each\(/g)).toHaveLength(1);
+      expect(sql.match(/jsonb_path_query\(/g)).toHaveLength(1);
       expect(sql).toMatch(new RegExp(`LIMIT ${KFM_ENTRIES_READ}\\) e\\b`));
-      expect(sql).not.toMatch(/jsonb_each\(ods\./);
+      expect(sql).not.toMatch(/jsonb_each\(/);
     }
   });
 
@@ -205,8 +221,8 @@ describe('onedrive projection: filter fields', () => {
     }
   });
 
-  it('a count bound that holds or fails for every reported device still requires a reported state', () => {
-    expect(render(fields['onedrive.driftCount']!.compile('greaterThanOrEquals', 0, {})).sql).toBe('list_filter_onedrive.reported IS TRUE');
+  it('a count bound that holds for every count still requires one, and a bound below 0 holds for none', () => {
+    expect(render(fields['onedrive.driftCount']!.compile('greaterThanOrEquals', 0, {})).sql).toBe('(list_filter_onedrive.drift_count >= $1) IS TRUE');
     expect(render(fields['onedrive.driftCount']!.compile('lessThan', 0, {})).sql).toBe('FALSE');
   });
 });

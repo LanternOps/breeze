@@ -15,8 +15,8 @@
  * every one is (`kfmProtected`, also false when none is reported), and the
  * counts of mounted libraries, entitled libraries and drift entries, plus
  * `lastReportedAt`. Every filter field is device-reported: the agent chooses
- * what it reports and whether it sends a state at all. Without a state row every field but `reported` is null.
- * The signed-in accounts and the raw lists are never read.
+ * what it reports and whether it sends a state at all. Without a state row
+ * every field but `reported` is null. The signed-in accounts are never read.
  *
  * Read permission: the list route requires `devices:read` in organization,
  * partner or system scope, as `GET /onedrive/state` (the OneDrive page's
@@ -30,13 +30,16 @@
  * test one read of that row (`filterRead`), which a filter makes once per device
  * however many of its conditions test it. All of them are built from the same
  * value expressions as the lateral, so a filter, a sort and a column cannot
- * disagree. A blank value (no state reported) matches no comparison, as a
- * catalog field's NULL; it matches `onedrive.reported equals false` and
+ * disagree. A blank value matches no comparison, as a catalog field's NULL; a
+ * device with no state matches `onedrive.reported equals false` and
  * `onedrive.lastReportedAt isNull`.
  *
- * The folder map's size is the device's choice, so every read of it is bounded
- * (`KFM_ENTRIES_READ`, `KFM_MAP_BYTES`). The lists are only measured, never
- * walked: a list's length is stored with it.
+ * The folder map's and the lists' sizes are the device's choice. Whether one is
+ * read at all is decided from its stored size (`KFM_MAP_BYTES`, `LIST_BYTES`):
+ * over it, the value is blank on a device that did report, the same in the
+ * column, every sort and every filter. Under it, one expression reads it once:
+ * at most `KFM_ENTRIES_READ` folders of the map, and the length of a list, which
+ * is never walked.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -62,44 +65,57 @@ const stateOf = (deviceId: SQL, orgId: SQL): SQL =>
   sql`ods.device_id = ${deviceId} AND ods.org_id IS NOT DISTINCT FROM ${orgId}`;
 const listedDeviceState = (): SQL => stateOf(sql`${devices.id}`, sql`${devices.orgId}`);
 
-/** A jsonb list's length; 0 for anything that is not a list (the agent's report always sends lists). */
-const listLength = (column: string): SQL =>
-  sql`(CASE WHEN jsonb_typeof(ods.${sql.raw(column)}) = 'array' THEN jsonb_array_length(ods.${sql.raw(column)}) ELSE 0 END)`;
-
 /**
  * The most folders read of a device's Known Folder Move map, in the map's stored
- * order. The agent reports three (`KFM_FOLDERS`).
+ * order. The agent reports three (Desktop, Documents, Pictures).
  */
 export const KFM_ENTRIES_READ = 64;
 /**
- * The largest map expanded, as stored (`pg_column_size`, which does not read the
- * value). `jsonb_each` builds every entry before a LIMIT can cut it, so the
- * limit alone would not bound the work. Of a larger map only `KFM_FOLDERS` are
- * read, each by its key. 64 folders with names and states of ordinary length
- * take under 2 KB.
+ * The largest folder map and list read, as stored. Any access to a jsonb value
+ * reads and decompresses all of it, so the size is tested first.
+ *
+ * - Three folders take about 80 bytes, 64 of ordinary length under 2 KB.
+ * - A policy maps at most 100 libraries. 100 drift entries with ordinary names
+ *   and full library ids (a tenant, three ids and a URL) take about 13 KB; a
+ *   mounted or entitled library takes less.
+ *
+ * The stored size also bounds the decompressed one: Postgres's default
+ * compression stores no value in less than about 1/90 of its size.
  */
-const KFM_MAP_BYTES = 4096;
-/** The folders Breeze manages, which are the ones its agent reports. */
-const KFM_FOLDERS = ['Desktop', 'Documents', 'Pictures'] as const;
+export const KFM_MAP_BYTES = 4096;
+export const LIST_BYTES = 32768;
 
 /**
- * The folder map (`kfm_folder_states`: folder → state) as rows `e(key, value)`,
- * bounded as above; none when it is not an object (the agent's report always
- * sends one).
+ * `value`, which reads the jsonb `column`, where the column is stored in at most
+ * `bytes`; NULL over that, without reading it. `pg_column_size` takes the size
+ * from the row, and CASE does not evaluate `value` unless the test holds.
+ * `value` names the column once, so it is read once.
  */
-const kfmEntries = (): SQL => {
-  const map = sql.raw('ods.kfm_folder_states');
-  const managed = sql.raw(KFM_FOLDERS.map((folder) => `'${folder}', ods.kfm_folder_states -> '${folder}'`).join(', '));
-  return sql`(SELECT * FROM jsonb_each(CASE WHEN pg_column_size(${map}) > ${sql.raw(String(KFM_MAP_BYTES))} THEN jsonb_strip_nulls(jsonb_build_object(${managed}))
-      WHEN jsonb_typeof(${map}) = 'object' THEN ${map} ELSE '{}'::jsonb END) LIMIT ${sql.raw(String(KFM_ENTRIES_READ))}) e`;
+const withinSize = (column: string, bytes: number, value: (column: SQL) => SQL): SQL => {
+  const name = sql.raw(`ods.${column}`);
+  return sql`(CASE WHEN pg_column_size(${name}) <= ${sql.raw(String(bytes))} THEN ${value(name)} END)`;
 };
 
-/** What a read of one state row (`ods`) selects. `kfm` is [folders, redirected folders], from one expansion of the map. */
+/** A jsonb list's length; 0 for anything that is not a list (the agent's report always sends lists), NULL over the size limit. */
+const listLength = (column: string): SQL => withinSize(column, LIST_BYTES, (list) =>
+  // Strict and silent: no size, instead of an error or 1, for what is not a list.
+  sql`coalesce(jsonb_path_query_first(${list}, 'strict $.size()', '{}', true)::int, 0)`);
+
+/**
+ * [folders, redirected folders] of the folder map (`kfm_folder_states`: folder →
+ * state), over its first `KFM_ENTRIES_READ` entries; [0, 0] when it is not an
+ * object (the agent's report always sends one), NULL over the size limit.
+ */
+const folderCounts = (): SQL => withinSize('kfm_folder_states', KFM_MAP_BYTES, (map) =>
+  sql`(SELECT ARRAY[count(*), count(*) FILTER (WHERE e.state = '"redirected"'::jsonb)]::int[]
+      FROM (SELECT * FROM jsonb_path_query(${map}, 'strict $.*', '{}', true) LIMIT ${sql.raw(String(KFM_ENTRIES_READ))}) e(state))`);
+
+/** What a read of one state row (`ods`) selects. */
 const COLUMNS = {
   signed_in: () => sql`ods.signed_in`,
   files_on_demand_on: () => sql`ods.files_on_demand_on`,
   onedrive_version: () => sql`ods.onedrive_version`,
-  kfm: () => sql`(SELECT ARRAY[count(*), count(*) FILTER (WHERE e.value = '"redirected"'::jsonb)]::int[] FROM ${kfmEntries()})`,
+  kfm: folderCounts,
   mounted_count: () => listLength('mounted_libraries'),
   entitled_count: () => listLength('entitled_libraries'),
   drift_count: () => listLength('drift_entries'),
@@ -114,14 +130,14 @@ const inRead = (alias: string): Source => (column) => sql.raw(`${alias}.${column
 
 type ValueName = Exclude<keyof DeviceListOneDriveProjection, 'reported'>;
 
-/** Each value of a state row; every one is non-null on a row. */
+/** Each value of a state row. One read from the folder map or a list is NULL over its size limit; every other is non-null on a row. */
 const VALUES: Readonly<Record<ValueName, (from: Source) => SQL>> = {
   signedIn: (from) => from('signed_in'),
   filesOnDemandOn: (from) => from('files_on_demand_on'),
   oneDriveVersion: (from) => from('onedrive_version'),
   kfmFolders: (from) => sql`(${from('kfm')})[1]`,
   kfmRedirected: (from) => sql`(${from('kfm')})[2]`,
-  // At least one folder, and every one redirected (false, never NULL, for none).
+  // At least one folder, and every one redirected (false, not NULL, for none).
   kfmProtected: (from) => sql`((${from('kfm')})[1] > 0 AND (${from('kfm')})[1] = (${from('kfm')})[2])`,
   mountedCount: (from) => from('mounted_count'),
   entitledCount: (from) => from('entitled_count'),
@@ -167,12 +183,9 @@ const SORT_VALUES: Readonly<Record<string, { value: ValueName; type: string }>> 
   'onedrive.lastReportedAt': { value: 'lastReportedAt', type: 'timestamp' },
 };
 
-/**
- * One row per candidate: its id and the value, NULL for a device with no state
- * row (a count of a missing row's lists would otherwise read as 0).
- */
+/** One row per candidate: its id and the value, NULL for a device with no state row. */
 const sortValue = (name: ValueName): SQL =>
-  sql`SELECT c.id, (CASE WHEN ods.device_id IS NULL THEN NULL ELSE ${VALUES[name](onRow)} END) AS sort_value
+  sql`SELECT c.id, ${VALUES[name](onRow)} AS sort_value
     FROM ${sql.raw(LIST_CANDIDATES)} c LEFT JOIN ${onedriveDeviceState} ods ON ${stateOf(sql`c.id`, sql`c.org_id`)}`;
 
 /** The SQL type of each sort key's value (a typed NULL for network and manual rows in a class union). */
@@ -211,7 +224,7 @@ function booleanField(name: 'signedIn' | 'filesOnDemandOn'): DeviceListProjectio
   };
 }
 
-/** A condition on the shared read; a device with no state reads NULL there and never matches. */
+/** A condition on the shared read; a device with no state, or with the value over its size limit, reads NULL there and never matches. */
 const onFilterRow = (condition: SQL): SQL => sql`(${condition}) IS TRUE`;
 
 const kfmProtectedField: DeviceListProjectionFilterField = {
@@ -244,9 +257,8 @@ function countField(name: 'kfmFolders' | 'kfmRedirected' | 'mountedCount' | 'ent
       if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > INT_MAX) {
         throw new FilterValueError(`${field} ${operator} takes a whole number of 0 or more`);
       }
-      // A count is never negative: "< 0" holds for no device. ">= 0" still needs a reported state.
+      // A count is never negative: "< 0" holds for no device. ">= 0" holds for every device with a count.
       if (symbol === '<' && value === 0) return sql`FALSE`;
-      if (symbol === '>=' && value === 0) return sql.raw(`${ONEDRIVE_FILTER_ALIAS}.reported IS TRUE`);
       return onFilterRow(sql`${VALUES[name](filterRow)} ${sql.raw(symbol)} ${value}`);
     },
   };

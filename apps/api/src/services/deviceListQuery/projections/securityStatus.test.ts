@@ -78,7 +78,7 @@ describe('the securityStatus projection', () => {
     expect(Object.keys(securityStatusProjection.candidateSortKeys!).sort()).toEqual([...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS].sort());
     expect(Object.keys(securityStatusProjection.sortKeyTypes!).sort()).toEqual([...DEVICE_LIST_SECURITY_STATUS_SORT_KEYS].sort());
     for (const value of Object.values(securityStatusProjection.candidateSortKeys!)) {
-      expect(render(value({})).sql).toMatch(/^SELECT c\.id, [\s\S]* AS sort_value\s+FROM list_candidates c/);
+      expect(render(value({})).sql).toMatch(/^SELECT (c\.id, [\s\S]* AS sort_value\s+FROM list_candidates c|r\.id, [\s\S]* AS sort_value\s+FROM \(SELECT doc\.\*, [\s\S]*\s+FROM \(SELECT c\.id, [\s\S]*\s+FROM list_candidates c)/);
     }
     expect(() => compileDeviceListProjections([{ name: 'securityStatus' }])).not.toThrow();
   });
@@ -145,18 +145,37 @@ describe('securityStatus filter fields', () => {
     expect(read).toContain('sf.device_id = "devices"."id" AND sf.org_id = "devices"."org_id"');
   });
 
-  it('every walk of a report\'s lists reads a bounded slice of it', () => {
+  /** Every statement part that reads a value made from a report's JSON. */
+  const jsonReads = (): string[] => {
     const compiled = compileDeviceListProjections([{ name: 'securityStatus' }]);
     const sorts = LIST_FIELDS.map((field) => securityStatusProjection.candidateSortKeys![field]!({}));
-    let walks = 0;
-    for (const part of [...compiled.joins, ...compiled.filterReads.values(), ...sorts]) {
-      const text = render(part).sql;
-      const all = text.match(/jsonb_array_elements\(/g) ?? [];
-      expect(text.match(/jsonb_array_elements\(jsonb_path_query_array\(/g) ?? []).toHaveLength(all.length);
-      expect(text.match(/'\$\[0 to (99|999)\]'\)\)/g) ?? []).toHaveLength(all.length);
-      walks += all.length;
+    return [...compiled.joins, ...compiled.filterReads.values(), ...sorts].map((part) => render(part).sql);
+  };
+
+  it('every walk of a report\'s lists reads a bounded slice of it', () => {
+    for (const text of jsonReads()) {
+      // The lists are cut where the report is read...
+      expect(text.match(/'\$\[0 to 99\]'\) AS json_(volumes|checks)\b/g)).toHaveLength(2);
+      expect(text.match(/jsonb_array_elements\(jsonb_path_query_array\([\s\S]*?'\$\[0 to 999\]'\)\) a\(account\)/g)).toHaveLength(1);
+      // ...and nothing else is walked.
+      const walks = text.match(/jsonb_array_elements\((jsonb_path_query_array|\w+\.\w+)/g) ?? [];
+      expect(walks).toHaveLength(text.match(/jsonb_array_elements\(/g)!.length);
+      for (const walk of walks) expect(walk).toMatch(/\((jsonb_path_query_array|[br]\.json_(volumes|checks))$/);
     }
-    expect(walks).toBeGreaterThan(LIST_FIELDS.length);
+  });
+
+  it('names each JSON column of a report once, below two levels the planner keeps apart', () => {
+    for (const text of jsonReads()) {
+      for (const column of ['encryption_details', 'password_policy_summary', 'local_admin_summary']) {
+        expect(text.match(new RegExp(`\\b${column}\\b`, 'g')), column).toHaveLength(1);
+        expect(text).toMatch(new RegExp(`\\b${column} \\|\\| '\\{\\}'::jsonb AS json_`));
+      }
+      expect(text).toMatch(/OFFSET 0\) doc\s+OFFSET 0\) r\b/);
+    }
+    // No other statement reads one.
+    const others = [...Object.entries(securityStatusProjection.candidateSortKeys!).filter(([key]) => !LIST_FIELDS.includes(key)).map(([, value]) => render(value({})).sql),
+      ...Object.values(securityStatusProjection.select).map((value) => render(value).sql), ...FILTERS.map(([field, operator, value]) => compile(field, operator, value))];
+    for (const text of others) expect(text).not.toMatch(/encryption_details|password_policy_summary|local_admin_summary/);
   });
 
   it('an offline device answers a posture filter whatever it reported', () => {

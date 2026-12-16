@@ -10,7 +10,9 @@
  * - a request for one organization reads that organization's reports only;
  * - however many entries a report's JSON lists hold, a value, a sort and a filter
  *   read a bounded number of them, and a filter reads them once per device
- *   however many conditions it has.
+ *   however many conditions it has;
+ * - each of a report's JSON columns is read from storage once per read of its
+ *   device, whatever number of volumes, checks or accounts it lists.
  *
  * The bounds count plan work, not time, as
  * deviceListPatchQueryWork.integration.test.ts does, with its method: each
@@ -436,6 +438,93 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         }
       }
     }
+    expect(misses).toEqual([]);
+  }, 180_000);
+
+  /**
+   * `seedLarge`'s six devices; the first one's three JSON columns then hold
+   * `STORED` entries each of random text, near the ingest limit of a column.
+   * `listed` of them are in the list the projection walks and the rest under a key
+   * it does not read, so the stored size is the same whatever `listed` is.
+   * `listed` null leaves the columns empty.
+   */
+  const STORED = 100;
+  async function seedStored(listed: number | null) {
+    const f = await seedLarge(2);
+    const admin = getTestDb();
+    // `n * 0` ties the text to its entry, so each entry's is its own and the column does not compress.
+    const list = (from: number, to: number, entry: ReturnType<typeof sql>) =>
+      sql`(SELECT coalesce(jsonb_agg(${entry} || jsonb_build_object('note', (SELECT string_agg(gen_random_uuid()::text, '') FROM generate_series(1, 14 + n * 0))) ORDER BY n), '[]'::jsonb)
+             FROM generate_series(${from}::int, ${to}::int) n)`;
+    const doc = (key: string, entry: ReturnType<typeof sql>) => listed === null
+      ? sql`NULL::jsonb`
+      : sql`jsonb_build_object(${key}::text, ${list(1, listed, entry)}, 'unread', ${list(listed + 1, STORED, entry)})`;
+    await admin.execute(sql`
+      UPDATE security_status SET
+        encryption_details = ${doc('volumes', sql`jsonb_build_object('mount', 'V' || n, 'method', '6', 'status', 1, 'protected', true, 'percentEncrypted', 100)`)} || '{"source": "BitLocker"}'::jsonb,
+        password_policy_summary = ${doc('checks', sql`jsonb_build_object('key', 'c' || n, 'pass', true)`)},
+        local_admin_summary = ${doc('accounts', sql`jsonb_build_object('username', 'u' || n)`)}
+      WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
+    // Vacuumed, so a block count holds no dead rows of the tests before.
+    for (const table of ['devices', 'security_status', 'organizations']) await admin.execute(sql.raw(`VACUUM (ANALYZE) public.${table}`));
+    return f;
+  }
+  /** Blocks of one statement over the stored reports. */
+  const controlBlocks = async (f: TwoPartners, read: ReturnType<typeof sql>) => {
+    const { plans } = await withDbAccessContext(partner(f).context, () => plansOf(() => db.execute(sql`
+      SELECT count(${read}) AS control FROM security_status ss`), /AS control/));
+    return blocksRead(plans[0]!);
+  };
+  /** A few blocks either way: visibility, index descents. */
+  const SLACK = 4;
+
+  runDb('each JSON column of a report is read from storage once per read of its device, for 1 entry as for 100', async () => {
+    const requests: ReadonlyArray<{ columns: number; page: number; request: Record<string, unknown> }> = [
+      // `columns`: JSON columns the count reads (the filter's); `page`: the filter's, the sort's and the row's three.
+      { columns: 0, page: 3, request: {} },
+      ...Object.keys(LISTS).map((key) => ({ columns: 0, page: 4, request: { sort: { key, dir: 'desc' } } })),
+      ...Object.keys(LISTS).map((field) => ({ columns: 1, page: 4,
+        request: one(field.split('.')[1]!, 'notEquals', field.endsWith('Method') ? 'x' : field.endsWith('Compliant') ? false : 1_000_000) })),
+      { columns: 2, page: 5, request: conditions('AND', 20, LIST_FIELDS) },
+      { columns: 2, page: 6, request: { ...conditions('AND', 20, LIST_FIELDS), sort: { key: 'securityStatus.passwordPolicyCompliant', dir: 'desc' } } },
+    ];
+    const blocks = new Map<number | null, number[]>();
+    let once = 0;
+    for (const listed of [null, 1, STORED]) {
+      const f = await seedStored(listed);
+      const row: number[] = [];
+      for (const { request } of requests) {
+        const { result, page, count } = await listPlans(f, request);
+        row.push(blocksRead(page), blocksRead(count));
+        const value = rowsOf(result).find((r) => r.hostname === 'large-1')?.projections.securityStatus;
+        if (value && listed !== null) {
+          expect(value).toMatchObject({ encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
+          expect(value.encryptionVolumes).toHaveLength(listed);
+          expect(value.encryptionVolumes[listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
+          expect(value.passwordPolicyChecks).toHaveLength(listed);
+        }
+      }
+      blocks.set(listed, row);
+      if (listed === STORED) {
+        const none = await controlBlocks(f, sql`pg_column_size(ss.encryption_details)`);
+        once = await controlBlocks(f, sql`ss.encryption_details ->> 'source'`) - none;
+        // Control: an expression that reads the report beside each volume reads it again for each of them.
+        const perVolume = await controlBlocks(f, sql`(SELECT count(*) FROM jsonb_array_elements(ss.encryption_details -> 'volumes') v(volume)
+          WHERE ss.encryption_details ->> 'source' IS DISTINCT FROM v.volume ->> 'mount')`) - none;
+        expect(once).toBeGreaterThan(SLACK);
+        expect(perVolume).toBeGreaterThan(STORED * once);
+      }
+    }
+    const misses = requests.flatMap(({ columns, page, request }, i) => {
+      const name = JSON.stringify(request).slice(0, 90);
+      const [empty, few, many] = [null, 1, STORED].map((listed) => blocks.get(listed)!.slice(2 * i, 2 * i + 2)) as [number[], number[], number[]];
+      return [
+        ...over(`${name} page, ${STORED} entries against 1`, many[0]!, few[0]! + page * SLACK),
+        ...over(`${name} count, ${STORED} entries against 1`, many[1]!, few[1]! + SLACK),
+        ...over(`${name} page`, many[0]!, empty[0]! + page * (once + SLACK)),
+        ...over(`${name} count`, many[1]!, empty[1]! + columns * (once + SLACK)),
+      ];
+    });
     expect(misses).toEqual([]);
   }, 180_000);
 

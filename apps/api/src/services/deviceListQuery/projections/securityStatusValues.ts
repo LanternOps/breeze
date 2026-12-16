@@ -18,6 +18,10 @@
  * and, for the posture, the device's status. It takes the row's alias, so the
  * page's lateral, a sort's one pass over the matching devices and a filter's
  * condition all use the same definition.
+ *
+ * A value made from the report's JSON takes a `SecurityReport` instead: a row of
+ * `reportRead`, which reads each JSON column from storage once. No expression
+ * here names such a column itself.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { providerCatalog } from '../../../routes/security/schemas';
@@ -101,9 +105,6 @@ export interface SecurityRow {
   threatCount: SQL;
   firewallEnabled: SQL;
   encryptionStatus: SQL;
-  encryptionDetails: SQL;
-  localAdminSummary: SQL;
-  passwordPolicySummary: SQL;
 }
 
 /** A `security_status` row under `alias` (a code constant), or a device with no row (the columns then read NULL). */
@@ -115,10 +116,76 @@ export function securityRow(alias: string): SecurityRow {
     threatCount: column('threat_count'),
     firewallEnabled: column('firewall_enabled'),
     encryptionStatus: column('encryption_status'),
-    encryptionDetails: column('encryption_details'),
-    localAdminSummary: column('local_admin_summary'),
-    passwordPolicySummary: column('password_policy_summary'),
   };
+}
+
+// ---------------------------------------------------------------------------
+// The report's JSON, read once
+// ---------------------------------------------------------------------------
+
+const ACCOUNT_LISTS = ['accounts', 'adminAccounts', 'members', 'users'] as const;
+const encryption = sql.raw('doc.json_encryption');
+const passwords = sql.raw('doc.json_passwords');
+const accounts = sql.raw('doc.json_accounts');
+const passwordNumber = (...keys: string[]) => toNumber(firstOf(passwords, keys));
+const accountNumber = (...keys: string[]) => round(toNumber(firstOf(accounts, keys)));
+const listAt = (object: SQL, key: string): SQL => sql`(CASE WHEN jsonb_typeof(${object} -> ${key}::text) = 'array' THEN ${object} -> ${key}::text END)`;
+
+/** What the values are made from, by its column in `reportRead`. */
+const REPORT_COLUMNS = {
+  /** `encryptionDetails.source`, in lower case. */
+  source: ['json_source', () => sql`lower(${toText(sql`${encryption} -> 'source'`)})`],
+  /** The first `VOLUMES_READ` volumes, NULL where none are listed. */
+  volumes: ['json_volumes', () => firstEntries(listAt(encryption, 'volumes'), VOLUMES_READ)],
+  /** The first `CHECKS_READ` checks of the password policy, NULL where none are listed. */
+  checks: ['json_checks', () => firstEntries(listAt(passwords, 'checks'), CHECKS_READ)],
+  minLength: ['json_min_length', () => passwordNumber('minLength', 'minimumLength', 'passwordMinLength')],
+  complexity: ['json_complexity', () => toBool(firstOf(passwords, ['complexityEnabled', 'complexity', 'passwordComplexity']))],
+  maxAge: ['json_max_age', () => passwordNumber('maxAgeDays', 'maxPasswordAgeDays', 'passwordMaxAgeDays')],
+  lockout: ['json_lockout', () => passwordNumber('lockoutThreshold', 'accountLockoutThreshold', 'maxFailedAttempts')],
+  history: ['json_history', () => passwordNumber('historyCount', 'passwordHistoryCount', 'passwordHistory')],
+  /** How many accounts the first list present holds, over its first `ACCOUNTS_READ` entries. */
+  listedAccounts: ['json_listed_accounts', () => sql`(SELECT count(*)::float8
+      FROM jsonb_array_elements(${firstEntries(sql`coalesce(${sql.join(ACCOUNT_LISTS.map((key) => listAt(accounts, key)), sql`, `)})`, ACCOUNTS_READ)}) a(account)
+     WHERE jsonb_typeof(a.account) = 'object')`],
+  adminCount: ['json_admin_count', () => accountNumber('adminCount', 'totalAdmins', 'count')],
+  localAccountCount: ['json_local_account_count', () => accountNumber('localAccountCount', 'localAccounts', 'accountCount')],
+} as const satisfies Record<string, readonly [string, () => SQL]>;
+
+/** A row of `reportRead`: the plain columns it was given, and what the values read of the report's JSON. */
+export type SecurityReport = SecurityRow & Readonly<Record<keyof typeof REPORT_COLUMNS, SQL>>;
+
+/** A row of `reportRead` under `alias` (a code constant). */
+export function securityReport(alias: string): SecurityReport {
+  const json = Object.fromEntries(Object.entries(REPORT_COLUMNS).map(([name, [column]]) => [name, sql.raw(`${alias}.${column}`)]));
+  return { ...securityRow(alias), ...(json as Record<keyof typeof REPORT_COLUMNS, SQL>) };
+}
+
+/**
+ * The rows of `from`, where `row` is the alias of a `security_status` row, as a
+ * subquery under `alias`: `columns` of it (those the caller's values use,
+ * `encryption_status` for an encryption value) and `REPORT_COLUMNS`.
+ *
+ * A jsonb column is read from storage and decompressed again by every
+ * expression that names it, so one that a volume, a check or an account
+ * evaluates would read the report for each of them. Here the inner SELECT names
+ * each JSON column once: `||` with an empty object yields the value in memory,
+ * and everything else is made from that. (It turns a value that is not an object
+ * into an array, which has no keys either.) `OFFSET 0` keeps both levels: the
+ * planner neither puts an expression back where its column is used nor computes
+ * one that is not used, so a column no value needs is not read at all.
+ *
+ * A report's size needs no limit of its own: ingest takes at most 65,536
+ * characters of JSON per column.
+ */
+export function reportRead(alias: string, row: string, columns: SQL, from: SQL): SQL {
+  const json = (column: string) => sql.raw(`${row}.${column} || '{}'::jsonb`);
+  const values = Object.values(REPORT_COLUMNS).map(([column, value]) => sql`${value()} AS ${sql.raw(column)}`);
+  return sql`(SELECT doc.*, ${sql.join(values, sql`, `)}
+      FROM (SELECT ${columns}, ${json('encryption_details')} AS json_encryption, ${json('password_policy_summary')} AS json_passwords,
+                   ${json('local_admin_summary')} AS json_accounts
+              ${from} OFFSET 0) doc
+    OFFSET 0) ${sql.raw(alias)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,17 +217,13 @@ export const encryptionState = (row: SecurityRow): SQL => {
     WHEN ${text} LIKE '%encrypted%' THEN 'encrypted' ELSE 'unencrypted' END)`;
 };
 
-const volumesOf = (row: SecurityRow): SQL =>
-  firstEntries(sql`(CASE WHEN jsonb_typeof(${row.encryptionDetails} -> 'volumes') = 'array' THEN ${row.encryptionDetails} -> 'volumes' END)`, VOLUMES_READ);
-const sourceOf = (row: SecurityRow): SQL => sql`lower(${toText(sql`${row.encryptionDetails} -> 'source'`)})`;
-
 /** `deriveEncryptionMethod`: the first protected volume's method for `lsblk`. `state` is the row's `encryptionState`. */
-export const encryptionMethod = (row: SecurityRow, state: SQL = encryptionState(row)): SQL => {
+export const encryptionMethod = (report: SecurityReport, state: SQL = encryptionState(report)): SQL => {
   const method = sql`lower(${toText(sql`v.volume -> 'method'`)})`;
   return sql`(CASE WHEN ${state} = 'unencrypted' THEN 'none'
-    WHEN ${sourceOf(row)} IN ('bitlocker', 'filevault') THEN ${sourceOf(row)}
-    WHEN ${sourceOf(row)} = 'lsblk' THEN coalesce((
-      SELECT ${method} FROM jsonb_array_elements(${volumesOf(row)}) WITH ORDINALITY v(volume, n)
+    WHEN ${report.source} IN ('bitlocker', 'filevault') THEN ${report.source}
+    WHEN ${report.source} = 'lsblk' THEN coalesce((
+      SELECT ${method} FROM jsonb_array_elements(${report.volumes}) WITH ORDINALITY v(volume, n)
        WHERE jsonb_typeof(v.volume) = 'object' AND ${toBool(sql`v.volume -> 'protected'`)} IS TRUE AND ${method} <> 'none'
        ORDER BY v.n LIMIT 1), 'unknown')
     ELSE 'unknown' END)`;
@@ -185,8 +248,8 @@ const BITLOCKER_STATUSES = ['FullyDecrypted', 'FullyEncrypted', 'EncryptionInPro
  * when no volume is reported. `os` is the device's; `state` and `reported` are
  * the row's `encryptionState` and `encryptionMethod`.
  */
-export const encryptionVolumes = (row: SecurityRow, os: SQL, state: SQL, reported: SQL): SQL => {
-  const bitLocker = sql`${sourceOf(row)} = 'bitlocker'`;
+export const encryptionVolumes = (report: SecurityReport, os: SQL, state: SQL, reported: SQL): SQL => {
+  const bitLocker = sql`${report.source} = 'bitlocker'`;
   const method = toText(sql`v.volume -> 'method'`);
   const status = toText(sql`v.volume -> 'status'`);
   const fallbackMethod = sql`(CASE ${reported} WHEN 'bitlocker' THEN 'BitLocker' WHEN 'filevault' THEN 'FileVault'
@@ -199,7 +262,7 @@ export const encryptionVolumes = (row: SecurityRow, os: SQL, state: SQL, reporte
         'status', CASE WHEN ${bitLocker} THEN ${bitLockerName(status, BITLOCKER_STATUSES, 'Unknown')} ELSE ${status} END,
         'percentEncrypted', ${toNumber(sql`v.volume -> 'percentEncrypted'`)}
       ) ORDER BY v.n)
-      FROM jsonb_array_elements(${volumesOf(row)}) WITH ORDINALITY v(volume, n) WHERE jsonb_typeof(v.volume) = 'object'
+      FROM jsonb_array_elements(${report.volumes}) WITH ORDINALITY v(volume, n) WHERE jsonb_typeof(v.volume) = 'object'
   ), jsonb_build_array(jsonb_build_object(
     'drive', CASE ${os}::text WHEN 'windows' THEN 'C:' WHEN 'macos' THEN 'Macintosh HD' ELSE '/dev/sda1' END,
     'encrypted', ${state} <> 'unencrypted',
@@ -212,9 +275,6 @@ export const encryptionVolumes = (row: SecurityRow, os: SQL, state: SQL, reporte
 // Password policy
 // ---------------------------------------------------------------------------
 
-const reportedChecks = (row: SecurityRow): SQL =>
-  firstEntries(sql`(CASE WHEN jsonb_typeof(${row.passwordPolicySummary} -> 'checks') = 'array' THEN ${row.passwordPolicySummary} -> 'checks' END)`, CHECKS_READ);
-
 /** The thresholds the endpoint checks when the report lists no checks of its own, in its order. */
 export const THRESHOLD_CHECKS = [
   { rule: 'Minimum length (12+)', key: 'min_length', required: '12 chars' },
@@ -226,14 +286,7 @@ export const THRESHOLD_CHECKS = [
 type ThresholdKey = (typeof THRESHOLD_CHECKS)[number]['key'];
 
 /** Each threshold's `pass` (NULL where its setting is unreadable) and `current` text. */
-function thresholds(row: SecurityRow): Record<ThresholdKey, { pass: SQL; current: SQL }> {
-  const summary = row.passwordPolicySummary;
-  const number = (...keys: string[]) => toNumber(firstOf(summary, keys));
-  const minLength = number('minLength', 'minimumLength', 'passwordMinLength');
-  const complexity = toBool(firstOf(summary, ['complexityEnabled', 'complexity', 'passwordComplexity']));
-  const maxAge = number('maxAgeDays', 'maxPasswordAgeDays', 'passwordMaxAgeDays');
-  const lockout = number('lockoutThreshold', 'accountLockoutThreshold', 'maxFailedAttempts');
-  const history = number('historyCount', 'passwordHistoryCount', 'passwordHistory');
+function thresholds({ minLength, complexity, maxAge, lockout, history }: SecurityReport): Record<ThresholdKey, { pass: SQL; current: SQL }> {
   const current = (value: SQL, text: SQL) => sql`(CASE WHEN ${value} IS NULL THEN 'Unknown' ELSE ${text} END)`;
   return {
     min_length: { pass: sql`${minLength} >= 12`, current: current(minLength, sql`${integerText(minLength)} || ' chars'`) },
@@ -248,26 +301,26 @@ function thresholds(row: SecurityRow): Record<ThresholdKey, { pass: SQL; current
 }
 
 /** `parsePasswordPolicySummary(...).compliant`. */
-export const passwordCompliant = (row: SecurityRow): SQL => {
-  const all = sql.join(Object.values(thresholds(row)).map(({ pass }) => sql`coalesce(${pass}, false)`), sql` AND `);
+export const passwordCompliant = (report: SecurityReport): SQL => {
+  const all = sql.join(Object.values(thresholds(report)).map(({ pass }) => sql`coalesce(${pass}, false)`), sql` AND `);
   return sql`(SELECT CASE WHEN count(*) > 0 THEN bool_and(coalesce(${toBool(sql`c.item -> 'pass'`)}, false)) ELSE (${all}) END
-      FROM jsonb_array_elements(${reportedChecks(row)}) c(item) WHERE jsonb_typeof(c.item) = 'object')`;
+      FROM jsonb_array_elements(${report.checks}) c(item) WHERE jsonb_typeof(c.item) = 'object')`;
 };
 
 /** `parsePasswordPolicySummary(...).checks`. */
-export const passwordChecks = (row: SecurityRow): SQL => {
+export const passwordChecks = (report: SecurityReport): SQL => {
   const key = sql`coalesce(${toText(sql`c.item -> 'key'`)}, 'check_' || c.n)`;
   const optional = (name: string) => {
     const text = toText(sql`c.item -> ${name}::text`);
     return sql`(CASE WHEN ${text} IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(${name}::text, ${text}) END)`;
   };
-  const values = thresholds(row);
+  const values = thresholds(report);
   const fallback = sql.join(THRESHOLD_CHECKS.map((t) => sql`jsonb_build_object('rule', ${t.rule}::text, 'key', ${t.key}::text,
       'pass', coalesce(${values[t.key].pass}, false), 'current', ${values[t.key].current}, 'required', ${t.required}::text)`), sql`, `);
   return sql`coalesce((
     SELECT jsonb_agg(jsonb_build_object('rule', coalesce(${toText(sql`c.item -> 'rule'`)}, ${key}), 'key', ${key},
         'pass', coalesce(${toBool(sql`c.item -> 'pass'`)}, false)) || ${optional('current')} || ${optional('required')} ORDER BY c.n)
-      FROM jsonb_array_elements(${reportedChecks(row)}) WITH ORDINALITY c(item, n) WHERE jsonb_typeof(c.item) = 'object'
+      FROM jsonb_array_elements(${report.checks}) WITH ORDINALITY c(item, n) WHERE jsonb_typeof(c.item) = 'object'
   ), jsonb_build_array(${fallback}))`;
 };
 
@@ -275,26 +328,11 @@ export const passwordChecks = (row: SecurityRow): SQL => {
 // Accounts
 // ---------------------------------------------------------------------------
 
-const ACCOUNT_LISTS = ['accounts', 'adminAccounts', 'members', 'users'] as const;
-
-/**
- * The largest of the accounts listed and the counts reported under `counts`
- * (`greatest` skips an unreadable one), over one walk of the list.
- */
-const accountCount = (row: SecurityRow, counts: readonly (readonly string[])[]): SQL => {
-  const summary = row.localAdminSummary;
-  const list = sql`(CASE ${sql.join(ACCOUNT_LISTS.map((key) => sql`WHEN jsonb_typeof(${summary} -> ${key}::text) = 'array' THEN ${summary} -> ${key}::text`), sql` `)} END)`;
-  const reported = sql.join(counts.map((keys) => round(toNumber(firstOf(summary, keys)))), sql`, `);
-  return sql`(SELECT greatest(count(*)::float8, ${reported}) FROM jsonb_array_elements(${firstEntries(list, ACCOUNTS_READ)}) a(account) WHERE jsonb_typeof(a.account) = 'object')`;
-};
-const ADMIN_COUNT_KEYS = ['adminCount', 'totalAdmins', 'count'] as const;
-const LOCAL_COUNT_KEYS = ['localAccountCount', 'localAccounts', 'accountCount'] as const;
-
-/** `parseLocalAdminSummary(...).totalAdmins`. */
-export const adminAccounts = (row: SecurityRow): SQL => accountCount(row, [ADMIN_COUNT_KEYS]);
+/** `parseLocalAdminSummary(...).totalAdmins`: the larger of the accounts listed and the count reported (`greatest` skips an unreadable one). */
+export const adminAccounts = (report: SecurityReport): SQL => sql`greatest(${report.listedAccounts}, ${report.adminCount})`;
 
 /** `parseLocalAdminSummary(...).localAccounts`, never below the administrators. */
-export const localAccounts = (row: SecurityRow): SQL => accountCount(row, [ADMIN_COUNT_KEYS, LOCAL_COUNT_KEYS]);
+export const localAccounts = (report: SecurityReport): SQL => sql`greatest(${report.listedAccounts}, ${report.adminCount}, ${report.localAccountCount})`;
 
 // ---------------------------------------------------------------------------
 // Antivirus posture

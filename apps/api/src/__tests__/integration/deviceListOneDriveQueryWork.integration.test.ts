@@ -8,14 +8,18 @@
  * - a request for one small organization reads that organization's rows only;
  * - however many entries a device's stored folder map and lists hold, a value, a
  *   sort and a filter read a bounded number of them, and a filter reads them once
- *   per device however many conditions it has.
+ *   per device however many conditions it has;
+ * - a folder map or a list stored over its size gate is never read: every value,
+ *   sort and filter on it answers as blank, and the blocks a request reads do not
+ *   grow with the stored size;
+ * - a list under the gate is read from storage once per read of its device.
  *
  * The bounds count plan work, not time (as
  * deviceListPatchQueryWork.integration.test.ts): each statement the list sends
  * is captured through the postgres.js `debug` hook on the app role's pool, then
  * run again under EXPLAIN ANALYZE in the same transaction, so it plans with the
  * request's role and settings. The projection's Known Folder Move counts expand
- * each device's folder map (`jsonb_each`), so the function scans of a plan say
+ * each device's folder map (`jsonb_path_query`), so the function scans of a plan say
  * for how many devices the whole projection ran. The last case runs the
  * counters on a statement that does run it for every device.
  *
@@ -28,12 +32,12 @@ import './setup';
 import { sql } from 'drizzle-orm';
 import type postgres from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
-import { DEVICE_LIST_PROJECTION_SORT_KEYS, type DeviceListQueryInput } from '@breeze/shared';
+import { DEVICE_LIST_PROJECTION_SORT_KEYS, type DeviceListOneDriveProjection, type DeviceListQueryInput } from '@breeze/shared';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { buildOrgAccessClosures } from '../../middleware/auth';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
-import { KFM_ENTRIES_READ } from '../../services/deviceListQuery/projections/onedrive';
+import { KFM_ENTRIES_READ, KFM_MAP_BYTES, LIST_BYTES } from '../../services/deviceListQuery/projections/onedrive';
 import { listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
 import { getTestDb } from './setup';
 
@@ -110,7 +114,7 @@ function entriesRead(plan: PlanNode): number {
 }
 
 /**
- * Blocks the plan wrote to temporary files. `jsonb_each` builds its whole result
+ * Blocks the plan wrote to temporary files. A set-returning JSON function builds its whole result
  * before a LIMIT above it sees a row, so EXPLAIN's row counts cannot tell a
  * bounded expansion from a cut one; under a small work_mem the rows it built
  * spill, and this counts them.
@@ -293,37 +297,105 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
     return f;
   }
 
-  type LargeRow = { id: string; hostname: string; projections: { onedrive: { kfmFolders: number; kfmRedirected: number; kfmProtected: boolean; mountedCount: number; entitledCount: number; driftCount: number } } };
+  type LargeRow = { id: string; hostname: string; projections: { onedrive: DeviceListOneDriveProjection } };
   const large = (result: { data: unknown }) => (result.data as LargeRow[]).find((row) => row.hostname === 'odl-1')!;
 
   const LARGE = 20_000;
-  // A map of more entries than are read, then one too large to expand at all.
-  for (const [entries, expected] of [
-    [200, { kfmFolders: 64, kfmRedirected: 64, kfmProtected: true }],
-    [LARGE, { kfmFolders: 3, kfmRedirected: 2, kfmProtected: false }],
-  ] as const) {
-    runDb(`a folder map of ${entries} more folders: the value, every sort and every filter answer from the same bounded read`, async () => {
-      expect(KFM_ENTRIES_READ).toBe(64);
-      const f = await seedLarge(entries);
-      const { result } = await listPlans(f, {});
-      const value = large(result).projections.onedrive;
-      expect(value).toMatchObject({ ...expected, mountedCount: entries, entitledCount: entries, driftCount: entries });
-      const others = (result.data as unknown as LargeRow[]).filter((row) => row.hostname !== 'odl-1');
-      expect(others.map((row) => row.projections.onedrive.kfmFolders)).toEqual([3, 3, 3, 3, 3]);
+  runDb('a folder map of more folders than are read: the value, every sort and every filter answer from the same bounded read', async () => {
+    expect(KFM_ENTRIES_READ).toBe(64);
+    const entries = 200;
+    const f = await seedLarge(entries);
+    const { result } = await listPlans(f, {});
+    const value = large(result).projections.onedrive;
+    expect(value).toMatchObject({ kfmFolders: 64, kfmRedirected: 64, kfmProtected: true, mountedCount: entries, entitledCount: entries, driftCount: entries });
+    const others = (result.data as unknown as LargeRow[]).filter((row) => row.hostname !== 'odl-1');
+    expect(others.map((row) => row.projections.onedrive.kfmFolders)).toEqual([3, 3, 3, 3, 3]);
 
-      const sorted = await listPlans(f, { sort: { key: 'onedrive.kfmRedirected', dir: 'desc' } });
-      const values = (sorted.result.data as unknown as LargeRow[]).map((row) => row.projections.onedrive.kfmRedirected);
-      expect(values).toEqual([...values].sort((a, b) => b - a));
-      for (const name of ['kfmFolders', 'kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount'] as const) {
-        const equal = await listPlans(f, filter(`onedrive.${name}`, 'equals', value[name]));
-        expect((equal.result.data as unknown as LargeRow[]).map((row) => row.id), name).toContain(large(result).id);
-        const more = await listPlans(f, filter(`onedrive.${name}`, 'greaterThan', value[name]));
-        expect(more.result.pagination.total, name).toBe(0);
-      }
-      const isProtected = await listPlans(f, filter('onedrive.kfmProtected', 'equals', true));
-      expect(isProtected.result.pagination.total).toBe(expected.kfmProtected ? 1 : 0);
-    }, 120_000);
+    const sorted = await listPlans(f, { sort: { key: 'onedrive.kfmRedirected', dir: 'desc' } });
+    const values = (sorted.result.data as unknown as LargeRow[]).map((row) => row.projections.onedrive.kfmRedirected!);
+    expect(values).toEqual([...values].sort((a, b) => b - a));
+    for (const name of ['kfmFolders', 'kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount'] as const) {
+      const equal = await listPlans(f, filter(`onedrive.${name}`, 'equals', value[name]));
+      expect((equal.result.data as unknown as LargeRow[]).map((row) => row.id), name).toContain(large(result).id);
+      const more = await listPlans(f, filter(`onedrive.${name}`, 'greaterThan', value[name]));
+      expect(more.result.pagination.total, name).toBe(0);
+    }
+    const isProtected = await listPlans(f, filter('onedrive.kfmProtected', 'equals', true));
+    expect(isProtected.result.pagination.total).toBe(1);
+  }, 120_000);
+
+  /**
+   * `seedLarge`'s six devices, the first one's folder map and lists replaced by
+   * ones of about `bytes` bytes each, of random text so they are stored at that
+   * size, out of line.
+   */
+  async function seedStored(bytes: number) {
+    const f = await seedLarge(1);
+    const admin = getTestDb();
+    const n = Math.ceil(bytes / 36);
+    const list = sql`(SELECT jsonb_agg(gen_random_uuid()::text) FROM generate_series(1, ${n}::int) n)`;
+    await admin.execute(sql`
+      UPDATE onedrive_device_state SET
+        kfm_folder_states = '{"Desktop": "redirected", "Documents": "redirected", "Pictures": "redirected"}'::jsonb
+          || (SELECT jsonb_object_agg(gen_random_uuid()::text, 'redirected') FROM generate_series(1, ${n}::int) n),
+        mounted_libraries = ${list}, entitled_libraries = ${list}, drift_entries = ${list}
+      WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'odl-1')`);
+    // Vacuumed, so a block count holds no dead rows of the tests before.
+    for (const table of ['devices', TABLE, 'organizations']) await admin.execute(sql.raw(`VACUUM (ANALYZE) public.${table}`));
+    const [sizes] = await admin.execute(sql`
+      SELECT pg_column_size(kfm_folder_states) AS map, least(pg_column_size(mounted_libraries), pg_column_size(entitled_libraries), pg_column_size(drift_entries)) AS list
+        FROM onedrive_device_state ods JOIN devices d ON d.id = ods.device_id WHERE d.org_id = ${f.p1.orgA}::uuid AND d.hostname = 'odl-1'`) as unknown as Array<{ map: number; list: number }>;
+    return { f, entries: n, sizes: sizes! };
   }
+
+  const COUNTS = ['kfmFolders', 'kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount'] as const;
+  const MB = 1024 * 1024;
+
+  runDb('a map and lists of several MB read as blank in the value, every sort, every filter and the count', async () => {
+    expect([KFM_MAP_BYTES, LIST_BYTES]).toEqual([4096, 32768]);
+    const { f, sizes } = await seedStored(3 * MB);
+    expect(sizes.list).toBeGreaterThan(3 * MB);
+    expect(sizes.map).toBeGreaterThan(LIST_BYTES);
+    const { result } = await listPlans(f, {});
+    const device = large(result);
+    // The state is reported, and what is stored beside the JSON still reads.
+    expect(device.projections.onedrive).toMatchObject({
+      reported: true, signedIn: true, filesOnDemandOn: true,
+      kfmFolders: null, kfmRedirected: null, kfmProtected: null, mountedCount: null, entitledCount: null, driftCount: null,
+    });
+    expect(device.projections.onedrive.lastReportedAt).not.toBeNull();
+
+    // A device with no state, to sort beside: both are blank, so both are at the same end.
+    const admin = getTestDb();
+    await admin.execute(sql`
+      INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
+      VALUES (${f.p1.orgA}::uuid, ${f.p1.siteA1}::uuid, gen_random_uuid()::text, 'odl-none', 'windows', '11', 'amd64', '1')`);
+    for (const key of ['kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount']) {
+      for (const dir of ['asc', 'desc']) {
+        const names = ((await listPlans(f, { sort: { key: `onedrive.${key}`, dir } })).result.data as unknown as LargeRow[]).map((row) => row.hostname);
+        expect(names, `${key} ${dir}`).toHaveLength(7);
+        const blank = [names.indexOf('odl-1'), names.indexOf('odl-none')].sort();
+        expect([[0, 1], [5, 6]], `${key} ${dir} ${names.join()}`).toContainEqual(blank);
+      }
+    }
+    // A blank value matches no comparison, as a device with no state.
+    const matches: string[] = [];
+    for (const name of COUNTS) {
+      for (const [operator, value] of [['equals', 0], ['notEquals', 0], ['notEquals', 1_000_000], ['greaterThan', 0], ['greaterThanOrEquals', 0], ['lessThan', 1_000_000], ['lessThanOrEquals', 1_000_000]] as const) {
+        const found = (await listPlans(f, filter(`onedrive.${name}`, operator, value))).result;
+        if ((found.data as unknown as LargeRow[]).some((row) => row.id === device.id)) matches.push(`${name} ${operator} ${value}`);
+        if (operator === 'greaterThanOrEquals') expect(found.pagination.total, name).toBe(5);
+      }
+    }
+    for (const [operator, value] of [['equals', true], ['equals', false], ['notEquals', true], ['notEquals', false]] as const) {
+      const found = (await listPlans(f, filter('onedrive.kfmProtected', operator, value))).result;
+      if ((found.data as unknown as LargeRow[]).some((row) => row.id === device.id)) matches.push(`kfmProtected ${operator} ${value}`);
+      expect(found.pagination.total).toBe((operator === 'equals') === value ? 0 : 5);
+    }
+    expect(matches).toEqual([]);
+    // It did report.
+    expect((await listPlans(f, filter('onedrive.reported', 'equals', true))).result.pagination.total).toBe(6);
+  }, 180_000);
 
   /** `n` conditions over the folder map and the lists that hold for every device (AND) or for none (OR), so every one is evaluated. */
   const JSON_COUNTS = ['kfmFolders', 'kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount'];
@@ -353,7 +425,7 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
   }, 180_000);
 
   runDb('20 conditions read a device\'s folder map and lists as often as one condition per value does', async () => {
-    const f = await seedLarge(LARGE);
+    const f = await seedLarge(200);
     const misses: string[] = [];
     for (const operator of ['AND', 'OR'] as const) {
       for (const fields of [['kfmFolders'], JSON_COUNTS]) {
@@ -369,6 +441,79 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
           misses.push(...over(`${name} ${kind} blocks`, blocksRead(many[kind]), blocksRead(few[kind])));
         }
       }
+    }
+    expect(misses).toEqual([]);
+  }, 180_000);
+
+  /** Every kind of read of the folder map and the lists: the value, each sort, each filter, many filters, and all of them at once. */
+  const JSON_REQUESTS: ReadonlyArray<Record<string, unknown>> = [
+    {},
+    ...['kfmRedirected', 'mountedCount', 'entitledCount', 'driftCount'].map((key) => ({ sort: { key: `onedrive.${key}`, dir: 'desc' } })),
+    ...COUNTS.map((name) => filter(`onedrive.${name}`, 'notEquals', 1_000_000)),
+    filter('onedrive.kfmProtected', 'equals', false),
+    conditions('AND', 20, JSON_COUNTS), conditions('OR', 20, JSON_COUNTS),
+    { ...conditions('AND', 20, JSON_COUNTS), sort: { key: 'onedrive.driftCount', dir: 'desc' } },
+  ];
+  /** Blocks of one statement that measures one list of every device: what reading the stored lists costs. */
+  const controlBlocks = async (f: TwoPartners, read = sql`jsonb_array_length(ods.mounted_libraries)`) => {
+    const { plans } = await withDbAccessContext(partner(f).context, () => plansOf(() => db.execute(sql`
+      SELECT sum(${read}) AS control FROM onedrive_device_state ods`), /AS control/));
+    return blocksRead(plans[0]!);
+  };
+  /** A few blocks either way: visibility, index descents. */
+  const SLACK = 4;
+
+  runDb('the blocks a request reads do not grow with the size a map and the lists are stored at', async () => {
+    const blocks: number[][] = [];
+    const controls: number[] = [];
+    for (const bytes of [LIST_BYTES + 4096, 1 * MB, 4 * MB]) {
+      const { f, sizes } = await seedStored(bytes);
+      expect(sizes.map).toBeGreaterThan(KFM_MAP_BYTES);
+      expect(sizes.list).toBeGreaterThan(LIST_BYTES);
+      const row: number[] = [];
+      for (const request of JSON_REQUESTS) {
+        const { page, count } = await listPlans(f, request);
+        row.push(blocksRead(page), blocksRead(count));
+      }
+      blocks.push(row);
+      controls.push(await controlBlocks(f));
+    }
+    const misses = blocks.slice(1).flatMap((row, size) => row.flatMap((n, i) =>
+      over(`size ${size + 1} ${i % 2 ? 'count' : 'page'} ${JSON.stringify(JSON_REQUESTS[i >> 1]).slice(0, 80)}`, n, blocks[0]![i]! + SLACK)));
+    expect(misses).toEqual([]);
+    // Control: a statement that reads one of the lists does grow, by about the stored size.
+    expect(controls[1]! - controls[0]!).toBeGreaterThan(50);
+    expect(controls[2]! - controls[1]!).toBeGreaterThan(200);
+  }, 180_000);
+
+  runDb('a list under the gate is read once per read of its device, however many conditions test it', async () => {
+    const { f, entries, sizes } = await seedStored(28_000);
+    expect(sizes.list).toBeLessThanOrEqual(LIST_BYTES);
+    const { result } = await listPlans(f, {});
+    expect(large(result).projections.onedrive).toMatchObject({ mountedCount: entries, entitledCount: entries, driftCount: entries });
+    const none = await controlBlocks(f, sql`pg_column_size(ods.mounted_libraries)`);
+    const once = await controlBlocks(f) - none;
+    // Less than half a read, so the bounds below tell one read from two.
+    const slack = Math.floor((once - 1) / 2);
+    expect(slack).toBeGreaterThan(0);
+    // Control: reading it twice costs twice, so a second read would show.
+    expect(await controlBlocks(f, sql`(CASE WHEN jsonb_typeof(ods.mounted_libraries) = 'array' THEN jsonb_array_length(ods.mounted_libraries) END)`) - none)
+      .toBeGreaterThanOrEqual(2 * once);
+    const misses: string[] = [];
+    const base = await listPlans(f, filter('onedrive.kfmFolders', 'notEquals', 1_000_000));
+    for (const [name, request] of [
+      ['one condition', conditions('AND', 1, ['mountedCount'])], ['20 conditions', conditions('AND', 20, ['mountedCount'])], ['20 alternatives', conditions('OR', 20, ['mountedCount'])],
+    ] as const) {
+      const { count } = await listPlans(f, request);
+      misses.push(...over(name, blocksRead(count), blocksRead(base.count) + once + slack));
+    }
+    // The page reads each of the three lists once; a sort by one reads it once more. Beside the same requests over lists that are not read.
+    const requests = [['page', {}, 3], ['sorted page', { sort: { key: 'onedrive.mountedCount', dir: 'desc' } }, 4]] as const;
+    const read: number[] = [];
+    for (const [, request] of requests) read.push(blocksRead((await listPlans(f, request)).page));
+    const unread = await seedStored(LIST_BYTES + 4096);
+    for (const [i, [name, request, lists]] of requests.entries()) {
+      misses.push(...over(name, read[i]!, blocksRead((await listPlans(unread.f, request)).page) + lists * once + slack));
     }
     expect(misses).toEqual([]);
   }, 180_000);

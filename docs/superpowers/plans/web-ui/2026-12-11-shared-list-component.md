@@ -1685,7 +1685,9 @@ table. Order and treatment (amended 2026-12-12, #13867):
    - Filter fields: the same less the two dates, each one `EXISTS` or `NOT EXISTS` over the device's
      report row; `encryptionMethod`, `passwordPolicyCompliant` and the two account counts, which come
      from the report's JSON lists, instead share one read of it per device (`filterRead`), joined once
-     around all of a filter's conditions that use it (`filter.ts`). All are `deviceReported: true`: the agent reports them, escrowed keys included. The OS
+     around all of a filter's conditions that use it (`filter.ts`). The row, a sort and that read take
+     the report's JSON through `reportRead`, which reads each JSON column once per device whatever it
+     lists. All are `deviceReported: true`: the agent reports them, escrowed keys included. The OS
      select is the catalog's `osType`; the list search matches the device, not the provider name or the
      device id that the Antivirus page's search also matches.
    - Population: the endpoints list Quick Support devices and the list never does. For every
@@ -1706,8 +1708,9 @@ table. Order and treatment (amended 2026-12-12, #13867):
    the page shows counts, and the signed-in accounts are never read. Sort keys (`candidateSortKeys`,
    one join of `list_candidates` to the state rows; blanks last): `onedrive.signedIn`,
    `filesOnDemandOn`, `kfmRedirected`, `mountedCount`, `entitledCount`, `driftCount`,
-   `lastReportedAt`. The folder map is read to its first 64 entries (`KFM_ENTRIES_READ`); of a map over
-   4 KB as stored, only Desktop, Documents and Pictures. Filter fields, each an `EXISTS` on the device's
+   `lastReportedAt`. The folder map is read to its first 64 entries (`KFM_ENTRIES_READ`). A map stored
+   in more than 4 KB (`KFM_MAP_BYTES`) and a list stored in more than 32 KB (`LIST_BYTES`) are not read
+   at all: their values are null on a device with `reported: true`, blank in sorts and filters. Filter fields, each an `EXISTS` on the device's
    row, or for the folder and list values a test of one read shared by the filter's conditions
    (`filterRead`); a blank matches no comparison: `onedrive.reported`, `signedIn`, `filesOnDemandOn`, `kfmProtected` (equals,
    notEquals), the five counts (the six comparisons), `lastReportedAt` (before, after, withinLast,
