@@ -30,6 +30,7 @@ vi.mock('./commandDispatch', () => ({
   releaseClaimedCommandDelivery: vi.fn(),
 }));
 vi.mock('./agentRouting', async () => ({
+  isConnectedHere: vi.fn(() => true),
   isOnline: vi.fn(async () => true),
   dispatch: vi.fn(async () => ({ status: 'sent', via: 'local' })),
   // The real mapping, so a change to it reaches this suite (#13656 W2c).

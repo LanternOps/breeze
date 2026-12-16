@@ -10,13 +10,11 @@
  * Redis. The pattern is the two-graph one of
  * agentCommandRelayShards.integration.test.ts, extended to three.
  *
- * One limit of the harness shapes every case: a lazy import of routes/agentWs.ts
- * resolves to the NEWEST module graph's socket map, whichever graph runs it
- * (see wispOneShotDelivery.integration.test.ts). So the disconnect is always
- * issued from C, the newest graph, whose local close then reaches its own map;
- * and each graph's subscriber is started right after that graph is loaded,
- * since the subscriber resolves its socket map once, at start. A and B are
- * then reached only through the real pub/sub fan-out.
+ * Each graph's routes/agentWs.ts registers its socket map with that graph's
+ * services/localAgentSockets.ts, so routing and the subscriber of a graph
+ * reach that graph's map. The eviction path still closes locally through the
+ * relay's lazy import, which resolves to the NEWEST graph's socket map (see
+ * wispOneShotDelivery.integration.test.ts), so evictions are issued from C.
  *
  * Run:
  *   pnpm test-stack up
@@ -35,9 +33,12 @@ import * as evictA from '../../services/agentCommandRelayEvict';
 import * as routingA from '../../services/agentRouting';
 import * as wsA from '../../routes/agentWs';
 import * as dbA from '../../db';
+import * as localA from '../../services/localAgentSockets';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
+import { encodeInstanceRecord, instanceOwnerKey, INSTANCE_INDEX_KEY } from '../../services/instanceRegistry';
 import { createOrganization, createPartner, createSite, createDevice, deviceAgentId } from './db-utils';
-import { eq } from 'drizzle-orm';
+import { getTestDb } from './setup';
+import { eq, sql } from 'drizzle-orm';
 import { organizations as orgsTable } from '../../db/schema';
 
 interface Instance {
@@ -49,10 +50,11 @@ interface Instance {
   routing: typeof import('../../services/agentRouting');
   ws: typeof import('../../routes/agentWs');
   db: typeof import('../../db');
+  local: typeof import('../../services/localAgentSockets');
 }
 
 const A: Instance = {
-  id: INSTANCE_ID, redis: redisA, presence: presenceA, relay: relayA, evict: evictA, routing: routingA, ws: wsA, db: dbA,
+  id: INSTANCE_ID, redis: redisA, presence: presenceA, relay: relayA, evict: evictA, routing: routingA, ws: wsA, db: dbA, local: localA,
 };
 
 /** One import at a time, never in a Promise.all (#11483; see the shards suite). */
@@ -66,7 +68,8 @@ async function loadInstance(): Promise<Instance> {
   const routing = await import('../../services/agentRouting');
   const ws = await import('../../routes/agentWs');
   const db = await import('../../db');
-  return { id: identity.INSTANCE_ID, redis, presence, relay, evict, routing, ws, db };
+  const local = await import('../../services/localAgentSockets');
+  return { id: identity.INSTANCE_ID, redis, presence, relay, evict, routing, ws, db, local };
 }
 
 type FakeSocket = {
@@ -148,7 +151,7 @@ describe('agent routing fan-out across three API processes (#13656 W2c)', () => 
     const onB = installSocket(B, agent);
 
     await expect(C.db.withSystemDbAccessContext(async () => {
-      await C.routing.disconnect(agent, 4040, 'device moved to a different organization, reconnecting');
+      C.routing.disconnect(agent, 4040, 'device moved to a different organization, reconnecting');
       throw new Error('roll back');
     })).rejects.toThrow('roll back');
 
@@ -156,7 +159,7 @@ describe('agent routing fan-out across three API processes (#13656 W2c)', () => 
     // rolled-back one would have landed too.
     const control = `agent-fanout-${randomUUID()}`;
     const controlOnB = installSocket(B, control);
-    await C.routing.disconnect(control, 4040, 'control');
+    C.routing.disconnect(control, 4040, 'control');
     await vi.waitFor(() => expect(controlOnB.close).toHaveBeenCalledWith(4040, 'control'));
     expect(onB.close).not.toHaveBeenCalled();
   });
@@ -189,6 +192,108 @@ describe('agent routing fan-out across three API processes (#13656 W2c)', () => 
     expect(outcome).toEqual({ result: { status: 'read_failed' }, stillUsable: true });
   });
 
+  it('after Redis drops the subscriber connection, it resubscribes and receives again (finding 2)', async () => {
+    const admin = A.redis.getRedis()!;
+    const downEvents: string[] = [];
+    const watch = () => { if (!B.evict.isAgentDisconnectSubscriberUp()) downEvents.push('deaf'); };
+    const killed = Number(await admin.client('KILL', 'TYPE', 'pubsub'));
+    // A, B and C's disconnect subscribers at least.
+    expect(killed).toBeGreaterThanOrEqual(3);
+    // B notices the drop (deaf), then resubscribes on its own.
+    await vi.waitFor(() => {
+      watch();
+      expect(downEvents.length).toBeGreaterThan(0);
+    }, { timeout: 10_000, interval: 1 });
+    await vi.waitFor(() => {
+      expect(B.evict.isAgentDisconnectSubscriberUp()).toBe(true);
+    }, { timeout: 10_000 });
+
+    const agent = `agent-fanout-${randomUUID()}`;
+    const onB = installSocket(B, agent);
+    await vi.waitFor(async () => {
+      C.routing.disconnect(agent, 4040, 'after reconnect');
+      expect(onB.close).toHaveBeenCalledWith(4040, 'after reconnect');
+    }, { timeout: 10_000, interval: 250 });
+  });
+
+  it('a late message does not close a socket that connected after it was sent (finding 4)', async () => {
+    const agent = `agent-fanout-${randomUUID()}`;
+    const redis = A.redis.getRedis()!;
+    const nowMicros = async () => {
+      const [seconds, micros] = await redis.time();
+      return Number(seconds) * 1_000_000 + Number(micros);
+    };
+    // The socket the disconnect was meant for: accepted before it.
+    const oldEpoch = await nowMicros();
+    const old = { readyState: 1, send: vi.fn(), close: vi.fn() };
+    B.ws.registerConnection(agent, old, { partnerId: 'p', trustState: 'trusted', presenceEpoch: oldEpoch });
+
+    // Capture the real message instead of letting B receive it now: the delay.
+    const capture = redis.duplicate();
+    const captured = new Promise<string>((resolve) => {
+      capture.on('message', (_channel: string, raw: string) => resolve(raw));
+    });
+    await capture.subscribe(A.evict.AGENT_DISCONNECT_CHANNEL);
+    await B.evict.stopAgentDisconnectSubscriber();
+    C.routing.disconnect(agent, 4040, 'device moved to a different organization, reconnecting');
+    const raw = await captured;
+    await capture.quit();
+
+    // The agent reconnects to B under its new organization, after the publish.
+    const replacement = { readyState: 1, send: vi.fn(), close: vi.fn() };
+    B.ws.registerConnection(agent, replacement, { partnerId: 'p', trustState: 'trusted', presenceEpoch: await nowMicros() });
+
+    expect(B.evict.handleAgentDisconnectBroadcast(raw, B.local.localAgentSockets())).toBe(0);
+    expect(replacement.close).not.toHaveBeenCalled();
+
+    // Control: the same message against the socket it was meant for closes it.
+    B.ws.registerConnection(agent, old, { partnerId: 'p', trustState: 'trusted', presenceEpoch: oldEpoch });
+    expect(B.evict.handleAgentDisconnectBroadcast(raw, B.local.localAgentSockets())).toBe(1);
+    expect(old.close).toHaveBeenCalledWith(4040, 'device moved to a different organization, reconnecting');
+
+    expect(await B.evict.startAgentDisconnectSubscriber()).toBe('subscribed');
+  });
+
+  it('a missed message: the re-check closes the socket with no inbound frame (finding 3)', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const revoked = await createDevice({ orgId: org.id, siteId: site.id });
+    const kept = await createDevice({ orgId: org.id, siteId: site.id });
+    const hash = (n: string) => n.repeat(64);
+    await getTestDb().execute(sql`UPDATE devices SET status = 'online', agent_token_hash = ${hash('d')} WHERE id = ${revoked.id}::uuid`);
+    await getTestDb().execute(sql`UPDATE devices SET status = 'online', agent_token_hash = ${hash('e')} WHERE id = ${kept.id}::uuid`);
+    const identity = (deviceId: string) => ({ deviceId, orgId: org.id, siteId: site.id, partnerId: partner.id });
+    const revokedAgent = await deviceAgentId(revoked.id);
+    const keptAgent = await deviceAgentId(kept.id);
+    const onBRevoked = { readyState: 1, send: vi.fn(), close: vi.fn() };
+    const onBKept = { readyState: 1, send: vi.fn(), close: vi.fn() };
+    B.ws.registerConnection(revokedAgent, onBRevoked, {
+      partnerId: partner.id, trustState: 'trusted', credentialTokenHash: hash('d'), identity: identity(revoked.id),
+    });
+    B.ws.registerConnection(keptAgent, onBKept, {
+      partnerId: partner.id, trustState: 'trusted', credentialTokenHash: hash('e'), identity: identity(kept.id),
+    });
+
+    // Decommissioned on another process whose broadcast B never received.
+    await getTestDb().execute(sql`UPDATE devices SET status = 'decommissioned' WHERE id = ${revoked.id}::uuid`);
+    // Another socket owner is live, so B cannot prove it missed nothing.
+    const peer = `peer-${randomUUID()}`;
+    const redis = A.redis.getRedis()!;
+    await redis.set(instanceOwnerKey(peer), encodeInstanceRecord('tok'), 'PX', 60_000);
+    await redis.sadd(INSTANCE_INDEX_KEY, peer);
+    try {
+      await B.evict.revalidateAgentSockets('interval');
+    } finally {
+      await redis.del(instanceOwnerKey(peer));
+      await redis.srem(INSTANCE_INDEX_KEY, peer);
+    }
+
+    expect(onBRevoked.close).toHaveBeenCalledWith(4001, 'Device no longer authorized');
+    expect(onBKept.close).not.toHaveBeenCalled();
+    expect(onBRevoked.send).not.toHaveBeenCalled();
+  });
+
   // Last: it stops A's subscriber, and a restart now would resolve C's socket map.
   it('a process whose subscriber is stopped closes nothing (the subscriber is the delivery path)', async () => {
     const agent = `agent-fanout-${randomUUID()}`;
@@ -196,7 +301,7 @@ describe('agent routing fan-out across three API processes (#13656 W2c)', () => 
     const onB = installSocket(B, agent);
     await A.evict.stopAgentDisconnectSubscriber();
 
-    await C.routing.disconnect(agent, 4041, 'Device decommissioned');
+    C.routing.disconnect(agent, 4041, 'Device decommissioned');
 
     await vi.waitFor(() => expect(onB.close).toHaveBeenCalledWith(4041, 'Device decommissioned'));
     expect(onA.close).not.toHaveBeenCalled();

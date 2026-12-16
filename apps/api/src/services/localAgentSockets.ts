@@ -1,0 +1,51 @@
+/**
+ * This process's agent socket map, as services/agentRouting.ts and the
+ * disconnect fan-out see it (#13656 W2c).
+ *
+ * routes/agentWs.ts registers itself here when it loads. Routing reads it
+ * synchronously, so a disconnect closes the local socket in the same tick as
+ * the direct call it replaced, with no `await import()` in between (a pending
+ * command send could otherwise run against the still-open socket).
+ *
+ * Nothing registered means routes/agentWs.ts is not loaded in this process,
+ * so there is no socket map and no socket: the worker role, or a module graph
+ * that never mounted the agent routes. Every answer is then "not connected",
+ * which is what the socket map itself would say. This module imports no
+ * runtime code, so a worker's import closure never reaches the socket map
+ * through it (services/workerEntrypointClosure.contract.test.ts).
+ */
+import type {
+  AgentCredentialRevocationCloseCode,
+  AgentSocketRevalidation,
+  AgentWsDisconnectResult,
+} from '../routes/agentWs';
+
+export interface LocalAgentSockets {
+  isAgentConnected(agentId: string): boolean;
+  /** Unfenced close of the agent's one socket here (routes/agentWs.ts `disconnectAgent`). */
+  disconnectAgent(agentId: string, code: number, reason: string): AgentWsDisconnectResult;
+  /** Closes the socket only when it was admitted by one of the hashes. */
+  disconnectAgentCredentialGeneration(
+    agentId: string,
+    revokedTokenHashes: string[],
+    reason: string,
+    closeCode?: AgentCredentialRevocationCloseCode,
+  ): AgentWsDisconnectResult;
+  /** The presence epoch of the socket held here, or null (none, or not yet fixed). */
+  getAgentPresenceEpoch(agentId: string): number | null;
+  getConnectedAgentCount(): number;
+  /** One batched credential, lifecycle and tenant re-check of every socket held here. */
+  revalidateLocalAgentSockets(): Promise<AgentSocketRevalidation>;
+}
+
+let registered: LocalAgentSockets | null = null;
+
+/** Called once by routes/agentWs.ts at load. A later graph's registration replaces it (tests). */
+export function registerLocalAgentSockets(sockets: LocalAgentSockets): void {
+  registered = sockets;
+}
+
+/** The socket map of this process, or null when it holds none. Synchronous. */
+export function localAgentSockets(): LocalAgentSockets | null {
+  return registered;
+}

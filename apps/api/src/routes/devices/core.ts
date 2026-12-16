@@ -2224,9 +2224,10 @@ coreRoutes.post(
 
     // The DB generation check in agentWs is cluster-authoritative; this is
     // the low-latency path: this process's socket now, the others through the
-    // revocation channel. The audit records this process's close.
+    // revocation channel once this request commits (never on a rollback). The
+    // audit records this process's close.
     const agentWsDisconnect = device.agentId
-      ? await disconnectGeneration(device.agentId, revokedTokenHashes, 'Agent credentials rotated')
+      ? disconnectGeneration(device.agentId, revokedTokenHashes, 'Agent credentials rotated')
       : 'not-connected';
 
     writeRouteAudit(c, {
@@ -2359,7 +2360,7 @@ coreRoutes.delete(
     // audit trail below. Quarantine flows don't force-close the socket; they
     // rely on the terminal-status write guard in agentWs.updateDeviceStatus.)
     const agentWsDisconnect = device.agentId
-      ? await disconnect(device.agentId, 4041, 'Device decommissioned')
+      ? disconnect(device.agentId, 4041, 'Device decommissioned')
       : 'not-connected';
 
     writeRouteAudit(c, {

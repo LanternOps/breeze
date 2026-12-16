@@ -115,13 +115,19 @@ describe('isApipaIpv4', () => {
 
 
 const { selectMock, insertMock, updateMock } = vi.hoisted(() => ({ selectMock: vi.fn(), insertMock: vi.fn(), updateMock: vi.fn() }));
-vi.mock('../db', () => ({ db: { select: selectMock, insert: insertMock, update: updateMock }, withSystemDbAccessContext: (fn: () => unknown) => fn() }));
+vi.mock('../db', () => ({
+  db: { select: selectMock, insert: insertMock, update: updateMock },
+  withSystemDbAccessContext: (fn: () => unknown) => fn(),
+  // Every dispatchWake caller holds a transaction.
+  hasDbAccessContext: vi.fn(() => true),
+}));
 vi.mock('./unassignedPool/deliveryEligibility', () => ({ isParkedDevice: vi.fn(() => false) }));
 vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(async () => ({ status: 'claimed', agentId: 'relay-agent' })),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
 vi.mock('./agentRouting', async () => ({
+  isConnectedHere: vi.fn(() => true),
   isOnline: vi.fn(async () => true),
   dispatch: vi.fn(async () => ({ status: 'sent', via: 'local' })),
   // The real mapping, so a change to it reaches this suite (#13656 W2c).
@@ -136,7 +142,8 @@ import { resolveWakeAvailability, WAKE_LOOKUP_FAILED_AVAILABILITY, type WakeAvai
 import { openOrJoinWakeAttempt, applyWakeRelayResult, recordWakeRefusal } from './wakeAttempts';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { dispatchWake } from './wakeOnLan';
-import { dispatch as sendCommandToAgent, isOnline } from './agentRouting';
+import { dispatch as sendCommandToAgent, isConnectedHere, isOnline } from './agentRouting';
+import { hasDbAccessContext } from '../db';
 import { deviceStatusEnum } from '../db/schema/devices';
 
 function chain(rows: unknown[]) {
@@ -209,7 +216,7 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
     expect(applyWakeRelayResult).toHaveBeenCalledTimes(joined ? 0 : 1);
   });
 
-  it('picks the newest same-subnet candidate that is online, and checks no older one (#13656 W2c)', async () => {
+  function seedRelayCandidates(): void {
     const now = Date.now();
     selectMock
       .mockReturnValueOnce(chain([{ id: 'target', orgId: 'org', siteId: 'site', hostname: 'target', status: 'offline', lastSeenAt: new Date() }]))
@@ -223,17 +230,57 @@ describe('dispatchWake target eligibility and MAC ordering', () => {
         { deviceId: 'd-second', agentId: 'a-second', hostname: 'second', ip: '192.0.2.32', mask: '255.255.255.0', lastSeen: new Date(now - 2) },
         { deviceId: 'd-oldest', agentId: 'a-oldest', hostname: 'oldest', ip: '192.0.2.33', mask: '255.255.255.0', lastSeen: new Date(now - 3) },
       ]));
-    vi.mocked(isOnline).mockImplementation(async (agentId) => agentId !== 'a-newest');
+  }
 
-    const prepared = await dispatchWake('target', 'user', {});
-    expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-second', relayHostname: 'second' });
-    expect(vi.mocked(isOnline).mock.calls.map(([id]) => id)).toEqual(['a-newest', 'a-second']);
-    vi.mocked(isOnline).mockImplementation(async () => true);
+  describe('relay selection with one API process picks what main picked (#13656 W2c, finding 5)', () => {
+    afterEach(() => {
+      vi.mocked(isConnectedHere).mockImplementation(() => true);
+      vi.mocked(isOnline).mockImplementation(async () => true);
+      vi.mocked(hasDbAccessContext).mockImplementation(() => true);
+    });
+
+    it('the newest same-subnet relay connected here', async () => {
+      seedRelayCandidates();
+      vi.mocked(isConnectedHere).mockImplementation((agentId) => agentId !== 'a-newest');
+      const prepared = await dispatchWake('target', 'user', {});
+      expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-second', relayHostname: 'second' });
+    });
+
+    it.each([true, false])('a relay connected here is never passed over for a newer one known only by a lease (in a transaction: %s)', async (held) => {
+      seedRelayCandidates();
+      vi.mocked(hasDbAccessContext).mockReturnValue(held);
+      // a-newest has a presence lease (perhaps stale: up to 90 s after its socket went); a-oldest is here.
+      vi.mocked(isConnectedHere).mockImplementation((agentId) => agentId === 'a-oldest');
+      vi.mocked(isOnline).mockImplementation(async (agentId) => agentId === 'a-newest' || agentId === 'a-oldest');
+      const prepared = await dispatchWake('target', 'user', {});
+      expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-oldest' });
+      expect(isOnline).not.toHaveBeenCalled();
+    });
+
+    it('inside the caller\'s transaction no presence lease is read: no relay here is no relay, as on main', async () => {
+      seedRelayCandidates();
+      vi.mocked(isConnectedHere).mockReturnValue(false);
+      const prepared = await dispatchWake('target', 'user', {});
+      expect(prepared).toMatchObject({ ok: false });
+      expect(isOnline).not.toHaveBeenCalled();
+    });
+
+    it('outside a transaction, with no relay here, the newest relay with a presence lease on another process', async () => {
+      seedRelayCandidates();
+      vi.mocked(hasDbAccessContext).mockReturnValue(false);
+      vi.mocked(isConnectedHere).mockReturnValue(false);
+      vi.mocked(isOnline).mockImplementation(async (agentId) => agentId !== 'a-newest');
+      const prepared = await dispatchWake('target', 'user', {});
+      expect(prepared).toMatchObject({ ok: true, relayDeviceId: 'd-second' });
+      expect(vi.mocked(isOnline).mock.calls.map(([id]) => id)).toEqual(['a-newest', 'a-second']);
+    });
   });
 
   it('uses agentRouting', async () => {
     seedWake('offline', [networkMac]);
     expect(await wake()).toMatchObject({ ok: true });
+    // The operator's override relay: isOnline, which inside the caller's
+    // transaction answers from this process's sockets only.
     expect(isOnline).toHaveBeenCalledWith('relay-agent');
     expect(sendCommandToAgent).toHaveBeenCalledWith('relay-agent', expect.objectContaining({ type: 'wake_on_lan' }));
   });

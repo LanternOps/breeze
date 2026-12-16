@@ -421,7 +421,7 @@ moveOrgRoutes.post(
     // (status, IP history, event publish, command result) writes telemetry
     // under the OLD org's RLS context until the agent eventually reconnects.
     if (updated?.agentId) {
-      await disconnect(updated.agentId, 4040, 'device moved to a different organization, reconnecting');
+      disconnect(updated.agentId, 4040, 'device moved to a different organization, reconnecting');
     }
 
     // Audit on BOTH orgs so the move shows up in source and target feeds.

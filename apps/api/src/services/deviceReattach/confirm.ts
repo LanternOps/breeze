@@ -515,7 +515,7 @@ async function afterConfirmCommit(committed: CommittedConfirm): Promise<void> {
     // This process's sockets now, every other process's through the
     // revocation channel (with this close code and reason).
     try {
-      await disconnectGeneration(agentId, hashes, reason, closeCode);
+      disconnectGeneration(agentId, hashes, reason, closeCode);
     } catch (err) {
       report('credential disconnect', err);
     }

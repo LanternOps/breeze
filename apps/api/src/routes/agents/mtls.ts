@@ -900,7 +900,7 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
     // socket closes now (its result is audited); every other API process closes
     // its own after this request commits (#13656 W2c). Mirrors the decommission
     // caller in devices/core.ts (code 4041).
-    const agentWsDisconnect = await disconnect(device.agentId, 4041, 'Device quarantined: mTLS cert expired');
+    const agentWsDisconnect = disconnect(device.agentId, 4041, 'Device quarantined: mTLS cert expired');
 
     writeAuditEvent(c, {
       orgId: device.orgId,

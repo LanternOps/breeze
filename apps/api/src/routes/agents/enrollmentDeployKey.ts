@@ -576,7 +576,7 @@ export async function enrollWithDeployKey(
 
   // After commit: sever the replaced install's sockets (in-place only).
   if (outcome.replacedAgentId) {
-    await disconnectGeneration(
+    disconnectGeneration(
       outcome.replacedAgentId,
       outcome.replacedCredentialHashes ?? [],
       'Agent credentials replaced by re-enrollment',

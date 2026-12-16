@@ -1218,7 +1218,7 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
   // eagerly severs a stale socket on this process and, through the revocation
   // channel, on every other one.
   if (enrollmentOutcome.replacedAgentId) {
-    await disconnectGeneration(
+    disconnectGeneration(
       enrollmentOutcome.replacedAgentId,
       enrollmentOutcome.replacedCredentialHashes ?? [],
       'Agent credentials replaced by re-enrollment',

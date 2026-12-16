@@ -41,13 +41,21 @@ const SOCKET_LOCAL = new Set([
 /** The in-memory command-result waiter (services/agentCommandAwait.ts): process-local until W2d. */
 const AWAIT_RESULT = new Set(['sendCommandToAgentAwaitResult']);
 
-/** The socket owner and the routing layer built over it. */
-const ALLOWLIST = new Set([
-  'routes/agentWs.ts',
-  'jobs/agentCommandRelayWorker.ts',
-  'services/agentCommandRelay.ts',
-  'services/agentCommandRelayEvict.ts',
-  'services/agentRouting.ts',
+/** The socket owner: it defines every name, and is the one whole-file entry. Permanent. */
+const SOCKET_OWNER = 'routes/agentWs.ts';
+
+/**
+ * The routing layer built over the socket owner: each file may reference only
+ * the names listed for it. Permanent: these files ARE the routing module.
+ */
+const ROUTING = 'routing implementation (permanent)';
+const ALLOWLIST = new Map<string, { names: ReadonlySet<string>; why: string }>([
+  ['jobs/agentCommandRelayWorker.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendCommandToAgentOnce', 'disconnectAgentConnection']), why: ROUTING }],
+  ['services/agentCommandRelay.ts', { names: new Set(['isAgentConnected', 'sendCommandToAgent', 'sendCommandToAgentOnce', 'disconnectAgent']), why: ROUTING }],
+  ['services/agentRouting.ts', { names: new Set(['isAgentConnected', 'disconnectAgent', 'disconnectAgentCredentialGeneration', 'publishAgentCredentialRevocation']), why: ROUTING }],
+  ['services/agentCommandRelayEvict.ts', { names: new Set(['disconnectAgent']), why: ROUTING }],
+  ['services/localAgentSockets.ts', { names: new Set(['isAgentConnected', 'disconnectAgent', 'disconnectAgentCredentialGeneration']), why: ROUTING }],
+  ['services/agentCredentialRevocation.ts', { names: new Set(['publishAgentCredentialRevocation']), why: ROUTING }],
 ]);
 
 /**
@@ -144,6 +152,34 @@ const eeFiles = readdirSync(EE)
   .flatMap((name) => productionSources(join(EE, name, 'src')))
   .map((full) => ({ path: `ee/${relative(EE, full).split('\\').join('/')}`, source: readFileSync(full, 'utf8') }));
 
+/** The scan reads and parses every source file; CI shards run it on a loaded runner. */
+const SCAN_TIMEOUT_MS = 60_000;
+
+/** The names no file outside the routing layer may reference. */
+const BANNED: ReadonlySet<string> = new Set([...SOCKET_LOCAL, ...AWAIT_RESULT]);
+
+let referenceCache: { names: ReadonlySet<string>; refs: Array<Reference & { path: string }> } | null = null;
+
+/** Every reference to `names` in every scanned file but the socket owner, parsed once. */
+function rawReferences(names: ReadonlySet<string>): Array<Reference & { path: string }> {
+  if (referenceCache?.names === names) return referenceCache.refs;
+  const refs = [...files, ...eeFiles]
+    .filter((f) => f.path !== SOCKET_OWNER)
+    .flatMap((f) => findReferences(f.source, f.path, names).map((r) => ({ ...r, path: f.path })));
+  referenceCache = { names, refs };
+  return refs;
+}
+
+/** `path:line name` for every reference not admitted by the allowlist or `exempt`. */
+function scanOffenders(
+  names: ReadonlySet<string>,
+  exempt: ReadonlyMap<string, { names: ReadonlySet<string> }> = EXEMPT,
+): string[] {
+  return rawReferences(names)
+    .filter((r) => !ALLOWLIST.get(r.path)?.names.has(r.name) && !exempt.get(r.path)?.names.has(r.name))
+    .map((r) => `${r.path}:${r.line} ${r.name}`);
+}
+
 describe('findReferences (the scanner itself)', () => {
   it('a synthetic offender importing sendCommandToAgent outside the allowlist fails', () => {
     const offender = `
@@ -197,28 +233,44 @@ describe('agent socket calls go through services/agentRouting.ts (#13656 W2c)', 
     expect(tsx(SRC)).toEqual([]);
   });
 
-  it('no file outside the allowlist references a socket-local agent function or the in-memory await', () => {
-    const names = new Set([...SOCKET_LOCAL, ...AWAIT_RESULT]);
-    const offenders = [...files, ...eeFiles]
-      .filter((f) => !ALLOWLIST.has(f.path))
-      .flatMap((f) => findReferences(f.source, f.path, names)
-        .filter((r) => !EXEMPT.get(f.path)?.names.has(r.name))
-        .map((r) => `${f.path}:${r.line} ${r.name}`));
-    expect(offenders, 'route through services/agentRouting.ts (dispatch, isOnline, disconnect, disconnectWhere, '
+  it('no file references a socket-local agent function or the in-memory await, beyond its listed names', () => {
+    expect(scanOffenders(BANNED), 'route through services/agentRouting.ts (dispatch, isOnline, disconnect, disconnectWhere, '
       + 'disconnectGeneration); sendCommandToAgentAwaitResult waits in this process only').toEqual([]);
-  });
+  }, SCAN_TIMEOUT_MS);
+
+  it('the await-result ban is live: the real scan finds every current user of it, each admitted only by its W2d/W3 entry', () => {
+    const awaitUsers = rawReferences(BANNED)
+      .filter((r) => r.name === 'sendCommandToAgentAwaitResult')
+      .map((r) => r.path);
+    // Every file that uses the in-memory await today, found by the same scan
+    // the ban runs: dropping the name from BANNED (or the scan) turns this red.
+    expect([...new Set(awaitUsers)].sort()).toEqual([
+      'routes/devices/sessions.ts',
+      'routes/tunnelHttpCore.ts',
+      'services/agentCommandAwait.ts',
+    ]);
+    for (const path of new Set(awaitUsers)) {
+      expect(EXEMPT.get(path)?.why, `${path} uses the await without a wave that removes it`).toMatch(/^W2d|^W3/);
+    }
+    // And with those exemptions taken away, the same scan fails.
+    const withoutAwaitExemptions = new Map([...EXEMPT].map(([path, entry]) => [
+      path, { ...entry, names: new Set([...entry.names].filter((name) => name !== 'sendCommandToAgentAwaitResult')) },
+    ]));
+    expect(scanOffenders(BANNED, withoutAwaitExemptions).filter((o) => o.endsWith(' sendCommandToAgentAwaitResult')).length)
+      .toBeGreaterThanOrEqual(3);
+  }, SCAN_TIMEOUT_MS);
 
   it('every listed file exists', () => {
-    const listed = [...ALLOWLIST, ...EXEMPT.keys()];
+    const listed = [SOCKET_OWNER, ...ALLOWLIST.keys(), ...EXEMPT.keys()];
     expect(listed.filter((path) => !existsSync(join(SRC, path)))).toEqual([]);
   });
 
-  it('every exempt name is still referenced by its file (remove the entry once it is not)', () => {
+  it('every listed name is still referenced by its file (remove it once it is not)', () => {
     const byPath = new Map(files.map((f) => [f.path, f.source]));
-    const stale = [...EXEMPT].flatMap(([path, { names }]) => {
+    const stale = [...ALLOWLIST, ...EXEMPT].flatMap(([path, { names }]) => {
       const used = new Set(findReferences(byPath.get(path) ?? '', path, names).map((r) => r.name));
       return [...names].filter((name) => !used.has(name)).map((name) => `${path} ${name}`);
     });
     expect(stale).toEqual([]);
-  });
+  }, SCAN_TIMEOUT_MS);
 });

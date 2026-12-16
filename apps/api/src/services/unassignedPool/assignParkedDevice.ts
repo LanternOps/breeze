@@ -508,9 +508,9 @@ function afterCommit(
     });
   });
   // The agent reconnects and authenticates as an ordinary device of its new org.
-  // Returned, not awaited: `safely` reports a rejection of the promise too.
-  safely(item.deviceId, 'agent disconnect', () =>
-    disconnect(committed.agentId, 4040, 'device assigned to an organization, reconnecting'));
+  safely(item.deviceId, 'agent disconnect', () => {
+    disconnect(committed.agentId, 4040, 'device assigned to an organization, reconnecting');
+  });
 
   if (collidingDeviceIds.length > 0) {
     const existing = committed.collisions.find((c) => c.status === 'online') ?? committed.collisions[0]!;

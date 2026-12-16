@@ -87,6 +87,16 @@ vi.mock('../agentWs', () => ({
 }));
 // #13656 W2c: the routing module is real (spied); its local closes reach the
 // agentWs mock above, so the assertions on that mock are the one-process parity.
+// #13656 W2c: routing closes through the socket map's registration; here
+// that is the agentWs mock above, so its assertions stay the one-process parity.
+vi.mock('../../services/agentCredentialRevocation', async () => {
+  const ws = await import('../agentWs');
+  return { publishAgentCredentialRevocation: ws.publishAgentCredentialRevocation };
+});
+vi.mock('../../services/localAgentSockets', async () => {
+  const ws = await import('../agentWs');
+  return { localAgentSockets: () => ws, registerLocalAgentSockets: vi.fn() };
+});
 vi.mock('../../services/agentRouting', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/agentRouting')>();
   return {
@@ -166,6 +176,13 @@ vi.mock('../../services/partnerDeviceCapacity', async (importOriginal) => {
 import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { coreRoutes } from './core';
 import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+
+/** Run the work this request deferred to its commit under `label` (the db mock only records it). */
+async function runCommitted(label: string): Promise<void> {
+  for (const [deferred, work] of vi.mocked(runAfterDbContextCommit).mock.calls) {
+    if (deferred === label) await (work as () => unknown)();
+  }
+}
 import { admitPartnerDeviceCapacity } from '../../services/partnerDeviceCapacity';
 import { terminateDeviceRemoteSessions } from '../../services/remoteSessionTeardown';
 import { disconnectAgent } from '../agentWs';
@@ -611,6 +628,9 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
     expect(res.status).toBe(200);
     expect(routingDisconnectGeneration).toHaveBeenCalledTimes(1);
     expect(routingDisconnectGeneration).toHaveBeenCalledWith('agent-abc-123', ['a'.repeat(64)], 'Agent credentials rotated');
+    // Finding 6 (#13656 W2c): the revocation goes out only once the request commits.
+    expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
+    await runCommitted('agentRouting.disconnectGeneration');
     expect(publishAgentCredentialRevocation).toHaveBeenCalledTimes(1);
   });
 
@@ -647,6 +667,9 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
       ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)],
       'Agent credentials rotated',
     );
+    // Finding 6 (#13656 W2c): the revocation goes out only once the request commits.
+    expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
+    await runCommitted('agentRouting.disconnectGeneration');
     expect(publishAgentCredentialRevocation).toHaveBeenCalledWith({
       agentId: 'agent-abc-123',
       revokedTokenHashes: ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)],
@@ -740,6 +763,9 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
       expect.arrayContaining(['d'.repeat(64), 'e'.repeat(64), 'f'.repeat(64), '1'.repeat(64)]),
       'Agent credentials rotated',
     );
+    // Finding 6 (#13656 W2c): the revocation goes out only once the request commits.
+    expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
+    await runCommitted('agentRouting.disconnectGeneration');
     expect(publishAgentCredentialRevocation).toHaveBeenCalledWith({
       agentId: 'agent-abc-123',
       revokedTokenHashes: expect.arrayContaining(['d'.repeat(64), 'e'.repeat(64), 'f'.repeat(64), '1'.repeat(64)]),

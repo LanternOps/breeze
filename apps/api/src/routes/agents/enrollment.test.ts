@@ -34,6 +34,9 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // Outside a DB context the real one runs the work at once.
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
+  hasDbAccessContext: vi.fn(() => false),
 }));
 
 vi.mock('../../services/manifestSigning', () => ({
@@ -55,6 +58,16 @@ const { disconnectAgentCredentialGenerationMock, publishAgentCredentialRevocatio
 }));
 // #13656 W2c: the routing module is real (spied); its local close and its
 // publish reach the agentWs mocks below.
+// #13656 W2c: routing closes through the socket map's registration; here
+// that is the agentWs mock above, so its assertions stay the one-process parity.
+vi.mock('../../services/agentCredentialRevocation', async () => {
+  const ws = await import('../agentWs');
+  return { publishAgentCredentialRevocation: ws.publishAgentCredentialRevocation };
+});
+vi.mock('../../services/localAgentSockets', async () => {
+  const ws = await import('../agentWs');
+  return { localAgentSockets: () => ws, registerLocalAgentSockets: vi.fn() };
+});
 vi.mock('../../services/agentRouting', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/agentRouting')>();
   return { ...actual, disconnectGeneration: vi.fn(actual.disconnectGeneration) };

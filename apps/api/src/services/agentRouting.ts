@@ -13,13 +13,16 @@
  *
  * With one API process each function behaves as the direct call it replaces:
  *
- *   - `dispatch` and `isOnline` answer from the local socket first, and only
- *     read the presence lease when the agent is not connected here.
- *   - `disconnect` and `disconnectWhere` close this process's sockets at once,
- *     as before, and after the caller's transaction commits publish one
- *     fan-out message, which this process ignores as its own.
- *   - `disconnectGeneration` closes locally and publishes the credential
- *     revocation, exactly as its four callers did by hand.
+ *   - `dispatch` and `isOnline` answer from the local socket first. Only for
+ *     an agent not connected here, and only outside a held DB context, do
+ *     they read the presence lease; inside one they answer as the local map
+ *     did (no Redis wait inside a transaction, #1105).
+ *   - `disconnect`, `disconnectGeneration` and (after its read)
+ *     `disconnectWhere` are synchronous: this process's socket is closed
+ *     inside the call, in the caller's tick, exactly as the direct call did.
+ *     Only the fan-out to the other processes is deferred: published after the
+ *     caller's transaction commits (at once outside one), and ignored by this
+ *     process as its own.
  *
  * With several processes the fan-out reaches every process that subscribes
  * (every socket owner), not only the one the presence lease names, and a local
@@ -30,9 +33,11 @@ import { and, inArray, isNotNull } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { devices } from '../db/schema';
 import { captureException } from './sentry';
-import { closeLocalAgentSockets, dispatchCommandToAgent, isAgentConnectedAnywhere } from './agentCommandRelay';
+import { dispatchCommandToAgent, isAgentConnectedAnywhere } from './agentCommandRelay';
 import { broadcastAgentDisconnect, type AgentEvictCloseCode, type EvictRequest } from './agentCommandRelayEvict';
 import { recordAgentRoutingFanout } from './agentRoutingMetrics';
+import { localAgentSockets } from './localAgentSockets';
+import { publishAgentCredentialRevocation } from './agentCredentialRevocation';
 import type {
   AgentCommand,
   AgentCredentialRevocationCloseCode,
@@ -62,31 +67,44 @@ export function dispatch(
 }
 
 /**
- * Whether the agent is connected to any API process: a local socket, or a
- * presence lease. A lease read that fails answers false.
+ * Whether the agent's socket is on this process. Synchronous; false on a
+ * process that holds no socket map (the worker role).
  */
-export function isOnline(agentId: string): Promise<boolean> {
+export function isConnectedHere(agentId: string): boolean {
+  return localAgentSockets()?.isAgentConnected(agentId) ?? false;
+}
+
+/**
+ * Whether the agent is connected to any API process: a local socket, or a
+ * presence lease. A lease read that fails answers false. Inside a held DB
+ * context the lease is not read and only the local socket answers, as the
+ * direct isAgentConnected call did: a Redis wait there would pin the caller's
+ * pooled connection idle-in-transaction (#1105), and with one API process the
+ * local map is the whole answer.
+ */
+export async function isOnline(agentId: string): Promise<boolean> {
+  if (isConnectedHere(agentId)) return true;
+  if (hasDbAccessContext()) return false;
   return isAgentConnectedAnywhere(agentId);
 }
 
 /**
- * Close the agent's socket on every API process. This process's socket closes
- * now and its result is returned (`not-connected` on the worker role); the
- * fan-out to the other processes is published after the caller's transaction
- * commits (at once outside one; never on a rollback), so the reconnect it
- * forces meets the committed change. Never awaited past the local close.
+ * Close the agent's socket on every API process. This process's socket is
+ * closed inside this call, before it returns, and its result is returned
+ * (`not-connected` on a process without a socket map). The fan-out to the
+ * other processes is published after the caller's transaction commits (at
+ * once outside one; never on a rollback), so the reconnect it forces meets the
+ * committed change.
  */
-export async function disconnect(
+export function disconnect(
   agentId: string,
   code: AgentEvictCloseCode,
   reason: string,
-): Promise<AgentWsDisconnectResult> {
+): AgentWsDisconnectResult {
+  const local = localAgentSockets()?.disconnectAgent(agentId, code, reason) ?? 'not-connected';
   const request: EvictRequest = { agentId, code, reason };
-  // Registered before the first await: a caller that does not await this
-  // still defers the fan-out to its own commit.
   runAfterDbContextCommit('agentRouting.disconnect', () => broadcastAgentDisconnect([request]));
-  const local = await closeLocalAgentSockets([request]);
-  return local?.get(agentId) ?? 'not-connected';
+  return local;
 }
 
 export type DisconnectWhereResult =
@@ -98,7 +116,7 @@ export type DisconnectWhereResult =
  * Close the sockets of every agent enrolled in `orgIds`, on every API process.
  * The agents are read under the caller's DB context (a savepoint when one is
  * held, so a failed read cannot abort the caller's transaction); then as
- * {@link disconnect}: local close now, fan-out after commit.
+ * {@link disconnect}: local close at once, fan-out after commit.
  */
 export async function disconnectWhere(
   orgIds: readonly string[],
@@ -121,56 +139,54 @@ export async function disconnectWhere(
   }
   if (agentIds.length === 0) return { status: 'scheduled', agentCount: 0 };
 
+  const local = localAgentSockets();
+  if (local) for (const agentId of agentIds) local.disconnectAgent(agentId, code, reason);
   const requests: EvictRequest[] = agentIds.map((agentId) => ({ agentId, code, reason }));
   runAfterDbContextCommit('agentRouting.disconnectWhere', () => broadcastAgentDisconnect(requests));
-  await closeLocalAgentSockets(requests);
   return { status: 'scheduled', agentCount: agentIds.length };
 }
 
 /**
  * Close the agent's sockets admitted by any of `revokedTokenHashes`, on every
- * API process: this process's now, the others through the credential
- * revocation channel (each receiver closes only a socket admitted by one of
- * the hashes). The publish is not awaited, and only happens when there are
- * hashes. With `closeCode` the other processes close with that code and
- * `reason`; without it they use their defaults (4001, "Agent credentials
- * revoked"), as before. Returns the local result.
+ * API process: this process's inside this call (synchronously, as the direct
+ * call did), the others through the credential revocation channel (each
+ * receiver closes only a socket admitted by one of the hashes). The publish
+ * is never awaited, happens only when there are hashes, and runs after the
+ * caller's transaction commits (at once outside one; never on a rollback).
+ * With `closeCode` the other processes close with that code and `reason`;
+ * without it they use their defaults (4001, "Agent credentials revoked"), as
+ * before. Returns the local result.
  */
-export async function disconnectGeneration(
+export function disconnectGeneration(
   agentId: string,
   revokedTokenHashes: string[],
   reason: string,
   closeCode?: AgentCredentialRevocationCloseCode,
-): Promise<AgentWsDisconnectResult> {
-  // Loaded lazily, like the relay's socket-local calls (#4141). The credential
-  // callers are API routes; on the worker role the map is empty and the local
-  // close answers not-connected.
-  const ws = await import('../routes/agentWs');
-  let local: AgentWsDisconnectResult;
+): AgentWsDisconnectResult {
   try {
+    const local = localAgentSockets();
+    if (!local) return 'not-connected';
     // Without a close code the call is the three-argument one the callers made
     // on main, so the receiver's default (4001) applies.
-    local = closeCode === undefined
-      ? ws.disconnectAgentCredentialGeneration(agentId, revokedTokenHashes, reason)
-      : ws.disconnectAgentCredentialGeneration(agentId, revokedTokenHashes, reason, closeCode);
-  } catch (err) {
-    console.error(`[agentRouting] local credential disconnect for ${agentId.slice(0, 12)} threw:`, err);
-    captureException(err instanceof Error ? err : new Error(String(err)));
-    local = 'close-failed';
+    return closeCode === undefined
+      ? local.disconnectAgentCredentialGeneration(agentId, revokedTokenHashes, reason)
+      : local.disconnectAgentCredentialGeneration(agentId, revokedTokenHashes, reason, closeCode);
+  } finally {
+    // Published even when the local close threw: the revocation is committed.
+    if (revokedTokenHashes.length > 0) {
+      runAfterDbContextCommit('agentRouting.disconnectGeneration', () =>
+        publishAgentCredentialRevocation({
+          agentId,
+          revokedTokenHashes,
+          ...(closeCode !== undefined ? { closeCode, closeReason: reason } : {}),
+        }).then(
+          (result) => recordAgentRoutingFanout('credential_revocation', result),
+          (err: unknown) => {
+            // publishAgentCredentialRevocation answers 'failed' rather than rejecting.
+            recordAgentRoutingFanout('credential_revocation', 'failed');
+            captureException(err instanceof Error ? err : new Error(String(err)));
+          },
+        ));
+    }
   }
-  if (revokedTokenHashes.length > 0) {
-    void ws.publishAgentCredentialRevocation({
-      agentId,
-      revokedTokenHashes,
-      ...(closeCode !== undefined ? { closeCode, closeReason: reason } : {}),
-    }).then(
-      (result) => recordAgentRoutingFanout('credential_revocation', result),
-      (err: unknown) => {
-        // publishAgentCredentialRevocation answers 'failed' rather than rejecting.
-        recordAgentRoutingFanout('credential_revocation', 'failed');
-        captureException(err instanceof Error ? err : new Error(String(err)));
-      },
-    );
-  }
-  return local;
 }

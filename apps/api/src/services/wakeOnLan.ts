@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../db';
+import { db, hasDbAccessContext, withSystemDbAccessContext } from '../db';
 import { openOrJoinWakeAttempt, recordWakeRefusal, applyWakeRelayResult } from './wakeAttempts';
 import {
   auditLogs,
@@ -12,7 +12,7 @@ import {
 import { CommandTypes } from './commandQueue';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from './commandDispatch';
 import { cancelledCommandError } from './commandCancelMessage';
-import { dispatch, dispatchDisposition, isOnline } from './agentRouting';
+import { dispatch, dispatchDisposition, isConnectedHere, isOnline } from './agentRouting';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
 import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -337,20 +337,31 @@ async function selectRelay(
 
   // Newest first (the query orders by lastSeen, and the map keeps each device's
   // first row), so the first candidate that passes is the one the old
-  // keep-the-newest scan picked. Stopping there keeps the online checks, which
-  // may each read a presence lease, to the candidates actually tried.
+  // keep-the-newest scan picked.
+  const inSubnet: RelayCandidate[] = [];
   for (const row of newestByDevice.values()) {
     if (!row.ip) continue;
     const computed = computeBroadcast(row.ip, row.mask || FALLBACK_MASK_24);
     if (!computed || computed.network !== targetNetwork) continue;
-    if (!(await isOnline(row.agentId))) continue;
-    return {
+    inSubnet.push({
       deviceId: row.deviceId,
       agentId: row.agentId,
       hostname: row.hostname,
       network: computed.network,
       lastSeen: row.lastSeen,
-    };
+    });
+  }
+  // A relay connected to this process first, exactly as the local-only scan
+  // picked it: a presence lease elsewhere (possibly stale, up to its TTL)
+  // never outranks a socket held here.
+  const local = inSubnet.find((candidate) => isConnectedHere(candidate.agentId));
+  if (local) return local;
+  // A relay on another API process. Its presence lease is a Redis read, which
+  // must not run inside the caller's open transaction (#1105): there the
+  // answer is the local one, as on main. Every dispatchWake caller holds one.
+  if (hasDbAccessContext()) return null;
+  for (const candidate of inSubnet) {
+    if (await isOnline(candidate.agentId)) return candidate;
   }
   return null;
 }

@@ -29,6 +29,10 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   setAgentPresence: vi.fn(async () => {}),
   releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
+vi.mock('../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../db')>()),
+  hasDbAccessContext: vi.fn(() => false),
+}));
 vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
   breezeRole: vi.fn(() => 'all'),
@@ -51,8 +55,12 @@ import {
   sendCommandToAgent,
   type AgentCommand,
 } from '../routes/agentWs';
-import { disconnect, dispatch, dispatchDisposition, isOnline } from './agentRouting';
+import { disconnect, disconnectGeneration, dispatch, dispatchDisposition, isOnline } from './agentRouting';
 import { metricsRegistry } from './metricsRegistry';
+import { hasDbAccessContext } from '../db';
+import { readAgentPresence } from './agentPresence';
+import { AGENT_SOCKET_REVALIDATE_INTERVAL_MS } from './agentCommandRelayEvict';
+import { AGENT_CREDENTIAL_RECHECK_TTL_MS } from '../routes/agentWs';
 import { AGENT_ROUTING_FANOUT_METRIC } from './agentRoutingMetrics';
 
 type FakeWs = { readyState: number; send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
@@ -147,5 +155,94 @@ describe('one API process: disconnect answers and closes as disconnectAgent did'
     // The only addition: one fan-out attempt (here without Redis, so nothing is
     // sent). A process ignores its own fan-out, so no second close follows.
     expect(await fanoutAttempts()).toBe(before + 1);
+  });
+});
+
+/**
+ * Finding 1 of the W2c review: on main each caller closed this process's socket
+ * synchronously, so a command send already queued (a continuation that runs on
+ * a later microtask) met a CLOSING socket and wrote nothing. Here the send is
+ * queued first, then the routing call is made exactly as the caller makes it,
+ * and the socket is inspected BEFORE anything is awaited.
+ */
+const CREDENTIAL_HASH = 'c'.repeat(64);
+
+function closingWs(): FakeWs {
+  const ws: FakeWs = {
+    readyState: 1,
+    send: vi.fn<(data: string) => void>(),
+    close: vi.fn<(code?: number, reason?: string) => void>(),
+  };
+  // The ws library moves to CLOSING inside close(), synchronously.
+  ws.close.mockImplementation(() => { ws.readyState = 2; });
+  return ws;
+}
+
+type SameTickCase = [caller: string, call: (agentId: string) => unknown, code: number, reason: string];
+const SAME_TICK_CASES: SameTickCase[] = [
+  ['enrollment (re-enroll replaces the credential)', (id) => disconnectGeneration(id, [CREDENTIAL_HASH], 'Agent credentials replaced by re-enrollment'), 4001, 'Agent credentials replaced by re-enrollment'],
+  ['deploy-key enrollment (in-place replace)', (id) => disconnectGeneration(id, [CREDENTIAL_HASH], 'Agent credentials replaced by re-enrollment'), 4001, 'Agent credentials replaced by re-enrollment'],
+  ['token rotation', (id) => disconnectGeneration(id, [CREDENTIAL_HASH], 'Agent credentials rotated'), 4001, 'Agent credentials rotated'],
+  ['reattach confirm', (id) => disconnectGeneration(id, [CREDENTIAL_HASH], 'Device reattached', 4040), 4040, 'Device reattached'],
+  ['decommission', (id) => disconnect(id, 4041, 'Device decommissioned'), 4041, 'Device decommissioned'],
+  ['mTLS quarantine', (id) => disconnect(id, 4041, 'Device quarantined: mTLS cert expired'), 4041, 'Device quarantined: mTLS cert expired'],
+  ['org move', (id) => disconnect(id, 4040, 'device moved to a different organization, reconnecting'), 4040, 'device moved to a different organization, reconnecting'],
+  ['parked assignment', (id) => disconnect(id, 4040, 'device assigned to an organization, reconnecting'), 4040, 'device assigned to an organization, reconnecting'],
+];
+
+describe('one API process: the local close happens in the caller\'s tick (finding 1)', () => {
+  it.each(SAME_TICK_CASES)('%s', async (_caller, call, code, reason) => {
+    seq += 1;
+    const agentId = `same-tick-${seq}`;
+    const ws = closingWs();
+    registerConnection(agentId, ws, { partnerId: 'partner-1', trustState: 'trusted', credentialTokenHash: CREDENTIAL_HASH } as never);
+
+    // A send already queued when the caller decides to disconnect.
+    const queuedSend = Promise.resolve().then(() => sendCommandToAgent(agentId, command()));
+    const result = call(agentId);
+
+    // Inspected before anything is awaited: closed, and answered, already.
+    expect(ws.close).toHaveBeenCalledWith(code, reason);
+    expect(result).toBe('closed');
+
+    // The queued send then meets a CLOSING socket and writes nothing.
+    expect(await queuedSend).toBe(false);
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Finding 5: the monitor test, dev push and Wake-on-LAN routes call routing
+ * inside their request's DB transaction. There, with one API process, every
+ * answer is main's: no presence lease is read (no Redis wait while the
+ * transaction holds a pooled connection), so an agent another process (or a
+ * stale lease of this one) claims is offline, as isAgentConnected said, and a
+ * send to it writes nothing, as sendCommandToAgent did.
+ */
+describe('one API process, inside a request transaction: main\'s answers, and no presence read', () => {
+  const CASES: Array<[string, Setup, boolean, boolean]> = [
+    ...SEND_CASES,
+    ['a lease elsewhere (or a stale one) and no socket here', { absent: true }, false, false],
+  ];
+  it.each(CASES)('%s', async (label, setup, expectedSent, expectedConnected) => {
+    vi.mocked(hasDbAccessContext).mockReturnValue(true);
+    vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'another-process', connectionToken: 't', epoch: 1 });
+    vi.mocked(readAgentPresence).mockClear();
+    try {
+      const routed = agentWith(setup);
+      expect(await isOnline(routed.agentId)).toBe(expectedConnected);
+      const disposition = dispatchDisposition(await dispatch(routed.agentId, command()));
+      expect(disposition, label).toBe(expectedSent ? 'delivered' : 'not_delivered');
+      expect(readAgentPresence).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(hasDbAccessContext).mockReturnValue(false);
+      vi.mocked(readAgentPresence).mockResolvedValue(null);
+    }
+  });
+});
+
+describe('the missed-message backstop runs on the per-socket re-check clock (finding 3)', () => {
+  it('its interval is the credential re-check TTL', () => {
+    expect(AGENT_SOCKET_REVALIDATE_INTERVAL_MS).toBe(AGENT_CREDENTIAL_RECHECK_TTL_MS);
   });
 });

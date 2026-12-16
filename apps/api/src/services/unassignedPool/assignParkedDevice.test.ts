@@ -69,7 +69,7 @@ vi.mock('../../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluation: v
 vi.mock('../agentOrgRateLimit', () => ({ invalidateOrgDeviceCount: vi.fn(async () => undefined) }));
 vi.mock('../devicePolicyCache', () => ({ invalidateDevicePolicyCaches: vi.fn(async () => undefined) }));
 vi.mock('../redis', () => ({ getRedis: vi.fn(() => ({ redis: true })) }));
-vi.mock('../agentRouting', () => ({ disconnect: vi.fn(async () => 'closed') }));
+vi.mock('../agentRouting', () => ({ disconnect: vi.fn(() => 'closed') }));
 vi.mock('../deviceIdentityCollisionAlert', () => ({
   raiseDeviceIdentityCollisionAlert: vi.fn(async () => { calls.push(`alert:${ctx.stack.join('>')}`); return 'alert'; }),
 }));

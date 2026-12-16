@@ -61,10 +61,14 @@ import {
   TRANSPORT_DEADLINE,
   writeRelayAckPayload,
 } from './agentCommandRelay';
-import type { AgentWsDisconnectResult } from '../routes/agentWs';
+import { listLiveInstances } from './instanceRegistry';
+import { localAgentSockets, type LocalAgentSockets } from './localAgentSockets';
 import {
   recordAgentRoutingDisconnectReceived,
   recordAgentRoutingFanout,
+  recordAgentRoutingRevalidation,
+  recordAgentRoutingSubscribeFailure,
+  setAgentRoutingSubscriberUp,
   type AgentRoutingFanoutResult,
 } from './agentRoutingMetrics';
 
@@ -472,13 +476,31 @@ export const AGENT_DISCONNECT_CHANNEL = 'breeze:agent-routing:disconnect';
 /** A publish that has not settled by then is counted `timeout`; no caller waits longer. */
 export const AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS = 1_000;
 export const AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS = 1_000;
+/** Retry delays of a subscribe that failed or timed out: doubling from the first, capped at the max. */
+export const AGENT_DISCONNECT_SUBSCRIBE_RETRY_MIN_MS = 1_000;
+export const AGENT_DISCONNECT_SUBSCRIBE_RETRY_MAX_MS = 30_000;
+/**
+ * How often a socket owner re-checks its sockets while another socket owner
+ * is live (or the registry cannot say). Equal to the per-socket credential
+ * re-check TTL (routes/agentWs.ts AGENT_CREDENTIAL_RECHECK_TTL_MS; a test pins
+ * the two together), so a missed fan-out message is bounded by the same clock
+ * the per-frame re-check already promised, without waiting for a frame.
+ */
+export const AGENT_SOCKET_REVALIDATE_INTERVAL_MS = 30_000;
 
-/** One close code and reason for up to {@link RELAY_EVICT_MAX_ENTRIES} agents. Ids only: nothing secret. */
+/**
+ * One close code and reason for up to {@link RELAY_EVICT_MAX_ENTRIES} agents.
+ * Ids only: nothing secret. `fence` is Redis TIME (microseconds) read just
+ * before the publish, on the clock presence epochs come from (agentPresence.ts):
+ * a socket accepted after it has an epoch above it and was admitted against
+ * the committed change, so a late message never closes it.
+ */
 interface AgentDisconnectBroadcast {
   v: 1;
   origin: string;
   code: AgentEvictCloseCode;
   reason: string;
+  fence: number;
   agentIds: string[];
 }
 
@@ -494,6 +516,7 @@ function parseAgentDisconnectBroadcast(raw: string): AgentDisconnectBroadcast | 
   if (!parsed || typeof parsed !== 'object') return null;
   const m = parsed as Partial<AgentDisconnectBroadcast>;
   if (m.v !== 1 || typeof m.origin !== 'string' || m.origin.length === 0) return null;
+  if (typeof m.fence !== 'number' || !Number.isSafeInteger(m.fence) || m.fence <= 0) return null;
   if (!Array.isArray(m.agentIds) || m.agentIds.length === 0 || m.agentIds.length > RELAY_EVICT_MAX_ENTRIES) return null;
   // The code and reason are checked by the same rule as an eviction request.
   if (!m.agentIds.every((agentId) => isValidEvictRequest({ agentId, code: m.code, reason: m.reason }))) return null;
@@ -508,12 +531,20 @@ function sharedRedis(): Redis | null {
   }
 }
 
+/** Redis TIME as microseconds, the presence epoch clock. */
+async function redisMicros(redis: Redis): Promise<number> {
+  const [seconds, micros] = await redis.time();
+  const fence = Number(seconds) * 1_000_000 + Number(micros);
+  if (!Number.isSafeInteger(fence) || fence <= 0) throw new Error(`unusable Redis TIME ${seconds}.${micros}`);
+  return fence;
+}
+
 /**
  * Ask every other API process to close its sockets for these agents. Never
- * rejects; waits at most {@link AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS}. One
- * PUBLISH per distinct (code, reason) per {@link RELAY_EVICT_MAX_ENTRIES}
- * agents. Invalid requests are dropped. This process ignores its own message:
- * the caller has closed (or is closing) its sockets here already.
+ * rejects; waits at most {@link AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS}. One TIME
+ * read for the fence, then one PUBLISH per distinct (code, reason) per
+ * {@link RELAY_EVICT_MAX_ENTRIES} agents. Invalid requests are dropped. This
+ * process ignores its own message: the caller has closed its sockets here.
  */
 export async function broadcastAgentDisconnect(requests: readonly EvictRequest[]): Promise<DisconnectBroadcastOutcome> {
   const groups = new Map<string, { code: AgentEvictCloseCode; reason: string; agentIds: Set<string> }>();
@@ -537,37 +568,41 @@ export async function broadcastAgentDisconnect(requests: readonly EvictRequest[]
   const redis = sharedRedis();
   if (!redis || typeof redis.publish !== 'function') return finish('unavailable');
 
-  const messages: string[] = [];
-  for (const { code, reason, agentIds } of groups.values()) {
-    const ids = [...agentIds];
-    for (let i = 0; i < ids.length; i += RELAY_EVICT_MAX_ENTRIES) {
-      const message: AgentDisconnectBroadcast = {
-        v: 1, origin: INSTANCE_ID, code, reason, agentIds: ids.slice(i, i + RELAY_EVICT_MAX_ENTRIES),
-      };
-      messages.push(JSON.stringify(message));
+  const publishAll = async (): Promise<void> => {
+    const fence = await redisMicros(redis);
+    const messages: string[] = [];
+    for (const { code, reason, agentIds } of groups.values()) {
+      const ids = [...agentIds];
+      for (let i = 0; i < ids.length; i += RELAY_EVICT_MAX_ENTRIES) {
+        const message: AgentDisconnectBroadcast = {
+          v: 1, origin: INSTANCE_ID, code, reason, fence, agentIds: ids.slice(i, i + RELAY_EVICT_MAX_ENTRIES),
+        };
+        messages.push(JSON.stringify(message));
+      }
     }
-  }
+    await Promise.all(messages.map((message) => redis.publish(AGENT_DISCONNECT_CHANNEL, message)));
+  };
   try {
-    const sent = await beforeTransportDeadline(
-      Promise.all(messages.map((message) => redis.publish(AGENT_DISCONNECT_CHANNEL, message))),
-      Date.now() + AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS,
-    );
-    if (sent === TRANSPORT_DEADLINE) return finish('timeout', `${messages.length} message(s)`);
+    const sent = await beforeTransportDeadline(publishAll(), Date.now() + AGENT_DISCONNECT_PUBLISH_TIMEOUT_MS);
+    if (sent === TRANSPORT_DEADLINE) return finish('timeout', `${groups.size} group(s)`);
     return finish('published');
   } catch (err) {
     return finish('failed', err);
   }
 }
 
-/** This process's unfenced socket close: `disconnectAgent` of routes/agentWs.ts. */
-export type LocalAgentDisconnect = (agentId: string, code: number, reason: string) => AgentWsDisconnectResult;
+/** What a receiver needs of this process's socket map (services/localAgentSockets.ts). */
+export type DisconnectReceiverSockets = Pick<LocalAgentSockets, 'disconnectAgent' | 'getAgentPresenceEpoch'>;
 
 /**
- * Apply one fan-out message on this process with `closeLocal` (this process's
- * socket map). Exported for the tests and the subscriber; answers how many
- * local sockets it closed.
+ * Apply one fan-out message on this process. Exported for the tests and the
+ * subscriber; answers how many local sockets it closed. A socket whose
+ * presence epoch is above the message's fence connected after the
+ * disconnect was sent and stays open. A socket without an epoch (Redis gave
+ * none at accept, and no lease write has fixed one yet) has no order and is
+ * closed, as every socket was before the fence.
  */
-export function handleAgentDisconnectBroadcast(raw: string, closeLocal: LocalAgentDisconnect): number {
+export function handleAgentDisconnectBroadcast(raw: string, sockets: DisconnectReceiverSockets | null): number {
   const message = parseAgentDisconnectBroadcast(raw);
   if (!message) {
     recordAgentRoutingDisconnectReceived('malformed');
@@ -578,22 +613,49 @@ export function handleAgentDisconnectBroadcast(raw: string, closeLocal: LocalAge
     return 0;
   }
   recordAgentRoutingDisconnectReceived('applied');
+  if (!sockets) return 0;
   let closed = 0;
   for (const agentId of message.agentIds) {
-    if (closeLocal(agentId, message.code, message.reason) === 'closed') closed += 1;
+    const epoch = sockets.getAgentPresenceEpoch(agentId);
+    if (epoch !== null && epoch > message.fence) {
+      recordAgentRoutingDisconnectReceived('fenced');
+      continue;
+    }
+    if (sockets.disconnectAgent(agentId, message.code, message.reason) === 'closed') closed += 1;
   }
   return closed;
 }
 
-let disconnectSubscriber: Redis | null = null;
+// --- The subscriber and the re-check backstop --------------------------------
+
+interface SubscriberState {
+  subscriber: Redis;
+  /** SUBSCRIBE confirmed on the current connection. False from start until then, and from a drop until the resubscribe. */
+  up: boolean;
+  stopped: boolean;
+  retryTimer: ReturnType<typeof setTimeout> | null;
+  retryDelayMs: number;
+  revalidateTimer: ReturnType<typeof setInterval> | null;
+  revalidating: Promise<void> | null;
+}
+
+let subscriberState: SubscriberState | null = null;
+
+export type SubscribeAttemptResult = 'subscribed' | 'timeout' | 'failed';
 
 /**
- * Subscribe this process to {@link AGENT_DISCONNECT_CHANNEL}. Started with the
- * relay consumer, so exactly the processes that may own sockets subscribe.
- * Never rejects; waits at most {@link AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS}.
- * After a timeout the subscriber is kept and the SUBSCRIBE lands when Redis
- * answers; ioredis re-subscribes on its own after a reconnect. Messages sent
- * while it is away are lost (the header's at-most-once).
+ * Subscribe this process to {@link AGENT_DISCONNECT_CHANNEL} and start the
+ * re-check backstop. Started with the relay consumer, so exactly the
+ * processes that may own sockets subscribe. Never rejects; waits at most
+ * {@link AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS} for the first SUBSCRIBE.
+ *
+ * The subscriber is never silently absent. Until a SUBSCRIBE is confirmed
+ * (at start, and again after every Redis reconnect) the process is "deaf":
+ * `breeze_agent_routing_disconnect_subscriber_up` is 0, every failed or timed
+ * out attempt is counted and logged, and the attempt is retried with backoff
+ * until one succeeds. A disconnect broadcast while deaf is lost (pub/sub is
+ * at-most-once); it is applied when the subscription is (re)established,
+ * by a batched re-check of every socket here ({@link revalidateAgentSockets}).
  */
 export async function startAgentDisconnectSubscriber(): Promise<'subscribed' | 'unavailable' | 'timeout' | 'failed'> {
   try {
@@ -605,61 +667,172 @@ export async function startAgentDisconnectSubscriber(): Promise<'subscribed' | '
   }
 }
 
-/** Bumped by every stop, so a start that was waiting on the import gives up. */
-let subscriberGeneration = 0;
-
 async function startSubscriberUnguarded(): Promise<'subscribed' | 'unavailable' | 'timeout' | 'failed'> {
-  // The worker role holds no sockets and must never load the socket map.
+  // The worker role holds no sockets.
   if (breezeRole() === 'worker') return 'unavailable';
+  if (subscriberState) return subscriberState.up ? 'subscribed' : 'timeout';
   const redis = sharedRedis();
   if (!redis || typeof redis.duplicate !== 'function') return 'unavailable';
-  const generation = subscriberGeneration;
-  // This process's socket map, resolved once here rather than per message.
-  // Loaded lazily for the reason the relay's socket-local calls are (#4141).
-  const { disconnectAgent } = await import('../routes/agentWs');
-  // Checked after the only await before the subscriber is set: two starts
-  // never make two subscribers, and a stop that ran meanwhile wins.
-  if (generation !== subscriberGeneration) return 'unavailable';
-  if (disconnectSubscriber) return 'subscribed';
   const subscriber = redis.duplicate({
     connectionName: 'breeze:agent-routing:disconnect',
     // A subscriber waits on Redis indefinitely by design.
     commandTimeout: undefined,
   });
-  disconnectSubscriber = subscriber;
+  const state: SubscriberState = {
+    subscriber,
+    up: false,
+    stopped: false,
+    retryTimer: null,
+    retryDelayMs: AGENT_DISCONNECT_SUBSCRIBE_RETRY_MIN_MS,
+    revalidateTimer: null,
+    revalidating: null,
+  };
+  subscriberState = state;
+  setAgentRoutingSubscriberUp(false);
   subscriber.on('message', (channel: string, message: string) => {
     if (channel !== AGENT_DISCONNECT_CHANNEL) return;
     try {
-      handleAgentDisconnectBroadcast(message, disconnectAgent);
+      handleAgentDisconnectBroadcast(message, localAgentSockets());
     } catch (err) {
       logRelayDispatchIssue('agent disconnect fan-out message could not be applied', err);
     }
   });
   subscriber.on('error', (err: Error) => logRelayRedisFailure('agent disconnect subscriber', err));
+  // A dropped connection loses the subscription: deaf until the resubscribe
+  // below is confirmed on the new connection.
+  const markDown = () => {
+    if (state.stopped || !state.up) return;
+    state.up = false;
+    setAgentRoutingSubscriberUp(false);
+    console.warn('[agentRouting] disconnect subscriber lost its Redis connection; deaf until it resubscribes');
+  };
+  subscriber.on('close', markDown);
+  subscriber.on('end', markDown);
+  subscriber.on('ready', () => {
+    if (!state.stopped && !state.up) void attemptSubscribe(state);
+  });
+  state.revalidateTimer = setInterval(() => {
+    void revalidateAgentSockets('interval');
+  }, AGENT_SOCKET_REVALIDATE_INTERVAL_MS);
+  state.revalidateTimer.unref?.();
+  return attemptSubscribe(state);
+}
+
+/**
+ * One SUBSCRIBE. A confirmation, however late, marks the subscriber up and
+ * runs the re-check (a resubscribe ends a window in which messages were lost).
+ * A failure or a timeout schedules the next attempt with backoff.
+ */
+async function attemptSubscribe(state: SubscriberState): Promise<SubscribeAttemptResult> {
+  if (state.stopped) return 'failed';
+  let pending: Promise<unknown>;
   try {
-    const subscribed = await beforeTransportDeadline(
-      subscriber.subscribe(AGENT_DISCONNECT_CHANNEL),
-      Date.now() + AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS,
-    );
-    if (subscribed === TRANSPORT_DEADLINE) {
-      logRelayRedisFailure('agent disconnect subscribe (still pending)', 'timed out');
-      return 'timeout';
-    }
-    return 'subscribed';
+    pending = state.subscriber.subscribe(AGENT_DISCONNECT_CHANNEL);
   } catch (err) {
-    logRelayRedisFailure('agent disconnect subscribe', err);
-    if (disconnectSubscriber === subscriber) disconnectSubscriber = null;
-    subscriber.disconnect();
+    pending = Promise.reject(err);
+  }
+  const confirmed = pending.then(() => {
+      if (state.stopped || subscriberState !== state) return;
+      if (state.retryTimer) clearTimeout(state.retryTimer);
+      state.retryTimer = null;
+      state.retryDelayMs = AGENT_DISCONNECT_SUBSCRIBE_RETRY_MIN_MS;
+      if (state.up) return;
+      state.up = true;
+      setAgentRoutingSubscriberUp(true);
+      void revalidateAgentSockets('resubscribe');
+  });
+  try {
+    const answer = await beforeTransportDeadline(confirmed, Date.now() + AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS);
+    if (answer !== TRANSPORT_DEADLINE) return 'subscribed';
+    recordAgentRoutingSubscribeFailure('timeout');
+    logRelayRedisFailure('agent disconnect subscribe (deaf; retrying)', 'timed out');
+    scheduleSubscribeRetry(state);
+    return 'timeout';
+  } catch (err) {
+    recordAgentRoutingSubscribeFailure('failed');
+    logRelayRedisFailure('agent disconnect subscribe (deaf; retrying)', err);
+    scheduleSubscribeRetry(state);
     return 'failed';
+  }
+}
+
+function scheduleSubscribeRetry(state: SubscriberState): void {
+  if (state.stopped || state.up || state.retryTimer) return;
+  const delay = state.retryDelayMs;
+  state.retryDelayMs = Math.min(delay * 2, AGENT_DISCONNECT_SUBSCRIBE_RETRY_MAX_MS);
+  state.retryTimer = setTimeout(() => {
+    state.retryTimer = null;
+    if (!state.stopped && !state.up) void attemptSubscribe(state);
+  }, delay);
+  state.retryTimer.unref?.();
+}
+
+/**
+ * Whether another process that may own sockets is live. A failed registry
+ * read answers true: this process cannot then prove it is alone.
+ */
+async function anotherSocketOwnerLive(): Promise<boolean> {
+  try {
+    const live = await listLiveInstances();
+    return live.some((instance) => instance.instanceId !== INSTANCE_ID && instance.role !== 'worker');
+  } catch {
+    return true;
+  }
+}
+
+export type AgentSocketRevalidationTrigger = 'resubscribe' | 'interval';
+
+/**
+ * The wall-clock backstop for a fan-out message this process missed: one
+ * batched credential, lifecycle and tenant re-check of every socket held here
+ * (routes/agentWs.ts revalidateLocalAgentSockets), on every (re)subscribe and
+ * every {@link AGENT_SOCKET_REVALIDATE_INTERVAL_MS}.
+ *
+ * It runs only when another socket-owning process is live, or the instance
+ * registry cannot be read. A process that is alone can have missed nothing
+ * (every disconnect was issued here and closed here synchronously), so with
+ * one API process this adds no DB work to main: one registry read per tick
+ * while this process holds sockets, and nothing else. At most one runs at a
+ * time. Never rejects.
+ */
+export async function revalidateAgentSockets(trigger: AgentSocketRevalidationTrigger): Promise<void> {
+  const state = subscriberState;
+  if (state?.revalidating) return state.revalidating;
+  const run = (async () => {
+    const sockets = localAgentSockets();
+    if (!sockets || sockets.getConnectedAgentCount() === 0) return;
+    if (!(await anotherSocketOwnerLive())) {
+      recordAgentRoutingRevalidation(trigger, 'alone');
+      return;
+    }
+    try {
+      const outcome = await sockets.revalidateLocalAgentSockets();
+      recordAgentRoutingRevalidation(trigger, outcome.unknown > 0 ? 'partial' : 'checked', outcome.closed);
+      if (outcome.closed > 0) {
+        console.warn(`[agentRouting] socket re-check (${trigger}) closed ${outcome.closed} of ${outcome.checked} socket(s)`);
+      }
+    } catch (err) {
+      recordAgentRoutingRevalidation(trigger, 'failed');
+      logRelayDispatchIssue('agent socket re-check failed; none closed', err);
+    }
+  })();
+  if (state) state.revalidating = run;
+  try {
+    await run;
+  } finally {
+    if (state && state.revalidating === run) state.revalidating = null;
   }
 }
 
 /** Waits at most {@link AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS} for a clean QUIT, then drops the connection. */
 export async function stopAgentDisconnectSubscriber(): Promise<void> {
-  subscriberGeneration += 1;
-  const subscriber = disconnectSubscriber;
-  disconnectSubscriber = null;
-  if (!subscriber) return;
+  const state = subscriberState;
+  subscriberState = null;
+  if (!state) return;
+  state.stopped = true;
+  if (state.retryTimer) clearTimeout(state.retryTimer);
+  if (state.revalidateTimer) clearInterval(state.revalidateTimer);
+  const subscriber = state.subscriber;
   try {
     const quit = await beforeTransportDeadline(subscriber.quit(), Date.now() + AGENT_DISCONNECT_SUBSCRIBE_TIMEOUT_MS);
     if (quit !== TRANSPORT_DEADLINE) return;
@@ -668,4 +841,9 @@ export async function stopAgentDisconnectSubscriber(): Promise<void> {
     logRelayRedisFailure('agent disconnect subscriber quit', err);
   }
   subscriber.disconnect();
+}
+
+/** Whether a SUBSCRIBE is confirmed on the current connection. Tests and diagnostics. */
+export function isAgentDisconnectSubscriberUp(): boolean {
+  return subscriberState?.up ?? false;
 }

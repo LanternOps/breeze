@@ -5,12 +5,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // edges (the socket map, the relay facade, the evict fan-out, the DB) are
 // mocked; what is asserted is what reaches each edge, and in what order.
 
-vi.mock('../routes/agentWs', () => ({
-  disconnectAgentCredentialGeneration: vi.fn(() => 'closed'),
-  publishAgentCredentialRevocation: vi.fn(async () => 'published'),
+const local = vi.hoisted(() => ({
+  sockets: {
+    isAgentConnected: vi.fn((_agentId: string) => false),
+    disconnectAgent: vi.fn((_agentId: string, _code: number, _reason: string) => 'closed'),
+    disconnectAgentCredentialGeneration: vi.fn((..._args: unknown[]) => 'closed'),
+    getAgentPresenceEpoch: vi.fn(() => null),
+    getConnectedAgentCount: vi.fn(() => 0),
+    revalidateLocalAgentSockets: vi.fn(),
+  },
+  registered: true,
+}));
+const publish = vi.hoisted(() => vi.fn(async (_event: unknown) => 'published'));
+vi.mock('./agentCredentialRevocation', () => ({ publishAgentCredentialRevocation: publish }));
+vi.mock('./localAgentSockets', () => ({
+  localAgentSockets: () => (local.registered ? local.sockets : null),
+  registerLocalAgentSockets: vi.fn(),
 }));
 vi.mock('./agentCommandRelay', () => ({
-  closeLocalAgentSockets: vi.fn(),
   dispatchCommandToAgent: vi.fn(),
   isAgentConnectedAnywhere: vi.fn(),
   dispatchDisposition: vi.fn(),
@@ -45,12 +57,15 @@ import {
   disconnectGeneration,
   disconnectWhere,
   dispatch,
+  isConnectedHere,
   isOnline,
 } from './agentRouting';
-import { disconnectAgentCredentialGeneration, publishAgentCredentialRevocation } from '../routes/agentWs';
-import { closeLocalAgentSockets, dispatchCommandToAgent, isAgentConnectedAnywhere } from './agentCommandRelay';
+
+const { disconnectAgentCredentialGeneration, disconnectAgent } = local.sockets;
+const publishAgentCredentialRevocation = publish;
+import { dispatchCommandToAgent, isAgentConnectedAnywhere } from './agentCommandRelay';
 import { broadcastAgentDisconnect } from './agentCommandRelayEvict';
-import { hasDbAccessContext, withDbTransaction } from '../db';
+import { hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { captureException } from './sentry';
 import { metricsRegistry } from './metricsRegistry';
 import { AGENT_ROUTING_FANOUT_METRIC } from './agentRoutingMetrics';
@@ -70,30 +85,39 @@ beforeEach(() => {
   afterCommit.length = 0;
   dbRows.rows = [];
   dbRows.fail = null;
+  local.registered = true;
   vi.mocked(hasDbAccessContext).mockReturnValue(false);
-  vi.mocked(disconnectAgentCredentialGeneration).mockReturnValue('closed');
-  vi.mocked(publishAgentCredentialRevocation).mockResolvedValue('published');
+  disconnectAgentCredentialGeneration.mockReturnValue('closed');
+  publishAgentCredentialRevocation.mockResolvedValue('published');
+  disconnectAgent.mockReturnValue('closed');
+  local.sockets.isAgentConnected.mockReturnValue(false);
   vi.mocked(broadcastAgentDisconnect).mockResolvedValue('published');
-  vi.mocked(closeLocalAgentSockets).mockImplementation(async (requests) =>
-    new Map(requests.map((r) => [r.agentId, 'closed' as const])));
 });
 
-describe('disconnectGeneration', () => {
-  it('disconnectGeneration closes locally and publishes once', async () => {
-    const result = await disconnectGeneration('agent-1', [HASH_A, HASH_B], 'Agent credentials rotated');
+/** Run what the caller's commit released (the db mock records it). */
+async function commit(): Promise<void> {
+  for (const task of afterCommit.splice(0)) await task.work();
+}
 
+describe('disconnectGeneration', () => {
+  it('disconnectGeneration closes locally inside the call and publishes once, after commit', async () => {
+    const result = disconnectGeneration('agent-1', [HASH_A, HASH_B], 'Agent credentials rotated');
+
+    // Synchronous: the answer and the close are there before anything is awaited.
     expect(result).toBe('closed');
     expect(disconnectAgentCredentialGeneration).toHaveBeenCalledTimes(1);
     expect(disconnectAgentCredentialGeneration).toHaveBeenCalledWith('agent-1', [HASH_A, HASH_B], 'Agent credentials rotated');
+    // Finding 6: the revocation goes to the other processes only after commit.
+    expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
+    expect(afterCommit.map((t) => t.label)).toEqual(['agentRouting.disconnectGeneration']);
+    await commit();
     expect(publishAgentCredentialRevocation).toHaveBeenCalledTimes(1);
     expect(publishAgentCredentialRevocation).toHaveBeenCalledWith({ agentId: 'agent-1', revokedTokenHashes: [HASH_A, HASH_B] });
-    // The local close runs before the publish, as every caller did on main.
-    expect(vi.mocked(disconnectAgentCredentialGeneration).mock.invocationCallOrder[0])
-      .toBeLessThan(vi.mocked(publishAgentCredentialRevocation).mock.invocationCallOrder[0]!);
   });
 
   it('carries an explicit close code and the reason to the other processes', async () => {
-    await disconnectGeneration('agent-1', [HASH_A], 'Device reattached, reconnect required', 4040);
+    disconnectGeneration('agent-1', [HASH_A], 'Device reattached, reconnect required', 4040);
+    await commit();
 
     expect(disconnectAgentCredentialGeneration).toHaveBeenCalledWith('agent-1', [HASH_A], 'Device reattached, reconnect required', 4040);
     expect(publishAgentCredentialRevocation).toHaveBeenCalledWith({
@@ -102,79 +126,89 @@ describe('disconnectGeneration', () => {
   });
 
   it('with no hashes closes nothing remotely (nothing to publish)', async () => {
-    vi.mocked(disconnectAgentCredentialGeneration).mockReturnValue('not-connected');
-    expect(await disconnectGeneration('agent-1', [], 'Agent credentials replaced by re-enrollment')).toBe('not-connected');
+    disconnectAgentCredentialGeneration.mockReturnValue('not-connected');
+    expect(disconnectGeneration('agent-1', [], 'Agent credentials replaced by re-enrollment')).toBe('not-connected');
+    expect(afterCommit).toHaveLength(0);
     expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
   });
 
-  it('a local close that throws is close-failed, reported, and the publish still goes out once', async () => {
-    vi.mocked(disconnectAgentCredentialGeneration).mockImplementation(() => { throw new Error('boom'); });
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('a local close that throws propagates, as the direct call did, and the publish still goes out once', async () => {
+    disconnectAgentCredentialGeneration.mockImplementation(() => { throw new Error('boom'); });
 
-    expect(await disconnectGeneration('agent-1', [HASH_A], 'Agent credentials rotated')).toBe('close-failed');
-    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(() => disconnectGeneration('agent-1', [HASH_A], 'Agent credentials rotated')).toThrow('boom');
+    await commit();
     expect(publishAgentCredentialRevocation).toHaveBeenCalledTimes(1);
-    error.mockRestore();
   });
 
   it('counts a publish that failed', async () => {
-    vi.mocked(publishAgentCredentialRevocation).mockResolvedValue('failed');
+    publishAgentCredentialRevocation.mockResolvedValue('failed');
     const before = await fanoutCount('credential_revocation', 'failed');
 
-    await disconnectGeneration('agent-1', [HASH_A], 'Agent credentials rotated');
+    disconnectGeneration('agent-1', [HASH_A], 'Agent credentials rotated');
+    await commit();
     await vi.waitFor(async () => expect(await fanoutCount('credential_revocation', 'failed')).toBe(before + 1));
+  });
+
+  it('on a process with no socket map (the worker role): not-connected, and the revocation still goes out', async () => {
+    local.registered = false;
+    expect(disconnectGeneration('agent-1', [HASH_A], 'Agent credentials rotated')).toBe('not-connected');
+    await commit();
+    expect(publishAgentCredentialRevocation).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('disconnect', () => {
-  it('closes this process\'s socket now and fans out to every process after commit', async () => {
-    const result = await disconnect('agent-1', 4041, 'Device decommissioned');
+  it('closes this process\'s socket inside the call and fans out to every process after commit', async () => {
+    const result = disconnect('agent-1', 4041, 'Device decommissioned');
 
     expect(result).toBe('closed');
-    expect(closeLocalAgentSockets).toHaveBeenCalledWith([{ agentId: 'agent-1', code: 4041, reason: 'Device decommissioned' }]);
+    expect(disconnectAgent).toHaveBeenCalledWith('agent-1', 4041, 'Device decommissioned');
     expect(broadcastAgentDisconnect).not.toHaveBeenCalled();
     expect(afterCommit.map((t) => t.label)).toEqual(['agentRouting.disconnect']);
 
-    await afterCommit[0]!.work();
+    await commit();
     expect(broadcastAgentDisconnect).toHaveBeenCalledTimes(1);
     expect(broadcastAgentDisconnect).toHaveBeenCalledWith([{ agentId: 'agent-1', code: 4041, reason: 'Device decommissioned' }]);
   });
 
-  it('a successful local close does not end the fan-out', async () => {
-    await disconnect('agent-1', 4040, 'device moved to a different organization, reconnecting');
+  it('closes locally before the fan-out is even registered (outside a context it starts at once)', () => {
+    disconnect('agent-1', 4040, 'device moved to a different organization, reconnecting');
+    expect(disconnectAgent.mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(runAfterDbContextCommit).mock.invocationCallOrder[0]!);
+  });
+
+  it('a successful local close does not end the fan-out', () => {
+    disconnect('agent-1', 4040, 'device moved to a different organization, reconnecting');
     expect(afterCommit).toHaveLength(1);
   });
 
-  it('registers the fan-out before it awaits anything, so an un-awaited call inside a context still defers it', () => {
-    void disconnect('agent-1', 4040, 'device assigned to an organization, reconnecting');
+  it('answers not-connected on a process that holds no sockets (worker role), and still fans out', () => {
+    local.registered = false;
+    expect(disconnect('agent-1', 4041, 'Device decommissioned')).toBe('not-connected');
     expect(afterCommit).toHaveLength(1);
   });
 
-  it('answers not-connected on a process that holds no sockets (worker role)', async () => {
-    vi.mocked(closeLocalAgentSockets).mockResolvedValue(null);
-    expect(await disconnect('agent-1', 4041, 'Device decommissioned')).toBe('not-connected');
-    expect(afterCommit).toHaveLength(1);
-  });
-
-  it('passes through close-failed', async () => {
-    vi.mocked(closeLocalAgentSockets).mockResolvedValue(new Map([['agent-1', 'close-failed' as const]]));
-    expect(await disconnect('agent-1', 4041, 'Device quarantined: mTLS cert expired')).toBe('close-failed');
+  it('passes through close-failed', () => {
+    disconnectAgent.mockReturnValue('close-failed');
+    expect(disconnect('agent-1', 4041, 'Device quarantined: mTLS cert expired')).toBe('close-failed');
   });
 });
 
 describe('disconnectWhere', () => {
-  it('closes the orgs\' agents here now and on every process after commit', async () => {
+  it('closes the orgs\' agents here at once and on every process after commit', async () => {
     dbRows.rows = [{ agentId: 'agent-1' }, { agentId: 'agent-2' }, { agentId: 'agent-1' }, { agentId: null }];
 
     expect(await disconnectWhere(['org-1'], 4001, 'Tenant suspended')).toEqual({ status: 'scheduled', agentCount: 2 });
-    const expected = [
+    expect(disconnectAgent.mock.calls).toEqual([
+      ['agent-1', 4001, 'Tenant suspended'],
+      ['agent-2', 4001, 'Tenant suspended'],
+    ]);
+    expect(afterCommit.map((t) => t.label)).toEqual(['agentRouting.disconnectWhere']);
+    await commit();
+    expect(broadcastAgentDisconnect).toHaveBeenCalledWith([
       { agentId: 'agent-1', code: 4001, reason: 'Tenant suspended' },
       { agentId: 'agent-2', code: 4001, reason: 'Tenant suspended' },
-    ];
-    expect(closeLocalAgentSockets).toHaveBeenCalledWith(expected);
-    expect(afterCommit.map((t) => t.label)).toEqual(['agentRouting.disconnectWhere']);
-    await afterCommit[0]!.work();
-    expect(broadcastAgentDisconnect).toHaveBeenCalledWith(expected);
+    ]);
   });
 
   it('reads inside a savepoint when a context is held', async () => {
@@ -187,7 +221,7 @@ describe('disconnectWhere', () => {
   it('does nothing for no orgs, or orgs with no agents', async () => {
     expect(await disconnectWhere([], 4001, 'Tenant suspended')).toEqual({ status: 'scheduled', agentCount: 0 });
     expect(await disconnectWhere(['org-empty'], 4001, 'Tenant suspended')).toEqual({ status: 'scheduled', agentCount: 0 });
-    expect(closeLocalAgentSockets).not.toHaveBeenCalled();
+    expect(disconnectAgent).not.toHaveBeenCalled();
     expect(afterCommit).toHaveLength(0);
   });
 
@@ -196,7 +230,7 @@ describe('disconnectWhere', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await disconnectWhere(['org-1'], 4001, 'Tenant suspended')).toEqual({ status: 'read_failed' });
     expect(captureException).toHaveBeenCalledTimes(1);
-    expect(closeLocalAgentSockets).not.toHaveBeenCalled();
+    expect(disconnectAgent).not.toHaveBeenCalled();
     expect(afterCommit).toHaveLength(0);
     error.mockRestore();
   });
@@ -210,10 +244,29 @@ describe('dispatch and isOnline', () => {
     expect(dispatchCommandToAgent).toHaveBeenCalledWith('agent-1', command, { priority: 'probe' });
   });
 
-  it('isOnline asks this process first, then the presence lease', async () => {
+  it('isOnline answers from this process first, without reading the lease', async () => {
+    local.sockets.isAgentConnected.mockReturnValue(true);
+    expect(await isOnline('agent-1')).toBe(true);
+    expect(isConnectedHere('agent-1')).toBe(true);
+    expect(isAgentConnectedAnywhere).not.toHaveBeenCalled();
+  });
+
+  it('isOnline reads the presence lease for an agent not connected here, outside a DB context', async () => {
     vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(true);
     expect(await isOnline('agent-1')).toBe(true);
     vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(false);
     expect(await isOnline('agent-2')).toBe(false);
+  });
+
+  it('inside a held DB context isOnline answers as the local map did and reads no lease (#1105)', async () => {
+    vi.mocked(hasDbAccessContext).mockReturnValue(true);
+    vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(true);
+    expect(await isOnline('agent-elsewhere')).toBe(false);
+    expect(isAgentConnectedAnywhere).not.toHaveBeenCalled();
+  });
+
+  it('a process with no socket map is never connected here', () => {
+    local.registered = false;
+    expect(isConnectedHere('agent-1')).toBe(false);
   });
 });

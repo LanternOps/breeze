@@ -183,6 +183,13 @@ vi.mock('../agentWs', () => ({
 }));
 // #13656 W2c: the sever goes through the routing module (real, spied), whose
 // local close reaches the agentWs mock above.
+// #13656 W2c: routing closes through the socket map's registration; here
+// that is the agentWs mock above, so its assertions stay the one-process parity.
+vi.mock('../../services/agentCredentialRevocation', () => ({ publishAgentCredentialRevocation: vi.fn() }));
+vi.mock('../../services/localAgentSockets', async () => {
+  const ws = await import('../agentWs');
+  return { localAgentSockets: () => ws, registerLocalAgentSockets: vi.fn() };
+});
 vi.mock('../../services/agentRouting', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/agentRouting')>();
   return { ...actual, disconnect: vi.fn(actual.disconnect) };
