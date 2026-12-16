@@ -33,3 +33,26 @@ export type MetricTable = (typeof CURRENT_METRIC_TABLES)[number] | (typeof PLANN
  */
 export const METRIC_SOURCES = ['device_metrics', 'device_process_samples', 'snmp_metrics'] as const;
 export type MetricSource = (typeof METRIC_SOURCES)[number];
+
+/** The sources an outcome probe can ask about (`telemetryFreshness`). */
+export type TelemetrySource = Exclude<MetricSource, 'snmp_metrics'>;
+
+const DEVICE_TELEMETRY_COLUMNS = [
+  'cpu_percent',
+  'ram_percent',
+  'ram_used_mb',
+  'disk_percent',
+  'disk_used_gb',
+  'disk_read_bps',
+  'disk_write_bps',
+  'bandwidth_in_bps',
+  'bandwidth_out_bps',
+  'process_count',
+] as const;
+export type DeviceTelemetryColumn = (typeof DEVICE_TELEMETRY_COLUMNS)[number];
+
+/** The only columns such a probe may name: they become identifiers in its SQL. */
+export const TELEMETRY_PROBE_COLUMNS: Readonly<Record<TelemetrySource, ReadonlySet<string>>> = {
+  device_metrics: new Set<string>(DEVICE_TELEMETRY_COLUMNS),
+  device_process_samples: new Set(['top_processes']),
+};
