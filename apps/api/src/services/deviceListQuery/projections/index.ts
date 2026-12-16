@@ -16,6 +16,7 @@ import type { DeviceListAuth, DeviceListPermissions } from '../scope';
 import { admissionProjection } from './admission';
 import { managementPostureProjection } from './managementPosture';
 import { patchProjection } from './patch';
+import { quarantineProjection } from './quarantine';
 import { softwareProjection } from './software';
 
 export interface DeviceListProjectionFilterField {
@@ -114,6 +115,7 @@ export interface DeviceListProjection {
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
   patch: patchProjection,
+  quarantine: quarantineProjection,
   admission: admissionProjection,
   managementPosture: managementPostureProjection,
 });

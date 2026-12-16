@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Nome do host",
+        "agentId": "ID do agente",
         "os": "SO",
         "quarantinedAt": "Em quarentena em",
         "reason": "Motivo",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Tem certeza de que deseja negar",
         "descriptionSuffix": "Isto descomissionará permanentemente o dispositivo e revogará seu certificado. O agente deixará de reportar e o dispositivo não será mais gerenciado.",
         "cancel": "Cancelar",
-        "denying": "Negando...",
         "confirm": "Negar e descomissionar"
       }
     },
