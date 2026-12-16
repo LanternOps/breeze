@@ -41,7 +41,7 @@ func TestSeedAdmissionClockAndRate(t *testing.T) {
 	if got := a.admit(1180); got != "slice_time" {
 		t.Fatalf("exact fit: %q", got)
 	}
-	if got := a.admit(math.MaxInt64); got != "too_large_for_session" {
+	if got := a.admit(math.MaxInt64); got != "session_time" {
 		t.Fatalf("overflow: %q", got)
 	}
 	now = now.Add(8 * time.Hour)
@@ -69,7 +69,7 @@ func TestSeedAdmissionSession(t *testing.T) {
 	if got := a.admit(20); got != "session_time" {
 		t.Fatalf("remaining: %q", got)
 	}
-	if got := a.admit(50); got != "too_large_for_session" {
+	if got := a.admit(50); got != "session_time" {
 		t.Fatalf("full session: %q", got)
 	}
 	session.remaining = 10 * time.Second
@@ -88,18 +88,13 @@ func TestSeedAdmissionDedicated(t *testing.T) {
 			t.Fatalf("minimum %d: %q", window, got)
 		}
 		a.priorRate = 1
-		if got := a.admit(90); window <= 90 {
-			if got != "slice_time" {
-				t.Fatalf("window %d: %q", window, got)
-			}
-		} else {
-			want := now.Add(min(closes.Sub(now), 119*time.Minute))
-			if got != "" || !a.dedicated || a.deadline() != want {
-				t.Fatalf("window %d: %q deadline %v", window, got, a.deadline())
-			}
-			if got := a.admit(0); got != "slice_time" {
-				t.Fatalf("dedicated admitted sibling %q", got)
-			}
+		got := a.admit(90)
+		want := now.Add(min(closes.Sub(now), 119*time.Minute))
+		if got != "" || !a.dedicated || a.deadline() != want {
+			t.Fatalf("window %d: %q deadline %v", window, got, a.deadline())
+		}
+		if got := a.admit(0); got != "slice_time" {
+			t.Fatalf("dedicated admitted sibling %q", got)
 		}
 	}
 }
@@ -143,13 +138,13 @@ func TestSeedAdmissionDedicatesNextSliceOnly(t *testing.T) {
 	}
 }
 
-func TestSeedAdmissionDedicatedDefersForFreshSession(t *testing.T) {
+func TestSeedAdmissionDedicatedUsesRemainingSession(t *testing.T) {
 	now := time.Unix(0, 0)
 	session := &admissionSession{remaining: time.Hour}
 	a := newSeedAdmission(&SeedBlock{SliceMaxSeconds: 60, ReserveSeconds: 10}, session, func() time.Time { return now })
 	a.priorRate = 1
 	session.remaining = 100 * time.Second
-	if got := a.admit(90); got != "session_time" {
+	if got := a.admit(90); got != "" || a.deadline() != now.Add(90*time.Second) {
 		t.Fatalf("dedicated would spend reserve: %q", got)
 	}
 }

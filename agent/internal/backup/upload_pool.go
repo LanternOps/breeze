@@ -225,8 +225,12 @@ func (u *fileUploader) upload(ctx context.Context, task fileUploadTask) fileUplo
 			return out
 		}
 		policy, reason := classifyUploadFailure(uploadErr, file.sourcePath)
-		if u.seed && seedSourceFailure(uploadErr, file.sourcePath) {
-			policy, reason = skipWithoutRetry, "unreadable"
+		if u.seed && policy != retryAfterDefaultDelay {
+			if seedSourceFailure(uploadErr, file.sourcePath) {
+				policy, reason = skipWithoutRetry, "unreadable"
+			} else {
+				policy, reason = retryAfterDefaultDelay, ""
+			}
 		}
 		if policy == skipWithoutRetry {
 			// The source is locked by a live process, already gone, or an

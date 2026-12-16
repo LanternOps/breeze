@@ -47,6 +47,7 @@ type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int
 type seedCheckpoint struct {
 	dispatch     *seedDispatch
 	crashes      *seedCrashes
+	replay       *journalSpool
 	closeCrashes func() error
 	state        *os.Root
 	entries      *extsort.Sorter

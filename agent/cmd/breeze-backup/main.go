@@ -210,10 +210,13 @@ func (c *activeCommandCanceller) stopAll(checkpoint bool) bool {
 		return false
 	}
 
+	var draining []chan struct{}
 	cancels := make([]context.CancelFunc, 0, len(c.cancels))
 	for id, cancel := range c.cancels {
 		if request := c.seedStops[c.done[id]]; checkpoint && request != nil {
 			cancel = request
+		} else if request != nil {
+			draining = append(draining, c.done[id])
 		}
 		cancels = append(cancels, cancel)
 	}
@@ -221,6 +224,20 @@ func (c *activeCommandCanceller) stopAll(checkpoint bool) bool {
 
 	for _, cancel := range cancels {
 		cancel()
+	}
+	// During helper shutdown give active seeds time to remove their
+	// in-flight markers. Bound the whole drain and never join ordinary runs.
+	if len(draining) > 0 {
+		timer := time.NewTimer(backupStopDrainTimeout)
+		defer timer.Stop()
+		for _, done := range draining {
+			select {
+			case <-done:
+			case <-timer.C:
+				slog.Warn("timed out draining seed commands on shutdown")
+				return true
+			}
+		}
 	}
 	return true
 }

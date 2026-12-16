@@ -22,11 +22,14 @@ type seedAdmission struct {
 	started             time.Time
 	admitted, dedicated bool
 
-	priorRate, transferred float64
-	elapsed                time.Duration
-	activeSince            time.Time
-	inFlight               []int64
-	files                  int
+	priorRate, transferred, largeRate float64
+	deferred, skipped, skipReason     string
+	dedicatedStart                    time.Time
+	dedicatedBudget                   time.Duration
+	elapsed                           time.Duration
+	activeSince                       time.Time
+	inFlight                          []int64
+	files                             int
 }
 
 func newSeedAdmission(block *SeedBlock, provider any, now func() time.Time) *seedAdmission {
@@ -43,12 +46,12 @@ func newSeedAdmission(block *SeedBlock, provider any, now func() time.Time) *see
 	if a.session != nil {
 		a.capacity = a.session.TimeUntilDeadline() - a.reserve
 	}
-	a.sessionEnd = now().Round(0).Add(a.capacity)
+	a.sessionEnd = now().Add(a.capacity)
 	return a
 }
 
-// Use wall times even for the relative slice limit. On platforms whose
-// monotonic clock pauses during sleep, a wake still consumes the window.
+// Relative limits retain monotonic readings. Project the absolute window
+// onto today's clock each poll so a wake still consumes the window.
 func (a *seedAdmission) limits(now time.Time) (time.Time, time.Time) {
 	session := a.sessionEnd
 	if a.session != nil {
@@ -57,6 +60,9 @@ func (a *seedAdmission) limits(now time.Time) (time.Time, time.Time) {
 		}
 	}
 	stop := a.window
+	if !stop.IsZero() {
+		stop = now.Add(stop.Sub(now))
+	}
 	if !a.started.IsZero() && !a.dedicated {
 		if end := a.started.Add(a.span); stop.IsZero() || end.Before(stop) {
 			stop = end
@@ -68,7 +74,7 @@ func (a *seedAdmission) limits(now time.Time) (time.Time, time.Time) {
 func (a *seedAdmission) deadline() time.Time {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	stop, session := a.limits(a.now().Round(0))
+	stop, session := a.limits(a.now())
 	if stop.IsZero() || session.Before(stop) {
 		return session
 	}
@@ -78,9 +84,12 @@ func (a *seedAdmission) deadline() time.Time {
 func (a *seedAdmission) expired() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := a.now().Round(0)
+	now := a.now()
 	stop, session := a.limits(now)
 	if !stop.IsZero() && !now.Before(stop) && !session.Before(stop) {
+		if !a.dedicatedStart.IsZero() && !a.dedicated && (a.window.IsZero() || now.Before(a.window)) {
+			return "slice_time"
+		}
 		return "hard_stop"
 	}
 	if !now.Before(session) {
@@ -93,7 +102,7 @@ func (a *seedAdmission) expired() string {
 // floor only applies before work begins, never to an active file pass.
 func (a *seedAdmission) minimum() string {
 	const minimum = 10 * time.Second
-	now := a.now().Round(0)
+	now := a.now()
 	stop, session := a.limits(now)
 	if a.span < minimum || !stop.IsZero() && stop.Sub(now) < minimum {
 		return "slice_time"
@@ -117,7 +126,11 @@ func (a *seedAdmission) observe(size int64, elapsed time.Duration) {
 // Active seconds / committed files already includes that division.
 func (a *seedAdmission) cost(size int64) float64 {
 	var seconds float64
-	if rate := a.rate(); rate > 0 {
+	rate := a.rate()
+	if size > uploadStagedBytesBudget && a.largeRate > 0 {
+		rate = a.largeRate
+	}
+	if rate > 0 {
 		seconds = float64(max(size, 0)) / rate
 	}
 	if a.files > 0 {
@@ -142,6 +155,11 @@ func (a *seedAdmission) complete(charge, stored int64, now time.Time) {
 			break
 		}
 	}
+	// Transfers above the staging budget run alone, so this interval
+	// measures a large upload without small-file latency or sibling bytes.
+	if stored > uploadStagedBytesBudget && charge > uploadStagedBytesBudget && now.After(a.activeSince) {
+		a.largeRate = max(a.largeRate, float64(stored)/now.Sub(a.activeSince).Seconds())
+	}
 	a.elapsed += now.Sub(a.activeSince)
 	a.activeSince = now
 	if stored >= 0 {
@@ -164,13 +182,36 @@ func (a *seedAdmission) retryRate(size int64) float64 {
 	return math.Nextafter(float64(size)/a.span.Seconds(), 0)
 }
 
-func (a *seedAdmission) check() string           { return a.decide(0, true) }
-func (a *seedAdmission) admit(size int64) string { return a.decide(size, false) }
+func (a *seedAdmission) check() string           { return a.decide(0, true, false) }
+func (a *seedAdmission) admit(size int64) string { return a.decide(size, false, false) }
 
-func (a *seedAdmission) decide(size int64, check bool) string {
+func (a *seedAdmission) needsDedicated(size int64, now time.Time) bool {
+	if a.admitted {
+		return false
+	}
+	rate := a.priorRate
+	if size > uploadStagedBytesBudget && a.largeRate > 0 {
+		rate = a.largeRate
+	}
+	if rate <= 0 {
+		return false
+	}
+	_, session := a.limits(now)
+	available := min(a.span, session.Sub(now))
+	if !a.window.IsZero() {
+		available = min(available, a.window.Sub(now))
+	}
+	return float64(size)/rate >= available.Seconds()
+}
+
+// Skip estimates that miss this slice and keep looking while the smallest
+// class can fit. Give the first deferred file one isolated attempt next
+// slice, then resume ordinary work. Only exhaustion of that full monotonic
+// allowance or impossibility at the best large-transfer rate retires a file.
+func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := a.now().Round(0)
+	now := a.now()
 	stop, session := a.limits(now)
 	if !stop.IsZero() && !now.Before(stop) {
 		return "hard_stop"
@@ -193,43 +234,26 @@ func (a *seedAdmission) decide(size int64, check bool) string {
 	// Compare seconds without converting an unbounded estimate to Duration.
 	// Before the first sample allow a probe under the ordinary hard stop.
 	// A previous slice's rate only selects a dedicated first transfer.
-	rate := a.rate()
-	dedicated := false
-	if rate > 0 || a.files > 0 {
-		need := a.cost(size)
-		if need >= a.capacity.Seconds() {
-			return "too_large_for_session"
+	if !check && size > uploadStagedBytesBudget && a.largeRate > 0 && float64(size)/a.largeRate > a.capacity.Seconds() {
+		return "too_large_for_session"
+	}
+	dedicated := !check && !a.admitted && (deferred || a.needsDedicated(size, now))
+	if dedicated {
+		a.dedicatedStart = now
+		a.dedicatedBudget = session.Sub(now)
+		if !a.window.IsZero() {
+			a.dedicatedBudget = min(a.dedicatedBudget, a.window.Sub(now))
 		}
+	} else if a.rate() > 0 || a.files > 0 {
+		need := a.cost(size)
 		for _, n := range a.inFlight {
 			need += a.cost(n)
 		}
 		if need >= session.Sub(now).Seconds() {
 			return "session_time"
 		}
-		if need >= a.span.Seconds() {
-			if a.admitted {
-				return "slice_time"
-			}
-			dedicated = true
-		} else if !stop.IsZero() && need >= stop.Sub(now).Seconds() {
+		if !stop.IsZero() && need >= stop.Sub(now).Seconds() {
 			return "slice_time"
-		}
-		if !a.window.IsZero() && need >= a.window.Sub(now).Seconds() {
-			return "slice_time"
-		}
-	} else if !a.admitted && a.priorRate > 0 {
-		need := float64(size) / a.priorRate
-		if need >= a.span.Seconds() {
-			// A hint can defer an oversize file until a fresh session.
-			// If it predicts that even a fresh session could never fit,
-			// allow one bounded probe to avoid deferring indefinitely.
-			if need < a.capacity.Seconds() && need >= session.Sub(now).Seconds() {
-				return "session_time"
-			}
-			if !a.window.IsZero() && need >= a.window.Sub(now).Seconds() {
-				return "slice_time"
-			}
-			dedicated = true
 		}
 	}
 	if a.started.IsZero() {
@@ -240,4 +264,25 @@ func (a *seedAdmission) decide(size int64, check bool) string {
 		a.dedicated = dedicated
 	}
 	return ""
+}
+
+func (a *seedAdmission) finishDedicated() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.dedicated = false
+}
+
+// Persist a single priority path. Other skips remain in the inventory and
+// can take its place on later slices without a growing in-memory queue.
+func (c *seedCrashes) saveAdmission(a *seedAdmission) error {
+	rate := a.rate()
+	if rate == 0 && a.skipped == "" && c.deferred == "" {
+		return nil
+	}
+	if rate == 0 {
+		rate = c.rate
+	}
+	c.largeRate = a.largeRate
+	c.deferred = a.skipped
+	return c.saveRate(rate)
 }

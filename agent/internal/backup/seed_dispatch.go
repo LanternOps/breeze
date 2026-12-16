@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/bits"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -22,6 +25,12 @@ import (
 type seedOrder struct {
 	labels *extsort.Sorter
 	count  uint64
+	// One counter per power-of-two size class, including zero.
+	remaining [64]uint64
+}
+
+func (o *seedOrder) countFile(size int64) {
+	o.remaining[bits.Len64(uint64(max(size, 0)))]++
 }
 
 func (o *seedOrder) visit(r seedinventory.Record) error {
@@ -42,6 +51,7 @@ func (o *seedOrder) reorder(ctx context.Context, p streamPass, s *decisionSpool)
 	type row struct {
 		label string
 		raw   []byte
+		file  backupFile
 	}
 	walk := func(yield func(row) error) error {
 		return old.Drain(func(raw []byte) error {
@@ -59,7 +69,7 @@ func (o *seedOrder) reorder(ctx context.Context, p streamPass, s *decisionSpool)
 			if !strings.Contains(label, "/") {
 				label += "/" + filepath.Base(d.file.sourcePath)
 			}
-			return yield(row{label, raw})
+			return yield(row{label, raw, d.file})
 		})
 	}
 	lookup, finish := orderedMatch(ctx, walk, func(r row) string { return r.label })
@@ -85,7 +95,13 @@ func (o *seedOrder) reorder(ctx context.Context, p streamPass, s *decisionSpool)
 			}
 			return p.seed.outstanding(backupFile{sourcePath: live, snapshotPath: label}, "unreadable")
 		}
-		return add(walkOrder.Uint64(record[4+len(label):]), match.raw)
+		rank := walkOrder.Uint64(record[4+len(label):]) + 1
+		// Use the live size even when the inventory came from an older slice.
+		o.countFile(match.file.size)
+		if key := p.seed.crashes.deferred; key != "" && journalLookupKey(match.file) == key {
+			rank = 1
+		}
+		return add(rank, match.raw)
 	})
 	if err == nil {
 		// Flush trailing directories. All snapshot labels begin with path_.
@@ -135,7 +151,7 @@ func (d *seedDispatch) watch() func() {
 				d.cancel()
 				return
 			}
-			timer := time.NewTimer(min(time.Second, d.deadline().Sub(d.now().Round(0))))
+			timer := time.NewTimer(min(time.Second, d.deadline().Sub(d.now())))
 			select {
 			case <-timer.C:
 			case <-stop:
@@ -176,6 +192,32 @@ func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 	return nil
 }
 
+// The inventory has multiple ascending runs. A smaller class can still
+// follow a large file. Use each class lower bound, including the separate
+// large-transfer estimate, without retaining paths in memory.
+func (d *seedDispatch) canLookAhead() bool {
+	remaining := d.deadline().Sub(d.now()).Seconds()
+	for _, size := range d.inFlight {
+		remaining -= d.cost(size)
+	}
+	if remaining <= d.cost(0) {
+		return false
+	}
+	if d.order == nil {
+		return true
+	}
+	for class, count := range d.order.remaining {
+		if count == 0 {
+			continue
+		}
+		lower := int64((uint64(1) << class) >> 1)
+		if d.cost(lower) < remaining || lower == uploadStagedBytesBudget && d.cost(lower+1) < remaining {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 	run := c.dispatch
 	f := d.file
@@ -186,6 +228,12 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 	if reason := run.interrupted(); reason != "" {
 		run.reason = reason
 		return false, errSliceEnd
+	}
+	if run.order != nil && f.kind != KindDir {
+		class := bits.Len64(uint64(max(f.size, 0)))
+		if run.order.remaining[class] > 0 {
+			run.order.remaining[class]--
+		}
 	}
 	if !utf8.ValidString(key) || !utf8.ValidString(f.snapshotPath) {
 		return false, c.outstanding(f, "unreadable")
@@ -200,10 +248,20 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 	if reason != "" {
 		return false, c.outstanding(f, reason)
 	}
-	switch why := run.admit(f.size); why {
+	switch why := run.decide(f.size, false, key == run.deferred); why {
 	case "too_large_for_session":
 		return false, c.outstanding(f, why)
 	case "":
+	case "slice_time", "session_time":
+		if run.skipped == "" {
+			run.skipped, run.skipReason = key, why
+		}
+		if run.canLookAhead() {
+			c.pending(f)
+			return false, nil
+		}
+		run.reason = why
+		return false, errSliceEnd
 	default:
 		run.reason = why
 		return false, errSliceEnd
@@ -217,31 +275,61 @@ func (out fileUploadOutcome) committed() bool {
 
 func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	run := c.dispatch
+	if run.dedicated {
+		defer run.finishDedicated()
+	}
 	if out.committed() {
 		return nil
 	}
-	if reason := run.interrupted(); reason != "" && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
+	if reason := run.interrupted(); reason != "" && (out.stopped || run.work.Err() != nil) && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
 		run.reason = reason
 		c.pending(f)
-		if reason == "session_time" && run.dedicated {
+		if reason != "stop_requested" && run.dedicated && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
 			return c.outstanding(f, "too_large_for_session")
+		}
+		if reason != "stop_requested" && run.skipped == "" {
+			run.skipped = journalLookupKey(f)
 		}
 		if reason == "hard_stop" && run.rate() == 0 && f.size > 0 {
 			return c.crashes.saveRate(run.retryRate(f.size))
 		}
 		return nil
 	}
+	// A storage-side permission error or missing directory must never retire
+	// source files for the remainder of a series.
+	e, ok := errors.AsType[*os.PathError](out.err)
+	if !ok || e.Path != f.sourcePath || errors.Is(out.err, context.Canceled) || errors.Is(out.err, context.DeadlineExceeded) || errors.Is(out.err, errBackupStopped) {
+		return nil
+	}
 	if seedSourceFailure(out.err, f.sourcePath) {
 		return c.outstanding(f, "unreadable")
 	}
-	return nil
+	// The worker has already retried. Count consecutive slice ordinals,
+	// including at most one failure per slice even on helper restart.
+	key := journalLookupKey(f)
+	prior, err := c.crashes.lookup(key)
+	ordinal := c.coverage.Ordinal
+	if err != nil || prior.Reason != "" || prior.Ordinal == ordinal {
+		return err
+	}
+	failures := 1
+	if prior.Ordinal == ordinal-1 {
+		failures += prior.Failures
+	}
+	if failures >= 3 {
+		return c.outstanding(f, "unreadable")
+	}
+	return c.crashes.appendRecord(outstandingRecord{Path: []byte(key), Ordinal: ordinal, Failures: failures})
 }
 
-// A storage-side permission error or missing directory must never retire
-// source files for the remainder of a series.
 func seedSourceFailure(err error, source string) bool {
-	e, ok := errors.AsType[*os.PathError](err)
-	return ok && e.Path == source && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+	// On Windows ERROR_BAD_NETPATH also matches fs.ErrNotExist, but
+	// a disconnected share should keep its full retry.
+	if runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(53)) {
+		return false
+	}
+	policy, _ := classifyUploadFailure(err, source)
+	return policy != retryAfterDefaultDelay
 }
 
 // dispatchBatch consumes the ordinary spooled plan one resolve at a time.
@@ -286,7 +374,7 @@ func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.Up
 		}
 	}
 	var plan []providers.PlannedUpload
-	remaining := run.deadline().Sub(run.now().Round(0)).Seconds()
+	remaining := run.deadline().Sub(run.now()).Seconds()
 	var seconds float64
 	var firstSize int64
 	windowEnd := 0
@@ -323,6 +411,11 @@ func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.Up
 			if len(plan) > 0 && run.files == 0 && d.file.size/max(1, firstSize) > int64(max(1, uploadConcurrency)) {
 				break
 			}
+			// Do not spend a resolve grant on a file we will skip.
+			if len(plan) == 0 && run.files > 0 && run.cost(d.file.size) >= remaining {
+				n++
+				break
+			}
 			seconds += run.cost(d.file.size)
 			if len(plan) > 0 && seconds >= remaining {
 				break
@@ -331,7 +424,7 @@ func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.Up
 			if len(plan) == window {
 				windowEnd = n + 1
 			}
-			if suspect || len(plan) >= limit || run.files == 0 && run.priorRate > 0 && float64(d.file.size)/run.priorRate >= run.span.Seconds() {
+			if suspect || len(plan) >= limit || key == run.deferred || run.needsDedicated(d.file.size, run.now()) {
 				n++
 				break
 			}

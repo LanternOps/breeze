@@ -1,12 +1,15 @@
 package backup
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"runtime"
+	"syscall"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
 )
@@ -16,12 +19,14 @@ import (
 // marker on open so an intervening clean slice (even an empty one) breaks the
 // streak. Keep paths as bytes, including names JSON strings cannot represent.
 type seedCrashes struct {
-	dir      *os.Root
-	previous map[string]bool
-	rate     float64
-	log      *os.File
-	size     int64
-	heads    [1 << 16]int64
+	dir       *os.Root
+	previous  map[string]bool
+	rate      float64
+	largeRate float64
+	deferred  string
+	log       *os.File
+	size      int64
+	heads     [1 << 16]int64
 }
 
 type seedFlight struct {
@@ -30,6 +35,10 @@ type seedFlight struct {
 }
 
 func openSeedCrashes(dir *os.Root) (*seedCrashes, error) {
+	return openSeedCrashesWithReplay(dir, nil)
+}
+
+func openSeedCrashesWithReplay(dir *os.Root, replay *journalSpool) (*seedCrashes, error) {
 	c := &seedCrashes{dir: dir}
 	exists, err := stateFileExists(dir, "outstanding")
 	if err != nil {
@@ -43,7 +52,7 @@ func openSeedCrashes(dir *os.Root) (*seedCrashes, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.restore(); err != nil {
+	if err := c.restore(replay); err != nil {
 		return nil, errors.Join(err, c.close())
 	}
 	return c, nil
@@ -51,24 +60,53 @@ func openSeedCrashes(dir *os.Root) (*seedCrashes, error) {
 
 func (c *seedCrashes) close() error { return c.log.Close() }
 
-func (c *seedCrashes) restore() error {
+type seedRates struct {
+	Rate, LargeRate float64
+	Deferred        []byte
+}
+
+var errDamagedOutstanding = errors.New("invalid seed outstanding record")
+
+// Only a torn final append may be discarded. If nonzero bytes follow
+// a bad frame we cannot trust the bucket links. Warn and forget the
+// whole index so every affected file becomes eligible for retry.
+func (c *seedCrashes) repair(offset int64) error {
+	var buf [4096]byte
 	for {
-		item, n, err := c.read(c.size)
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			// Only a torn final append may be discarded.
-			if n != 0 {
-				if err := c.log.Truncate(c.size); err != nil {
-					return err
-				}
-			}
+		n, err := c.log.ReadAt(buf[:], offset)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if len(bytes.Trim(buf[:n], "\x00")) != 0 {
+			log.Warn("damaged seed outstanding log, retrying all files", "offset", c.size)
+			clear(c.heads[:])
+			c.size = 0
 			break
 		}
-		if err != nil {
+		if n == 0 {
+			log.Warn("truncating damaged seed outstanding tail, retrying lost entries", "offset", c.size)
+			break
+		}
+		offset += int64(n)
+	}
+	return c.log.Truncate(c.size)
+}
+
+func (c *seedCrashes) restore(replay *journalSpool) error {
+	for {
+		item, n, err := c.read(c.size)
+		if n == 0 && errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, errDamagedOutstanding) {
 			return err
 		}
 		bucket := seedBucket(item.Path)
-		if item.Previous != c.heads[bucket] {
-			return errors.New("broken seed outstanding chain")
+		if err != nil || item.Previous != c.heads[bucket] {
+			if err := c.repair(c.size + int64(n)); err != nil {
+				return err
+			}
+			break
 		}
 		c.heads[bucket] = c.size + 1
 		c.size += int64(n)
@@ -80,7 +118,13 @@ func (c *seedCrashes) restore() error {
 		if err != nil {
 			return err
 		}
-		if err := json.Unmarshal(data, &c.rate); err != nil {
+		if len(data) > 0 && data[0] == '{' {
+			var hints seedRates
+			if err := json.Unmarshal(data, &hints); err != nil {
+				return err
+			}
+			c.rate, c.largeRate, c.deferred = hints.Rate, hints.LargeRate, string(hints.Deferred)
+		} else if err := json.Unmarshal(data, &c.rate); err != nil {
 			return err
 		}
 	}
@@ -105,8 +149,29 @@ func (c *seedCrashes) restore() error {
 	if len(last) == 0 || len(last) > max(1, uploadConcurrency)*uploadWindowPerWorker {
 		return errors.New("invalid seed flight marker size")
 	}
+	// A stale directory entry can survive a crash after a journal append.
+	// Stream the existing replay only when recovering a marker. Retain
+	// at most one upload window of keys, even on very large journals.
+	committed := make(map[string]bool, len(last))
+	if replay != nil {
+		for _, item := range last {
+			committed[string(item.Path)] = false
+		}
+		if err := replay.Drain(func(line journalEntryLine) error {
+			key := journalEntryKey(line.SnapshotFile)
+			if _, ok := committed[key]; ok {
+				committed[key] = true
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	c.previous = make(map[string]bool, len(last))
 	for _, item := range last {
+		if committed[string(item.Path)] {
+			continue
+		}
 		if item.Repeated {
 			if err := c.record(string(item.Path), "set_aside_after_crashes"); err != nil {
 				return err
@@ -140,10 +205,23 @@ func (c *seedCrashes) begin(paths ...string) error {
 	return c.replace("flight", batch)
 }
 
-func (c *seedCrashes) end() error { return c.dir.Remove("flight") }
+func (c *seedCrashes) end() error {
+	if err := c.dir.Remove("flight"); err != nil || runtime.GOOS == "windows" {
+		return err
+	}
+	dir, err := c.dir.Open(".")
+	if err != nil {
+		return err
+	}
+	err = dir.Sync()
+	if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) {
+		err = nil
+	}
+	return errors.Join(err, dir.Close())
+}
 
 func (c *seedCrashes) saveRate(rate float64) error {
-	if err := c.replace("rate", rate); err != nil {
+	if err := c.replace("rate", seedRates{rate, c.largeRate, []byte(c.deferred)}); err != nil {
 		return err
 	}
 	c.rate = rate
@@ -176,6 +254,8 @@ type outstandingRecord struct {
 	Path     []byte
 	Reason   string
 	Previous int64
+	Ordinal  int `json:",omitempty"`
+	Failures int `json:",omitempty"`
 }
 
 func seedBucket(path []byte) uint16 {
@@ -192,39 +272,51 @@ func (c *seedCrashes) read(offset int64) (outstandingRecord, int, error) {
 	}
 	length := binary.BigEndian.Uint32(header[:])
 	if length > 1<<20 {
-		return item, n, errors.New("invalid seed outstanding record length")
+		return item, n, errDamagedOutstanding
 	}
 	data := make([]byte, length)
 	m, err := c.log.ReadAt(data, offset+4)
 	if err == nil {
-		err = json.Unmarshal(data, &item)
+		if json.Unmarshal(data, &item) != nil || len(item.Path) == 0 || item.Reason == "" && item.Failures != 1 && item.Failures != 2 {
+			err = errDamagedOutstanding
+		}
 	}
 	return item, n + m, err
 }
 
 func (c *seedCrashes) reason(path string) (string, error) {
+	item, err := c.lookup(path)
+	return item.Reason, err
+}
+
+func (c *seedCrashes) lookup(path string) (outstandingRecord, error) {
 	for pos := c.heads[seedBucket([]byte(path))]; pos != 0; {
 		item, _, err := c.read(pos - 1)
 		if err != nil {
-			return "", err
+			return outstandingRecord{}, err
 		}
 		if string(item.Path) == path {
-			return item.Reason, nil
+			return item, nil
 		}
 		if item.Previous < 0 || item.Previous >= pos {
-			return "", errors.New("invalid seed outstanding offset")
+			return outstandingRecord{}, errors.New("invalid seed outstanding offset")
 		}
 		pos = item.Previous
 	}
-	return "", nil
+	return outstandingRecord{}, nil
 }
 
 func (c *seedCrashes) record(path, reason string) error {
 	if prior, err := c.reason(path); prior != "" || err != nil {
 		return err
 	}
-	bucket := seedBucket([]byte(path))
-	data, err := json.Marshal(outstandingRecord{[]byte(path), reason, c.heads[bucket]})
+	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: reason})
+}
+
+func (c *seedCrashes) appendRecord(item outstandingRecord) error {
+	bucket := seedBucket(item.Path)
+	item.Previous = c.heads[bucket]
+	data, err := json.Marshal(item)
 	if err != nil {
 		return err
 	}

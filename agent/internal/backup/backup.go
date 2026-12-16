@@ -1200,6 +1200,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 		stream.seed.state = seedDir.config
 		stream.seed.dispatch = dispatch
+		stream.seed.replay = journal.replay
 		defer func() {
 			if closeState := stream.seed.closeCrashes; closeState != nil {
 				runErr = errors.Join(runErr, closeState())
@@ -2170,7 +2171,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	// A seed upload outlives the inventory scan. Transfer the layout
 	// lock and pinned handle together until the slice has drained.
 	if cp := req.checkpoint; cp != nil && req.stateRoot != nil {
-		crashes, openErr := openSeedCrashes(dir)
+		crashes, openErr := openSeedCrashesWithReplay(dir, cp.replay)
 		if openErr != nil {
 			release()
 			return errors.Join(openErr, dir.Close())

@@ -2557,6 +2557,8 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		slice = seed.dispatch
 		ctx = slice.publish
 		slice.priorRate = seed.crashes.rate
+		slice.largeRate = seed.crashes.largeRate
+		slice.deferred = seed.crashes.deferred
 		if why := slice.minimum(); why != "" {
 			slice.reason = why
 			return nil, nil
@@ -2922,7 +2924,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				inFlight.release(s.progress)
 			}
 			switch {
-			case slice != nil && slice.reason != "" && out.writerStillActive == nil && out.endRun == nil && out.sourceGone == nil && (out.stopped || out.err != nil):
+			// An admission stop can leave workers running. Account for
+			// their independent failures just as in a full pass.
+			case slice != nil && slice.reason != "" && out.writerStillActive == nil && out.endRun == nil && out.sourceGone == nil && (out.stopped || out.err != nil && slice.work.Err() != nil):
 				return nil
 			case out.writerStillActive != nil:
 				return out.writerStillActive
@@ -3194,13 +3198,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			case slice.interrupted() != "":
 				slice.reason = slice.interrupted()
 				seed.stop = errSliceEnd
+			case slice.reason == "" && slice.skipReason != "":
+				slice.reason = slice.skipReason
+				seed.stop = errSliceEnd
 			case slice.reason == "":
 				slice.reason = "inventory_exhausted"
 			}
-			if rate := slice.rate(); rate > 0 {
-				if err := seed.crashes.saveRate(rate); err != nil {
-					return nil, err
-				}
+			if err := seed.crashes.saveAdmission(slice.seedAdmission); err != nil {
+				return nil, err
 			}
 		}
 	}
