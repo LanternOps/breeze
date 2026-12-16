@@ -1,0 +1,216 @@
+package backup
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
+	"github.com/breeze-rmm/agent/internal/securefs"
+)
+
+// SeedConfig is present only on capable helpers. A nil block withdraws a
+// previous seed for this file selection.
+type SeedConfig struct {
+	ConfigID string
+	Block    *SeedBlock
+}
+
+type SeedBlock struct {
+	ProtocolVersion    int        `json:"protocolVersion"`
+	SeriesID           *string    `json:"seriesId"`
+	BaseEpoch          int        `json:"baseEpoch"`
+	Ordinal            int        `json:"ordinal"`
+	SliceKind          string     `json:"sliceKind"`
+	BaseSnapshotID     *string    `json:"baseSnapshotId"`
+	BaseManifestSHA256 *string    `json:"baseManifestSha256"`
+	LayoutFingerprint  string     `json:"layoutFingerprint"`
+	FilterFingerprint  string     `json:"filterFingerprint"`
+	SliceMaxSeconds    int        `json:"sliceMaxSeconds"`
+	WindowClosesAt     *time.Time `json:"windowClosesAt"`
+	StopPublishSeconds int        `json:"stopPublishSeconds"`
+	ReserveSeconds     int        `json:"reserveSeconds"`
+	LowWaterFraction   float64    `json:"lowWaterFraction"`
+}
+
+type SeedDecline struct {
+	SeedDeclinedReason string  `json:"seedDeclinedReason"`
+	SeedSeriesID       *string `json:"seedSeriesId"`
+}
+
+func seedStateDir(journal, configID string) string {
+	return filepath.Join(journal, "seed", fmt.Sprintf("%x", sha256.Sum256([]byte(configID))))
+}
+
+// The next dispatch may contain neither the old layout nor a series ID.
+// Keep just enough state to retire that layout, scoped to this config on
+// this device. A null series can acquire its ID at first promotion.
+type inventoryOwner struct {
+	Layout   string
+	SeriesID *string
+}
+
+func (o inventoryOwner) matches(b *SeedBlock) bool {
+	if b == nil || o.Layout != b.LayoutFingerprint {
+		return false
+	}
+	if o.SeriesID == nil {
+		// Promotion assigns the ID of a later run for ordinal two. A
+		// non-null ID at ordinal one instead starts a new first backup.
+		return b.SeriesID == nil || b.Ordinal > 1
+	}
+	return b.SeriesID != nil && *o.SeriesID == *b.SeriesID
+}
+
+// finishSeedInventory is the reconciliation publisher's cleanup hook.
+// A delayed completion must leave a superseding series alone.
+func finishSeedInventory(dir string, seed *SeedBlock) error {
+	state, err := openSeedState(dir, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer state.close()
+	return updateSeedInventory(state.config, nil, seed)
+}
+
+// With no next block, retire the active inventory. With a block, record its
+// ownership before the first walk, so even an interrupted walk can be retired.
+func updateSeedInventory(dir *os.Root, next, finishing *SeedBlock) error {
+	unlock, err := lockSeedFile(dir, "series.lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	marker := "active.json"
+	found, err := stateFileExists(dir, marker)
+	if err != nil {
+		return err
+	}
+	if found {
+		data, err := securefs.ReadRegularInRoot(dir, marker)
+		if err != nil {
+			return err
+		}
+		var prior inventoryOwner
+		if err := json.Unmarshal(data, &prior); err != nil {
+			return err
+		}
+		if finishing != nil && !prior.matches(finishing) {
+			return nil
+		}
+		if !prior.matches(next) {
+			if err := removeInventory(dir, prior.Layout); err != nil {
+				return err
+			}
+			if err := dir.Remove(marker); err != nil {
+				return err
+			}
+		} else if prior.SeriesID != nil || next.SeriesID == nil {
+			return nil
+		}
+	}
+	if next == nil {
+		return nil
+	}
+	tmp := marker + ".tmp"
+	if stale, err := stateFileExists(dir, tmp); err != nil {
+		return err
+	} else if stale {
+		if err := dir.Remove(tmp); err != nil {
+			return err
+		}
+	}
+	data, err := json.Marshal(inventoryOwner{next.LayoutFingerprint, next.SeriesID})
+	if err != nil {
+		return err
+	}
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return dir.Rename(tmp, marker)
+}
+
+type seedBudgetController interface {
+	EnableSeedBudget(float64) error
+	DisableSeedBudget()
+}
+
+// Start accounting before streaming preflight downloads the base or
+// journal binding attempts to resume a reservation.
+func (m *BackupManager) beginSeedRun(cfg *SeedConfig) (*seedState, error) {
+	journalDir, ok := resolveJournalDir(m.GetStagingDir())
+	if !ok {
+		if cfg.Block == nil {
+			return nil, nil
+		}
+		return nil, errors.New("seed inventory requires a private state directory")
+	}
+	dir := seedStateDir(journalDir, cfg.ConfigID)
+	if cfg.Block == nil {
+		if err := finishSeedInventory(dir, nil); err != nil {
+			log.Warn("failed to retire withdrawn seed inventory", "error", err)
+		}
+		return nil, nil
+	}
+	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
+		if err := budget.EnableSeedBudget(cfg.Block.LowWaterFraction); err != nil {
+			return nil, err
+		}
+	}
+	return openSeedState(dir, true)
+}
+
+func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *seedState) (*SeedBlock, error) {
+	block := m.config.Seed.Block
+	// Share the probe across configs using the same storage identity,
+	// while keeping their inventory ownership independent.
+	reason, err := prepareSeedDigests(ctx, m.config.Provider, state.probe, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
+			budget.DisableSeedBudget()
+		}
+		job.SeedDecline = &SeedDecline{SeedDeclinedReason: reason, SeedSeriesID: block.SeriesID}
+		block = nil
+	}
+	if err := updateSeedInventory(state.config, block, nil); err != nil {
+		if block != nil {
+			return nil, err
+		}
+		log.Warn("failed to retire declined seed inventory", "error", err)
+	}
+	return block, nil
+}
+
+func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn) error {
+	return m.collectInventory(&inventoryRequest{
+		ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
+		progress: func(p seedinventory.Progress) {
+			if progress != nil {
+				progress(RunProgress{
+					SeedPhase:             p.SeedPhase,
+					SeedFilesInventoried:  p.SeedFilesInventoried,
+					SeedBytesInventoried:  p.SeedBytesInventoried,
+					SeedInventoryComplete: p.SeedInventoryComplete,
+				})
+			}
+		},
+		// Task 2 will consume these records in the exact coverage merge.
+		visit: func(seedinventory.Record) error { return nil },
+	})
+}

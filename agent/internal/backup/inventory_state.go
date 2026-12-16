@@ -16,76 +16,90 @@ func inventoryDir(state, layout string) string {
 
 // Serialize opens and removals across layouts, including the interval
 // between releasing a layout's lock and removing its lock file.
-func lockInventoryState(state string) (func(), error) {
-	if _, err := TrustedStateDir(state); err != nil {
-		return nil, err
-	}
-	return AcquireFileLock(filepath.Join(state, "inventory.lock"))
+func lockInventoryState(state *os.Root) (func(), error) {
+	return lockSeedFile(state, "inventory.lock")
 }
 
 // Hold the state lock only until the layout lock protects this directory.
-func lockInventoryLayout(state, dir string) (func(), error) {
+func lockInventoryLayout(state *os.Root, layout string) (*os.Root, func(), error) {
 	unlock, err := lockInventoryState(state)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer unlock()
-	if _, err := TrustedStateDir(dir); err != nil {
-		return nil, err
+	return openLockedLayout(state, layout, true)
+}
+
+func openLockedLayout(state *os.Root, layout string, create bool) (*os.Root, func(), error) {
+	dir, err := openStateChild(state, inventoryDir("", layout), create)
+	if err != nil {
+		return nil, nil, err
 	}
-	return AcquireFileLock(filepath.Join(dir, "inventory.lock"))
+	release, err := lockSeedFile(dir, "inventory.lock")
+	if err != nil {
+		_ = dir.Close()
+		return nil, nil, err
+	}
+	return dir, release, nil
 }
 
 // RemoveInventory drops the layout cache after a series ends.
 func RemoveInventory(state, layout string) error {
+	root, err := openStateRoot(state)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return removeInventory(root, layout)
+}
+
+func removeInventory(state *os.Root, layout string) error {
 	release, err := lockInventoryState(state)
 	if err != nil {
 		return err
 	}
 	defer release()
-	return removeInventoryDir(inventoryDir(state, layout))
-}
-
-func removeInventoryDir(dir string) error {
-	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+	dir, unlock, err := openLockedLayout(state, layout, false)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
-	} else if err != nil {
-		return err
 	}
-	if _, err := TrustedStateDir(dir); err != nil {
-		return err
-	}
-	lock := filepath.Join(dir, "inventory.lock")
-	release, err := AcquireFileLock(lock)
 	if err != nil {
 		return err
 	}
 	err = removeInventoryFiles(dir)
-	release()
+	unlock()
+	if err == nil {
+		err = dir.Remove("inventory.lock")
+	}
+	info, statErr := dir.Stat(".")
+	if err := errors.Join(err, statErr, dir.Close()); err != nil {
+		return err
+	}
+	name := inventoryDir("", layout)
+	current, err := state.Lstat(name)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(lock); err != nil {
-		return err
+	if isReparsePoint(current) || !os.SameFile(current, info) {
+		return &StateDirError{Path: name, Reason: "inventory directory changed during cleanup"}
 	}
-	return os.Remove(dir)
+	return state.Remove(name)
 }
 
 // Delete only known regular files. Never traverse subdirectories or links.
-func removeInventoryFiles(dir string) error {
+func removeInventoryFiles(dir *os.Root) error {
 	var files []string
 	for _, name := range seedinventory.StateFiles() {
-		path := filepath.Join(dir, name)
-		exists, err := LstatRegularOrMissing(path)
+		exists, err := stateFileExists(dir, name)
 		if err != nil {
 			return err
 		}
 		if exists {
-			files = append(files, path)
+			files = append(files, name)
 		}
 	}
 	for _, path := range files {
-		if err := os.Remove(path); err != nil {
+		if err := dir.Remove(path); err != nil {
 			return err
 		}
 	}
