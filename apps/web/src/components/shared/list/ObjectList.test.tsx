@@ -384,6 +384,194 @@ describe('ObjectList: loading, states and paging', () => {
   });
 });
 
+describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
+  /** A source whose query carries a projection argument, as the patch ring or the posture product. */
+  function ringSource(ring: string, calls: Deferred[]) {
+    return {
+      kind: 'server' as const,
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: ring }),
+      load: vi.fn(
+        (query: Query, signal: AbortSignal) =>
+          new Promise<Page<Fruit>>((resolve, reject) => {
+            calls.push({ query, signal, resolve, reject });
+          }),
+      ),
+    };
+  }
+
+  function renderRing(calls: Deferred[], extra: Partial<ObjectListProps<Fruit, Query>> = {}) {
+    const props = (ring: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind', 'secret'],
+      source: ringSource(ring, calls),
+      sourceKey: ring,
+      getRowId: (row) => row.id,
+      getRowLabel: (row) => row.name,
+      getRowFacts: factsOf,
+      testId: 'fruit-list',
+      ...extra,
+    });
+    const view = render(<ObjectList {...props('ring-a')} />);
+    return { ...view, switchTo: (ring: string) => view.rerender(<ObjectList {...props(ring)} />) };
+  }
+
+  it('never shows the rows or the total of the previous source while the next one loads', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(within(table()).getByText('Fruit 0')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–2 of 2');
+
+    switchTo('ring-b');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.preset).toBe('ring-b');
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-pager-range')).toBeNull();
+
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–1 of 1');
+  });
+
+  it('one change of the source sends one request, from page 1 as well as from a later page', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    switchTo('ring-b');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(2);
+
+    await settle(calls[1]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(calls).toHaveLength(3);
+    await settle(calls[2]!, { rows: fruits(50, 50), total: null });
+    switchTo('ring-c');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.query).toMatchObject({ preset: 'ring-c', page: 1, includeTotal: true });
+  });
+
+  it('a late answer for the previous source is dropped, never shown under the next one', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    // Page 2 of ring A is still on its way when the ring changes.
+    const slow = calls[calls.length - 1]!;
+    switchTo('ring-b');
+    expect(slow.signal.aborted).toBe(true);
+    await settle(slow, { rows: fruits(2, 40), total: 2 });
+    expect(screen.queryByText('Fruit 40')).toBeNull();
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    await settle(calls[calls.length - 1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+    expect(screen.queryByText('Fruit 40')).toBeNull();
+  });
+
+  it('clears the selection and goes back to page 1 when the source changes', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f60'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+
+    switchTo('ring-b');
+    expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).toBeNull();
+    expect(window.location.hash).not.toContain('page=');
+    await settle(calls[calls.length - 1]!, { rows: fruits(50, 200), total: 300 });
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–50 of 300');
+    expect(within(table()).getByText('Fruit 200')).toBeInTheDocument();
+  });
+
+  it('a list remounted per source (a key on the list) loads the new source once, from the loading state', async () => {
+    const calls: Deferred[] = [];
+    const props = (ring: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: ringSource(ring, calls),
+      sourceKey: ring,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList key="ring-a" {...props('ring-a')} />);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    view.rerender(<ObjectList key="ring-b" {...props('ring-b')} />);
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(2);
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+  });
+
+  it('an error of the previous source is cleared when the source changes, and the page is told', async () => {
+    const calls: Deferred[] = [];
+    const onForbiddenChange = vi.fn();
+    const { switchTo } = renderRing(calls, { onForbiddenChange });
+    await act(async () => {
+      calls[0]!.reject({ kind: 'forbidden', message: '' } satisfies ListLoadError);
+      await Promise.resolve();
+    });
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
+    switchTo('ring-b');
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(false);
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+  });
+
+  it('a source whose query does not carry the argument still loads the next source, once', async () => {
+    const calls: Deferred[] = [];
+    // The argument lives only in the load closure, not in the server query.
+    const sourceFor = (ring: string) => ({
+      kind: 'server' as const,
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: 'same' }),
+      load: vi.fn(
+        (query: Query, signal: AbortSignal) =>
+          new Promise<Page<Fruit>>((resolve, reject) => {
+            calls.push({ query: { ...query, preset: ring }, signal, resolve, reject });
+          }),
+      ),
+    });
+    const props = (ring: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: sourceFor(ring),
+      sourceKey: ring,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList {...props('ring-a')} />);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    view.rerender(<ObjectList {...props('ring-b')} />);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.preset).toBe('ring-b');
+    // A new key counts the total again rather than reusing the previous source's.
+    expect(calls[1]!.query.includeTotal).toBe(true);
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+  });
+
+  it('a page turn of the same source keeps its rows on screen while the next page loads', async () => {
+    const calls: Deferred[] = [];
+    renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    expect(within(table()).getByText('Fruit 0')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-list-state-loading')).toBeNull();
+  });
+});
+
 describe('ObjectList: selection and the bulk bar', () => {
   it('announces the selection and shows the count in a labelled toolbar', async () => {
     const { source, calls } = serverSource();
