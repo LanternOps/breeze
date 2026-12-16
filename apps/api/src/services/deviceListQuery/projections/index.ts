@@ -101,7 +101,9 @@ export interface DeviceListProjection {
   /**
    * `LEFT JOIN LATERAL (...) <alias> ON true`, at most one row per device: the
    * values the `sharedRead` filter fields test, for values that cost more than
-   * a column to read (a stored JSON list). A filter joins it once around all of
+   * a plain column to read (a stored JSON document, another table's rows). A
+   * condition that made such a read itself would make it once per condition,
+   * and a request may carry many. A filter joins it once around all of
    * its conditions that test it (`../filter.ts`), so the read runs once per
    * device however many there are. Its alias is not the lateral's.
    */

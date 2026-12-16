@@ -90,26 +90,34 @@ describe('fleetFinding: filter fields', () => {
     expect(sourceKindField.deviceReported).toBe(true);
   });
 
-  it('member tests the listed device against the finding\'s members in one uncorrelated IN, never NULL; negated for false or notEquals', () => {
-    const yes = render(memberField.compile('equals', true, args));
-    expect(yes.sql).toMatch(/^coalesce\(\("devices"\."id", "devices"\."org_id"\) IN \(SELECT ffd\.device_id, ffd\.org_id FROM /);
-    expect(yes.sql).toMatch(/, false\)$/);
-    expect(yes.sql).not.toContain(FLEET_FINDING_PROJECTION_ALIAS);
-    // Uncorrelated: the member rows never read the outer device.
-    expect(yes.sql.slice(yes.sql.indexOf(' IN ('))).not.toContain('"devices"');
-    expectMemberRule(yes.sql);
-    expect(render(memberField.compile('equals', false, args)).sql).toMatch(/^NOT coalesce\(/);
-    expect(render(memberField.compile('notEquals', true, args)).sql).toMatch(/^NOT coalesce\(/);
-    expect(render(memberField.compile('notEquals', false, args)).sql).toMatch(/^coalesce\(/);
+  it('both fields share one read of the members, uncorrelated, that the listed device looks its own key up in', () => {
+    expect([memberField.sharedRead, sourceKindField.sharedRead]).toEqual([true, true]);
+    const { filterReads } = compileDeviceListProjections([{ name: 'fleetFinding', args }]);
+    expect([...filterReads.keys()].sort()).toEqual(['fleetFinding.member', 'fleetFinding.sourceKind']);
+    expect(new Set(filterReads.values()).size).toBe(1);
+    const read = render([...filterReads.values()][0]!);
+    expect(read.sql).toMatch(/^LEFT JOIN LATERAL \(/);
+    expect(read.sql).toMatch(/AS source_kind\s+OFFSET 0\s+\) list_filter_fleet_finding ON true$/);
+    expect(read.sql.match(/"fleet_finding_devices"/g)).toHaveLength(1);
+    expectMemberRule(read.sql);
+    expect(read.params).toEqual([FINDING]);
+    // The device is named by the lookup key only, with its organization: the member rows never read it.
+    const [members, lookup] = read.sql.split('->>') as [string, string];
+    expect(members).toContain("jsonb_object_agg((ffd.device_id::text || '/' || ffd.org_id::text), ffd.source_kind)");
+    expect(members).not.toContain('"devices"');
+    expect(lookup).toMatch(/^ \("devices"\."id"::text \|\| '\/' \|\| "devices"\."org_id"::text\)/);
   });
 
-  it('sourceKind equals and in test the member row\'s source', () => {
-    const equals = render(sourceKindField.compile('equals', 'log_correlation', args));
-    expect(equals.sql).toMatch(/AND ffd\.source_kind = \$\d+\), false\)$/);
-    expect(equals.params).toEqual([FINDING, 'log_correlation']);
-    const inList = render(sourceKindField.compile('in', ['log_correlation', 'device_reliability'], args));
-    expect(inList.sql).toMatch(/AND ffd\.source_kind IN \(\$\d+, \$\d+\)\), false\)$/);
-    expect(inList.params).toEqual([FINDING, 'log_correlation', 'device_reliability']);
+  it('a condition reads nothing itself: it tests the shared read\'s column, and is never NULL', () => {
+    const leaf = (field: typeof memberField, operator: string, value: unknown) => render(field.compile(operator, value, args));
+    const source = 'list_filter_fleet_finding.source_kind';
+    expect(leaf(memberField, 'equals', true).sql).toBe(`(${source} IS NOT NULL)`);
+    expect(leaf(memberField, 'notEquals', false).sql).toBe(`(${source} IS NOT NULL)`);
+    expect(leaf(memberField, 'equals', false).sql).toBe(`(${source} IS NULL)`);
+    expect(leaf(memberField, 'notEquals', true).sql).toBe(`(${source} IS NULL)`);
+    expect(leaf(sourceKindField, 'equals', 'log_correlation')).toMatchObject({ sql: `((${source} = $1) IS TRUE)`, params: ['log_correlation'] });
+    expect(leaf(sourceKindField, 'in', ['log_correlation', 'device_reliability']))
+      .toMatchObject({ sql: `((${source} IN ($1, $2)) IS TRUE)`, params: ['log_correlation', 'device_reliability'] });
   });
 
   it('refuses operators and values it does not take', () => {

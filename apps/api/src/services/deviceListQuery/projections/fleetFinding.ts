@@ -17,18 +17,18 @@
  * any row, no error, and no extra read.
  *
  * - Filter fields: `fleetFinding.member` (equals, notEquals; true or false) and
- *   `fleetFinding.sourceKind` (equals, in). Each is a self-contained test (it
- *   also runs in the count statement).
+ *   `fleetFinding.sourceKind` (equals, in). Both test the listed device's entry
+ *   in one read of the members (`filterRead`), which a filter makes once
+ *   however many conditions test it, in the page and the count statement.
  * - Sort keys: `fleetFinding.lastSeenAt`, `fleetFinding.firstSeenAt`,
  *   `fleetFinding.sourceKind`. A device that is not a member has no value and
  *   sorts last both ways.
  *
- * Filters and sort values read the finding's member rows once per statement,
- * as an uncorrelated subquery that every matching device is tested against: a
- * hashed `IN` for the filters, a map from member key to value (an InitPlan)
- * for the sort values. Only the page's rows look their member row up by key,
- * in the lateral. So no statement looks a member row up once per matching
- * device.
+ * A filter and a sort value each read the finding's member rows once per
+ * statement, as an uncorrelated subquery (an InitPlan): a map from member key
+ * to value, which every matching device reads by its own key. Only the page's
+ * rows look their member row up by key, in the lateral. So no statement looks a
+ * member row up once per matching device.
  *
  * Whether a device is a member comes from what it reports (metrics, event
  * logs, reliability), so both filter fields are device-reported.
@@ -44,6 +44,8 @@ import type { DeviceListProjection, DeviceListProjectionFilterField } from './in
 
 /** The alias of the projection's lateral join in the page statement. */
 export const FLEET_FINDING_PROJECTION_ALIAS = 'list_proj_fleet_finding';
+/** The alias of the read the filter conditions share. */
+const FLEET_FINDING_FILTER_ALIAS = 'list_filter_fleet_finding';
 
 const argsSchema = z.object({ findingId: z.string().uuid() }).strict();
 
@@ -65,27 +67,46 @@ function memberRows(args: DeviceListFleetFindingProjectionArgs, extra: SQL = sql
      WHERE ffd.finding_id = ${args.findingId}::uuid${extra}`;
 }
 
-/** A device and its organization as one text key, the sort map's key. */
+type MemberColumn = 'source_kind' | 'first_seen_at' | 'last_seen_at';
+
+/** A device and its organization as one text key, the member map's key. */
 const memberKey = (deviceId: SQL, orgId: SQL): SQL => sql`(${deviceId}::text || '/' || ${orgId}::text)`;
 const memberRowKey = (): SQL => memberKey(sql`ffd.device_id`, sql`ffd.org_id`);
 
 /**
- * The listed device is one of the finding's members (whose rows pass `extra`);
- * never NULL. The `IN` sits inside `coalesce`, so Postgres keeps it a hashed
- * SubPlan: the member rows are read once into a hash table that each device
- * probes, never turned into a join that looks a device's row up per device.
+ * `column` of the member row of one device and organization, as text; NULL when
+ * it is not a member. The finding's rows are read once per statement into a map
+ * from member key to value: the subquery names no outer column, so Postgres
+ * runs it as an InitPlan, also inside a subquery it runs per device.
  */
-function memberOfListedDevice(args: DeviceListFleetFindingProjectionArgs, extra: SQL = sql``): SQL {
-  return sql`coalesce((${devices.id}, ${devices.orgId}) IN (SELECT ffd.device_id, ffd.org_id ${memberRows(args, extra)}), false)`;
+const memberValue = (args: DeviceListFleetFindingProjectionArgs, column: MemberColumn, deviceId: SQL, orgId: SQL): SQL =>
+  sql`((SELECT jsonb_object_agg(${memberRowKey()}, ffd.${sql.raw(column)}) ${memberRows(args)})
+              ->> ${memberKey(deviceId, orgId)})`;
+
+// ---------------------------------------------------------------------------
+// Filter fields
+// ---------------------------------------------------------------------------
+
+/**
+ * The listed device's `source_kind` as a member, NULL when it is not one (the
+ * column is NOT NULL). `OFFSET 0` keeps it one expression per device: merged
+ * into the filter, it would be repeated, map and all, in every condition.
+ */
+function filterRead(args: DeviceListFleetFindingProjectionArgs): SQL {
+  return sql`LEFT JOIN LATERAL (
+    SELECT ${memberValue(args, 'source_kind', sql`${devices.id}`, sql`${devices.orgId}`)} AS source_kind
+    OFFSET 0
+  ) ${sql.raw(FLEET_FINDING_FILTER_ALIAS)} ON true`;
 }
 
-function compileMember(operator: string, value: unknown, args: DeviceListFleetFindingProjectionArgs): SQL {
+const listedSourceKind = sql.raw(`${FLEET_FINDING_FILTER_ALIAS}.source_kind`);
+
+function compileMember(operator: string, value: unknown): SQL {
   if (operator !== 'equals' && operator !== 'notEquals') {
     throw new FilterValueError(`fleetFinding.member does not take the ${operator} operator`);
   }
   if (typeof value !== 'boolean') throw new FilterValueError('fleetFinding.member takes true or false');
-  const member = memberOfListedDevice(args);
-  return (operator === 'equals') === value ? member : sql`NOT ${member}`;
+  return (operator === 'equals') === value ? sql`(${listedSourceKind} IS NOT NULL)` : sql`(${listedSourceKind} IS NULL)`;
 }
 
 function sourceKindText(value: unknown, operator: string): string {
@@ -96,31 +117,28 @@ function sourceKindText(value: unknown, operator: string): string {
 }
 
 /** A member whose source is one of `value`; a device that is not a member has no source and never matches. */
-function compileSourceKind(operator: string, value: unknown, args: DeviceListFleetFindingProjectionArgs): SQL {
+function compileSourceKind(operator: string, value: unknown): SQL {
   switch (operator) {
     case 'equals':
-      return memberOfListedDevice(args, sql` AND ffd.source_kind = ${sourceKindText(value, operator)}`);
+      return sql`((${listedSourceKind} = ${sourceKindText(value, operator)}) IS TRUE)`;
     case 'in': {
       if (!Array.isArray(value) || value.length === 0 || value.length > SOURCE_KIND_IN_MAX) {
         throw new FilterValueError(`fleetFinding.sourceKind in takes a list of 1 to ${SOURCE_KIND_IN_MAX} sources`);
       }
       const kinds = value.map((entry) => sql`${sourceKindText(entry, operator)}`);
-      return memberOfListedDevice(args, sql` AND ffd.source_kind IN (${sql.join(kinds, sql`, `)})`);
+      return sql`((${listedSourceKind} IN (${sql.join(kinds, sql`, `)})) IS TRUE)`;
     }
     default:
       throw new FilterValueError(`fleetFinding.sourceKind does not take the ${operator} operator`);
   }
 }
 
-const memberField: DeviceListProjectionFilterField = {
-  deviceReported: true,
-  compile: (operator, value, args) => compileMember(operator, value, parsed(args)),
-};
+const memberField: DeviceListProjectionFilterField = { deviceReported: true, sharedRead: true, compile: compileMember };
+const sourceKindField: DeviceListProjectionFilterField = { deviceReported: true, sharedRead: true, compile: compileSourceKind };
 
-const sourceKindField: DeviceListProjectionFilterField = {
-  deviceReported: true,
-  compile: (operator, value, args) => compileSourceKind(operator, value, parsed(args)),
-};
+// ---------------------------------------------------------------------------
+// The lateral and the sort values
+// ---------------------------------------------------------------------------
 
 const alias = sql.raw(FLEET_FINDING_PROJECTION_ALIAS);
 
@@ -135,20 +153,16 @@ function lateral(args: DeviceListFleetFindingProjectionArgs): SQL {
   ) ${alias} ON true`;
 }
 
-type MemberColumn = 'source_kind' | 'first_seen_at' | 'last_seen_at';
 const SQL_TYPE: Record<MemberColumn, string> = { source_kind: 'text', first_seen_at: 'timestamp', last_seen_at: 'timestamp' };
 
 /**
  * One row per candidate: its id and `column` of its member row, NULL when it
- * is not a member. The finding's rows are read once into a map from member key
- * to value (an InitPlan), which each candidate reads by its own key; the
- * value round-trips through its text form unchanged.
+ * is not a member. The value round-trips through its text form unchanged.
  */
 function candidateValue(column: MemberColumn): (args: unknown) => SQL {
   const type = sql.raw(SQL_TYPE[column]);
   return (args) => sql`SELECT c.id,
-           ((SELECT jsonb_object_agg(${memberRowKey()}, ffd.${sql.raw(column)}) ${memberRows(parsed(args))})
-              ->> ${memberKey(sql`c.id`, sql`c.org_id`)})::${type} AS sort_value
+           ${memberValue(parsed(args), column, sql`c.id`, sql`c.org_id`)}::${type} AS sort_value
       FROM ${sql.raw(LIST_CANDIDATES)} c`;
 }
 
@@ -183,6 +197,7 @@ export const fleetFindingProjection: DeviceListProjection & { empty: Readonly<De
     'fleetFinding.firstSeenAt': SQL_TYPE.first_seen_at,
     'fleetFinding.sourceKind': SQL_TYPE.source_kind,
   },
+  filterRead: (args) => filterRead(parsed(args)),
   filterFields: {
     'fleetFinding.member': memberField,
     'fleetFinding.sourceKind': sourceKindField,

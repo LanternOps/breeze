@@ -27,10 +27,10 @@
  * not computed yet reads as not managed with `pendingRefresh: true`, where the
  * endpoint would compute it first.
  *
- * Sorts and filters do one set-based pass. A sort value is a join of the
- * matching devices (`list_candidates`) to the two rows; a filter leaf is one
- * `EXISTS` on the listed device, which the planner turns into a semi-join. The
- * lateral runs for the page's rows only.
+ * A sort value is one pass: a join of the matching devices (`list_candidates`)
+ * to the two rows. A filter reads the two rows once per device it tests
+ * (`filterRead`), however many conditions test their values. The lateral runs
+ * for the page's rows only.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -55,6 +55,8 @@ import type { DeviceListProjection, DeviceListProjectionFilterField } from './in
 
 /** The alias of the projection's lateral join in the page statement. */
 export const OEM_UPDATE_PROJECTION_ALIAS = 'list_proj_oem_update';
+/** The alias of the read the filter conditions share. */
+const OEM_UPDATE_FILTER_ALIAS = 'list_filter_oem_update';
 
 /** The parsed args: the request's evaluation time and gates, read once per request. */
 interface OemUpdateArgs {
@@ -139,17 +141,26 @@ const SORT_VALUES: Readonly<Record<string, (args: OemUpdateArgs) => SQL>> = Obje
 // Filter fields
 // ---------------------------------------------------------------------------
 
-/** The device the leaf tests, as a second read of `devices` the planner joins to the listed one. */
-const filteredDevice: OemDevice = { id: sql.raw('list_oem_d.id'), orgId: sql.raw('list_oem_d.org_id') };
-
 /**
- * `predicate` over the rows `joins` reads for the listed device, as one
- * `EXISTS` correlated on the device's id: a semi-join, read once for every
- * device it tests. A device without a row has NULL columns, as in the lateral.
+ * The listed device's values the filter fields test, from the same two rows as
+ * the lateral: one row per device, also for a device with neither. `OFFSET 0`
+ * keeps it one read: the planner neither repeats an expression that several
+ * conditions test nor computes one that none does, so conditions on the dates
+ * alone leave the policy side unread.
  */
-function onListedDevice(joins: SQL, predicate: SQL): SQL {
-  return sql`EXISTS (SELECT 1 FROM ${devices} list_oem_d ${joins} WHERE list_oem_d.id = ${devices.id} AND ${predicate})`;
+function filterRead({ evaluation }: OemUpdateArgs): SQL {
+  return sql`LEFT JOIN LATERAL (
+    SELECT ${oemFleetStateSql(evaluation)} AS state,
+           ${oemFleetLaneSql()} AS lane,
+           ${deviceOemUpdateStatus.lastAttemptAt} AS last_attempt_at,
+           ${deviceOemUpdateStatus.lastSuccessAt} AS last_success_at
+      FROM (SELECT 1) list_oem_one
+      ${bothJoins(evaluation, listedDevice())}
+    OFFSET 0
+  ) ${sql.raw(OEM_UPDATE_FILTER_ALIAS)} ON true`;
 }
+
+const filterColumn = (name: 'state' | 'lane' | 'last_attempt_at' | 'last_success_at'): SQL => sql.raw(`${OEM_UPDATE_FILTER_ALIAS}.${name}`);
 
 function choices(field: string, operator: string, value: unknown, allowed: readonly string[]): string[] {
   const values = Array.isArray(value) ? value : [];
@@ -166,34 +177,33 @@ function choice(field: string, operator: string, value: unknown, allowed: readon
   return value;
 }
 
+/** A comparison with a blank is no match, never NULL. */
+const isTrue = (condition: SQL): SQL => sql`((${condition}) IS TRUE)`;
+
 const list = (values: readonly string[]): SQL => sql.join(values.map((v) => sql`${v}`), sql`, `);
 
 /** A field whose value is one of `allowed` (null only where `nullable`), compared as the catalog does: `notEquals` and `notIn` leave out a blank. */
 function enumField(
   field: string,
   allowed: readonly string[],
-  value: (evaluation: OemFleetEvaluation) => SQL,
+  actual: SQL,
   nullable: boolean,
 ): DeviceListProjectionFilterField {
   return {
     deviceReported: true,
-    compile: (operator, input, args) => {
-      const { evaluation } = parsed(args);
-      const actual = value(evaluation);
-      let predicate: SQL;
+    sharedRead: true,
+    compile: (operator, input) => {
       switch (operator) {
-        case 'equals': predicate = sql`${actual} = ${choice(field, operator, input, allowed)}`; break;
-        case 'notEquals': predicate = sql`${actual} <> ${choice(field, operator, input, allowed)}`; break;
-        case 'in': predicate = sql`${actual} IN (${list(choices(field, operator, input, allowed))})`; break;
-        case 'notIn': predicate = sql`${actual} NOT IN (${list(choices(field, operator, input, allowed))})`; break;
+        case 'equals': return isTrue(sql`${actual} = ${choice(field, operator, input, allowed)}`);
+        case 'notEquals': return isTrue(sql`${actual} <> ${choice(field, operator, input, allowed)}`);
+        case 'in': return isTrue(sql`${actual} IN (${list(choices(field, operator, input, allowed))})`);
+        case 'notIn': return isTrue(sql`${actual} NOT IN (${list(choices(field, operator, input, allowed))})`);
         case 'isNull':
         case 'isNotNull':
           if (!nullable) throw new FilterValueError(`${field} does not take the ${operator} operator`);
-          predicate = operator === 'isNull' ? sql`${actual} IS NULL` : sql`${actual} IS NOT NULL`;
-          break;
+          return operator === 'isNull' ? sql`(${actual} IS NULL)` : sql`(${actual} IS NOT NULL)`;
         default: throw new FilterValueError(`${field} does not take the ${operator} operator`);
       }
-      return onListedDevice(bothJoins(evaluation, filteredDevice), predicate);
     },
   };
 }
@@ -228,23 +238,21 @@ function cutoff(field: string, operator: string, value: unknown, now: Date): SQL
 }
 
 /** A `timestamptz` of the status row; a device without one is blank. */
-function timeField(field: string, column: () => SQL, deviceReported: boolean): DeviceListProjectionFilterField {
+function timeField(field: string, value: SQL, deviceReported: boolean): DeviceListProjectionFilterField {
   return {
     deviceReported,
+    sharedRead: true,
     compile: (operator, input, args) => {
       const { now } = parsed(args).evaluation;
-      const value = column();
-      let predicate: SQL;
       switch (operator) {
-        case 'before': predicate = sql`${value} < ${instant(field, operator, input)}`; break;
-        case 'after': predicate = sql`${value} > ${instant(field, operator, input)}`; break;
-        case 'withinLast': predicate = sql`${value} >= ${cutoff(field, operator, input, now)}`; break;
-        case 'notWithinLast': predicate = sql`${value} < ${cutoff(field, operator, input, now)}`; break;
-        case 'isNull': predicate = sql`${value} IS NULL`; break;
-        case 'isNotNull': predicate = sql`${value} IS NOT NULL`; break;
+        case 'before': return isTrue(sql`${value} < ${instant(field, operator, input)}`);
+        case 'after': return isTrue(sql`${value} > ${instant(field, operator, input)}`);
+        case 'withinLast': return isTrue(sql`${value} >= ${cutoff(field, operator, input, now)}`);
+        case 'notWithinLast': return isTrue(sql`${value} < ${cutoff(field, operator, input, now)}`);
+        case 'isNull': return sql`(${value} IS NULL)`;
+        case 'isNotNull': return sql`(${value} IS NOT NULL)`;
         default: throw new FilterValueError(`${field} does not take the ${operator} operator`);
       }
-      return onListedDevice(statusJoin(filteredDevice), predicate);
     },
   };
 }
@@ -296,13 +304,14 @@ export const oemUpdateProjection: DeviceListProjection & {
     'oemUpdate.lastAttemptAt': 'timestamptz',
     'oemUpdate.lastSuccessAt': 'timestamptz',
   }),
+  filterRead: (args) => filterRead(parsed(args)),
   filterFields: {
     // The state and the lane come from what the agent reports (run outcomes, the hardware's vendor).
-    'oemUpdate.state': enumField('oemUpdate.state', OEM_DISPLAY_STATES, (evaluation) => oemFleetStateSql(evaluation), false),
-    'oemUpdate.lane': enumField('oemUpdate.lane', OEM_LANES, () => oemFleetLaneSql(), true),
+    'oemUpdate.state': enumField('oemUpdate.state', OEM_DISPLAY_STATES, filterColumn('state'), false),
+    'oemUpdate.lane': enumField('oemUpdate.lane', OEM_LANES, filterColumn('lane'), true),
     // Stamped by the server when it sends a run.
-    'oemUpdate.lastAttemptAt': timeField('oemUpdate.lastAttemptAt', () => sql`${deviceOemUpdateStatus.lastAttemptAt}`, false),
+    'oemUpdate.lastAttemptAt': timeField('oemUpdate.lastAttemptAt', filterColumn('last_attempt_at'), false),
     // Set when a run's result reports success.
-    'oemUpdate.lastSuccessAt': timeField('oemUpdate.lastSuccessAt', () => sql`${deviceOemUpdateStatus.lastSuccessAt}`, true),
+    'oemUpdate.lastSuccessAt': timeField('oemUpdate.lastSuccessAt', filterColumn('last_success_at'), true),
   },
 };

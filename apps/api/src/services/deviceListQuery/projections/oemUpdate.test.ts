@@ -34,9 +34,10 @@ describe('oemUpdate projection', () => {
     vi.useFakeTimers({ now: new Date('2026-12-15T10:00:00.000Z') });
     const args = parse();
     vi.setSystemTime(new Date('2026-12-16T10:00:00.000Z'));
-    // The lateral and every leaf of one request evaluate the state at the same instant.
+    // The lateral, the filter and the sort of one request evaluate the state at the same instant.
     expect(render(oemUpdateProjection.lateral(args)).params).toContain('2026-12-15T10:00:00.000Z');
-    expect(compileLeaf('oemUpdate.state', 'equals', 'overdue', args).params).toContain('2026-12-15T10:00:00.000Z');
+    expect(render(oemUpdateProjection.filterRead!(args)).params).toContain('2026-12-15T10:00:00.000Z');
+    expect(compileLeaf('oemUpdate.lastAttemptAt', 'withinLast', { amount: 7, unit: 'days' }, args).params).toContain('2026-12-15T10:00:00.000Z');
     expect(render(oemUpdateProjection.candidateSortKeys!['oemUpdate.state']!(args)).params).toContain('2026-12-15T10:00:00.000Z');
   });
 
@@ -110,7 +111,23 @@ describe('oemUpdate projection', () => {
     expect([...compiled.deviceReportedFields].sort()).toEqual(['oemUpdate.lane', 'oemUpdate.lastSuccessAt', 'oemUpdate.state']);
   });
 
-  it('compiles each leaf to one semi-join on the listed device, never to a read of the lateral', () => {
+  it('the filter fields share one read of the listed device\'s two rows, pinned to its organization', () => {
+    vi.stubEnv('BREEZE_OEM_UPDATES_ENABLED', 'true');
+    const { filterReads } = compileDeviceListProjections([{ name: 'oemUpdate' }]);
+    expect([...filterReads.keys()]).toEqual(Object.keys(oemUpdateProjection.filterFields!));
+    expect(new Set(filterReads.values()).size).toBe(1);
+    const { sql } = render([...filterReads.values()][0]!);
+    expect(sql).toMatch(/^LEFT JOIN LATERAL \(/);
+    expect(sql).toMatch(/OFFSET 0\s+\) list_filter_oem_update ON true$/);
+    for (const table of ['device_oem_update_status', 'device_oem_policy_side']) {
+      expect(sql.match(new RegExp(`LEFT JOIN "${table}"`, 'g')), table).toHaveLength(1);
+      expect(sql, table).toContain(`"${table}"."device_id" = "devices"."id"`);
+      expect(sql, table).toContain(`"${table}"."org_id" = "devices"."org_id"`);
+    }
+    expect(sql).toContain('"device_oem_policy_side"."gates_fingerprint" = ');
+  });
+
+  it('a condition reads nothing itself: it tests a column of the shared read, and is never NULL', () => {
     for (const [field, operator, value] of [
       ['oemUpdate.state', 'equals', 'failing'], ['oemUpdate.state', 'notEquals', 'up_to_date'],
       ['oemUpdate.state', 'in', ['overdue', 'failing']], ['oemUpdate.state', 'notIn', ['not_managed']],
@@ -119,11 +136,12 @@ describe('oemUpdate projection', () => {
       ['oemUpdate.lastSuccessAt', 'isNull', undefined], ['oemUpdate.lastAttemptAt', 'notWithinLast', { amount: 2, unit: 'weeks' }],
     ] as const) {
       const { sql } = compileLeaf(field, operator, value);
+      const column = field.split('.')[1]!.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
       const name = `${field} ${operator}`;
-      expect(sql, name).toMatch(/^EXISTS \(SELECT 1 FROM "devices" list_oem_d /);
-      expect(sql, name).toContain('WHERE list_oem_d.id = "devices"."id" AND ');
-      expect(sql, name).not.toContain(OEM_UPDATE_PROJECTION_ALIAS);
-      expect(sql.match(/EXISTS/g), name).toHaveLength(1);
+      expect(sql, name).toMatch(operator === 'isNull'
+        ? new RegExp(`^\\(list_filter_oem_update\\.${column} IS NULL\\)$`)
+        : new RegExp(`^\\(\\(list_filter_oem_update\\.${column} .*\\) IS TRUE\\)$`));
+      expect(sql, name).not.toMatch(/SELECT|EXISTS|"/);
     }
     // Values are bound, never written into the statement.
     expect(compileLeaf('oemUpdate.state', 'in', ['overdue', 'failing']).params).toEqual(expect.arrayContaining(['overdue', 'failing']));

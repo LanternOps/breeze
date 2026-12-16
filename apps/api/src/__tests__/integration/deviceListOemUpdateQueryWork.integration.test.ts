@@ -196,6 +196,21 @@ const FILTERS: Array<[string, string, unknown]> = [
   ['oemUpdate.lastSuccessAt', 'isNull', undefined],
 ];
 
+const CONDITIONS = 20;
+/** By field, the `i`th condition that holds for most seeded devices (AND) or for none (OR). */
+const MANY: Record<string, (operator: 'AND' | 'OR', i: number) => { operator: string; value?: unknown }> = {
+  'oemUpdate.state': (operator) => ({ operator: operator === 'AND' ? 'notEquals' : 'equals', value: 'not_managed' }),
+  'oemUpdate.lane': (operator) => ({ operator: operator === 'AND' ? 'isNotNull' : 'isNull' }),
+  'oemUpdate.lastAttemptAt': (operator, i) => ({ operator: operator === 'AND' ? 'before' : 'after', value: `2099-01-${String(i + 1).padStart(2, '0')}` }),
+  'oemUpdate.lastSuccessAt': (operator, i) => ({ operator: operator === 'AND' ? 'before' : 'after', value: `2099-01-${String(i + 1).padStart(2, '0')}` }),
+};
+const manyConditions = (operator: 'AND' | 'OR', fields: readonly string[], n: number) => ({
+  filter: { operator, conditions: Array.from({ length: n }, (_, i) => {
+    const field = fields[i % fields.length]!;
+    return { field, ...MANY[field]!(operator, i) };
+  }) },
+});
+
 describe('POST /devices/query: the work of an oemUpdate sort and filter', () => {
   runDb('a sort reads each matching device\'s rows at most once, and the projection for the page only', async () => {
     const { f } = await seed();
@@ -230,6 +245,32 @@ describe('POST /devices/query: the work of an oemUpdate sort and filter', () => 
         misses.push(...over(`${name} count ${table} rows`, rowsRead(count, table), ALL));
         misses.push(...over(`${name} page ${table} scans`, scansOf(page, table), ALL + PAGE_SIZE));
         misses.push(...over(`${name} page ${table} rows`, rowsRead(page, table), ALL + PAGE_SIZE));
+      }
+    }
+    expect(misses).toEqual([]);
+  }, 120_000);
+
+  runDb('20 conditions read each device\'s rows as often as one condition does', async () => {
+    const { f } = await seed();
+    const misses: string[] = [];
+    for (const operator of ['AND', 'OR'] as const) {
+      for (const fields of [...Object.keys(MANY).map((field) => [field]), Object.keys(MANY)]) {
+        const few = await listPlans(f, manyConditions(operator, fields, fields.length));
+        const { result, page, count } = await listPlans(f, manyConditions(operator, fields, CONDITIONS));
+        const name = `${operator} ${fields.join()}`;
+        // More conditions of the same kinds match the same devices: most of them (AND) or none (OR), so every one is evaluated.
+        expect({ name, total: result.pagination.total }).toEqual({ name, total: few.result.pagination.total });
+        if (operator === 'AND') expect(result.pagination.total, name).toBeGreaterThanOrEqual(ALL / 2);
+        else expect(result.pagination.total, name).toBe(0);
+        const datesOnly = fields.every((field) => field.endsWith('At'));
+        if (datesOnly) misses.push(...over(`${name} count ${SIDE} scans`, scansOf(count, SIDE), 0));
+        for (const table of datesOnly ? [STATUS] : [STATUS, SIDE]) {
+          expect(scansOf(count, table), `${name} ${table}`).toBeGreaterThan(0);
+          misses.push(...over(`${name} count ${table} scans`, scansOf(count, table), ALL));
+          misses.push(...over(`${name} count ${table} rows`, rowsRead(count, table), ALL));
+          misses.push(...over(`${name} page ${table} scans`, scansOf(page, table), ALL + PAGE_SIZE));
+          misses.push(...over(`${name} page ${table} rows`, rowsRead(page, table), ALL + PAGE_SIZE));
+        }
       }
     }
     expect(misses).toEqual([]);

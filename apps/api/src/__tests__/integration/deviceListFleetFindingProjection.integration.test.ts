@@ -243,6 +243,53 @@ describe('POST /devices/query: fleetFinding projection', () => {
     expect(moved.values[s.a1]).toEqual({ member: false, sourceKind: null, firstSeenAt: null, lastSeenAt: null });
   });
 
+  // Moving a device re-tenants its member rows, which the finding's own pin then
+  // leaves out. This is the other pin: a member row still in the finding's
+  // organization does not count for a device in another one.
+  runDb('a member row left in the finding\'s organization is no membership for a device of another one', async () => {
+    const f = await seedTwoPartners();
+    const s = await seedFinding(f);
+    await getTestDb().update(devices).set({ orgId: f.p1.orgB, siteId: f.p1.siteB1 }).where(eq(devices.id, s.a1));
+    await getTestDb().update(fleetFindingDevices).set({ orgId: f.p1.orgA }).where(eq(fleetFindingDevices.deviceId, s.a1));
+    const left = await getTestDb().select({ orgId: fleetFindingDevices.orgId }).from(fleetFindingDevices).where(eq(fleetFindingDevices.deviceId, s.a1));
+    expect(left).toEqual([{ orgId: f.p1.orgA }]);
+    const partner = await partnerCaller(f.p1.id);
+
+    expect((await listMembers(partner, s.findingA)).map((m) => m.deviceId)).toEqual([s.a2, s.a3]);
+    const source = await page(partner, { include: include(s.findingA), filter: where({ field: 'fleetFinding.sourceKind', operator: 'equals', value: 'log_correlation' }) });
+    expect({ ids: source.ids, total: source.total }).toEqual({ ids: [], total: 0 });
+    const sorted = await page(partner, { include: include(s.findingA), sort: { key: 'fleetFinding.lastSeenAt', dir: 'asc' } });
+    expect(sorted.ids.slice(0, 2)).toEqual([s.a3, s.a2]);
+    expect(sorted.values[s.a1]).toEqual({ member: false, sourceKind: null, firstSeenAt: null, lastSeenAt: null });
+  });
+
+  runDb('several conditions on the finding, with AND and OR and beside other fields, list what each says', async () => {
+    const f = await seedTwoPartners();
+    const s = await seedFinding(f);
+    // a1 leaves the finding's organization: from here on it is no member, whatever else a filter says.
+    await getTestDb().update(devices).set({ orgId: f.p1.orgB, siteId: f.p1.siteB1 }).where(eq(devices.id, s.a1));
+    const partner = await partnerCaller(f.p1.id);
+    const notMember = { ...isMember, value: false };
+    const source = (...value: string[]) => ({ field: 'fleetFinding.sourceKind', operator: 'in', value });
+    const host = (value: string) => ({ field: 'hostname', operator: 'equals', value });
+    const or = (...conditions: unknown[]) => ({ operator: 'OR', conditions });
+    const cases: Array<[string, unknown, string[]]> = [
+      ['AND of both fields', where(isMember, source('device_reliability', 'log_correlation')), [s.a2]],
+      ['AND that contradicts itself', where(isMember, notMember), []],
+      ['a source and not a member', where(notMember, source('device_reliability')), []],
+      ['OR of both fields', or(source('metric_anomaly_episode'), isMember), [s.a2, s.a3]],
+      ['OR of a member and a non-member', or(isMember, notMember), [s.a1, s.a2, s.a3, s.b1, s.n1]],
+      ['OR with a field of the device', or(source('device_reliability'), host('ff-n1')), [s.a2, s.n1]],
+      ['AND with a field of the device', where(notMember, host('ff-a1')), [s.a1]],
+      ['an AND inside an OR', or(where(isMember, host('ff-a3')), where(notMember, host('ff-b1'))), [s.a3, s.b1]],
+      ['an OR inside an AND', where(or(source('device_reliability'), source('metric_anomaly_episode')), { ...isMember, operator: 'notEquals', value: false }, or(host('ff-a3'), host('ff-a1'))), [s.a3]],
+    ];
+    for (const [name, filter, ids] of cases) {
+      const result = await page(partner, { include: include(s.findingA), filter, sort: { key: 'hostname', dir: 'asc' } });
+      expect({ name, ids: new Set(result.ids), total: result.total }).toEqual({ name, ids: new Set(ids), total: ids.length });
+    }
+  });
+
   runDb('parity with the drawer\'s members for partner, organization and site-restricted callers', async () => {
     const f = await seedTwoPartners();
     const s = await seedFinding(f);

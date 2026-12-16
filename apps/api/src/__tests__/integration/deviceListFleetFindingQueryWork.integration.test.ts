@@ -85,16 +85,31 @@ function scansOf(plan: PlanNode, table: string): number {
     .reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
 }
 
+/** How many reads of the finding's whole member list the plan made: its scans that returned every member's row. */
+function filterScans(plan: PlanNode): number {
+  return nodesOf(plan)
+    .filter((node) => node['Relation Name'] === 'fleet_finding_devices' && node['Actual Rows'] === MEMBERS)
+    .reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
+}
+
+/** Every plan node's rows (emitted and removed) times its loops. */
+function planWork(plan: PlanNode): number {
+  return Math.round(nodesOf(plan).reduce((sum, node) => sum + ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)
+    + (node['Rows Removed by Index Recheck'] ?? 0)) * (node['Actual Loops'] ?? 0), 0));
+}
+
 /**
- * The plan tests a device against a hash table of the member rows, built once:
- * a subplan that reads `fleet_finding_devices` and that an expression names as
- * `hashed <its name>` (EXPLAIN writes it so in the parent's condition).
+ * The plan reads the member list into one value, once, that each device then
+ * looks its own key up in: one InitPlan that reads `fleet_finding_devices` and
+ * no device (an InitPlan around it, the count of the devices, reads both), ran
+ * once and returned one row.
  */
-function hashesMembers(plan: PlanNode): boolean {
-  const text = JSON.stringify(plan);
-  return nodesOf(plan).some((node) => !!node['Subplan Name']
-    && nodesOf(node).some((inner) => inner['Relation Name'] === 'fleet_finding_devices')
-    && text.includes(`hashed ${node['Subplan Name']}`));
+function readsMembersOnce(plan: PlanNode): boolean {
+  const reads = nodesOf(plan).filter((node) => {
+    const tables = nodesOf(node).map((inner) => inner['Relation Name']);
+    return /^InitPlan/.test(node['Subplan Name'] ?? '') && tables.includes('fleet_finding_devices') && !tables.includes('devices');
+  });
+  return reads.length === 1 && reads[0]!['Actual Loops'] === 1 && reads[0]!['Actual Rows'] === 1;
 }
 
 async function explain(statement: Captured): Promise<PlanNode> {
@@ -179,6 +194,32 @@ async function listPlans(f: TwoPartners, findingId: string, request: Record<stri
 const filter = (field: string, operator: string, value?: unknown) =>
   ({ filter: { operator: 'AND', conditions: [{ field, operator, value }] } });
 
+const CONDITIONS = 20;
+type Leaf = { field: string; operator: string; value: unknown };
+const member = (): Leaf => ({ field: 'fleetFinding.member', operator: 'equals', value: true });
+const group = (operator: 'AND' | 'OR', conditions: unknown[]) => ({ operator, conditions });
+
+/**
+ * A filter of one condition, and one of CONDITIONS conditions that matches the
+ * same devices and is evaluated to its last condition for some: an AND of
+ * conditions every member meets, an OR of conditions no other device meets.
+ * `[name, total, few, many]`.
+ */
+function manyConditions(): Array<[string, number, Record<string, unknown>, Record<string, unknown>]> {
+  const anyKind = (i: number): Leaf => ({ field: 'fleetFinding.sourceKind', operator: 'in', value: ['log_correlation', 'device_reliability', `none-${i}`] });
+  const noKind = (i: number): Leaf => ({ field: 'fleetFinding.sourceKind', operator: 'equals', value: `none-${i}` });
+  const of = (n: number, leaf: (i: number) => Leaf) => Array.from({ length: n }, (_, i) => leaf(i));
+  const mixed = (n: number, kind: (i: number) => Leaf) => of(n, (i) => (i % 2 === 0 ? member() : kind(i)));
+  const one = { filter: group('AND', [member()]) };
+  return [
+    ['AND of member', MEMBERS, one, { filter: group('AND', of(CONDITIONS, member)) }],
+    ['AND of sourceKind', MEMBERS, { filter: group('AND', [anyKind(0)]) }, { filter: group('AND', of(CONDITIONS, anyKind)) }],
+    ['AND of both', MEMBERS, one, { filter: group('AND', mixed(CONDITIONS, anyKind)) }],
+    ['OR of both', MEMBERS, one, { filter: group('OR', mixed(CONDITIONS, noKind)) }],
+    ['AND of ORs', MEMBERS, one, { filter: group('AND', [group('OR', mixed(CONDITIONS / 2, noKind)), group('OR', mixed(CONDITIONS / 2, noKind))]) }],
+  ];
+}
+
 /** `name: n`, when `n` is over its bound; the tests expect the list of these to be empty. */
 const over = (name: string, n: number, bound: number): string[] => (n <= bound ? [] : [`${name}: ${n} > ${bound}`]);
 
@@ -186,6 +227,8 @@ const ROWS_OF_FINDING = MEMBERS;
 /** One set-based read of the finding's rows per statement, plus at most one keyed lookup per page row. */
 const PAGE_SCANS = 2 + PAGE_SIZE;
 const COUNT_SCANS = 2;
+/** A few plan rows per device. A pass over the member list for each would be MEMBERS of them. */
+const WORK_BOUND = (MEMBERS / 4) * DEVICES;
 
 describe('POST /devices/query: the work of a fleetFinding sort and filter', () => {
   runDb('a sort reads the finding\'s member rows once, and the projection for the page only', async () => {
@@ -222,14 +265,49 @@ describe('POST /devices/query: the work of a fleetFinding sort and filter', () =
         const { result, page, count } = await listPlans(f, findingId, { ...filter(field, operator, value), ...(sort ? { sort } : {}) });
         expect({ label, total: result.pagination.total }).toEqual({ label, total });
         misses.push(...over(`${label} count scans`, scansOf(count, 'fleet_finding_devices'), COUNT_SCANS));
-        // A probe of a hash table per device, not a scan of the member list per device.
-        if (!hashesMembers(count)) misses.push(`${label} count: no hashed member set`);
+        // A lookup in the list read once per device, not a pass over the member list per device.
+        if (!readsMembersOnce(count)) misses.push(`${label} count: the member list is not read once into one value`);
+        misses.push(...over(`${label} count work`, planWork(count), WORK_BOUND));
         misses.push(...over(`${label} count rows`, rowsRead(count, 'fleet_finding_devices'), 2 * ROWS_OF_FINDING));
         misses.push(...over(`${label} page scans`, scansOf(page, 'fleet_finding_devices'), PAGE_SCANS + COUNT_SCANS));
         misses.push(...over(`${label} page rows`, rowsRead(page, 'fleet_finding_devices'), 3 * ROWS_OF_FINDING + PAGE_SIZE));
       }
     }
     expect(misses).toEqual([]);
+  }, 120_000);
+
+  runDb('20 conditions read the finding\'s member rows as often as one condition does', async () => {
+    const { f, findingId } = await seed();
+    const misses: string[] = [];
+    for (const [name, total, few, many] of manyConditions()) {
+      const requests = [few, many].map((request) => ({ ...request, sort: { key: 'hostname', dir: 'asc' } }));
+      const [one, twenty] = [await listPlans(f, findingId, requests[0]!), await listPlans(f, findingId, requests[1]!)];
+      expect({ name, totals: [one.result.pagination.total, twenty.result.pagination.total] }).toEqual({ name, totals: [total, total] });
+      for (const kind of ['page', 'count'] as const) {
+        const label = `${name} ${kind}`;
+        // The filter does read the member rows, and all of its conditions read them in that one scan.
+        expect(filterScans(one[kind]), label).toBe(1);
+        misses.push(...over(`${label} filter scans`, filterScans(twenty[kind]), 1));
+        misses.push(...over(`${label} scans`, scansOf(twenty[kind], 'fleet_finding_devices'), scansOf(one[kind], 'fleet_finding_devices')));
+        misses.push(...over(`${label} rows`, rowsRead(twenty[kind], 'fleet_finding_devices'), rowsRead(one[kind], 'fleet_finding_devices')));
+        misses.push(...over(`${label} finding scans`, scansOf(twenty[kind], 'fleet_findings'), scansOf(one[kind], 'fleet_findings')));
+        misses.push(...over(`${label} work`, planWork(twenty[kind]), planWork(one[kind])));
+      }
+    }
+    expect(misses).toEqual([]);
+  }, 120_000);
+
+  // Control: conditions that each read the member rows for themselves are
+  // reported by the counters the test above compares, once per condition.
+  runDb('the counters report a read per condition', async () => {
+    const { f, findingId } = await seed();
+    const member = (kind: string) => sql`coalesce((d.id, d.org_id) IN (SELECT ffd.device_id, ffd.org_id
+      FROM fleet_finding_devices ffd JOIN fleet_findings ff ON ff.id = ffd.finding_id AND ff.org_id = ffd.org_id
+     WHERE ffd.finding_id = ${findingId}::uuid AND ffd.source_kind <> ${kind}), false)`;
+    const { plans } = await withDbAccessContext(partner(f).context, () => plansOf(() => db.execute(sql`
+      SELECT count(*) AS control FROM devices d WHERE ${sql.join(Array.from({ length: CONDITIONS }, (_, i) => member(`none-${i}`)), sql` AND `)}`), /AS control/));
+    expect(filterScans(plans[0]!)).toBe(CONDITIONS);
+    expect(rowsRead(plans[0]!, 'fleet_finding_devices')).toBeGreaterThanOrEqual(CONDITIONS * MEMBERS);
   }, 120_000);
 
   // Control: on a statement that looks the member row up once per device, the

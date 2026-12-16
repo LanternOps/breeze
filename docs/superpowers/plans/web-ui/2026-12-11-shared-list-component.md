@@ -1628,7 +1628,7 @@ table. Order and treatment (amended 2026-12-12, #13867):
    states it).
 
    **As built (API, #13868).** Projection `oemUpdate`, no request args (`{}`, strict). Parsing the
-   args reads the clock and the vendor update gates once, so the lateral, every filter leaf and the
+   args reads the clock and the vendor update gates once, so the lateral, the filter and the
    sort value of one request evaluate the state at the same instant.
    `projections.oemUpdate` (`DeviceListOemUpdateProjection`): `state`, `lane`, `lastOutcome`,
    `lastAttemptAt`, `lastSuccessAt`, `rebootPendingSince`, `scheduleNotHandedBack` (what
@@ -1641,8 +1641,9 @@ table. Order and treatment (amended 2026-12-12, #13867):
    pinned to the listed device and `org_id = devices.org_id`; with the flag off the policy side
    never joins. Sort keys (all `candidateSortKeys`, one join of the matching devices to the two
    rows): `oemUpdate.state` (the fleet tab's state order), `oemUpdate.lane`,
-   `oemUpdate.lastAttemptAt`, `oemUpdate.lastSuccessAt`; blanks last. Filter fields, each one
-   `EXISTS` correlated on the listed device: `oemUpdate.state` (`equals`, `notEquals`, `in`,
+   `oemUpdate.lastAttemptAt`, `oemUpdate.lastSuccessAt`; blanks last. Filter fields, which
+   share one read of the listed device's two rows however many conditions test them (`filterRead`;
+   conditions on the dates alone do not read the policy side): `oemUpdate.state` (`equals`, `notEquals`, `in`,
    `notIn`; device-reported), `oemUpdate.lane` (those plus `isNull`, `isNotNull`;
    device-reported), `oemUpdate.lastAttemptAt` (date operators; **not** device-reported: the
    server stamps it when it sends a run), `oemUpdate.lastSuccessAt` (date operators;
@@ -1709,7 +1710,8 @@ table. Order and treatment (amended 2026-12-12, #13867):
    `managementPosture.detected` and `managementPosture.scannedAt`, both `deviceReported` (the agent sends
    the scan and its `collectedAt`). Shared types in `types/deviceListManagementPosture.ts`. Deviation from
    the W6a table: the projection reads no other table, only the listed row's own `devices.management_posture`
-   (each value is an expression on that row, flattened into the scan of `devices`), so it needs no
+   (each value is an expression on that row, flattened into the scan of `devices`; a filter's conditions
+   share one read of the stored scan per device, `filterRead`), so it needs no
    tenancy table of its own and no `verifyArgs`; the read permission is the drill-down's, `devices:read`,
    which `POST /devices/query` already requires. The page's preset is `managementPosture.detected equals
    true` with `scope.orgIds` the drill-down's organization; parity with
@@ -1742,11 +1744,10 @@ table. Order and treatment (amended 2026-12-12, #13867):
    - **Sort keys** (`DEVICE_LIST_PROJECTION_SORT_KEYS`): `fleetFinding.lastSeenAt` (the drawer's
      order, desc), `fleetFinding.firstSeenAt` (timestamp), `fleetFinding.sourceKind` (text), all
      `candidateSortKeys`; non-members sort last both ways.
-   - **Query shape.** Filters and sort values read the finding's member rows once per statement as
-     an uncorrelated subquery: for the filters `coalesce((devices.id, devices.org_id) IN (…), false)`,
-     which Postgres keeps a hashed SubPlan (built once, probed per device; inside `coalesce` it is
-     never pulled up into a join); for the sort values an InitPlan `jsonb` map from `device/org` key
-     to value. A correlated `EXISTS`, and a join to an `OFFSET 0` subquery, were both planned as one
+   - **Query shape.** A filter and a sort value each read the finding's member rows once per statement
+     as an uncorrelated subquery: an InitPlan `jsonb` map from `device/org` key to value. Both filter
+     fields test one lookup in that map (`filterRead`, `sharedRead`), so a filter reads the member rows
+     once however many conditions it has. A correlated `EXISTS`, and a join to an `OFFSET 0` subquery, were both planned as one
      lookup per matching device on the test stack (`deviceListFleetFindingQueryWork.integration.test.ts`
      red on both). The lateral runs for the page's rows only, one keyed lookup each.
    - **Population vs. `GET /fleet/findings/:id`.** The drawer's endpoint lists Quick Support and
