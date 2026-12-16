@@ -2889,7 +2889,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				return out.writerStillActive
 			case out.endRun != nil:
 				if seed != nil && seedBudgetStop(out.endRun) {
-					seed.pending(file.snapshotPath)
+					seed.pending(file)
 					return nil
 				}
 				return out.endRun
@@ -2904,7 +2904,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					if err := seed.add(SnapshotFile{SourcePath: file.sourcePath, OriginalPath: file.originalPath}, true); err != nil {
 						return err
 					}
-					seed.pending(file.snapshotPath)
+					seed.pending(file)
 				}
 				if len(errs) < maxUploadFailureDetails {
 					errs = append(errs, fmt.Errorf("failed to upload %s: %w", file.sourcePath, out.err))
@@ -3120,13 +3120,18 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 	if seed != nil && err == nil {
 		drainUploads()
+		// Retire the last file window before metadata lookahead can
+		// charge any of its keys against the publish reserve.
+		if decisions.planner != nil {
+			decisions.planner.PrepareUploads(nil)
+		}
 		if seed.stop != nil {
 			if seed.committed == 0 {
 				return nil, seed.stop
 			}
 			if err := decisions.each(ctx, func(i uint64, d fileDecision) error {
 				if i >= uint64(next) {
-					seed.pending(d.file.snapshotPath)
+					seed.pending(d.file)
 				}
 				return nil
 			}); err != nil {

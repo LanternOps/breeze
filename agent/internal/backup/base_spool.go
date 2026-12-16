@@ -28,10 +28,11 @@ import (
 // private manifest-reads slot under the helper's staging directory), never
 // by pathname inside the workspace.
 type baseSpoolOptions struct {
-	checkpoint bool
-	dir        *extsort.Dir
-	budget     int
-	hash       func(string) uint64
+	ordinaryFallback *bool // set only for the first slice without an open series
+	checkpoint       bool
+	dir              *extsort.Dir
+	budget           int
+	hash             func(string) uint64
 }
 
 type baseSpool struct {
@@ -270,9 +271,20 @@ const baseFallbackIndexFailed = "base_index_failed"
 func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider, id, identity string, att *BaseAttestation) (*baseSpool, string, error) {
 	b := o.builder()
 	download := &baseDownload{BackupProvider: p}
+	var openedRoot, ordinaryLayoutMismatch bool
 	candidate, why, err := readServerOwnedBase(ctx, download, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
-		return o.decodeBase(src, b, true)
+		openedRoot = true
+		decoded, decodeErr := o.decodeBase(src, b, true)
+		if o.ordinaryFallback != nil && decodeErr == nil {
+			ordinaryLayoutMismatch = decoded.ID == id && decoded.BackupIdentity != identity && decoded.CoverageKind == ""
+		}
+		return decoded, decodeErr
 	})
+	// Only a missing root permits fallback. A missing segment could
+	// belong to a checkpoint that we never finished decoding.
+	if o.ordinaryFallback != nil {
+		*o.ordinaryFallback = (!openedRoot && errors.Is(err, providers.ErrObjectNotFound)) || (err == nil && ordinaryLayoutMismatch)
+	}
 	// keep cannot return an error through the manifest visitor. An unusable
 	// index still permits a full backup, just as in legacy mode.
 	if b.err != nil {

@@ -657,6 +657,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		stream.workspace, selectionErr = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
 		if selectionErr == nil {
 			selectionErr = stream.prepare(runCtx, m)
+			if stream.dropSeed && seedDir != nil {
+				m.retireSeed(seedDir)
+				seedDir = nil
+			}
 		}
 		if err := runCtx.Err(); err != nil {
 			selectionErr = err
@@ -892,7 +896,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// Probing writes to the reservation. Journal adoption and the writer
 	// fence must have settled before the first probe.
 	var seed *SeedBlock
-	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+	if seedDir != nil {
 		seed, err = m.prepareSeed(runCtx, job, seedDir)
 		if err != nil {
 			if runCtx.Err() != nil {
@@ -2155,10 +2159,13 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 	// Use the same volume spelling as the streaming walk, even when the
 	// configured drive letter differs in case from the VSS volume map.
 	var joinRoots []string
-	if req.coverage != nil {
+	if req.coverage != nil || req.checkpoint != nil {
 		joinRoots = make([]string, len(roots))
 		for i, root := range roots {
 			joinRoots[i] = livePathForVSS(root, req.shadows)
+			if req.checkpoint != nil {
+				req.checkpoint.liveRoots[fmt.Sprintf("path_%d", i)] = joinRoots[i]
+			}
 		}
 	}
 	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{

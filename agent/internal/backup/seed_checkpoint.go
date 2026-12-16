@@ -45,21 +45,27 @@ type SeedOutstanding struct {
 type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int64 }
 
 type seedCheckpoint struct {
-	state     *os.Root
-	entries   *extsort.Sorter
-	roots     []string
-	exclude   *excludeMatcher
-	outcomes  seedOutcomes
-	coverage  SeedCoverage
-	committed int
-	stop      error
+	state       *os.Root
+	entries     *extsort.Sorter
+	roots       []string
+	liveRoots   map[string]string
+	pendingSeen map[string]struct{}
+	exclude     *excludeMatcher
+	outcomes    seedOutcomes
+	coverage    SeedCoverage
+	committed   int
+	stop        error
 }
 
 func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {
 	c := &seedCheckpoint{entries: dir.New(joinSortBudget(budget), checkpointLess), roots: roots, exclude: newExcludeMatcher(excludes)}
 	c.coverage = SeedCoverage{RootViews: map[string]string{}, PendingRoots: []string{}, UnknownSubtrees: []string{}, Outstanding: []SeedOutstanding{}}
-	for i := range roots {
-		c.coverage.RootViews[fmt.Sprintf("path_%d", i)] = "shadow"
+	c.pendingSeen = make(map[string]struct{})
+	c.liveRoots = make(map[string]string, len(roots))
+	for i, root := range roots {
+		label := fmt.Sprintf("path_%d", i)
+		c.coverage.RootViews[label] = "shadow"
+		c.liveRoots[label] = root
 	}
 	return c
 }
@@ -137,7 +143,11 @@ func (c *seedCheckpoint) excluded(key, label string) bool {
 		}
 		rel = filepath.ToSlash(rel)
 		for rel != "." && !c.exclude.matches(rel) {
-			rel = path.Dir(rel)
+			parent := path.Dir(rel)
+			if parent == rel {
+				return false
+			}
+			rel = parent
 		}
 		if rel == "." {
 			return false
@@ -172,7 +182,7 @@ func (c *seedCheckpoint) junctions(old, current []SnapshotJunction) []SnapshotJu
 	return out
 }
 
-func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot, slice *sdTable, sink *manifestSink, result *streamResult) error {
+func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot, slice *sdTable, sink *manifestSink, result *streamResult) (err error) {
 	var prior Snapshot
 	if base != nil {
 		if !base.checkpoint || base.metadata == nil {
@@ -232,6 +242,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	// Pull just one base row ahead. Drain every ordinal, including duplicates
 	// and entries that ordinary incremental dedupe would omit as tainted.
 	var readErr error
+	var tainted bool
 	next, stop := iter.Pull(func(yield func(SnapshotFile) bool) {
 		if base == nil {
 			return
@@ -247,6 +258,13 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			if n >= base.count {
 				return errInvalidWalkRecord
 			}
+			// Filter before matching so even a run of excluded duplicates
+			// cannot hide a new entry or suppress its incomplete record.
+			if c.excluded(journalEntryKey(f), f.SeedRoot) {
+				c.outcomes.DroppedByFilter++
+				return nil
+			}
+			tainted = base.tainted.has(n)
 			if !yield(f) {
 				return errBackupStopped
 			}
@@ -258,12 +276,9 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	var replaced string
 	advance := func() error {
 		key := journalEntryKey(held)
-		switch {
-		case c.excluded(key, held.SeedRoot):
-			c.outcomes.DroppedByFilter++
-		case key == replaced && replaced != "":
+		if key == replaced && replaced != "" {
 			c.outcomes.Replaced++
-		default:
+		} else {
 			if err := emit(held, true); err != nil {
 				return err
 			}
@@ -281,7 +296,14 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		}
 		failures = 0
 	}
-	err := c.entries.Drain(func(raw []byte) error {
+	var cleanMatch func(string) (*SnapshotFile, error)
+	var finishMatch func(*error)
+	defer func() {
+		if finishMatch != nil {
+			finishMatch(&err)
+		}
+	}()
+	err = c.entries.Drain(func(raw []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
@@ -302,7 +324,24 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		if readErr != nil {
 			return readErr
 		}
+		// Coverage skips tainted objects. Carry them if necessary, but
+		// never let one suppress a retry, even a volatile upload.
 		match := ok && journalEntryKey(held) == key
+		if match && tainted && (failed != 0 || f.Volatile || f.Placeholder) {
+			// Object order can put a tainted duplicate before a clean one.
+			// Open a coverage cursor only on this rare path, keeping the
+			// carry cursor intact even for arbitrarily large groups.
+			if cleanMatch == nil {
+				coverage := *base
+				coverage.excluded = c.excluded
+				cleanMatch, finishMatch = orderedMatch(ctx, coverage.Drain, journalEntryKey)
+			}
+			clean, err := cleanMatch(key)
+			if err != nil {
+				return err
+			}
+			match = clean != nil
+		}
 		if failed != 0 {
 			if !match && replaced != key {
 				failures++
@@ -336,20 +375,36 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	return nil
 }
 
-func (c *seedCheckpoint) pending(name string) {
+func (c *seedCheckpoint) liveDirectory(name string) string {
+	label, rel, _ := strings.Cut(name, "/")
+	root := c.liveRoots[label]
+	if root == "" || rel != "" && !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return ""
+	}
+	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
+func (c *seedCheckpoint) pending(file backupFile) {
 	if c.coverage.PendingRootsTruncated {
 		return
 	}
-	dir := path.Dir(filepath.ToSlash(name))
+	dir := path.Dir(filepath.ToSlash(file.snapshotPath))
 	parts := strings.SplitN(dir, "/", 4)
-	dir = strings.Join(parts[:min(3, len(parts))], "/")
-	if slices.Contains(c.coverage.PendingRoots, dir) {
+	dir = c.liveDirectory(strings.Join(parts[:min(3, len(parts))], "/"))
+	if dir == "" {
+		return
+	}
+	if dir == journalLookupKey(file) { // A single-file root has no directory label of its own.
+		dir = filepath.Dir(dir)
+	}
+	if _, seen := c.pendingSeen[dir]; seen {
 		return
 	}
 	if len(c.coverage.PendingRoots) == coverageSampleLimit {
 		c.coverage.PendingRootsTruncated = true
 		return
 	}
+	c.pendingSeen[dir] = struct{}{}
 	c.coverage.PendingRoots = append(c.coverage.PendingRoots, dir)
 }
 

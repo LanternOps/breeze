@@ -90,7 +90,11 @@ func (c *seedCheckpoint) unknown(dir *os.Root) (err error) {
 		} else if err != nil {
 			return err
 		}
-		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, item.Path)
+		live := c.liveDirectory(item.Path)
+		if live == "" {
+			return fmt.Errorf("invalid skipped inventory path %q", item.Path)
+		}
+		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, live)
 	}
 	return nil
 }

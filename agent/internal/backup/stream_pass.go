@@ -405,6 +405,13 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 			d.kind = slotContentless
 		case w.resumed.has(group) && (p.seed == nil || line != nil && s.seedReceiptMatches(f, *line)):
 			d.kind = slotResumed
+			if p.seed == nil && line != nil && (line.SeedRoot != "" || line.CapturedLive) {
+				// A seed receipt can outlive the series. Keep its capture
+				// metadata out of an ordinary manifest.
+				receipt := *line
+				receipt.SeedRoot, receipt.CapturedLive = "", false
+				d.journal = &receipt
+			}
 		default:
 			if lookup != nil && p.seed == nil {
 				var err error
@@ -442,6 +449,7 @@ func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, Res
 
 // streamRun owns resources through command serialization.
 type streamRun struct {
+	dropSeed     bool
 	seed         *seedCheckpoint
 	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records
 	source       func(*walkSink) error            // synthetic walk for the whole-run memory gate
@@ -512,11 +520,14 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
 					return errors.New("base_unavailable: inconsistent seed base attestation")
 				}
 				opts.checkpoint = true
+				if block.SeriesID == nil {
+					opts.ordinaryFallback = &r.dropSeed
+				}
 				r.base, r.reason, err = opts.server(ctx, m.config.Provider, *block.BaseSnapshotID, m.runBackupIdentity(), m.config.BaseAttestation)
 				if err != nil {
 					return fmt.Errorf("base_unavailable: %w", err)
 				}
-				if r.base == nil {
+				if r.base == nil && !r.dropSeed {
 					return errors.New("base_unavailable: seed manifest missing or invalid")
 				}
 			} else if block.SliceKind == "seed" && block.Ordinal > 1 || block.BaseManifestSHA256 != nil || m.config.BaseSnapshotID != nil && *m.config.BaseSnapshotID != "" {
@@ -536,7 +547,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager) error {
 	}
 	// A fresh dispatch has no prior walk count. Use at least one row per
 	// configured root, then recheck with the exact walk before joining.
-	r.workspace.seedCoverage = m.config.Seed != nil && m.config.Seed.Block != nil
+	r.workspace.seedCoverage = !r.dropSeed && m.config.Seed != nil && m.config.Seed.Block != nil
 	return r.workspace.checkProjection(uint64(len(m.config.Paths)), count, size)
 }
 
