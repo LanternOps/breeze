@@ -20,6 +20,12 @@
  * - A filter is a condition on the device's report row. A device with no row
  *   satisfies it exactly when the never-reported defaults do, so each reduces
  *   to one `EXISTS` or `NOT EXISTS`.
+ * - A filter on a value made from the report's JSON lists (encryption method,
+ *   password compliance, account counts) tests one read of the row
+ *   (`filterRead`), made once per device however many conditions test it.
+ *
+ * Every read of a JSON list is bounded, the same way everywhere
+ * (`VOLUMES_READ`, `CHECKS_READ`, `ACCOUNTS_READ`).
  *
  * Every filter field is device-reported: the report, and the escrowed key, are
  * what the device's agent sent.
@@ -55,6 +61,8 @@ import {
 
 /** The alias of the projection's lateral join in the page statement. */
 export const SECURITY_STATUS_PROJECTION_ALIAS = 'list_proj_security_status';
+/** The alias of the read the filters on JSON lists share. */
+const SECURITY_STATUS_FILTER_ALIAS = 'list_filter_security_status';
 
 const argsSchema = z.object({}).strict().default({});
 
@@ -217,6 +225,35 @@ function onReport(value: (row: SecurityRow) => SQL, never: Value, comparison: Co
   return comparison.holds(never) ? sql`NOT EXISTS ${row(sql`(${matches}) IS NOT TRUE`)}` : sql`EXISTS ${row(sql`(${matches}) IS TRUE`)}`;
 }
 
+/** The values made from the report's JSON lists, by their column in the shared read. */
+const LIST_VALUES = {
+  encryption_method: (row: SecurityRow) => encryptionMethod(row),
+  compliant: passwordCompliant,
+  local_accounts: localAccounts,
+  admin_accounts: adminAccounts,
+} as const;
+
+/**
+ * The listed device's `LIST_VALUES`: one row per device, the defaults when it
+ * never reported, as in the page's lateral. `OFFSET 0` keeps it one read: the
+ * planner neither repeats an expression that several conditions test nor
+ * computes one that none does.
+ */
+function listValuesRead(): SQL {
+  const row = securityRow('sf');
+  const columns = Object.entries(LIST_VALUES).map(([name, value]) => sql`${value(row)} AS ${sql.raw(name)}`);
+  return sql`LEFT JOIN LATERAL (
+    SELECT ${sql.join(columns, sql`, `)}
+      FROM (SELECT 1) one
+      LEFT JOIN ${securityStatus} sf ON sf.device_id = ${devices.id} AND sf.org_id = ${devices.orgId}
+    OFFSET 0
+  ) ${sql.raw(SECURITY_STATUS_FILTER_ALIAS)} ON true`;
+}
+
+/** A condition on one of those values. */
+const onListValue = (name: keyof typeof LIST_VALUES, comparison: Comparison): SQL =>
+  sql`(${comparison.over(sql.raw(`${SECURITY_STATUS_FILTER_ALIAS}.${name}`))}) IS TRUE`;
+
 /** The posture fields: an offline device has one value whatever it reported. */
 function onPosture(field: 'status' | 'riskLevel', comparison: Comparison): SQL {
   const report = onReport((row) => onlinePosture(row)[field], NEVER_REPORTED_POSTURE[field], comparison);
@@ -278,6 +315,9 @@ function countComparison(field: string, operator: string, value: unknown): Compa
 /** Every field is device-reported. */
 const field = (compile: (operator: string, value: unknown) => SQL): DeviceListProjectionFilterField => ({ deviceReported: true, compile });
 
+/** A field that tests the shared read. */
+const listField = (compile: (operator: string, value: unknown) => SQL): DeviceListProjectionFilterField => ({ ...field(compile), sharedRead: true });
+
 const SECURITY_STATES = [...SECURITY_STATE_ORDER];
 const RISK_LEVELS = [...RISK_LEVEL_ORDER];
 const ENCRYPTION_STATES = [...ENCRYPTION_STATE_ORDER];
@@ -294,18 +334,18 @@ const filterFields: Record<string, DeviceListProjectionFilterField> = {
     onReport((row) => row.firewallEnabled, null, booleanComparison('securityStatus.firewallEnabled', operator, value, true))),
   'securityStatus.encryptionStatus': field((operator, value) =>
     onReport(encryptionState, 'unencrypted', textComparison('securityStatus.encryptionStatus', operator, value, ENCRYPTION_STATES))),
-  'securityStatus.encryptionMethod': field((operator, value) =>
-    onReport((row) => encryptionMethod(row), 'none', textComparison('securityStatus.encryptionMethod', operator, value))),
+  'securityStatus.encryptionMethod': listField((operator, value) =>
+    onListValue('encryption_method', textComparison('securityStatus.encryptionMethod', operator, value))),
   'securityStatus.recoveryKeyEscrowed': field((operator, value) => {
     const comparison = booleanComparison('securityStatus.recoveryKeyEscrowed', operator, value, false);
     const escrowed = sql`EXISTS (SELECT 1 FROM ${deviceRecoveryKeys} k
       WHERE k.device_id = ${devices.id} AND k.org_id = ${devices.orgId} AND k.status = 'active')`;
     return comparison.holds(true) ? escrowed : sql`NOT ${escrowed}`;
   }),
-  'securityStatus.passwordPolicyCompliant': field((operator, value) =>
-    onReport(passwordCompliant, false, booleanComparison('securityStatus.passwordPolicyCompliant', operator, value, false))),
-  'securityStatus.localAccounts': field((operator, value) => onReport(localAccounts, 0, countComparison('securityStatus.localAccounts', operator, value))),
-  'securityStatus.adminAccounts': field((operator, value) => onReport(adminAccounts, 0, countComparison('securityStatus.adminAccounts', operator, value))),
+  'securityStatus.passwordPolicyCompliant': listField((operator, value) =>
+    onListValue('compliant', booleanComparison('securityStatus.passwordPolicyCompliant', operator, value, false))),
+  'securityStatus.localAccounts': listField((operator, value) => onListValue('local_accounts', countComparison('securityStatus.localAccounts', operator, value))),
+  'securityStatus.adminAccounts': listField((operator, value) => onListValue('admin_accounts', countComparison('securityStatus.adminAccounts', operator, value))),
 };
 
 export const securityStatusProjection: DeviceListProjection = {
@@ -316,5 +356,6 @@ export const securityStatusProjection: DeviceListProjection = {
   empty: Object.freeze({ ...empty }),
   candidateSortKeys: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { value }]) => [key, value])),
   sortKeyTypes: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { type }]) => [key, type])),
+  filterRead: listValuesRead,
   filterFields,
 };

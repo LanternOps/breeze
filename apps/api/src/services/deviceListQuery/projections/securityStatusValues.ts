@@ -30,10 +30,25 @@ const DOUBLE_MAX = sql.raw('1.7976931348623157e308::numeric');
 const DOUBLE_TINY = sql.raw('5e-324::numeric');
 
 /**
- * The most volumes or checks a row carries: the first ones, in the report's
- * order. `passwordCompliant` and `encryptionMethod` still read the whole report.
+ * The most entries read of each JSON list of a report, the first ones in its
+ * order: every value made from a list (a row's, a sort's, a filter's) reads the
+ * same entries. A report's size is the device's choice; these are well above
+ * what the agent sends. It reports one volume per drive, and no checks today
+ * (the endpoints take them when a report has them). It lists every local or
+ * administrator account, but also reports the counts itself, which count in
+ * full, and the 64 KiB ingest takes of a summary holds about this many accounts
+ * in the agent's form.
  */
-export const MAX_LISTED = 100;
+export const VOLUMES_READ = 100;
+export const CHECKS_READ = 100;
+export const ACCOUNTS_READ = 1000;
+
+/**
+ * `list`, a jsonb array or NULL, cut to its first `n` entries. The path takes
+ * them by position, so the rest are never visited. (A LIMIT over
+ * `jsonb_array_elements` would not do: it builds every entry first.)
+ */
+const firstEntries = (list: SQL, n: number): SQL => sql`jsonb_path_query_array(${list}, ${sql.raw(`'$[0 to ${n - 1}]'`)})`;
 
 /** `toBoolean`. */
 const toBool = (j: SQL): SQL => sql`(CASE jsonb_typeof(${j})
@@ -136,7 +151,7 @@ export const encryptionState = (row: SecurityRow): SQL => {
 };
 
 const volumesOf = (row: SecurityRow): SQL =>
-  sql`(CASE WHEN jsonb_typeof(${row.encryptionDetails} -> 'volumes') = 'array' THEN ${row.encryptionDetails} -> 'volumes' END)`;
+  firstEntries(sql`(CASE WHEN jsonb_typeof(${row.encryptionDetails} -> 'volumes') = 'array' THEN ${row.encryptionDetails} -> 'volumes' END)`, VOLUMES_READ);
 const sourceOf = (row: SecurityRow): SQL => sql`lower(${toText(sql`${row.encryptionDetails} -> 'source'`)})`;
 
 /** `deriveEncryptionMethod`: the first protected volume's method for `lsblk`. `state` is the row's `encryptionState`. */
@@ -184,8 +199,7 @@ export const encryptionVolumes = (row: SecurityRow, os: SQL, state: SQL, reporte
         'status', CASE WHEN ${bitLocker} THEN ${bitLockerName(status, BITLOCKER_STATUSES, 'Unknown')} ELSE ${status} END,
         'percentEncrypted', ${toNumber(sql`v.volume -> 'percentEncrypted'`)}
       ) ORDER BY v.n)
-      FROM (SELECT l.volume, l.n FROM jsonb_array_elements(${volumesOf(row)}) WITH ORDINALITY l(volume, n)
-             WHERE jsonb_typeof(l.volume) = 'object' ORDER BY l.n LIMIT ${sql.raw(String(MAX_LISTED))}) v
+      FROM jsonb_array_elements(${volumesOf(row)}) WITH ORDINALITY v(volume, n) WHERE jsonb_typeof(v.volume) = 'object'
   ), jsonb_build_array(jsonb_build_object(
     'drive', CASE ${os}::text WHEN 'windows' THEN 'C:' WHEN 'macos' THEN 'Macintosh HD' ELSE '/dev/sda1' END,
     'encrypted', ${state} <> 'unencrypted',
@@ -199,7 +213,7 @@ export const encryptionVolumes = (row: SecurityRow, os: SQL, state: SQL, reporte
 // ---------------------------------------------------------------------------
 
 const reportedChecks = (row: SecurityRow): SQL =>
-  sql`(CASE WHEN jsonb_typeof(${row.passwordPolicySummary} -> 'checks') = 'array' THEN ${row.passwordPolicySummary} -> 'checks' END)`;
+  firstEntries(sql`(CASE WHEN jsonb_typeof(${row.passwordPolicySummary} -> 'checks') = 'array' THEN ${row.passwordPolicySummary} -> 'checks' END)`, CHECKS_READ);
 
 /** The thresholds the endpoint checks when the report lists no checks of its own, in its order. */
 export const THRESHOLD_CHECKS = [
@@ -253,8 +267,7 @@ export const passwordChecks = (row: SecurityRow): SQL => {
   return sql`coalesce((
     SELECT jsonb_agg(jsonb_build_object('rule', coalesce(${toText(sql`c.item -> 'rule'`)}, ${key}), 'key', ${key},
         'pass', coalesce(${toBool(sql`c.item -> 'pass'`)}, false)) || ${optional('current')} || ${optional('required')} ORDER BY c.n)
-      FROM (SELECT l.item, l.n FROM jsonb_array_elements(${reportedChecks(row)}) WITH ORDINALITY l(item, n)
-             WHERE jsonb_typeof(l.item) = 'object' ORDER BY l.n LIMIT ${sql.raw(String(MAX_LISTED))}) c
+      FROM jsonb_array_elements(${reportedChecks(row)}) WITH ORDINALITY c(item, n) WHERE jsonb_typeof(c.item) = 'object'
   ), jsonb_build_array(${fallback}))`;
 };
 
@@ -272,7 +285,7 @@ const accountCount = (row: SecurityRow, counts: readonly (readonly string[])[]):
   const summary = row.localAdminSummary;
   const list = sql`(CASE ${sql.join(ACCOUNT_LISTS.map((key) => sql`WHEN jsonb_typeof(${summary} -> ${key}::text) = 'array' THEN ${summary} -> ${key}::text`), sql` `)} END)`;
   const reported = sql.join(counts.map((keys) => round(toNumber(firstOf(summary, keys)))), sql`, `);
-  return sql`(SELECT greatest(count(*)::float8, ${reported}) FROM jsonb_array_elements(${list}) a(account) WHERE jsonb_typeof(a.account) = 'object')`;
+  return sql`(SELECT greatest(count(*)::float8, ${reported}) FROM jsonb_array_elements(${firstEntries(list, ACCOUNTS_READ)}) a(account) WHERE jsonb_typeof(a.account) = 'object')`;
 };
 const ADMIN_COUNT_KEYS = ['adminCount', 'totalAdmins', 'count'] as const;
 const LOCAL_COUNT_KEYS = ['localAccountCount', 'localAccounts', 'accountCount'] as const;

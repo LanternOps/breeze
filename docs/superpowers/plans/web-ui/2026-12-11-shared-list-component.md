@@ -1672,9 +1672,10 @@ table. Order and treatment (amended 2026-12-12, #13867):
      with the endpoints' over a corpus of reports, for partner, organization, site-restricted and
      out-of-scope callers. Not repeated: the firewall page's `profiles` and `rulesCount`, which are a
      function of the OS and `firewallEnabled`, and `tpmPresent`, which no agent reports. Two
-     stated differences: a row carries the first 100 volumes and the first 100 checks (method and
-     compliance read them all), and a numeric string in hexadecimal, octal or binary, or longer than 400
-     characters, reads as no value.
+     stated differences: every value reads the first 100 volumes, 100 checks and 1000 accounts of a
+     report (`VOLUMES_READ`, `CHECKS_READ`, `ACCOUNTS_READ`; the counts a report states itself count in
+     full), and a numeric string in hexadecimal, octal or binary, or longer than 400 characters, reads
+     as no value.
    - Read permission: `devices:read`, which the list route and all four endpoints require. Escrow is a
      yes/no, as the Encryption page shows it; no key column or id is read.
    - Sort keys, all read over the matching devices in one pass: `status` and `riskLevel` (healthiest
@@ -1682,7 +1683,9 @@ table. Order and treatment (amended 2026-12-12, #13867):
      `firewallEnabled`, `encryptionStatus`, `encryptionMethod`, `recoveryKeyEscrowed`,
      `passwordPolicyCompliant`, `localAccounts`, `adminAccounts`.
    - Filter fields: the same less the two dates, each one `EXISTS` or `NOT EXISTS` over the device's
-     report row. All are `deviceReported: true`: the agent reports them, escrowed keys included. The OS
+     report row; `encryptionMethod`, `passwordPolicyCompliant` and the two account counts, which come
+     from the report's JSON lists, instead share one read of it per device (`filterRead`), joined once
+     around all of a filter's conditions that use it (`filter.ts`). All are `deviceReported: true`: the agent reports them, escrowed keys included. The OS
      select is the catalog's `osType`; the list search matches the device, not the provider name or the
      device id that the Antivirus page's search also matches.
    - Population: the endpoints list Quick Support devices and the list never does. For every
@@ -1703,8 +1706,10 @@ table. Order and treatment (amended 2026-12-12, #13867):
    the page shows counts, and the signed-in accounts are never read. Sort keys (`candidateSortKeys`,
    one join of `list_candidates` to the state rows; blanks last): `onedrive.signedIn`,
    `filesOnDemandOn`, `kfmRedirected`, `mountedCount`, `entitledCount`, `driftCount`,
-   `lastReportedAt`. Filter fields, each an `EXISTS` on the device's row (a blank matches no
-   comparison): `onedrive.reported`, `signedIn`, `filesOnDemandOn`, `kfmProtected` (equals,
+   `lastReportedAt`. The folder map is read to its first 64 entries (`KFM_ENTRIES_READ`); of a map over
+   4 KB as stored, only Desktop, Documents and Pictures. Filter fields, each an `EXISTS` on the device's
+   row, or for the folder and list values a test of one read shared by the filter's conditions
+   (`filterRead`); a blank matches no comparison: `onedrive.reported`, `signedIn`, `filesOnDemandOn`, `kfmProtected` (equals,
    notEquals), the five counts (the six comparisons), `lastReportedAt` (before, after, withinLast,
    notWithinLast, isNull, isNotNull). `deviceReported` true for every field, `lastReportedAt` too:
    the server stamps it, but only when the agent sends a state. Read permission: the list's own `devices:read` in organization, partner or system

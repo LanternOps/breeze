@@ -7,7 +7,8 @@ vi.mock('../../../db', () => ({ db: {} }));
 
 import { FilterValueError } from '../../filterEngine';
 import { DEVICE_LIST_PROJECTIONS } from './index';
-import { ONEDRIVE_PROJECTION_ALIAS, ONEDRIVE_PROJECTION_EMPTY, ONEDRIVE_SORT_KEY_TYPES, onedriveProjection } from './onedrive';
+import { compileDeviceListProjections } from './compile';
+import { KFM_ENTRIES_READ, ONEDRIVE_PROJECTION_ALIAS, ONEDRIVE_PROJECTION_EMPTY, ONEDRIVE_SORT_KEY_TYPES, onedriveProjection } from './onedrive';
 
 const dialect = new PgDialect();
 const render = (query: SQL) => dialect.sqlToQuery(query);
@@ -65,8 +66,9 @@ describe('onedrive projection: the lateral', () => {
     const { sql } = render(onedriveProjection.lateral({}));
     expect(sql).toMatch(/^LEFT JOIN LATERAL \(/);
     expect(sql).toMatch(new RegExp(`\\) ${ONEDRIVE_PROJECTION_ALIAS} ON true$`));
-    // The table's key is device_id: no aggregate, no GROUP BY, no LIMIT needed.
-    expect(sql).not.toMatch(/GROUP BY|LIMIT/i);
+    // The table's key is device_id: no GROUP BY, and no LIMIT but the one on the folder map's entries.
+    expect(sql).not.toMatch(/GROUP BY/i);
+    expect(sql.match(/LIMIT \S+/g)).toEqual([`LIMIT ${KFM_ENTRIES_READ})`]);
     expect((sql.match(/"onedrive_device_state" ods\b/g) ?? []).length).toBe(1);
     expect(sql).toContain('ods.device_id = "devices"."id" AND ods.org_id IS NOT DISTINCT FROM "devices"."org_id"');
   });
@@ -129,15 +131,40 @@ describe('onedrive projection: filter fields', () => {
     expect(reported).toEqual([...all].sort());
   });
 
-  it('each leaf is self-contained and reads the state row pinned to the listed device and its organization', () => {
+  /** The fields whose value is read from the stored folder map or lists. */
+  const JSON_FIELDS = [...COUNT_FIELDS, 'onedrive.kfmProtected'];
+
+  it('the fields read from the stored folder map or lists share one read per device; the rest are self-contained', () => {
+    expect(Object.entries(fields).filter(([, f]) => f.sharedRead).map(([name]) => name).sort()).toEqual([...JSON_FIELDS].sort());
     for (const [name, leaf] of everyLeaf()) {
       const { sql } = render(leaf);
       expect(sql, name).not.toContain(ONEDRIVE_PROJECTION_ALIAS);
-      if (sql === 'TRUE' || sql === 'FALSE') continue;
+      if (sql === 'FALSE') continue;
+      const shared = JSON_FIELDS.some((field) => name.startsWith(`${field} `));
       const reads = (sql.match(/"onedrive_device_state" ods\b/g) ?? []).length;
       const pinned = (sql.match(/ods\.device_id = "devices"\."id" AND ods\.org_id IS NOT DISTINCT FROM "devices"\."org_id"/g) ?? []).length;
-      expect(reads, name).toBe(1);
-      expect(pinned, name).toBe(1);
+      expect({ name, reads, pinned }).toEqual({ name, reads: shared ? 0 : 1, pinned: shared ? 0 : 1 });
+      // A device with no state reads NULL there, so it matches no comparison.
+      if (shared) expect(sql, name).toMatch(/^\(.*list_filter_onedrive\..*\) IS TRUE$|^list_filter_onedrive\.reported IS TRUE$/);
+    }
+    const compiled = compileDeviceListProjections([{ name: 'onedrive' }]);
+    expect([...compiled.filterReads.keys()].sort()).toEqual([...JSON_FIELDS].sort());
+    expect(new Set(compiled.filterReads.values()).size).toBe(1);
+    const read = render([...compiled.filterReads.values()][0]!).sql;
+    expect(read).toMatch(/^LEFT JOIN LATERAL \(/);
+    expect(read).toMatch(/OFFSET 0\s*\) list_filter_onedrive ON true$/);
+    expect(read.match(/"onedrive_device_state" ods\b/g)).toHaveLength(1);
+    expect(read).toContain('ods.device_id = "devices"."id" AND ods.org_id IS NOT DISTINCT FROM "devices"."org_id"');
+  });
+
+  it('every read of the folder map is bounded, and expands it once', () => {
+    const compiled = compileDeviceListProjections([{ name: 'onedrive' }]);
+    const reads = [compiled.joins[0]!, [...compiled.filterReads.values()][0]!, onedriveProjection.candidateSortKeys!['onedrive.kfmRedirected']!({})];
+    for (const read of reads) {
+      const { sql } = render(read);
+      expect(sql.match(/jsonb_each\(/g)).toHaveLength(1);
+      expect(sql).toMatch(new RegExp(`LIMIT ${KFM_ENTRIES_READ}\\) e\\b`));
+      expect(sql).not.toMatch(/jsonb_each\(ods\./);
     }
   });
 
@@ -148,7 +175,7 @@ describe('onedrive projection: filter fields', () => {
     expect(render(reported.compile('equals', false, {})).sql).toMatch(/^NOT EXISTS \(/);
     expect(render(reported.compile('notEquals', true, {})).sql).toMatch(/^NOT EXISTS \(/);
     for (const [name, leaf] of everyLeaf()) {
-      if (name.startsWith('onedrive.reported') || name === 'isNull' || name.endsWith('lessThan 0')) continue;
+      if (name.startsWith('onedrive.reported') || name === 'isNull' || JSON_FIELDS.some((field) => name.startsWith(`${field} `))) continue;
       expect(render(leaf).sql, name).toMatch(/^EXISTS \(/);
     }
     // The report time is never blank on a reported device: isNull is "no state reported".
@@ -179,7 +206,7 @@ describe('onedrive projection: filter fields', () => {
   });
 
   it('a count bound that holds or fails for every reported device still requires a reported state', () => {
-    expect(render(fields['onedrive.driftCount']!.compile('greaterThanOrEquals', 0, {})).sql).toMatch(/^EXISTS \(/);
+    expect(render(fields['onedrive.driftCount']!.compile('greaterThanOrEquals', 0, {})).sql).toBe('list_filter_onedrive.reported IS TRUE');
     expect(render(fields['onedrive.driftCount']!.compile('lessThan', 0, {})).sql).toBe('FALSE');
   });
 });

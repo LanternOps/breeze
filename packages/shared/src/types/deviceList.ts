@@ -82,7 +82,7 @@ export interface DeviceListOneDriveProjection {
   signedIn: boolean | null;
   filesOnDemandOn: boolean | null;
   oneDriveVersion: string | null;
-  /** Known Folder Move folders the device reports. */
+  /** Known Folder Move folders the device reports, at most 64. */
   kfmFolders: number | null;
   /** Of those, the folders reported as redirected. */
   kfmRedirected: number | null;

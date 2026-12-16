@@ -29,6 +29,7 @@ const statements = (): string[] => [
   ...Object.values(securityStatusProjection.select).map((value) => render(value).sql),
   ...Object.values(securityStatusProjection.candidateSortKeys!).map((value) => render(value({})).sql),
   ...FILTERS.map(([field, operator, value]) => compile(field, operator, value)),
+  render(securityStatusProjection.filterRead!({})).sql,
 ];
 
 const FILTERS: Array<[string, string, unknown]> = [
@@ -54,8 +55,9 @@ describe('the securityStatus projection', () => {
         expect(text).toContain(`${alias}.status = 'active'`);
       }
     }
-    // The lateral's two, one per sort key and one per filter.
-    expect(reads).toBe(2 + DEVICE_LIST_SECURITY_STATUS_SORT_KEYS.length + FILTERS.length);
+    // The lateral's two, one per sort key, one per filter that reads its own row, and the one the list filters share.
+    const ownRow = FILTERS.filter(([field]) => !LIST_FIELDS.includes(field)).length;
+    expect(reads).toBe(2 + DEVICE_LIST_SECURITY_STATUS_SORT_KEYS.length + ownRow + 1);
   });
 
   it('reads no key material, key id or key detail', () => {
@@ -104,6 +106,9 @@ describe('the securityStatus projection', () => {
   });
 });
 
+/** The fields whose value is read from a report's JSON lists. */
+const LIST_FIELDS = ['securityStatus.encryptionMethod', 'securityStatus.passwordPolicyCompliant', 'securityStatus.localAccounts', 'securityStatus.adminAccounts'];
+
 describe('securityStatus filter fields', () => {
   it('every field is device-reported', () => {
     expect(Object.keys(fields).length).toBeGreaterThan(0);
@@ -119,7 +124,39 @@ describe('securityStatus filter fields', () => {
     expect(compile('securityStatus.provider', 'equals', 'other')).toMatch(/^NOT EXISTS/);
     expect(compile('securityStatus.threatsDetected', 'lessThan', 1)).toMatch(/^NOT EXISTS/);
     expect(compile('securityStatus.threatsDetected', 'greaterThan', 0)).toMatch(/^EXISTS/);
-    for (const [field, operator, value] of FILTERS) expect(compile(field, operator, value).match(/EXISTS/g), field).toHaveLength(1);
+    for (const [field, operator, value] of FILTERS) {
+      if (!LIST_FIELDS.includes(field)) expect(compile(field, operator, value).match(/EXISTS/g), field).toHaveLength(1);
+    }
+  });
+
+  it('the fields read from a report\'s JSON lists share one read per device, never reported included', () => {
+    expect(Object.entries(fields).filter(([, f]) => f.sharedRead).map(([name]) => name).sort()).toEqual([...LIST_FIELDS].sort());
+    for (const [field, operator, value] of FILTERS.filter(([name]) => LIST_FIELDS.includes(name))) {
+      const leaf = compile(field, operator, value);
+      expect(leaf, field).toMatch(/^\(list_filter_security_status\..*\) IS TRUE$/);
+      expect(leaf, field).not.toMatch(/SELECT|jsonb/);
+    }
+    const reads = compileDeviceListProjections([{ name: 'securityStatus' }]).filterReads;
+    expect([...reads.keys()].sort()).toEqual([...LIST_FIELDS].sort());
+    expect(new Set(reads.values()).size).toBe(1);
+    const read = render([...reads.values()][0]!).sql;
+    expect(read).toMatch(/OFFSET 0\s*\) list_filter_security_status ON true$/);
+    expect(read.match(/"security_status" sf\b/g)).toHaveLength(1);
+    expect(read).toContain('sf.device_id = "devices"."id" AND sf.org_id = "devices"."org_id"');
+  });
+
+  it('every walk of a report\'s lists reads a bounded slice of it', () => {
+    const compiled = compileDeviceListProjections([{ name: 'securityStatus' }]);
+    const sorts = LIST_FIELDS.map((field) => securityStatusProjection.candidateSortKeys![field]!({}));
+    let walks = 0;
+    for (const part of [...compiled.joins, ...compiled.filterReads.values(), ...sorts]) {
+      const text = render(part).sql;
+      const all = text.match(/jsonb_array_elements\(/g) ?? [];
+      expect(text.match(/jsonb_array_elements\(jsonb_path_query_array\(/g) ?? []).toHaveLength(all.length);
+      expect(text.match(/'\$\[0 to (99|999)\]'\)\)/g) ?? []).toHaveLength(all.length);
+      walks += all.length;
+    }
+    expect(walks).toBeGreaterThan(LIST_FIELDS.length);
   });
 
   it('an offline device answers a posture filter whatever it reported', () => {

@@ -25,11 +25,18 @@
  *
  * Sort keys are read without the projection's lateral: one join of the
  * matching devices (`list_candidates`) to their state rows, and the lateral
- * runs for the page's rows only. Filter fields are `EXISTS` tests on the
- * listed device's own row, built from the same value expressions as the
- * lateral, so a filter, a sort and a column cannot disagree. A blank value (no
- * state reported) matches no comparison, as a catalog field's NULL; it matches
- * `onedrive.reported equals false` and `onedrive.lastReportedAt isNull`.
+ * runs for the page's rows only. A filter on a plain column is an `EXISTS` test
+ * on the listed device's own row. The filters on the folder map and the lists
+ * test one read of that row (`filterRead`), which a filter makes once per device
+ * however many of its conditions test it. All of them are built from the same
+ * value expressions as the lateral, so a filter, a sort and a column cannot
+ * disagree. A blank value (no state reported) matches no comparison, as a
+ * catalog field's NULL; it matches `onedrive.reported equals false` and
+ * `onedrive.lastReportedAt isNull`.
+ *
+ * The folder map's size is the device's choice, so every read of it is bounded
+ * (`KFM_ENTRIES_READ`, `KFM_MAP_BYTES`). The lists are only measured, never
+ * walked: a list's length is stored with it.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -41,6 +48,8 @@ import type { DeviceListProjection, DeviceListProjectionFilterField } from './in
 
 /** The alias of the projection's lateral join in the page statement. */
 export const ONEDRIVE_PROJECTION_ALIAS = 'list_proj_onedrive';
+/** The alias of the read its folder and list filters share. */
+const ONEDRIVE_FILTER_ALIAS = 'list_filter_onedrive';
 
 const argsSchema = z.object({}).strict().default({});
 
@@ -58,60 +67,90 @@ const listLength = (column: string): SQL =>
   sql`(CASE WHEN jsonb_typeof(ods.${sql.raw(column)}) = 'array' THEN jsonb_array_length(ods.${sql.raw(column)}) ELSE 0 END)`;
 
 /**
- * The Known Folder Move folder map (`kfm_folder_states`: folder → state), as
- * rows `e(key, value)`; none when it is not an object (the agent's report
- * always sends one).
+ * The most folders read of a device's Known Folder Move map, in the map's stored
+ * order. The agent reports three (`KFM_FOLDERS`).
  */
-const kfmEntries = (): SQL =>
-  sql`jsonb_each(CASE WHEN jsonb_typeof(ods.kfm_folder_states) = 'object' THEN ods.kfm_folder_states ELSE '{}'::jsonb END) e`;
-const isRedirected = sql`e.value = '"redirected"'::jsonb`;
+export const KFM_ENTRIES_READ = 64;
+/**
+ * The largest map expanded, as stored (`pg_column_size`, which does not read the
+ * value). `jsonb_each` builds every entry before a LIMIT can cut it, so the
+ * limit alone would not bound the work. Of a larger map only `KFM_FOLDERS` are
+ * read, each by its key. 64 folders with names and states of ordinary length
+ * take under 2 KB.
+ */
+const KFM_MAP_BYTES = 4096;
+/** The folders Breeze manages, which are the ones its agent reports. */
+const KFM_FOLDERS = ['Desktop', 'Documents', 'Pictures'] as const;
+
+/**
+ * The folder map (`kfm_folder_states`: folder → state) as rows `e(key, value)`,
+ * bounded as above; none when it is not an object (the agent's report always
+ * sends one).
+ */
+const kfmEntries = (): SQL => {
+  const map = sql.raw('ods.kfm_folder_states');
+  const managed = sql.raw(KFM_FOLDERS.map((folder) => `'${folder}', ods.kfm_folder_states -> '${folder}'`).join(', '));
+  return sql`(SELECT * FROM jsonb_each(CASE WHEN pg_column_size(${map}) > ${sql.raw(String(KFM_MAP_BYTES))} THEN jsonb_strip_nulls(jsonb_build_object(${managed}))
+      WHEN jsonb_typeof(${map}) = 'object' THEN ${map} ELSE '{}'::jsonb END) LIMIT ${sql.raw(String(KFM_ENTRIES_READ))}) e`;
+};
+
+/** What a read of one state row (`ods`) selects. `kfm` is [folders, redirected folders], from one expansion of the map. */
+const COLUMNS = {
+  signed_in: () => sql`ods.signed_in`,
+  files_on_demand_on: () => sql`ods.files_on_demand_on`,
+  onedrive_version: () => sql`ods.onedrive_version`,
+  kfm: () => sql`(SELECT ARRAY[count(*), count(*) FILTER (WHERE e.value = '"redirected"'::jsonb)]::int[] FROM ${kfmEntries()})`,
+  mounted_count: () => listLength('mounted_libraries'),
+  entitled_count: () => listLength('entitled_libraries'),
+  drift_count: () => listLength('drift_entries'),
+  last_reported_at: () => sql`ods.last_reported_at`,
+} satisfies Record<string, () => SQL>;
+type Column = keyof typeof COLUMNS;
+
+/** Where a value finds a column: on the state row itself, or in a read under an alias. */
+type Source = (column: Column) => SQL;
+const onRow: Source = (column) => COLUMNS[column]();
+const inRead = (alias: string): Source => (column) => sql.raw(`${alias}.${column}`);
 
 type ValueName = Exclude<keyof DeviceListOneDriveProjection, 'reported'>;
 
 /** Each value of a state row; every one is non-null on a row. */
-const VALUES: Readonly<Record<ValueName, () => SQL>> = {
-  signedIn: () => sql`ods.signed_in`,
-  filesOnDemandOn: () => sql`ods.files_on_demand_on`,
-  oneDriveVersion: () => sql`ods.onedrive_version`,
-  kfmFolders: () => sql`(SELECT count(*)::int FROM ${kfmEntries()})`,
-  kfmRedirected: () => sql`(SELECT count(*)::int FROM ${kfmEntries()} WHERE ${isRedirected})`,
+const VALUES: Readonly<Record<ValueName, (from: Source) => SQL>> = {
+  signedIn: (from) => from('signed_in'),
+  filesOnDemandOn: (from) => from('files_on_demand_on'),
+  oneDriveVersion: (from) => from('onedrive_version'),
+  kfmFolders: (from) => sql`(${from('kfm')})[1]`,
+  kfmRedirected: (from) => sql`(${from('kfm')})[2]`,
   // At least one folder, and every one redirected (false, never NULL, for none).
-  kfmProtected: () => sql`(SELECT count(*) > 0 AND coalesce(bool_and(${isRedirected}), false) FROM ${kfmEntries()})`,
-  mountedCount: () => listLength('mounted_libraries'),
-  entitledCount: () => listLength('entitled_libraries'),
-  driftCount: () => listLength('drift_entries'),
-  lastReportedAt: () => sql`ods.last_reported_at`,
+  kfmProtected: (from) => sql`((${from('kfm')})[1] > 0 AND (${from('kfm')})[1] = (${from('kfm')})[2])`,
+  mountedCount: (from) => from('mounted_count'),
+  entitledCount: (from) => from('entitled_count'),
+  driftCount: (from) => from('drift_count'),
+  lastReportedAt: (from) => from('last_reported_at'),
 };
 
-/** Its select-list name in the lateral. */
-const columnOf = (name: ValueName): string => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-
 // ---------------------------------------------------------------------------
-// The lateral
+// One read per device: the page's lateral, and the read the filters share
 // ---------------------------------------------------------------------------
 
-const alias = sql.raw(ONEDRIVE_PROJECTION_ALIAS);
-
-const KFM_VALUES: ReadonlySet<ValueName> = new Set(['kfmFolders', 'kfmRedirected', 'kfmProtected']);
-
-function lateral(): SQL {
-  const values = (Object.keys(VALUES) as ValueName[])
-    .filter((name) => !KFM_VALUES.has(name))
-    .map((name) => sql`${VALUES[name]()} AS ${sql.raw(columnOf(name))}`);
-  // The folder values of VALUES, from one expansion of the map per device.
-  // The key is device_id: at most one row, and the left join keeps a device with none.
+/**
+ * The listed device's state row under `alias`. The key is device_id: at most
+ * one row, and the left join keeps a device with none. `OFFSET 0` keeps it one
+ * read: the planner neither repeats a column's expression where the statement
+ * uses it twice nor computes one it does not use.
+ */
+function stateRead(alias: string): SQL {
+  const columns = (Object.keys(COLUMNS) as Column[]).map((name) => sql`${COLUMNS[name]()} AS ${sql.raw(name)}`);
   return sql`LEFT JOIN LATERAL (
-    SELECT true AS reported, ${sql.join(values, sql`, `)},
-           k.folders AS kfm_folders, k.redirected AS kfm_redirected, (k.folders > 0 AND k.folders = k.redirected) AS kfm_protected
+    SELECT true AS reported, ${sql.join(columns, sql`, `)}
       FROM ${onedriveDeviceState} ods
-      CROSS JOIN LATERAL (
-        SELECT count(*)::int AS folders, (count(*) FILTER (WHERE ${isRedirected}))::int AS redirected FROM ${kfmEntries()}
-      ) k
      WHERE ${listedDeviceState()}
-  ) ${alias} ON true`;
+    OFFSET 0
+  ) ${sql.raw(alias)} ON true`;
 }
 
-const column = (name: string): SQL => sql`${alias}.${sql.raw(name)}`;
+const page = inRead(ONEDRIVE_PROJECTION_ALIAS);
+const filterRow = inRead(ONEDRIVE_FILTER_ALIAS);
 
 // ---------------------------------------------------------------------------
 // Sort values
@@ -133,7 +172,7 @@ const SORT_VALUES: Readonly<Record<string, { value: ValueName; type: string }>> 
  * row (a count of a missing row's lists would otherwise read as 0).
  */
 const sortValue = (name: ValueName): SQL =>
-  sql`SELECT c.id, (CASE WHEN ods.device_id IS NULL THEN NULL ELSE ${VALUES[name]()} END) AS sort_value
+  sql`SELECT c.id, (CASE WHEN ods.device_id IS NULL THEN NULL ELSE ${VALUES[name](onRow)} END) AS sort_value
     FROM ${sql.raw(LIST_CANDIDATES)} c LEFT JOIN ${onedriveDeviceState} ods ON ${stateOf(sql`c.id`, sql`c.org_id`)}`;
 
 /** The SQL type of each sort key's value (a typed NULL for network and manual rows in a class union). */
@@ -162,15 +201,27 @@ const reportedField: DeviceListProjectionFilterField = {
 };
 
 /** A boolean of the row: `equals v` and `notEquals !v` match rows whose value is v. */
-function booleanField(name: 'signedIn' | 'filesOnDemandOn' | 'kfmProtected'): DeviceListProjectionFilterField {
+function booleanField(name: 'signedIn' | 'filesOnDemandOn'): DeviceListProjectionFilterField {
   return {
     deviceReported: true,
     compile: (operator, value) => {
       const wanted = booleanValue(`onedrive.${name}`, operator, value);
-      return exists(wanted ? VALUES[name]() : sql`NOT ${VALUES[name]()}`);
+      return exists(wanted ? VALUES[name](onRow) : sql`NOT ${VALUES[name](onRow)}`);
     },
   };
 }
+
+/** A condition on the shared read; a device with no state reads NULL there and never matches. */
+const onFilterRow = (condition: SQL): SQL => sql`(${condition}) IS TRUE`;
+
+const kfmProtectedField: DeviceListProjectionFilterField = {
+  deviceReported: true,
+  sharedRead: true,
+  compile: (operator, value) => {
+    const isProtected = VALUES.kfmProtected(filterRow);
+    return onFilterRow(booleanValue('onedrive.kfmProtected', operator, value) ? isProtected : sql`NOT ${isProtected}`);
+  },
+};
 
 const COUNT_OPERATORS: Record<string, string> = {
   equals: '=',
@@ -186,6 +237,7 @@ function countField(name: 'kfmFolders' | 'kfmRedirected' | 'mountedCount' | 'ent
   const field = `onedrive.${name}`;
   return {
     deviceReported: true,
+    sharedRead: true,
     compile: (operator, value) => {
       const symbol = COUNT_OPERATORS[operator];
       if (!symbol) throw new FilterValueError(`${field} does not take the ${operator} operator`);
@@ -194,8 +246,8 @@ function countField(name: 'kfmFolders' | 'kfmRedirected' | 'mountedCount' | 'ent
       }
       // A count is never negative: "< 0" holds for no device. ">= 0" still needs a reported state.
       if (symbol === '<' && value === 0) return sql`FALSE`;
-      if (symbol === '>=' && value === 0) return exists();
-      return exists(sql`${VALUES[name]()} ${sql.raw(symbol)} ${value}`);
+      if (symbol === '>=' && value === 0) return sql.raw(`${ONEDRIVE_FILTER_ALIAS}.reported IS TRUE`);
+      return onFilterRow(sql`${VALUES[name](filterRow)} ${sql.raw(symbol)} ${value}`);
     },
   };
 }
@@ -234,7 +286,7 @@ const lastReportedAtField: DeviceListProjectionFilterField = {
   // is a time at all (isNull, isNotNull) and how recent it is are the device's choice.
   deviceReported: true,
   compile: (operator, value) => {
-    const at = VALUES.lastReportedAt();
+    const at = VALUES.lastReportedAt(onRow);
     switch (operator) {
       case 'before': return exists(sql`${at} < ${instant(operator, value)}`);
       case 'after': return exists(sql`${at} > ${instant(operator, value)}`);
@@ -273,28 +325,29 @@ export const onedriveProjection: DeviceListProjection & {
 } = {
   name: 'onedrive',
   argsSchema,
-  lateral: () => lateral(),
+  lateral: () => stateRead(ONEDRIVE_PROJECTION_ALIAS),
   select: {
-    reported: sql`coalesce(${column('reported')}, false)`,
-    signedIn: column('signed_in'),
-    filesOnDemandOn: column('files_on_demand_on'),
-    oneDriveVersion: column('one_drive_version'),
-    kfmFolders: column('kfm_folders'),
-    kfmRedirected: column('kfm_redirected'),
-    kfmProtected: column('kfm_protected'),
-    mountedCount: column('mounted_count'),
-    entitledCount: column('entitled_count'),
-    driftCount: column('drift_count'),
-    lastReportedAt: sql`to_char(${column('last_reported_at')}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+    reported: sql.raw(`coalesce(${ONEDRIVE_PROJECTION_ALIAS}.reported, false)`),
+    signedIn: VALUES.signedIn(page),
+    filesOnDemandOn: VALUES.filesOnDemandOn(page),
+    oneDriveVersion: VALUES.oneDriveVersion(page),
+    kfmFolders: VALUES.kfmFolders(page),
+    kfmRedirected: VALUES.kfmRedirected(page),
+    kfmProtected: VALUES.kfmProtected(page),
+    mountedCount: VALUES.mountedCount(page),
+    entitledCount: VALUES.entitledCount(page),
+    driftCount: VALUES.driftCount(page),
+    lastReportedAt: sql`to_char(${VALUES.lastReportedAt(page)}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
   },
   empty: ONEDRIVE_PROJECTION_EMPTY,
   candidateSortKeys: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { value }]) => [key, () => sortValue(value)])),
   sortKeyTypes: ONEDRIVE_SORT_KEY_TYPES,
+  filterRead: () => stateRead(ONEDRIVE_FILTER_ALIAS),
   filterFields: {
     'onedrive.reported': reportedField,
     'onedrive.signedIn': booleanField('signedIn'),
     'onedrive.filesOnDemandOn': booleanField('filesOnDemandOn'),
-    'onedrive.kfmProtected': booleanField('kfmProtected'),
+    'onedrive.kfmProtected': kfmProtectedField,
     'onedrive.kfmFolders': countField('kfmFolders'),
     'onedrive.kfmRedirected': countField('kfmRedirected'),
     'onedrive.mountedCount': countField('mountedCount'),

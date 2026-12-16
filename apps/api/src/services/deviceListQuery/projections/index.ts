@@ -31,10 +31,14 @@ export interface DeviceListProjectionFilterField {
   deviceReported: boolean;
   /**
    * One self-contained condition on `devices` for the parsed args: it also
-   * runs in the count statement, which has no projection join. Throws
+   * runs in the count statement, which has no projection join. With
+   * `sharedRead` it tests the columns of the projection's `filterRead` instead,
+   * which the filter joins around it. Throws
    * `FilterValueError` for an operator or value it does not take (a 400).
    */
   compile(operator: string, value: unknown, args: unknown): SQL;
+  /** The condition tests a column of `filterRead`, so any number of such conditions read the device once. */
+  sharedRead?: true;
 }
 
 /**
@@ -95,6 +99,14 @@ export interface DeviceListProjection {
    */
   sortKeyTypes?: Record<string, string>;
   filterFields?: Record<string, DeviceListProjectionFilterField>;
+  /**
+   * `LEFT JOIN LATERAL (...) <alias> ON true`, at most one row per device: the
+   * values the `sharedRead` filter fields test, for values that cost more than
+   * a column to read (a stored JSON list). A filter joins it once around all of
+   * its conditions that test it (`../filter.ts`), so the read runs once per
+   * device however many there are. Its alias is not the lateral's.
+   */
+  filterRead?(args: unknown): SQL;
   /**
    * The read check the parsed args need, or `undefined` when they name
    * nothing to check (then the projection adds no read). Called while

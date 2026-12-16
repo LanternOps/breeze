@@ -51,13 +51,14 @@ export interface DeviceListSecurityStatusProjection {
   encryptionStatus: DeviceListEncryptionState;
   /** What the agent reported (`bitlocker`, `filevault`, a Linux volume method), `none` when unencrypted, else `unknown`. */
   encryptionMethod: string;
-  /** The first 100 reported. */
+  /** From the first 100 volumes reported; `encryptionMethod` reads the same ones. */
   encryptionVolumes: DeviceListEncryptionVolume[];
   /** At least one active recovery key is escrowed. Only this yes/no: never the key or its id. */
   recoveryKeyEscrowed: boolean;
   passwordPolicyCompliant: boolean;
-  /** The first 100 reported; `passwordPolicyCompliant` reads them all. */
+  /** From the first 100 checks reported; `passwordPolicyCompliant` reads the same ones. */
   passwordPolicyChecks: DeviceListPasswordPolicyCheck[];
+  /** Accounts listed (the first 1000 are counted) or the count the report states, whichever is more. */
   localAccounts: number;
   adminAccounts: number;
 }

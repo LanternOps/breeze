@@ -428,15 +428,25 @@ describe('POST /devices/query: the securityStatus projection', () => {
     for (const key of keys) for (const secret of [key.id, key.keyFingerprint, key.volumeMount!]) expect(text).not.toContain(secret);
   });
 
-  runDb('a row carries the first 100 volumes and checks; the method and compliance read the whole report', async () => {
-    const [device] = await insertDevices([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1 }]);
-    const volumes = ['skipped', ...Array.from({ length: 150 }, (_, i) => ({ mount: `/${i}`, method: 'luks', protected: i === 149 }))];
-    const checks = ['skipped', ...Array.from({ length: 150 }, (_, i) => ({ key: `c${i}`, pass: i !== 149 }))];
-    await report(device!, s.f.p1.orgA, { encryptionStatus: 'encrypted', encryptionDetails: { source: 'lsblk', volumes }, passwordPolicySummary: { checks } });
-    const value = (await listRows(await partnerClient(s.f.p1.id))).find((r) => r.id === device)!.projections.securityStatus;
-    expect(value.encryptionVolumes.map((v) => v.drive)).toEqual(Array.from({ length: 100 }, (_, i) => `/${i}`));
-    expect(value.passwordPolicyChecks.map((c) => c.key)).toEqual(Array.from({ length: 100 }, (_, i) => `c${i}`));
-    expect({ method: value.encryptionMethod, compliant: value.passwordPolicyCompliant }).toEqual({ method: 'luks', compliant: false });
+  runDb('a report is read to its first 100 volumes and checks and 1000 accounts, the same entries for every value', async () => {
+    // Within the bound (its last entry decides), and one entry past it: the deciding entry is no longer read.
+    const report100 = (n: number): Report => ({
+      encryptionStatus: 'encrypted',
+      encryptionDetails: { source: 'lsblk', volumes: ['skipped', ...Array.from({ length: n - 1 }, (_, i) => ({ mount: `/${i}`, method: 'luks', protected: i === n - 2 }))] },
+      passwordPolicySummary: { checks: ['skipped', ...Array.from({ length: n - 1 }, (_, i) => ({ key: `c${i}`, pass: i !== n - 2 }))] },
+      localAdminSummary: { accounts: ['skipped', ...Array.from({ length: n * 10 - 1 }, (_, i) => ({ username: `u${i}` }))] },
+    });
+    const [within, beyond] = await insertDevices([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1 }, { orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1 }]);
+    await report(within!, s.f.p1.orgA, report100(100));
+    await report(beyond!, s.f.p1.orgA, report100(101));
+    const rows = await listRows(await partnerClient(s.f.p1.id));
+    for (const [id, decided] of [[within, true], [beyond, false]] as const) {
+      const value = rows.find((r) => r.id === id)!.projections.securityStatus;
+      expect(value.encryptionVolumes.map((v) => v.drive)).toEqual(Array.from({ length: 99 }, (_, i) => `/${i}`));
+      expect(value.passwordPolicyChecks.map((c) => c.key)).toEqual(Array.from({ length: 99 }, (_, i) => `c${i}`));
+      expect({ method: value.encryptionMethod, compliant: value.passwordPolicyCompliant, local: value.localAccounts, admin: value.adminAccounts })
+        .toEqual({ method: decided ? 'luks' : 'unknown', compliant: !decided, local: 999, admin: 999 });
+    }
   });
 
   runDb('takes no args: anything else is a 400 at include.0.args', async () => {

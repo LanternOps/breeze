@@ -7,7 +7,10 @@
  *   page's rows only;
  * - every filter field decides from at most one report row per matching device,
  *   in the page and in the count;
- * - a request for one organization reads that organization's reports only.
+ * - a request for one organization reads that organization's reports only;
+ * - however many entries a report's JSON lists hold, a value, a sort and a filter
+ *   read a bounded number of them, and a filter reads them once per device
+ *   however many conditions it has.
  *
  * The bounds count plan work, not time, as
  * deviceListPatchQueryWork.integration.test.ts does, with its method: each
@@ -24,12 +27,13 @@ import './setup';
 import { sql } from 'drizzle-orm';
 import type postgres from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
-import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS, type DeviceListQueryInput } from '@breeze/shared';
+import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS, type DeviceListQueryInput, type DeviceListSecurityStatusProjection } from '@breeze/shared';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { buildOrgAccessClosures } from '../../middleware/auth';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
 import { DEVICE_LIST_PROJECTIONS } from '../../services/deviceListQuery/projections';
+import { ACCOUNTS_READ, CHECKS_READ, VOLUMES_READ } from '../../services/deviceListQuery/projections/securityStatusValues';
 import { listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
 import { getTestDb } from './setup';
 
@@ -75,6 +79,9 @@ interface PlanNode {
   'Actual Loops'?: number;
   'Rows Removed by Filter'?: number;
   'Rows Removed by Index Recheck'?: number;
+  'Shared Hit Blocks'?: number;
+  'Shared Read Blocks'?: number;
+  'Temp Written Blocks'?: number;
   Plans?: PlanNode[];
 }
 
@@ -113,10 +120,27 @@ function listWalks(plan: PlanNode): number {
     .reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
 }
 
+/** Entries of JSON lists the plan's walks returned, over all loops. */
+function entriesRead(plan: PlanNode): number {
+  return nodesOf(plan)
+    .filter((node) => node['Node Type'] === 'Function Scan')
+    .reduce((sum, node) => sum + (node['Actual Rows'] ?? 0) * (node['Actual Loops'] ?? 0), 0);
+}
+
+/**
+ * Blocks the plan wrote to temporary files. `jsonb_array_elements` builds its
+ * whole result before a LIMIT above it sees a row; under a small work_mem the
+ * rows it built spill, and this counts them.
+ */
+const spilled = (plan: PlanNode): number => plan['Temp Written Blocks'] ?? 0;
+
+/** Blocks the plan read, reports stored out of line included: each time one is read again, its blocks count again. */
+const blocksRead = (plan: PlanNode): number => (plan['Shared Hit Blocks'] ?? 0) + (plan['Shared Read Blocks'] ?? 0);
+
 async function explain(statement: Captured): Promise<PlanNode> {
   const client = (db as unknown as { session: { client: postgres.Sql } }).session.client;
   const parameters = statement.parameters.map((p, i) => (statement.types[i] ? client.typed(p as never, statement.types[i]!) : p));
-  const [row] = await client.unsafe(`EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ${statement.query}`, parameters as never[]);
+  const [row] = await client.unsafe(`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ${statement.query}`, parameters as never[]);
   const raw = (row as Record<string, unknown>)['QUERY PLAN'];
   return ((typeof raw === 'string' ? JSON.parse(raw) : raw) as Array<{ Plan: PlanNode }>)[0]!.Plan;
 }
@@ -191,10 +215,11 @@ const PAGE = /WITH list_/;
 const COUNT = /AS agent_count/;
 
 /** The page's and the count's plan of one list request by the partner's user. */
-async function listPlans(f: TwoPartners, request: Record<string, unknown>) {
+async function listPlans(f: TwoPartners, request: Record<string, unknown>, { workMem }: { workMem?: string } = {}) {
   const { auth, context } = partner(f);
   const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'securityStatus' }], ...request }) as DeviceListQueryInput;
   return withDbAccessContext(context, async () => {
+    if (workMem) await db.execute(sql`SELECT set_config('work_mem', ${workMem}, true)`);
     const { value, plans } = await plansOf(() => runDeviceListQuery(auth, undefined, query), new RegExp(`${PAGE.source}|${COUNT.source}`));
     expect(recorder.statements.filter((s) => PAGE.test(s.query) || COUNT.test(s.query)).map((s) => (PAGE.test(s.query) ? 'page' : 'count')))
       .toEqual(['page', 'count']);
@@ -304,6 +329,112 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       misses.push(...over(`${name} total`, total, SMALL_ORG));
       misses.push(...over(`${name} page`, rowsRead(page, 'security_status'), 2 * SMALL_ORG));
       misses.push(...over(`${name} count`, rowsRead(count, 'security_status'), SMALL_ORG));
+    }
+    expect(misses).toEqual([]);
+  }, 180_000);
+
+  /**
+   * Organization A with six online devices. The first one's report holds
+   * `entries` volumes, checks and accounts: only the last volume is protected,
+   * only the last check fails, and no account count is reported beside the list.
+   */
+  async function seedLarge(entries: number) {
+    const f = await seedTwoPartners();
+    const admin = getTestDb();
+    await admin.execute(sql`
+      INSERT INTO devices (org_id, site_id, agent_id, hostname, status, os_type, os_version, architecture, agent_version)
+      SELECT ${f.p1.orgA}::uuid, ${f.p1.siteA1}::uuid, gen_random_uuid()::text, 'large-' || n, 'online', 'linux', '1', 'amd64', '1' FROM generate_series(1, 6) n`);
+    const list = (entry: ReturnType<typeof sql>) => sql`(SELECT jsonb_agg(${entry} ORDER BY n) FROM generate_series(1, d.entries) n)`;
+    await admin.execute(sql`
+      INSERT INTO security_status (device_id, org_id, provider, encryption_status, encryption_details, local_admin_summary, password_policy_summary)
+      SELECT d.id, d.org_id, 'other', 'encrypted',
+        jsonb_build_object('source', 'lsblk', 'volumes', ${list(sql`jsonb_build_object('mount', '/' || n, 'method', 'luks', 'protected', n = d.entries)`)}),
+        jsonb_build_object('accounts', ${list(sql`jsonb_build_object('username', 'u' || n)`)}),
+        jsonb_build_object('checks', ${list(sql`jsonb_build_object('key', 'c' || n, 'pass', n < d.entries)`)})
+      FROM (SELECT id, org_id, CASE WHEN hostname = 'large-1' THEN ${entries}::int ELSE 2 END AS entries FROM devices WHERE org_id = ${f.p1.orgA}::uuid) d`);
+    for (const table of ['devices', 'security_status', 'organizations']) await admin.execute(sql.raw(`ANALYZE public.${table}`));
+    return f;
+  }
+
+  type LargeRow = { id: string; hostname: string; projections: { securityStatus: DeviceListSecurityStatusProjection } };
+  const rowsOf = (result: { data: unknown }) => result.data as LargeRow[];
+  const one = (field: string, operator: string, value: unknown) =>
+    ({ filter: { operator: 'AND', conditions: [{ field: `securityStatus.${field}`, operator, value }] } });
+
+  const LARGE = 20_000;
+
+  runDb('a report of many thousands of entries: every value, sort and filter answers from the same first entries', async () => {
+    expect([VOLUMES_READ, CHECKS_READ, ACCOUNTS_READ]).toEqual([100, 100, 1000]);
+    const f = await seedLarge(LARGE);
+    const { result } = await listPlans(f, {});
+    const large = rowsOf(result).find((row) => row.hostname === 'large-1')!;
+    const value = large.projections.securityStatus;
+    expect(value.encryptionVolumes).toHaveLength(VOLUMES_READ);
+    expect(value.passwordPolicyChecks).toHaveLength(CHECKS_READ);
+    // The protected volume and the failing check are past the entries read.
+    expect(value).toMatchObject({ encryptionMethod: 'unknown', passwordPolicyCompliant: true, localAccounts: ACCOUNTS_READ, adminAccounts: ACCOUNTS_READ });
+    for (const row of rowsOf(result).filter((r) => r.id !== large.id)) {
+      expect(row.projections.securityStatus).toMatchObject({ encryptionMethod: 'luks', passwordPolicyCompliant: false, localAccounts: 2, adminAccounts: 2 });
+    }
+
+    // The large device is alone in each of its values, so each sort puts it at one end and each filter finds only it.
+    for (const [key, dir] of [['encryptionMethod', 'desc'], ['passwordPolicyCompliant', 'desc'], ['localAccounts', 'desc'], ['adminAccounts', 'desc']] as const) {
+      const sorted = await listPlans(f, { sort: { key: `securityStatus.${key}`, dir } });
+      expect(rowsOf(sorted.result)[0]!.id, key).toBe(large.id);
+      const equal = await listPlans(f, one(key, 'equals', value[key]));
+      expect(rowsOf(equal.result).map((row) => row.id), key).toEqual([large.id]);
+      expect(equal.result.pagination.total, key).toBe(1);
+    }
+    expect((await listPlans(f, one('localAccounts', 'greaterThan', ACCOUNTS_READ))).result.pagination.total).toBe(0);
+  }, 120_000);
+
+  /** `n` conditions over the JSON lists that hold for every device (AND) or for none (OR), so every one is evaluated. */
+  const LIST_FIELDS = ['encryptionMethod', 'adminAccounts', 'localAccounts'];
+  const conditions = (operator: 'AND' | 'OR', n: number, fields: readonly string[]) => ({
+    filter: { operator, conditions: Array.from({ length: n }, (_, i) => {
+      const field = fields[i % fields.length]!;
+      return { field: `securityStatus.${field}`, operator: operator === 'AND' ? 'notEquals' : 'equals', value: field === 'encryptionMethod' ? `none-${i}` : 1_000_000 + i };
+    }) },
+  });
+
+  runDb('the work of a request does not grow with a report\'s entries', async () => {
+    const misses: string[] = [];
+    for (const entries of [2_000, LARGE]) {
+      const f = await seedLarge(entries);
+      const requests = [{}, ...Object.keys(LISTS).map((key) => ({ sort: { key, dir: 'desc' } })),
+        ...Object.keys(LISTS).map((field) => one(field.split('.')[1]!, 'notEquals', field.endsWith('Method') ? 'x' : field.endsWith('Compliant') ? true : 1_000_000)),
+        conditions('AND', 20, LIST_FIELDS)];
+      for (const request of requests) {
+        const { page, count } = await listPlans(f, request, { workMem: '512kB' });
+        for (const [kind, plan] of [['page', page], ['count', count]] as const) {
+          const name = `${entries} ${kind} ${JSON.stringify(request).slice(0, 90)}`;
+          // One large device: the filter and the sort walk at most every list once each, the page's row LISTS_PER_ROW lists.
+          misses.push(...over(`${name} entries`, entriesRead(plan), (kind === 'page' ? LISTS_PER_ROW + 8 : 4) * (ACCOUNTS_READ + 12)));
+          misses.push(...over(`${name} spilled`, spilled(plan), 0));
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  }, 180_000);
+
+  runDb('20 conditions walk a report\'s lists as often as one condition per value does', async () => {
+    const f = await seedLarge(LARGE);
+    const misses: string[] = [];
+    for (const operator of ['AND', 'OR'] as const) {
+      for (const fields of [...LIST_FIELDS.map((field) => [field]), LIST_FIELDS]) {
+        const few = await listPlans(f, conditions(operator, fields.length, fields));
+        const many = await listPlans(f, conditions(operator, 20, fields));
+        const total = operator === 'AND' ? 6 : 0;
+        expect([few.result.pagination.total, many.result.pagination.total]).toEqual([total, total]);
+        const name = `${operator} ${fields.join()}`;
+        for (const kind of ['page', 'count'] as const) {
+          expect(listWalks(few[kind]), `${name} ${kind}`).toBeGreaterThan(0);
+          misses.push(...over(`${name} ${kind} lists`, listWalks(many[kind]), listWalks(few[kind])));
+          misses.push(...over(`${name} ${kind} entries`, entriesRead(many[kind]), entriesRead(few[kind])));
+          misses.push(...over(`${name} ${kind} reports`, rowsRead(many[kind], 'security_status'), rowsRead(few[kind], 'security_status')));
+          misses.push(...over(`${name} ${kind} blocks`, blocksRead(many[kind]), blocksRead(few[kind])));
+        }
+      }
     }
     expect(misses).toEqual([]);
   }, 180_000);
