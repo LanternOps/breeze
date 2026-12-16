@@ -8,7 +8,7 @@
 import './setup';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Hono } from 'hono';
@@ -329,6 +329,23 @@ describe('the upload session lock (#14253)', () => {
     await expect(withUploadSessionRedisLock(id, async () => 'ran', { ...quick, waitMs: 200 }))
       .rejects.toMatchObject({ reason: 'busy' });
     expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  runDb('a stray append from a stalled former holder cannot shift the current holder\'s bytes', async () => {
+    const { create, put } = await seed();
+    const id = await create(A);
+    const gated = gatedChunk(0);
+    const append = put(A, id, 0, gated.body);
+    const file = path.join(root, 'uploads', `session-${id}.part`);
+    await until(async () => existsSync(file) && (await readFile(file)).length === 1000);
+    // What a write queued before a stall does when the process wakes.
+    await appendFile(file, Buffer.alloc(700, 0xee));
+    gated.release();
+    expect((await append).status).toBe(200);
+    expect((await readFile(file)).subarray(0, CHUNK).equals(FILE.subarray(0, CHUNK))).toBe(true);
+    // Any tail left past the recorded offset is cut by the next chunk.
+    expect((await put(B, id, CHUNK)).status).toBe(200);
+    expect((await readFile(file)).equals(FILE.subarray(0, CHUNK * 2))).toBe(true);
   });
 
   runDb('a chunk whose lease lapsed mid-write stops, and neither rolls back nor advances', async () => {

@@ -49,8 +49,8 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, stat, truncate } from 'node:fs/promises';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, open, stat, truncate } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -269,6 +269,18 @@ async function withUploadLock(
       return lockUnavailable(c, `Retry the request: ${err.message}.`);
     }
   });
+}
+
+/**
+ * Where a chunk's bytes go. With a shared directory they are written at explicit
+ * positions: a write that a stalled former lock holder had already queued then
+ * rewrites identical bytes where they belong, where an append would land inside
+ * the current holder's chunk and be hashed as part of the package.
+ */
+async function openChunkSink(tempPath: string, offset: number) {
+  if (!isUploadDirShared()) return createWriteStream(tempPath, { flags: 'a' });
+  const handle = await open(tempPath, constants.O_WRONLY | constants.O_CREAT);
+  return handle.createWriteStream({ start: offset });
 }
 
 // ---------------------------------------------------------------------------
@@ -636,6 +648,8 @@ softwareUploadRoutes.put(
         }
         // offset 0 with no file yet (or an empty one): normal first chunk.
       } else if (existingSize > offset) {
+        // Cutting a file another process now owns would leave a hole.
+        if (!lease.isHeld()) return lockLost(c);
         await truncate(session.tempPath, offset);
       }
       // existingSize === offset: already exactly where we want it, no-op.
@@ -665,7 +679,7 @@ softwareUploadRoutes.put(
         await pipeline(
           Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
           counter,
-          createWriteStream(session.tempPath, { flags: 'a' }),
+          await openChunkSink(session.tempPath, offset),
           { signal: lease.signal },
         );
       } catch (err) {

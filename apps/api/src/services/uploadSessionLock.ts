@@ -16,7 +16,9 @@
  * cannot have expired the key before that deadline (short of losing the key:
  * failover or flush), so a holder asks it before every write to the file and
  * after a stall it stops writing before another process can own the session.
- * It makes no Redis call, so it is safe inside a DB transaction.
+ * It makes no Redis call, so it is safe inside a DB transaction. A write already
+ * queued when a process stalls can still land late, which is why the chunk route
+ * writes at explicit positions rather than appending.
  */
 import { randomUUID } from 'node:crypto';
 import { getRedis } from './redis';
