@@ -97,14 +97,18 @@ func TestApplyPositiveJitterSpreadsIdenticalInputs(t *testing.T) {
 //
 // The test observes the wait Do hands to the afterFn seam (the delay it
 // computed) instead of timing each caller's whole Do call. Measured wall-clock
-// time is when a caller resumed, not what it asked for: a scheduler stall
-// longer than the 300 ms jitter spread (race detector, loaded runner) lets
-// every timer expire and all callers resume together, so their measured times
-// collapse to one value even though the computed waits differ (#14282).
+// time is when a caller resumed, not what it asked for: a scheduler stall that
+// spans the callers' timer expiries (plausible under -race on a loaded runner)
+// lets them all resume together, so their measured times collapse to one value
+// even though the computed waits differ (#14282). That Do really blocks on the
+// wait is covered by TestDoWithoutHintUnchanged (retry_loop_test.go).
 // Must not be combined with t.Parallel(): it swaps the afterFn package global.
+//
+// 32 callers: a symmetric (±) jitter would put at least one wait below
+// Retry-After in all but (1/2)^32 of runs.
 func TestDoJittersServerRetryAfter(t *testing.T) {
 	const (
-		callers    = 8
+		callers    = 32
 		retryAfter = time.Second
 		jitterFrac = 0.3
 	)
@@ -162,12 +166,12 @@ func TestDoJittersServerRetryAfter(t *testing.T) {
 			t.Fatalf("Do asked to wait %v — earlier than the server's Retry-After of %v", w, retryAfter)
 		}
 		if w > maxWait {
-			t.Fatalf("Do asked to wait %v, want <= %v (Retry-After plus %v jitter)", w, maxWait, jitterFrac)
+			t.Fatalf("Do asked to wait %v, want <= %v (Retry-After plus %.0f%% jitter)", w, maxWait, jitterFrac*100)
 		}
 		distinct[w] = struct{}{}
 	}
 	// Each wait is drawn from a float64 in [0, 1) scaled to 300 ms, so with
-	// real jitter 8 identical values in nanoseconds do not happen.
+	// real jitter identical values in nanoseconds do not happen.
 	if len(distinct) < 2 {
 		t.Fatalf("all %d callers were asked to wait the same %v — Retry-After is not jittered", callers, waits[0])
 	}
