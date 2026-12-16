@@ -832,7 +832,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
           console.warn('Failed to fetch sites:', err);
           return [] as Site[];
         }),
-        fetchWithAuth('/device-groups?includeMemberships=true', { signal }).catch((err) => {
+        fetchWithAuth('/device-groups?includeMemberships=true&ownerScope=all', { signal }).catch((err) => {
           // AbortError on unmount is expected — bubble it up so the outer
           // catch can short-circuit cleanly; don't log it as a real failure.
           if (err instanceof Error && err.name === 'AbortError') throw err;
@@ -1045,7 +1045,7 @@ function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageCo
           console.warn('Failed to fetch sites:', err);
           return [] as Site[];
         }),
-        fetchWithAuth('/device-groups', { signal }).catch((err) => {
+        fetchWithAuth('/device-groups?ownerScope=all', { signal }).catch((err) => {
           if (err instanceof Error && err.name === 'AbortError') throw err;
           console.warn('Failed to fetch device groups:', err);
           return null;
