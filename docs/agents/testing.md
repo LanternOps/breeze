@@ -7,6 +7,7 @@ Moved verbatim from `CLAUDE.md` (2026-10-07). Read before running a scoped test,
 - **Web**: Vitest + jsdom — `apps/web/vitest.config.ts`
 - **Agent**: Go standard `testing` package — `go test -race ./...`
 - **Shared**: Vitest — `packages/shared/vitest.config.ts`
+- **Two API processes**: Vitest against a running test-only stack, `apps/api/vitest.config.multi-api.ts` (`test:multi-api`), suite in `apps/api/src/__tests__/multiApi/`; see "Two API processes" below
 - **E2E**: Playwright Test (TypeScript), `data-testid` based — `e2e-tests/playwright.config.ts`, specs under `e2e-tests/tests/*.spec.ts`, Page Objects under `e2e-tests/pages/`. Tests query DOM via `data-testid` attributes only (not text/role/CSS) — see `e2e-tests/README.md` for the convention.
 
 ## Test File Placement
@@ -82,6 +83,13 @@ node .github/scripts/suite-map-shadow.mjs pull_request "$(git rev-parse "$rev^1"
 ```
 
 Use `merge_group` to model queue conditions. Local replay lacks the live file-list and baseline checks. Compare candidate IDs with each attempt's actual jobs, including failed and retried attempts. Separate infrastructure errors from missed regressions and elapsed time from summed runner time. Any enforcement needs a separate review, including the pinned gate's independent classification.
+
+### Two API processes (`multi-api`, #13656)
+
+`.github/workflows/multi-api.yml` builds the API image, starts two `api`-role processes and one `worker` behind a least-connections proxy (`docker/docker-compose.multi-api.test.yml`), and runs `apps/api/src/__tests__/multiApi/`. It catches what one process cannot show: lease ownership, commands relayed between processes, agents moving off a killed process. Put a two-process regression case there, beside the smoke test; `stack.ts` has the admin session and a simulated agent that can be pointed at either process. It asserts only behaviour that is correct on `main`.
+
+- **When it runs:** on PRs that touch the presence, relay or agent-socket files, the stack files or the suite (the `paths:` list in the workflow), nightly on `main`, and by dispatch. It is **not** part of `CI Success` and not in the merge queue: red blocks nothing, so read it. Nightly results: `gh run list --workflow multi-api.yml --event schedule`.
+- **Locally or in the perf lab:** the commands are in the header of the compose overlay. The stack is test-only and is not a supported deployment. `apps/api/src/config/multiApiTestTopology.test.ts` (required Test API job) checks the rendered stack and keeps its proxy file's header handling identical to `docker/Caddyfile.prod`: a change to an API route or to the header rules there must be mirrored in `docker/Caddyfile.multi-api.test`.
 
 ### Related unit tests
 

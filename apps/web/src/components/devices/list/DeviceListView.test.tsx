@@ -24,8 +24,9 @@ vi.mock('../deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deviceAttentionCounts')>()),
   useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
 }));
+const grants = vi.hoisted(() => ({ can: (_resource: string, _action: string): boolean => true }));
 vi.mock('../../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => grants.can(resource, action) }),
 }));
 // The real toolbar is covered by its own suites; this stand-in exposes the
 // filter and search the list hands it.
@@ -171,6 +172,7 @@ const findRow = async (hostname: string) => {
 beforeEach(() => {
   fetchMock.mockReset();
   vi.mocked(showToast).mockReset();
+  grants.can = () => true;
   window.history.replaceState(null, '', '/devices');
   window.localStorage.clear();
   useAuthStore.setState({
@@ -249,6 +251,15 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(href).toContain(encodeFilterToHash(combined));
   });
 
+  it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices', openInDevicesFilter: null } });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Windows devices');
+    expect(queries[0]!.filter).toEqual(WINDOWS);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+  });
+
   it('without a preset there is no "Open in Devices" link', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView();
@@ -284,12 +295,24 @@ describe('DeviceListView: the shared list with the device preset', () => {
 describe('DeviceListView: actions', () => {
   it('the bulk bar says why it offers nothing when the user may run no bulk action', async () => {
     serve(() => ({ rows: [summary(1)], total: 1 }));
-    renderView({ handlers: {} });
+    // The page offers reboot and run script; this user may only read devices.
+    grants.can = (resource, action) => resource === 'devices' && action === 'read';
+    renderView({ handlers: { reboot: vi.fn(), 'run-script': vi.fn() } });
     await findRow('host-1');
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
     expect(await screen.findByTestId(`${LIST}-bulk-empty-hint`)).toHaveTextContent(
       'You do not have permission to run bulk actions on devices.',
     );
+  });
+
+  it('a list whose page offers no bulk action does not blame the permissions', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ handlers: {} });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    // Control: the bar is drawn (ticking still feeds Export selection), only the hint is not.
+    expect(await screen.findByTestId(`${LIST}-bulk`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-bulk-empty-hint`)).toBeNull();
   });
 
   it('the bulk bar carries no hint when an action is offered', async () => {

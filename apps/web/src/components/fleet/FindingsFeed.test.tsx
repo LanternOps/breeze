@@ -13,6 +13,14 @@ vi.mock('@/services/fleetFindings', () => ({
   patchFinding: patchFindingMock,
 }));
 
+// The drawer's members list is the shared device list, tested with the drawer
+// (FindingDrawer.members.test.tsx); here it is a marker of the finding it lists.
+vi.mock('./FindingMembersList', () => ({
+  FindingMembersList: ({ findingId }: { findingId: string }) => (
+    <div data-testid="finding-members-stub" data-finding={findingId} />
+  ),
+}));
+
 import FindingsFeed from './FindingsFeed';
 import type { FleetFinding, FleetFindingDetail } from '@/services/fleetFindings';
 
@@ -246,6 +254,15 @@ describe('FindingsFeed drawer wiring', () => {
 
     await waitFor(() => expect(screen.getByTestId('finding-drawer')).toBeTruthy());
     expect(getFindingMock).toHaveBeenCalledWith(FINDING_A);
+  });
+
+  it("opens the finding named first in a hash that also carries its members list's keys", async () => {
+    window.location.hash = `#${FINDING_A}&members.sort=fleetFinding.sourceKind.asc&members.page=2`;
+    render(<FindingsFeed />);
+
+    await waitFor(() => expect(screen.getByTestId('finding-members-stub').getAttribute('data-finding')).toBe(FINDING_A));
+    expect(getFindingMock).toHaveBeenCalledWith(FINDING_A);
+    expect(getFindingMock).not.toHaveBeenCalledWith(expect.stringContaining('&'));
   });
 
   it('writes the finding id into the hash when a row is clicked', async () => {

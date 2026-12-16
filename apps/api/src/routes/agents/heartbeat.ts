@@ -16,7 +16,6 @@ import {
 } from '../../services/agentEditionAutoMigrate';
 import {
   devices,
-  deviceMetrics,
   agentLogs,
   onedriveDeviceState,
   bareMetalRecoveries,
@@ -115,7 +114,7 @@ import {
   type ManifestTrustKey,
   type ManifestKeyDelegation,
 } from '../../services/manifestSigning';
-import { recordMetricRowsWritten } from '../../services/metricsStore';
+import { recordMetricRowsWritten, recordSample, type MetricWrite } from '../../services/metricsStore';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { normalizeReportedScriptSecretEnvVersion } from '../../services/scriptSecretDelivery';
 import { redactSecretsDeep } from '../../services/secretRedaction';
@@ -886,8 +885,9 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     : false;
   let ipHistoryInsertedRows = 0;
   let ipHistoryDeviceId: string | null = null;
-  // Set by the device_metrics insert, counted once its transaction has committed.
-  let metricsRowStored = false;
+  // Set by the sample insert, counted once its transaction has committed.
+  // The cast keeps the declared type: the only assignment is in the closure below.
+  let sampleWritten = null as MetricWrite | null;
 
   // #8318 §6.4: what the scoped block hands back when this beat turns out to
   // be a stale caller (see `ownDeviceRowChangedHands` below). The rejection is
@@ -2106,35 +2106,32 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   }
 
   if (data.metrics) {
-    await db
-      .insert(deviceMetrics)
-      .values({
-        deviceId: device.id,
-        orgId: device.orgId,
-        timestamp: new Date(),
-        cpuPercent: data.metrics.cpuPercent,
-        ramPercent: data.metrics.ramPercent,
-        ramUsedMb: data.metrics.ramUsedMb,
-        diskPercent: data.metrics.diskPercent,
-        diskUsedGb: data.metrics.diskUsedGb,
-        diskActivityAvailable: data.metrics.diskActivityAvailable ?? null,
-        diskReadBytes: data.metrics.diskReadBytes != null ? BigInt(data.metrics.diskReadBytes) : null,
-        diskWriteBytes: data.metrics.diskWriteBytes != null ? BigInt(data.metrics.diskWriteBytes) : null,
-        diskReadBps: data.metrics.diskReadBps != null ? BigInt(data.metrics.diskReadBps) : null,
-        diskWriteBps: data.metrics.diskWriteBps != null ? BigInt(data.metrics.diskWriteBps) : null,
-        diskReadOps: data.metrics.diskReadOps != null ? BigInt(data.metrics.diskReadOps) : null,
-        diskWriteOps: data.metrics.diskWriteOps != null ? BigInt(data.metrics.diskWriteOps) : null,
-        networkInBytes: data.metrics.networkInBytes != null ? BigInt(data.metrics.networkInBytes) : null,
-        networkOutBytes: data.metrics.networkOutBytes != null ? BigInt(data.metrics.networkOutBytes) : null,
-        bandwidthInBps: data.metrics.bandwidthInBps != null ? BigInt(data.metrics.bandwidthInBps) : null,
-        bandwidthOutBps: data.metrics.bandwidthOutBps != null ? BigInt(data.metrics.bandwidthOutBps) : null,
-        interfaceStats: data.metrics.interfaceStats ?? null,
-        processCount: data.metrics.processCount,
-        // Agent's own Go runtime memory gauges (#2389) — jsonb sidecar, so no
-        // migration; null (not {}) when an old agent doesn't send them.
-        customMetrics: data.agentRuntime ? { agentRuntime: data.agentRuntime } : null
-      });
-    metricsRowStored = true;
+    sampleWritten = await recordSample({
+      deviceId: device.id,
+      orgId: device.orgId,
+      timestamp: new Date(),
+      cpuPercent: data.metrics.cpuPercent,
+      ramPercent: data.metrics.ramPercent,
+      ramUsedMb: data.metrics.ramUsedMb,
+      diskPercent: data.metrics.diskPercent,
+      diskUsedGb: data.metrics.diskUsedGb,
+      diskActivityAvailable: data.metrics.diskActivityAvailable ?? null,
+      diskReadBytes: data.metrics.diskReadBytes != null ? BigInt(data.metrics.diskReadBytes) : null,
+      diskWriteBytes: data.metrics.diskWriteBytes != null ? BigInt(data.metrics.diskWriteBytes) : null,
+      diskReadBps: data.metrics.diskReadBps != null ? BigInt(data.metrics.diskReadBps) : null,
+      diskWriteBps: data.metrics.diskWriteBps != null ? BigInt(data.metrics.diskWriteBps) : null,
+      diskReadOps: data.metrics.diskReadOps != null ? BigInt(data.metrics.diskReadOps) : null,
+      diskWriteOps: data.metrics.diskWriteOps != null ? BigInt(data.metrics.diskWriteOps) : null,
+      networkInBytes: data.metrics.networkInBytes != null ? BigInt(data.metrics.networkInBytes) : null,
+      networkOutBytes: data.metrics.networkOutBytes != null ? BigInt(data.metrics.networkOutBytes) : null,
+      bandwidthInBps: data.metrics.bandwidthInBps != null ? BigInt(data.metrics.bandwidthInBps) : null,
+      bandwidthOutBps: data.metrics.bandwidthOutBps != null ? BigInt(data.metrics.bandwidthOutBps) : null,
+      interfaceStats: data.metrics.interfaceStats ?? null,
+      processCount: data.metrics.processCount,
+      // Agent's own Go runtime memory gauges (#2389) — jsonb sidecar, so no
+      // migration; null (not {}) when an old agent doesn't send them.
+      customMetrics: data.agentRuntime ? { agentRuntime: data.agentRuntime } : null
+    });
   } else if (data.agentRuntime) {
     // #2389 — the gauges ride the device_metrics insert, and that table's OS
     // columns are NOT NULL, so a heartbeat whose OS metrics collection failed
@@ -2829,7 +2826,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     },
   );
 
-  if (metricsRowStored) recordMetricRowsWritten('device_metrics', 1);
+  if (sampleWritten) recordMetricRowsWritten(sampleWritten.table, sampleWritten.rows);
 
   // Charge the address rows the org transaction inserted, now that it is
   // released (never throws; see ingestQuota.ts).

@@ -2295,9 +2295,8 @@
         "membersHeading": "Affected devices",
         "membersEmpty": "No member devices are recorded for this finding.",
         "table": {
-          "device": "Device",
           "source": "Source",
-          "lastSeen": "Last seen"
+          "memberLastSeen": "Last seen in finding"
         },
         "runsHeading": "Remediation history",
         "runsEmpty": "No remediation has been run for this finding yet.",

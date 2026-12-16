@@ -61,6 +61,8 @@ export default defineConfig({
     exclude: [
       // Real object-store smoke test (#8350): vitest.config.storage.ts.
       'src/**/*.storage.test.ts',
+      // Two real API processes (#13656 W5a0): vitest.config.multi-api.ts.
+      'src/__tests__/multiApi/**',
       'src/services/accounting/accountingFeePush.integration.test.ts',
       'src/index.autopay.integration.test.ts',
       'src/db/schema/autopaySetupAttempts.integration.test.ts',

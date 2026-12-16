@@ -4142,11 +4142,12 @@
     "colDetectionStatus": "Detection status",
     "colDevices": "Devices",
     "colFresh": "Fresh scans",
-    "colHostname": "Host name",
-    "colOrganization": "Organization",
     "colDetectedVersion": "Detected version",
     "colScannedAt": "Last scan",
-    "loadMore": "Load more"
+    "presetDetected": "{{product}} ({{status}})",
+    "fieldDetected": "Product detected",
+    "drilldownUnavailable": "This detection status cannot be listed.",
+    "drilldownEmpty": "No device in this organization reports this product with this status now."
   },
   "uninstallState": {
     "pending": "Agent uninstall queued — expires {{when}}",

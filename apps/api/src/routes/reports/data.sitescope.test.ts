@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const SITE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const SITE_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-let allowedSiteIds: string[] | undefined;
+let allowedSiteIds: string[];
 
 vi.mock('../../db', () => ({
   db: { select: vi.fn() },
@@ -24,14 +24,17 @@ vi.mock('../../db/schema', () => ({
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: async (c: any, next: () => Promise<void>) => {
     c.set('auth', { scope: 'organization', orgId: ORG_ID, user: { id: 'user-1' } });
-    c.set('permissions', {
-      permissions: [{ resource: 'reports', action: 'export' }],
-      allowedSiteIds,
-    });
     await next();
   },
   requirePermission: () => async (_c: unknown, next: () => Promise<void>) => next(),
   requireScope: () => async (_c: unknown, next: () => Promise<void>) => next(),
+}));
+
+vi.mock('../../services/siteScope', () => ({
+  resolveRequestReportAuthority: vi.fn(async () => allowedSiteIds.length === 0
+    ? { ok: false, reason: 'empty_scope' }
+    : { ok: true, authority: { scope: { version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: allowedSiteIds } } }),
+  resolveRequestReportAuthorityMap: vi.fn(),
 }));
 
 vi.mock('./helpers', () => ({
