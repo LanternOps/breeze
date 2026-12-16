@@ -237,7 +237,11 @@ async function scheduleRebootWhenFinished(deviceId: string, orgId: string): Prom
       source: 'oem_updates',
       commitBeforeDelivery: true,
     });
-    if (!queued.success) {
+    if (!queued.success && queued.refusal === 'bitlocker_agent_too_old') {
+      // #13202: the device's patch policy suspends BitLocker before restarts
+      // and its agent is too old to. Expected, not a fault: no tracker event.
+      console.log(`[oemUpdates/results] reboot not sent (device=${deviceId}): ${queued.error}`);
+    } else if (!queued.success) {
       report(new Error(queued.error ?? 'schedule_reboot was refused'), 'oem-updates-reboot-dispatch-refused', deviceId);
     }
   } catch (error) {

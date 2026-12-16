@@ -567,6 +567,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // REQUIRE_*
   REQUIRE_DB_ON_STARTUP: 'boot strictness flag',
   REQUIRE_REDIS_ON_STARTUP: 'boot strictness flag',
+  // RESTART_*
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS: 'data retention window',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: 'retention enforcement switch',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // RESTORE_*
   RESTORE_POINT_ATTEMPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   RESTORE_POINT_ATTEMPT_RETENTION_DAYS: 'data retention window',
@@ -774,4 +779,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // WS_*
   WS_TICKETS_REQUIRE_REDIS: 'remote access strictness flag',
   WS_TICKET_BIND_IP: 'remote access ticket binding flag',
+  // Several API processes (#13656 W3a1); documented when that topology ships
+  BREEZE_INSTANCE_SLOT: 'stable name of one API process among several (unset with one)',
+  BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
 };

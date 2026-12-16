@@ -165,6 +165,14 @@ vi.mock('../services/partnerTrust.commands', async (importOriginal) => ({
   assertDeviceExecuteAllowed: assertDeviceExecuteAllowedMock,
 }));
 
+// #13202 — the restart decision itself is covered in restartBitLocker.test.ts;
+// here only the mobile quick action's use of it.
+const decideRestartBitLockerMock = vi.hoisted(() => vi.fn(async () => ({ kind: 'unchanged' } as unknown)));
+vi.mock('../services/restartBitLocker', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/restartBitLocker')>()),
+  decideRestartBitLocker: decideRestartBitLockerMock,
+}));
+
 vi.mock('../services/mlFeedbackEmitters', () => ({
   emitAlertStateFeedback: emitAlertStateFeedbackMock
 }));
@@ -2867,6 +2875,80 @@ describe('mobile routes', () => {
         'reboot',
         'user-123',
       );
+    });
+
+    // #13202 — the mobile reboot is a raw insert, so it asks the restart
+    // decision itself: the key and the server-only marker when the policy
+    // suspends, a 409 when the agent is too old.
+    describe('#13202: BitLocker suspension on the mobile reboot', () => {
+      const WINDOWS_DEVICE = {
+        id: '11111111-2222-4333-8444-555555555555', orgId: 'org-123', status: 'online',
+        osType: 'windows', agentVersion: '0.140.0', hostname: 'pc-1',
+      };
+
+      it('policy on + supported agent: the insert carries the key and the marker', async () => {
+        vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([WINDOWS_DEVICE]) as any);
+        const insert = mockInsertReturning([{ id: 'cmd-1' }]);
+        vi.mocked(db.insert).mockReturnValue(insert as any);
+        decideRestartBitLockerMock.mockResolvedValueOnce({ kind: 'suspend' });
+
+        const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reboot' })
+        });
+
+        expect(res.status).toBe(201);
+        expect(decideRestartBitLockerMock).toHaveBeenCalledWith(
+          expect.objectContaining({ id: WINDOWS_DEVICE.id, osType: 'windows' }), 'reboot', { source: 'mobile' },
+        );
+        expect(insert.values).toHaveBeenCalledWith(expect.objectContaining({
+          type: 'reboot',
+          payload: { source: 'mobile', suspendBitLocker: true },
+          bitlockerSuspend: true,
+        }));
+      });
+
+      it('policy off: the insert is unchanged and unmarked', async () => {
+        vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([WINDOWS_DEVICE]) as any);
+        const insert = mockInsertReturning([{ id: 'cmd-1' }]);
+        vi.mocked(db.insert).mockReturnValue(insert as any);
+        decideRestartBitLockerMock.mockResolvedValueOnce({ kind: 'unchanged' });
+
+        const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reboot' })
+        });
+
+        expect(res.status).toBe(201);
+        const written = insert.values.mock.calls[0]![0] as Record<string, unknown>;
+        expect(written.payload).toEqual({ source: 'mobile' });
+        expect(written.bitlockerSuspend).toBeUndefined();
+      });
+
+      it('policy on + old agent: 409 AGENT_UPGRADE_REQUIRED and nothing inserted', async () => {
+        vi.mocked(db.select).mockReturnValue(mockSelectLimitChain([{ ...WINDOWS_DEVICE, agentVersion: '0.139.0' }]) as any);
+        decideRestartBitLockerMock.mockResolvedValueOnce({
+          kind: 'agent_too_old', agentVersion: '0.139.0', minAgentVersion: '0.140.0',
+        });
+
+        const res = await app.request(`/mobile/devices/${mobileDeviceId}/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reboot' })
+        });
+
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({
+          error: expect.stringMatching(/0\.140\.0/),
+          code: 'AGENT_UPGRADE_REQUIRED',
+          agentVersion: '0.139.0',
+          minAgentVersion: '0.140.0',
+        });
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(writeRouteAuditMock).not.toHaveBeenCalled();
+      });
     });
 
     // #3409 PR0 Task 3: the org-equality invariant itself now lives inside

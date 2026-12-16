@@ -196,6 +196,42 @@ describe('executeReboot', () => {
     expect(res).toEqual({ success: false, error: 'Device is offline, cannot execute command' });
   });
 
+  // #13202: a restart the BitLocker policy kept from being sent is a result,
+  // not an exception, and carries its class so the caller can tell it apart.
+  it('surfaces the dispatch refusal class with the error, without throwing', async () => {
+    vi.mocked(queueCommandForExecution).mockResolvedValue({
+      error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+    } as never);
+    const res = await executeReboot('dev-1', 'reason', { delayMinutes: 15 });
+    expect(res).toEqual({ success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old' });
+  });
+
+  it('passes the versions of a too-old refusal through to the caller', async () => {
+    vi.mocked(queueCommandForExecution).mockResolvedValue({
+      error: 'agent too old',
+      refusal: 'bitlocker_agent_too_old',
+      bitlockerAgent: { agentVersion: '0.130.0', minAgentVersion: '0.140.0' },
+    } as never);
+    const res = await executeReboot('dev-1', 'reason', { delayMinutes: 15 });
+    expect(res).toEqual({
+      success: false,
+      error: 'agent too old',
+      refusal: 'bitlocker_agent_too_old',
+      bitlockerAgent: { agentVersion: '0.130.0', minAgentVersion: '0.140.0' },
+    });
+  });
+
+  // #13202 Task 3b.5: a patch job's restart names its job, so the agent's
+  // BitLocker report on it can be recorded on the job. Other callers send none.
+  it('adds patchJobId to the payload only when the caller gives one', async () => {
+    const opts = { delayMinutes: 15, deferral: DEFERRAL_OFF, promptText: {} };
+    await executeReboot('dev-1', 'reason', { ...opts, patchJobId: 'job-7' });
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![2]).toMatchObject({ patchJobId: 'job-7' });
+
+    await executeReboot('dev-1', 'reason', opts);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[1]![2]).not.toHaveProperty('patchJobId');
+  });
+
   // #11065 W04: a vendor update run's reboot says where it came from, and is
   // queued from outside any DB context, committed before the socket push.
   it('carries the caller\'s source and commits before delivery when asked', async () => {

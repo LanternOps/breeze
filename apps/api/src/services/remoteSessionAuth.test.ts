@@ -425,6 +425,18 @@ describe('Wave 4 ticket version and assurance compatibility', () => {
     });
   });
 
+  it('with BREEZE_REMOTE_TICKET_V3 off, naming the agent changes nothing and reads nothing', async () => {
+    const redis = { ...makeRedisStore(), get: vi.fn() };
+    getRedisMock.mockReturnValue(redis);
+    const { createWsTicket } = await import('./remoteSessionAuth');
+    const issued = await createWsTicket({
+      sessionId: 's', sessionType: 'terminal', userId: 'u', mfaSatisfied: true, agentId: 'agent-1',
+    });
+    expect(issued).toEqual({ ticket: expect.any(String), expiresInSeconds: 60 });
+    expect(JSON.parse([...redis.values.values()][0]!).version).toBe(2);
+    expect(redis.get).not.toHaveBeenCalled();
+  });
+
   it('uses exported 60-second WebSocket and 300-second tunnel HTTP lifetimes', async () => {
     const redis = makeRedisStore();
     getRedisMock.mockReturnValue(redis);

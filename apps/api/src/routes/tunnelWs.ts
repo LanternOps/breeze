@@ -5,6 +5,8 @@ import { db, withSystemDbAccessContext } from '../db';
 import { tunnelSessions, devices, users } from '../db/schema';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { holdsTicketSocket } from './remoteTicketSocket';
+import { recordTicketRefusal, type RemoteTicketOwner } from '../services/remoteTicketOwner';
 import { captureException } from '../services/sentry';
 import { checkRemoteAccess } from '../services/remoteAccessPolicy';
 import { isViewerSessionRevoked, revokeViewerSession } from '../services/viewerTokenRevocation';
@@ -192,7 +194,7 @@ async function validateTunnelAccess(
   tunnelId: string,
   ticket: string | undefined,
   caller: { ip: string; userAgent: string }
-): Promise<{ valid: boolean; error?: string; session?: typeof tunnelSessions.$inferSelect; agentId?: string; userId?: string }> {
+): Promise<{ valid: boolean; error?: string; session?: typeof tunnelSessions.$inferSelect; agentId?: string; userId?: string; owner?: RemoteTicketOwner }> {
   if (!ticket) {
     return { valid: false, error: 'Missing connection ticket' };
   }
@@ -270,7 +272,10 @@ async function validateTunnelAccess(
       return { valid: false, error: policyCheck.reason ?? 'Tunnel access disabled by policy' };
     }
 
-    return { valid: true, session, agentId: device.agentId ?? undefined, userId: user.id };
+    return {
+      valid: true, session, agentId: device.agentId ?? undefined, userId: user.id,
+      owner: ticketRecord.version === 3 ? ticketRecord.owner : undefined,
+    };
   });
 }
 
@@ -617,6 +622,7 @@ async function validateTunnelUpgradeContext(
     valid: true,
     userId: authorization.userId,
     agentId: authorization.agentId,
+    owner: authorization.owner,
     session: {
       id: authorization.sessionId,
       type: authorization.tunnelType ?? 'proxy',
@@ -671,7 +677,7 @@ function createTunnelWsHandlers(
           return;
         }
 
-        const { session, agentId, userId } = validationResult;
+        const { session, agentId, userId, owner } = validationResult;
         if (!session || !agentId || !userId) {
           await releaseOpeningReservation();
           ws.close(4001, 'Missing session data');
@@ -681,6 +687,16 @@ function createTunnelWsHandlers(
         if (!upgradeContext && await isUserTunnelWsRateLimited(userId)) {
           ws.send(JSON.stringify({ type: 'error', message: 'Too many tunnel connections' }));
           ws.close(4029, 'Rate limited');
+          return;
+        }
+
+        // The agent may have reconnected since the ticket was redeemed. Answered
+        // like any refused ticket: the viewer mints another (#13656 W3a1).
+        if (owner && !holdsTicketSocket(owner, agentId)) {
+          recordTicketRefusal('generation_mismatch');
+          await releaseOpeningReservation();
+          ws.send(JSON.stringify({ type: 'error', message: 'Invalid or expired connection ticket' }));
+          ws.close(4001, 'Invalid or expired connection ticket');
           return;
         }
 

@@ -40,6 +40,7 @@ import { createInstrumentedQueue } from './bullmqQueue';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { captureException } from './sentry';
 import { INSTANCE_ID } from './instanceIdentity';
+import { instanceOwnerKey, readInstanceLiveness } from './instanceRegistry';
 import type { AgentCommand, AgentWsDisconnectResult } from '../routes/agentWs';
 import {
   databaseTimeUpperBound,
@@ -115,7 +116,8 @@ export const RELAY_QUEUE_EVENTS_MAX_LEN = 1_000;
  * producer's test that a shard has a consumer at all.
  */
 export function relayShardOwnerKey(instanceId: string): string {
-  return `agent-relay-shard:${instanceId}`;
+  // The live-instance registry's entry for the instance (#13656 W2a).
+  return instanceOwnerKey(instanceId);
 }
 
 const REDIS_FAILURE_LOG_INTERVAL_MS = 60_000;
@@ -181,9 +183,7 @@ export async function isRelayShardLive(instanceId: string): Promise<boolean> {
  * producer (which counts both as "not sent": nothing has left the process).
  */
 async function readRelayShardOwnerKey(instanceId: string): Promise<boolean | null> {
-  const redis = getRedis();
-  if (!redis) return null;
-  return (await redis.exists(relayShardOwnerKey(instanceId))) === 1;
+  return readInstanceLiveness(instanceId);
 }
 
 /** The relay queue consumed only by the instance `instanceId`. */

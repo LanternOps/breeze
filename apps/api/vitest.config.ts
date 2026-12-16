@@ -61,6 +61,8 @@ export default defineConfig({
     exclude: [
       // Real object-store smoke test (#8350): vitest.config.storage.ts.
       'src/**/*.storage.test.ts',
+      // Two real API processes (#13656 W5a0): vitest.config.multi-api.ts.
+      'src/__tests__/multiApi/**',
       'src/services/accounting/accountingFeePush.integration.test.ts',
       'src/index.autopay.integration.test.ts',
       'src/db/schema/autopaySetupAttempts.integration.test.ts',
@@ -252,6 +254,8 @@ export default defineConfig({
       'src/services/agentRollback.integration.test.ts',
       'src/services/agentRollbackResult.integration.test.ts',
       'src/services/restartBitLockerEvents.integration.test.ts',
+      'src/services/patchRestartHold.integration.test.ts',
+      'src/services/restartBitLocker.integration.test.ts',
       'src/services/patchRollback.integration.test.ts',
       // Enrollment-key cleanup sweep real-DB test (#2775 live-bootstrap-token
       // exemption): imports `__tests__/integration/setup` (real postgres pool

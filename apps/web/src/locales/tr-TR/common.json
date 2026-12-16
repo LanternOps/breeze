@@ -2295,9 +2295,8 @@
         "membersHeading": "Etkilenen cihazlar",
         "membersEmpty": "Bu bulgu için hiçbir üye cihaz kaydedilmemiştir.",
         "table": {
-          "device": "Cihaz",
           "source": "Kaynak",
-          "lastSeen": "Son görülme"
+          "memberLastSeen": "Bulguda son görülme"
         },
         "runsHeading": "Düzeltme geçmişi",
         "runsEmpty": "Bu bulgu için henüz herhangi bir düzeltme yapılmadı.",
@@ -2907,6 +2906,40 @@
       "saving": "Kaydediliyor…",
       "saved": "MCP araç listesi kaydedildi",
       "saveFailed": "MCP araç listesi kaydedilemedi"
+    },
+    "onedrive": {
+      "presetLabel": "OneDrive durumu bildiren",
+      "empty": "Henüz OneDrive durumu bildiren cihaz yok. Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın — ilke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "tiles": {
+        "devicesReporting": "Bildiren cihazlar",
+        "devicesWithState": "OneDrive durumu olan cihazlar",
+        "ofReporting": "bildiren {{total}} cihazdan",
+        "devicesWithDrift": "bağlama sapması olan cihazlar"
+      },
+      "columns": {
+        "signIn": "Oturum",
+        "filesOnDemand": "İsteğe Bağlı Dosyalar",
+        "kfm": "Bilinen Klasörü Taşıma",
+        "mounted": "Bağlı",
+        "entitled": "Yetkili",
+        "drift": "Sapma",
+        "lastReported": "Son bildirim"
+      },
+      "values": {
+        "signedIn": "Oturum açık",
+        "notSignedIn": "Oturum açık değil",
+        "on": "Açık",
+        "off": "Kapalı",
+        "noFolders": "Klasör yok",
+        "redirected": "{{redirected}}/{{total}} yönlendirildi"
+      },
+      "filters": {
+        "kfmProtected": "KFM korumalı",
+        "kfmGap": "KFM açığı",
+        "hasDrift": "Sapması var",
+        "kfmFolders": "Bildirilen KFM klasörleri",
+        "kfmRedirected": "Yönlendirilen KFM klasörleri"
+      }
     }
   },
   "whatsNew": {

@@ -96,7 +96,21 @@ describe('observation retention (#11737)', () => {
     });
   });
 
-  it('defaults: 30 days for health, 90 for software (cap 365), sized per table, ENFORCING by default, hourly', async () => {
+  // #13202 (#14163 review): the receipts only make a resent event's
+  // acknowledgement idempotent; nothing reads them after that.
+  describe('restart_bitlocker_event_receipts predicate', () => {
+    it('ages by server receipt time only', async () => {
+      const { RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_TARGET: t } = await load();
+      expect(t.table).toBe('restart_bitlocker_event_receipts');
+      expect(t.action).toEqual({ kind: 'delete' });
+      expect(t.metricName).toBe('restart_bitlocker_event_receipt_retention');
+      const q = new PgDialect().sqlToQuery(t.where(CUTOFF, NOW));
+      expect(flat(q.sql)).toBe('restart_bitlocker_event_receipts.received_at < $1::timestamptz');
+      expect(q.params).toEqual([CUTOFF]);
+    });
+  });
+
+  it('defaults: 30 days for health, 90 for software, 30 for BitLocker receipts (cap 365), sized per table, ENFORCING by default, hourly', async () => {
     const { __testOnly } = await load();
     expect(__testOnly.QUEUE_NAME).toBe('observation-retention');
     expect(__testOnly.ENTRIES.map((e) => ({
@@ -117,42 +131,54 @@ describe('observation retention (#11737)', () => {
         maxRetentionDays: 365,
         knobs: { retentionDays: 90, batchSize: 500, maxBatches: 100, enforce: true },
       },
+      {
+        table: 'restart_bitlocker_event_receipts',
+        enforceVar: 'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
+        maxRetentionDays: 365,
+        knobs: { retentionDays: 30, batchSize: 5000, maxBatches: 20, enforce: true },
+      },
     ]);
   });
 
   it('reads each window from its own env var, capped, with garbage falling back to the default', async () => {
     vi.stubEnv('AGENT_HEALTH_OBSERVATION_RETENTION_DAYS', '14');
     vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS', '99999');
+    vi.stubEnv('RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS', '7');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let { __testOnly } = await load();
-    expect(__testOnly.ENTRIES.map((e) => e.knobs.retentionDays)).toEqual([14, 365]);
+    expect(__testOnly.ENTRIES.map((e) => e.knobs.retentionDays)).toEqual([14, 365, 7]);
 
     vi.resetModules();
     vi.stubEnv('AGENT_HEALTH_OBSERVATION_RETENTION_DAYS', '0');
     vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS', 'nonsense');
+    vi.stubEnv('RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS', '-3');
     ({ __testOnly } = await load());
-    expect(__testOnly.ENTRIES.map((e) => e.knobs.retentionDays)).toEqual([30, 90]);
+    expect(__testOnly.ENTRIES.map((e) => e.knobs.retentionDays)).toEqual([30, 90, 30]);
     warn.mockRestore();
   });
 
   it('runs each target on its own, with its own flag named in its log line', async () => {
     const { runObservationRetention } = await load();
     const results = await runObservationRetention();
-    expect(runTargetsMock).toHaveBeenCalledTimes(2);
+    expect(runTargetsMock).toHaveBeenCalledTimes(3);
     type Call = [Entry[], Record<string, unknown>];
-    const [[first, firstOpts], [second, secondOpts]] = runTargetsMock.mock.calls as [Call, Call];
+    const [[first, firstOpts], [second, secondOpts], [third, thirdOpts]] = runTargetsMock.mock.calls as [Call, Call, Call];
     expect(first.map((e) => e.target.table)).toEqual(['agent_health_observations']);
     expect(firstOpts).toMatchObject({ enforceVar: 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', label: 'observationRetention' });
     expect(second.map((e) => e.target.table)).toEqual(['software_inventory_observations']);
     expect(secondOpts).toMatchObject({ enforceVar: 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE' });
-    expect(results.map((r) => r.table)).toEqual(['agent_health_observations', 'software_inventory_observations']);
+    expect(third.map((e) => e.target.table)).toEqual(['restart_bitlocker_event_receipts']);
+    expect(thirdOpts).toMatchObject({ enforceVar: 'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE' });
+    expect(results.map((r) => r.table)).toEqual([
+      'agent_health_observations', 'software_inventory_observations', 'restart_bitlocker_event_receipts',
+    ]);
   });
 
-  it('enforces both targets by default, an explicit false opts one out, and forceReport turns every target off', async () => {
+  it('enforces every target by default, an explicit false opts one out, and forceReport turns every target off', async () => {
     const { runObservationRetention } = await load();
     await runObservationRetention();
     const byDefault = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs.enforce);
-    expect(byDefault).toEqual([true, true]);
+    expect(byDefault).toEqual([true, true, true]);
 
     vi.resetModules();
     runTargetsMock.mockClear();
@@ -160,19 +186,20 @@ describe('observation retention (#11737)', () => {
     const optedOut = await load();
     await optedOut.runObservationRetention();
     const enforced = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs.enforce);
-    expect(enforced).toEqual([true, false]);
+    expect(enforced).toEqual([true, false, true]);
 
     runTargetsMock.mockClear();
     await optedOut.runObservationRetention({ forceReport: true });
     const forced = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs.enforce);
-    expect(forced).toEqual([false, false]);
+    expect(forced).toEqual([false, false, false]);
   });
 
-  it('false or 0 on both flags turns every deletion off', async () => {
+  it('false or 0 on every flag turns every deletion off', async () => {
     vi.stubEnv('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', 'false');
     vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', '0');
+    vi.stubEnv('RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE', 'false');
     const { __testOnly } = await load();
-    expect(__testOnly.ENTRIES.map((e) => e.knobs.enforce)).toEqual([false, false]);
+    expect(__testOnly.ENTRIES.map((e) => e.knobs.enforce)).toEqual([false, false, false]);
   });
 
   it('a malformed enforce value runs report-only even though the default is to enforce', async () => {
@@ -186,24 +213,25 @@ describe('observation retention (#11737)', () => {
   it('a payload can reshape batches but never set a window or turn enforcement on', async () => {
     vi.stubEnv('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', 'false');
     vi.stubEnv('SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', 'false');
+    vi.stubEnv('RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE', 'false');
     const { runObservationRetention } = await load();
     await runObservationRetention({ batchSize: 7, maxBatches: 3, retentionDays: 1, enforce: true } as never);
     const knobs = (runTargetsMock.mock.calls as [Entry[]][]).map(([entries]) => entries[0]!.knobs);
     expect(knobs).toEqual([
       { retentionDays: 30, batchSize: 7, maxBatches: 3, enforce: false },
       { retentionDays: 90, batchSize: 7, maxBatches: 3, enforce: false },
+      { retentionDays: 30, batchSize: 7, maxBatches: 3, enforce: false },
     ]);
   });
 
-  it('runs the second target when the first fails, then fails the job naming the failed table', async () => {
+  it('runs the other targets when the first fails, then fails the job naming the failed table', async () => {
     runTargetsMock
-      .mockImplementationOnce(async (entries: Entry[]) => [{ table: entries[0]!.target.table, error: 'statement timeout' }])
-      .mockImplementationOnce(async (entries: Entry[]) => entries.map((e) => reportFor(e.target.table)));
+      .mockImplementationOnce(async (entries: Entry[]) => [{ table: entries[0]!.target.table, error: 'statement timeout' }]);
     const { runObservationRetention, ObservationRetentionTargetsFailedError } = await load();
     const err = await runObservationRetention().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ObservationRetentionTargetsFailedError);
     expect((err as Error).message).toContain('agent_health_observations');
-    expect(runTargetsMock).toHaveBeenCalledTimes(2);
+    expect(runTargetsMock).toHaveBeenCalledTimes(3);
   });
 
   it('leaves failure reporting to attachWorkerObservability (no second log/capture per failed job)', async () => {

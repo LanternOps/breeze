@@ -5,6 +5,8 @@
  *
  * What the list statements take from here:
  * - `filterFields`: the leaf compilers the filter may use for this request;
+ * - `filterReads`: by filter field, the join its condition reads; fields of one
+ *   projection have the same join (the same object), which the filter adds once;
  * - `sortKeys`: the extra sort keys, each with the join its value reads, or
  *   the statement that reads it over the matching devices;
  * - `joins` and `columns`: the page statement's outer joins and select-list
@@ -50,6 +52,7 @@ export type ResolvedProjectionArgs = ReadonlyMap<string, unknown>;
 export interface CompiledDeviceListProjections {
   names: string[];
   filterFields: ReadonlyMap<string, ProjectionLeafCompiler>;
+  filterReads: ReadonlyMap<string, SQL>;
   sortKeys: Readonly<Record<string, CompiledProjectionSortKey>>;
   joins: SQL[];
   columns: SQL[];
@@ -74,11 +77,12 @@ export function compileDeviceListProjections(
 ): CompiledDeviceListProjections {
   const compiled: CompiledDeviceListProjections & {
     filterFields: Map<string, ProjectionLeafCompiler>;
+    filterReads: Map<string, SQL>;
     sortKeys: Record<string, CompiledProjectionSortKey>;
     empty: Record<string, Readonly<Record<string, unknown>>>;
     deviceReportedFields: Set<string>;
   } = {
-    names: [], filterFields: new Map(), sortKeys: {}, joins: [], columns: [],
+    names: [], filterFields: new Map(), filterReads: new Map(), sortKeys: {}, joins: [], columns: [],
     empty: {}, deviceReportedFields: new Set(), argChecks: [], argResolvers: [], review: null,
   };
 
@@ -115,8 +119,13 @@ export function compileDeviceListProjections(
     for (const [key, values] of Object.entries(projection.candidateSortKeys ?? {})) {
       compiled.sortKeys[key] = { candidateKeys: values(args), ...typed(key) };
     }
+    const filterRead = projection.filterRead?.(args);
     for (const [field, definition] of Object.entries(projection.filterFields ?? {})) {
       compiled.filterFields.set(field, (operator, value) => definition.compile(operator, value, args));
+      if (definition.sharedRead) {
+        if (!filterRead) throw new Error(`Projection filter field ${field} shares a read its projection does not have`);
+        compiled.filterReads.set(field, filterRead);
+      }
       if (definition.deviceReported) compiled.deviceReportedFields.add(field);
     }
     const check = projection.verifyArgs?.(args);

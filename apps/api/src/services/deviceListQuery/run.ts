@@ -124,7 +124,7 @@ export function compileDeviceListQuery(
   const agent = and(
     ...scope,
     groupScopeCondition(scopeGroupIds),
-    query.filter ? compileDeviceListFilter(query.filter, projections.filterFields) : undefined,
+    query.filter ? compileDeviceListFilter(query.filter, projections.filterFields, projections.filterReads) : undefined,
     query.search ? deviceSearchCondition(query.search, 'list') : undefined,
   ) as SQL;
   return {

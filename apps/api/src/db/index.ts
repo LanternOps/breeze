@@ -39,6 +39,7 @@ import {
   createPoolAdmission,
   nestedReserveFor,
   registerRequestPoolAdmission,
+  requestPoolReserveWarnings,
   resolvePoolLaneConfig,
   type PoolSlot,
 } from './poolAdmission';
@@ -98,25 +99,17 @@ const requestPoolAdmission = createPoolAdmission({
 registerRequestPoolAdmission(requestPoolAdmission);
 // #8840: work still queued when its response finishes has no claim on the reserve.
 onPoolLaneSettled((store) => requestPoolAdmission.demoteLaneOwner(store));
-if (
-  requestPoolAdmission.snapshot().interactiveReserve === 0
-  && (process.env.BREEZE_ROLE ?? '').trim().toLowerCase() !== 'worker'
-) {
-  console.warn(
-    ((process.env.DB_POOL_INTERACTIVE_RESERVE ?? '').trim() === '0'
-      ? '[database] DB_POOL_INTERACTIVE_RESERVE=0: the interactive reserve is disabled (kill switch). '
-      : `[database] DB_POOL_MAX=${requestPoolMax} leaves no interactive reserve (needs DB_POOL_MAX >= 5). `)
-      + 'Console and API requests queue in arrival order behind agent traffic for the same permits, '
-      + 'so a saturated agent load can starve the web console (#8840).',
-  );
-}
-if (requestPoolAdmission.snapshot().nestedReserve === 0) {
-  console.warn(
-    `[database] DB_POOL_MAX=${requestPoolMax} leaves no nested-escalation reserve (needs >= 3): `
-      + 'a nested withResolvedDbAccessContext / runOutsideDbContext transaction competes with '
-      + 'top-level requests for the same permits, so it can wait out its acquire budget while its '
-      + 'own parent holds the last one (#8143).',
-  );
+// No interactive reserve on a console-serving process (#8840), a console-serving
+// process under the #13656 minimum (DB_POOL_MAX >= 10, reserve >= 2), or no
+// nested-escalation reserve (#8143). See requestPoolReserveWarnings.
+const requestPoolSnapshot = requestPoolAdmission.snapshot();
+for (const warning of requestPoolReserveWarnings({
+  env: process.env,
+  permits: requestPoolMax,
+  nestedReserve: requestPoolSnapshot.nestedReserve,
+  interactiveReserve: requestPoolSnapshot.interactiveReserve,
+})) {
+  console.warn(warning);
 }
 const abandonedSlotReclaimScheduler = createAbandonedSlotReclaimScheduler();
 

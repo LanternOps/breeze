@@ -429,6 +429,14 @@ jobs:
           node scripts/check-tauri-versions.mjs
         timeout-minutes: 10
 
+      # #13656 W5p: the Postgres connection budget rule and the minimum reserve
+      # of console-serving processes. Renders the shipped compose file (and the
+      # multi-API test overlay) with Docker, so it also guards the default
+      # max_connections of 100.
+      - name: Test DB connection budget checker
+        run: node --test --test-timeout=300000 scripts/check-db-connection-budget.test.mjs
+        timeout-minutes: 10
+
       # The deploy runbook runs this checker against each hosted region's live
       # Caddyfile (#11647); keep it able to parse the current repo file.
       - name: Test Caddy route parity checker
@@ -3877,7 +3885,7 @@ jobs:
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the
   # ENTIRE agent tree so new concurrency-heavy packages are covered
-  # automatically without a hand-maintained list (~80s). The race detector
+  # automatically without a hand-maintained list. The race detector
   # requires CGO; it runs on macOS to match the repo's only cgo agent build
   # (build-agent darwin) — the linux agent is never cgo-built in CI, and the
   # concurrency logic under test is platform-independent. Windows-only
@@ -3934,11 +3942,12 @@ jobs:
         working-directory: agent
         run: go mod download
 
-      # A failed shard re-runs once, uncached, via retry-shard (W1, #10744).
+      # Start the two slow yarascan packages early so they overlap other tests.
+      # Go runs each package once per attempt, even when both patterns match.
       - name: go test -race ./...
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 45 -- go test -race -count=1 -timeout 20m ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 45 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report

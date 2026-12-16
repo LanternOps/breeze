@@ -32,7 +32,7 @@ vi.mock('../services/agentCommandAwait', () => ({
 }));
 
 const { authorizeContinuationMock } = vi.hoisted(() => ({
-  authorizeContinuationMock: vi.fn(async (): Promise<any> => ({ ok: true, context: {} })),
+  authorizeContinuationMock: vi.fn(async (): Promise<any> => ({ ok: true, context: { agentId: 'agent-of-the-session' } })),
 }));
 
 vi.mock('../services/remoteWsAuthorization', () => ({
@@ -1726,6 +1726,18 @@ describe.each([
     expect(response.status).toBe(403);
     expect(minted()).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('a minted ticket names the agent of the session, so it can be bound to its owner (#13656 W3a1)', () => {
+  it.each(['ws-ticket', 'http-ticket'])('%s', async (route) => {
+    vi.clearAllMocks();
+    const app = new Hono();
+    app.route('/tunnels', tunnelRoutes);
+    vi.mocked(db.select).mockReturnValueOnce(makeSelectChain([sessionRecord]) as any);
+    vi.mocked(db.insert).mockReturnValue(makeAuditAwareInsertChain([]) as any);
+    expect((await app.request(`/tunnels/${SESSION_ID}/${route}`, { method: 'POST' })).status).toBe(200);
+    expect(createWsTicket).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-of-the-session' }));
   });
 });
 
@@ -3488,6 +3500,7 @@ describe('POST /tunnels/:id/http-ticket', () => {
     expect(createWsTicket).toHaveBeenCalledWith(expect.objectContaining({
       sessionType: 'tunnel-http',
       ttlMs: 300_000,
+      agentId: 'agent-of-the-session',
     }));
   });
 
@@ -3860,6 +3873,8 @@ describe('VNC tunnel responses carry the session clipboard policy (#8269)', () =
     expect((await res.json()).clipboard).toEqual(ALLOW);
     expect(resolveDesktopSessionPolicyMock).toHaveBeenCalledWith(DEVICE_ID);
     expect(resolvedInSystemContext).toEqual([true]);
+    // #13656 W3a1: the ticket can be bound to the agent's owner.
+    expect(createWsTicket).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-of-the-session' }));
   });
 
   it('POST /vnc-exchange/:code reports a policy that blocks both directions', async () => {
@@ -3884,6 +3899,7 @@ describe('VNC tunnel responses carry the session clipboard policy (#8269)', () =
     expect((await res.json()).clipboard).toEqual(ALLOW);
     expect(resolveDesktopSessionPolicyMock).toHaveBeenCalledWith(DEVICE_ID);
     expect(resolvedInSystemContext).toEqual([true]);
+    expect(createWsTicket).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-abc' }));
   });
 
   it('POST /vnc-viewer/downgrade-to-vnc reports a direction the policy blocks as false', async () => {

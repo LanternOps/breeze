@@ -582,7 +582,9 @@ const RAW_INSERT_SITE_COUNTS: Record<string, number> = {
   'services/commandQueue.ts': 2,
   'services/commandQueueInsert.ts': 1,
   'services/desktopSessionStop.ts': 1,
-  'services/deviceUninstallDrain.ts': 1,
+  // The removal drain's queue, and the re-delivery of a failed device-remove
+  // hand-off before its deadline (#12714). Both insert only self_uninstall.
+  'services/deviceUninstallDrain.ts': 2,
   'services/tenantOffboarding.ts': 1,
   'services/wakeOnLan.ts': 1,
 };

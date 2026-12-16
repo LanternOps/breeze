@@ -407,6 +407,11 @@ const CANONICAL_GATE_NAMES = [
   // prevent.
   'alertsDeviceSiteCondition',
   'alertsMultiOrgDeviceCondition',
+  // The same for the device-based report data routes: it emits one
+  // `(org AND site)` branch per authorized organization. The helper that only
+  // resolves that scope, `resolveReportDeviceScope`, is left out for the
+  // reason above.
+  'reportDeviceConditions',
   // AI-agent run history site gate, extracted to
   // services/aiAgentRunSiteScope.ts so routes/aiOperatorTasks.ts's linked-run
   // projection can reuse it without importing another route module. Same

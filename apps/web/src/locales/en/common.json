@@ -2295,9 +2295,8 @@
         "membersHeading": "Affected devices",
         "membersEmpty": "No member devices are recorded for this finding.",
         "table": {
-          "device": "Device",
           "source": "Source",
-          "lastSeen": "Last seen"
+          "memberLastSeen": "Last seen in finding"
         },
         "runsHeading": "Remediation history",
         "runsEmpty": "No remediation has been run for this finding yet.",
@@ -2907,6 +2906,40 @@
       "saving": "Saving…",
       "saved": "MCP tool list saved",
       "saveFailed": "Could not save the MCP tool list"
+    },
+    "onedrive": {
+      "presetLabel": "Reporting OneDrive state",
+      "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "tiles": {
+        "devicesReporting": "Devices reporting",
+        "devicesWithState": "devices with OneDrive state",
+        "ofReporting": "of {{total}} reporting",
+        "devicesWithDrift": "devices with mount drift"
+      },
+      "columns": {
+        "signIn": "Sign-in",
+        "filesOnDemand": "Files On-Demand",
+        "kfm": "Known Folder Move",
+        "mounted": "Mounted",
+        "entitled": "Entitled",
+        "drift": "Drift",
+        "lastReported": "Last reported"
+      },
+      "values": {
+        "signedIn": "Signed in",
+        "notSignedIn": "Not signed in",
+        "on": "On",
+        "off": "Off",
+        "noFolders": "No folders",
+        "redirected": "{{redirected}}/{{total}} redirected"
+      },
+      "filters": {
+        "kfmProtected": "KFM protected",
+        "kfmGap": "KFM gap",
+        "hasDrift": "Has drift",
+        "kfmFolders": "KFM folders reported",
+        "kfmRedirected": "KFM folders redirected"
+      }
     }
   },
   "whatsNew": {

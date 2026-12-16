@@ -449,6 +449,13 @@ describe('#8143 pool admission wiring', () => {
     expect(lines.filter((l) => l.includes('no nested-escalation reserve'))).toHaveLength(1);
   });
 
+  it('warns once at startup when a console-serving pool is below 10 (#13656 W5p)', async () => {
+    process.env.DB_POOL_MAX = '9';
+    await import('./index');
+    const lines = vi.mocked(console.warn).mock.calls.map((c) => String(c[0]));
+    expect(lines.filter((l) => l.includes('console-serving process') && l.includes('pre-auth cap 1'))).toHaveLength(1);
+  });
+
   it('does not warn about the nested reserve at the default pool size', async () => {
     delete process.env.DB_POOL_MAX;
     await import('./index');
