@@ -545,6 +545,13 @@ jobs:
         run: node --test --test-timeout=300000 scripts/release/package-viewer-windows-updater.test.mjs
         timeout-minutes: 10
 
+      # A custom Tauri WiX template whose [#file] reference crosses components
+      # fails ICE69 when light.exe links the MSI, and only release.yml builds
+      # MSIs, so the tag build was the first to see it (#14295).
+      - name: Test Tauri WiX template file references
+        run: node --test --test-timeout=300000 scripts/release/tauri-wix-file-refs.test.mjs
+        timeout-minutes: 10
+
       # The classifier fast-tracks changes to OTHER workflow files (app=false), and
       # security.yml — which also runs this suite — does not report `CI Success`, so
       # it cannot block a merge. lint runs on `code` alone, which makes this the
