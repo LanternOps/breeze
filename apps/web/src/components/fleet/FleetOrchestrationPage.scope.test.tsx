@@ -70,6 +70,23 @@ describe('Fleet page stat strip follows the switcher', () => {
     setSwitcher(ORG_B);
 
     await waitFor(() => expect(h.fetchWithAuth.mock.calls.length).toBe(firstRound * 2));
+    // No stat request opts out of the switcher's organization: fetchWithAuth
+    // adds it to each (no skipOrgIdInjection / orgIdOverride).
+    for (const call of h.fetchWithAuth.mock.calls) expect(call[1]).toBeUndefined();
+  });
+
+  it('waits for the switcher to resolve before loading the stat strip', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, error: null, organizationsLoaded: false } as never);
+    h.fetchWithAuth.mockImplementation(async () => json({ data: [] }));
+    render(<FleetOrchestrationPage />);
+    await waitFor(() => expect(h.feedProps).not.toBeNull());
+    expect(h.fetchWithAuth).not.toHaveBeenCalled();
+
+    setSwitcher(ORG_A);
+
+    await waitFor(() => expect(screen.queryByTestId('fleet-stats-loading')).not.toBeInTheDocument());
+    // One round of the nine stat endpoints (maintenance included: one org is picked).
+    expect(h.fetchWithAuth).toHaveBeenCalledTimes(9);
   });
 
   it('drops a late stat answer for the previous organization', async () => {

@@ -409,6 +409,18 @@ describe('FindingsFeed follows the organization switcher (#13852)', () => {
     expect(listFindingsMock.mock.calls[0][0]).toMatchObject({ orgId: ORG_A });
   });
 
+  it.each([
+    ['the organization list failed to load', { error: 'Failed to fetch organizations', organizationsLoaded: false, organizations: [] }],
+    ['the partner has no organizations', { error: null, organizationsLoaded: true, organizations: [] }],
+  ])('still loads (naming no organization) when %s', async (_label, state) => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, ...state } as never);
+    render(<FindingsFeed />);
+
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
+    expect(listFindingsMock.mock.calls[0][0].orgId).toBeUndefined();
+    expect(screen.getByTestId('findings-filter-org')).toBeTruthy();
+  });
+
   it('drops a late answer for the previous organization', async () => {
     const forA = deferred<{ findings: FleetFinding[]; total: number }>();
     listFindingsMock
