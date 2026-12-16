@@ -1321,6 +1321,9 @@ const REPOINT_TABLES: readonly string[] = [
   "report_runs",
   "report_schedule_recipients",
   // "reports" is SPECIAL (custom) — see its note there.
+  // BitLocker restart event receipts (#12321): plain repoint; the (device_id,
+  // org_id) composite FK re-resolves at commit under SET CONSTRAINTS ALL DEFERRED.
+  "restart_bitlocker_event_receipts",
   "restore_jobs",
   "roles",
   "s1_actions",

@@ -45,6 +45,28 @@ func PrivateDirInfo(path string) (os.FileInfo, error) {
 	return privateDirInfo(path)
 }
 
+// PrivateDirFileInfo applies PrivateDirInfo's rules (a directory, owned by
+// the service account, granting no other account access) to a directory that
+// is already open, such as an os.Root's own handle, so a caller can prove
+// what it holds without resolving a pathname again.
+func PrivateDirFileInfo(f *os.File) (os.FileInfo, error) {
+	if f == nil {
+		return nil, errors.New("directory handle is required")
+	}
+	conn, err := f.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var checkErr error
+	if err := conn.Control(func(handle uintptr) { checkErr = checkPrivateDirHandle(handle) }); err != nil {
+		return nil, err
+	}
+	if checkErr != nil {
+		return nil, checkErr
+	}
+	return f.Stat()
+}
+
 // EnsurePrivateDirInRoot creates or restricts a relative directory through the
 // supplied root handle, without resolving the root's pathname again.
 func EnsurePrivateDirInRoot(root *os.Root, relative string) error {

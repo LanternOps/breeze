@@ -135,6 +135,20 @@ describe('verified-bootable fields', () => {
   });
 });
 
+it('shows a seed checkpoint without making a restore point', () => {
+  const seed = {
+    phase: 'seeding', hold: null, holdReason: null, filesCovered: 4, bytesCovered: 80,
+    filesInventoried: 10, bytesInventoried: 200, inventoryComplete: true,
+    unknownSubtrees: 0, outstandingFiles: 1, liveRoots: 0, lastCheckpointAt: NOW.toISOString(),
+    stalled: false, overdue: false,
+  } as const;
+  const row = toBreezeHealthRow(breezeLeg({ jobStatus: 'checkpointed', lastSuccessAt: null, seed }), { now: NOW });
+  expect(row).toMatchObject({ seed, status: 'in_progress', health: 'warning', covered: false });
+  expect(invertBackupJobStatus('in_progress').jobStatuses).toContain('checkpointed');
+  expect(toBreezeHealthRow(breezeLeg(), { now: NOW }).seed).toBeNull();
+  expect(toProviderHealthRow(providerLeg(), { now: NOW, labels: 'vendor' }).seed).toBeNull();
+});
+
 describe('invertBackupJobStatus', () => {
   it('round-trips every backup_status value through mapBackupJobStatus', () => {
     const jobStatuses: BackupJobStatus[] = ['pending', 'running', 'completed', 'completed_with_errors', 'failed', 'cancelled', 'partial'];

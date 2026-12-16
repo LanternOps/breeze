@@ -88,10 +88,11 @@ describe('DeviceListView: CSV export', () => {
     const [body] = exportBodies(server);
     expect(body!.rowIds).toEqual([`agent:${uuid(1)}`, `agent:${uuid(2)}`, `agent:${uuid(3)}`]);
     expect(body!.query).toEqual(server.queries.at(-1));
-    // Visible default columns the server can write; Attention is not one of them.
+    // The visible default columns, Attention among them (the server reads its counts, #14049).
     expect(body!.columns).toContain('hostname');
     expect(body!.columns).toContain('status');
-    expect(body!.columns).not.toContain('attention');
+    expect(body!.columns).toContain('attention');
+    expect(body!.columns).not.toContain('diskUsage');
     expect(vi.mocked(downloadBlob).mock.calls[0]![1]).toBe('devices-2026-12-13.csv');
   });
 

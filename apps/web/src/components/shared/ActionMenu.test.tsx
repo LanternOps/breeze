@@ -156,6 +156,33 @@ describe('ActionMenu', () => {
     expect(menu.style.position).toBe('fixed');
   });
 
+  it('a menu taller than the room on its side is capped to that room and scrolls inside (#14049)', () => {
+    const innerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 400, bottom: 430, left: 800, right: 900, width: 100, height: 30, x: 800, y: 400, toJSON: () => ({}),
+    } as DOMRect);
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(700);
+    try {
+      render(
+        <ActionMenu
+          label="More bulk actions"
+          items={Array.from({ length: 20 }, (_, i) => ({ id: `a${i}`, label: `Action ${i}`, onSelect: () => undefined }))}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'More bulk actions' }));
+      const menu = screen.getByRole('menu');
+      // Below the trigger: 900 - (430 + 4) - 4 = 462 px of room; above it: 400 - 8 = 392. Below wins.
+      expect(menu.style.top).toBe('434px');
+      expect(menu.style.maxHeight).toBe('462px');
+      expect(menu.className).toContain('overflow-y-auto');
+    } finally {
+      rect.mockRestore();
+      scrollHeight.mockRestore();
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: innerHeight });
+    }
+  });
+
   it('a mousedown inside the portalled menu is not an outside click', () => {
     const { onArchive } = renderMenu();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));

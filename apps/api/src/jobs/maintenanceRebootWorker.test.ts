@@ -424,6 +424,29 @@ describe('processRebootCandidate', () => {
     }
   });
 
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to. Expected on every sweep until the agent updates,
+  // so it is a quiet skip like an inactive tenant, never a tracker event.
+  it('an agent too old to suspend BitLocker is a quiet skip: no warning line, no tracker event', async () => {
+    const deps = makeDeps({
+      queueCommandForExecution: vi.fn().mockResolvedValue({
+        error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+      }),
+    } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      await expect(processRebootCandidate(winDevice, deps)).resolves.toEqual({ issued: false, reason: 'agent too old' });
+      expect(warn).not.toHaveBeenCalled();
+      expect(captureMessage).not.toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+      expect(debug).toHaveBeenCalledWith(expect.stringContaining(winDevice.id));
+    } finally {
+      warn.mockRestore();
+      debug.mockRestore();
+    }
+  });
+
   it('skips without issuing when the maintenance window is not active (M3)', async () => {
     const deps = makeDeps({
       isInMaintenanceWindow: vi.fn().mockReturnValue({ active: false }),

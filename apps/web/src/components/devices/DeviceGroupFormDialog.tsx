@@ -7,14 +7,26 @@
  * `PATCH /device-groups/:id`), then, for an edited static group, the
  * membership diff through the membership endpoints (the PATCH route has no
  * membership field, #3554/#3615).
+ *
+ * A save that moves groups into or out of review answers 409 with the changes
+ * (#13824 C7): `ReviewChangeConfirm` lists them and resends the save with
+ * `confirmReviewChange`. An edit that leaves admitted devices the new rule no
+ * longer matches offers to remove them (`ReviewRemovalOffer`) before `onSaved`.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
+import type {
+  FilterCondition,
+  FilterConditionGroup,
+  GroupExecutionSummary,
+  GroupReviewChange,
+  GroupReviewChangeConfirmation,
+} from "@breeze/shared";
 import "../../lib/i18n";
 import { fetchWithAuth } from "@/stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
 import { asList } from "@/lib/asList";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
@@ -34,6 +46,12 @@ import {
   partnerGroupFilterHasRefusedField,
   type GroupOwnerScope,
 } from "./partnerGroups";
+import {
+  REVIEW_CHANGE_CONFIRMATION_REQUIRED,
+  ReviewChangeConfirm,
+  ReviewRemovalOffer,
+  readReviewChanges,
+} from "./admissions/ReviewChangeConfirm";
 
 type GroupType = "static" | "dynamic";
 
@@ -54,6 +72,8 @@ export interface DeviceGroupFormGroup {
   filterFieldsUsed?: string[];
   /** Server-computed, read-only. */
   deviceCount?: number;
+  /** Server-computed, read-only: on an update answer, what jobs on the group run on. */
+  execution?: GroupExecutionSummary | null;
 }
 
 /** A device the static member chooser lists (what `/devices` returns). */
@@ -215,6 +235,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [formError, setFormError] = useState<string>();
   const [assignmentQuery, setAssignmentQuery] = useState("");
   const [loadedDevices, setLoadedDevices] = useState<DeviceGroupFormDevice[]>([]);
+  const [orgGroups, setOrgGroups] = useState<DeviceGroupFormGroup[]>([]);
   // Membership on an existing static group is edited against the server's own
   // answer, not the list payload: the diff on save issues DELETEs, so a stale
   // baseline would drop rows the user never touched. `undefined` means "not
@@ -223,9 +244,29 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [membershipLoading, setMembershipLoading] = useState(false);
   const [membershipError, setMembershipError] = useState<string>();
   const membershipRequestId = useRef(0);
+  // A save answered with review changes to confirm; `again` when a confirmed resend was.
+  const [reviewPrompt, setReviewPrompt] = useState<{ changes: GroupReviewChange[]; again: boolean } | null>(null);
+  // A saved edit whose admitted devices the new rule no longer matches: `onSaved` waits for the offer.
+  const [removalOffer, setRemovalOffer] = useState<{ groupId: string; count: number; saved: DeviceGroupFormGroup } | null>(null);
+  const { can } = usePermissions();
 
   const isPartnerForm = mode === "edit" ? group?.ownerScope === "partner" : ownerScope === "partner";
   const devices = props.devices ?? loadedDevices;
+
+  const formOrgId = (mode === "edit" ? group?.orgId : undefined) ?? (mode === "create" ? fleet.bodyOrgId : undefined);
+  // A Device Group condition names a group of the same organization by id (#13448).
+  const ruleFields = useMemo(() => {
+    if (isPartnerForm) return partnerGroupFilterFields(filterFields);
+    const options = orgGroups.filter((g) => g.ownerScope !== "partner" && g.id !== group?.id
+      // A create with no owner organization chosen yet has no groups to offer.
+      && (formOrgId ? g.orgId === formOrgId : mode === "edit"));
+    return filterFields.map((field) => field.key !== "groupId" ? field : {
+      ...field,
+      type: "enum" as const,
+      enumValues: options.map((g) => g.id),
+      enumLabels: Object.fromEntries(options.map((g) => [g.id, g.name])),
+    });
+  }, [isPartnerForm, filterFields, orgGroups, group?.id, formOrgId, mode]);
 
   const {
     preview: formPreview,
@@ -240,8 +281,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     // Pin to the group's own org when editing (All-orgs view has no injected
     // org, so a negated group filter would match every org's devices — #9262),
     // or to the chosen owner org when creating.
-    orgId: isPartnerForm ? undefined :
-      (mode === "edit" ? group?.orgId : undefined) ?? (mode === "create" ? fleet.bodyOrgId : undefined),
+    orgId: isPartnerForm ? undefined : formOrgId,
   });
 
   /**
@@ -289,6 +329,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     setAssignmentQuery("");
     setFormError(undefined);
     setMembershipError(undefined);
+    setReviewPrompt(null);
+    setRemovalOffer(null);
     if (mode === "create") {
       // The fleet hook is per dialog instance; a prior pick would linger.
       fleet.setOrgId("");
@@ -316,6 +358,17 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       .catch(() => undefined);
     return () => { active = false; };
   }, [open, props.devices]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void fetchWithAuth("/device-groups")
+      .then(async (response) => {
+        if (response.ok && active) setOrgGroups(asList<DeviceGroupFormGroup>(await response.json(), "groups"));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [open]);
 
   const siteNameById = useMemo(() => {
     const names = new Map<string, string>();
@@ -384,7 +437,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   };
 
   const handleClose = () => {
-    if (submitting) return;
+    if (submitting || removalOffer) return;
     onClose();
   };
 
@@ -415,7 +468,16 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         return;
       }
     }
+    await save();
+  };
 
+  /**
+   * Saves the group, then (an edited static group) its membership. With
+   * `confirmReviewChange`, the save carries the review changes the person
+   * confirmed.
+   */
+  const save = async (confirmReviewChange?: GroupReviewChangeConfirmation[]) => {
+    const trimmedName = form.name.trim();
     setSubmitting(true);
     setFormError(undefined);
     const errorFallback = t("deviceGroupsPage.failedToSaveDeviceGroup");
@@ -456,6 +518,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         payload.deviceIds = firstBatch;
         laterDeviceIds = rest.flat();
       }
+      if (confirmReviewChange) payload.confirmReviewChange = confirmReviewChange;
 
       const saved = await runAction<{ data?: DeviceGroupFormGroup }>({
         request: () => fetchWithAuth(isEdit ? `/device-groups/${group!.id}` : "/device-groups", {
@@ -464,8 +527,12 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           body: JSON.stringify(payload),
         }),
         errorFallback,
+        // The review-change dialog explains this answer.
+        suppressErrorToast: (status, code, body) =>
+          status === 409 && code === REVIEW_CHANGE_CONFIRMATION_REQUIRED && readReviewChanges(body) !== null,
       });
       groupSaved = true;
+      setReviewPrompt(null);
 
       // A create with more devices than one request takes adds the rest now.
       // A failed batch leaves the group saved with the devices added so far.
@@ -510,9 +577,26 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         }
       }
 
-      onSaved(saved?.data ?? { ...(group as DeviceGroupFormGroup), name: trimmedName });
+      const result = saved?.data ?? { ...(group as DeviceGroupFormGroup), name: trimmedName };
+      // Admitted devices the narrowed rule no longer matches: organization
+      // groups only (a partner-wide group is not reviewed from the web yet),
+      // and only for someone who may decide admissions.
+      const execution = saved?.data?.execution;
+      const removalProposed = execution?.source === "admissions" ? execution.removalProposed ?? 0 : 0;
+      if (isEdit && !isPartnerForm && (saved?.data?.orgId ?? group?.orgId) && removalProposed > 0
+        && can("devices", "execute") && can("devices", "write")) {
+        setRemovalOffer({ groupId: group!.id, count: removalProposed, saved: result });
+        return;
+      }
+      onSaved(result);
     } catch (err) {
       if (groupSaved) onChanged?.();
+      const changes = !groupSaved && err instanceof ActionError ? readReviewChanges(err.body) : null;
+      if (changes) {
+        setReviewPrompt({ changes, again: Boolean(confirmReviewChange) });
+        return;
+      }
+      setReviewPrompt(null);
       // A 401 is the auth redirect's; runAction already toasted other
       // ActionErrors, and the dialog keeps the reason beside the form.
       if (err instanceof ActionError && err.status === 401) return;
@@ -528,6 +612,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   };
 
   return (
+    <>
     <Dialog
       open={open}
       onClose={handleClose}
@@ -644,7 +729,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               <FilterBuilder
                 value={form.filterConditions}
                 onChange={(conditions) => setForm((prev) => ({ ...prev, filterConditions: conditions }))}
-                filterFields={isPartnerForm ? partnerGroupFilterFields(filterFields) : filterFields}
+                filterFields={ruleFields}
                 showPreview={false}
               />
               {showLagHint && (
@@ -779,5 +864,22 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         </button>
       </div>
     </Dialog>
+    <ReviewChangeConfirm
+      changes={open ? reviewPrompt?.changes ?? null : null}
+      changedAgain={reviewPrompt?.again}
+      savedGroup={{ id: group?.id ?? "", name: form.name.trim(), partnerWide: isPartnerForm }}
+      saving={submitting}
+      onConfirm={(confirmations) => void save(confirmations)}
+      onCancel={() => { if (!submitting) setReviewPrompt(null); }}
+    />
+    <ReviewRemovalOffer
+      offer={open && removalOffer ? { groupId: removalOffer.groupId, count: removalOffer.count } : null}
+      onDone={() => {
+        const saved = removalOffer?.saved;
+        setRemovalOffer(null);
+        if (saved) onSaved(saved);
+      }}
+    />
+    </>
   );
 }

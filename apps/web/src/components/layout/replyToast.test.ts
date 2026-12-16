@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { replyToastsFor } from './replyToast';
+import { replyArrivalCounts, replyToastsFor } from './replyToast';
 
 const row = {
   type: 'ticket', reason: 'requester_reply', ticketId: 'a', commentId: 'c',
@@ -26,4 +26,12 @@ it('skips read, carried, on-screen and unrelated rows without consuming the wind
     { ...row, type: 'device' }, { ...row, reason: 'other' }, { ...row, ticketId: '' },
   ], ctx)).toEqual([]);
   expect(ctx.lastToastAt.size).toBe(0);
+});
+
+it('counts each new unread reply row per ticket, as the list counts unread reply rows (#14032)', () => {
+  expect(replyArrivalCounts([
+    row, row, { ...row, ticketId: 'b', commentId: undefined },
+    { ...row, read: true }, { ...row, type: 'device' }, { ...row, reason: 'other' }, { ...row, ticketId: '' },
+  ])).toEqual({ a: 2, b: 1 });
+  expect(replyArrivalCounts([{ ...row, read: true }])).toEqual({});
 });

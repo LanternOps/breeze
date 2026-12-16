@@ -52,6 +52,9 @@ type ProtocolInfo struct {
 	// protocol stays 2: an API that predates a write protocol reads it as 0
 	// and refuses every S3 backup (#13125 W06).
 	BackupHypervCheckpointProtocolVersion int `json:"backupHypervCheckpointProtocolVersion"`
+	// BackupManifestProtocolVersion reports support for reading segmented
+	// snapshot manifests (0 = none, 1 = v4).
+	BackupManifestProtocolVersion int `json:"backupManifestProtocolVersion"`
 }
 
 // BackupCommandRequest is sent from the agent to the backup helper.

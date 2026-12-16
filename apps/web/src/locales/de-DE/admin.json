@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "Agent-ID",
         "os": "Betriebssystem",
         "quarantinedAt": "Unter Quarantäne gestellt am",
         "reason": "Begründung",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Soll dieses Gerät wirklich abgelehnt werden:",
         "descriptionSuffix": "Dadurch wird das Gerät dauerhaft außer Betrieb genommen und sein Zertifikat widerrufen. Der Agent sendet keine Daten mehr und das Gerät wird nicht länger verwaltet.",
         "cancel": "Abbrechen",
-        "denying": "Wird abgelehnt...",
         "confirm": "Ablehnen und außer Betrieb nehmen"
       }
     },
@@ -973,7 +973,10 @@
       "unifi.controller.register": "UniFi-Controller registriert",
       "unifi.controller.remove": "UniFi-Controller entfernt",
       "unifi.site.map": "UniFi-Standort zugeordnet",
-      "unifi.site.unmap": "UniFi-Standortzuordnung aufgehoben"
+      "unifi.site.unmap": "UniFi-Standortzuordnung aufgehoben",
+      "unifi.key.add": "UniFi-API-Schlüssel hinzugefügt",
+      "unifi.key.update": "UniFi-API-Schlüssel aktualisiert",
+      "unifi.key.remove": "UniFi-API-Schlüssel entfernt"
     },
     "resourceTypes": {
       "abuse_signal": "Missbrauchssignal",
@@ -1028,6 +1031,7 @@
       "backup_provider_connection": "Backup-Anbieterverbindung",
       "backup_provider_customer": "Backup-Anbieterkunde",
       "backup_provider_device": "Backup-Anbietergerät",
+      "backup_seed_series": "Serie zur Backup-Erstsicherung",
       "backup_sla_config": "Backup-SLA",
       "backup_snapshot": "Backup-Snapshot",
       "backup_storage_credential": "Backup-Speicherzugangsdaten",
@@ -1150,6 +1154,7 @@
       "partner_service_principal": "Partner-Dienstprinzipal",
       "partner_service_principal_key": "Partner-Dienstprinzipal-Geheimnis",
       "patch": "Patch",
+      "patch_job": "Patch-Auftrag",
       "patch_compliance_report": "Patch-Compliance-Bericht",
       "pax8_company_mapping": "Pax8-Unternehmenszuordnung",
       "pax8_integration": "Pax8-Integration",
@@ -1249,6 +1254,7 @@
       "tunnel_allowlist": "Tunnel-Zulassungsliste",
       "tunnel_session": "Tunnelsitzung",
       "unifi_collector": "UniFi-Controller",
+      "unifi_integration_key": "UniFi-API-Schlüssel",
       "unifi_site_mapping": "UniFi-Standortzuordnung",
       "update_ring": "Update-Ring",
       "user": "Benutzer",
@@ -1530,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Bildschirmauswahl (Viewer)",
         "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
-      },
-      "device_list_v2": {
-        "name": "Neue Geräteliste",
-        "description": "Die Liste der Geräteseite, die auf dem Server filtert, sortiert und blättert."
       }
     }
   }

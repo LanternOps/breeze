@@ -18,6 +18,7 @@
     "maybeSent": "Your earlier send may already have created a ticket. Check the open requests above before you send again.",
     "accountsChanged": "The OS accounts on this device changed. Choose again. Your message is still here.",
     "loadFailed": "Could not load the accounts on this device.",
+    "unavailable": "Start chat is not available on this device.",
     "retry": "Retry",
     "retryJoin": "Retry join",
     "created": "{{number}} created",
@@ -27,7 +28,8 @@
       "agent_unsupported": "This device’s agent is too old to support requests.",
       "no_recipient": "Nobody has used Breeze Assist on this device in the last 30 days.",
       "no_permission": "You do not have permission to start a chat.",
-      "rate_limited": "Too many chats started. Try again in a minute."
+      "rate_limited": "Too many chats started. Try again in a minute.",
+      "device_unreachable": "This device can’t be reached right now, so nobody on it would see a request. Try again when it is back in service."
     }
   },
   "timeSync": {
@@ -484,7 +486,7 @@
       },
       "clearSessions": {
         "title": "Clear Sessions",
-        "message": "End all active remote sessions for {{hostname}}? This will disconnect any users currently connected via terminal, desktop, or file transfer.",
+        "message": "Clear your own stalled remote sessions for {{hostname}}? This ends connection attempts you started that never completed. Other users' sessions and sessions that are connected are not affected.",
         "confirm": "Clear Sessions"
       },
       "installHomebrew": {
@@ -1148,7 +1150,14 @@
         "name_email": "Name and email",
         "name": "Name only",
         "generic": "Generic"
-      }
+      },
+      "peripheralExplainAdmission": "The device has not been admitted to this group yet, so until it is, the group's policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
+      "peripheralExplain": "This group is not used to run anything on its devices, so its policy applies only to the device classes where it is at least as strict as the rule the device otherwise gets. The device's rule per class:",
+      "afterAdmission": "Once the device is admitted to the group, this policy applies in full.",
+      "peripheralRule": "{{action}}, from {{policy}}",
+      "peripheralFromRestriction": "stricter, so the group's policy applies",
+      "peripheralNoRule": "No device class has a rule, so peripherals are allowed.",
+      "peripheralClassesUnreadable": "The device's rule per device class could not be read. Its Peripherals tab shows the rules it gets."
     }
   },
   "deviceEventLogViewer": {
@@ -1477,7 +1486,16 @@
     "scriptOnGroupsPrompt_other": "Choose a script to run on {{count}} selected groups.",
     "policyOnGroupsPrompt_one": "Assign a policy to {{count}} selected group.",
     "policyOnGroupsPrompt_many": "Assign a policy to {{count}} selected groups.",
-    "policyOnGroupsPrompt_other": "Assign a policy to {{count}} selected groups."
+    "policyOnGroupsPrompt_other": "Assign a policy to {{count}} selected groups.",
+    "review": {
+      "admitted_one": "{{count}} admitted",
+      "admitted_other": "{{count}} admitted",
+      "proposed_one": "{{count}} proposed",
+      "proposed_other": "{{count}} proposed",
+      "toReview_one": "{{count}} to review",
+      "toReview_other": "{{count}} to review",
+      "filter": "Needs review"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Failed to fetch hardware inventory",
@@ -1781,12 +1799,17 @@
     "profiles": "profiles",
     "unlinkThisDevice": "Unlink this device",
     "removeLink": "Remove link",
+    "vmHostTitle": "VM host + guests",
+    "multibootTitle": "Linked boot profiles",
     "confirmDissolve": {
       "title": "Remove this link?",
       "message": "This ungroups all {{count}} linked devices. Each stays a fully managed endpoint with its own inventory and history — only the grouping is removed. You can re-link them later from the device list.",
       "confirm": "Remove link"
     },
     "profile": "Profile",
+    "role": "Role",
+    "roleHost": "Host",
+    "roleGuest": "Guest",
     "os": "OS",
     "status": "Status",
     "agent": "Agent",
@@ -3084,6 +3107,12 @@
       "guestsAdded_other": "Added {{count}} guest VMs under {{host}}.",
       "profilesAdded_one": "Added {{count}} boot profile to the linked group.",
       "profilesAdded_other": "Added {{count}} boot profiles to the linked group."
+    },
+    "moreActions": "More actions",
+    "listMode": {
+      "useClassic": "Use the classic list",
+      "useClassicDescription": "The previous Devices list, kept for one more release.",
+      "useNew": "Use the new list"
     }
   },
   "filterAddDropdown": {
@@ -3100,7 +3129,8 @@
       "software": "Software",
       "hierarchy": "Hierarchy",
       "computed": "Computed",
-      "custom": "Custom Fields"
+      "custom": "Custom Fields",
+      "patches": "Patches"
     },
     "fields": {
       "hostname": "Hostname",
@@ -3157,7 +3187,7 @@
         "diskPercent": "Disk %"
       },
       "software": {
-        "installed": "Has Software Installed",
+        "installed": "Software installed",
         "notInstalled": "Missing Software",
         "version": "Software Version",
         "vendor": "Software Vendor"
@@ -3239,7 +3269,7 @@
         "diskPercent": "Disk %"
       },
       "software": {
-        "installed": "Has Software Installed",
+        "installed": "Software installed",
         "notInstalled": "Missing Software",
         "version": "Software Version",
         "vendor": "Software Vendor"
@@ -3333,7 +3363,7 @@
         "diskPercent": "Disk %"
       },
       "software": {
-        "installed": "Has Software Installed",
+        "installed": "Software installed",
         "notInstalled": "Missing Software",
         "version": "Software Version",
         "vendor": "Software Vendor"
@@ -4112,11 +4142,12 @@
     "colDetectionStatus": "Detection status",
     "colDevices": "Devices",
     "colFresh": "Fresh scans",
-    "colHostname": "Host name",
-    "colOrganization": "Organization",
     "colDetectedVersion": "Detected version",
     "colScannedAt": "Last scan",
-    "loadMore": "Load more"
+    "presetDetected": "{{product}} ({{status}})",
+    "fieldDetected": "Product detected",
+    "drilldownUnavailable": "This detection status cannot be listed.",
+    "drilldownEmpty": "No device in this organization reports this product with this status now."
   },
   "uninstallState": {
     "pending": "Agent uninstall queued — expires {{when}}",
@@ -5172,6 +5203,7 @@
     "retryHint": "Breeze retries these organizations automatically. Saving the group's filter starts a new evaluation.",
     "showMembers": "Show members",
     "hideMembers": "Hide members",
+    "membersLabel": "Group members",
     "device": "Device",
     "organizationColumn": "Organization",
     "status": "Status",
@@ -5587,7 +5619,57 @@
     "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
     "notSavedTitle": "Not saved with the group",
     "nameRequired": "Group name is required.",
-    "conditionRequired": "Add at least one filter condition to a dynamic group."
+    "conditionRequired": "Add at least one filter condition to a dynamic group.",
+    "reviewChange": {
+      "title": "Confirm the review change",
+      "message": "This save moves groups into or out of review. Jobs on a group in review run only on the devices a person admits.",
+      "changedAgain": "The groups changed after you confirmed. Check the changes below and confirm again.",
+      "thisGroup": "{{name}} (this group)",
+      "otherGroup": "Another group that uses this one",
+      "enters": "Enters review",
+      "leaves": "Leaves review",
+      "runsOnMembersNow_one": "Runs on {{count}} member now.",
+      "runsOnMembersNow_other": "Runs on {{count}} members now.",
+      "enterEffect": "Jobs on this group will run on 0 devices until members are admitted.",
+      "openReviewList": "Open review list",
+      "opensInNewTab": "(opens in a new tab)",
+      "runsOnAdmittedNow_one": "Runs on {{count}} admitted device now.",
+      "runsOnAdmittedNow_other": "Runs on {{count}} admitted devices now.",
+      "runsOnMembersAfter_one": "After saving, it runs on its {{count}} member.",
+      "runsOnMembersAfter_other": "After saving, it runs on all {{count}} members.",
+      "usedBy": "Used by",
+      "usedByNothing": "Nothing runs on this group.",
+      "kind": {
+        "policy_assignment": "Policy",
+        "automation": "Automation",
+        "flow": "Flow"
+      },
+      "hidden": {
+        "policy_assignment_one": "and {{count}} policy you cannot see",
+        "policy_assignment_other": "and {{count}} policies you cannot see",
+        "automation_one": "and {{count}} automation you cannot see",
+        "automation_other": "and {{count}} automations you cannot see",
+        "flow_one": "and {{count}} flow you cannot see",
+        "flow_other": "and {{count}} flows you cannot see"
+      },
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "confirm": "Confirm and save",
+      "keepEditing": "Keep editing",
+      "removal": {
+        "title": "Remove the devices the new rule does not match?",
+        "message_one": "Also remove the {{count}} admitted device the new rule does not match?",
+        "message_other": "Also remove the {{count}} admitted devices the new rule does not match?",
+        "keepNote": "If you keep them, they stay admitted and jobs keep running on them. The review list shows them as proposed for removal.",
+        "confirm": "Remove them",
+        "keep": "Keep them admitted",
+        "removed_one": "Removed {{count}} device from the admitted devices.",
+        "removed_other": "Removed {{count}} devices from the admitted devices.",
+        "partial": "Removed {{removed}} of {{total}} devices. The others changed after the save; check the review list.",
+        "nothingLeft": "No admitted devices are proposed for removal now.",
+        "failed": "Could not remove the devices. They stay admitted."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "Evaluated {{time}}",
@@ -5672,7 +5754,8 @@
     "reload": "Reload",
     "updateConfirm": "Update group",
     "updated": "Updated the rule of \"{{name}}\"",
-    "updateFailed": "Could not update the group"
+    "updateFailed": "Could not update the group",
+    "saveAsGroupPageFields": "This filter uses fields that only this list can read, so it cannot be a device group"
   },
   "deviceListV2": {
     "label": "Devices",
@@ -5704,7 +5787,10 @@
       "edit": "Edit",
       "reasons": {
         "manualOnly": "Applies to manual assets only",
-        "removedOnly": "Applies to removed devices only"
+        "removedOnly": "Applies to removed devices only",
+        "noBulkAccess": "You do not have permission to run bulk actions on devices.",
+        "alreadyOnline": "Already online",
+        "notInMaintenance": "Not in maintenance"
       }
     },
     "loadError": {
@@ -5728,10 +5814,16 @@
         "notAgent": "Not agent devices: {{formatted}}",
         "notManual": "Not manual assets: {{formatted}}",
         "decommissioned": "Removed: {{formatted}}",
-        "status": "In a status this action skips: {{formatted}}"
+        "status": "In a status this action skips: {{formatted}}",
+        "admissionState": "Review state does not allow this action: {{formatted}}"
       },
+      "devices": "Devices this decision covers",
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",
       "groupHidden": "Selected by a device group whose rule may use values devices report about themselves.",
+      "projectionFields": {
+        "softwareInstalled": "Application installed",
+        "softwareVersion": "Application version"
+      },
       "requestFailed": "The matching devices could not be loaded. Try again."
     },
     "export": {
@@ -5754,6 +5846,69 @@
       "handoffFailed": "The selection could not be carried to Software. Select fewer devices, or try again.",
       "selectionGone": "The device selection is no longer available. Select the devices again on the Devices page.",
       "unavailable": "Your account cannot deploy software."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "Review decisions for {{group}}",
+      "admit": "Admit",
+      "dismiss": "Dismiss",
+      "remove": "Remove",
+      "keep": "Keep admitted",
+      "undismiss": "Undo dismissal",
+      "notInState": "This decision does not apply to the device's review state.",
+      "confirmAdmitTitle_one": "Admit {{count}} device to {{group}}?",
+      "confirmAdmitTitle_other": "Admit {{count}} devices to {{group}}?",
+      "confirmAdmitMessage_one": "Jobs on this group will run on it.",
+      "confirmAdmitMessage_other": "Jobs on this group will run on them.",
+      "confirmRemoveTitle_one": "Remove {{count}} device from {{group}}?",
+      "confirmRemoveTitle_other": "Remove {{count}} devices from {{group}}?",
+      "confirmRemoveMessage_one": "Jobs on this group will stop running on it.",
+      "confirmRemoveMessage_other": "Jobs on this group will stop running on them.",
+      "errorFallback": "Could not save the review decision.",
+      "noneDecided": "No device changed.",
+      "outcome": {
+        "admit_one": "{{count}} admitted",
+        "admit_other": "{{count}} admitted",
+        "dismiss_one": "{{count}} dismissed",
+        "dismiss_other": "{{count}} dismissed",
+        "remove_one": "{{count}} removed",
+        "remove_other": "{{count}} removed",
+        "keep_one": "{{count}} kept",
+        "keep_other": "{{count}} kept",
+        "undismiss_one": "{{count}} restored",
+        "undismiss_other": "{{count}} restored",
+        "notMember_one": "{{count}} not a member",
+        "notMember_other": "{{count}} not members",
+        "noAccess_one": "{{count}} outside your access",
+        "noAccess_other": "{{count}} outside your access",
+        "notAdmitted_one": "{{count}} not admitted",
+        "notAdmitted_other": "{{count}} not admitted",
+        "notDismissed_one": "{{count}} not dismissed",
+        "notDismissed_other": "{{count}} not dismissed"
+      },
+      "partial": "Some devices were decided before the failure: {{summary}}."
+    },
+    "review": {
+      "column": "Admission",
+      "filterLabel": "Review list of {{group}}",
+      "all": "All members",
+      "state": {
+        "admitted": "Admitted",
+        "proposed": "Proposed",
+        "removalProposed": "Proposed for removal",
+        "dismissed": "Dismissed",
+        "pinnedUnmatched": "Pinned, not matched"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Enrolled {{date}}",
+      "reportedNote_one": "{{fields}} is reported by the device itself. Check each proposal's organization, site and enrollment time before admitting it.",
+      "reportedNote_other": "{{fields}} are reported by the device itself. Check each proposal's organization, site and enrollment time before admitting it.",
+      "truncated": "Only the first devices of the review list are listed here. The counts above cover all of them.",
+      "loading": "Loading the review list…",
+      "error": "Could not load the review list: {{message}}",
+      "retry": "Retry",
+      "selectAllOrgs": "Select all organizations to review this group's devices."
     }
   }
 }

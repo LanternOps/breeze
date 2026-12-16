@@ -1729,7 +1729,10 @@
     "restricting": {
       "line_one": "Aplica-se como restrição em {{count}} dispositivo",
       "line_other": "Aplica-se como restrição em {{count}} dispositivos",
-      "detail": "Ela os alcança por meio de {{groups}}, que se baseia em dados informados pelo próprio dispositivo; aqui ela só pode tornar as configurações mais rígidas: cada dispositivo recebe o valor mais rígido entre esta política e a que se aplica de outra forma."
+      "detail": "Ela os alcança por meio de {{groups}}, que se baseia em dados informados pelo próprio dispositivo; aqui ela só pode tornar as configurações mais rígidas: cada dispositivo recebe o valor mais rígido entre esta política e a que se aplica de outra forma.",
+      "peripheralDetail": "Ela os alcança por meio de {{groups}}, do qual são membros mas no qual não são executados; por isso, lá ela se aplica apenas às classes de dispositivo em que é pelo menos tão rígida quanto a regra que recebem de outra forma.",
+      "awaitingAdmission_one": "{{count}} deles ainda não foi admitido no grupo; ela se aplicará por completo a esse dispositivo quando ele for.",
+      "awaitingAdmission_other": "{{count}} deles ainda não foram admitidos no grupo; ela se aplicará por completo a esses dispositivos quando forem."
     },
     "copyPolicy": {
       "action": "Copiar",

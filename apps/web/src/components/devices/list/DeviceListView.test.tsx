@@ -24,8 +24,9 @@ vi.mock('../deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deviceAttentionCounts')>()),
   useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
 }));
+const grants = vi.hoisted(() => ({ can: (_resource: string, _action: string): boolean => true }));
 vi.mock('../../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => grants.can(resource, action) }),
 }));
 // The real toolbar is covered by its own suites; this stand-in exposes the
 // filter and search the list hands it.
@@ -35,13 +36,20 @@ vi.mock('../DeviceFilterToolbar', () => ({
     onChange,
     listFilters,
     onListFiltersChange,
+    hiddenFields,
   }: {
     value: FilterConditionGroup | null;
     onChange: (next: FilterConditionGroup | null) => void;
     listFilters: { search: string };
     onListFiltersChange: (next: { search: string }) => void;
+    hiddenFields?: readonly string[];
   }) => (
-    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value)} data-search={listFilters.search}>
+    <div
+      data-testid="toolbar-stub"
+      data-filter={JSON.stringify(value)}
+      data-search={listFilters.search}
+      data-hidden-fields={(hiddenFields ?? []).join(',')}
+    >
       <button type="button" data-testid="toolbar-online" onClick={() => onChange(ONLINE)}>
         online
       </button>
@@ -164,6 +172,7 @@ const findRow = async (hostname: string) => {
 beforeEach(() => {
   fetchMock.mockReset();
   vi.mocked(showToast).mockReset();
+  grants.can = () => true;
   window.history.replaceState(null, '', '/devices');
   window.localStorage.clear();
   useAuthStore.setState({
@@ -183,7 +192,34 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(await findRow('host-1')).toBeInTheDocument();
     expect(within(table()).getByText('host-2')).toBeInTheDocument();
     expect(queries[0]).toMatchObject({ scope: { orgIds: ['org-1'] }, class: 'agent', page: 1 });
+    // No defaultSort given: the query carries no sort.
+    expect(queries[0]!.sort).toBeUndefined();
     expect(screen.getByTestId(LIST)).toBeInTheDocument();
+  });
+
+  it('tells the page when the list is a permission denial (#14049)', async () => {
+    serve(() => ({ rows: [], total: 0 }));
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/devices/query'
+        ? new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
+        : new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    const onAccessDenied = vi.fn();
+    renderView({ onAccessDenied });
+    expect(await screen.findByTestId(`${LIST}-state-forbidden`)).toBeInTheDocument();
+    await waitFor(() => expect(onAccessDenied).toHaveBeenLastCalledWith(true));
+    expect(screen.queryByTestId('toolbar-stub')).toBeNull();
+  });
+
+  it('an organization-pinned list offers no Organization filter field; the fleet list does (#14049)', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { unmount } = renderView({ context: { scope: 'org', orgId: 'org-1' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'orgId');
+    unmount();
+    renderView({ context: { scope: 'all' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
   });
 
   it('a preset is a locked chip ANDed with the toolbar filter, preset first', async () => {
@@ -213,6 +249,15 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(href).toContain(`filters=${encodeListFilter(combined)}`);
     // The old list reads `filtersV2`; the link carries both.
     expect(href).toContain(encodeFilterToHash(combined));
+  });
+
+  it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices', openInDevicesFilter: null } });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Windows devices');
+    expect(queries[0]!.filter).toEqual(WINDOWS);
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
   });
 
   it('without a preset there is no "Open in Devices" link', async () => {
@@ -248,6 +293,37 @@ describe('DeviceListView: the shared list with the device preset', () => {
 });
 
 describe('DeviceListView: actions', () => {
+  it('the bulk bar says why it offers nothing when the user may run no bulk action', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    // The page offers reboot and run script; this user may only read devices.
+    grants.can = (resource, action) => resource === 'devices' && action === 'read';
+    renderView({ handlers: { reboot: vi.fn(), 'run-script': vi.fn() } });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    expect(await screen.findByTestId(`${LIST}-bulk-empty-hint`)).toHaveTextContent(
+      'You do not have permission to run bulk actions on devices.',
+    );
+  });
+
+  it('a list whose page offers no bulk action does not blame the permissions', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ handlers: {} });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    // Control: the bar is drawn (ticking still feeds Export selection), only the hint is not.
+    expect(await screen.findByTestId(`${LIST}-bulk`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-bulk-empty-hint`)).toBeNull();
+  });
+
+  it('the bulk bar carries no hint when an action is offered', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ handlers: { 'run-script': vi.fn() } });
+    await findRow('host-1');
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(1)}`));
+    await screen.findByTestId(`${LIST}-bulk`);
+    expect(screen.queryByTestId(`${LIST}-bulk-empty-hint`)).toBeNull();
+  });
+
   it('a bulk action on ticked rows calls the page handler with those rows', async () => {
     serve(() => ({ rows: [summary(1), summary(2), summary(3)], total: 3 }));
     const reboot = vi.fn();
@@ -330,6 +406,26 @@ describe('DeviceListView: links and settings from the current Devices page', () 
     fireEvent.click(screen.getByTestId('toolbar-online'));
     await waitFor(() => expect(window.location.hash).toContain(encodeFilterToHash(ONLINE)));
     expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
+  });
+
+  it('a list other than the two Devices lists neither adopts nor writes the old keys', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    window.history.replaceState(null, '', `/devices/groups#${encodeFilterToHash(ONLINE)}`);
+    renderView({ listId: 'groups.partner-members', hashPrefix: 'members-g1' });
+    await findRow('host-1');
+    expect(queries[0]!.filter).toBeUndefined();
+    fireEvent.click(screen.getByTestId('toolbar-online'));
+    await waitFor(() => expect(window.location.hash).toContain(`members-g1.filters=${encodeListFilter(ONLINE)}`));
+    // The page's own old key is left as it was; none is written for this list.
+    expect(window.location.hash.split('&').filter((p) => p.includes('filtersV2'))).toHaveLength(1);
+    expect(window.location.hash).not.toContain('deviceClass');
+  });
+
+  it('a list fixed to groups sends them as its scope', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView({ scopeGroupIds: ['g1'] });
+    await findRow('host-1');
+    expect(queries[0]!.scope).toEqual({ groupIds: ['g1'] });
   });
 
   it('starts from the old page size when this account has no list settings yet', async () => {

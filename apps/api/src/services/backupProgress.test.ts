@@ -1,3 +1,4 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const refreshDispatchedExpectationMock = vi.fn();
@@ -16,6 +17,9 @@ vi.mock('../db/schema', () => ({
     deviceId: 'backupJobs.deviceId',
     orgId: 'backupJobs.orgId',
     status: 'backupJobs.status',
+    seedOrdinal: 'backupJobs.seedOrdinal',
+    seedResult: 'backupJobs.seedResult',
+    createdAt: 'backupJobs.createdAt',
     transferredSize: 'backupJobs.transferredSize',
     totalSize: 'backupJobs.totalSize',
     fileCount: 'backupJobs.fileCount',
@@ -86,6 +90,74 @@ describe('applyBackupProgress', () => {
     resetUnmatchedBackupProgressCache();
     refreshDispatchedExpectationMock.mockResolvedValue(true);
     findForeignSnapshotClaimMock.mockResolvedValue(null);
+  });
+
+  it.each(['off', 'on'])('preserves ordinary backup progress without seed capability (%s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      vi.mocked(db.select).mockReturnValue(selectChain([
+        { id: JOB_UUID, deviceId: 'device-1', agentId: 'agent-1', status: 'running' },
+      ]) as any);
+      const update = updateChain([{ id: JOB_UUID }]);
+      vi.mocked(db.update).mockReturnValue(update as any);
+      const result = await applyBackupProgress({
+        agentId: 'agent-1', commandId: JOB_UUID,
+        progress: { phase: 'uploading', current: 44, filesDone: 2, verifiedFiles: 1, seedFilesInventoried: 99 },
+      });
+      expect(result).toEqual({ applied: true });
+      const set = update.set.mock.calls[0][0];
+      expect(set).toEqual({
+        status: 'running', transferredSize: 44, fileCount: 2, verifiedFiles: 1,
+        startedAt: expect.anything(), lastProgressAt: expect.anything(),
+        lastKeepaliveAt: expect.any(Date), updatedAt: expect.any(Date),
+      });
+      expect(JSON.stringify(set.lastProgressAt)).not.toContain('seed');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  describe('seed inventory progress', () => {
+    async function apply(progress: Record<string, unknown>) {
+      vi.mocked(db.select).mockReturnValue(selectChain([
+        { id: JOB_UUID, deviceId: 'device-1', agentId: 'agent-1', status: 'running', seedOrdinal: 1 },
+      ]) as any);
+      const update = updateChain([{ id: JOB_UUID }]);
+      vi.mocked(db.update).mockReturnValue(update as any);
+      expect(await applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID, progress })).toEqual({ applied: true });
+      expect(db.update).toHaveBeenCalledTimes(1);
+      return update.set.mock.calls[0][0];
+    }
+
+    it('merges only declared scalars into the stamped job and advances on increasing entries for at most 12 hours', async () => {
+      const frame = {
+        seedPhase: 'inventorying', seedFilesInventoried: 47, seedBytesInventoried: 201,
+        seedInventoryComplete: false, seedFilesCovered: 2, seedBytesCovered: 192,
+        sliceSecondsLeft: 100, sliceCallsLeft: 20, sliceObjectsLeft: 0, sliceStopReason: 'objects',
+      };
+      const set = await apply({ ...frame, dispatch: 'forged', seedCoverageKind: 'selection_complete' });
+      const dialect = new PgDialect();
+      expect(set.seedResult).toBeDefined();
+      const merge = dialect.sqlToQuery(set.seedResult);
+      expect(merge.sql).toContain('||');
+      expect(merge.params).toContain('backupJobs.seedResult');
+      const encoded = merge.params.find((param) => typeof param === 'string' && param.startsWith('{'));
+      expect(JSON.parse(String(encoded))).toEqual(frame);
+      const advance = dialect.sqlToQuery(set.lastProgressAt);
+      expect(advance.sql).toContain('seedFilesInventoried');
+      expect(advance.sql).toContain('>');
+      expect(advance.params).toContain('backupJobs.startedAt');
+      expect(advance.params).toContain(47);
+      expect(advance.params).toContain(12 * 60 * 60 * 1000);
+    });
+
+    it('keeps liveness and valid counters despite a malformed seed field without advancing on byte estimates', async () => {
+      const set = await apply({ seedFilesInventoried: -1, seedBytesInventoried: 45 });
+      expect(set.lastKeepaliveAt).toBeInstanceOf(Date);
+      expect(set.lastProgressAt).toBeUndefined();
+      expect(set.seedResult).toBeDefined();
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain('{"seedBytesInventoried":45}');
+    });
   });
 
   it('applies progress fields for a running job with the owning agent', async () => {

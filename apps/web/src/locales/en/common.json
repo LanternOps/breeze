@@ -547,8 +547,8 @@
       "hasAll": "has all of",
       "isEmpty": "is empty",
       "isNotEmpty": "is not empty",
-      "isNull": "is empty",
-      "isNotNull": "is not empty",
+      "isNull": "is null",
+      "isNotNull": "is not null",
       "before": "is before",
       "after": "is after",
       "between": "is between",
@@ -568,6 +568,8 @@
       "hostnameExample": "e.g., srv-web-01",
       "softwareExample": "e.g., Chrome",
       "enterValue": "Enter value",
+      "selectValue": "Select a value",
+      "unknownGroup": "Unknown group",
       "units": {
         "minutes": "minutes",
         "hours": "hours",
@@ -603,6 +605,17 @@
         "skips_other": "{{features}} will skip this group.",
         "applies_one": "{{features}} still applies.",
         "applies_other": "{{features}} still apply."
+      },
+      "admissions": {
+        "runsOn_one": "Runs on {{count}} admitted device.",
+        "runsOn_other": "Runs on {{count}} admitted devices.",
+        "runsOnNone": "Runs on 0 devices until members are admitted.",
+        "policyRunsOn_one": "Scripts and automations from this policy run on {{count}} admitted device.",
+        "policyRunsOn_other": "Scripts and automations from this policy run on {{count}} admitted devices.",
+        "policyRunsOnNone": "Scripts and automations from this policy run on 0 devices until members are admitted.",
+        "proposed_one": "{{count}} proposal is not admitted.",
+        "proposed_other": "{{count}} proposals are not admitted.",
+        "review": "Review"
       }
     }
   },
@@ -2282,9 +2295,8 @@
         "membersHeading": "Affected devices",
         "membersEmpty": "No member devices are recorded for this finding.",
         "table": {
-          "device": "Device",
           "source": "Source",
-          "lastSeen": "Last seen"
+          "memberLastSeen": "Last seen in finding"
         },
         "runsHeading": "Remediation history",
         "runsEmpty": "No remediation has been run for this finding yet.",
@@ -3077,7 +3089,8 @@
       "label": "Sort by",
       "none": "Default order",
       "optionAsc": "{{column}}, ascending",
-      "optionDesc": "{{column}}, descending"
+      "optionDesc": "{{column}}, descending",
+      "refused": "This list can't be sorted that way here, so it is shown in its default order."
     },
     "preset": {
       "locked": "This filter is part of the list and cannot be removed."

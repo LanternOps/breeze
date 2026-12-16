@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Nombre de host",
+        "agentId": "ID del agente",
         "os": "OS",
         "quarantinedAt": "En cuarentena en",
         "reason": "Razón",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "¿Está seguro de que desea negarlo?",
         "descriptionSuffix": "Esto desmantelará permanentemente el dispositivo y revocará su certificado. El agente dejará de informar y el dispositivo ya no será administrado.",
         "cancel": "Cancelar",
-        "denying": "Negando...",
         "confirm": "Denegar y desmantelar"
       }
     },
@@ -973,7 +973,10 @@
       "unifi.controller.register": "Controlador UniFi registrado",
       "unifi.controller.remove": "Controlador UniFi eliminado",
       "unifi.site.map": "Sitio UniFi asignado",
-      "unifi.site.unmap": "Asignación de sitio UniFi eliminada"
+      "unifi.site.unmap": "Asignación de sitio UniFi eliminada",
+      "unifi.key.add": "Clave de API de UniFi agregada",
+      "unifi.key.update": "Clave de API de UniFi actualizada",
+      "unifi.key.remove": "Clave de API de UniFi quitada"
     },
     "resourceTypes": {
       "abuse_signal": "Señal de abuso",
@@ -1028,6 +1031,7 @@
       "backup_provider_connection": "Conexión del proveedor de respaldo",
       "backup_provider_customer": "Cliente del proveedor de respaldo",
       "backup_provider_device": "Dispositivo del proveedor de respaldo",
+      "backup_seed_series": "Serie de respaldo inicial",
       "backup_sla_config": "SLA de respaldo",
       "backup_snapshot": "Instantánea de respaldo",
       "backup_storage_credential": "Credencial de almacenamiento de respaldo",
@@ -1150,6 +1154,7 @@
       "partner_service_principal": "Entidad de servicio del socio",
       "partner_service_principal_key": "Secreto de entidad de servicio del socio",
       "patch": "Parche",
+      "patch_job": "Trabajo de parches",
       "patch_compliance_report": "Informe de cumplimiento de parches",
       "pax8_company_mapping": "Asignación de empresa de Pax8",
       "pax8_integration": "Integración de Pax8",
@@ -1249,6 +1254,7 @@
       "tunnel_allowlist": "Lista de permitidos del túnel",
       "tunnel_session": "Sesión de túnel",
       "unifi_collector": "Controlador de UniFi",
+      "unifi_integration_key": "Clave de API de UniFi",
       "unifi_site_mapping": "Asignación de sitio de UniFi",
       "update_ring": "Anillo de actualización",
       "user": "Usuario",
@@ -1530,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Selector de pantalla (visor)",
         "description": "Elija qué pantalla ver en el visor de escritorio remoto."
-      },
-      "device_list_v2": {
-        "name": "Nueva lista de dispositivos",
-        "description": "La lista de la página Dispositivos que filtra, ordena y pagina en el servidor."
       }
     }
   }

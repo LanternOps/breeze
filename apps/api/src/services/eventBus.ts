@@ -125,6 +125,8 @@ export type EventType =
   // Backup SLA events
   | 'backup.sla_breach'
   | 'backup.sla_resolved'
+  | 'backup.seed_stalled'
+  | 'backup.seed_overdue'
   // External backup provider (Cove et al., feature #6008 W02). Published on
   // condition TRANSITIONS only, for linked AND unlinked provider device rows,
   // with orgId = the provider row's org. Webhooks and automations can
@@ -748,6 +750,8 @@ export const EVENT_TYPES = {
   // Backup and ticket SLA
   BACKUP_SLA_BREACH: 'backup.sla_breach' as const,
   BACKUP_SLA_RESOLVED: 'backup.sla_resolved' as const,
+  BACKUP_SEED_STALLED: 'backup.seed_stalled' as const,
+  BACKUP_SEED_OVERDUE: 'backup.seed_overdue' as const,
   // External backup provider (feature #6008 W02)
   BACKUP_PROVIDER_DEVICE_UNHEALTHY: 'backup.provider_device_unhealthy' as const,
   BACKUP_PROVIDER_DEVICE_RECOVERED: 'backup.provider_device_recovered' as const,

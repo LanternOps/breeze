@@ -16,6 +16,13 @@ export interface DeviceListQueryOptions {
   preset?: FilterConditionGroup | null;
   includeDecommissioned?: boolean;
   siteIds?: string[];
+  /**
+   * Groups the list is fixed to (a group's member list): sent as `scope.groupIds`
+   * in place of any group the list state names, so the list never reads beyond them.
+   */
+  groupIds?: readonly string[];
+  /** Projections the page reads with its rows (`software`); a preset or column that needs one names it. */
+  include?: DeviceListQuery['include'];
 }
 
 const CLASSES: readonly string[] = ['agent', 'network', 'manual', 'all'];
@@ -53,7 +60,8 @@ export function toDeviceListQuery(
 ): DeviceListQuery {
   const scope: DeviceListQuery['scope'] = {};
   if (ctx.scope === 'org') scope.orgIds = [ctx.orgId];
-  if (state.groupIds?.length) scope.groupIds = state.groupIds;
+  if (opts.groupIds?.length) scope.groupIds = [...opts.groupIds];
+  else if (state.groupIds?.length) scope.groupIds = state.groupIds;
   if (opts.siteIds?.length) scope.siteIds = opts.siteIds;
 
   const query: DeviceListQuery = {
@@ -74,6 +82,7 @@ export function toDeviceListQuery(
   }
   if (state.includeTotal === false) query.includeTotal = false;
   if (opts.includeDecommissioned) query.includeDecommissioned = true;
+  if (opts.include?.length) query.include = opts.include;
 
   const fields: NonNullable<DeviceListQuery['fields']> = [];
   if (state.columns?.includes('diskUsage')) fields.push('disks');
@@ -87,17 +96,19 @@ export class DeviceListLoadError extends Error implements ListLoadError {
   readonly kind: ListLoadError['kind'];
   readonly status?: number;
   readonly code?: string;
+  readonly refused?: 'sort';
 
   constructor(
     kind: ListLoadError['kind'],
     message: string,
-    extra: { status?: number; code?: string; cause?: unknown } = {},
+    extra: { status?: number; code?: string; refused?: 'sort'; cause?: unknown } = {},
   ) {
     super(message, extra.cause === undefined ? undefined : { cause: extra.cause });
     this.name = 'DeviceListLoadError';
     this.kind = kind;
     this.status = extra.status;
     this.code = extra.code;
+    if (extra.refused) this.refused = extra.refused;
   }
 }
 
@@ -159,11 +170,18 @@ export async function loadDevicePage(query: DeviceListQuery, signal: AbortSignal
 
   if (!res.ok) {
     const kind = kindForStatus(res.status);
-    const err = (body ?? {}) as { error?: unknown; code?: unknown };
+    const err = (body ?? {}) as { error?: unknown; code?: unknown; details?: { path?: unknown } };
+    // INVALID_LIST_QUERY at `sort` (a key the class or the request cannot take): the list falls back to its default order.
+    const refusedSort =
+      res.status === 400 && Array.isArray(err.details?.path) && err.details.path[0] === 'sort';
     throw new DeviceListLoadError(
       kind,
       typeof err.error === 'string' && err.error ? err.error : fallbackMessage(kind),
-      { status: res.status, code: typeof err.code === 'string' ? err.code : undefined },
+      {
+        status: res.status,
+        code: typeof err.code === 'string' ? err.code : undefined,
+        ...(refusedSort ? { refused: 'sort' as const } : {}),
+      },
     );
   }
 

@@ -33,6 +33,7 @@ import { assertScriptIdsAuthorizable } from './scriptAuthorization';
 import { assertResearchAgentEdit, pinResearchCreateInput, ResearchAgentEditError } from './researchAgentEdit';
 import { assertTroubleshootAgentEdit, TroubleshootAgentEditError } from './troubleshootAgentEdit';
 import { ensureDefaultPatchSchedule } from './scheduleService';
+import { AGENT_CAPABILITIES } from './agentCapabilities';
 
 export class UnsupportedAgentModeError extends Error {
   readonly code = 'mode_not_supported';
@@ -104,6 +105,34 @@ export class InvalidSupervisedActionKeysError extends Error {
     super(`invalid_supervised_action_keys: ${rejected.map((r) => r.key).join(', ')}`);
     this.name = 'InvalidSupervisedActionKeysError';
   }
+}
+
+/**
+ * Agent tool grants W2 (#13236): a `toolCapabilitiesChosen` id that is not a
+ * capability in `AGENT_CAPABILITIES`. Checked before anything is written;
+ * `unknown` names the refused ids (sorted) so the client can say which.
+ */
+export class UnknownToolCapabilityError extends Error {
+  readonly code = 'unknown_tool_capability';
+
+  constructor(public unknown: string[]) {
+    super(`unknown_tool_capability: ${unknown.join(', ')}`);
+    this.name = 'UnknownToolCapabilityError';
+  }
+}
+
+/**
+ * The stored form of `toolCapabilitiesChosen`: every id a capability,
+ * de-duplicated and sorted. A picker record with NO effect on authority — it
+ * is never passed to `assertActPrerequisites`, never combined with
+ * `toolAllowlist`, and never read by the merge, snapshot or guardrail.
+ */
+function normalizeToolCapabilitiesChosen(ids: readonly string[]): string[] {
+  const known = new Set<string>(AGENT_CAPABILITIES.map((c) => c.id));
+  const unique = [...new Set(ids)].sort();
+  const unknown = unique.filter((id) => !known.has(id));
+  if (unknown.length > 0) throw new UnknownToolCapabilityError(unknown);
+  return unique;
 }
 
 /**
@@ -266,6 +295,7 @@ type ScalarPolicyInput = Partial<Pick<
   | 'toolAllowlist'
   | 'instructions'
   | 'cooldownSeconds'
+  | 'toolCapabilitiesChosen'
 >>;
 
 function scalarPolicyColumns(input: ScalarPolicyInput): Partial<typeof aiAgents.$inferInsert> {
@@ -280,6 +310,9 @@ function scalarPolicyColumns(input: ScalarPolicyInput): Partial<typeof aiAgents.
   if (input.toolAllowlist !== undefined) out.toolAllowlist = input.toolAllowlist;
   if (input.instructions !== undefined) out.instructions = input.instructions;
   if (input.cooldownSeconds !== undefined) out.cooldownSeconds = input.cooldownSeconds;
+  if (input.toolCapabilitiesChosen !== undefined) {
+    out.toolCapabilitiesChosen = normalizeToolCapabilitiesChosen(input.toolCapabilitiesChosen);
+  }
   return out;
 }
 
@@ -687,6 +720,10 @@ export async function createAgent(
   // only (troubleshootProvisioning.ts) — service backstop for the zod refusal.
   if (input.kind === 'troubleshoot') throw new TroubleshootAgentEditError(['kind']);
 
+  // Agent tool grants W2 (#13236): unknown capability ids are refused before
+  // anything is written (scalarPolicyColumns normalizes the same list again).
+  normalizeToolCapabilitiesChosen(input.toolCapabilitiesChosen ?? []);
+
   // Recipients are membership-validated BEFORE anything is written: a typo'd
   // or cross-tenant id must never be persisted, because notification-time
   // resolution silently drops what it cannot verify (services/aiAgents/
@@ -847,6 +884,10 @@ export async function updateAgent(
     if (input.mode !== undefined && isSupportedAgentMode(input.mode) && !allowedModesForKind(existing.kind).includes(input.mode)) {
       throw new ModeNotAllowedForKindError(input.mode, existing.kind);
     }
+
+    // Agent tool grants W2 (#13236): unknown capability ids are refused before
+    // anything is written. Absent leaves the stored record alone.
+    if (input.toolCapabilitiesChosen !== undefined) normalizeToolCapabilitiesChosen(input.toolCapabilitiesChosen);
 
     const stored = normalizeAgentPolicy(existing);
     const owner: AgentOwner = { orgId: existing.orgId, partnerId: existing.partnerId };

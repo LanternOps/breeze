@@ -43,8 +43,7 @@ type pamDialogContent struct {
 	Total time.Duration
 }
 
-// pamDialogContentFromRequest is today's pam_request_dialog content,
-// unchanged.
+// pamDialogContentFromRequest is the pam_request_dialog content.
 func pamDialogContentFromRequest(req ipc.PamRequestDialog) pamDialogContent {
 	c := pamDialogContent{
 		Headline:     pamDialogHeadline(req),
@@ -52,6 +51,9 @@ func pamDialogContentFromRequest(req ipc.PamRequestDialog) pamDialogContent {
 		Fields:       pamDialogFields(req),
 		ApproveLabel: "&Approve",
 		DenyLabel:    "&Deny",
+	}
+	if req.AutoApproved {
+		c.Subline, c.ApproveLabel, c.DenyLabel = pamDialogAutoApprovedSubline, "&Run as administrator", "&Cancel"
 	}
 	if req.TimeoutSeconds > 0 {
 		c.Total = time.Duration(req.TimeoutSeconds) * time.Second

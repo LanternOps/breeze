@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "Agent ID",
         "os": "OS",
         "quarantinedAt": "Quarantined At",
         "reason": "Reason",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Are you sure you want to deny",
         "descriptionSuffix": "This will permanently decommission the device and revoke its certificate. The agent will stop reporting and the device will no longer be managed.",
         "cancel": "Cancel",
-        "denying": "Denying...",
         "confirm": "Deny & Decommission"
       }
     },
@@ -973,7 +973,10 @@
       "unifi.controller.register": "Registered UniFi controller",
       "unifi.controller.remove": "Removed UniFi controller",
       "unifi.site.map": "Mapped UniFi site",
-      "unifi.site.unmap": "Unmapped UniFi site"
+      "unifi.site.unmap": "Unmapped UniFi site",
+      "unifi.key.add": "Added UniFi API key",
+      "unifi.key.update": "Updated UniFi API key",
+      "unifi.key.remove": "Removed UniFi API key"
     },
     "resourceTypes": {
       "abuse_signal": "Abuse signal",
@@ -1028,6 +1031,7 @@
       "backup_provider_connection": "Backup provider connection",
       "backup_provider_customer": "Backup provider customer",
       "backup_provider_device": "Backup provider device",
+      "backup_seed_series": "Backup seed series",
       "backup_sla_config": "Backup SLA",
       "backup_snapshot": "Backup snapshot",
       "backup_storage_credential": "Backup storage credential",
@@ -1150,6 +1154,7 @@
       "partner_service_principal": "Partner service principal",
       "partner_service_principal_key": "Partner service principal secret",
       "patch": "Patch",
+      "patch_job": "Patch job",
       "patch_compliance_report": "Patch compliance report",
       "pax8_company_mapping": "Pax8 company mapping",
       "pax8_integration": "Pax8 integration",
@@ -1249,6 +1254,7 @@
       "tunnel_allowlist": "Tunnel allowlist",
       "tunnel_session": "Tunnel session",
       "unifi_collector": "UniFi controller",
+      "unifi_integration_key": "UniFi API key",
       "unifi_site_mapping": "UniFi site mapping",
       "update_ring": "Update ring",
       "user": "User",
@@ -1530,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Display picker (viewer)",
         "description": "Choose which display to view in the remote desktop viewer."
-      },
-      "device_list_v2": {
-        "name": "New device list",
-        "description": "The Devices page list that filters, sorts and pages on the server."
       }
     }
   }

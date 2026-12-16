@@ -4,7 +4,8 @@ import { readPriorMs } from '../db/lockTimeout';
 import { sqlTextArray, sqlValue } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
 import { PG_UUID_REGEX } from '../utils/uuid';
-import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceMetrics, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
+import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
+import { isSampleColumn, latestSampleSelect } from './metricsStore';
 import type {
   FilterOperator,
   FilterCondition,
@@ -520,14 +521,11 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     return sql`EXISTS (SELECT 1 FROM ${deviceNetwork} WHERE ${deviceNetwork.deviceId} = ${devices.id} AND ${applyOperator(sql`${col}`, operator, value)})`;
   }
   if (fieldInfo.table === 'metrics') {
-    const col = deviceMetrics[fieldInfo.column as keyof typeof deviceMetrics];
-    if (!col) {
+    if (!isSampleColumn(fieldInfo.column)) {
       throw new Error(`Unknown metrics field: ${fieldInfo.column}`);
     }
-    // device_metrics is time-series; filter on the latest sample per device.
-    // The (device_id, timestamp) PK makes the per-device lookup an index scan.
-    const latest = sql`(SELECT ${col} FROM ${deviceMetrics} WHERE ${deviceMetrics.deviceId} = ${devices.id} ORDER BY ${deviceMetrics.timestamp} DESC LIMIT 1)`;
-    return applyOperator(latest, operator, value);
+    // Samples are a time series: filter on the device's latest one.
+    return applyOperator(sql`(${latestSampleSelect(devices.id, [fieldInfo.column])})`, operator, value);
   }
   if (fieldInfo.table === 'groups') {
     // Membership test against device_group_memberships. group_id is a uuid

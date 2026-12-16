@@ -5,6 +5,11 @@ import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { withDevicePartnerPolicyVisibility } from './configPolicyOwnership';
 import { assertSecurityAgentsLinkWrite } from './securityAgents/securityAgentsLinkWrite';
 import { assertOemUpdatesLinkWrite } from './oemUpdates/oemUpdatesLinkWrite';
+import {
+  assertPatchBitLockerLinkWrite,
+  patchBitLockerTurnsOn,
+  patchSettingsSuspendBitLocker,
+} from './patchBitLockerLinkWrite';
 import { armsBeyond, hasArmedCategory, QUIET_PERIOD_MINUTES } from '@breeze/shared';
 import { automationSettingsActOnDevices } from './automationDeviceActing';
 import { softwarePolicyExecutableRulesInForce } from './configPolicyExecutableRules';
@@ -114,6 +119,7 @@ import {
   assertCodeHandoffAllowed,
   assertConfigPolicyCodeInEffectAllowed,
   assertInheritedCodeAllowed,
+  handoffCandidatePolicyIds,
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import { assertPamInEffectChangeAuthorized, assertPamLinkWriteAuthorized } from './configPolicyPamLink';
@@ -235,6 +241,7 @@ export const vulnerabilityInlineSettingsSchema = z
 // here so existing importers that read them from configurationPolicy still work.
 import { CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, type ConfigFeatureType, isExecutionGatedFeatureType, isRestrictOnlyFromSelfReportedGroup } from './configFeatureTypes';
 import { auditRefusedExecutionGroups } from './executionTargetGating';
+import { isRestrictOnlyFromNonExecutionGroup } from './peripheralStrictness';
 import { executionGroupsForDevice, storedDeviceIdsForGroups } from './executionGroupMembers';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 export { CONFIG_FEATURE_TYPES };
@@ -303,7 +310,11 @@ export interface EffectiveConfiguration {
    * FEATURE_TYPES) when it comes from a device group keyed on fields the device
    * reports about itself. It is not the winner in `features`; the consumer of
    * that feature applies it on top, taking the stricter value setting by
-   * setting. Present only when at least one such row exists.
+   * setting. `peripheral_control` (#14069): the row that would have won from a
+   * group the device is a stored member of but does not execute in; the
+   * peripheral resolver (`peripheralEffectivePolicy.ts`) applies it per device
+   * class where it is at least as strict as the winner here. Present only when
+   * at least one such row exists.
    */
   restrictOnlyFeatures?: Partial<Record<ConfigFeatureType, RestrictOnlyFeature>>;
 }
@@ -313,7 +324,16 @@ export interface EffectiveConfiguration {
  * audit log when its stored settings cannot be read: the feature link and the
  * device's organization.
  */
-export type RestrictOnlyFeature = ResolvedFeature & { featureLinkId?: string; deviceOrgId?: string };
+export type RestrictOnlyFeature = ResolvedFeature & {
+  featureLinkId?: string;
+  deviceOrgId?: string;
+  /**
+   * The row comes from a reviewed group the device is a stored member of but
+   * not admitted to (waiting, or dismissed): once a person admits the device it
+   * applies in full. Absent for a refused group.
+   */
+  appliesAfterAdmission?: true;
+};
 
 // ============================================
 // CRUD
@@ -679,6 +699,230 @@ export async function policyEffectivelyArmsOemUpdates(policyId: string): Promise
     .limit(1);
   if (!parent) return true;
   return parentPolicyArmsOemUpdates(parent.id);
+}
+
+/**
+ * Whether a patch link has BitLocker suspension before restarts on (#13202),
+ * read as listFeatureLinks reads it: the normalized settings row wins, the
+ * JSON mirror is the fallback for a link with no row (parsed like the runtime
+ * parses it, so a blob that no longer parses credits nothing).
+ */
+async function patchLinkSuspendsBitLocker(linkId: string, mirror: unknown, executor: DbExecutor): Promise<boolean> {
+  const [row] = await executor
+    .select({ rebootSuspendBitLocker: configPolicyPatchSettings.rebootSuspendBitLocker })
+    .from(configPolicyPatchSettings)
+    .where(eq(configPolicyPatchSettings.featureLinkId, linkId))
+    .limit(1);
+  return row ? row.rebootSuspendBitLocker === true : patchSettingsSuspendBitLocker(mirror);
+}
+
+/** A policy's OWN patch link: whether it has suspension on, or null when it has no patch link. */
+async function ownPatchLinkSuspendsBitLocker(policyId: string, executor: DbExecutor = db): Promise<boolean | null> {
+  const [link] = await executor
+    .select({ id: configPolicyFeatureLinks.id, inlineSettings: configPolicyFeatureLinks.inlineSettings })
+    .from(configPolicyFeatureLinks)
+    .where(and(eq(configPolicyFeatureLinks.configPolicyId, policyId), eq(configPolicyFeatureLinks.featureType, 'patch')))
+    .limit(1);
+  if (!link) return null;
+  return patchLinkSuspendsBitLocker(link.id, link.inlineSettings, executor);
+}
+
+/**
+ * True when the named parent policy's own patch link has BitLocker suspension
+ * before restarts on (#13202): the input to the create-with-parent and
+ * copy-under-parent gates. One level, for the reason given on
+ * parentPolicyEnablesHpCmslCollection.
+ */
+export async function parentPolicyArmsPatchBitLocker(parentId: string): Promise<boolean> {
+  return (await ownPatchLinkSuspendsBitLocker(parentId)) === true;
+}
+
+/**
+ * BitLocker suspension in effect on a policy: its own patch link, else its
+ * parent's, whole. 'none' when neither has a patch link; 'unresolved' when the
+ * policy or a parent it names is not visible to this context.
+ */
+async function patchBitLockerInEffect(policyId: string): Promise<'on' | 'off' | 'none' | 'unresolved'> {
+  const own = await ownPatchLinkSuspendsBitLocker(policyId);
+  if (own !== null) return own ? 'on' : 'off';
+
+  const [policy] = await db
+    .select({ parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policyId))
+    .limit(1);
+  if (!policy) return 'unresolved';
+  if (!policy.parentPolicyId) return 'none';
+
+  const [parent] = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, policy.parentPolicyId))
+    .limit(1);
+  if (!parent) return 'unresolved';
+  const inherited = await ownPatchLinkSuspendsBitLocker(parent.id);
+  if (inherited === null) return 'none';
+  return inherited ? 'on' : 'off';
+}
+
+/**
+ * True when the patch link in effect on a policy (its own, else its parent's,
+ * whole) has BitLocker suspension before restarts on (#13202). For callers
+ * without a loaded policy aggregate (the AI tools). FAILS CLOSED like
+ * policyEffectivelyArmsOemUpdates: a policy or a parent that is set but not
+ * visible to this context reads as on.
+ */
+export async function policyEffectivelyArmsPatchBitLocker(policyId: string): Promise<boolean> {
+  const state = await patchBitLockerInEffect(policyId);
+  return state === 'on' || state === 'unresolved';
+}
+
+/**
+ * The assistant's `remove_configuration_policy_assignment` door (#13202): true
+ * when removing this assignment could put BitLocker suspension before restarts
+ * into effect on the devices it reaches, because a policy that takes the patch
+ * settings over from it there has suspension on while the removed policy did
+ * not. A person's removal is never gated; the assistant's is refused.
+ *
+ * "Next in line" is taken conservatively: every other active policy assigned
+ * where it can take over (handoffCandidatePolicyIds), without the priority and
+ * role/OS filter refinements, so a removal is refused when ANY of them
+ * effectively has suspension on. Not a change: the removed policy has
+ * suspension on itself, carries no patch link (it decides nothing for patch
+ * there), or is not active (it applies nowhere). Fails CLOSED: a removed
+ * policy this context cannot read refuses; a removed policy whose parent it
+ * cannot read is judged as off (it shields nothing); a candidate whose parent
+ * it cannot read reads as on.
+ */
+export async function assignmentRemovalExposesPatchBitLocker(
+  assignment: { configPolicyId: string; level: string; targetId: string },
+): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, assignment.configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+  if (policy.status !== 'active') return false;
+
+  const removed = await patchBitLockerInEffect(assignment.configPolicyId);
+  if (removed === 'on' || removed === 'none') return false;
+
+  return handoffExposesPatchBitLocker([
+    { configPolicyId: assignment.configPolicyId, level: assignment.level, targetId: assignment.targetId },
+  ]);
+}
+
+/**
+ * True when a policy that can take the patch settings over at any of these
+ * assignments (handoffCandidatePolicyIds, the conservative superset of next in
+ * line) effectively has BitLocker suspension on. A candidate whose parent
+ * this context cannot read reads as on. Each candidate is read once.
+ */
+async function handoffExposesPatchBitLocker(
+  assignments: ReadonlyArray<{ configPolicyId: string; level: string; targetId: string }>,
+): Promise<boolean> {
+  const judged = new Set<string>();
+  for (const { configPolicyId, level, targetId } of assignments) {
+    const candidates = await handoffCandidatePolicyIds(db, configPolicyId, { level, targetId });
+    for (const candidate of candidates) {
+      if (judged.has(candidate)) continue;
+      judged.add(candidate);
+      if (await policyEffectivelyArmsPatchBitLocker(candidate)) return true;
+    }
+  }
+  return false;
+}
+
+async function assignmentsOf(configPolicyIds: readonly string[]) {
+  if (configPolicyIds.length === 0) return [];
+  return db
+    .select({
+      configPolicyId: configPolicyAssignments.configPolicyId,
+      level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
+    })
+    .from(configPolicyAssignments)
+    .where(inArray(configPolicyAssignments.configPolicyId, [...configPolicyIds]));
+}
+
+/**
+ * The assistant's deactivate (inactive or archived) and delete doors for a
+ * whole policy (#13202 review): every assignment of the policy stops applying,
+ * so each target it is assigned to is handed to the next policy in line, the
+ * same judgement as assignmentRemovalExposesPatchBitLocker for each of them.
+ * Not a change when the policy has suspension on itself, carries no patch
+ * link, or is not active. Fails CLOSED on a policy this context cannot read.
+ * A person's deactivation or delete is never gated.
+ *
+ * Children are unaffected: a child inherits its parent's links whatever the
+ * parent's status, and a policy with children cannot be deleted.
+ */
+export async function policyWithdrawalExposesPatchBitLocker(configPolicyId: string): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+  if (policy.status !== 'active') return false;
+
+  const withdrawn = await patchBitLockerInEffect(configPolicyId);
+  if (withdrawn === 'on' || withdrawn === 'none') return false;
+
+  const rows = await assignmentsOf([configPolicyId]);
+  return handoffExposesPatchBitLocker(rows.map((row) => ({ ...row, level: String(row.level) })));
+}
+
+/**
+ * The assistant's delete of a policy's OWN patch link (#13202 review). After
+ * it, the policy follows its parent's patch link whole: when that has
+ * suspension on (or the parent cannot be read) it is turned on, and when the
+ * parent has no patch link the policy decides nothing for patch, so its
+ * devices go to the next policy in line. Every active child that inherits
+ * this link (no patch link of its own) also stops deciding, whatever this
+ * policy's status. True when any such handoff reaches a policy that has
+ * suspension on. Not a change when the deleted link has suspension on itself.
+ * Fails CLOSED on a policy or parent this context cannot read.
+ */
+export async function patchLinkDeleteExposesPatchBitLocker(configPolicyId: string): Promise<boolean> {
+  const [policy] = await db
+    .select({ status: configurationPolicies.status, parentPolicyId: configurationPolicies.parentPolicyId })
+    .from(configurationPolicies)
+    .where(eq(configurationPolicies.id, configPolicyId))
+    .limit(1);
+  if (!policy) return true;
+
+  const deleted = await ownPatchLinkSuspendsBitLocker(configPolicyId);
+  if (deleted !== false) return false;
+
+  const undecided: string[] = [];
+  if (policy.status === 'active') {
+    if (!policy.parentPolicyId) {
+      undecided.push(configPolicyId);
+    } else {
+      const [parent] = await db
+        .select({ id: configurationPolicies.id })
+        .from(configurationPolicies)
+        .where(eq(configurationPolicies.id, policy.parentPolicyId))
+        .limit(1);
+      if (!parent) return true;
+      const inherited = await ownPatchLinkSuspendsBitLocker(parent.id);
+      if (inherited === true) return true;
+      if (inherited === null) undecided.push(configPolicyId);
+    }
+  }
+
+  const children = await db
+    .select({ id: configurationPolicies.id })
+    .from(configurationPolicies)
+    .where(and(eq(configurationPolicies.parentPolicyId, configPolicyId), eq(configurationPolicies.status, 'active')));
+  for (const child of children) {
+    if ((await ownPatchLinkSuspendsBitLocker(child.id)) === null) undecided.push(child.id);
+  }
+
+  const rows = await assignmentsOf(undecided);
+  return handoffExposesPatchBitLocker(rows.map((row) => ({ ...row, level: String(row.level) })));
 }
 
 /**
@@ -1247,6 +1491,7 @@ async function decomposeInlineSettings(
         rebootPromptTitle: parsed.rebootPromptTitle,
         rebootPromptBody: parsed.rebootPromptBody,
         rebootPromptButton: parsed.rebootPromptButton,
+        rebootSuspendBitLocker: parsed.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: parsed.exclusiveWindowsUpdate,
       });
       break;
@@ -1810,6 +2055,7 @@ async function assembleInlineSettings(
         rebootPromptTitle: row.rebootPromptTitle,
         rebootPromptBody: row.rebootPromptBody,
         rebootPromptButton: row.rebootPromptButton,
+        rebootSuspendBitLocker: row.rebootSuspendBitLocker,
         exclusiveWindowsUpdate: row.exclusiveWindowsUpdate,
       };
     }
@@ -2420,6 +2666,13 @@ export type FeatureLinkWriteOptions = {
    */
   oemUpdatesArmAuthorized?: boolean;
   /**
+   * `patch` links only (#13202): the caller has verified the writer may turn
+   * on BitLocker suspension before restarts (devices.execute + MFA). Absent
+   * means NOT authorized, so the AI tool and any future job can turn it off
+   * but never on.
+   */
+  patchBitLockerArmAuthorized?: boolean;
+  /**
    * `backup` links only (#13261): do NOT attach the partner's built-in backup
    * continuity monitors alongside the new link. Policy copy sets it so a copy
    * reproduces its source (including a detach the MSP made there).
@@ -2465,6 +2718,28 @@ async function effectiveOemUpdatesSettings(configPolicyId: string, executor: DbE
     )
     .limit(1);
   return row?.inlineSettings ?? null;
+}
+
+/**
+ * The patch settings in effect on a policy before a new patch link is added
+ * (#13202): the link it inherits (the effective view returns the parent's link
+ * while the policy has none of its own), normalized row first. Read in the
+ * caller's context; a parent it cannot see reads as null, which only makes the
+ * check stricter.
+ */
+async function effectivePatchBitLockerSettings(configPolicyId: string, executor: DbExecutor): Promise<unknown> {
+  const [row] = await executor
+    .select({ id: configPolicyEffectiveFeatureLinks.id, inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings })
+    .from(configPolicyEffectiveFeatureLinks)
+    .where(
+      and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configPolicyId),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'patch'),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  return { rebootSuspendBitLocker: await patchLinkSuspendsBitLocker(row.id, row.inlineSettings, executor) };
 }
 
 /**
@@ -2621,6 +2896,21 @@ export async function addFeatureLink(
       previous,
       next: inlineSettings ?? null,
       armAuthorized,
+    });
+  }
+
+  // #13202: service-level backstop for the route/AI checks on BitLocker
+  // suspension before restarts, against what is in effect now. The inherited
+  // link is read only when this write asks for it and is not authorized.
+  if (
+    featureType === 'patch'
+    && options.patchBitLockerArmAuthorized !== true
+    && patchBitLockerTurnsOn(null, inlineSettings ?? null)
+  ) {
+    assertPatchBitLockerLinkWrite({
+      previous: await effectivePatchBitLockerSettings(configPolicyId, executor),
+      next: inlineSettings ?? null,
+      armAuthorized: false,
     });
   }
 
@@ -2839,6 +3129,20 @@ export async function updateFeatureLink(
         armAuthorized: options.oemUpdatesArmAuthorized === true,
       });
       if (updates.inlineSettings !== undefined) updates.inlineSettings = parsed;
+    }
+
+    // #13202: same backstop as addFeatureLink, compared with the stored link
+    // under its row lock (normalized row first, as listFeatureLinks reads it).
+    if (
+      existing.featureType === 'patch'
+      && options.patchBitLockerArmAuthorized !== true
+      && patchBitLockerTurnsOn(null, updates.inlineSettings)
+    ) {
+      assertPatchBitLockerLinkWrite({
+        previous: { rebootSuspendBitLocker: await patchLinkSuspendsBitLocker(existing.id, existing.inlineSettings, tx) },
+        next: updates.inlineSettings,
+        armAuthorized: false,
+      });
     }
 
     // #5511 W02: same consent rule as addFeatureLink, but with the row's
@@ -3896,7 +4200,7 @@ async function resolveEffectiveConfigWithExecutor(
   // may grant it a capability, and the refused ones, judged on this device's
   // own rows. `device.id` is the stored id: the reader matches its rows to the
   // device by that exact value.
-  const { storedGroupIds, executionGroupIds, refusedGroups } = await executionGroupsForDevice(device.id, { scope: 'device', executor });
+  const { storedGroupIds, executionGroupIds, refusedGroups, notAdmittedGroupIds } = await executionGroupsForDevice(device.id, { scope: 'device', executor });
 
   // Field-provenance tiering — a device_group-level
   // config-policy assignment can name a dynamic group whose rules key on an
@@ -3930,6 +4234,7 @@ async function resolveEffectiveConfigWithExecutor(
   const groupKey = (id: string) => id.toLowerCase();
   const storedGroups = new Set(storedGroupIds.map(groupKey));
   const executionGroups = new Set(executionGroupIds.map(groupKey));
+  const notAdmittedGroups = new Set(notAdmittedGroupIds.map(groupKey));
   const assignmentGroupIds = [...new Map([...storedGroupIds, ...executionGroupIds].map((id) => [groupKey(id), id])).values()];
 
   // 4. Build target match conditions. Every group the device is really a
@@ -4114,6 +4419,13 @@ async function resolveEffectiveConfigWithExecutor(
   // apply as a restriction on top of the winner. A held-back row that would
   // not have won anyway is outranked by a trusted assignment and changes
   // nothing.
+  //
+  // `peripheral_control` is protective, but a row from a group the device is a
+  // stored member of and does not execute in applies only per device class
+  // where it is at least as strict (#13824 A3d, peripheralStrictness.ts). It is
+  // set aside the same way (#14069), so the winner shown is the link the device
+  // has without the group, and the group's row is the restriction beside it.
+  // It is not a refusal of the group, so it is not written to the audit below.
   const restrictOnlyFeatures: Partial<Record<ConfigFeatureType, RestrictOnlyFeature>> = {};
   const heldBackByGroup = new Map<string, Array<{
     policyId: string;
@@ -4135,11 +4447,22 @@ async function resolveEffectiveConfigWithExecutor(
         seenFeatureTypes.add(ft);
         if (row.assignmentLevel !== 'device_group') return true;
         // An execution-gated row applies only from an execution group (capability).
-        if (executionGroups.has(groupKey(row.assignmentTargetId))) return true;
+        const group = groupKey(row.assignmentTargetId);
+        if (executionGroups.has(group)) return true;
+        const restrictOnly = (feature: ResolvedFeature): RestrictOnlyFeature => ({
+          ...feature,
+          featureLinkId: row.featureLinkId,
+          deviceOrgId: device.orgId,
+          ...(notAdmittedGroups.has(group) ? { appliesAfterAdmission: true as const } : {}),
+        });
+        if (isRestrictOnlyFromNonExecutionGroup(ft)) {
+          if (wouldWin) restrictOnlyFeatures[ft] = restrictOnly(toResolvedFeature(row));
+          return false;
+        }
         if (!isExecutionGatedFeatureType(ft)) return true;
         const restricts = wouldWin && isRestrictOnlyFromSelfReportedGroup(ft);
         if (restricts) {
-          restrictOnlyFeatures[ft] = { ...toResolvedFeature(row), featureLinkId: row.featureLinkId, deviceOrgId: device.orgId };
+          restrictOnlyFeatures[ft] = restrictOnly(toResolvedFeature(row));
         }
         const held = heldBackByGroup.get(row.assignmentTargetId) ?? [];
         held.push({

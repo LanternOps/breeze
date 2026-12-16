@@ -3,8 +3,9 @@ import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEVICE_BULK_ACTIONS, type DeviceSummary } from '@breeze/shared';
+import { DEVICE_STANDARD_BULK_ACTION_IDS, type DeviceSummary } from '@breeze/shared';
 
+import { navigateTo } from '@/lib/navigation';
 import DevicesPage from './DevicesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
@@ -12,10 +13,11 @@ import { useFeaturesStore } from '../../stores/featuresStore';
 import type { DeviceListViewProps } from './list/DeviceListView';
 import { sendBulkCommand } from '../../services/deviceActions';
 import { showToast } from '../shared/Toast';
+import { encodeListFilter } from '../shared/list/useListHashState';
 
-// The device_list_v2 switch on the Devices page (#13852 W2c): with the preview
-// off the page is exactly the old list; with it on the page mounts the new
-// list and makes none of the old list's fleet-wide reads.
+// The Devices page's two lists (#13852 W2c, W3a4): the new list is the
+// default and makes none of the old list's fleet-wide reads; `#list=classic`
+// (the page's overflow menu) shows the old list for one release.
 
 // Feature flags are evaluated at module load, so expose a mutable holder we can
 // flip per-test. Default the network arm ON here since most #1322 cases below
@@ -176,7 +178,10 @@ vi.mock('./ScriptPickerModal', () => ({
 vi.mock('./AddDeviceModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
 }));
-vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
+vi.mock('./AddNetworkAssetModal', () => ({
+  default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? <button type="button" data-testid="network-asset-modal-close" onClick={onClose}>close</button> : null,
+}));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
@@ -304,9 +309,27 @@ afterEach(() => {
   cleanup();
 });
 
-describe('DevicesPage — device_list_v2 off', () => {
-  it('renders the old list, reads the whole fleet and never calls POST /devices/query', async () => {
+describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
+  it('mounts the new list with no preview granted and makes none of the old list\'s fleet reads', async () => {
     setPreview('off');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    await waitFor(() => expect(urlsFetched()).toContain('/orgs'));
+    expect(fetchAllDevices).not.toHaveBeenCalled();
+    expect(urlsFetched()).not.toContain('/device-groups?includeMemberships=true');
+    expect(screen.queryByTestId('device-list')).toBeNull();
+  });
+
+  it('does not wait for the preview answer: the new list mounts before /config answers', async () => {
+    setPreview('unsettled');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    expect(fetchAllDevices).not.toHaveBeenCalled();
+  });
+
+  it('#list=classic mounts the old list, which reads the whole fleet and never calls POST /devices/query', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#list=classic');
     render(<DevicesPage />);
     expect(await screen.findByTestId('device-list')).toBeInTheDocument();
     expect(fetchAllDevices).toHaveBeenCalled();
@@ -315,20 +338,80 @@ describe('DevicesPage — device_list_v2 off', () => {
     expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
   });
 
-  it('waits for the preview answer before the old list reads anything', async () => {
-    setPreview('unsettled');
+  it('the overflow menu switches to the old list and back, keeping the filter the new list wrote', async () => {
+    setPreview('off');
+    // The new list writes its keys and mirrors them to the old ones (C8).
+    const online = encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] });
+    history.replaceState(null, '', `/devices#filters=${online}&class=network&filtersV2=${online}&deviceClass=network&sort=hostname.asc`);
     render(<DevicesPage />);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(fetchAllDevices).not.toHaveBeenCalled();
-    expect(fetchAllNetworkDevices).not.toHaveBeenCalled();
-    expect(fetchAllManualAssets).not.toHaveBeenCalled();
-    expect(urlsFetched().filter((url) => url !== '/config')).toEqual([]);
-    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
-    expect(screen.queryByTestId('device-list')).toBeNull();
+    await screen.findByTestId('device-list-v2-stub');
 
-    act(() => setPreview('off'));
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    fireEvent.click(await screen.findByTestId('devices-page-use-classic-list'));
     expect(await screen.findByTestId('device-list')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
+    const classicHash = new URLSearchParams(window.location.hash.slice(1));
+    expect(classicHash.get('list')).toBe('classic');
+    expect(classicHash.get('filtersV2')).toBe(online);
+    expect(classicHash.get('deviceClass')).toBe('network');
     expect(fetchAllDevices).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    fireEvent.click(await screen.findByTestId('devices-page-use-new-list'));
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-list')).toBeNull();
+    const newHash = new URLSearchParams(window.location.hash.slice(1));
+    expect(newHash.has('list')).toBe(false);
+    // The new keys go, so the new list adopts what the old list last wrote.
+    expect(newHash.has('filters')).toBe(false);
+    expect(newHash.has('class')).toBe(false);
+    expect(newHash.get('filtersV2')).toBe(online);
+    expect(newHash.get('sort')).toBe('hostname.asc');
+  });
+
+  it('a link to #list=classic followed while the new list is shown switches to the old list', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    act(() => {
+      window.location.hash = 'list=classic';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
+  });
+
+  it('opening and closing a dialog keeps the new list\'s keys and the org in the hash', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#filters=abc&page=3&size=50&orgId=org-1');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
+    fireEvent.click(await screen.findByTestId('devices-page-add-menu-network-asset'));
+    expect(window.location.hash).toBe('#add-network-asset&filters=abc&page=3&size=50&orgId=org-1');
+    fireEvent.click(await screen.findByTestId('network-asset-modal-close'));
+    expect(window.location.hash).toBe('#filters=abc&page=3&size=50&orgId=org-1');
+    expect(screen.queryByTestId('network-asset-modal-close')).toBeNull();
+  });
+
+  it('a dialog link with list keys after it still opens the dialog', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#add-network-asset&filters=abc');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('network-asset-modal-close')).toBeInTheDocument();
+  });
+
+  it('the old list stays when a later hash write drops list=classic (a dialog clearing the hash)', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#list=classic');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list');
+    act(() => {
+      window.location.hash = '';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId('device-list')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
   });
 });
 
@@ -347,6 +430,20 @@ describe('DevicesPage — device_list_v2 on', () => {
     // The page's own filter toolbar belongs to the old list; the new list draws its own.
     expect(screen.queryByTestId('device-filter-toolbar-stub')).toBeNull();
     expect(screen.getByTestId('device-list-v2-stub').getAttribute('data-context')).toBe(JSON.stringify({ scope: 'all' }));
+  });
+
+  it('while the new list reports access denied, the page drops its Refresh, Import and Add actions (#14049)', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
+    act(() => listView.props!.onAccessDenied!(true));
+    expect(screen.queryByTestId('devices-page-import-rmm')).toBeNull();
+    expect(screen.queryByTestId('devices-page-refresh')).toBeNull();
+    expect(screen.queryByTestId('devices-page-add-menu-trigger')).toBeNull();
+    expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
+    act(() => listView.props!.onAccessDenied!(false));
+    expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
   });
 
   it('passes the organization scope when one organization is selected', async () => {
@@ -375,6 +472,19 @@ describe('DevicesPage — device_list_v2 on', () => {
       await listView.props!.handlers['run-script']!([row]);
     });
     expect(await screen.findByTestId('pick-script')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['terminal', `/remote/terminal/${DEV_1}`],
+    ['edit-details', `/devices/${DEV_1}#details`],
+  ] as const)('opens %s for the selected preview row', async (id, path) => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    const row = summary(DEV_1, 'host-alpha');
+    act(() => listView.props!.onRowsLoaded!([row]));
+    await act(async () => { await listView.props!.handlers[id]!([row]); });
+    expect(navigateTo).toHaveBeenCalledWith(path);
   });
 
   it('does not act on a row the new list never handed over', async () => {
@@ -445,7 +555,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     });
   });
 
-  it('hands over a handler for every bulk action, and Compare while device_compare is previewed', async () => {
+  it('hands over terminal, edit details and every bulk action including Compare while device_compare is previewed', async () => {
     useFeaturesStore.setState({
       loaded: true,
       configOk: true,
@@ -454,7 +564,9 @@ describe('DevicesPage — device_list_v2 on', () => {
     } as never);
     render(<DevicesPage />);
     const stub = await screen.findByTestId('device-list-v2-stub');
-    expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(Object.keys(DEVICE_BULK_ACTIONS).sort());
+    expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(
+      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details'].sort(),
+    );
   });
 
   it('hands over no Compare handler while device_compare is not previewed', async () => {

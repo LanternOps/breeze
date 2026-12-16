@@ -1159,3 +1159,24 @@ describe('run reads', () => {
     expect(callsOf('select')[0]!.ops.find((o) => o.op === 'limit')!.args[0]).toBe(100);
   });
 });
+
+describe('document v2 (#13824)', () => {
+  const { trigger: _v1, ...BODY } = MANUAL_DOC;
+  const v2 = (triggers: unknown[]) => publication({ definition: { ...BODY, version: 2, quietPeriodMinutes: 60, triggers } });
+  const schedule = { id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '0 * * * *', timezone: 'UTC' };
+
+  it.each([['an empty list', []], ['a schedule', [schedule]]])('Run now is available with %s', async (_name, triggers) => {
+    queueStart(flowRow(), v2(triggers));
+    queueCreate({ pub: v2(triggers) });
+    expect(await startManualRun(auth(), FLOW_ID, { inputs: {} }, 'ui')).toMatchObject({ ok: true, runId: RUN_ID });
+  });
+
+  it('a triggered run is created from a v2 publication', async () => {
+    queueCreate({ pub: v2([schedule]) });
+    expect(await createFlowRun({
+      triggerKind: 'schedule', flowId: FLOW_ID, orgId: ORG, scope: { firedAt: '2026-10-25T10:00:00.000Z', id: schedule.id }, inputs: {},
+      dedupeKey: `schedule:${schedule.id}:k`,
+    })).toMatchObject({ created: true });
+    expect(insertValues().some((v) => typeof v === 'string' && v.includes(`"id":"${schedule.id}"`))).toBe(true);
+  });
+});

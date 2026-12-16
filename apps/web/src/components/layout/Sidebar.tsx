@@ -1511,11 +1511,14 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       {/* Stable gutter only with labels: it stops the labels shifting when a
           section expands and a scrollbar appears. In the 64px icon rail it
           would eat ~15px of a 48px content box on classic scrollbars, pushing
-          the icons off-centre (see Sidebar.collapsedrail.test.tsx). */}
+          the icons off-centre (see Sidebar.collapsedrail.test.tsx).
+          `relative` makes the nav the containing block of the sr-only labels
+          inside it, so they scroll and clip with it instead of extending the
+          app frame below the window (#14038). */}
       <nav
         ref={navScrollRef}
         data-tour="sidebar-nav"
-        className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto p-2"
+        className="sidebar-nav relative flex-1 min-h-0 space-y-1 overflow-y-auto p-2"
         style={{ scrollbarGutter: showLabels ? 'stable' : 'auto' }}
       >
         {renderTopLevelNav()}

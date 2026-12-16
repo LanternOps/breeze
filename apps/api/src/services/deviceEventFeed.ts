@@ -486,6 +486,18 @@ const actionLabels: Record<string, string> = {
   // #12833 — a pending restart the agent did not perform (rebootUserActionAudit.ts).
   'device.reboot.expired': 'Scheduled restart expired, not performed',
   'device.reboot.expired_audit_log_disabled': 'Scheduled restart expired, not performed: audit log disabled',
+  // #12321 — the agent's BitLocker restart reports, written from the heartbeat
+  // by services/restartBitLockerEvents.ts (actor 'agent').
+  'device.reboot.bitlocker_suspended': 'BitLocker suspended for a restart',
+  'device.reboot.bitlocker_not_needed': 'BitLocker suspension not needed for a restart',
+  'device.reboot.bitlocker_suspend_failed': 'Restart stopped: BitLocker could not be suspended',
+  'device.reboot.bitlocker_resumed': 'BitLocker protection back on',
+  'device.reboot.bitlocker_released': 'BitLocker left as found',
+  'device.reboot.bitlocker_resume_failed': 'BitLocker could not be switched back on',
+  'device.reboot.bitlocker_other': 'BitLocker restart report',
+  // #13202: written by the server, not reported by the agent.
+  'device.reboot.bitlocker_agent_too_old': 'Restart not sent: the agent is too old for BitLocker suspension',
+  'device.reboot.bitlocker_policy_unavailable': 'BitLocker policy could not be read; restarted as usual',
   'device.maintenance.extend': 'Maintenance mode extended',
   'device.maintenance.disable': 'Maintenance mode disabled',
   'device.recovery_key.reveal': 'Recovery key revealed',

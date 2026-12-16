@@ -60,7 +60,9 @@ describe('retired legacy rows are filtered by every reader', () => {
     ['export async function resolvePolicyRemediationAutomationId(', 'resolvePolicyRemediationAutomationIdForOrg'],
     ['export async function evaluatePolicy(', 'triggerRemediationAutomation'],
     ['export async function evaluateDeviceComplianceFromConfigPolicy(', 'triggerConfigPolicyRemediation'],
-    ['export async function scanAndEvaluateConfigPolicyCompliance(', 'evaluateDeviceComplianceFromConfigPolicy'],
+    ['export async function scanAndEvaluateConfigPolicyCompliance(', 'evaluateDueComplianceDevices'],
+    ['export async function scanAndEvaluateConfigPolicyComplianceInBatches(', 'evaluateDueComplianceDevices'],
+    ['async function evaluateDueComplianceDevices(', 'evaluateDeviceComplianceFromConfigPolicy'],
   ])('policy remediation entry point %s reaches its guarded reader', (entry, reader) => {
     expect(body('services/policyEvaluationService.ts', entry)).toContain(reader);
   });

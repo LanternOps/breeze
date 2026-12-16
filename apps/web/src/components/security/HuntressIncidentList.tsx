@@ -18,6 +18,7 @@ import {
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
+import { DeviceCell } from "../shared/list";
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -138,6 +139,16 @@ export default function HuntressIncidentList() {
   );
   const deviceLabel = (incident: HuntressIncident) =>
     incident.deviceHostname ?? incident.deviceId ?? "-";
+  const renderDevice = (incident: HuntressIncident, className?: string) =>
+    incident.deviceId ? (
+      <DeviceCell
+        device={{ id: incident.deviceId, name: deviceLabel(incident) }}
+        showOrg={false}
+        className={className}
+      />
+    ) : (
+      deviceLabel(incident)
+    );
   const renderActions = (incident: HuntressIncident) => (
     <button
       type="button"
@@ -330,7 +341,7 @@ export default function HuntressIncidentList() {
                     )}
                   >
                     <td className="px-4 py-3 font-medium">
-                      {deviceLabel(incident)}
+                      {renderDevice(incident)}
                     </td>
                     <td className="px-4 py-3">
                       {incident.title}
@@ -385,7 +396,7 @@ export default function HuntressIncidentList() {
                       {renderDisconnectedBadge(incident)}
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {deviceLabel(incident)}
+                      {renderDevice(incident, "[&_span]:text-xs [&_span]:font-normal")}
                     </div>
                   </div>
                   <div className="shrink-0">

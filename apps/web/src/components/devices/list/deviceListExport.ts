@@ -13,8 +13,8 @@ import { fetchWithAuth } from '../../../stores/auth';
 /** The most rows one export holds; the server refuses more. */
 export const DEVICE_LIST_EXPORT_MAX_ROWS = 10_000;
 
-/** Columns the server does not write: their values are not in the list row. */
-const NOT_EXPORTED: ReadonlySet<string> = new Set(['attention', 'diskUsage']);
+/** Columns the server does not write: Disk usage depends on this browser's volume-scope setting. */
+const NOT_EXPORTED: ReadonlySet<string> = new Set(['diskUsage']);
 const COLUMN_IDS: ReadonlySet<string> = new Set(DEVICE_LIST_COLUMN_IDS);
 
 /** The visible columns the export writes, in order (custom-field columns are not in the list row). */

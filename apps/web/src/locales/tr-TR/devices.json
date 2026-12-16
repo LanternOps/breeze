@@ -18,6 +18,7 @@
     "maybeSent": "Önceki gönderiminizde bir bilet oluşturulmuş olabilir. Yeniden göndermeden önce yukarıdaki açık istekleri kontrol edin.",
     "accountsChanged": "Bu cihazdaki işletim sistemi hesapları değişti. Yeniden bir hesap seçin. Mesajınız korunuyor.",
     "loadFailed": "Bu cihazdaki hesaplar yüklenemedi.",
+    "unavailable": "Bu cihazda sohbet başlatılamıyor.",
     "retry": "Yeniden dene",
     "retryJoin": "Katılmayı yeniden dene",
     "created": "{{number}} oluşturuldu",
@@ -27,7 +28,8 @@
       "agent_unsupported": "Bu cihazdaki aracı, istekleri destekleyemeyecek kadar eski.",
       "no_recipient": "Son 30 gün içinde bu cihazda kimse Breeze Assist kullanmadı.",
       "no_permission": "Sohbet başlatma izniniz yok.",
-      "rate_limited": "Çok fazla sohbet başlatıldı. Bir dakika sonra yeniden deneyin."
+      "rate_limited": "Çok fazla sohbet başlatıldı. Bir dakika sonra yeniden deneyin.",
+      "device_unreachable": "Bu cihaza şu anda ulaşılamıyor, bu yüzden üzerindeki kimse bir isteği görmez. Cihaz yeniden hizmete girdiğinde tekrar deneyin."
     }
   },
   "timeSync": {
@@ -484,7 +486,7 @@
       },
       "clearSessions": {
         "title": "Oturumları Temizle",
-        "message": "{{hostname}} için tüm etkin uzaktan oturumlar sonlandırılsın mı? Bu, halihazırda terminal, masaüstü veya dosya aktarımı yoluyla bağlı olan tüm kullanıcıların bağlantısını kesecektir.",
+        "message": "{{hostname}} için kendi takılı kalmış uzaktan oturumlarınız sonlandırılsın mı? Bu, sizin başlattığınız ve hiç tamamlanmayan bağlantı denemelerini sonlandırır. Diğer kullanıcıların oturumları ve bağlı oturumlar etkilenmez.",
         "confirm": "Oturumları Temizle"
       },
       "installHomebrew": {
@@ -1148,7 +1150,14 @@
         "name_email": "Ad ve e-posta",
         "name": "Yalnızca ad",
         "generic": "Genel"
-      }
+      },
+      "peripheralExplainAdmission": "Cihaz henüz bu gruba kabul edilmedi; o zamana kadar grubun ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
+      "peripheralExplain": "Bu grup, cihazlarında herhangi bir şey çalıştırmak için kullanılmıyor; bu yüzden ilkesi yalnızca, cihazın başka şekilde aldığı kural kadar en az sıkı olduğu cihaz sınıflarında uygulanır. Cihazın sınıf başına kuralı:",
+      "afterAdmission": "Cihaz gruba kabul edildiğinde bu ilke tamamen uygulanır.",
+      "peripheralRule": "{{action}}, {{policy}} ilkesinden",
+      "peripheralFromRestriction": "daha sıkı, bu yüzden grubun ilkesi uygulanır",
+      "peripheralNoRule": "Hiçbir cihaz sınıfının kuralı yok, bu yüzden çevre birimlerine izin verilir.",
+      "peripheralClassesUnreadable": "Cihazın cihaz sınıfı başına kuralı okunamadı. Çevre Birimleri sekmesi aldığı kuralları gösterir."
     }
   },
   "deviceEventLogViewer": {
@@ -1477,7 +1486,16 @@
     "scriptOnGroupsPrompt_other": "Seçili {{count}} grupta çalıştırılacak bir betik seçin.",
     "policyOnGroupsPrompt_one": "Seçili {{count}} gruba bir politika atayın.",
     "policyOnGroupsPrompt_many": "Seçili {{count}} gruba bir politika atayın.",
-    "policyOnGroupsPrompt_other": "Seçili {{count}} gruba bir politika atayın."
+    "policyOnGroupsPrompt_other": "Seçili {{count}} gruba bir politika atayın.",
+    "review": {
+      "admitted_one": "{{count}} kabul edildi",
+      "admitted_other": "{{count}} kabul edildi",
+      "proposed_one": "{{count}} önerildi",
+      "proposed_other": "{{count}} önerildi",
+      "toReview_one": "{{count}} incelenecek",
+      "toReview_other": "{{count}} incelenecek",
+      "filter": "İnceleme gerekiyor"
+    }
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Donanım envanteri getirilemedi",
@@ -1781,12 +1799,17 @@
     "profiles": "profilleri",
     "unlinkThisDevice": "Bu cihazın bağlantısını kaldır",
     "removeLink": "Bağlantıyı kaldır",
+    "vmHostTitle": "VM ana bilgisayarı + konuklar",
+    "multibootTitle": "Bağlı önyükleme profilleri",
     "confirmDissolve": {
       "title": "Bu bağlantı kaldırılsın mı?",
       "message": "Bu, tüm {{count}} bağlantılı cihazların grubunu çözer. Her biri kendi envanterine ve geçmişine sahip, tam olarak yönetilen bir uç nokta olarak kalır; yalnızca gruplandırma kaldırılır. Bunları daha sonra cihaz listesinden yeniden bağlayabilirsiniz.",
       "confirm": "Bağlantıyı kaldır"
     },
     "profile": "Profil",
+    "role": "Rol",
+    "roleHost": "Ana bilgisayar",
+    "roleGuest": "Konuk",
     "os": "İşletim Sistemi",
     "status": "Durum",
     "agent": "Temsilci",
@@ -3084,6 +3107,12 @@
       "guestsAdded_other": "{{host}} altına {{count}} konuk VM eklendi.",
       "profilesAdded_one": "Bağlı gruba {{count}} önyükleme profili eklendi.",
       "profilesAdded_other": "Bağlı gruba {{count}} önyükleme profili eklendi."
+    },
+    "moreActions": "Diğer işlemler",
+    "listMode": {
+      "useClassic": "Klasik listeyi kullan",
+      "useClassicDescription": "Önceki Cihazlar listesi, bir sürüm daha kullanılabilir.",
+      "useNew": "Yeni listeyi kullan"
     }
   },
   "filterAddDropdown": {
@@ -3100,7 +3129,8 @@
       "software": "Yazılım",
       "hierarchy": "Hiyerarşi",
       "computed": "Bilgisayarlı",
-      "custom": "Özel Alanlar"
+      "custom": "Özel Alanlar",
+      "patches": "Yamalar"
     },
     "fields": {
       "hostname": "Ana Bilgisayar Adı",
@@ -4092,11 +4122,12 @@
     "colDetectionStatus": "Algılama durumu",
     "colDevices": "Cihazlar",
     "colFresh": "Yeni taramalar",
-    "colHostname": "Ana bilgisayar adı",
-    "colOrganization": "Organizasyon",
     "colDetectedVersion": "Algılanan sürüm",
     "colScannedAt": "Son tarama",
-    "loadMore": "Daha fazlasını yükle"
+    "presetDetected": "{{product}} algılandı ({{status}})",
+    "fieldDetected": "Ürün algılandı",
+    "drilldownUnavailable": "Bu algılama durumu listelenemez.",
+    "drilldownEmpty": "Bu kuruluştaki hiçbir cihaz şu anda bu ürünü bu durumla bildirmiyor."
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",
@@ -5172,6 +5203,7 @@
     "retryHint": "Breeze bu kuruluşları otomatik olarak yeniden dener. Grubun filtresini kaydetmek yeni bir değerlendirme başlatır.",
     "showMembers": "Üyeleri göster",
     "hideMembers": "Üyeleri gizle",
+    "membersLabel": "Grup üyeleri",
     "device": "Cihaz",
     "organizationColumn": "Kuruluş",
     "status": "Durum",
@@ -5587,7 +5619,57 @@
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
-    "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin."
+    "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",
+    "reviewChange": {
+      "title": "İnceleme değişikliğini onaylayın",
+      "message": "Bu kayıt grupları incelemeye alıyor veya incelemeden çıkarıyor. İncelemedeki bir gruptaki işler yalnızca bir kişinin kabul ettiği cihazlarda çalışır.",
+      "changedAgain": "Onayınızdan sonra gruplar değişti. Aşağıdaki değişiklikleri kontrol edip yeniden onaylayın.",
+      "thisGroup": "{{name}} (bu grup)",
+      "otherGroup": "Bu grubu kullanan başka bir grup",
+      "enters": "İncelemeye giriyor",
+      "leaves": "İncelemeden çıkıyor",
+      "runsOnMembersNow_one": "Şu anda {{count}} üyede çalışıyor.",
+      "runsOnMembersNow_other": "Şu anda {{count}} üyede çalışıyor.",
+      "enterEffect": "Üyeler kabul edilene kadar bu gruptaki işler 0 cihazda çalışacak.",
+      "openReviewList": "İnceleme listesini aç",
+      "opensInNewTab": "(yeni sekmede açılır)",
+      "runsOnAdmittedNow_one": "Şu anda kabul edilmiş {{count}} cihazda çalışıyor.",
+      "runsOnAdmittedNow_other": "Şu anda kabul edilmiş {{count}} cihazda çalışıyor.",
+      "runsOnMembersAfter_one": "Kaydettikten sonra {{count}} üyesinde çalışır.",
+      "runsOnMembersAfter_other": "Kaydettikten sonra {{count}} üyesinin tümünde çalışır.",
+      "usedBy": "Kullanan",
+      "usedByNothing": "Bu grupta hiçbir şey çalışmıyor.",
+      "kind": {
+        "policy_assignment": "İlke",
+        "automation": "Otomasyon",
+        "flow": "Akış"
+      },
+      "hidden": {
+        "policy_assignment_one": "ve göremediğiniz {{count}} ilke",
+        "policy_assignment_other": "ve göremediğiniz {{count}} ilke",
+        "automation_one": "ve göremediğiniz {{count}} otomasyon",
+        "automation_other": "ve göremediğiniz {{count}} otomasyon",
+        "flow_one": "ve göremediğiniz {{count}} akış",
+        "flow_other": "ve göremediğiniz {{count}} akış"
+      },
+      "more_one": "ve {{count}} tane daha",
+      "more_other": "ve {{count}} tane daha",
+      "confirm": "Onayla ve kaydet",
+      "keepEditing": "Düzenlemeye devam et",
+      "removal": {
+        "title": "Yeni kuralın eşleşmediği cihazlar kaldırılsın mı?",
+        "message_one": "Yeni kuralın eşleşmediği kabul edilmiş {{count}} cihaz da kaldırılsın mı?",
+        "message_other": "Yeni kuralın eşleşmediği kabul edilmiş {{count}} cihaz da kaldırılsın mı?",
+        "keepNote": "Tutarsanız kabul edilmiş olarak kalırlar ve işler bu cihazlarda çalışmaya devam eder. İnceleme listesi onları kaldırılması önerilen olarak gösterir.",
+        "confirm": "Kaldır",
+        "keep": "Kabul edilmiş olarak tut",
+        "removed_one": "{{count}} cihaz kabul edilmiş cihazlardan kaldırıldı.",
+        "removed_other": "{{count}} cihaz kabul edilmiş cihazlardan kaldırıldı.",
+        "partial": "{{total}} cihazdan {{removed}} tanesi kaldırıldı. Diğerleri kayıttan sonra değişti; inceleme listesini kontrol edin.",
+        "nothingLeft": "Şu anda kaldırılması önerilen kabul edilmiş cihaz yok.",
+        "failed": "Cihazlar kaldırılamadı. Kabul edilmiş olarak kalıyorlar."
+      }
+    }
   },
   "groupEvaluation": {
     "evaluated": "{{time}} değerlendirildi",
@@ -5672,7 +5754,8 @@
     "reload": "Yeniden yükle",
     "updateConfirm": "Grubu güncelle",
     "updated": "“{{name}}” grubunun kuralı güncellendi",
-    "updateFailed": "Grup güncellenemedi"
+    "updateFailed": "Grup güncellenemedi",
+    "saveAsGroupPageFields": "Bu filtre yalnızca bu listenin okuyabildiği alanları kullandığı için cihaz grubu olamaz"
   },
   "deviceListV2": {
     "label": "Cihazlar",
@@ -5704,7 +5787,10 @@
       "edit": "Düzenle",
       "reasons": {
         "manualOnly": "Yalnızca manuel varlıklar için geçerlidir",
-        "removedOnly": "Yalnızca kaldırılmış cihazlar için geçerlidir"
+        "removedOnly": "Yalnızca kaldırılmış cihazlar için geçerlidir",
+        "noBulkAccess": "Cihazlarda toplu eylemleri çalıştırma izniniz yok.",
+        "alreadyOnline": "Zaten çevrimiçi",
+        "notInMaintenance": "Bakım modunda değil"
       }
     },
     "loadError": {
@@ -5728,10 +5814,16 @@
         "notAgent": "Agent cihazı olmayan: {{formatted}}",
         "notManual": "Manuel varlık olmayan: {{formatted}}",
         "decommissioned": "Çıkarılan: {{formatted}}",
-        "status": "Bu işlemin atladığı bir durumda: {{formatted}}"
+        "status": "Bu işlemin atladığı bir durumda: {{formatted}}",
+        "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}"
       },
+      "devices": "Bu kararın kapsadığı cihazlar",
       "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",
       "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
+      "projectionFields": {
+        "softwareInstalled": "Uygulama yüklü",
+        "softwareVersion": "Uygulama sürümü"
+      },
       "requestFailed": "Eşleşen cihazlar yüklenemedi. Yeniden deneyin."
     },
     "export": {
@@ -5754,6 +5846,69 @@
       "handoffFailed": "Seçim Yazılım sayfasına aktarılamadı. Daha az cihaz seçin veya yeniden deneyin.",
       "selectionGone": "Cihaz seçimi artık kullanılamıyor. Cihazları Cihazlar sayfasında yeniden seçin.",
       "unavailable": "Hesabınız yazılım dağıtamaz."
+    }
+  },
+  "admissions": {
+    "bulk": {
+      "groupLabel": "{{group}} için inceleme kararları",
+      "admit": "Kabul et",
+      "dismiss": "Reddet",
+      "remove": "Kaldır",
+      "keep": "Kabul edilmiş kalsın",
+      "undismiss": "Reddi geri al",
+      "notInState": "Bu karar cihazın inceleme durumu için geçerli değil.",
+      "confirmAdmitTitle_one": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
+      "confirmAdmitTitle_other": "{{count}} cihaz {{group}} grubuna kabul edilsin mi?",
+      "confirmAdmitMessage_one": "Bu gruptaki işler bu cihazda çalışacak.",
+      "confirmAdmitMessage_other": "Bu gruptaki işler bu cihazlarda çalışacak.",
+      "confirmRemoveTitle_one": "{{count}} cihaz {{group}} grubundan kaldırılsın mı?",
+      "confirmRemoveTitle_other": "{{count}} cihaz {{group}} grubundan kaldırılsın mı?",
+      "confirmRemoveMessage_one": "Bu gruptaki işler artık bu cihazda çalışmayacak.",
+      "confirmRemoveMessage_other": "Bu gruptaki işler artık bu cihazlarda çalışmayacak.",
+      "errorFallback": "İnceleme kararı kaydedilemedi.",
+      "noneDecided": "Hiçbir cihaz değişmedi.",
+      "outcome": {
+        "admit_one": "{{count}} kabul edildi",
+        "admit_other": "{{count}} kabul edildi",
+        "dismiss_one": "{{count}} reddedildi",
+        "dismiss_other": "{{count}} reddedildi",
+        "remove_one": "{{count}} kaldırıldı",
+        "remove_other": "{{count}} kaldırıldı",
+        "keep_one": "{{count}} korundu",
+        "keep_other": "{{count}} korundu",
+        "undismiss_one": "{{count}} geri yüklendi",
+        "undismiss_other": "{{count}} geri yüklendi",
+        "notMember_one": "{{count}} üye değil",
+        "notMember_other": "{{count}} üye değil",
+        "noAccess_one": "{{count}} erişiminizin dışında",
+        "noAccess_other": "{{count}} erişiminizin dışında",
+        "notAdmitted_one": "{{count}} kabul edilmemiş",
+        "notAdmitted_other": "{{count}} kabul edilmemiş",
+        "notDismissed_one": "{{count}} reddedilmemiş",
+        "notDismissed_other": "{{count}} reddedilmemiş"
+      },
+      "partial": "Hatadan önce bazı cihazlar için karar verildi: {{summary}}."
+    },
+    "review": {
+      "column": "Kabul",
+      "filterLabel": "{{group}} inceleme listesi",
+      "all": "Tüm üyeler",
+      "state": {
+        "admitted": "Kabul edildi",
+        "proposed": "Önerildi",
+        "removalProposed": "Çıkarılması önerildi",
+        "dismissed": "Reddedildi",
+        "pinnedUnmatched": "Sabitlendi, eşleşmiyor"
+      },
+      "decidedBy": "{{name}}, {{when}}",
+      "enrolled": "Kayıt: {{date}}",
+      "reportedNote_one": "{{fields}} bilgisini cihazın kendisi bildirir. Kabul etmeden önce her önerinin kuruluşunu, sitesini ve kayıt zamanını kontrol edin.",
+      "reportedNote_other": "{{fields}} bilgilerini cihazın kendisi bildirir. Kabul etmeden önce her önerinin kuruluşunu, sitesini ve kayıt zamanını kontrol edin.",
+      "truncated": "İnceleme listesinin yalnızca ilk cihazları burada listelenir. Yukarıdaki sayılar hepsini kapsar.",
+      "loading": "İnceleme listesi yükleniyor…",
+      "error": "İnceleme listesi yüklenemedi: {{message}}",
+      "retry": "Yeniden dene",
+      "selectAllOrgs": "Bu grubun cihazlarını incelemek için tüm kuruluşları seçin."
     }
   }
 }

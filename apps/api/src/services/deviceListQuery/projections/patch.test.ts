@@ -77,9 +77,61 @@ describe('patch projection: the lateral', () => {
 
   it('declares every patch sort key the shared whitelist lists, each with a SQL type', () => {
     const shared = DEVICE_LIST_PROJECTION_SORT_KEYS.filter((key) => key.startsWith('patch.'));
-    expect(Object.keys(patchProjection.sortKeys!).sort()).toEqual([...shared].sort());
+    expect(Object.keys(patchProjection.candidateSortKeys!).sort()).toEqual([...shared].sort());
+    expect(patchProjection.sortKeys).toBeUndefined();
     expect(Object.keys(PATCH_SORT_KEY_TYPES).sort()).toEqual([...shared].sort());
-    for (const key of shared) expect(render(patchProjection.sortKeys![key]!).sql).toContain(`${PATCH_PROJECTION_ALIAS}.`);
+    expect(PATCH_SORT_KEY_TYPES).toMatchObject({
+      'patch.attention': 'bigint', 'patch.pending': 'integer', 'patch.staleImages': 'integer',
+      'patch.lastActivity': 'timestamp', 'patch.lastInstalledAt': 'timestamp', 'patch.lastScannedAt': 'timestamp',
+    });
+  });
+});
+
+describe('patch projection: sort values', () => {
+  const values = Object.entries(patchProjection.candidateSortKeys!);
+
+  it('each reads the matching devices only, never the listed device or the projection\'s lateral', () => {
+    for (const args of [{}, { ringId: RING }]) {
+      for (const [key, value] of values) {
+        const { sql } = render(value(args));
+        expect(sql, key).toMatch(/^SELECT [ck]\.id, .* AS sort_value/s);
+        expect(sql, key).toContain('FROM list_candidates c');
+        expect(sql, key).not.toContain('"devices"');
+        expect(sql, key).not.toContain(PATCH_PROJECTION_ALIAS);
+      }
+    }
+  });
+
+  it('pins every device_patches and device_workloads read to one device and its organization', () => {
+    for (const args of [{}, { ringId: RING }]) {
+      for (const [key, value] of values) {
+        const { sql } = render(value(args));
+        if (key !== 'patch.staleImages') expect(sql, key).toContain('"device_patches" dp');
+        expect((sql.match(/dp\.device_id = [ck]\.id AND dp\.org_id IS NOT DISTINCT FROM [ck]\.org_id/g) ?? []).length, key)
+          .toBe((sql.match(/"device_patches" dp\b/g) ?? []).length);
+        expect((sql.match(/dw\.device_id = [ck]\.id AND dw\.org_id IS NOT DISTINCT FROM [ck]\.org_id/g) ?? []).length, key)
+          .toBe((sql.match(/"device_workloads" dw\b/g) ?? []).length);
+      }
+    }
+  });
+
+  it('reads install attempts, approvals, the catalog and images only for a key that orders by them', () => {
+    const reads = (table: string) => values.filter(([, value]) => render(value({})).sql.includes(`"${table}"`)).map(([key]) => key).sort();
+    expect(reads('patch_job_results')).toEqual(['patch.approved', 'patch.awaitingApproval', 'patch.failed']);
+    expect(reads('device_commands')).toEqual(['patch.approved', 'patch.awaitingApproval', 'patch.failed']);
+    expect(reads('patch_approvals')).toEqual(['patch.approved', 'patch.awaitingApproval']);
+    expect(reads('patches')).toEqual(['patch.attention', 'patch.critical', 'patch.os', 'patch.thirdParty']);
+    expect(reads('device_workloads')).toEqual(['patch.attention', 'patch.staleImages']);
+  });
+
+  it('with a ring, scopes every key to it, and images are 0 on every device', () => {
+    for (const [key, value] of values) {
+      const { sql, params } = render(value({ ringId: RING }));
+      if (key === 'patch.staleImages') expect(sql).toBe('SELECT c.id, 0 AS sort_value FROM list_candidates c');
+      else expect(params, key).toContain(RING);
+      expect(sql, key).not.toContain('"device_workloads"');
+      expect(render(value({})).params, key).not.toContain(RING);
+    }
   });
 });
 
@@ -122,6 +174,23 @@ describe('patch projection: filter fields', () => {
       const pinned = sql.match(/dp\.device_id = "devices"\."id" AND dp\.org_id IS NOT DISTINCT FROM "devices"\."org_id"/g) ?? [];
       expect(pinned.length, name).toBe(reads.length);
     }
+  });
+
+  it('reads the catalog row only for a field it decides', () => {
+    const catalog = new Set(['patch.critical', 'patch.important', 'patch.os', 'patch.thirdParty']);
+    for (const [name, leaf] of everyLeaf({})) {
+      const { sql } = render(leaf);
+      if (sql === 'TRUE' || sql === 'FALSE') continue;
+      expect(sql.includes('JOIN "patches" p'), name).toBe(catalog.has(name.split(' ')[0]!));
+    }
+  });
+
+  it('compiles a date test to rows that decide it: none is a maximum over the device\'s rows', () => {
+    for (const [name, leaf] of everyLeaf({})) {
+      if (TIME_FIELDS.some((field) => name.startsWith(field))) expect(render(leaf).sql, name).not.toMatch(/max\(/);
+    }
+    const before = render(fields['patch.lastScannedAt']!.compile('before', '2026-12-01T00:00:00Z', {})).sql;
+    expect(before).toMatch(/^\(EXISTS \(.*dp\.last_checked_at IS NOT NULL\) AND NOT EXISTS \(.*dp\.last_checked_at >= /s);
   });
 
   it('refuses an operator it does not take, and values that are not its type, with FilterValueError', () => {

@@ -217,6 +217,16 @@ forceRebootRoutes.post(
       if (res.code === 'device_offline') return c.json(DEVICE_OFFLINE_BODY, 409);
       if (res.code === 'device_pending_assignment') return c.json({ error: res.error, code: res.code }, 409);
       if (res.code === 'tenant_inactive') return c.json({ error: res.error, code: 'TENANT_INACTIVE' }, 409);
+      // #13202: the device's patch policy suspends BitLocker before restarts,
+      // and this agent is too old to. Same body as the force-reboot version gate.
+      if (res.code === 'bitlocker_agent_too_old') {
+        return c.json({
+          error: res.error,
+          code: 'AGENT_UPGRADE_REQUIRED',
+          agentVersion: res.agentVersion,
+          minAgentVersion: res.minAgentVersion,
+        }, 409);
+      }
       if (res.code === 'device_decommissioned') {
         return c.json({ error: 'Cannot send commands to a decommissioned device' }, 400);
       }

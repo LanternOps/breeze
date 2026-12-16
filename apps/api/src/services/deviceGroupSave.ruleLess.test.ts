@@ -11,7 +11,7 @@ vi.mock('../db', () => {
     update: () => ({ set: () => ({ where: () => ({ returning: async () => [h.updatedRow] }) }) }),
   };
   return {
-    db: { transaction: async (fn: (t: typeof tx) => unknown) => fn(tx) },
+    db: { transaction: async (fn: (t: typeof tx) => unknown) => fn(tx), execute: vi.fn(async () => []) },
     withDbTransactionIfHeld: async (fn: () => unknown) => fn(),
   };
 });

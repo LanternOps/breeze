@@ -4,9 +4,11 @@ import type { FilterConditionGroup } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
+vi.mock('../Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../../lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
@@ -243,13 +245,24 @@ describe('ObjectList: loading, states and paging', () => {
     expect(screen.getByText('Add your first fruit')).toBeInTheDocument();
   });
 
-  it('a 403 draws AccessDenied', async () => {
+  it('a 403 draws AccessDenied alone: no toolbar, chips or Columns, and tells the page (#14049)', async () => {
     const { source, calls } = serverSource();
-    renderList({ source });
+    const onForbiddenChange = vi.fn();
+    renderList({
+      source,
+      onForbiddenChange,
+      toolbar: <button type="button">Filters</button>,
+      presetChip: { label: 'Ripe only' },
+    });
+    expect(onForbiddenChange).not.toHaveBeenCalledWith(true);
     await act(async () => {
       calls[0]!.reject({ kind: 'forbidden', message: 'No access' } satisfies ListLoadError);
     });
     expect(screen.getByTestId('fruit-list-state-forbidden')).toHaveTextContent('No access');
+    expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
+    expect(screen.queryByTestId('fruit-list-preset')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-columns-trigger')).toBeNull();
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
   });
 
   it('an error shows the server message and Retry reloads; the toolbar stays', async () => {
@@ -368,6 +381,194 @@ describe('ObjectList: loading, states and paging', () => {
     const chip = screen.getByTestId('fruit-list-preset');
     expect(chip).toHaveTextContent('Has Chrome');
     expect(within(chip).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
+  /** A source whose query carries a projection argument, as the patch ring or the posture product. */
+  function ringSource(ring: string, calls: Deferred[]) {
+    return {
+      kind: 'server' as const,
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: ring }),
+      load: vi.fn(
+        (query: Query, signal: AbortSignal) =>
+          new Promise<Page<Fruit>>((resolve, reject) => {
+            calls.push({ query, signal, resolve, reject });
+          }),
+      ),
+    };
+  }
+
+  function renderRing(calls: Deferred[], extra: Partial<ObjectListProps<Fruit, Query>> = {}) {
+    const props = (ring: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind', 'secret'],
+      source: ringSource(ring, calls),
+      sourceKey: ring,
+      getRowId: (row) => row.id,
+      getRowLabel: (row) => row.name,
+      getRowFacts: factsOf,
+      testId: 'fruit-list',
+      ...extra,
+    });
+    const view = render(<ObjectList {...props('ring-a')} />);
+    return { ...view, switchTo: (ring: string) => view.rerender(<ObjectList {...props(ring)} />) };
+  }
+
+  it('never shows the rows or the total of the previous source while the next one loads', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(within(table()).getByText('Fruit 0')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–2 of 2');
+
+    switchTo('ring-b');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.preset).toBe('ring-b');
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-pager-range')).toBeNull();
+
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–1 of 1');
+  });
+
+  it('one change of the source sends one request, from page 1 as well as from a later page', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    switchTo('ring-b');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(2);
+
+    await settle(calls[1]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(calls).toHaveLength(3);
+    await settle(calls[2]!, { rows: fruits(50, 50), total: null });
+    switchTo('ring-c');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.query).toMatchObject({ preset: 'ring-c', page: 1, includeTotal: true });
+  });
+
+  it('a late answer for the previous source is dropped, never shown under the next one', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    // Page 2 of ring A is still on its way when the ring changes.
+    const slow = calls[calls.length - 1]!;
+    switchTo('ring-b');
+    expect(slow.signal.aborted).toBe(true);
+    await settle(slow, { rows: fruits(2, 40), total: 2 });
+    expect(screen.queryByText('Fruit 40')).toBeNull();
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    await settle(calls[calls.length - 1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+    expect(screen.queryByText('Fruit 40')).toBeNull();
+  });
+
+  it('clears the selection and goes back to page 1 when the source changes', async () => {
+    const calls: Deferred[] = [];
+    const { switchTo } = renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f60'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+
+    switchTo('ring-b');
+    expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).toBeNull();
+    expect(window.location.hash).not.toContain('page=');
+    await settle(calls[calls.length - 1]!, { rows: fruits(50, 200), total: 300 });
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–50 of 300');
+    expect(within(table()).getByText('Fruit 200')).toBeInTheDocument();
+  });
+
+  it('a list remounted per source (a key on the list) loads the new source once, from the loading state', async () => {
+    const calls: Deferred[] = [];
+    const props = (ring: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: ringSource(ring, calls),
+      sourceKey: ring,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList key="ring-a" {...props('ring-a')} />);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    view.rerender(<ObjectList key="ring-b" {...props('ring-b')} />);
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(2);
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+  });
+
+  it('an error of the previous source is cleared when the source changes, and the page is told', async () => {
+    const calls: Deferred[] = [];
+    const onForbiddenChange = vi.fn();
+    const { switchTo } = renderRing(calls, { onForbiddenChange });
+    await act(async () => {
+      calls[0]!.reject({ kind: 'forbidden', message: '' } satisfies ListLoadError);
+      await Promise.resolve();
+    });
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
+    switchTo('ring-b');
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(onForbiddenChange).toHaveBeenLastCalledWith(false);
+    await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
+    expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
+  });
+
+  it('a source whose query does not carry the argument still loads the next source, once', async () => {
+    const calls: Deferred[] = [];
+    // The argument lives only in the load closure, not in the server query.
+    const sourceFor = (ring: string) => ({
+      kind: 'server' as const,
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: 'same' }),
+      load: vi.fn(
+        (query: Query, signal: AbortSignal) =>
+          new Promise<Page<Fruit>>((resolve, reject) => {
+            calls.push({ query: { ...query, preset: ring }, signal, resolve, reject });
+          }),
+      ),
+    });
+    const props = (ring: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: sourceFor(ring),
+      sourceKey: ring,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList {...props('ring-a')} />);
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    view.rerender(<ObjectList {...props('ring-b')} />);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.preset).toBe('ring-b');
+    // A new key counts the total again rather than reusing the previous source's.
+    expect(calls[1]!.query.includeTotal).toBe(true);
+    expect(screen.queryByText('Fruit 0')).toBeNull();
+  });
+
+  it('a page turn of the same source keeps its rows on screen while the next page loads', async () => {
+    const calls: Deferred[] = [];
+    renderRing(calls);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    expect(within(table()).getByText('Fruit 0')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-list-state-loading')).toBeNull();
   });
 });
 
@@ -643,5 +844,199 @@ describe('ObjectList: action contract members', () => {
     await settle(calls[0]!, { rows: fruits(2), total: 2 });
     expect(within(table()).queryByTestId('fruit-list-menu-f0')).toBeNull();
     expect(screen.queryByTestId('fruit-list-cards-card-actions-f0')).toBeNull();
+  });
+});
+
+describe('ObjectList: a sort the server refuses (#14049)', () => {
+  const PREFS_KEY = 'breeze.list.u1.fruit';
+  const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
+  const refused: ListLoadError = { kind: 'invalid', message: 'Sort key kind is not valid', refused: 'sort' };
+  const storeSort = (sort: { key: string; dir: 'asc' | 'desc' }) =>
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort }),
+    );
+
+  it('saves a clicked sort only once its page has loaded', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    expect(calls[1]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    expect(savedSort()).toBeUndefined();
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'asc' });
+  });
+
+  it('never saves a clicked sort the server refuses, and shows the list in its default order', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    await act(async () => {
+      calls[1]!.reject(refused);
+    });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query.sort).toBeNull();
+    expect(window.location.hash).not.toContain('sort=');
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: "This list can't be sorted that way here, so it is shown in its default order.",
+    });
+    await settle(calls[2]!, { rows: fruits(3), total: 3 });
+    expect(table()).toBeInTheDocument();
+    expect(savedSort()).toBeUndefined();
+  });
+
+  it('a saved sort the server refuses falls back to the default order once and is cleared', async () => {
+    storeSort({ key: 'kind', dir: 'desc' });
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    expect(savedSort()).toBeUndefined();
+    expect(window.location.hash).not.toContain('sort=');
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(table()).toBeInTheDocument();
+  });
+
+  it('a sort in the URL the server refuses falls back once; a refusal without a sort shows the error, no loop', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    await act(async () => {
+      calls[1]!.reject(refused);
+    });
+    expect(calls).toHaveLength(2);
+    expect(screen.getByTestId('fruit-list-state-error')).toBeInTheDocument();
+  });
+
+  it('a refusal shown for one sort never reverts the next sort the user picks', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    // Fallen back once; choosing the refused sort again shows the error (no second fallback).
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    await act(async () => {
+      calls[2]!.reject(refused);
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toBeInTheDocument();
+    // A different sort, chosen while that error is on screen, is loaded, not reverted.
+    window.history.replaceState(null, '', '/fruit#sort=name.asc');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'asc' }));
+    expect(window.location.hash).toContain('sort=name.asc');
+  });
+
+  it('a refused URL sort leaves a different saved sort alone', async () => {
+    storeSort({ key: 'name', dir: 'desc' });
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await act(async () => {
+      calls[0]!.reject(refused);
+    });
+    expect(savedSort()).toEqual({ key: 'name', dir: 'desc' });
+    // The URL loses the refused sort; the list then reads with the saved one.
+    await waitFor(() => expect(calls.at(-1)!.query.sort).toEqual({ key: 'name', dir: 'desc' }));
+  });
+
+  it('Columns → Reset to defaults clears a saved sort', async () => {
+    storeSort({ key: 'kind', dir: 'desc' });
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(savedSort()).toBeUndefined();
+    expect(window.location.hash).not.toContain('sort=');
+    expect(calls.at(-1)!.query.sort).toBeNull();
+  });
+});
+
+describe('ObjectList: a static source the page loads', () => {
+  const row = (id: string) => screen.queryByTestId(`fruit-list-table-row-${id}`);
+  const bulkAssign = () => action({ id: 'peel', surfaces: ['bulk'] });
+
+  it('shows the loading state until the first rows arrive, then the empty state when there are none', () => {
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: [], loading: true } });
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: [], loading: false }} />);
+    expect(screen.getByTestId('fruit-list-state-empty')).toBeInTheDocument();
+  });
+
+  it('keeps the rows and the ticks while the page loads again', () => {
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: fruits(3) } });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(3), loading: true }} />);
+    expect(row('f1')).not.toBeNull();
+    expect(screen.getByTestId('fruit-list-table-select-f1')).toBeChecked();
+  });
+
+  it('shows a load error with Retry, turns bulk actions off, and Retry asks the page to load', () => {
+    const onRetry = vi.fn();
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: fruits(3) }, actions: [bulkAssign()] });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    const error: ListLoadError = { kind: 'network', message: 'Out of reach' };
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(3), error, onRetry }} />);
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Out of reach');
+    expect(row('f1')).toBeNull();
+    expect(screen.getByTestId('fruit-list-bulk-action-peel')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('fruit-list-state-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('unticks a row that has left the source, and keeps the ticks of the rows still there', async () => {
+    const peel = bulkAssign();
+    const { rerender, props } = renderList({ source: { kind: 'static', rows: fruits(3) }, actions: [peel] });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f2'));
+    rerender(<ObjectList {...props} source={{ kind: 'static', rows: fruits(2, 1) }} />);
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+    fireEvent.click(screen.getByTestId('fruit-list-bulk-action-peel'));
+    await waitFor(() => expect(peel.run).toHaveBeenCalledWith(expect.objectContaining({ mode: 'ids', ids: ['f2'] })));
+  });
+
+  it('the toolbar reads the ticked row ids also when the list gives no row facts', () => {
+    const seen: string[][] = [];
+    renderList({
+      source: { kind: 'static', rows: fruits(3) },
+      getRowFacts: undefined,
+      toolbar: (api: ListToolbarApi) => {
+        if (api.selection.mode === 'ids') seen.push(api.selection.rowIds);
+        return null;
+      },
+    });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f2'));
+    expect(seen[seen.length - 1]).toEqual(['f0', 'f2']);
+  });
+
+  it('a tick on another page of the source is not dropped', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    window.history.replaceState(null, '', '/fruit#size=10');
+    renderList({ source: { kind: 'static', rows: fruits(15) } });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(row('f1')).toBeNull();
+    expect(row('f12')).not.toBeNull();
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+    vi.mocked(console.warn).mockRestore();
   });
 });

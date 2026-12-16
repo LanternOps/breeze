@@ -188,33 +188,72 @@ export async function acquirePartnerGroupRowLocks(groupIds: readonly string[]): 
     ORDER BY id FOR KEY SHARE`);
 }
 
-/** Keep PostgreSQL's exact signed 64-bit hash; JavaScript numbers lose precision. */
-export function membershipLockKeysQuery(pairs: readonly GroupOrgMembershipPair[]): SQL {
+/**
+ * Every distinct (group, org) key of `pairs`, as PostgreSQL's signed 64-bit
+ * hash. Org-owned and partner-owned groups share this key space: a group id
+ * names one group whatever its owner.
+ */
+function membershipLockKeys(pairs: readonly GroupOrgMembershipPair[]): SQL {
   const unique = new Map(pairs.map((pair) => [`${pair.groupId}:${pair.orgId}`, pair]));
   const values = [...unique.values()].map(({ groupId, orgId }) => sql`(${groupId}::uuid, ${orgId}::uuid)`);
   return sql`SELECT DISTINCT hashtextextended(
-    'device_group_membership:' || group_id::text || ':' || org_id::text, 0)::text AS key
+    'device_group_membership:' || group_id::text || ':' || org_id::text, 0) AS key
     FROM (VALUES ${sql.join(values, sql`, `)}) AS pairs(group_id, org_id)`;
 }
 
 /**
- * Shared per-device writers commute; a whole-org writer holds ONE exclusive key.
- * Compute and acquire the complete set before touching memberships/logs/devices.
+ * Takes the (group, org) membership keys of `pairs` in ONE statement, in
+ * ascending signed bigint order, the order every holder of more than one key
+ * uses (#13917). The lock call sits in the output list of a query ordered by
+ * the key, so PostgreSQL evaluates it row by row after the sort: a waiter
+ * holds exactly the keys below the one it waits for.
+ *
+ * Per-device writers hold the keys of their candidate groups shared, so they
+ * commute. A whole-group writer holds its groups' keys exclusively: a
+ * partner-wide group's evaluation ONE key; an org group save the keys of the
+ * saved group and the groups that reference it, all taken in this one call.
+ * Compute and acquire the complete set before touching memberships, logs or
+ * devices, and never after an export lock.
  */
 export async function acquireGroupOrgMembershipLocks(
   pairs: readonly GroupOrgMembershipPair[],
   mode: 'shared' | 'exclusive',
 ): Promise<void> {
   if (pairs.length === 0) return;
-  const rows = await db.execute<{ key: string }>(membershipLockKeysQuery(pairs));
-  const keys = [...new Set(rows.map(({ key }) => BigInt(key)))].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-  for (const key of keys) {
-    await db.execute(mode === 'shared'
-      ? sql`SELECT pg_advisory_xact_lock_shared(${key.toString()}::bigint)`
-      : sql`SELECT pg_advisory_xact_lock(${key.toString()}::bigint)`);
-  }
+  const lock = mode === 'shared' ? sql`pg_advisory_xact_lock_shared` : sql`pg_advisory_xact_lock`;
+  await db.execute(sql`SELECT ${lock}(keys.key) FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key`);
 }
 
+/**
+ * The exclusive keys of `pairs` without waiting: true when this transaction
+ * now holds every one of them. On false some may be held; the caller rolls
+ * back. For a writer that already holds a lock a key holder may wait on.
+ */
+export async function tryAcquireGroupOrgMembershipLocksExclusive(
+  pairs: readonly GroupOrgMembershipPair[],
+): Promise<boolean> {
+  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock`);
+}
+
+/**
+ * The shared keys of `pairs` without waiting, for a per-device job that
+ * already holds keys and learns of more groups after its read phase
+ * (deviceMembershipReferences.ts): it cannot wait for them in key order, so a
+ * miss means a writer holds one exclusively and the job rolls back and retries.
+ * True when this transaction now holds every one; on false some may be held.
+ */
+export async function tryAcquireGroupOrgMembershipLocksShared(
+  pairs: readonly GroupOrgMembershipPair[],
+): Promise<boolean> {
+  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock_shared`);
+}
+
+async function tryAcquireGroupOrgMembershipLocks(pairs: readonly GroupOrgMembershipPair[], lock: SQL): Promise<boolean> {
+  if (pairs.length === 0) return true;
+  const [row] = await db.execute<{ locked: boolean }>(sql`SELECT coalesce(bool_and(attempts.locked), true) AS locked
+    FROM (SELECT ${lock}(keys.key) AS locked FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key) AS attempts`);
+  return row?.locked === true;
+}
 
 /**
  * Match org-move/merge order: export admission must precede membership rows.

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Membership writers take the org export lock first; it is a database call
-// this file's mocked db cannot run. Each writer's lock order is checked on
-// real Postgres by its own race in groupMembershipWriteOrder.integration.test.ts.
+// The route's mock database cannot execute membership or export locks.
+// Save ordering is covered by deviceGroupSave.membershipKeys.test.ts and
+// deviceGroupSaveJobOrdering.integration.test.ts against real Postgres.
 // Group admissions (#13824) are deleted and audited against real Postgres in
 // deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
 vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
@@ -14,6 +14,7 @@ vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
 
 vi.mock('../../services/deviceGroupOwnership', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../services/deviceGroupOwnership')>(),
+  acquireGroupOrgMembershipLocks: vi.fn(async () => {}),
   acquireMembershipExportOrgLock: vi.fn(async () => {}),
 }));
 

@@ -5,6 +5,7 @@ import type { FilterConditionGroup, ListPageSize } from '@breeze/shared';
 import { useOrgScope } from '../../../hooks/useOrgScope';
 import { formatNumber } from '../../../lib/i18n/format';
 import { useAuthStore } from '../../../stores/auth';
+import { showToast } from '../Toast';
 import { BulkBar, gateBulkAction, type BulkGateInput } from './BulkBar';
 import { ColumnChooser } from './ColumnChooser';
 import { ListCards } from './ListCards';
@@ -54,6 +55,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   getRowLabel?(row: Row): string;
   getRowFacts?(row: Row): RowFacts;
   isSelectable?(row: Row): true | { reason: string };
+  /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
+  bulkEmptyHint?: string;
   /** Row and bulk surfaces. */
   actions?: ObjectAction<Row, Q>[];
   /** The filter toolbar; a function receives the list's filter state. */
@@ -62,6 +65,22 @@ export interface ObjectListProps<Row, Q = unknown> {
   presetChip?: { label: string };
   states?: ListStateOverrides;
   requiresOrg?: boolean;
+  /** The order until the user picks one (a saved sort or one in the URL wins). */
+  defaultSort?: ListSort;
+  /**
+   * What the source reads beyond the list's own state (a preset, a
+   * projection's arguments), serialized. A change is another set of rows: it
+   * clears the selection, so an "all matching" query captured for the old set
+   * never runs, and goes back to page 1.
+   */
+  sourceKey?: string;
+  /**
+   * The page's own narrowing of the list, kept outside its filter (a review
+   * state). A change goes back to page one and clears the selection.
+   */
+  narrowKey?: string;
+  /** Anything else that changes what a captured selection would act on; a change clears the selection. */
+  selectionKey?: string;
   /**
    * Draws the page's rows instead of the table (a grid of cards): the same
    * source, page, states and pager; no row checkboxes.
@@ -74,6 +93,11 @@ export interface ObjectListProps<Row, Q = unknown> {
   liveRow?(row: Row): Row;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
+  /**
+   * The list's state became, or stopped being, a permission denial. The list
+   * then draws only the denial; the page may drop its own actions too.
+   */
+  onForbiddenChange?(forbidden: boolean): void;
   testId: string;
 }
 
@@ -82,6 +106,10 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 
 function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: string }> | undefined): ReadonlySet<string> {
   return new Set((permissions ?? []).map((p) => `${p.resource}:${p.action}`));
+}
+
+function sameSort(a: ListSort | null, b: ListSort | null): boolean {
+  return a === b || (a !== null && b !== null && a.key === b.key && a.dir === b.dir);
 }
 
 /** Wildcard-aware, as `lib/permissions.ts`: `*:*`, `devices:*` and `*:execute` each grant `devices:execute`. */
@@ -107,14 +135,20 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     getRowId,
     getRowFacts,
     isSelectable,
+    bulkEmptyHint,
     actions = [],
     toolbar,
     presetChip,
     states,
     requiresOrg = false,
+    narrowKey = '',
+    selectionKey = '',
     onMatchingPreflight,
     renderBody,
     liveRow,
+    onForbiddenChange,
+    defaultSort,
+    sourceKey = '',
     testId,
   } = props;
   const { t } = useTranslation('common');
@@ -144,7 +178,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
-  const sort: ListSort | null = hash.sort ?? prefs.preferences.sort ?? null;
+  const ownSort: ListSort | null = prefs.preferences.sort ?? defaultSort ?? null;
+  const sort: ListSort | null = hash.sort ?? ownSort;
 
   const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
   const { shown, chooserItems } = useMemo(
@@ -159,29 +194,59 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     const inUrl = parseListHash(window.location.hash, hashOptions);
     const patch: { pageSize?: ListPageSize; sort?: ListSort } = {};
     if (inUrl.pageSize === null) patch.pageSize = prefs.preferences.pageSize;
-    if (inUrl.sort === null && prefs.preferences.sort) patch.sort = prefs.preferences.sort;
+    if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
-  }, [hashOptions, prefs.preferences.pageSize, prefs.preferences.sort, update]);
+  }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
+
+  // Another set of rows starts at page 1. A layout effect, so the request for
+  // the new set (a passive effect) never carries the old page.
+  const shownSourceKey = useRef(sourceKey);
+  useIsomorphicLayoutEffect(() => {
+    if (shownSourceKey.current === sourceKey) return;
+    shownSourceKey.current = sourceKey;
+    update({ page: 1 });
+  }, [sourceKey, update]);
 
   const orgRequired = requiresOrg && ctx.scope === 'all';
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
+  // The rows loaded are of this organization scope and this source: a change
+  // of either is another set of rows, never shown as the next one's. Kept
+  // apart from `scopeKey`, which the selection's reset key reads on its own.
+  const dataKey = JSON.stringify([scopeKey, sourceKey]);
+  // In the render where the source changes, the page-1 reset above has not
+  // run yet: the query asks for page 1 already, so the change sends one request.
+  const sourceChanging = shownSourceKey.current !== sourceKey;
   const queryState: ListQueryState = {
     filter: hash.filter,
     search: hash.search,
     sort,
-    page: hash.page,
+    page: sourceChanging ? 1 : hash.page,
     pageSize,
     cls: hash.cls ?? undefined,
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const data = useListData({ source, state: queryState, columns, scopeKey, enabled: hashReady && !orgRequired });
+  const data = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired });
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);
 
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
-  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey]);
-  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey });
+  const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey]);
+  const shownNarrowKey = useRef(narrowKey);
+  useIsomorphicLayoutEffect(() => {
+    if (shownNarrowKey.current === narrowKey) return;
+    shownNarrowKey.current = narrowKey;
+    update({ page: 1 });
+  }, [narrowKey, update]);
+  const staticRows = source.kind === 'static' ? source.rows : null;
+  const getRowIdRef = useRef(getRowId);
+  getRowIdRef.current = getRowId;
+  // A static source holds every row, so a tick on a row that left it is dropped.
+  const presentIds = useMemo(
+    () => (staticRows ? new Set(staticRows.map((row) => getRowIdRef.current(row))) : undefined),
+    [staticRows],
+  );
+  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey, presentIds });
 
   const bulkActions = useMemo(
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
@@ -244,14 +309,54 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const roving = useRovingRows({ rowKeys: pageRows.map(getRowId) });
   const dimmed = useDelayedFlag(data.loaded && data.loading, 300);
 
+  // A chosen sort is saved to the preferences only once a page has loaded with
+  // it, so a sort the server refuses never becomes this user's default.
+  // `undefined`: nothing waiting; `null`: the natural order is waiting.
+  const sortToSave = useRef<ListSort | null | undefined>(undefined);
   const setSort = (key: string) => {
     const next: ListSort = sort?.key === key && sort.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' };
     update({ sort: next });
-    prefs.setSort(next);
+    sortToSave.current = next;
   };
   const setCardSort = (next: ListSort | null) => {
     update({ sort: next });
-    prefs.setSort(next);
+    sortToSave.current = next;
+  };
+  const shownSort = data.shownState?.sort;
+  useEffect(() => {
+    const waiting = sortToSave.current;
+    if (waiting === undefined || data.loading || data.error || data.shownState === null) return;
+    if (!sameSort(shownSort ?? null, waiting)) return;
+    sortToSave.current = undefined;
+    prefs.setSort(waiting);
+    // `prefs.setSort` is stable; the shown state's sort and the load flags decide.
+  }, [shownSort, data.loading, data.error, data.shownState]);
+
+  // A sort the server refuses (from the URL, the saved preferences or a click)
+  // falls back to the default order, once per refused sort: the URL loses it,
+  // a saved copy is cleared, and the list loads again. A refusal of the query
+  // without a sort is shown as the error.
+  const refusedSorts = useRef(new Set<string>());
+  const savedSort = prefs.preferences.sort ?? null;
+  // The refusal must be of the sort shown now: an error still on screen from
+  // an earlier sort says nothing about one the user has just chosen.
+  const refusedSort = data.error?.refused === 'sort' ? (data.errorState?.sort ?? null) : null;
+  useIsomorphicLayoutEffect(() => {
+    if (sort === null || refusedSort === null || !sameSort(refusedSort, sort)) return;
+    const id = `${sort.key}.${sort.dir}`;
+    if (refusedSorts.current.has(id)) return;
+    refusedSorts.current.add(id);
+    console.warn(`[list] the server refused the sort "${id}" for "${listId}"; showing the default order`);
+    showToast({ type: 'warning', message: t('list.sort.refused') });
+    sortToSave.current = undefined;
+    if (savedSort && sameSort(savedSort, sort)) prefs.setSort(null);
+    update({ sort: null });
+  }, [refusedSort, sort, savedSort, listId, update, t]);
+
+  const resetColumns = () => {
+    prefs.resetColumns();
+    sortToSave.current = undefined;
+    if (hash.sort !== null) update({ sort: null });
   };
   const setPageSize = (size: ListPageSize) => {
     update({ pageSize: size, page: 1 });
@@ -272,7 +377,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     selection:
       selection.selection.mode === 'matching'
         ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
-        : { mode: 'ids', rowIds: [...selection.selection.rows.keys()] },
+        : // Every ticked row, also those ticked without row facts (a list that gives none).
+          { mode: 'ids', rowIds: [...selection.tickedRows().keys()] },
   };
 
   let view: ListViewState | null = null;
@@ -284,6 +390,18 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
     view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
   }
+
+  // A permission denial is drawn alone (as the pages draw AccessDenied): no
+  // filters, Columns or bulk actions for a list the user cannot read.
+  const forbidden = view?.kind === 'forbidden';
+  const onForbiddenChangeRef = useRef(onForbiddenChange);
+  onForbiddenChangeRef.current = onForbiddenChange;
+  const reportedForbidden = useRef(false);
+  useEffect(() => {
+    if (reportedForbidden.current === forbidden) return;
+    reportedForbidden.current = forbidden;
+    onForbiddenChangeRef.current?.(forbidden);
+  }, [forbidden]);
 
   const listSelection = {
     isSelected: selection.isSelected,
@@ -334,30 +452,32 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         {selection.announcement}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
-        {presetChip && (
-          <span
-            className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
-            title={t('list.preset.locked')}
-            data-testid={`${testId}-preset`}
-          >
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            {presetChip.label}
-            <span className="sr-only">{t('list.preset.locked')}</span>
-          </span>
-        )}
-        <div className="ml-auto">
-          <ColumnChooser
-            items={chooserItems}
-            visibleIds={visibleSet}
-            onToggle={prefs.toggleColumn}
-            onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
-            onReset={prefs.resetColumns}
-            testId={`${testId}-columns`}
-          />
+      {!forbidden && (
+        <div className="flex flex-wrap items-center gap-2">
+          {typeof toolbar === 'function' ? toolbar(toolbarApi) : toolbar}
+          {presetChip && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium"
+              title={t('list.preset.locked')}
+              data-testid={`${testId}-preset`}
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              {presetChip.label}
+              <span className="sr-only">{t('list.preset.locked')}</span>
+            </span>
+          )}
+          <div className="ml-auto">
+            <ColumnChooser
+              items={chooserItems}
+              visibleIds={visibleSet}
+              onToggle={prefs.toggleColumn}
+              onMove={(id, direction) => prefs.moveColumn(id, direction, shownIds)}
+              onReset={resetColumns}
+              testId={`${testId}-columns`}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {offerMatching && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid={`${testId}-page-selected`}>
@@ -373,7 +493,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         </p>
       )}
 
-      {selection.selectedCount > 0 && (
+      {selection.selectedCount > 0 && !forbidden && (
         <BulkBar
           selectedLabel={selectedLabel}
           actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}
@@ -381,6 +501,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onRun={runBulk}
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
+          emptyHint={bulkEmptyHint}
           testId={`${testId}-bulk`}
         />
       )}

@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
@@ -136,9 +136,13 @@ describe('TicketWorkbench reply notifications', () => {
     setViewport(true);
     mockApi(withReply());
     const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
-    await screen.findByTestId('ticket-comment-reply');
-    expect(readPosts()).toHaveLength(1);
-    rerender(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-comment-reply')).toBeVisible();
+    await waitFor(() => expect(readPosts()).toHaveLength(1));
+
+    // Reload the same reply so the visibility effect runs again before we check for duplicates.
+    mockApi({ ...withReply(), subject: 'Printer still down' });
+    await act(async () => rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />));
+    expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Printer still down');
     expect(readPosts()).toHaveLength(1);
   });
 
@@ -148,13 +152,13 @@ describe('TicketWorkbench reply notifications', () => {
     const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-workbench-tab-details'));
     mockApi(withReply());
-    rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />);
-    const reply = await screen.findByTestId('ticket-comment-reply');
+    await act(async () => rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />));
+    const reply = screen.getByTestId('ticket-comment-reply');
     expect(reply).not.toBeVisible();
     expect(readPosts()).toHaveLength(0);
     fireEvent.click(screen.getByTestId('ticket-workbench-tab-conversation'));
     expect(reply).toBeVisible();
-    expect(readPosts()).toHaveLength(1);
+    await waitFor(() => expect(readPosts()).toHaveLength(1));
   });
 });
 
@@ -288,6 +292,37 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     const zone = screen.getByTestId('ticket-composer-zone');
     expect(zone.className).toContain('max-sm:sticky');
     expect(zone.className).toContain('max-sm:bottom-0');
+  });
+
+  it('phone width: a linked message lands clear of the pinned tab bar and composer (#14081)', async () => {
+    // jsdom has no layout: give the two pinned bars a height.
+    const heights: Record<string, number> = { 'ticket-workbench-tabs': 41, 'ticket-composer-zone': 118 };
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return heights[this.dataset.testid ?? ''] ?? 0;
+    });
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const root = await screen.findByTestId('ticket-workbench');
+    // scrollWithinNearest aims inside the scroller's scroll-padding.
+    await waitFor(() => expect(root.style.scrollPaddingTop).toBe('41px'));
+    expect(root.style.scrollPaddingBottom).toBe('118px');
+  });
+
+  it('phone width: Status and Priority size to their value, so a label never truncates mid-word (#14081)', async () => {
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    for (const id of ['ticket-workbench-status', 'ticket-workbench-priority']) {
+      const select = await screen.findByTestId(id);
+      expect(select.className).not.toMatch(/max-sm:w-\[/);
+      expect(select.className).toContain('max-sm:[field-sizing:content]');
+    }
+  });
+
+  it('phone width: the header is compact (smaller subject, tighter padding) (#14081)', async () => {
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-focus-header')).className).toContain('max-sm:py-2');
+    expect(screen.getByTestId('ticket-workbench-subject').className).toContain('max-sm:text-base');
   });
 
   it('reveals the conversation from Details only for a matching message anchor', async () => {

@@ -36,6 +36,8 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'jobs/monitorWorker.ts': { guards: 1, reason: 'partner-wide network monitor org fan-out' },
   'jobs/monitorScriptWorker.ts': { guards: 2, reason: 'partner-wide script monitor org and device fan-out' },
   'jobs/automationWorker.ts': { guards: 2, reason: 'automation assignment devices and event triggers' },
+  'jobs/backupSeedMonitor.ts': { guards: 1, reason: 'open series sweep for continuation and stall detection' },
+  'services/backupSeedContinuation.ts': { guards: 1, reason: 'selection eligibility rechecked under lock before a seed slice starts' },
   'jobs/backupWorker.ts': { guards: 3, reason: 'scheduled backup org enumeration and dispatch' },
   'jobs/backupCatchUp.ts': { guards: 1, reason: 'per-tick sweep of connected devices with a backup waiting for them (#11013)' },
   'jobs/cisJobs.ts': { guards: 1, reason: 'scheduled CIS scan targets' },
@@ -125,3 +127,10 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
 // work, so parkedFanout.contract.test.ts does not discover it. dispatchWake
 // (classified above) gates both target and relay before opening an attempt;
 // result ingestion only updates an existing pending row in the caller context.
+
+/** These lookups follow an existing backup command or job and never choose work. */
+export const SEED_EXEMPT_MODULES = {
+  'services/backupProgressiveSeedingFlag.ts': 'delivery rechecks helper capability for the exact queued job and device under the command delivery gate',
+  'services/backupSeedBlock.ts': 'dispatch reads the helper version for one in-flight job on the device already checked by backupWorker, then validates its base',
+  'services/backupSeedPromotion.ts': 'publication reads the result device version for the selection lock, and settlement follows one series pending snapshot',
+};

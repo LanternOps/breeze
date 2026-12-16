@@ -195,6 +195,11 @@ commandsRoutes.post(
       | 'CANCELLED'
       // #12321: the payload carried the server-only BitLocker-suspend key.
       | 'BITLOCKER_SUSPEND_NOT_ALLOWED'
+      // #13202: the patch policy suspends BitLocker before restarts and the
+      // agent is too old to; the restart was not sent.
+      | 'AGENT_UPGRADE_REQUIRED'
+      // #13202: the same policy, and the restart carried a delay.
+      | 'BITLOCKER_SUSPEND_DELAY'
       | TrustDenyCode;
     type BulkFailure = { deviceId: string; code: BulkFailureCode; message: string };
     const { prepared, skipped } = await withAuthDbAccessContext(auth, async () => {
@@ -301,6 +306,10 @@ commandsRoutes.post(
             failed.push({ deviceId, code: res.error as TrustDenyCode, message: res.trust.reason });
           } else if (res.code === 'bitlocker_suspend_not_allowed') {
             failed.push({ deviceId, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED', message: res.error });
+          } else if (res.code === 'bitlocker_agent_too_old') {
+            failed.push({ deviceId, code: 'AGENT_UPGRADE_REQUIRED', message: res.error });
+          } else if (res.code === 'bitlocker_suspend_delay') {
+            failed.push({ deviceId, code: 'BITLOCKER_SUSPEND_DELAY', message: res.error });
           } else if (isTenantInactiveRefusal(res)) {
             failed.push({ deviceId, code: TENANT_INACTIVE_COMMAND_REFUSAL_CODE, message: res.error });
           } else {
@@ -663,6 +672,18 @@ commandsRoutes.post(
         }
         if (res.code === 'bitlocker_suspend_not_allowed') {
           return c.json({ error: res.error, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED' }, 400);
+        }
+        // #13202: the device's patch policy suspends BitLocker before restarts.
+        if (res.code === 'bitlocker_agent_too_old') {
+          return c.json({
+            error: res.error,
+            code: 'AGENT_UPGRADE_REQUIRED',
+            agentVersion: res.agentVersion,
+            minAgentVersion: res.minAgentVersion,
+          }, 409);
+        }
+        if (res.code === 'bitlocker_suspend_delay') {
+          return c.json({ error: res.error, code: 'BITLOCKER_SUSPEND_DELAY' }, 400);
         }
         if (isTenantInactiveRefusal(res)) return tenantInactiveRefusalResponse(c);
         return c.json({ error: res.error }, 500);

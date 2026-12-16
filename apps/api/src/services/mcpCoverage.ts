@@ -418,6 +418,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'backup/ownOrgRead.ts': { exempt: 'internal_plumbing', note: 'Options for the backup reads\' own-organization read gate (#13578); no endpoint of its own.' },
   'backup/restoreIntegrityGate.ts': { exempt: 'internal_plumbing', note: 'Restore integrity check shared by the restore routes; no endpoint of its own.' },
   'backup/restore.ts': { tools: ['restore_snapshot'] },
+  'backup/seedSeries.ts': { exempt: 'tool_in_later_wave', note: 'Seed series list, outstanding files, pause and resume for progressive seeding; the read tool ships in #14146. Pause and resume stay human-only (DEVICES_EXECUTE plus MFA).' },
   'backup/sla.ts': { tools: ['query_backup_sla', 'get_sla_breaches', 'get_sla_compliance_report', 'configure_backup_sla'] },
   'backup/snapshots.ts': { tools: ['browse_snapshots', 'query_backups'] },
   'backup/vault.ts': { tools: ['query_vaults', 'get_vault_status', 'configure_vault', 'trigger_vault_sync'] },
@@ -594,8 +595,11 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'fleetFindings.ts': { tools: ['get_fleet_findings', 'manage_fleet_findings'] }, // W12 (#6782): acknowledge / dismiss / reopen; remediate stays UI-only
   'google.ts': { exempt: 'vendor_console_admin' },
   'groups.ts': { tools: ['manage_groups'] },
-  'groupsAdmissions.ts': { exempt: 'tool_in_later_wave', note: 'GET and POST /groups/:id/admissions, mounted by groups.ts: the review list of a reviewed group and a person\'s admit, dismiss and remove (#13832, feature #13824 A3a). The assistant reads the review list through manage_groups in A5 (#13824); admitting, dismissing and removing stay a person\'s, with MFA.' },
-  'groupsExecution.ts': { exempt: 'internal_plumbing', note: 'POST /groups/execution-verdicts, mounted by groups.ts: what an execution feature does with a group, for the web target pickers before a save (#13824 A0a). The assistant reads a group\'s review state through manage_groups in a later wave of that feature.' },
+  // GET /groups/:id/admissions is manage_groups review_state (#13824 A5). POST
+  // (admit, dismiss, remove, undismiss, keep) is a signed-in person's: no tool
+  // reaches it (aiToolsAdmissionWrite.contract.test.ts).
+  'groupsAdmissions.ts': { tools: ['manage_groups'] },
+  'groupsExecution.ts': { exempt: 'internal_plumbing', note: 'POST /groups/execution-verdicts, mounted by groups.ts: what an execution feature does with a group, for the web target pickers before a save (#13824 A0a). The assistant reads a group\'s execution summary through manage_groups get and its review list through review_state.' },
   'groupsUnconverted.ts': { exempt: 'internal_plumbing', note: 'Handler of GET /groups/unconverted-saved-filters, mounted by groups.ts: a list of saved filters the conversion leaves unconverted, for the web during the saved filter migration (#13184 C10); removed with saved_filters (W6b). Not a router.' },
   'helper/index.ts': { exempt: 'device_helper' },
   'helper/requests.ts': { exempt: 'device_helper', note: 'Requests belong to the authenticated account on this install.' },
@@ -706,6 +710,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'patches/appOptions.ts': { exempt: 'internal_plumbing' },
   'patches/approvals.ts': { tools: ['manage_patches'] },
   'patches/compliance.ts': { tools: ['manage_patches'] },
+  // Bulk install from the device list; the assistant installs through manage_patches action install.
+  'patches/install.ts': { tools: ['manage_patches'] },
   'patches/list.ts': { tools: ['manage_patches'] },
   'patches/operations.ts': { tools: ['manage_patches'] },
   // Credential save/test and company mapping remain human-only: no AI action is registered.
@@ -925,6 +931,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // test / disconnect / mappings / collectors / controllers writes stay unbuilt (vendor_console_admin: they take or replace a vendor API key),
   // so the module stays a frozen gap; the entry cannot carry both a tool list and a remainder.
   'unifi/index.ts': { gap: '#6779' },
+  'unifi/keys.ts': { exempt: 'vendor_console_admin', note: 'adds, replaces, renames and removes the UniFi Site Manager API keys (#12278); stores and rotates vendor API keys, like edr/connections.ts' },
   'updateRings.ts': { tools: ['manage_update_rings'] },
   'userListPreferences.ts': { exempt: 'identity', note: "The signed-in user's own list column, page-size and sort preferences." },
   'userRisk.ts': { tools: ['get_fleet_health', 'get_user_risk_scores', 'get_user_risk_detail', 'assign_security_training'] },

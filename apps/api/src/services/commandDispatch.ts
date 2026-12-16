@@ -145,6 +145,11 @@ async function claimInSavepoint(
         // #8318 §6.4: the identity the push is addressed to, read with the
         // incarnation it is compared against — never one read before the claim.
         deviceAgentId: devices.agentId,
+        // #13202: a marked BitLocker-suspend restart goes only to a Windows
+        // device whose CURRENT agent can suspend.
+        deviceOsType: devices.osType,
+        deviceAgentVersion: devices.agentVersion,
+        bitlockerSuspend: deviceCommands.bitlockerSuspend,
         orgType: organizations.type,
       })
       .from(deviceCommands)
@@ -187,6 +192,8 @@ async function claimInSavepoint(
         status: candidate.deviceStatus,
         orgType: candidate.orgType,
         installIncarnation: candidate.deviceInstallIncarnation,
+        osType: candidate.deviceOsType,
+        agentVersion: candidate.deviceAgentVersion,
       },
       [
         {
@@ -197,6 +204,7 @@ async function claimInSavepoint(
           submittedOrgId: candidate.submittedOrgId,
           deliverBy: candidate.deliverBy,
           payload: candidate.payload,
+          bitlockerSuspend: candidate.bitlockerSuspend,
         },
       ],
       { inFlight, prepared },
@@ -485,6 +493,8 @@ export async function claimPendingCommandsForDevice(
           status: devices.status,
           orgType: organizations.type,
           installIncarnation: devices.installIncarnation,
+          osType: devices.osType,
+          agentVersion: devices.agentVersion,
         })
         .from(devices)
         .innerJoin(organizations, eq(organizations.id, devices.orgId))
@@ -554,6 +564,8 @@ export async function claimPendingCommandsForDevice(
           status: devices.status,
           orgType: organizations.type,
           installIncarnation: devices.installIncarnation,
+          osType: devices.osType,
+          agentVersion: devices.agentVersion,
         })
         .from(devices)
         .innerJoin(organizations, eq(organizations.id, devices.orgId))

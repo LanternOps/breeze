@@ -4,7 +4,6 @@ components/admin/AccountDeletionRequestDetail.tsx
 components/admin/AiKillSwitch.tsx
 components/admin/LlmProviderCatalog.tsx
 components/admin/OrgConnectedAppsPage.tsx
-components/admin/QuarantinedDevices.tsx
 components/admin/ThirdPartyCatalogEditor.tsx
 components/admin/UserDevicesPage.tsx
 components/agreements/SignedAgreementsPage.tsx
@@ -77,6 +76,5 @@ components/settings/TicketChecklistTemplatesPage.tsx
 components/settings/UserInviteForm.tsx
 components/settings/UsersPage.tsx
 components/software/ComplianceDashboard.tsx
-components/software/DeviceDrawer.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx

@@ -51,6 +51,12 @@ describe('toDeviceListQuery', () => {
     expect(toDeviceListQuery(state({ groupIds: [] }), ALL, { siteIds: [] }).scope).toEqual({});
   });
 
+  it('a list fixed to groups reads those groups whatever group the state names', () => {
+    expect(toDeviceListQuery(state({ groupIds: ['g2'] }), ALL, { groupIds: ['g1'] }).scope).toEqual({ groupIds: ['g1'] });
+    expect(toDeviceListQuery(state(), ALL, { groupIds: ['g1'] }).scope).toEqual({ groupIds: ['g1'] });
+    expect(toDeviceListQuery(state({ groupIds: ['g2'] }), ALL, { groupIds: [] }).scope).toEqual({ groupIds: ['g2'] });
+  });
+
   it('search is trimmed, dropped under 2 chars and capped at 100', () => {
     expect(toDeviceListQuery(state({ search: '  ab ' }), ALL).search).toBe('ab');
     expect('search' in toDeviceListQuery(state({ search: ' a ' }), ALL)).toBe(false);
@@ -150,6 +156,17 @@ describe('loadDevicePage', () => {
     const err = await fail(res({ error: 'server says no', code: 'X_CODE' }, status));
     expect(err).toBeInstanceOf(DeviceListLoadError);
     expect(err).toMatchObject({ kind, message: 'server says no', status, code: 'X_CODE' });
+  });
+
+  it('marks a 400 that names the sort as a refused sort, and only that one', async () => {
+    const sortErr = await fail(
+      res({ error: 'Sort key type is not valid for agent devices', code: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }, 400),
+    );
+    expect(sortErr).toMatchObject({ kind: 'invalid', refused: 'sort' });
+    const filterErr = await fail(res({ error: 'bad filter', code: 'INVALID_LIST_QUERY', details: { path: ['filter'] } }, 400));
+    expect(filterErr.refused).toBeUndefined();
+    const noPath = await fail(res({ error: 'no', code: 'INVALID_LIST_QUERY' }, 400));
+    expect(noPath.refused).toBeUndefined();
   });
 
   it('falls back to a translated message when the body has no error string', async () => {

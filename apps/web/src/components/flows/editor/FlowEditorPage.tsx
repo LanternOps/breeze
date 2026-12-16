@@ -186,8 +186,10 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     || ((viewerScope === 'partner' || viewerScope === 'system') && canManagePartnerWideRaw !== false);
   const editable = canWrite && (isNew || (flow !== null && isEditableStatus(flow.status) && ownerAllowsChange));
   const readOnly = !editable;
-  const triggerType = parsedDoc && typeof parsedDoc === 'object' ? (parsedDoc as { trigger?: { type?: unknown } }).trigger?.type : undefined;
-  const isWebhook = triggerType === 'webhook';
+  const triggerFields = parsedDoc && typeof parsedDoc === 'object' ? (parsedDoc as { trigger?: { type?: unknown }; triggers?: unknown }) : {};
+  const isWebhook = Array.isArray(triggerFields.triggers)
+    ? triggerFields.triggers.some((trigger: { kind?: unknown } | null) => trigger?.kind === 'webhook')
+    : triggerFields.trigger?.type === 'webhook';
   const dirty = isNew || !sameFlowDocument(parsedDoc, baseline);
   const isShadow = flow?.convertedFrom?.state === 'shadow';
 

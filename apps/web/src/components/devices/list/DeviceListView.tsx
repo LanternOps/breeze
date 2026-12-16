@@ -9,8 +9,23 @@
  *   a column the class cannot sort by loses its sort control with the reason.
  * - A `preset` is a locked filter ANDed with the user's (preset first), shown
  *   as a chip, with an "Open in Devices" link that carries both.
+ * - A
+ *   page action whose id is a page-only bulk action id (`patch-scan`,
+ *   `patch-install`) takes that id's limits from `DEVICE_BULK_ACTIONS` and
+ *   resolves an "all matching" selection on the server like a standard action.
  * - Actions are W2b's registry; `run` hands the page's handler the ticked rows.
  *   `pageActions` are added after the standard ones and cannot replace one.
+ * - `staticRows` (spec §3.2 `staticSource`): a list bounded by construction and
+ *   below one page (a device's linked profiles) passes its rows instead of
+ *   reading the server. The list sorts and pages them in the browser, and
+ *   leaves out what only a server read can do: the filter toolbar, the class
+ *   segment, Open in Devices, CSV export and "select all matching". The column
+ *   chooser offers only `defaultColumns` and `extraColumns`, the fields such
+ *   rows carry.
+ * - With `groupReview`, a list filtered to one reviewed device group is that
+ *   group's review list (`useDeviceListReview.tsx`, #14079): an Admission
+ *   column, the state filter with its counts, and the review decisions. The
+ *   list handles those itself; they never reach the page's handlers.
  * - Links and settings from the current Devices page carry over: the old hash
  *   keys are adopted before the first request and the new keys are written to
  *   the old ones too (C8); the old local column and page-size settings seed this
@@ -18,13 +33,15 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed, isDevicePageBulkActionId } from '@breeze/shared';
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import type {
   DeviceBulkActionId,
   DeviceListClass,
   DeviceListQuery,
   DeviceRowClass,
   FilterConditionGroup,
+  FilterFieldDefinition,
 } from '@breeze/shared';
 import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
@@ -46,18 +63,22 @@ import { usePermissions } from '../../../lib/permissions';
 import { ENABLE_NETWORK_DEVICES_IN_LIST } from '../../../lib/featureFlags';
 import { URL_CHANGE_EVENT, replaceUrl } from '../../../lib/replaceUrl';
 import { useAuthStore } from '../../../stores/auth';
-import { useCustomFieldDefinitionsStore } from '../../../stores/customFieldDefinitions';
 import { DeviceClassSegment } from '../DeviceClassSegment';
-import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from '../DeviceFilterToolbar';
+import { ListOptionsOrgContext, listOptionsOrgId } from '../listOptionsOrg';
+import { useOrgStore } from '../../../stores/orgStore';
+import { useCustomFieldDefinitionsFor } from '../useListCustomFieldDefinitions';
+import { DeviceFilterToolbar, type DeviceFilterToolbarProps, type QuickFilter } from '../DeviceFilterToolbar';
+import { PageFilterFieldsContext } from '../pageFilterFields';
 import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { START_CHAT_ACTION_ID, startChatDeviceFrom, useCanStartChat, useStartChat } from '../startChat/useStartChat';
-import { buildDeviceActions, deviceRowFacts, type DeviceAction, type DeviceActionId } from './deviceActions';
+import { buildDeviceActions, devicePageActionPermission, type DeviceAction, type DeviceActionId } from './deviceActions';
 import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
 import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportColumns } from './deviceListExport';
 import { isMatchingBulkAction, preflightMatchingTargets, resolveMatchingTargets } from './deviceListTargets';
 import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash, mirrorLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
+import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
 
 /** A page's handler for one action: the ticked rows it applies to. */
 export type DeviceRowsHandler = (rows: DeviceRow[]) => void | Promise<void>;
@@ -114,8 +135,46 @@ export interface DeviceListViewProps {
   /** Accessible name of the table; defaults to "Devices". */
   label?: string;
   context: DeviceListContext;
+  /**
+   * Groups the list is fixed to: only their members are listed (`scope.groupIds`),
+   * whatever group the URL names. A group's member list sets it.
+   */
+  scopeGroupIds?: readonly string[];
   /** A locked filter: ANDed with the user's filter and shown as a chip. */
-  preset?: { filter: FilterConditionGroup; label: string };
+  preset?: {
+    filter: FilterConditionGroup;
+    label: string;
+    /**
+     * The filter "Open in Devices" carries when the preset's own field exists only
+     * with a projection the Devices page does not read (a catalog equivalent).
+     * Null when the catalog has no equivalent: the list then offers no link.
+     */
+    openInDevicesFilter?: FilterConditionGroup | null;
+  };
+  /**
+   * The rows themselves, for a list bounded by construction and below one page
+   * (a device's linked profiles): no server read, and no filter toolbar, class
+   * segment, Open in Devices or export. Columns are limited to `defaultColumns`
+   * and `extraColumns`.
+   */
+  staticRows?: DeviceRow[];
+  /** Projections read with each page (`software`); the preset's and the extra columns' fields need them. */
+  include?: DeviceListQuery['include'];
+  /**
+   * Columns the page adds to the standard set, after the standard ones. One
+   * with a standard column's id takes that column's place.
+   */
+  extraColumns?: ListColumn<DeviceRow>[];
+  /** The order until the user picks one; the server's natural order when absent. */
+  defaultSort?: NonNullable<DeviceListQuery['sort']>;
+  /**
+   * Filter fields of the projections in `include`, offered beside the catalog's.
+   * Only this list can read them: a filter that uses one is neither previewed
+   * nor saved as a device group.
+   */
+  filterFields?: readonly FilterFieldDefinition[];
+  /** The page's one-click filters, in place of the standard ones. */
+  quickFilters?: readonly QuickFilter[];
   /** One handler per action the page supports; an action without one is left out. */
   handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>>;
   /**
@@ -124,7 +183,12 @@ export interface DeviceListViewProps {
    * here. Without it an action on such a selection only says it is not available.
    */
   onMatchingTargets?: DeviceMatchingHandler;
-  /** Page-specific actions, added after the standard ones. An id the standard set uses is ignored. */
+  /**
+   * Page-specific actions, added after the standard ones. An id the standard set uses is ignored.
+   * One whose id is a page-only bulk action id (`DEVICE_PAGE_BULK_ACTION_IDS`) runs on ticked
+   * rows through its own `run`, and on "all matching" through the server's resolution, the
+   * confirmation and `onMatchingTargets`, with the limits of `DEVICE_BULK_ACTIONS`.
+   */
   pageActions?: DeviceAction[];
   /** `ENABLE_ENDPOINT_MESSAGING`. */
   messagingEnabled: boolean;
@@ -133,6 +197,8 @@ export interface DeviceListViewProps {
   includeDecommissioned?: boolean;
   /** Value pickers and the software search of the filter toolbar. */
   toolbarOptions?: Pick<DeviceFilterToolbarProps, 'orgs' | 'sites' | 'groups' | 'softwareOptions' | 'onSoftwareSearch'>;
+  /** Review a reviewed device group the list is filtered to (the Devices page). */
+  groupReview?: boolean;
   /** Drawn at the end of the toolbar row (the Devices page's list and grid toggle). */
   toolbarEnd?: ReactNode;
   effectiveAgentVersionByOrgId?: Record<string, string | null>;
@@ -151,12 +217,21 @@ export interface DeviceListViewProps {
   onRowsLoaded?: (rows: DeviceRow[]) => void;
   /** Columns drawn until the account chooses its own; defaults to the Devices page set. */
   defaultColumns?: readonly string[];
+  /** The list is, or stops being, a permission denial (the page drops its own actions meanwhile). */
+  onAccessDenied?: (denied: boolean) => void;
   testId?: string;
 }
+
+const NO_FILTER_FIELDS: readonly FilterFieldDefinition[] = [];
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const LEGACY_LIST_IDS: ReadonlySet<string> = new Set([DEVICES_LIST_ID, ORG_DEVICES_LIST_ID]);
+
+/** Filter fields an org-pinned list leaves out: every row is that organization's. */
+const ORG_SCOPED_HIDDEN_FIELDS: readonly string[] = ['orgId'];
+
+const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
 
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
 
@@ -178,13 +253,16 @@ export function withClassSort(query: DeviceListQuery): DeviceListQuery {
   return rest;
 }
 
-/** Columns the class cannot sort by lose their sort control and say why. */
+/**
+ * Columns the class cannot sort by lose their sort control and say why. The
+ * test is the shared list of keys each class accepts, which the API's sort
+ * maps are typed by (agents: every key but the asset-only columns).
+ */
 function columnsForClass(
   columns: ListColumn<DeviceRow>[],
   cls: DeviceListClass,
   reason: string,
 ): ListColumn<DeviceRow>[] {
-  if (cls === 'agent') return columns;
   return columns.map((col) =>
     col.sortKey && !deviceListSortKeyAllowed(cls, col.sortKey)
       ? { ...col, sortKey: undefined, sortDisabledReason: reason }
@@ -237,14 +315,22 @@ export function DeviceListView(props: DeviceListViewProps) {
     listId = DEVICES_LIST_ID,
     hashPrefix,
     context,
+    scopeGroupIds,
     preset,
     handlers: pageHandlers,
     pageActions,
     messagingEnabled,
     emptyState,
     includeDecommissioned = false,
+    include,
+    extraColumns,
+    defaultSort,
+    filterFields = NO_FILTER_FIELDS,
+    quickFilters,
+    staticRows,
     toolbarOptions,
     toolbarEnd,
+    groupReview = false,
     effectiveAgentVersionByOrgId,
     refreshKey = 0,
     onRowsLoaded,
@@ -252,6 +338,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     gridCard,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
+    onAccessDenied,
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
@@ -259,9 +346,22 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // Old hash keys and old local settings are adopted before the list's first
   // render reads either (the list adopts the hash in its own layout effect).
+  // They belong to the two Devices lists only: another list (a group's members,
+  // several of them on one page) neither reads nor writes the old keys.
+  const legacyList = LEGACY_LIST_IDS.has(listId);
   const [ready, setReady] = useState(false);
   useIsomorphicLayoutEffect(() => {
-    adoptLegacyDeviceHash({ prefix: hashPrefix });
+    if (legacyList) adoptLegacyDeviceHash({ prefix: hashPrefix });
+    // A list fixed to groups ignores a group the URL names; drop it so the list
+    // does not count it as a filter of the user's ("no match", Clear filters).
+    if (scopeGroupIds?.length) {
+      const hash = window.location.hash;
+      const named = parseListHash(hash, { hashPrefix });
+      if (named.groupIds.length > 0) {
+        const next = writeListHash(hash, { ...named, groupIds: [] }, { hashPrefix });
+        replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+      }
+    }
     seedLegacyPreferences(useAuthStore.getState().user?.id, listId);
     setReady(true);
     // Once per mount: later hash changes are the list's own.
@@ -269,14 +369,20 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // The class the list shows, read from the URL the list writes.
   const [listClass, setListClass] = useState<DeviceListClass>('agent');
+  // The filter the list shows, read the same way: a reviewed group it names is reviewed here.
+  const [shownFilter, setShownFilter] = useState<ListGroupState>(NO_LIST_FILTER);
 
   // Every URL change the list makes is written to the old keys too.
   useEffect(() => {
     if (!ready || typeof window === 'undefined') return undefined;
     const sync = () => {
-      const next = mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix });
+      const next = legacyList ? mirrorLegacyDeviceHash(window.location.hash, { prefix: hashPrefix }) : null;
       if (next !== null) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
       setListClass(listClassFromHash(window.location.hash, hashPrefix));
+      if (groupReview) {
+        const { filter, groupIds } = parseListHash(window.location.hash, { hashPrefix });
+        setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([filter, groupIds]) ? prev : { filter, groupIds }));
+      }
     };
     sync();
     window.addEventListener(URL_CHANGE_EVENT, sync);
@@ -285,7 +391,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       window.removeEventListener(URL_CHANGE_EVENT, sync);
       window.removeEventListener('hashchange', sync);
     };
-  }, [ready, hashPrefix]);
+  }, [ready, hashPrefix, legacyList, groupReview]);
 
   // Rows the list has shown, by row id, so an action on ticked rows can hand
   // the page the rows themselves (a ticked row's page may be gone).
@@ -303,22 +409,50 @@ export function DeviceListView(props: DeviceListViewProps) {
   // A live event that can move rows: offer a refresh rather than reflowing.
   const [listChanged, setListChanged] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const refreshAfterChange = () => {
+    setListChanged(false);
+    setLivePatches({});
+    setReloadKey((k) => k + 1);
+  };
+  const review = useDeviceListReview({
+    enabled: groupReview,
+    shown: shownFilter,
+    groups: toolbarOptions?.groups as ReadonlyArray<{ id: string; name: string; orgId?: string | null }> | undefined,
+    context,
+    onChanged: refreshAfterChange,
+  });
+  const reviewRef = useRef(review);
+  reviewRef.current = review;
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
   // The query, total and row ids of the page shown, for the CSV export.
   const [shownPage, setShownPage] = useState<{ query: DeviceListQuery; total: number | null; rowIds: string[] } | null>(null);
   const presetFilter = preset?.filter ?? null;
+  const sourceKey = JSON.stringify([include ?? null, presetFilter]);
+  // Stable across renders while the ids are the same, so the source is not rebuilt.
+  const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
+  const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
+
+  // Static rows are every row the list holds: the page's handlers and actions read them as loaded.
+  useEffect(() => {
+    if (!staticRows) return;
+    for (const row of staticRows) seenRows.current.set(row.rowId, row);
+    onRowsLoadedRef.current?.(staticRows);
+  }, [staticRows]);
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
-    () => ({
+    () => staticRows ? { kind: 'static', rows: staticRows } : ({
       kind: 'server',
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
-        return withClassSort(toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned }));
+        const query = toDeviceListQuery(state, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
+        return withClassSort(reviewRef.current.applyTo(query, { filter: state.filter, groupIds: state.groupIds ?? [] }));
       },
       load: async (query, signal) => {
         const page = await loadDevicePage(query, signal);
+        // A superseded read is not on screen.
+        if (!signal?.aborted) reviewRef.current.onRows(query, page.rows);
         if (page.classCounts) setClassCounts(page.classCounts as Record<DeviceRowClass, number>);
         for (const row of page.rows) seenRows.current.set(row.rowId, row);
         // The server's rows are newer than any live change to them.
@@ -340,27 +474,38 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
-  const customFields = useCustomFieldDefinitionsStore((s) => s.definitions);
-  const fetchCustomFields = useCustomFieldDefinitionsStore((s) => s.fetchCustomFieldDefinitions);
-  useEffect(() => {
-    void fetchCustomFields();
-  }, [fetchCustomFields]);
+  // The list's organization, when it is scoped to one, is where its filter
+  // options and custom field columns come from (#14214).
+  const switcherOrgId = useOrgStore((s) => s.currentOrgId);
+  const optionsOrgId = listOptionsOrgId(context, switcherOrgId);
+  const customFields = useCustomFieldDefinitionsFor(optionsOrgId);
   const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
   const orgScoped = context.scope === 'org';
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
-    const forClass = columnsForClass(deviceColumns, listClass, sortNotForClass);
+    const own = new Map(extraColumns?.map((col) => [col.id, col]));
+    const standardIds = new Set(deviceColumns.map((col) => col.id));
+    const all = [
+      ...deviceColumns.map((col) => own.get(col.id) ?? col),
+      ...(extraColumns ?? []).filter((col) => !standardIds.has(col.id)),
+      ...review.columns,
+    ];
+    // Static rows carry only the page's fields: offer only its columns.
+    const offered = staticRows
+      ? all.filter((col) => defaultColumns.includes(col.id) || extraColumns?.some((extra) => extra.id === col.id))
+      : all;
+    const forClass = columnsForClass(offered, listClass, sortNotForClass);
     // Every row of an org-scoped list is one org's: the column is off whatever the switcher says.
     if (!orgScoped) return forClass;
     return forClass.map((col) =>
       col.id === 'organization' ? { ...col, available: () => ({ reason: organizationHidden }) } : col,
     );
-  }, [deviceColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
+  }, [deviceColumns, extraColumns, review.columns, staticRows, defaultColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
   const startChat = useStartChat();
@@ -382,17 +527,30 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const onMatchingTargetsRef = useRef(onMatchingTargets);
   onMatchingTargetsRef.current = onMatchingTargets;
-  const hasMatchingHandler = onMatchingTargets !== undefined;
+  const hasMatchingHandler = onMatchingTargets !== undefined || review.active;
 
   // An "all matching" selection resolved for one action, waiting for the user's confirm.
   const [pendingMatching, setPendingMatching] = useState<{
     action: DeviceAction;
     resolution: MatchingResolution;
+    /** Set for a review decision, which this list sends itself. */
+    decision: MatchingDecision | null;
   } | null>(null);
   const matchingSeq = useRef(0);
+  // A group decision is asked about the group on screen: it goes when the list moves to another.
+  useEffect(() => setPendingMatching((prev) => (prev?.decision ? null : prev)), [review.selectionKey]);
+  // Another organization, or other projection arguments: an answer still on its
+  // way, or waiting for the user's confirm, is of the set being left.
+  const contextKey = `${context.scope}:${context.orgId ?? ''}`;
+  useEffect(() => {
+    matchingSeq.current += 1;
+    setPendingMatching(null);
+  }, [contextKey, sourceKey]);
 
   const resolveMatching = async (action: DeviceAction, query: DeviceListQuery, excluded: string[]) => {
-    if (!onMatchingTargetsRef.current || !isMatchingBulkAction(action.id)) {
+    // A review decision is this list's own; any other action needs the page's handler.
+    if (!isMatchingBulkAction(action.id)
+      || (!onMatchingTargetsRef.current && DEVICE_BULK_ACTIONS[action.id].admissionStates === undefined)) {
       showToast({ type: 'warning', message: t('deviceListV2.matchingNotAvailable') });
       return;
     }
@@ -407,7 +565,9 @@ export function DeviceListView(props: DeviceListViewProps) {
       return;
     }
     if (seq !== matchingSeq.current) return;
-    setPendingMatching({ action, resolution });
+    const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
+    if (decision === 'outdated') return;
+    setPendingMatching({ action, resolution, decision });
   };
   const resolveMatchingRef = useRef(resolveMatching);
   resolveMatchingRef.current = resolveMatching;
@@ -415,6 +575,10 @@ export function DeviceListView(props: DeviceListViewProps) {
   const confirmMatching = async () => {
     const pending = pendingMatching;
     setPendingMatching(null);
+    if (pending?.decision) {
+      await pending.decision.decide();
+      return;
+    }
     const handler = onMatchingTargetsRef.current;
     if (!pending || !handler || !isMatchingBulkAction(pending.action.id)) return;
     const { resolution } = pending;
@@ -469,15 +633,53 @@ export function DeviceListView(props: DeviceListViewProps) {
     for (const id of handlerKey ? (handlerKey.split(',') as DeviceActionId[]) : []) wrapped[id] = wrap(id);
     const standard = buildDeviceActions({ t, can, handlers: wrapped, messagingEnabled });
     for (const action of standard) byId.set(action.id, action);
-    const taken = new Set(standard.map((a) => a.id));
-    const extra = (pageActions ?? []).filter((a) => {
-      if (!taken.has(a.id)) return true;
-      if (import.meta.env.DEV) console.warn(`[devices] page action "${a.id}" uses a standard action's id and is ignored.`);
-      return false;
-    });
-    return [...standard, ...extra];
+    const taken = new Set<string>(standard.map((a) => a.id));
+    const extra = [...review.actions, ...(pageActions ?? [])]
+      .filter((a) => {
+        if (!taken.has(a.id)) return true;
+        if (import.meta.env.DEV) console.warn(`[devices] page action "${a.id}" uses a standard action's id and is ignored.`);
+        return false;
+      })
+      .map((a): DeviceAction => {
+        if (!isDevicePageBulkActionId(a.id)) return a;
+        const { sameOrg: _sameOrg, ...rest } = a;
+        const limits = DEVICE_BULK_ACTIONS[a.id];
+        const action: DeviceAction = {
+          ...rest,
+          permission: devicePageActionPermission(a.id),
+          minTargets: limits.minTargets,
+          maxTargets: limits.maxTargets,
+          matching: limits.matching,
+          ...(limits.sameOrg ? { sameOrg: true } : {}),
+          run: async (targets) => {
+            if (targets.mode === 'ids') return a.run(targets);
+            await resolveMatchingRef.current(action, targets.query, targets.excluded);
+          },
+        };
+        return action;
+      });
+    // Reviewing is what the list is open for then: its decisions come first.
+    const reviewIds = new Set(review.actions.map((a) => a.id));
+    return [...extra.filter((a) => reviewIds.has(a.id)), ...standard, ...extra.filter((a) => !reviewIds.has(a.id))];
     // `can` is rebuilt every render; `permissions` is what it reads.
-  }, [t, permissions, handlerKey, messagingEnabled, pageActions]);
+  }, [t, permissions, handlerKey, messagingEnabled, pageActions, review.actions]);
+
+  // Ticking rows still feeds Export selection, so a user who may run no bulk
+  // action keeps the checkboxes and the bar says why it offers nothing. A list
+  // whose page offers no bulk action at all (a finding's members) says nothing:
+  // the permissions are not why.
+  const pageOffersBulk = useMemo(() => {
+    const present: Partial<Record<DeviceActionId, () => Promise<void>>> = {};
+    for (const id of handlerKey ? (handlerKey.split(',') as DeviceActionId[]) : []) present[id] = async () => undefined;
+    const offered = [...buildDeviceActions({ t, can: () => true, handlers: present, messagingEnabled }), ...review.actions, ...(pageActions ?? [])];
+    return offered.some((a) => a.surfaces.includes('bulk'));
+  }, [t, handlerKey, messagingEnabled, pageActions, review.actions]);
+  const canRunBulk = actions.some((a) => {
+    if (!a.surfaces.includes('bulk')) return false;
+    if (!a.permission) return true;
+    const [resource, action] = a.permission.split(':') as [PermissionResource, PermissionAction];
+    return can(resource, action);
+  });
 
   // Device events. Read through refs so a new page or query does not resubscribe.
   const shownPageRef = useRef(shownPage);
@@ -497,10 +699,10 @@ export function DeviceListView(props: DeviceListViewProps) {
         const status =
           typeof event.payload.status === 'string' ? event.payload.status : event.type === 'device.online' ? 'online' : 'offline';
         if (onPage) {
-          setLivePatches((prev) => ({
-            ...prev,
-            [deviceId]: { ...prev[deviceId], status, lastSeenAt: new Date().toISOString() },
-          }));
+          // Coming online is a heartbeat now; going offline is the absence of
+          // one, so Last Seen keeps the last heartbeat (#14049).
+          const seen: LivePatch = event.type === 'device.online' ? { lastSeenAt: new Date().toISOString() } : {};
+          setLivePatches((prev) => ({ ...prev, [deviceId]: { ...prev[deviceId], status, ...seen } }));
         }
         if (statusMovesRows(shown?.query)) setListChanged(true);
         return;
@@ -522,12 +724,6 @@ export function DeviceListView(props: DeviceListViewProps) {
       return patch ? { ...row, ...patch } : row;
     };
   }, [livePatches]);
-
-  const refreshAfterChange = () => {
-    setListChanged(false);
-    setLivePatches({});
-    setReloadKey((k) => k + 1);
-  };
 
   // One export at a time: a second click while one downloads does nothing.
   const [exporting, setExporting] = useState(false);
@@ -609,7 +805,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   const showClassSegment =
     classCounts !== null && (networkCount > 0 || classCounts.manual > 0 || listClass !== 'agent');
 
-  const toolbar = (api: ListToolbarApi) => (
+  const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
       {showClassSegment && classCounts && (
         <DeviceClassSegment
@@ -623,16 +819,24 @@ export function DeviceListView(props: DeviceListViewProps) {
           onChange={(next) => api.setClass(next)}
         />
       )}
-      <DeviceFilterToolbar
-        value={api.filter}
-        onChange={api.setFilter}
-        listFilters={{ search: api.search }}
-        onListFiltersChange={(next) => api.setSearch(next.search)}
-        {...toolbarOptions}
-      />
-      {preset && (
+      {/* A shrinkable flex item (min-w-0): the filter bar's own minimum is the sum of
+          its quick chips, which would push it past the list's edge (#14049). The basis
+          fits the search box and the bar's controls; with less room on the row it wraps
+          to a line of its own, and the chip strip scrolls. */}
+      <div className="min-w-0 grow basis-xl" data-testid={`${testId}-filters`}>
+        <DeviceFilterToolbar
+          value={api.filter}
+          onChange={api.setFilter}
+          listFilters={{ search: api.search }}
+          onListFiltersChange={(next) => api.setSearch(next.search)}
+          hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
+          quickFilters={quickFilters}
+          {...toolbarOptions}
+        />
+      </div>
+      {preset && preset.openInDevicesFilter !== null && (
         <a
-          href={openInDevicesHref(preset.filter, api.filter, api.search)}
+          href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"
           data-testid={`${testId}-open-in-devices`}
         >
@@ -660,8 +864,11 @@ export function DeviceListView(props: DeviceListViewProps) {
   if (!ready) return null;
 
   return (
-    <>
+    <ListOptionsOrgContext.Provider value={optionsOrgId}>
+    <PageFilterFieldsContext.Provider value={filterFields}>
     {startChat.dialog}
+    {review.dialog}
+    {review.bar}
     <ObjectList<DeviceRow, DeviceListQuery>
       key={`${refreshKey}:${reloadKey}`}
       listId={listId}
@@ -672,12 +879,18 @@ export function DeviceListView(props: DeviceListViewProps) {
       source={source}
       getRowId={deviceRowId}
       getRowLabel={(row) => row.displayName || row.hostname}
-      getRowFacts={deviceRowFacts}
+      getRowFacts={review.factsOf}
+      narrowKey={review.narrowKey}
+      selectionKey={review.selectionKey}
+      bulkEmptyHint={canRunBulk || !pageOffersBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
       actions={actions}
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}
       states={emptyState ? { empty: emptyState } : undefined}
+      defaultSort={defaultSort}
+      sourceKey={sourceKey}
       onMatchingPreflight={onMatchingPreflight}
+      onForbiddenChange={onAccessDenied}
       liveRow={liveRow}
       renderBody={
         gridCard
@@ -714,11 +927,14 @@ export function DeviceListView(props: DeviceListViewProps) {
       <MatchingConfirmDialog
         action={pendingMatching.action}
         resolution={pendingMatching.resolution}
+        title={pendingMatching.decision?.title}
+        effect={pendingMatching.decision?.message}
         onClose={() => setPendingMatching(null)}
         onConfirm={() => void confirmMatching()}
         testId={`${testId}-matching`}
       />
     )}
-    </>
+    </PageFilterFieldsContext.Provider>
+    </ListOptionsOrgContext.Provider>
   );
 }

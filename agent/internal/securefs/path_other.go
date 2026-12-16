@@ -20,6 +20,10 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 	return nil, fmt.Errorf("private directory verification is unsupported on this platform")
 }
 
+func checkPrivateDirHandle(uintptr) error {
+	return fmt.Errorf("private directory verification is unsupported on this platform")
+}
+
 func ensurePrivateDirInRoot(root *os.Root, relative string) error {
 	return fmt.Errorf("rooted private directory creation is unsupported on this platform")
 }

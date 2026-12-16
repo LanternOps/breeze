@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
 import type { Device } from './DeviceList';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
@@ -107,16 +110,8 @@ describe('DeviceDetails — header facts follow edits made on the page', () => {
   });
 
   describe('"Warranty details" in the header', () => {
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
     beforeEach(() => {
-      // jsdom has no layout: scrollIntoView is missing, so stub it to observe.
-      Element.prototype.scrollIntoView = scrollIntoView;
-      scrollIntoView.mockClear();
       server.warranty = EXPIRING;
-    });
-    afterEach(() => {
-      Element.prototype.scrollIntoView = original;
     });
 
     const openWarrantyDetails = async () => {
@@ -128,8 +123,9 @@ describe('DeviceDetails — header facts follow edits made on the page', () => {
       render(<DeviceDetails device={device} />);
       await openWarrantyDetails();
       const section = screen.getByTestId('device-warranty');
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-      expect(scrollIntoView.mock.contexts[0]).toBe(section);
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+      expect(scrollWithinNearest.mock.calls[0][0]).toBe(section);
+      expect(scrollWithinNearest).toHaveBeenCalledWith(section, { block: 'start', inline: 'nearest', behavior: 'smooth' });
       expect(document.activeElement).toBe(section);
     });
 
@@ -139,7 +135,7 @@ describe('DeviceDetails — header facts follow edits made on the page', () => {
       await openWarrantyDetails();
       await waitFor(() => expect(window.location.hash).toBe('#details'));
       expect(await screen.findByTestId('device-asset-record')).toBeInTheDocument();
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
     });
   });
 });

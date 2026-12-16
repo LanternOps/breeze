@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type FilterConditionGroup } from '@breeze/shared';
 
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
@@ -157,12 +157,12 @@ describe('DeviceListView: select all matching', () => {
 
     fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
     await screen.findByTestId(`${LIST}-bulk`);
-    expect(screen.getByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
     expect(screen.queryByTestId(`${LIST}-bulk-action-start-chat`)).toBeNull();
 
     fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
     await waitFor(() => expect(targetsCalls(server).length).toBeGreaterThan(0));
-    expect(screen.getByTestId(`${LIST}-bulk-action-reboot`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-bulk-action-run-script`)).toBeInTheDocument();
     expect(screen.queryByTestId(`${LIST}-bulk-action-start-chat`)).toBeNull();
     for (const call of targetsCalls(server)) expect(call.actions ?? []).not.toContain('start-chat');
   });
@@ -230,7 +230,7 @@ describe('DeviceListView: select all matching', () => {
     await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(reboot);
     const note = await screen.findByTestId(`${LIST}-matching-device-reported`);
-    expect(note).toHaveTextContent('Selected by Has Software Installed, Hostname, which devices report about themselves.');
+    expect(note).toHaveTextContent('Selected by Software installed, Hostname, which devices report about themselves.');
   });
 
   it('a group whose rule the user cannot read gives the generic note', async () => {
@@ -360,5 +360,68 @@ describe('DeviceListView: select all matching', () => {
     fireEvent.click(within(dialog.parentElement!.parentElement!).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull());
     expect(onMatchingTargets).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeviceListView: a page action named by a page-only bulk action id', () => {
+  const pageAction = (id: string, run = vi.fn(async () => {})) => ({
+    id,
+    label: id === 'patch-install' ? 'Install patches' : 'Page thing',
+    appliesTo: () => true as const,
+    surfaces: ['bulk' as const],
+    run,
+  });
+
+  it('is counted in the preflight and resolves "all matching" through the server, then hands the page the ids', async () => {
+    const run = vi.fn(async () => {});
+    const server = serve({
+      counts: { 'patch-install': { eligible: 3, overCap: false, blockReason: null } },
+      resolution: resolution({ skipped: { decommissioned: 1 } }),
+    });
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [pageAction('patch-install', run)] });
+    await selectAllMatching();
+    await waitFor(() => expect(targetsCalls(server).some((c) => c.countOnly && c.actions?.includes('patch-install'))).toBe(true));
+    const install = await screen.findByTestId(`${LIST}-bulk-action-patch-install`);
+    await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(install);
+    const dialog = await screen.findByTestId(`${LIST}-matching-confirm`);
+    expect(targetsCalls(server).find((c) => c.action === 'patch-install')).toBeDefined();
+    expect(within(dialog).getByTestId(`${LIST}-matching-eligible`)).toHaveTextContent('3');
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    expect(onMatchingTargets.mock.calls[0]![0]).toBe('patch-install');
+    expect(onMatchingTargets.mock.calls[0]![1].deviceIds).toEqual([uuid(1), uuid(2), uuid(500)]);
+    // The page's own run is for ticked rows only.
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('takes its cap from the shared registry, whatever the page passed', async () => {
+    serve({ counts: { 'patch-install': { eligible: 600, overCap: true, blockReason: null } } });
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [{ ...pageAction('patch-install'), maxTargets: 10_000, matching: false }] });
+    await selectAllMatching();
+    const install = await screen.findByTestId(`${LIST}-bulk-action-patch-install`);
+    await waitFor(() => expect(install).toHaveAttribute('aria-disabled', 'true'));
+    expect(install.getAttribute('title')).toContain(`up to ${DEVICE_BULK_ACTIONS['patch-install'].maxTargets}`);
+  });
+
+  it('on ticked rows, runs the page action with the ids', async () => {
+    const run = vi.fn(async () => {});
+    serve({});
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [pageAction('patch-scan', run)] });
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect((run.mock.calls[0] as unknown as [{ mode: string; ids: string[] }])[0]).toMatchObject({ mode: 'ids' });
+  });
+
+  it('any other page action id says "all matching" is not available', async () => {
+    const run = vi.fn(async () => {});
+    const server = serve({});
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [pageAction('page-thing', run)] });
+    await selectAllMatching();
+    await waitFor(() => expect(targetsCalls(server).some((c) => c.countOnly)).toBe(true));
+    for (const call of targetsCalls(server)) expect(call.actions ?? []).not.toContain('page-thing');
+    expect(screen.queryByTestId(`${LIST}-bulk-action-page-thing`)).not.toBeNull();
   });
 });

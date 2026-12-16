@@ -123,6 +123,19 @@ describe('dock handoff', () => {
     expect(useDockStore.getState().active).toBeNull();
   });
 
+  it('claims the dock synchronously for the picked tab and yields when Help reopens', async () => {
+    useHelpStore.getState().open();
+    const opening = useAiStore.getState().openOnPickedTab();
+    expect(useHelpStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('ai');
+    expect(useAiStore.getState().isOpen).toBe(true);
+
+    useHelpStore.getState().open();
+    await opening;
+    expect(useAiStore.getState().isOpen).toBe(false);
+    expect(useDockStore.getState().active).toBe('help');
+  });
+
   it('claims and releases the dock when toggling Breeze AI', () => {
     useHelpStore.getState().toggle();
     useAiStore.getState().toggle();

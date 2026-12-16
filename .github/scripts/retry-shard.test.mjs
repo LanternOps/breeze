@@ -921,6 +921,11 @@ test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = 
   }
 });
 
+test('ci.yml: agent race tests start the slow packages first and still cover the entire module', () => {
+  const run = ciJobs().get('test-agent-race').match(/^ +run: CGO_ENABLED=1 .*retry-shard\.mjs .* -- (go test .+)$/m);
+  assert.equal(run?.[1], 'go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...');
+});
+
 test('ci.yml: every flake-report upload overwrites (a "re-run failed jobs" attempt reuses the name)', () => {
   const uploads = ciYml.split(/\n(?= {6}- )/).filter((s) => /^\s+name: flake-report-/m.test(s));
   assert.equal(uploads.length, 6); // Two independent integration reports.

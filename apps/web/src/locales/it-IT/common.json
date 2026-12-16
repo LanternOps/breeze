@@ -547,8 +547,8 @@
       "hasAll": "contiene tutti",
       "isEmpty": "è vuoto",
       "isNotEmpty": "non è vuoto",
-      "isNull": "è vuoto",
-      "isNotNull": "non è vuoto",
+      "isNull": "è nullo",
+      "isNotNull": "non è nullo",
       "before": "è prima",
       "after": "è dopo",
       "between": "è tra",
@@ -568,6 +568,8 @@
       "hostnameExample": "ad esempio, srv-web-01",
       "softwareExample": "ad esempio, Chrome",
       "enterValue": "Inserisci il valore",
+      "selectValue": "Seleziona un valore",
+      "unknownGroup": "Gruppo sconosciuto",
       "units": {
         "minutes": "minuti",
         "hours": "ore",
@@ -603,6 +605,17 @@
         "skips_other": "{{features}} salteranno questo gruppo.",
         "applies_one": "{{features}} si applica comunque.",
         "applies_other": "{{features}} si applicano comunque."
+      },
+      "admissions": {
+        "runsOn_one": "Viene eseguito su {{count}} dispositivo ammesso.",
+        "runsOn_other": "Viene eseguito su {{count}} dispositivi ammessi.",
+        "runsOnNone": "Viene eseguito su 0 dispositivi finché non vengono ammessi dei membri.",
+        "policyRunsOn_one": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivo ammesso.",
+        "policyRunsOn_other": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivi ammessi.",
+        "policyRunsOnNone": "Gli script e le automazioni di questa policy vengono eseguiti su 0 dispositivi finché non vengono ammessi dei membri.",
+        "proposed_one": "{{count}} proposta non è ammessa.",
+        "proposed_other": "{{count}} proposte non sono ammesse.",
+        "review": "Rivedi"
       }
     }
   },
@@ -2282,9 +2295,8 @@
         "membersHeading": "Dispositivi interessati",
         "membersEmpty": "Nessun dispositivo registrato per questa rilevazione.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origine",
-          "lastSeen": "Vista l'ultima volta"
+          "memberLastSeen": "Vista l'ultima volta nella rilevazione"
         },
         "runsHeading": "Cronologia delle correzioni",
         "runsEmpty": "Nessuna correzione è ancora stata eseguita per questa rilevazione.",
@@ -3077,7 +3089,8 @@
       "label": "Ordina per",
       "none": "Ordine predefinito",
       "optionAsc": "{{column}}, crescente",
-      "optionDesc": "{{column}}, decrescente"
+      "optionDesc": "{{column}}, decrescente",
+      "refused": "L'elenco non può essere ordinato così qui, quindi viene mostrato nell'ordine predefinito."
     },
     "preset": {
       "locked": "Questo filtro fa parte dell'elenco e non può essere rimosso."

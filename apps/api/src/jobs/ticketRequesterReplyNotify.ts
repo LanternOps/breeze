@@ -121,6 +121,7 @@ export async function collectRequesterReplyNotifications(
       userId,
       spec: buildTicketPush({ ticketId, reason: 'requester_reply', authorName, commentId, internalNumber, orgName }),
       minAppVersion: REQUESTER_REPLY_PUSH_MIN_APP_VERSION,
+      budget: 'reply',
     });
   }
   return { pushes };

@@ -207,7 +207,7 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), asy
   });
 });
 
-type BackupJobRow = NonNullable<Awaited<ReturnType<typeof createManualBackupJobIfIdle>>>['job'];
+type BackupJobRow = typeof backupJobs.$inferSelect;
 
 // #6597 — `POST /jobs/run/:deviceId` and `POST /jobs/run-all` are registered in
 // middleware/selfManagedDbContextRoutes.ts: they run with NO ambient request
@@ -239,7 +239,7 @@ jobsRoutes.post(
   // returns, before anything is enqueued below.
   const phase1 = await withAuthDbAccessContext(auth, async (): Promise<
     | { response: Response }
-    | { createdJobs: BackupJobRow[]; configId: string; featureLinkId: string | null }
+    | { createdJobs: BackupJobRow[]; seedNotDue: boolean; configId: string; featureLinkId: string | null }
   > => {
     const [targetDevice] = await db
       .select({ id: devices.id, status: devices.status, siteId: devices.siteId })
@@ -301,6 +301,7 @@ jobsRoutes.post(
     // device+mode). Legacy custom links create a single NULL-mode job as before.
     const specs = resolved?.selectionSpecs ?? [undefined];
     const createdJobs: BackupJobRow[] = [];
+    let seedNotDue = false;
 
     const helperQueues = await deviceHelperQueues(deviceId);
     for (const spec of specs) {
@@ -310,6 +311,7 @@ jobsRoutes.post(
         featureLinkId,
         deviceId,
         helperQueues,
+        reportSeedNotDue: true,
         ...(spec ? { backupMode: spec.backupMode, modeTargets: spec.targets } : {}),
       });
       if (!result) {
@@ -322,20 +324,28 @@ jobsRoutes.post(
         }
         return { response: c.json({ error }, 500) };
       }
-      if (result.created) {
+      if ('reason' in result) {
+        seedNotDue = true;
+      } else if (result.created) {
         createdJobs.push(result.job);
       }
     }
 
-    if (createdJobs.length === 0) {
+    if (!seedNotDue && createdJobs.length === 0) {
       return { response: c.json({ error: 'A backup job is already pending or running for this device' }, 409) };
     }
 
-    return { createdJobs, configId, featureLinkId };
+    return { createdJobs, configId, featureLinkId, seedNotDue };
   });
 
   if ('response' in phase1) return phase1.response;
-  const { createdJobs, configId, featureLinkId } = phase1;
+  const { createdJobs, configId, featureLinkId, seedNotDue } = phase1;
+  const notDueResponse = () => c.json({
+    code: 'seed_not_due',
+    error: 'A backup seed series is not due for its next slice.',
+    jobIds: createdJobs.map(job => job.id),
+  }, 409);
+  if (createdJobs.length === 0) return notDueResponse();
 
   // Phase 2 — enqueue BullMQ dispatch for each now-committed job. The Redis
   // call runs OUTSIDE any DB context (it needs none, and inside one it holds a
@@ -391,6 +401,8 @@ jobsRoutes.post(
     details: { deviceId, configId, featureLinkId, jobCount: createdJobs.length },
   });
 
+  // Siblings must be committed, enqueued and audited before reporting the conflict.
+  if (seedNotDue) return notDueResponse();
   return c.json(
     {
       ...toJobResponse(row),

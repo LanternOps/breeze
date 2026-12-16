@@ -850,6 +850,34 @@ describe('backup jobs routes', () => {
     expect(createManualBackupJobIfIdle).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('reports a seed not due without failing a created sibling (sibling %s)', async sibling => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'online' }]));
+    vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({
+      configId: 'config-1', featureLinkId: 'feature-1',
+      selectionSpecs: [
+        ...(sibling ? [{ backupMode: 'system_image', targets: { volumes: ['C:'] } }] : []),
+        { backupMode: 'file', targets: { paths: ['/data'] } },
+      ],
+    } as never);
+    if (sibling) {
+      vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({
+        created: true, job: {
+          id: 'sibling', configId: 'config-1', deviceId: 'device-1', createdAt: new Date(), updatedAt: new Date(),
+          status: 'pending', type: 'manual', backupMode: 'system_image',
+        } as never,
+      });
+    }
+    vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: false, job: null, reason: 'seed_not_due' });
+
+    const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'seed_not_due', error: expect.stringMatching(/not due/i) });
+    expect(createManualBackupJobIfIdle).toHaveBeenCalledWith(expect.objectContaining({ reportSeedNotDue: true }));
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(enqueueBackupDispatchMock).toHaveBeenCalledTimes(sibling ? 1 : 0);
+    if (sibling) expect(enqueueBackupDispatchMock).toHaveBeenCalledWith('sibling', 'config-1', 'org-a', 'device-1');
+  });
+
   it('marks the job failed and returns 502 when dispatch enqueue fails', async () => {
     vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce(null);
     selectMock

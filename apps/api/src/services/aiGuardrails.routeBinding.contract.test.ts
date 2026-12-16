@@ -789,6 +789,7 @@ const BINDINGS: readonly Binding[] = [
 
   { tool: 'manage_groups', action: 'list', routeFile: 'groups.ts', method: 'get', path: '/' },
   { tool: 'manage_groups', action: 'create', routeFile: 'groups.ts', method: 'post', path: '/' },
+  { tool: 'manage_groups', action: 'review_state', routeFile: 'groupsAdmissions.ts', method: 'get', path: '/:id/admissions', parents: ['groups.ts'] },
 
   { tool: 'manage_maintenance_windows', action: 'list', routeFile: 'maintenance.ts', method: 'get', path: '/windows' },
   { tool: 'manage_maintenance_windows', action: 'create', routeFile: 'maintenance.ts', method: 'post', path: '/windows' },

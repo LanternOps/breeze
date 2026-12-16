@@ -514,8 +514,9 @@ export default function DeviceEffectiveConfigTab({
       </div>
 
       {/* Remote access has no card (its defaults allow everything); when a
-          restricting policy narrows it, say so here. A containment
-          restriction with no winning card is shown the same way. */}
+          restricting policy narrows it, say so here. A containment or
+          peripheral-control restriction with no winning card is shown the
+          same way (#14069). */}
       {restrictions?.remote_access && (
         <EffectiveRestrictionNotice
           restriction={restrictions.remote_access}
@@ -526,6 +527,12 @@ export default function DeviceEffectiveConfigTab({
         <EffectiveRestrictionNotice
           restriction={restrictions.containment}
           policy={restrictionPolicy(restrictions.containment)}
+        />
+      )}
+      {restrictions?.peripheral_control && !enforcedTypes.includes("peripheral_control") && (
+        <EffectiveRestrictionNotice
+          restriction={restrictions.peripheral_control}
+          policy={restrictionPolicy(restrictions.peripheral_control)}
         />
       )}
 
@@ -616,6 +623,12 @@ export default function DeviceEffectiveConfigTab({
                   <EffectiveRestrictionNotice
                     restriction={restrictions.containment}
                     policy={restrictionPolicy(restrictions.containment)}
+                  />
+                )}
+                {ft === "peripheral_control" && restrictions?.peripheral_control && (
+                  <EffectiveRestrictionNotice
+                    restriction={restrictions.peripheral_control}
+                    policy={restrictionPolicy(restrictions.peripheral_control)}
                   />
                 )}
 

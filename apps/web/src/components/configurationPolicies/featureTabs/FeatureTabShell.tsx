@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Loader2, Trash2, RotateCcw, PenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -270,7 +271,7 @@ export default function FeatureTabShell({
     if (!focusTarget.hasAttribute("tabindex") && !/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(focusTarget.tagName)) {
       focusTarget.setAttribute("tabindex", "-1");
     }
-    focusTarget.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    scrollWithinNearest(focusTarget, { block: 'center', behavior: 'smooth' });
     focusTarget.focus({ preventScroll: true });
     // Only re-run per Save click, not on every error text change.
   }, [revealTick]);

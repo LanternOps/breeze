@@ -30,7 +30,15 @@
  * the filter preview's timeout response. The stored field list therefore
  * always covers the rule the stored members came from.
  *
- * Locks (READ COMMITTED, the request transaction's level): before the first
+ * Locks (READ COMMITTED, the request transaction's level), in this order:
+ * when membership can change, the (group, org) membership key of the saved
+ * group and of every referencing group, exclusively, in one statement
+ * (`orgGroupMembershipKeys`, #13917). A per-device re-evaluation job holds
+ * the key of each group it evaluates shared until it commits, so a save
+ * waits for such a job and then reads the job's rows, and a job that starts
+ * meanwhile with one of these groups among its candidates waits for the save
+ * and then reads its rule and members. The save
+ * holds nothing else while it waits. Then, before the first
  * write, the saved group's row and every referencing group's row are locked
  * FOR NO KEY UPDATE in id order, and stale field lists on the referencing
  * groups are brought up to date while those locks are held. Membership writers
@@ -78,8 +86,12 @@ import {
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
+import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
-import { deviceGroupIdsTakenByAnyOwner, findPartnerOwnedGroupIdsOfPartner } from './deviceGroupOwnership';
+import {
+  acquireGroupOrgMembershipLocks, deviceGroupIdsTakenByAnyOwner, findPartnerOwnedGroupIdsOfPartner,
+  tryAcquireGroupOrgMembershipLocksExclusive,
+} from './deviceGroupOwnership';
 import { pgErrorCode } from '../utils/pgErrors';
 import { lockGroupRows } from './deviceGroupRowLocks';
 import { storedFieldListChangesReview } from './deviceGroupTargetJudge';
@@ -110,7 +122,11 @@ export interface GroupSaveRefusal {
 }
 
 export type GroupSaveResult =
-  | { ok: true; group: DeviceGroupRow; deviceCount: number; addedDeviceIds: string[] }
+  | {
+    ok: true; group: DeviceGroupRow; deviceCount: number; addedDeviceIds: string[];
+    /** An org group update: the groups the confirmed save moved into or out of review. */
+    reviewChanges?: Array<{ groupId: string; direction: 'enter' | 'exit' }>;
+  }
   | { ok: false; refusal: GroupSaveRefusal };
 
 type Check = () => GroupSaveRefusal | null | Promise<GroupSaveRefusal | null>;
@@ -464,6 +480,23 @@ class GroupChangedError extends Error {
   }
 }
 
+/** A conversion found a group's membership key held: a job or save of the organization is running. */
+class GroupMembershipKeysBusyError extends Error {
+  constructor() {
+    super('a membership key of the converted group or a group referencing it is held');
+  }
+}
+
+/**
+ * The (group, org) membership keys an org group save holds exclusively: the
+ * saved group's and those of the groups that reference it, whose members it
+ * also re-evaluates (#13917). Taken before the save's group row locks and
+ * before any export lock (see the module header).
+ */
+function orgGroupMembershipKeys(orgId: string, savedId: string, referencing: readonly ReferencingGroup[]) {
+  return [savedId, ...referencing.map((row) => row.id)].map((groupId) => ({ groupId, orgId }));
+}
+
 const groupChangedRefusal = () => refused(409, {
   error: 'This group was changed after you loaded it, so nothing was saved. Reload it and make your change again.',
   code: ERROR_CODES.GROUP_CHANGED,
@@ -500,10 +533,11 @@ async function answerSaveFailure<T>(
     return await save();
   } catch (error) {
     // A deadlock or serialization failure, here or while a referencing group
-    // was evaluated, or a group that started or stopped referencing the saved
-    // group during the save: the savepoint is rolled back and the save can be
-    // sent again.
-    const lockRace = LOCK_RACE_SQLSTATES.has(pgErrorCode(error) ?? '');
+    // was evaluated, a group that started or stopped referencing the saved
+    // group during the save, or (saved-filter conversion only) a membership
+    // key held by a running job or save: the savepoint is rolled back and the
+    // save can be sent again.
+    const lockRace = LOCK_RACE_SQLSTATES.has(pgErrorCode(error) ?? '') || error instanceof GroupMembershipKeysBusyError;
     if (lockRace || error instanceof ReferencingGroupsChangedError) {
       console.warn(lockRace
         ? '[groups] a group save lost a lock race; nothing was saved'
@@ -651,8 +685,12 @@ export async function applyOrgGroupUpdate(
     return options.groupVisible ? options.groupVisible({ siteId: lockedSites.get(id) ?? null }) : true;
   };
   const saved = await answerSaveFailure(group.orgId, () => withDbTransactionIfHeld(async () => {
+    // First, holding nothing: a save that may change members waits here for
+    // the re-evaluation jobs evaluating these groups, and keeps later jobs out
+    // until it commits (#13917).
+    if (membershipMayChange(plan)) await acquireGroupOrgMembershipLocks(orgGroupMembershipKeys(group.orgId, group.id, plan.referencing), 'exclusive');
     // With no referencing group and nothing to compare, the saved row's own
-    // UPDATE is the first lock. A save that may change whether a group is
+    // UPDATE is the first row lock. A save that may change whether a group is
     // reviewed reads it under the lock first.
     if (plan.referencing.length > 0 || watchReview) lockedSites = await lockSavedAndReferencingGroups(group.id, plan.referencing);
     const reviewBefore = watchReview ? await readReviewSnapshot(graph) : null;
@@ -690,6 +728,7 @@ export async function applyOrgGroupUpdate(
   // Registered once the save is final, so a refused save audits nothing.
   auditEndedAdmissions(saved.endedAdmissions, 'group_site_change');
   auditAppliedReviewChanges(saved.reviewChanges, options.review?.actor);
+  for (const change of saved.reviewChanges) schedulePeripheralReconcileForGroupStanding(change.groupId, 'group_review_changed');
 
   await Promise.all(saved.prunedDeviceIds.map((deviceId) =>
     schedulePeripheralPolicyDevice(deviceId, 'dynamic_membership_changed').catch((error) => {
@@ -812,7 +851,10 @@ export async function updateOrgDeviceGroup(
     review: checks.review,
   });
   if (!applied.ok) return applied;
-  return { ok: true, group: applied.group, deviceCount: await countMembers(group.id), addedDeviceIds: [] };
+  return {
+    ok: true, group: applied.group, deviceCount: await countMembers(group.id), addedDeviceIds: [],
+    reviewChanges: applied.reviewChanges.map(({ groupId, direction }) => ({ groupId, direction })),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -938,6 +980,13 @@ export async function createConvertedOrgDeviceGroup(input: ConvertedOrgGroupInpu
   const { filter, filterFieldsUsed, referencing } = checked.plan;
 
   return answerSaveFailure(input.orgId, () => withDbTransactionIfHeld(async (): Promise<ConvertedOrgGroupResult> => {
+    // The conversion job already holds its organization's row FOR SHARE, which
+    // an org merge waits for while it holds the export lock a re-evaluation
+    // job may be waiting on. So it never waits for a membership key: a held
+    // one makes the row busy, retried later (#13917).
+    if (!await tryAcquireGroupOrgMembershipLocksExclusive(orgGroupMembershipKeys(input.orgId, input.id, referencing))) {
+      throw new GroupMembershipKeysBusyError();
+    }
     await lockSavedAndReferencingGroups(input.id, referencing);
     const [group] = await db.insert(deviceGroups).values({
       id: input.id,
@@ -1105,6 +1154,7 @@ export async function updatePartnerDeviceGroup(
     return refused(404, { error: 'Group not found' });
   }
   auditAppliedReviewChanges(saved.reviewChanges, review?.actor);
+  for (const change of saved.reviewChanges) schedulePeripheralReconcileForGroupStanding(change.groupId, 'group_review_changed');
   if (rule.filter) requestPartnerGroupEvaluationAfterCommit(group.id, 'filter_updated');
   return { ok: true, group: updated, deviceCount: 0, addedDeviceIds: [] };
 }

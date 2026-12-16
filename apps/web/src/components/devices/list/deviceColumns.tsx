@@ -89,6 +89,8 @@ type ColumnSpec = Pick<ListColumn<DeviceRow>, 'cell' | 'card' | 'align' | 'expor
 
 const str = (v: string | null | undefined) => v ?? null;
 const bool = (v: boolean | null | undefined) => (typeof v === 'boolean' ? String(v) : null);
+/** CPU or RAM as the cell and the CSV give it: 0 for an online agent with no sample, blank when not online. */
+const liveMetric = (r: DeviceRow, v: number | null) => (r.class === 'agent' && r.status === 'online' ? (v ?? 0) : null);
 
 function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
   const { t } = env;
@@ -121,13 +123,13 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       label: t('devices:deviceList.tableColumns.cpu'),
       cell: (r) => metricCell(env, r, r.cpuPercent),
       card: 'field',
-      exportValue: (r) => r.cpuPercent,
+      exportValue: (r) => liveMetric(r, r.cpuPercent),
     },
     ram: {
       label: t('devices:deviceList.tableColumns.ram'),
       cell: (r) => metricCell(env, r, r.ramPercent),
       card: 'field',
-      exportValue: (r) => r.ramPercent,
+      exportValue: (r) => liveMetric(r, r.ramPercent),
     },
     power: {
       cell: (r) => powerCell(env, r),

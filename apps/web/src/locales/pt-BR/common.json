@@ -547,8 +547,8 @@
       "hasAll": "tem todos",
       "isEmpty": "está vazio",
       "isNotEmpty": "não está vazio",
-      "isNull": "está vazio",
-      "isNotNull": "não está vazio",
+      "isNull": "é nulo",
+      "isNotNull": "não é nulo",
       "before": "é anterior a",
       "after": "é posterior a",
       "between": "está entre",
@@ -568,6 +568,8 @@
       "hostnameExample": "ex.: srv-web-01",
       "softwareExample": "ex.: Chrome",
       "enterValue": "Digite um valor",
+      "selectValue": "Selecione um valor",
+      "unknownGroup": "Grupo desconhecido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",
@@ -603,6 +605,17 @@
         "skips_other": "{{features}} ignorarão este grupo.",
         "applies_one": "{{features}} continua valendo.",
         "applies_other": "{{features}} continuam valendo."
+      },
+      "admissions": {
+        "runsOn_one": "Executa em {{count}} dispositivo admitido.",
+        "runsOn_other": "Executa em {{count}} dispositivos admitidos.",
+        "runsOnNone": "Executa em 0 dispositivos até que membros sejam admitidos.",
+        "policyRunsOn_one": "Scripts e automações desta política executam em {{count}} dispositivo admitido.",
+        "policyRunsOn_other": "Scripts e automações desta política executam em {{count}} dispositivos admitidos.",
+        "policyRunsOnNone": "Scripts e automações desta política executam em 0 dispositivos até que membros sejam admitidos.",
+        "proposed_one": "{{count}} proposta não está admitida.",
+        "proposed_other": "{{count}} propostas não estão admitidas.",
+        "review": "Revisar"
       }
     }
   },
@@ -2282,9 +2295,8 @@
         "membersHeading": "Dispositivos afetados",
         "membersEmpty": "Nenhum dispositivo registrado para esta descoberta.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origem",
-          "lastSeen": "Visto por último"
+          "memberLastSeen": "Visto na descoberta pela última vez"
         },
         "runsHeading": "Histórico de remediação",
         "runsEmpty": "Nenhuma remediação foi executada para esta descoberta ainda.",
@@ -3077,7 +3089,8 @@
       "label": "Ordenar por",
       "none": "Ordem padrão",
       "optionAsc": "{{column}}, crescente",
-      "optionDesc": "{{column}}, decrescente"
+      "optionDesc": "{{column}}, decrescente",
+      "refused": "A lista não pode ser ordenada assim aqui, então é exibida na ordem padrão."
     },
     "preset": {
       "locked": "Este filtro faz parte da lista e não pode ser removido."

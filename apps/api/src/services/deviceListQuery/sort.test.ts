@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { DEVICE_LIST_SORT_KEYS, type DeviceListSortKey } from '@breeze/shared';
+import { DEVICE_LIST_CLASS_SORT_KEYS, DEVICE_LIST_SORT_KEYS, type DeviceListSortKey } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
@@ -45,6 +45,10 @@ describe('buildDeviceListOrder', () => {
         expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY', details: { path: ['sort', 'key'] } }),
       );
     }
+  });
+
+  it('accepts exactly the agent keys the shared list gives the web (it disables the other sort headers)', () => {
+    expect([...agentSortKeys()].sort()).toEqual([...DEVICE_LIST_CLASS_SORT_KEYS.agent].sort());
   });
 
   it('puts class then id last, in the sort direction', () => {
@@ -146,6 +150,16 @@ describe('buildDeviceListOrder', () => {
         expect(terms[0]).toBe(`list_proj_software.version_key ${dir.toUpperCase()} NULLS LAST`);
         expect(terms.at(-1)).toBe(`"devices"."id" ${dir.toUpperCase()}`);
         expect(dialect.sqlToQuery(order.lateralJoin!).sql).toContain('list_proj_software');
+      }
+    });
+
+    it('sorts by a key read over the matching devices from list_keys, ties by its id in the sort\'s direction', () => {
+      const keys = { 'patch.pending': { candidateKeys: sql`SELECT c.id, 1 AS sort_value FROM list_candidates c`, type: 'integer' } };
+      for (const [dir, word] of [['asc', 'ASC'], ['desc', 'DESC']] as const) {
+        const order = buildDeviceListOrder({ key: 'patch.pending', dir }, undefined, keys);
+        expect(render(order.orderBy)).toEqual([`list_keys.sort_value ${word} NULLS LAST`, `list_keys.id ${word}`]);
+        expect(order.lateralJoin).toBeUndefined();
+        expect(dialect.sqlToQuery(order.candidateKeys!).sql).toContain('list_candidates');
       }
     });
 

@@ -2,8 +2,9 @@
  * A reviewed device group's review list and a person's decisions about its
  * members (#13824, contract C6):
  *
- *  - `GET /groups/:id/admissions`: devices by admission state, with counts.
- *    `devices:read`, the group read access.
+ *  - `GET /groups/:id/admissions`: devices by admission state, with counts (a
+ *    partner-wide group: also per organization). `devices:read`, the group
+ *    read access.
  *  - `POST /groups/:id/admissions`: admit, dismiss, remove, undismiss or keep
  *    up to 1,000 devices the person saw, at the group revision they saw.
  *    A person in an interactive session only (API keys, MCP clients, AI agents
@@ -15,8 +16,13 @@
  *    answered per id; the decisions and their audit rows commit together
  *    (`services/groupAdmissions.ts`).
  *
- * Partner-wide groups are reviewed in a later wave: both routes answer them
- * as read-only here.
+ * A partner-wide group (#13824 A4a, spec §8 ruling 3) is reviewed by the
+ * partner's operators: its review list is read in a partner session of its
+ * partner (or system scope), over the organizations the caller can see, and
+ * only an operator with access to every organization of the partner
+ * (`canManagePartnerWidePolicies`) decides, for devices of any of them. An
+ * organization user who can see the group (it belongs to the organization's
+ * partner) gets 403 on both routes.
  *
  * Mounted by `routes/groups.ts` behind its `authMiddleware`.
  */
@@ -33,16 +39,12 @@ import {
 import { requireInteractiveSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { zValidator } from '../lib/validation';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
-import { canReadGroup } from '../services/deviceGroupReadAccess';
-import { groupSiteAllowed } from '../services/groupSiteAccess';
-import { PARTNER_GROUP_READ_ONLY_BODY } from '../services/deviceGroupOwnership';
+import { resolveAdmissionGroup } from '../services/groupAdmissionAccess';
 import {
   decideGroupAdmissions,
   groupNotReviewedRefusal,
   isReviewableGroup,
   listGroupAdmissions,
-  readAdmissionGroup,
-  type AdmissionGroup,
 } from '../services/groupAdmissions';
 
 export const groupsAdmissionsRoutes = new Hono();
@@ -73,27 +75,12 @@ export const admissionListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
-type ResolvedGroup =
-  | { ok: true; group: AdmissionGroup; revision: number }
-  | { ok: false; response: Response };
-
-/**
- * The group, as the group routes resolve it: unknown and unreadable ids answer
- * the same 404, a site-bound group outside the caller's sites 403, and a
- * partner-wide group is read-only here.
- */
-async function resolveGroup(c: Context, id: string): Promise<ResolvedGroup> {
+/** The group for this request (`resolveAdmissionGroup`), or its refusal as a response. */
+async function resolveGroup(c: Context, id: string, purpose: 'read' | 'decide') {
   const auth = c.get('auth') as AuthContext;
   const perms = c.get('permissions') as UserPermissions | undefined;
-  const row = await readAdmissionGroup(id);
-  if (!row || !(await canReadGroup(row, auth))) return { ok: false, response: c.json({ error: 'Group not found' }, 404) };
-  if (!groupSiteAllowed(row, perms)) return { ok: false, response: c.json({ error: 'Access to this site denied' }, 403) };
-  if (row.orgId === null) return { ok: false, response: c.json(PARTNER_GROUP_READ_ONLY_BODY, 400) };
-  return {
-    ok: true,
-    revision: row.filterRevision,
-    group: { id: row.id, orgId: row.orgId, siteId: row.siteId, name: row.name, type: row.type, filterConditions: row.filterConditions },
-  };
+  const resolved = await resolveAdmissionGroup(auth, perms, id, purpose);
+  return resolved.ok ? resolved : { ok: false as const, response: c.json({ error: resolved.error }, resolved.status) };
 }
 
 // GET /:id/admissions - the review list
@@ -107,7 +94,7 @@ groupsAdmissionsRoutes.get(
     const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
     const query = c.req.valid('query');
-    const resolved = await resolveGroup(c, id);
+    const resolved = await resolveGroup(c, id, 'read');
     if (!resolved.ok) return resolved.response;
     if (!(await isReviewableGroup(resolved.group.id))) {
       const refusal = groupNotReviewedRefusal();
@@ -135,7 +122,7 @@ groupsAdmissionsRoutes.post(
     const perms = c.get('permissions') as UserPermissions | undefined;
     const { id } = c.req.valid('param');
     const input = c.req.valid('json');
-    const resolved = await resolveGroup(c, id);
+    const resolved = await resolveGroup(c, id, 'decide');
     if (!resolved.ok) return resolved.response;
 
     const decided = await decideGroupAdmissions(resolved.group, input, {

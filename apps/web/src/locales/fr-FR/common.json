@@ -547,8 +547,8 @@
       "hasAll": "a tout",
       "isEmpty": "est vide",
       "isNotEmpty": "n’est pas vide",
-      "isNull": "est vide",
-      "isNotNull": "n’est pas vide",
+      "isNull": "est nul",
+      "isNotNull": "n’est pas nul",
       "before": "est avant",
       "after": "est après",
       "between": "est entre",
@@ -568,6 +568,8 @@
       "hostnameExample": "Par exemple, SRV-Web-01",
       "softwareExample": "par exemple, Chrome",
       "enterValue": "Saisir la valeur",
+      "selectValue": "Sélectionner une valeur",
+      "unknownGroup": "Groupe inconnu",
       "units": {
         "minutes": "minutes",
         "hours": "Horaires",
@@ -603,6 +605,17 @@
         "skips_other": "{{features}} ignoreront ce groupe.",
         "applies_one": "{{features}} s'applique toujours.",
         "applies_other": "{{features}} s'appliquent toujours."
+      },
+      "admissions": {
+        "runsOn_one": "S'exécute sur {{count}} appareil admis.",
+        "runsOn_other": "S'exécute sur {{count}} appareils admis.",
+        "runsOnNone": "S'exécute sur 0 appareil tant que des membres ne sont pas admis.",
+        "policyRunsOn_one": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareil admis.",
+        "policyRunsOn_other": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareils admis.",
+        "policyRunsOnNone": "Les scripts et automatisations de cette stratégie s'exécutent sur 0 appareil tant que des membres ne sont pas admis.",
+        "proposed_one": "{{count}} proposition n'est pas admise.",
+        "proposed_other": "{{count}} propositions ne sont pas admises.",
+        "review": "Examiner"
       }
     }
   },
@@ -2282,9 +2295,8 @@
         "membersHeading": "Appareils concernés",
         "membersEmpty": "Aucun appareil n'est enregistré pour ce constat.",
         "table": {
-          "device": "Appareil",
           "source": "Origine",
-          "lastSeen": "Dernière détection"
+          "memberLastSeen": "Dernière détection dans le constat"
         },
         "runsHeading": "Historique des remédiations",
         "runsEmpty": "Aucune remédiation n'a encore été exécutée pour ce constat.",
@@ -3077,7 +3089,8 @@
       "label": "Trier par",
       "none": "Ordre par défaut",
       "optionAsc": "{{column}}, croissant",
-      "optionDesc": "{{column}}, décroissant"
+      "optionDesc": "{{column}}, décroissant",
+      "refused": "La liste ne peut pas être triée ainsi ici. Elle est affichée dans son ordre par défaut."
     },
     "preset": {
       "locked": "Ce filtre fait partie de la liste et ne peut pas être retiré."

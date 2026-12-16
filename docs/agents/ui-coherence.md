@@ -239,6 +239,8 @@ this table decides the English noun it translates.
 | **Network changes** | the Discovery tab listing detected network changes | Changes, for the Discovery tab | |
 | **Action approvals** | the `/approvals` page for AI actions and other high-impact requests | Approvals, as the page name | Patch approvals live on Patches and ticket approvals on tickets. The sidebar badge keeps "Pending approvals". |
 | **Knowledge connector** | the extension that indexes files and email for Wisp | Wisp knowledge connector | "Wisp" names the engine only. Its flag names (`BREEZE_WORKSPACE_ENABLED`, `BREEZE_WISP_CONNECTOR_ENABLED`) are unchanged. |
+| **Admitted** | a device a person accepted into a reviewed device group: jobs on the group run on it | approved, allowed, trusted | A reviewed group's rule uses a value the device reports itself, so its matches run nothing until admitted. The review list is the Devices list filtered to the group. |
+| **Proposal** | a device a reviewed group's rule matches that no person has decided on yet | candidate, pending member | "Proposed for removal" is an admitted device the rule no longer matches; it keeps running until removed. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
 | **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
@@ -296,7 +298,7 @@ reading `main` at 607be48c40, not from a browser, unless it says otherwise.
 |---|---|---|---|
 | S1 | reach another customer's device from any page in one search, without touching the organization switcher | 10, 11 | Passes since v0.130.0 (#11803) |
 | S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Policies and devices only (#13114) |
-| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Fails: the device list there is read-only (#13115) |
+| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Partly: the application drawer is the shared device list (selection, bulk bar, row menu, Open in Devices; Deploy software on the selection). Running a script or removing the application from the drawer is not there yet (script runs need the Devices page's dialogs; removal ships with #8959). Not rerun in a browser yet (O3). |
 | S4 | filter devices to "has application X at version Y, on Windows", run a script on the result, and save the filter as a group from that page | 5, 6, 8 | Partly. The bulk run exists on the Devices list. Saving gives a "saved view" that nothing can target; the link to create a group does not carry the filter (#13117). |
 | S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly. An assignment takes a dynamic group, also a partner-wide one. Because the rule uses installed software, the group is accepted for patching, monitors and backup and refused for software policy, automation, remote access and maintenance (#9900). |
 | S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Fails: the dashboard is a fixed layout (#13117, #6721) |

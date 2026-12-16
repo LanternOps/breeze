@@ -26,6 +26,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import {
   DEVICE_LIST_PROJECTION_SORT_KEYS,
   HARDWARE_HEALTH_RANK,
+  type DeviceListAgentSortKey,
   type DeviceListSortDir,
   type DeviceListSortKey,
 } from '@breeze/shared';
@@ -33,7 +34,6 @@ import {
   deviceCustomFieldValues,
   deviceHardware,
   deviceHardwareHealth,
-  deviceMetrics,
   deviceNetwork,
   deviceReliability,
   devices,
@@ -42,8 +42,11 @@ import {
   sites,
 } from '../../db/schema';
 import { jsTrimSql, softwareVersionKeySql } from '../filterEngine';
+import { listKeyId, listKeyValue } from './candidates';
 import { getCustomFieldKey } from '../filterFieldCatalog';
+import { latestSampleSelect } from '../metricsStore';
 import { invalidListQuery } from './errors';
+import type { CompiledProjectionSortKey } from './projections/compile';
 
 /** The alias of the lateral join a `custom.<key>` sort adds to the page statement. */
 export const CUSTOM_SORT_ALIAS = 'list_sort_custom';
@@ -77,11 +80,9 @@ function rankCase(expr: SQL, ranks: Record<string, number>): SQL {
 }
 
 /** The latest sample of one metric column, only while the device is online (the cell shows a dash otherwise). */
-function onlineLatestMetric(column: typeof deviceMetrics.cpuPercent | typeof deviceMetrics.ramPercent): SQL {
+function onlineLatestMetric(metric: 'cpuPercent' | 'ramPercent'): SQL {
   return sql`(CASE WHEN ${devices.status} = 'online' THEN (
-    SELECT ${column} FROM ${deviceMetrics}
-     WHERE ${deviceMetrics.deviceId} = ${devices.id}
-     ORDER BY ${deviceMetrics.timestamp} DESC LIMIT 1) END)`;
+    ${latestSampleSelect(devices.id, [metric])}) END)`;
 }
 
 /**
@@ -112,10 +113,12 @@ export const nameExpr = (): SQL => naturalName(sql`coalesce(nullif(${devices.dis
 
 /**
  * Agent-device sort expressions. `null` means the value is the same for every
- * agent row (the order falls to the tie-breakers). A key absent here is not
- * valid for agent rows (network and manual columns, W3a1).
+ * agent row (the order falls to the tie-breakers). Typed by the shared
+ * `DeviceListAgentSortKey`, so the keys here are exactly the ones the web
+ * offers as sortable on an agent page; a key absent here (the asset-only
+ * columns) is not valid for agent rows.
  */
-function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
+function buildAgentSort(): Record<DeviceListAgentSortKey, SQL | null> {
   return {
   hostname: nameExpr(),
   class: null,
@@ -129,8 +132,8 @@ function buildAgentSort(): Partial<Record<DeviceListSortKey, SQL | null>> {
   isHeadless: sql`(CASE WHEN ${devices.isHeadless} THEN 1 ELSE 0 END)`,
   status: rankCase(sql`${devices.status}::text`, STATUS_RANK),
   pendingReboot: sql`(CASE WHEN ${devices.pendingReboot} THEN 1 END)`,
-  cpu: onlineLatestMetric(deviceMetrics.cpuPercent),
-  ram: onlineLatestMetric(deviceMetrics.ramPercent),
+  cpu: onlineLatestMetric('cpuPercent'),
+  ram: onlineLatestMetric('ramPercent'),
   power: sql`(CASE WHEN ${devices.batteryStatus}->>'present' = 'true'
                     AND jsonb_typeof(${devices.batteryStatus}->'percent') = 'number'
                THEN (${devices.batteryStatus}->>'percent')::numeric END)`,
@@ -174,6 +177,12 @@ export interface DeviceListOrder {
   orderBy: SQL[];
   /** A `LEFT JOIN LATERAL ... ON true` the page statement adds, when the sort needs one. */
   lateralJoin?: SQL;
+  /**
+   * The statement that reads the sort value over the matching devices
+   * (`candidates.ts`). When set, `orderBy` reads `list_keys` and the page is
+   * cut from it, not from `devices`.
+   */
+  candidateKeys?: SQL;
 }
 
 export interface DeviceListTieBreak {
@@ -184,8 +193,8 @@ export interface DeviceListTieBreak {
 
 const direction = (dir: DeviceListSortDir): SQL => sql.raw(dir === 'desc' ? 'DESC NULLS LAST' : 'ASC NULLS LAST');
 
-/** A sort key of a projection the request includes, with the join its value reads. */
-export type DeviceListProjectionSortKeys = Readonly<Record<string, { expr: SQL; lateralJoin: SQL }>>;
+/** A sort key of a projection the request includes, with what its value reads. */
+export type DeviceListProjectionSortKeys = Readonly<Record<string, CompiledProjectionSortKey>>;
 
 /**
  * The ORDER BY terms. With no sort, the natural order (display name, else
@@ -199,14 +208,18 @@ export function buildDeviceListOrder(
   projectionKeys: DeviceListProjectionSortKeys = {},
 ): DeviceListOrder {
   const dir = sort?.dir ?? 'asc';
-  const ties = [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
-    sql`${tieBreak.id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
+  const tiesOn = (id: SQL): SQL[] => [...(tieBreak.cls ? [sql`${tieBreak.cls} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`] : []),
+    sql`${id} ${sql.raw(dir === 'desc' ? 'DESC' : 'ASC')}`];
+  const ties = tiesOn(tieBreak.id);
 
   if (!sort) return { orderBy: [sql`${nameExpr()} ASC NULLS LAST`, ...ties] };
 
   if (Object.prototype.hasOwnProperty.call(projectionKeys, sort.key)) {
-    const { expr, lateralJoin } = projectionKeys[sort.key]!;
-    return { lateralJoin, orderBy: [sql`${expr} ${direction(sort.dir)}`, ...ties] };
+    const key = projectionKeys[sort.key]!;
+    if (key.candidateKeys) {
+      return { candidateKeys: key.candidateKeys, orderBy: [sql`${listKeyValue()} ${direction(sort.dir)}`, ...tiesOn(listKeyId())] };
+    }
+    return { lateralJoin: key.lateralJoin, orderBy: [sql`${key.expr} ${direction(sort.dir)}`, ...ties] };
   }
   if ((DEVICE_LIST_PROJECTION_SORT_KEYS as readonly string[]).includes(sort.key)) {
     throw invalidListQuery(`Sort key ${sort.key} needs its projection in include`, ['sort', 'key']);

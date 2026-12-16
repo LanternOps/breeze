@@ -374,6 +374,9 @@ export const configPolicyPatchSettings = pgTable('config_policy_patch_settings',
   rebootPromptTitle: varchar('reboot_prompt_title', { length: 100 }),
   rebootPromptBody: varchar('reboot_prompt_body', { length: 500 }),
   rebootPromptButton: varchar('reboot_prompt_button', { length: 40 }),
+  // #12321: suspend BitLocker on the system drive just before every restart
+  // Breeze sends to a supported Windows agent (services/restartBitLocker.ts).
+  rebootSuspendBitLocker: boolean('reboot_suspend_bitlocker').notNull().default(false),
   // #1872: when true, the Windows agent suppresses the native Windows Update
   // automatic-install channel (NoAutoUpdate=1) so patches flow only through
   // Breeze. Breeze's own WUA-driven installs are unaffected.

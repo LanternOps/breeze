@@ -1729,7 +1729,10 @@
     "restricting": {
       "line_one": "Applies as a restriction on {{count}} device",
       "line_other": "Applies as a restriction on {{count}} devices",
-      "detail": "It reaches them through {{groups}}, which matches on details the device reports about itself, so here it can only make settings stricter: each device gets the stricter value of this policy and the one that otherwise applies."
+      "detail": "It reaches them through {{groups}}, which matches on details the device reports about itself, so here it can only make settings stricter: each device gets the stricter value of this policy and the one that otherwise applies.",
+      "peripheralDetail": "It reaches them through {{groups}}, which they are members of but do not run in, so there it applies only to the device classes where it is at least as strict as the rule they otherwise get.",
+      "awaitingAdmission_one": "{{count}} of them is not admitted to the group yet; it applies to that device in full once it is.",
+      "awaitingAdmission_other": "{{count}} of them are not admitted to the group yet; it applies to those devices in full once they are."
     },
     "copyPolicy": {
       "action": "Copy",

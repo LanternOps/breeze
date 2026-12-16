@@ -27,7 +27,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { flowDocumentV1Schema } from '@breeze/shared';
+import { flowDocumentSchema, flowTriggersOf } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { flowVersions } from '../../db/schema/flowRuns';
 import { flows } from '../../db/schema/flows';
@@ -131,9 +131,9 @@ export async function startToolRun(
   if (!live.flow || !live.publication) return { ok: false, error: 'not_enabled' };
   const { flow, publication } = live;
   if (publication.id !== d.publicationId || flow.enabledPublicationSeq !== d.publicationSeq) return { ok: false, error: 'flow_tool_changed' };
-  const parsedDoc = flowDocumentV1Schema.safeParse(publication.definition);
+  const parsedDoc = flowDocumentSchema.safeParse(publication.definition);
   const pins = parsePins(publication.stepPins);
-  if (!parsedDoc.success || !pins || parsedDoc.data.trigger.type !== 'manual') return { ok: false, error: 'not_enabled' };
+  if (!parsedDoc.success || !pins || flowTriggersOf(parsedDoc.data).length > 0) return { ok: false, error: 'not_enabled' };
   const doc = parsedDoc.data;
   // 2b. The tier the surface gated on must still hold: the live part of the
   // invocation tier (a tenant tool's tier, a core tool's classification) can

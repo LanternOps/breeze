@@ -374,6 +374,7 @@ export const devices = pgTable('devices', {
   // last probe got no answer: a null beat never keeps a stored positive value.
   backupHypervCheckpointProtocolVersion: integer('backup_hyperv_checkpoint_protocol_version'),
   backupSeedProtocolVersion: integer('backup_seed_protocol_version'),
+  backupManifestProtocolVersion: integer('backup_manifest_protocol_version'),
   rollbackComponentVersions: jsonb('rollback_component_versions').$type<Record<string, string> | null>(),
   // Agent-reported build edition + migration-needed flag (heartbeat telemetry).
   // Non-sensitive; drives the self-hosted migration banner. Written unconditionally
@@ -962,7 +963,14 @@ export const deviceCommands = pgTable('device_commands', {
   // trigger on EVERY insert (a value written here is overwritten) and
   // immutable after. NULL only on rows from before the trigger, and a NULL
   // counts as incarnation 1. See services/commandIncarnation.ts.
-  deviceIncarnation: integer('device_incarnation')
+  deviceIncarnation: integer('device_incarnation'),
+  // #13202 -- server-only marker: the server's restart decision
+  // (services/restartBitLocker.ts) put the BitLocker-suspend key on this row's
+  // payload. Set only through queueCommand's `bitlockerSuspend` option and the
+  // mobile quick action; a row carrying the key without it is cancelled at
+  // claim (services/restartSuspendFence.ts). See
+  // 2027-02-19-180000-device-commands-bitlocker-suspend.sql.
+  bitlockerSuspend: boolean('bitlocker_suspend').notNull().default(false)
 }, (table) => ({
   // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
   // terminal-age scan, and its keep-newest-per-reader probe

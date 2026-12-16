@@ -209,6 +209,24 @@ export function admittedMembersPredicate(groupId: string, orgId: string): SQL {
 }
 
 /**
+ * A scalar on `devices` (correlated: the surrounding statement selects from
+ * `devices`): the jsonb array of groups the device holds an `admitted` row in
+ * effect for. For a caller that loads a device's groups in its own statement
+ * (the device hierarchy the agent heartbeat loads).
+ */
+export function admittedGroupIdsOfDeviceAggregate(): SQL {
+  return sql`coalesce((
+    select jsonb_agg(${deviceGroupAdmissions.groupId})
+    from ${deviceGroupAdmissions}
+    inner join ${deviceGroups} on ${deviceGroups.id} = ${deviceGroupAdmissions.groupId}
+    inner join ${organizations} on ${organizations.id} = ${devices.orgId}
+    where ${deviceGroupAdmissions.deviceId} = ${devices.id}
+      and ${deviceGroupAdmissions.orgId} = ${devices.orgId}
+      and ${admissionInEffect()}
+  ), '[]'::jsonb)`;
+}
+
+/**
  * Per group, the stored members with no `admitted` row: the rule's proposals.
  *
  * Written as EXCEPT, not as NOT EXISTS: on a table with no statistics yet the

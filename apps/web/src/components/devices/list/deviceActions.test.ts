@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_BULK_ACTIONS,
-  type DeviceBulkActionId,
+  DEVICE_PAGE_BULK_ACTION_IDS,
+  DEVICE_STANDARD_BULK_ACTION_IDS,
   type DeviceListQuery,
   type PermissionAction,
   type PermissionResource,
@@ -17,6 +18,10 @@ import {
 } from '../bulkActionGating';
 import {
   DEVICE_ACTION_IDS,
+  DEVICE_ACTION_ICONS,
+  deviceMenuEntries,
+  deviceLiveSessionReason,
+  deviceMenuFacts,
   DEVICE_ACTION_PERMISSIONS,
   DEVICE_RECORD_ACTION_IDS,
   buildDeviceActions,
@@ -38,8 +43,8 @@ vi.mock('../../shared/Toast', () => ({ showToast: nav.showToast }));
 
 const t = i18n.getFixedT('en', 'devices');
 
-const BULK_IDS = Object.keys(DEVICE_BULK_ACTIONS) as DeviceBulkActionId[];
-const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat'] as const;
+const BULK_IDS = DEVICE_STANDARD_BULK_ACTION_IDS;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat', 'terminal', 'edit-details'] as const;
 
 function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
   const cls = overrides.class ?? 'agent';
@@ -126,7 +131,17 @@ function action(id: DeviceActionId, actions = build()): DeviceAction {
 }
 
 describe('device action registry', () => {
-  it('has one action per bulk action id plus Connect, View, Edit and Start chat', () => {
+  it('never offers a page-only bulk action (patch scan and install), even given a handler', () => {
+    const handlers = { ...handlersFor(DEVICE_ACTION_IDS) } as Record<string, DeviceActionHandler>;
+    for (const id of DEVICE_PAGE_BULK_ACTION_IDS) handlers[id] = vi.fn(async () => {});
+    const ids = build({ handlers }).map((a) => a.id);
+    for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {
+      expect(ids, id).not.toContain(id);
+      expect(DEVICE_ACTION_IDS as readonly string[], id).not.toContain(id);
+    }
+  });
+
+  it('has one action per bulk action id plus each individual action', () => {
     const ids = build().map((a) => a.id).sort();
     expect(ids).toEqual([...BULK_IDS, ...ROW_ONLY_IDS].sort());
     expect([...DEVICE_ACTION_IDS].sort()).toEqual(ids);
@@ -145,7 +160,7 @@ describe('device action registry', () => {
   it('limits row-only actions to one target and never offers them on "all matching"', () => {
     for (const id of ROW_ONLY_IDS) {
       const a = action(id);
-      expect(a.surfaces).toEqual(['row']);
+      expect(a.surfaces).toEqual(id === 'start-chat' || id === 'edit-details' ? ['row', 'record'] : ['row']);
       expect(a.maxTargets).toBe(1);
       expect(a.matching).toBe(false);
     }
@@ -210,7 +225,9 @@ describe('appliesTo', () => {
   it('limits agent actions to agent rows, with the agent-only reason', () => {
     for (const id of BULK_IDS.filter((x) => x !== 'delete-manual')) {
       const a = action(id);
-      const okRow = row({ status: id === 'restore' || id === 'permanent-delete' ? 'decommissioned' : 'online' });
+      const okRow = row({
+        status: id === 'restore' || id === 'permanent-delete' ? 'decommissioned' : id === 'maintenance-off' ? 'maintenance' : id === 'wake' ? 'offline' : 'online',
+      });
       expect({ id, ok: a.appliesTo(okRow) }).toEqual({ id, ok: true });
       expect({ id, network: a.appliesTo(row({ class: 'network' })) }).toEqual({ id, network: { reason: agentOnly } });
       expect({ id, manual: a.appliesTo(row({ class: 'manual' })) }).toEqual({ id, manual: { reason: agentOnly } });
@@ -247,7 +264,7 @@ describe('appliesTo', () => {
   });
 
   it('leaves ungated actions available for removed agents', () => {
-    for (const id of ['wake', 'maintenance-on', 'maintenance-off', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
+    for (const id of ['wake', 'maintenance-on', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
       expect({ id, r: action(id).appliesTo(row({ status: 'decommissioned' })) }).toEqual({ id, r: true });
     }
   });
@@ -284,9 +301,17 @@ describe('row menus', () => {
     expect(ids.indexOf('start-chat')).toBe(ids.indexOf('run-script') + 1);
   });
 
+  it('lists Remote Terminal first, Edit details after Start chat, and the removals last (#14030)', () => {
+    const ids = build()
+      .filter(a => a.surfaces.includes('row') && !a.primary && a.visibleFor?.(row()) !== false)
+      .map(a => a.id);
+    expect(ids.slice(0, 4)).toEqual(['terminal', 'run-script', 'start-chat', 'edit-details']);
+    expect(ids[ids.length - 1]).toBe('decommission');
+  });
+
   it('offers Start chat only on active agent rows with a handler', () => {
     const chat = action('start-chat');
-    expect(chat.surfaces).toEqual(['row']);
+    expect(chat.surfaces).toEqual(['row', 'record']);
     expect(chat.visibleFor?.(row())).toBe(true);
     expect(chat.visibleFor?.(row({ status: 'offline' }))).toBe(true);
     expect(chat.visibleFor?.(row({ status: 'decommissioned' }))).toBe(false);
@@ -334,7 +359,7 @@ describe('row menus', () => {
   it('does not hide bulk eligibility behind visibleFor', () => {
     // visibleFor is for row menus only; the bulk bar counts through appliesTo.
     expect(action('maintenance-on').appliesTo(row({ status: 'maintenance' }))).toBe(true);
-    expect(action('wake').appliesTo(row({ status: 'online' }))).toBe(true);
+    expect(action('wake').appliesTo(row({ status: 'offline' }))).toBe(true);
   });
 });
 
@@ -345,6 +370,8 @@ describe('permissions', () => {
     ['reboot-safe-mode', 'devices:execute'],
     ['shutdown', 'devices:execute'],
     ['lock', 'devices:execute'],
+    ['terminal', 'remote:access'],
+    ['edit-details', 'devices:write'],
     ['start-chat', 'endpoint_messages:send'],
     ['send-message', 'endpoint_messages:send'],
     ['run-script', 'scripts:execute'],
@@ -512,6 +539,22 @@ describe('deviceActionFor', () => {
   });
 });
 
+describe('individual menus', () => {
+  it('provides icons and applies the same live session gate to legacy devices', () => {
+    expect(Object.keys(DEVICE_ACTION_ICONS).sort()).toEqual([...DEVICE_ACTION_IDS].sort());
+    const facts = deviceMenuFacts({ status: 'offline', orgId: 'org', siteId: 'site' });
+    expect(facts).toMatchObject({ class: 'agent', decommissioned: false });
+    const actions = buildDeviceActions({ t, can: allowAll, handlers: handlersFor(DEVICE_ACTION_IDS), messagingEnabled: true });
+    const menu = deviceMenuEntries(actions, facts, 'row');
+    expect(menu[0]).toMatchObject({ id: 'terminal', icon: DEVICE_ACTION_ICONS.terminal,
+      disabledReason: deviceLiveSessionReason('offline', t) });
+    expect(menu.map(a => a.id)).not.toContain('wake');
+    expect(menu.at(-1)).toMatchObject({ id: 'decommission', group: 'removal', tone: 'destructive' });
+    expect(deviceMenuEntries(actions, { ...facts, wakeAvailability: { show: true } }, 'row').map(a => a.id))
+      .toEqual(['terminal', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site', 'maintenance-on', 'decommission']);
+  });
+});
+
 describe('record surface', () => {
   it('offers exactly the actions the device record page reads on the record surface', () => {
     const onRecord = build().filter((a) => a.surfaces.includes('record')).map((a) => a.id).sort();
@@ -579,5 +622,50 @@ describe('deviceSelectionBlock', () => {
     expect(deviceSelectionBlock(action('compare'), facts(Array.from({ length: 5 }, (_, i) => ({ id: `d${i}` }))))).toBe('overCap');
     expect(deviceSelectionBlock(action('link-vm-host'), facts([{}]))).toBe('belowMin');
     expect(deviceSelectionBlock(action('link-multiboot'), facts(Array.from({ length: 11 }, (_, i) => ({ id: `d${i}` }))))).toBe('overCap');
+  });
+});
+
+describe('bulk bar placement', () => {
+  const bulkIds = () => build().filter((a) => a.surfaces.includes('bulk')).map((a) => a.id);
+
+  it('puts Run script, Add to group and Move to site inline (the first three)', () => {
+    expect(bulkIds().slice(0, 3)).toEqual(['run-script', 'add-to-group', 'move-site']);
+  });
+
+  it('keeps power actions out of the inline slots and groups destructive ones last', () => {
+    const actions = build().filter((a) => a.surfaces.includes('bulk'));
+    const ids = actions.map((a) => a.id);
+    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'wake', 'lock', 'maintenance-on', 'maintenance-off', 'decommission'] as const) {
+      expect(ids.indexOf(id)).toBeGreaterThanOrEqual(3);
+    }
+    const firstDestructive = actions.findIndex((a) => a.confirm === 'destructive');
+    expect(actions.slice(firstDestructive).every((a) => a.confirm === 'destructive')).toBe(true);
+    expect(ids.indexOf('decommission')).toBeGreaterThan(ids.indexOf('wake'));
+  });
+
+  it('keeps every confirm dialog', () => {
+    const a = byId(build());
+    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'lock', 'decommission', 'permanent-delete'] as const) {
+      expect(a.get(id)?.confirm).toBe('destructive');
+    }
+  });
+});
+
+describe('status skips for Wake and Disable maintenance', () => {
+  it('counts an online device as skipped for Wake', () => {
+    const wake = action('wake');
+    expect(wake.appliesTo(row({ status: 'online' }))).toEqual({ reason: t('deviceListV2.actions.reasons.alreadyOnline') });
+    expect(wake.appliesToFacts?.(deviceRowFacts(row({ status: 'online' })))).toEqual({
+      reason: t('deviceListV2.actions.reasons.alreadyOnline'),
+    });
+    expect(wake.appliesTo(row({ status: 'offline' }))).toBe(true);
+  });
+
+  it('counts a device outside maintenance as skipped for Disable maintenance', () => {
+    const off = action('maintenance-off');
+    for (const status of ['online', 'offline'] as const) {
+      expect(off.appliesTo(row({ status }))).toEqual({ reason: t('deviceListV2.actions.reasons.notInMaintenance') });
+    }
+    expect(off.appliesTo(row({ status: 'maintenance' }))).toBe(true);
   });
 });

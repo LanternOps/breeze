@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -9,7 +11,47 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/flashguard"
 	"github.com/breeze-rmm/agent/internal/procspawn"
+	"github.com/breeze-rmm/agent/internal/restartsuspend"
 )
+
+// SuspendBitLockerKey is the payload key with which the server asks for
+// BitLocker to be suspended before a restart (#12321). It is read at the top
+// level of the payload only, by this exact name; the API refuses it from any
+// client, so only the server's own restart rules can send it.
+const SuspendBitLockerKey = "suspendBitLocker"
+
+// errSuspendWithDelay: a suspension is never combined with a countdown, so the
+// drive is never unprotected while the restart is still minutes away.
+var errSuspendWithDelay = errors.New("suspendBitLocker cannot be combined with a delay")
+
+// suspendBeforeRestart runs the BitLocker restart step when the payload asks
+// for it. A nil ticket with a nil error means the payload did not ask. The
+// caller must finish a non-nil ticket: Issued after the OS accepted the
+// restart, Failed otherwise.
+func suspendBeforeRestart(commandID, source string, payload map[string]any, delayMinutes int) (*restartsuspend.Ticket, *restartsuspend.Event, error) {
+	want, err := ParsePayloadTrue(payload, SuspendBitLockerKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !want {
+		return nil, nil, nil
+	}
+	if delayMinutes > 0 {
+		return nil, nil, errSuspendWithDelay
+	}
+	ticket, ev, err := restartsuspend.Default().BeforeRestart(context.Background(), commandID, source, 0)
+	if err != nil {
+		return nil, &ev, err
+	}
+	return ticket, &ev, nil
+}
+
+func withBitLocker(result map[string]any, ev *restartsuspend.Event) map[string]any {
+	if ev != nil {
+		result["bitLocker"] = map[string]any{"outcome": ev.Outcome, "operation": ev.Operation}
+	}
+	return result
+}
 
 // runShutdownCommand is the OS invocation, a seam so a test never runs a real
 // shutdown.
@@ -55,7 +97,11 @@ func ShutdownDelayMinutes(payload map[string]any) (int, error) {
 
 // Reboot schedules a system reboot after the requested delay.
 // The `delay` payload is in MINUTES on every platform; maximum 1440 (24 hours).
-func Reboot(payload map[string]any) CommandResult {
+func Reboot(payload map[string]any) CommandResult { return RebootAs("", payload) }
+
+// RebootAs is Reboot for the command commandID, which owns any BitLocker
+// suspension the payload asks for.
+func RebootAs(commandID string, payload map[string]any) CommandResult {
 	startTime := time.Now()
 	delay, err := ShutdownDelayMinutes(payload)
 	if err != nil {
@@ -73,9 +119,15 @@ func Reboot(payload map[string]any) CommandResult {
 		return NewErrorResult(err, time.Since(startTime).Milliseconds())
 	}
 
+	ticket, ev, err := suspendBeforeRestart(commandID, CmdReboot, payload, delay)
+	if err != nil {
+		return NewErrorResult(fmt.Errorf("restart refused: %w", err), time.Since(startTime).Milliseconds())
+	}
 	if err := runShutdownCommand(cmd); err != nil {
+		ticket.Failed(context.Background())
 		return NewErrorResult(fmt.Errorf("failed to reboot: %w", err), time.Since(startTime).Milliseconds())
 	}
+	ticket.Issued()
 	flashguard.Default().NoteCountdown(time.Duration(delay) * time.Minute)
 
 	result := map[string]any{
@@ -83,7 +135,7 @@ func Reboot(payload map[string]any) CommandResult {
 		"delay":   delay,
 	}
 
-	return NewSuccessResult(result, time.Since(startTime).Milliseconds())
+	return NewSuccessResult(withBitLocker(result, ev), time.Since(startTime).Milliseconds())
 }
 
 // ForceRebootArgv is the exact argv ForceReboot runs on goos: an immediate
@@ -94,13 +146,18 @@ func ForceRebootArgv(goos string) (string, []string, error) {
 
 // ForceReboot reboots immediately, force-closing running apps (#8729). It takes
 // no delay: "Force reboot now" is immediate by definition, and a delayed
-// Windows reboot already implies /f. The payload is ignored.
+// Windows reboot already implies /f. The payload carries only the optional
+// BitLocker suspend request (#12321).
 //
 // Force closes applications, not firmware installs: during a flash this waits
 // for the section to end rather than being refused, because the operator asked
 // for a reboot and should get one. The wait is bounded by flashguard.MaxTTL;
 // running out returns a refusal and does not reboot.
-func ForceReboot(_ map[string]any) CommandResult {
+func ForceReboot(payload map[string]any) CommandResult { return ForceRebootAs("", payload) }
+
+// ForceRebootAs is ForceReboot for the command commandID. The payload is read
+// only for the BitLocker suspend request.
+func ForceRebootAs(commandID string, payload map[string]any) CommandResult {
 	startTime := time.Now()
 	name, args, err := ForceRebootArgv(runtime.GOOS)
 	if err != nil {
@@ -113,16 +170,22 @@ func ForceReboot(_ map[string]any) CommandResult {
 	}
 	defer done()
 
+	ticket, ev, err := suspendBeforeRestart(commandID, CmdForceReboot, payload, 0)
+	if err != nil {
+		return NewErrorResult(fmt.Errorf("force reboot refused: %w", err), time.Since(startTime).Milliseconds())
+	}
 	if err := runShutdownCommand(procspawn.Command(name, args...)); err != nil {
+		ticket.Failed(context.Background())
 		return NewErrorResult(fmt.Errorf("failed to force reboot: %w", err), time.Since(startTime).Milliseconds())
 	}
+	ticket.Issued()
 	flashguard.Default().NoteCountdown(0)
 
-	return NewSuccessResult(map[string]any{
+	return NewSuccessResult(withBitLocker(map[string]any{
 		"command": CmdForceReboot,
 		"force":   true,
 		"argv":    append([]string{name}, args...),
-	}, time.Since(startTime).Milliseconds())
+	}, ev), time.Since(startTime).Milliseconds())
 }
 
 // Shutdown schedules a system shutdown after the requested delay.

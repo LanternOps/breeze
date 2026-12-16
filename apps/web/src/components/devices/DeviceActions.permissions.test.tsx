@@ -57,6 +57,7 @@ describe('DeviceActions Wake is permission-gated (#7215)', () => {
   });
 
   it('hides the compact-menu Wake without devices:execute while the menu opens', async () => {
+    h.granted.add('devices:read');
     render(<DeviceActions device={offlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     expect(screen.getByRole('menuitem', { name: /clear sessions/i })).toBeInTheDocument();
@@ -393,5 +394,37 @@ describe('DeviceActions — Force reboot now (#8729)', () => {
     render(<DeviceActions device={onlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     expect(screen.getByTestId('device-power-action-force-reboot')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceActions Refresh, Edit details and Clear Sessions follow their permissions (#14049)', () => {
+  const open = async (compact: boolean) => {
+    render(<DeviceActions device={offlineDevice} compact={compact} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+  };
+  const items = () => ({
+    refresh: screen.queryByRole('menuitem', { name: /refresh/i }),
+    edit: screen.queryByRole('menuitem', { name: /edit details/i }),
+    clear: screen.queryByRole('menuitem', { name: /clear sessions/i }),
+  });
+
+  it.each([true, false])('offers none of the three without their permissions (compact: %s)', async (compact) => {
+    await open(compact);
+    expect(items()).toEqual({ refresh: null, edit: null, clear: null });
+  });
+
+  it('offers Refresh and Clear Sessions with devices:execute and devices:read', async () => {
+    h.granted.add('devices:execute');
+    h.granted.add('devices:read');
+    await open(true);
+    const found = items();
+    expect(found.refresh).not.toBeNull();
+    expect(found.clear).not.toBeNull();
+  });
+
+  it('offers Edit details with devices:write', async () => {
+    h.granted.add('devices:write');
+    await open(false);
+    expect(items().edit).not.toBeNull();
   });
 });

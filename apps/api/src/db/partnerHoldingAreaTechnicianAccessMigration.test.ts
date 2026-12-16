@@ -4,7 +4,7 @@ import path from 'node:path';
 import { partners } from './schema/orgs';
 
 const FILE = path.resolve(
-  __dirname, '../../migrations/2027-02-19-110000-partner-holding-area-technician-access.sql',
+  __dirname, '../../migrations/2027-02-19-210000-partner-holding-area-technician-access.sql',
 );
 
 /**
@@ -12,7 +12,7 @@ const FILE = path.resolve(
  * Default OFF: an upgrade must never widen who sees the parked devices.
  * The Drizzle column default and the migration default have to agree.
  */
-describe('2027-02-19-110000-partner-holding-area-technician-access.sql', () => {
+describe('2027-02-19-210000-partner-holding-area-technician-access.sql', () => {
   const sql = readFileSync(FILE, 'utf8');
 
   it('adds the column idempotently, NOT NULL, default OFF', () => {

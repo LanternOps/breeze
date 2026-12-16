@@ -1487,6 +1487,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    name: 'backupSeedMonitor',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/backupSeedMonitor');
+      return { init: m.initializeBackupSeedMonitor, shutdown: m.closeBackupSeedMonitor };
+    },
+  },
+  {
     name: 'drExecutionWorker',
     placement: 'global',
     load: async () => {

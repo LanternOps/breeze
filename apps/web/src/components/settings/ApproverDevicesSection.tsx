@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -109,8 +110,7 @@ export default function ApproverDevicesSection({
   const registerBlockRef = useCallback((node: HTMLDivElement | null) => {
     if (!node || !landOnRegister || landingDone.current) return;
     landingDone.current = true;
-    // jsdom has no layout and so no `scrollIntoView`; optional-call it.
-    node.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    scrollWithinNearest(node, { block: 'center', behavior: 'smooth' });
     node.querySelector<HTMLButtonElement>('[data-testid="approver-device-register"]')?.focus();
   }, [landOnRegister]);
 

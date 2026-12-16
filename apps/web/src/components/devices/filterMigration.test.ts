@@ -36,14 +36,14 @@ describe('describeFilterConditions — field labels (#8843)', () => {
   it('resolves custom.<key> conditions, including nested ones, to the definition name', () => {
     expect(describeFilterConditions(FILTER, [...FILTER_FIELDS, ASSET_DISPOSITION])).toEqual([
       'Hostname contains web',
-      '(Asset disposition equals Retired OR Asset disposition is empty)',
+      '(Asset disposition equals Retired OR Asset disposition is null)',
     ]);
   });
 
   it('falls back to the raw key when the catalog has no matching field', () => {
     expect(describeFilterConditions(FILTER)).toEqual([
       'Hostname contains web',
-      '(custom.asset_disposition equals Retired OR custom.asset_disposition is empty)',
+      '(custom.asset_disposition equals Retired OR custom.asset_disposition is null)',
     ]);
   });
 });

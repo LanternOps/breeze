@@ -547,8 +547,8 @@
       "hasAll": "enthält alle von",
       "isEmpty": "ist leer",
       "isNotEmpty": "ist nicht leer",
-      "isNull": "ist leer",
-      "isNotNull": "ist nicht leer",
+      "isNull": "ist null",
+      "isNotNull": "ist nicht null",
       "before": "liegt vor",
       "after": "liegt nach",
       "between": "liegt zwischen",
@@ -568,6 +568,8 @@
       "hostnameExample": "z. B. srv-web-01",
       "softwareExample": "z. B. Chrome",
       "enterValue": "Wert eingeben",
+      "selectValue": "Wert auswählen",
+      "unknownGroup": "Unbekannte Gruppe",
       "units": {
         "minutes": "Minuten",
         "hours": "Stunden",
@@ -603,6 +605,17 @@
         "skips_other": "{{features}} überspringen diese Gruppe.",
         "applies_one": "{{features}} gilt weiterhin.",
         "applies_other": "{{features}} gelten weiterhin."
+      },
+      "admissions": {
+        "runsOn_one": "Läuft auf {{count}} zugelassenem Gerät.",
+        "runsOn_other": "Läuft auf {{count}} zugelassenen Geräten.",
+        "runsOnNone": "Läuft auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenem Gerät.",
+        "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenen Geräten.",
+        "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "proposed_one": "{{count}} Vorschlag ist nicht zugelassen.",
+        "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
+        "review": "Prüfen"
       }
     }
   },
@@ -2282,9 +2295,8 @@
         "membersHeading": "Betroffene Geräte",
         "membersEmpty": "Für diesen Befund sind keine Geräte erfasst.",
         "table": {
-          "device": "Gerät",
           "source": "Quelle",
-          "lastSeen": "Zuletzt gesehen"
+          "memberLastSeen": "Zuletzt im Befund gesehen"
         },
         "runsHeading": "Behebungsverlauf",
         "runsEmpty": "Für diesen Befund wurde noch keine Behebung ausgeführt.",
@@ -3077,7 +3089,8 @@
       "label": "Sortieren nach",
       "none": "Standardreihenfolge",
       "optionAsc": "{{column}}, aufsteigend",
-      "optionDesc": "{{column}}, absteigend"
+      "optionDesc": "{{column}}, absteigend",
+      "refused": "Die Liste kann hier nicht so sortiert werden und wird deshalb in ihrer Standardreihenfolge angezeigt."
     },
     "preset": {
       "locked": "Dieser Filter ist Teil der Liste und kann nicht entfernt werden."

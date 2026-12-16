@@ -35,6 +35,8 @@ const FIXTURE_ROOT = resolve(__dirname, 'fixtures/no-silent-mutations/src');
 // To guard a file, add its line here; there is no total to bump (#10030).
 // MIN_GUARDED_FILES below is a floor that additions never touch.
 const TARGET_GLOBS = [
+  // Reviewed group membership A3b (#13833): admission decisions go through runAction.
+  'src/components/devices/admissions/admissionApi.ts',
   // Conversation phase 1 W06 (#13969): start chat through runAction.
   'src/lib/assistRecipients.ts',
   // Conversation phase 1 W05 (#13968): guard ticket replies, attachments and live presence.
@@ -208,6 +210,8 @@ const TARGET_GLOBS = [
   'src/components/settings/LoginBrandingCard.tsx',
   'src/components/settings/ConnectSsoCard.tsx',
   'src/components/patches/PatchesPage.tsx',
+  // Bulk scan (aggregate outcome, exempt by marker) and bulk install (runAction).
+  'src/components/patches/patchBulkRequests.ts',
   'src/components/settings/RolesPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.
@@ -398,7 +402,8 @@ const TARGET_GLOBS = [
   'src/components/configurationPolicies/ConfigurationPoliciesPage.tsx',
   // #3531: destructive confirmations whose failures rendered behind the z-50 modal.
   'src/components/settings/ApiKeysPage.tsx',
-  'src/components/admin/QuarantinedDevices.tsx',
+  // Approve and Deny moved here from QuarantinedDevices.tsx (#13866), shared by its list and table.
+  'src/components/admin/quarantineActions.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.
   'src/components/monitors/NetworkCheckConversionBanner.tsx',

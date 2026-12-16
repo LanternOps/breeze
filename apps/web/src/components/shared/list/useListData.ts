@@ -16,6 +16,10 @@ export interface ListData<Row, Q> {
   error: ListLoadError | null;
   /** The server query of the rows shown, as sent. Null for a static source. */
   query: Q | null;
+  /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
+  shownState: ListQueryState | null;
+  /** The list state of the request `error` answers; null without an error. */
+  errorState: ListQueryState | null;
   retry(): void;
 }
 
@@ -23,9 +27,13 @@ const LOAD_ERROR_KINDS = new Set<ListLoadError['kind']>(['forbidden', 'timeout',
 
 function toLoadError(err: unknown): ListLoadError {
   if (typeof err === 'object' && err !== null) {
-    const { kind, message } = err as { kind?: unknown; message?: unknown };
+    const { kind, message, refused } = err as { kind?: unknown; message?: unknown; refused?: unknown };
     if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
-      return { kind: kind as ListLoadError['kind'], message: typeof message === 'string' ? message : '' };
+      return {
+        kind: kind as ListLoadError['kind'],
+        message: typeof message === 'string' ? message : '',
+        ...(refused === 'sort' ? { refused: 'sort' as const } : {}),
+      };
     }
   }
   // Not a typed load error: a fault in the source itself, so keep a trace of it.
@@ -90,21 +98,32 @@ export function useListData<Row, Q>({
   source,
   state,
   columns,
-  scopeKey,
+  dataKey,
   enabled,
 }: {
   source: ListSource<Row, Q>;
   state: ListQueryState;
   columns: readonly ListColumn<Row>[];
-  /** Organization scope; a change reloads. */
-  scopeKey: string;
+  /**
+   * What the rows are of beyond the list's own state: the organization scope
+   * and the source's arguments. A change reloads, and the rows loaded for
+   * another key are never shown (the loading state shows instead).
+   */
+  dataKey: string;
   enabled: boolean;
 }): ListData<Row, Q> {
   const settled = useSettledState(state, enabled);
   const [reloadToken, setReloadToken] = useState(0);
-  const [result, setResult] = useState<{ rows: Row[]; total: number | null; query: Q | null; scopeKey: string } | null>(null);
+  const [result, setResult] = useState<{
+    rows: Row[];
+    total: number | null;
+    query: Q | null;
+    state: ListQueryState;
+    dataKey: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<ListLoadError | null>(null);
+  const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
+  const error = failure?.error ?? null;
   const totalCache = useRef<{ key: string; total: number; at: number } | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -113,7 +132,7 @@ export function useListData<Row, Q>({
   // Keyed on the query the source builds, so a preset change reloads too.
   const queryKey = server ? JSON.stringify(server.toServerQuery({ ...settled, includeTotal: true })) : '';
   const totalKey = server
-    ? JSON.stringify([scopeKey, server.toServerQuery({ ...settled, page: 1, sort: null, includeTotal: true })])
+    ? JSON.stringify([dataKey, server.toServerQuery({ ...settled, page: 1, sort: null, includeTotal: true })])
     : '';
 
   useEffect(() => {
@@ -124,27 +143,27 @@ export function useListData<Row, Q>({
     const query = current.toServerQuery({ ...settled, includeTotal: !reuse });
     const controller = new AbortController();
     setLoading(true);
-    setError(null);
+    setFailure(null);
     current.load(query, controller.signal).then(
       (page) => {
         if (controller.signal.aborted) return;
         let total = page.total;
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
-        setResult({ rows: page.rows, total, query, scopeKey });
-        setError(null);
+        setResult({ rows: page.rows, total, query, state: settled, dataKey });
+        setFailure(null);
         setLoading(false);
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
-        setError(toLoadError(err));
+        setFailure({ error: toLoadError(err), state: settled });
         setLoading(false);
       },
     );
     return () => controller.abort();
     // `settled` and `source` are left out on purpose: `queryKey` covers the part of
     // `settled` the server sees, and the source object may be rebuilt every render.
-  }, [enabled, queryKey, totalKey, scopeKey, reloadToken]);
+  }, [enabled, queryKey, totalKey, dataKey, reloadToken]);
 
   const staticRows = source.kind === 'static' ? source.rows : null;
   const warned = useRef(false);
@@ -178,16 +197,34 @@ export function useListData<Row, Q>({
   }, [columns, staticRows, state.page, state.pageSize, state.sort]);
 
   const retry = () => {
+    // A static source is loaded by its page, so the page retries.
+    if (sourceRef.current.kind === 'static') {
+      sourceRef.current.onRetry?.();
+      return;
+    }
     // A retry is also how a page refreshes after a change, so it counts again.
     totalCache.current = null;
     setReloadToken((n) => n + 1);
   };
 
-  if (staticPage) {
-    return { rows: staticPage.rows, total: staticPage.total, loaded: true, loading: false, error: null, query: null, retry };
+  if (staticPage && source.kind === 'static') {
+    const staticLoading = source.loading === true;
+    const staticError = source.error ?? null;
+    return {
+      rows: staticPage.rows,
+      total: staticPage.total,
+      // The first fetch has not answered yet: the loading state, not "empty".
+      loaded: !(staticLoading && source.rows.length === 0),
+      loading: staticLoading,
+      error: staticError,
+      query: null,
+      shownState: state,
+      errorState: staticError ? state : null,
+      retry,
+    };
   }
-  // Rows of another organization scope are never shown as this one's.
-  const current = result !== null && result.scopeKey === scopeKey ? result : null;
+  // Rows of another organization scope or source are never shown as this one's.
+  const current = result !== null && result.dataKey === dataKey ? result : null;
   return {
     rows: current?.rows ?? [],
     total: current?.total ?? null,
@@ -195,6 +232,8 @@ export function useListData<Row, Q>({
     loading: enabled && loading,
     error,
     query: current?.query ?? null,
+    shownState: current?.state ?? null,
+    errorState: failure?.state ?? null,
     retry,
   };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { FlowDetailDto, FlowValidationResult } from '@breeze/shared';
+import { flowWebhookTriggerOf, type FlowDetailDto, type FlowValidationResult } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
 import { useAuthStore } from '../../stores/auth';
 import { ScopeBadge } from '../shared/ScopeBadge';
@@ -22,7 +22,7 @@ import { FlowStepList } from './FlowStepList';
 import { FlowIssuesPanel } from './FlowIssuesPanel';
 import { FlowRefusalBanner, FlowUsageMeter } from './FlowUsageMeter';
 import { FlowWebhookPanel } from './FlowWebhookPanel';
-import { TriggerSummary } from './TriggerSummary';
+import { TriggerSummaries } from './TriggerSummary';
 
 type LoadState =
   | { kind: 'loading' }
@@ -159,7 +159,7 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
   const shadowing = flow.convertedFrom?.state === 'shadow' ? flow.convertedFrom : null;
   const canEnable = canWrite && shadowing === null && (flow.status === 'draft' || flow.status === 'disabled' || flow.status === 'paused');
   const canDisable = canWrite && (flow.status === 'enabled' || flow.status === 'paused');
-  const canRun = canWrite && flow.status === 'enabled' && definition.trigger.type === 'manual';
+  const canRun = canWrite && flow.status === 'enabled' && (definition.version === 2 || definition.trigger.type === 'manual');
   // A partner-wide flow is edited or deleted only by a partner/system viewer
   // who may manage partner-wide state (`canManagePartnerWide` absent = capable).
   const viewerScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
@@ -173,7 +173,7 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
     && flow.status === 'draft'
     && flow.enabledPublicationSeq === null
     && flow.convertedFrom === null;
-  const isWebhook = definition.trigger.type === 'webhook' && flow.webhook !== null;
+  const isWebhook = flowWebhookTriggerOf(definition) !== null && flow.webhook !== null;
   const tabs = TABS.filter((id) => id !== 'webhook' || isWebhook);
   // A #webhook hash on a flow that has no webhook falls back to the overview.
   const activeTab = tabs.includes(tab) ? tab : 'overview';
@@ -303,7 +303,7 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">{t('detail.trigger')}</h2>
         <p className="font-mono text-sm" data-testid="flow-trigger">
-          <TriggerSummary trigger={definition.trigger} />
+          <TriggerSummaries definition={definition} />
         </p>
       </section>
 

@@ -95,6 +95,13 @@ const KEY_A = 'manage_services:restart';
 const KEY_B = 'manage_services:stop';
 const KEY_C = 'security_scan:quarantine';
 
+// Agent tool grants W2 (#13236): today's AiAgentPolicy keys (snapshot v18).
+const FROZEN_POLICY_KEYS: string[] = [
+  'actAssets', 'cooldownSeconds', 'enabled', 'instructions', 'limits', 'mode', 'offeringId',
+  'protectedResources', 'recipients', 'toolAllowlist', 'triggers',
+];
+const FROZEN_PROVENANCE_KEYS: string[] = FROZEN_POLICY_KEYS;
+
 function policy(over: Partial<AiAgentPolicy> = {}): AiAgentPolicy {
   return {
     enabled: true,
@@ -352,6 +359,37 @@ describe('mergeAgentPolicies — tighten only', () => {
       offeringId: null, model: 'claude-legacy',
     };
     expect(normalizeAgentPolicy(row as never)).not.toHaveProperty('model');
+  });
+
+  // Agent tool grants W2 (#13236): `ai_agents.tool_capabilities_chosen` is a
+  // picker record with no effect on authority. The resolvers read whole rows,
+  // so the column reaches `normalizeAgentPolicy`; it must stop there.
+  it('normalizing a row carrying toolCapabilitiesChosen drops it (agent tool grants W2, #13236)', () => {
+    const row = {
+      enabled: false, mode: 'off' as const, toolAllowlist: ['manage_tickets:create'], protectedResources: {},
+      limits: {}, triggers: {}, recipients: {}, actAssets: {}, instructions: null, cooldownSeconds: 900,
+      offeringId: null, toolCapabilitiesChosen: ['tickets'],
+    };
+    expect(normalizeAgentPolicy(row as never)).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+
+  // Frozen at today's policy shape. A new key here is a policy-shape change
+  // (and a snapshot-version question); the picker record must never be one.
+  // This catches a shape change; T2.7 (aiAgentToolCapabilitiesChosen
+  // integration test) proves the no-effect invariant through the real paths.
+  // Every production caller merges `normalizeAgentPolicy(row)` output (the
+  // resolvers, unattended eligibility, graduation, demote, promotion clone),
+  // so the rows go through it here too: the no-override fast path returns the
+  // partner policy object as given.
+  it('the merge output and provenance keys are exactly today\'s (agent tool grants W2, #13236)', () => {
+    const partnerRow = { ...policy(), offeringId: null, toolCapabilitiesChosen: ['tickets'] };
+    const orgRow = { ...policy(), offeringId: null, toolCapabilitiesChosen: ['network'] };
+    const merged = mergeAgentPolicies(normalizeAgentPolicy(partnerRow as never), normalizeAgentPolicy(orgRow as never));
+    expect(Object.keys(merged.effective).sort()).toEqual(FROZEN_POLICY_KEYS);
+    expect(Object.keys(merged.provenance).sort()).toEqual(FROZEN_PROVENANCE_KEYS);
+    const partnerOnly = mergeAgentPolicies(normalizeAgentPolicy(partnerRow as never), null);
+    expect(Object.keys(partnerOnly.effective).sort()).toEqual(FROZEN_POLICY_KEYS);
+    expect(Object.keys(partnerOnly.provenance).sort()).toEqual(FROZEN_PROVENANCE_KEYS);
   });
 
   it('mergeLimits min-wins on maxActionsPerRun: partner 5 + org 2 -> 2', () => {

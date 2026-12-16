@@ -1,0 +1,169 @@
+/**
+ * What the Fleet posture report's drill-down gives the shared device list: the
+ * `managementPosture` projection for the clicked product, the locked preset,
+ * its columns and filter fields, and the list's hash keys.
+ * Plan: docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, W6b item 5.
+ */
+import type { TFunction } from 'i18next';
+import type {
+  DeviceListManagementPostureProjection,
+  DeviceListManagementPostureProjectionArgs,
+  DeviceListManagementPostureStatus,
+  DeviceListQuery,
+  FilterConditionGroup,
+  FilterFieldDefinition,
+  FilterOperator,
+} from '@breeze/shared';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { STATUS_BADGE, type CategoryKey } from '../../lib/postureCategories';
+import type { DeviceRow } from '../../lib/deviceList/types';
+import type { ListColumn } from '../shared/list/types';
+import { EMPTY_LIST_HASH_STATE, writeListHash } from '../shared/list/useListHashState';
+
+// Keys are namespace-qualified (`devices:`) so the key-usage guard resolves them.
+type T = TFunction<'devices'>;
+
+/** Preference key of the drill-down list. */
+export const FLEET_POSTURE_LIST_ID = 'devices.fleet-posture';
+
+/** Prefix of the list's hash keys: the report's category is the hash's tab. */
+export const FLEET_POSTURE_HASH_PREFIX = 'posture';
+
+const STATUSES: readonly DeviceListManagementPostureStatus[] = ['active', 'installed', 'unknown'];
+
+/** Whether the summary's status is one the scan defines (the projection takes no other). */
+export function isPostureStatus(value: string): value is DeviceListManagementPostureStatus {
+  return (STATUSES as readonly string[]).includes(value);
+}
+
+/** The projection request for one product row of the report. */
+export function postureInclude(
+  category: CategoryKey,
+  product: string,
+  status: DeviceListManagementPostureStatus,
+): NonNullable<DeviceListQuery['include']> {
+  const args: DeviceListManagementPostureProjectionArgs = { category, product, status };
+  return [{ name: 'managementPosture', args }];
+}
+
+/**
+ * The locked filter: devices whose last scan reports the product with the
+ * status. The Devices page does not read the projection and the catalog has no
+ * posture field, so the list offers no "Open in Devices" link.
+ */
+export function posturePreset(t: T, product: string, status: string) {
+  const filter: FilterConditionGroup = {
+    operator: 'AND',
+    conditions: [{ field: 'managementPosture.detected', operator: 'equals', value: true }],
+  };
+  return {
+    filter,
+    label: t('devices:fleetPosture.presetDetected', { product, status }),
+    openInDevicesFilter: null,
+  };
+}
+
+/** The row's detection; null for a row without the projection (a network or manual row). */
+export function postureProjection(row: DeviceRow): DeviceListManagementPostureProjection | null {
+  if (row.class !== 'agent') return null;
+  return (row.projections?.managementPosture as DeviceListManagementPostureProjection | undefined) ?? null;
+}
+
+const TIME_OPERATORS: FilterOperator[] = ['withinLast', 'notWithinLast', 'before', 'after', 'isNull', 'isNotNull'];
+
+/** The projection's filter fields (`deviceListQuery/projections/managementPosture.ts` in the API). */
+export function postureFilterFields(t: T): FilterFieldDefinition[] {
+  return [
+    {
+      key: 'managementPosture.detected',
+      label: t('devices:fleetPosture.fieldDetected'),
+      category: 'computed',
+      type: 'boolean',
+      operators: ['equals', 'notEquals'],
+    },
+    {
+      key: 'managementPosture.scannedAt',
+      label: t('devices:fleetPosture.colScannedAt'),
+      category: 'computed',
+      type: 'datetime',
+      operators: TIME_OPERATORS,
+    },
+  ];
+}
+
+export const FLEET_POSTURE_DEFAULT_COLUMNS: readonly string[] = [
+  'hostname',
+  'postureStatus',
+  'postureVersion',
+  'postureScannedAt',
+];
+
+const DASH = '—';
+
+/** The report's date and time style for the scan (the API sends ISO 8601 UTC or null). */
+const SCANNED_AT_FORMAT = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } as const;
+
+function badgeClass(status: string): string {
+  return STATUS_BADGE[status as DeviceListManagementPostureStatus] ?? STATUS_BADGE.unknown;
+}
+
+/** Detection status, detected version and last scan, sorted on the server by the projection's keys. */
+export function postureColumns(t: T): ListColumn<DeviceRow>[] {
+  return [
+    {
+      id: 'postureStatus',
+      label: t('devices:fleetPosture.colDetectionStatus'),
+      sortKey: 'managementPosture.status',
+      card: 'subtitle',
+      testId: 'device-col-postureStatus',
+      exportValue: (row) => postureProjection(row)?.status ?? null,
+      cell: (row) => {
+        const status = postureProjection(row)?.status;
+        if (!status) return <span className="text-muted-foreground" data-testid={`posture-${row.id}-status`}>{DASH}</span>;
+        return (
+          <span className={`rounded border px-1.5 py-0.5 text-xs ${badgeClass(status)}`} data-testid={`posture-${row.id}-status`}>
+            {status}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'postureVersion',
+      label: t('devices:fleetPosture.colDetectedVersion'),
+      sortKey: 'managementPosture.version',
+      card: 'field',
+      testId: 'device-col-postureVersion',
+      exportValue: (row) => postureProjection(row)?.version ?? null,
+      cell: (row) => <span data-testid={`posture-${row.id}-version`}>{postureProjection(row)?.version ?? DASH}</span>,
+    },
+    {
+      id: 'postureScannedAt',
+      label: t('devices:fleetPosture.colScannedAt'),
+      sortKey: 'managementPosture.scannedAt',
+      card: 'field',
+      testId: 'device-col-postureScannedAt',
+      exportValue: (row) => postureProjection(row)?.scannedAt ?? null,
+      cell: (row) => {
+        const at = postureProjection(row)?.scannedAt;
+        return (
+          <span className="whitespace-nowrap" data-testid={`posture-${row.id}-scanned`}>
+            {at ? formatDateTime(at, SCANNED_AT_FORMAT) : DASH}
+          </span>
+        );
+      },
+    },
+  ];
+}
+
+/**
+ * Removes the drill-down list's keys from the URL. Each drill-down is its own
+ * list: a filter, sort or page of the last one must not carry over to the next.
+ */
+export function clearPostureListHash(): void {
+  if (typeof window === 'undefined') return;
+  const next = writeListHash(window.location.hash, EMPTY_LIST_HASH_STATE, { hashPrefix: FLEET_POSTURE_HASH_PREFIX });
+  if (next !== window.location.hash) {
+    replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+  }
+}
