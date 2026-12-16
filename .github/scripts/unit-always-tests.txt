@@ -941,3 +941,4 @@ packages/shared/src/zodJitlessEntry.test.ts
 packages/shared/src/zodJitlessShim.test.ts
 apps/api/src/db/ticketReplyReviewSend.migration.test.ts
 apps/api/src/services/approvals/preverifiedAssurance.contract.test.ts
+apps/api/src/middleware/poolLaneCoverage.test.ts
