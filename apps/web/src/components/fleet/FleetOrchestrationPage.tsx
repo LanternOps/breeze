@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -12,6 +12,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { getOrgScope } from '@/hooks/useOrgScope';
 import { useAiStore } from '@/stores/aiStore';
 import { usePermissions } from '@/lib/permissions';
+import { tabbableNodes } from '../shared/tabbable';
 import FindingsFeed from './FindingsFeed';
 import FixPickerModal from './FixPickerModal';
 import RunProgressPanel from './RunProgressPanel';
@@ -246,6 +247,30 @@ export default function FleetOrchestrationPage() {
     };
   }, [activeRunId]);
 
+  // The panel's own Tab trap. It stays a hand-drawn overlay (the shared Drawer
+  // would add a second header over RunProgressPanel's own), so it traps here:
+  // Shift+Tab must not drop the keyboard into the drawer under its backdrop.
+  const trapRunPanelTab = (e: ReactKeyboardEvent<HTMLElement>) => {
+    const panel = runPanelRef.current;
+    if (e.key !== 'Tab' || !panel) return;
+    const nodes = tabbableNodes(panel);
+    const active = document.activeElement;
+    if (nodes.length === 0) {
+      e.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = nodes[0]!;
+    const last = nodes[nodes.length - 1]!;
+    if (e.shiftKey && (active === first || active === panel)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || active === panel)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   const loadStats = async () => {
     try {
       setIsLoading(true);
@@ -462,6 +487,7 @@ export default function FleetOrchestrationPage() {
             aria-modal="true"
             aria-label={t('longTail.fleet.RunProgress.heading')}
             tabIndex={-1}
+            onKeyDown={trapRunPanelTab}
             className="fixed right-0 top-0 z-50 h-full w-full max-w-2xl shadow-2xl focus:outline-hidden"
           >
             <RunProgressPanel runId={activeRunId} onClose={() => setActiveRunId(null)} />

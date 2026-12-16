@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import '../../lib/i18n';
 import { Drawer } from './Drawer';
 
@@ -200,6 +201,105 @@ describe('Drawer', () => {
     );
     fireEvent.keyDown(screen.getByText('inner'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('when focus leaves the panel', () => {
+    function SelfRemoving() {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <button type="button">stays</button>
+          {shown && <button type="button" onClick={() => setShown(false)}>goes</button>}
+        </>
+      );
+    }
+
+    it('brings focus back into the panel when the focused control unmounts', async () => {
+      render(
+        <Drawer open onClose={() => {}} title="T" dataTestId="my-drawer">
+          <SelfRemoving />
+        </Drawer>,
+      );
+      // Let the open-time focus frame land first, so it cannot mask the recovery.
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByText('stays')));
+      const goes = screen.getByText('goes');
+      goes.focus();
+      fireEvent.click(goes);
+      expect(screen.queryByText('goes')).toBeNull();
+      await waitFor(() => expect(screen.getByTestId('my-drawer').contains(document.activeElement)).toBe(true));
+    });
+
+    it('closes on Escape and keeps Tab inside while focus is on the page body', () => {
+      const onClose = vi.fn();
+      render(
+        <Drawer open onClose={onClose} title="T" dataTestId="my-drawer">
+          <button type="button">first body</button>
+          <button type="button">last body</button>
+        </Drawer>,
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).toBe(document.body);
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      expect(document.activeElement).toBe(screen.getByTestId('my-drawer-close'));
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true });
+      expect(document.activeElement).toBe(screen.getByText('last body'));
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes on Escape from a control behind the overlay', () => {
+      const onClose = vi.fn();
+      render(
+        <>
+          <button type="button">behind</button>
+          <Drawer open onClose={onClose} title="T" dataTestId="my-drawer">
+            <button type="button">inner</button>
+          </Drawer>
+        </>,
+      );
+      const behind = screen.getByText('behind');
+      behind.focus();
+      fireEvent.keyDown(behind, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps closeDisabled for Escape from the page body', () => {
+      const onClose = vi.fn();
+      render(
+        <Drawer open onClose={onClose} title="T" dataTestId="my-drawer" closeDisabled>
+          <button type="button">inner</button>
+        </Drawer>,
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('leaves Escape, Tab and its trap to a modal layered above it', () => {
+      const onClose = vi.fn();
+      render(
+        <>
+          <Drawer open onClose={onClose} title="T" dataTestId="my-drawer">
+            <button type="button">inner last</button>
+          </Drawer>
+          {/* Portaled after the drawer, as every overlay above it is. */}
+          {createPortal(<div role="dialog" aria-modal="true"><button type="button">above</button></div>, document.body)}
+        </>,
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(document.body);
+      // Its own trap is off too: Tab from its last control is not wrapped.
+      const last = screen.getByText('inner last');
+      last.focus();
+      const tab = fireEvent.keyDown(last, { key: 'Tab' });
+      expect(tab).toBe(true); // not prevented
+      expect(document.activeElement).toBe(last);
+    });
   });
 
   it('does not mark the close button disabled when closing is allowed', () => {

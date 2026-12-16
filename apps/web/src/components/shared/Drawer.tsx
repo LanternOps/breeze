@@ -45,6 +45,30 @@ export interface DrawerProps {
   children: ReactNode;
 }
 
+/**
+ * Another modal dialog is layered above this panel: one later in the document
+ * (portaled after it, so painted over it), or with `anyOther`, any other.
+ */
+function modalAbove(panel: HTMLElement, anyOther: boolean): boolean {
+  return Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(
+    (el) =>
+      el !== panel &&
+      (anyOther || Boolean(panel.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)),
+  );
+}
+
+/**
+ * Focus is nowhere (the page body: the focused control unmounted or was
+ * disabled) or on the page behind the overlay — never in the panel, and never
+ * in a layer portaled after it (a menu or dialog opened from the drawer).
+ */
+function focusBehind(panel: HTMLElement): boolean {
+  const active = document.activeElement;
+  if (!active || active === document.body || active === document.documentElement) return true;
+  if (panel.contains(active)) return false;
+  return Boolean(panel.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
+}
+
 export function Drawer({
   open,
   onClose,
@@ -90,25 +114,69 @@ export function Drawer({
     };
   }, [open]);
 
+  // The latest values for the document-level listeners below, which are
+  // armed once per open.
+  const latest = useRef({ onClose, closeDisabled, yieldEscapeToModalsAbove });
+  latest.current = { onClose, closeDisabled, yieldEscapeToModalsAbove };
+
+  // Focus can leave the panel without the person moving it: the control they
+  // pressed is disabled while busy and unmounts on success, and focus falls to
+  // the page body. The panel's own key handler no longer hears anything then.
+  // While this drawer is the top layer:
+  //  - Escape and Tab pressed with focus on the body (or behind the overlay)
+  //    still close the drawer and land inside it;
+  //  - focus that was in the panel and fell to the body is put back on it.
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const onDocumentKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || (e.key !== 'Escape' && e.key !== 'Tab')) return;
+      const { onClose: close, closeDisabled: blocked, yieldEscapeToModalsAbove: yieldAll } = latest.current;
+      if (!panel.isConnected || !focusBehind(panel) || modalAbove(panel, yieldAll)) return;
+      if (e.key === 'Escape') {
+        if (!blocked) close();
+        return;
+      }
+      e.preventDefault();
+      const nodes = tabbableNodes(panel);
+      ((e.shiftKey ? nodes[nodes.length - 1] : nodes[0]) ?? panel).focus();
+    };
+    let hadFocus = panel.contains(document.activeElement);
+    const onFocusIn = () => { hadFocus = true; };
+    const recover = () => {
+      const active = document.activeElement;
+      if (!hadFocus || !panel.isConnected) return;
+      if (active && active !== document.body) return;
+      if (modalAbove(panel, latest.current.yieldEscapeToModalsAbove)) return;
+      panel.focus();
+    };
+    const observer = new MutationObserver(recover);
+    observer.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert'] });
+    panel.addEventListener('focusin', onFocusIn);
+    document.addEventListener('keydown', onDocumentKeyDown);
+    return () => {
+      observer.disconnect();
+      panel.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('keydown', onDocumentKeyDown);
+    };
+  }, [open]);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      const panel = panelRef.current;
       if (e.key === 'Escape') {
-        if (
-          yieldEscapeToModalsAbove &&
-          Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).some(
-            (el) => el !== panelRef.current,
-          )
-        ) {
-          return;
-        }
+        if (yieldEscapeToModalsAbove && panel && modalAbove(panel, true)) return;
         // Still swallowed while blocked: the drawer is modal either way, and
         // letting Escape bubble to an outer dialog would close the WRONG thing.
         e.stopPropagation();
         if (!closeDisabled) onClose();
         return;
       }
-      if (e.key === 'Tab' && panelRef.current) {
-        const nodes = tabbableNodes(panelRef.current);
+      // The trap is this drawer's only while it is the top layer: a modal
+      // above it (portaled after it) keeps its own Tab order.
+      if (e.key === 'Tab' && panel && !modalAbove(panel, yieldEscapeToModalsAbove)) {
+        const nodes = tabbableNodes(panel);
         if (nodes.length === 0) return;
         const first = nodes[0];
         const last = nodes[nodes.length - 1];

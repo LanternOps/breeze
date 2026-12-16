@@ -8,12 +8,16 @@ import '@/lib/i18n';
 // Escape order under the run-progress panel, focus trap and return, backdrop,
 // and the scrolling body.
 
-const { getFindingMock, getRunMock } = vi.hoisted(() => ({ getFindingMock: vi.fn(), getRunMock: vi.fn() }));
+const { getFindingMock, getRunMock, patchFindingMock } = vi.hoisted(() => ({
+  getFindingMock: vi.fn(),
+  getRunMock: vi.fn(),
+  patchFindingMock: vi.fn(),
+}));
 vi.mock('@/services/fleetFindings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/fleetFindings')>()),
   listFindings: vi.fn(),
   getFinding: getFindingMock,
-  patchFinding: vi.fn(),
+  patchFinding: patchFindingMock,
   getRun: getRunMock,
 }));
 
@@ -179,5 +183,59 @@ describe('FindingDrawer on the shared Drawer', () => {
     expect(body).toContainElement(members);
     expect(members.className).toContain('[&_[data-testid=finding-members-list-bulk]]:sticky');
     expect(members.className).toContain('[&_[data-testid=finding-members-list-bulk]]:top-0');
+  });
+
+  it.each([
+    ['Acknowledge', 'finding-ack', 'open', 'acknowledge'],
+    ['Reopen', 'finding-reopen', 'dismissed', 'reopen'],
+  ] as const)(
+    'after %s resolves and its button unmounts, Escape closes the drawer and Tab stays inside it',
+    async (_name, testId, from, action) => {
+      getFindingMock.mockResolvedValue(detail({ status: from }));
+      let settle: () => void = () => undefined;
+      patchFindingMock.mockImplementation(
+        () => new Promise((resolve) => {
+          settle = () => resolve(detail({ status: action === 'acknowledge' ? 'acknowledged' : 'open' }));
+        }),
+      );
+      const onClose = vi.fn();
+      render(<FindingDrawer findingId={FINDING_ID} onClose={onClose} />);
+      const button = await screen.findByTestId(testId);
+      await waitFor(() => expect(drawer().contains(document.activeElement)).toBe(true));
+      button.focus();
+      fireEvent.click(button);
+      settle();
+      await waitFor(() => expect(screen.queryByTestId(testId)).toBeNull());
+      if (action === 'acknowledge') expect(screen.queryByTestId('finding-ack')).toBeNull();
+      // Focus is back in the drawer, not on the page body.
+      await waitFor(() => expect(drawer().contains(document.activeElement)).toBe(true));
+      // Tab from wherever focus is stays in the drawer; so does Shift+Tab.
+      fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+      expect(drawer().contains(document.activeElement)).toBe(true);
+      fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+      expect(drawer().contains(document.activeElement)).toBe(true);
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('after the dismiss confirm resolves and unmounts, Escape from the page body still closes the drawer', async () => {
+    patchFindingMock.mockResolvedValue(detail({ status: 'dismissed', dismissNotes: 'noise' }));
+    const onClose = vi.fn();
+    render(<FindingDrawer findingId={FINDING_ID} onClose={onClose} />);
+    fireEvent.click(await screen.findByTestId('finding-dismiss'));
+    fireEvent.change(screen.getByTestId('finding-dismiss-notes'), { target: { value: 'noise' } });
+    const confirm = screen.getByTestId('finding-dismiss-confirm');
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByTestId('finding-dismiss-confirm')).toBeNull());
+    await waitFor(() => expect(drawer().contains(document.activeElement)).toBe(true));
+    // Even with focus knocked to the body, the drawer still hears the keyboard.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(drawer().contains(document.activeElement)).toBe(true);
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

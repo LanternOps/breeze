@@ -138,4 +138,33 @@ describe('the run-progress panel over the finding drawer', () => {
     escape();
     await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
   });
+
+  it('keeps Tab and Shift+Tab inside the panel while it is open, then hands the drawer its trap back', async () => {
+    // A failed read gives the panel two controls: Close and Retry.
+    getRunMock.mockRejectedValue(new Error('read failed'));
+    const remediate = await openRunOverDrawer();
+    const close = await screen.findByTestId('run-progress-close');
+    const retry = await screen.findByTestId('run-progress-retry');
+    expect(document.activeElement).toBe(runPanel());
+
+    // From the panel itself, Shift+Tab goes to its last control, not into the drawer.
+    expect(fireEvent.keyDown(runPanel(), { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(retry);
+    expect(fireEvent.keyDown(retry, { key: 'Tab' })).toBe(false);
+    expect(document.activeElement).toBe(close);
+    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(retry);
+
+    // The drawer under it does not take the keyboard: its trap is off.
+    const drawerLast = screen.getByTestId('finding-dismiss');
+    expect(fireEvent.keyDown(drawerLast, { key: 'Tab' })).toBe(true);
+
+    fireEvent.click(close);
+    expect(findRunPanel()).toBeNull();
+    expect(document.activeElement).toBe(remediate);
+    // Its trap works again.
+    drawerLast.focus();
+    expect(fireEvent.keyDown(drawerLast, { key: 'Tab' })).toBe(false);
+    expect(document.activeElement).toBe(screen.getByTestId('finding-drawer-close'));
+  });
 });
