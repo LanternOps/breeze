@@ -3,16 +3,20 @@
  * W6b) against real Postgres as `breeze_app`, through the real auth middleware
  * and request RLS context:
  *
- * - every value equals what the page's own endpoint returns for the same
- *   device and caller (`/security/encryption`, `/security/firewall`,
- *   `/security/password-policy`, `/security/status`), for a partner, an
- *   organization, a site-restricted and an out-of-scope caller, over a corpus
- *   of agent reports that walks the endpoints' parsers;
+ * - every value of a device with a report row equals what the page's own
+ *   endpoint returns for the same device and caller (`/security/encryption`,
+ *   `/security/firewall`, `/security/password-policy`, `/security/status`),
+ *   for a partner, an organization, a site-restricted and an out-of-scope
+ *   caller, over a corpus of agent reports that walks the endpoints' parsers;
+ * - a device with no report row is `reported: false` with every report value
+ *   null (the endpoints give it defaults), its escrow value still the keys';
  * - the list's population is the endpoints' less Quick Support devices (a
  *   parked device is in neither for a tenant caller: the holding organization
  *   is never reachable);
- * - each sort key orders by the projection's own value, blanks last both ways;
+ * - each sort key orders by the projection's own value, blanks (a device with
+ *   no report row among them) last both ways;
  * - each filter field keeps exactly the rows whose projection value matches;
+ *   a device with no report row matches no value filter on either side;
  * - a caller without the endpoints' read permission gets no rows or values.
  *
  * Run:
@@ -282,6 +286,7 @@ async function seed(): Promise<Seeded> {
   await report(quickSupport!, f.p1.orgA, healthy.report);
   const [otherPartner] = await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'sec-other-partner', osType: 'windows' }]);
   await report(otherPartner!, f.p2.orgC, healthy.report, ['active']);
+  unreportedIds = new Set(REPORTS.filter((r) => !r.report).map((r) => corpus[r.name]!));
   return { f, corpus, siteA2: siteA2!, orgB: orgB!, parked, quickSupport: quickSupport!, otherPartner: otherPartner! };
 }
 
@@ -342,12 +347,30 @@ async function endpointValues(c: Client): Promise<Map<string, Partial<Value>>> {
   return out;
 }
 
-/** The list's rows equal the endpoints' rows for the same devices; returns the ids each one lists. */
+/** What a device with no report row carries: every report value null, the escrow value the keys'. */
+const notReported = (recoveryKeyEscrowed: boolean): Value => ({
+  reported: false, provider: null, providerVersion: null, definitionsVersion: null, definitionsUpdatedAt: null,
+  realTimeProtection: null, threatsDetected: null, lastScanAt: null, lastScanType: null, status: null, riskLevel: null,
+  gatekeeperEnabled: null, firewallEnabled: null, encryptionStatus: null, encryptionMethod: null, encryptionVolumes: null,
+  recoveryKeyEscrowed, passwordPolicyCompliant: null, passwordPolicyChecks: null, localAccounts: null, adminAccounts: null,
+});
+
+/** Ids of the devices that never sent a report. */
+let unreportedIds = new Set<string>();
+
+/**
+ * The list's rows equal the endpoints' rows for the same devices that have a
+ * report; a device without one carries `notReported`. Returns the ids each one lists.
+ */
 async function expectParity(c: Client): Promise<{ list: string[]; endpoints: string[] }> {
   const rows = await listRows(c);
   const expected = await endpointValues(c);
   for (const row of rows) {
-    expect({ id: row.id, value: row.projections.securityStatus }).toStrictEqual({ id: row.id, value: expected.get(row.id) });
+    const endpointValue = expected.get(row.id);
+    const want = unreportedIds.has(row.id)
+      ? notReported(endpointValue?.recoveryKeyEscrowed as boolean)
+      : { reported: true, ...endpointValue };
+    expect({ id: row.id, value: row.projections.securityStatus }).toStrictEqual({ id: row.id, value: want });
   }
   return { list: rows.map((r) => r.id).sort(), endpoints: [...expected.keys()].sort() };
 }
@@ -367,7 +390,10 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(endpoints).toEqual(sorted([...own, s.quickSupport]));
     expect(endpoints).not.toContain(s.parked);
     // The corpus walks every value at least once (a guard on the fixture, not the code).
-    const values = (await listRows(await partnerClient(s.f.p1.id))).map((r) => r.projections.securityStatus);
+    const all = (await listRows(await partnerClient(s.f.p1.id))).map((r) => r.projections.securityStatus);
+    // The devices that never reported, and only they, are not reported.
+    expect(all.filter((v) => !v.reported)).toHaveLength(unreportedIds.size);
+    const values = all.filter((v) => v.reported);
     expect(new Set(values.map((v) => v.status))).toEqual(new Set(['protected', 'at_risk', 'unprotected', 'offline']));
     expect(new Set(values.map((v) => v.riskLevel))).toEqual(new Set(['low', 'medium', 'high', 'critical']));
     expect(new Set(values.map((v) => v.encryptionStatus))).toEqual(new Set(['encrypted', 'partial', 'unencrypted']));
@@ -442,8 +468,8 @@ describe('POST /devices/query: the securityStatus projection', () => {
     const rows = await listRows(await partnerClient(s.f.p1.id));
     for (const [id, decided] of [[within, true], [beyond, false]] as const) {
       const value = rows.find((r) => r.id === id)!.projections.securityStatus;
-      expect(value.encryptionVolumes.map((v) => v.drive)).toEqual(Array.from({ length: 99 }, (_, i) => `/${i}`));
-      expect(value.passwordPolicyChecks.map((c) => c.key)).toEqual(Array.from({ length: 99 }, (_, i) => `c${i}`));
+      expect(value.encryptionVolumes!.map((v) => v.drive)).toEqual(Array.from({ length: 99 }, (_, i) => `/${i}`));
+      expect(value.passwordPolicyChecks!.map((c) => c.key)).toEqual(Array.from({ length: 99 }, (_, i) => `c${i}`));
       expect({ method: value.encryptionMethod, compliant: value.passwordPolicyCompliant, local: value.localAccounts, admin: value.adminAccounts })
         .toEqual({ method: decided ? 'luks' : 'unknown', compliant: !decided, local: 999, admin: 999 });
     }
@@ -483,13 +509,23 @@ describe('POST /devices/query: the securityStatus projection', () => {
       const expected = rows.filter((r) => matches(r.projections.securityStatus)).map((r) => r.id);
       expect({ field, operator, value, got: sorted(got) }).toEqual({ field, operator, value, got: sorted(expected) });
     }
+    // A device with no report row matches no value filter, on either side.
+    const unreported = rows.filter((r) => !r.projections.securityStatus.reported).map((r) => r.id);
+    expect(unreported.length).toBeGreaterThan(0);
+    for (const [field, operator, value] of FILTER_CASES) {
+      if (REPORT_INDEPENDENT.has(field)) continue;
+      const got = (await listRows(c, where(field, operator, value))).map((r) => r.id);
+      expect({ field, operator, unreported: got.filter((id) => unreported.includes(id)) }).toEqual({ field, operator, unreported: [] });
+    }
     // Every case keeps some rows and drops some, so a constant condition fails it.
     const constant = FILTER_CASES.filter(([, , , m]) => [0, rows.length].includes(rows.filter((r) => m(r.projections.securityStatus)).length));
     expect(constant.map(([field, operator, value]) => ({ field, operator, value }))).toEqual([]);
     const both = await listRows(c, { filter: { operator: 'OR', conditions: [
       { field: 'securityStatus.status', operator: 'equals', value: 'offline' }, { field: 'osType', operator: 'equals', value: 'macos' },
     ] } });
+    // An offline device with no report is in it only for being a Mac.
     const expected = (rows as Array<Row & { os: string }>).filter((r) => r.projections.securityStatus.status === 'offline' || r.os === 'macos');
+    expect(expected.map((r) => r.id)).toContain(s.corpus['never-reported-offline']);
     expect(sorted(both.map((r) => r.id))).toEqual(sorted(expected.map((r) => r.id)));
   });
 
@@ -511,14 +547,17 @@ describe('POST /devices/query: the securityStatus projection', () => {
     const cases: Array<[unknown, (row: Mixed) => boolean]> = [
       [and(is('securityStatus.passwordPolicyCompliant', true), is('osType', 'windows')), (r) => sec(r).passwordPolicyCompliant && r.os === 'windows'],
       [and(is('securityStatus.passwordPolicyCompliant', false), is('securityStatus.localAccounts', 1, 'greaterThan'), is('securityStatus.firewallEnabled', false)),
-        (r) => !sec(r).passwordPolicyCompliant && sec(r).localAccounts > 1 && sec(r).firewallEnabled === false],
+        (r) => sec(r).passwordPolicyCompliant === false && sec(r).localAccounts! > 1 && sec(r).firewallEnabled === false],
       [or(is('securityStatus.passwordPolicyCompliant', true), is('osType', 'macos')), (r) => sec(r).passwordPolicyCompliant || r.os === 'macos'],
       [or(is('securityStatus.encryptionMethod', 'bitlocker'), is('securityStatus.adminAccounts', 2)), (r) => sec(r).encryptionMethod === 'bitlocker' || sec(r).adminAccounts === 2],
       [and(is('osType', 'linux', 'notEquals'), or(is('securityStatus.status', 'offline'), is('securityStatus.localAccounts', 3, 'greaterThan'))),
-        (r) => r.os !== 'linux' && (sec(r).status === 'offline' || sec(r).localAccounts > 3)],
+        (r) => r.os !== 'linux' && (sec(r).status === 'offline' || sec(r).localAccounts! > 3)],
+      // Both "not none" and "not compliant" leave out the devices that never reported (`sec-never-…`).
       [and(and(is('securityStatus.encryptionMethod', 'none', 'notEquals'), is('hostname', 'sec-n', 'startsWith')), is('securityStatus.passwordPolicyCompliant', false)),
-        (r) => sec(r).encryptionMethod !== 'none' && r.hostname.startsWith('sec-n') && !sec(r).passwordPolicyCompliant],
-      [and(is('oemUpdate.lane', 'dell'), is('securityStatus.adminAccounts', 0)), (r) => r.projections.oemUpdate.lane === 'dell' && sec(r).adminAccounts === 0],
+        (r) => sec(r).reported && sec(r).encryptionMethod !== 'none' && r.hostname.startsWith('sec-n') && !sec(r).passwordPolicyCompliant],
+      // Any count at all: the Dell device that never reported has none.
+      [and(is('oemUpdate.lane', 'dell'), is('securityStatus.adminAccounts', 0, 'greaterThanOrEquals')),
+        (r) => r.projections.oemUpdate.lane === 'dell' && sec(r).reported && sec(r).adminAccounts! >= 0],
       [or(is('securityStatus.passwordPolicyCompliant', true), is('oemUpdate.lane', 'dell'), is('osType', 'macos')),
         (r) => sec(r).passwordPolicyCompliant || r.projections.oemUpdate.lane === 'dell' || r.os === 'macos'],
     ];
@@ -540,14 +579,19 @@ describe('POST /devices/query: the securityStatus projection', () => {
       [await partnerClient(s.f.p2.id), [s.otherPartner]],
     ];
     for (const [c, own] of callers) {
-      // Each pair of conditions splits the devices in two: together they are the caller's own, once each.
+      // Each pair of conditions splits the devices that reported in two; with the
+      // devices that did not, they are the caller's own, once each. Escrow is not
+      // a report value: its pair splits every device.
+      const unreported = (await listRows(c, where('securityStatus.reported', 'equals', false))).map((r) => r.id);
       for (const [field, operator, value, opposite] of [
         ['securityStatus.recoveryKeyEscrowed', 'equals', true, 'notEquals'],
         ['securityStatus.status', 'equals', 'protected', 'notEquals'],
         ['securityStatus.encryptionStatus', 'equals', 'unencrypted', 'notEquals'],
         ['securityStatus.passwordPolicyCompliant', 'equals', true, 'notEquals'],
       ] as const) {
+        const rest = field === 'securityStatus.recoveryKeyEscrowed' ? [] : unreported;
         const split = [...(await listRows(c, where(field, operator, value))), ...(await listRows(c, where(field, opposite, value)))].map((r) => r.id);
+        split.push(...rest);
         expect({ field, split: sorted(split) }).toEqual({ field, split: sorted(own) });
       }
       for (const key of ['securityStatus.recoveryKeyEscrowed', 'securityStatus.riskLevel', 'securityStatus.adminAccounts']) {
@@ -577,7 +621,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(lines.slice(1)).toEqual(order);
   });
 
-  runDb('a network row carries what an offline Linux device that never reported does, and sorts last both ways', async () => {
+  runDb('a network row carries what a device with no report does (not reported, no values), and sorts last both ways', async () => {
     const [asset] = await insertNetworkAssets([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1 }]);
     const [bare] = await insertDevices([{ orgId: s.f.p1.orgA, siteId: s.f.p1.siteA1, status: 'offline', osType: 'linux' }]);
     const c = await partnerClient(s.f.p1.id);
@@ -619,18 +663,19 @@ const STATUS_RANK: Record<string, number> = { protected: 0, offline: 1, at_risk:
 const RISK_RANK: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
 const ENCRYPTION_RANK: Record<string, number> = { unencrypted: 0, partial: 1, encrypted: 2 };
 
-/** The value each sort key orders by, `null` for a blank. */
+/** The value each sort key orders by, `null` for a blank: every report value of a device with no report row. */
 function sortValue(key: string, v: Value): number | string | boolean | null {
+  if (!v.reported && key !== 'securityStatus.recoveryKeyEscrowed') return null;
   switch (key) {
-    case 'securityStatus.status': return STATUS_RANK[v.status]!;
-    case 'securityStatus.riskLevel': return RISK_RANK[v.riskLevel]!;
-    case 'securityStatus.provider': return v.provider.name.toLowerCase();
+    case 'securityStatus.status': return STATUS_RANK[v.status!]!;
+    case 'securityStatus.riskLevel': return RISK_RANK[v.riskLevel!]!;
+    case 'securityStatus.provider': return v.provider!.name.toLowerCase();
     case 'securityStatus.realTimeProtection': return v.realTimeProtection;
     case 'securityStatus.threatsDetected': return v.threatsDetected;
     case 'securityStatus.lastScanAt': return v.lastScanAt;
     case 'securityStatus.definitionsUpdatedAt': return v.definitionsUpdatedAt;
     case 'securityStatus.firewallEnabled': return v.firewallEnabled;
-    case 'securityStatus.encryptionStatus': return ENCRYPTION_RANK[v.encryptionStatus]!;
+    case 'securityStatus.encryptionStatus': return ENCRYPTION_RANK[v.encryptionStatus!]!;
     case 'securityStatus.encryptionMethod': return v.encryptionMethod;
     case 'securityStatus.recoveryKeyEscrowed': return v.recoveryKeyEscrowed;
     case 'securityStatus.passwordPolicyCompliant': return v.passwordPolicyCompliant;
@@ -648,7 +693,11 @@ function compareBy(key: string, dir: 'asc' | 'desc', a: Value, b: Value): number
 }
 
 type FilterCase = readonly [string, string, unknown, (v: Value) => boolean];
-const FILTER_CASES: FilterCase[] = [
+/** The fields not made from the report: a device with no report row is tested on them like any other. */
+const REPORT_INDEPENDENT = new Set(['securityStatus.recoveryKeyEscrowed', 'securityStatus.reported']);
+/** As the cases read below, where every predicate is over a device that reported (values read as on the endpoints). */
+type Reported = { [K in keyof Value]: NonNullable<Value[K]> };
+const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => boolean]> = [
   ['securityStatus.status', 'equals', 'protected', (v) => v.status === 'protected'],
   ['securityStatus.status', 'notEquals', 'at_risk', (v) => v.status !== 'at_risk'],
   ['securityStatus.status', 'in', ['offline', 'unprotected'], (v) => ['offline', 'unprotected'].includes(v.status)],
@@ -691,4 +740,12 @@ const FILTER_CASES: FilterCase[] = [
   ['securityStatus.encryptionMethod', 'notIn', ['none', 'unknown'], (v) => !['none', 'unknown'].includes(v.encryptionMethod)],
   ['securityStatus.recoveryKeyEscrowed', 'equals', false, (v) => !v.recoveryKeyEscrowed],
   ['securityStatus.passwordPolicyCompliant', 'notEquals', true, (v) => !v.passwordPolicyCompliant],
+];
+/** Each case: on a device with a report its predicate; on one without, only the report-independent fields can match. */
+const FILTER_CASES: FilterCase[] = [
+  ...REPORT_CASES.map(([field, operator, value, matches]): FilterCase => [field, operator, value,
+    (v) => (REPORT_INDEPENDENT.has(field) || v.reported) && matches(v as Reported)]),
+  ['securityStatus.reported', 'equals', false, (v) => !v.reported],
+  ['securityStatus.reported', 'equals', true, (v) => v.reported],
+  ['securityStatus.reported', 'notEquals', true, (v) => !v.reported],
 ];

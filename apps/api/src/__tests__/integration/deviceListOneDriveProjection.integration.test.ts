@@ -343,8 +343,9 @@ describe('POST /devices/query: onedrive projection', () => {
       [or(is('onedrive.mountedCount', 2), is('onedrive.driftCount', 1)), [b, c]],
       [where(is('osType', 'linux', 'notEquals'), or(is('onedrive.reported', false), is('onedrive.kfmFolders', 1))), [a, b, moved]],
       [where(where(is('onedrive.kfmFolders', 1), is('hostname', 'od-mix', 'startsWith')), is('onedrive.kfmRedirected', 0)), [b]],
-      // A device with no report has the report defaults (no accounts, method none) and no OneDrive value.
-      [where(is('onedrive.kfmFolders', 0, 'greaterThanOrEquals'), is('securityStatus.adminAccounts', 0)), [a, b]],
+      // A device with no security report is not reported, and matches no value of it (no account count of 0).
+      [where(is('onedrive.kfmFolders', 0, 'greaterThanOrEquals'), is('securityStatus.reported', false)), [a, b]],
+      [where(is('onedrive.kfmFolders', 0, 'greaterThanOrEquals'), is('securityStatus.adminAccounts', 0, 'greaterThanOrEquals')), [c]],
       [or(is('onedrive.kfmProtected', true), is('securityStatus.encryptionMethod', 'bitlocker'), is('osType', 'linux')), [a, c, none]],
     ];
     for (const [filter, expected] of cases) {
