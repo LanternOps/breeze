@@ -34,6 +34,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed, isDevicePageBulkActionId } from '@breeze/shared';
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import type {
   DeviceBulkActionId,
   DeviceListClass,
@@ -664,8 +665,21 @@ export function DeviceListView(props: DeviceListViewProps) {
   }, [t, permissions, handlerKey, messagingEnabled, pageActions, review.actions]);
 
   // Ticking rows still feeds Export selection, so a user who may run no bulk
-  // action keeps the checkboxes and the bar says why it offers nothing.
-  const canRunBulk = useMemo(() => actions.some((a) => a.surfaces.includes('bulk')), [actions]);
+  // action keeps the checkboxes and the bar says why it offers nothing. A list
+  // whose page offers no bulk action at all (a finding's members) says nothing:
+  // the permissions are not why.
+  const pageOffersBulk = useMemo(() => {
+    const present: Partial<Record<DeviceActionId, () => Promise<void>>> = {};
+    for (const id of handlerKey ? (handlerKey.split(',') as DeviceActionId[]) : []) present[id] = async () => undefined;
+    const offered = [...buildDeviceActions({ t, can: () => true, handlers: present, messagingEnabled }), ...review.actions, ...(pageActions ?? [])];
+    return offered.some((a) => a.surfaces.includes('bulk'));
+  }, [t, handlerKey, messagingEnabled, pageActions, review.actions]);
+  const canRunBulk = actions.some((a) => {
+    if (!a.surfaces.includes('bulk')) return false;
+    if (!a.permission) return true;
+    const [resource, action] = a.permission.split(':') as [PermissionResource, PermissionAction];
+    return can(resource, action);
+  });
 
   // Device events. Read through refs so a new page or query does not resubscribe.
   const shownPageRef = useRef(shownPage);
@@ -868,7 +882,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       getRowFacts={review.factsOf}
       narrowKey={review.narrowKey}
       selectionKey={review.selectionKey}
-      bulkEmptyHint={canRunBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
+      bulkEmptyHint={canRunBulk || !pageOffersBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
       actions={actions}
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}

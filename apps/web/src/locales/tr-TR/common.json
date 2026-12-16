@@ -2295,9 +2295,8 @@
         "membersHeading": "Etkilenen cihazlar",
         "membersEmpty": "Bu bulgu için hiçbir üye cihaz kaydedilmemiştir.",
         "table": {
-          "device": "Cihaz",
           "source": "Kaynak",
-          "lastSeen": "Son görülme"
+          "memberLastSeen": "Bulguda son görülme"
         },
         "runsHeading": "Düzeltme geçmişi",
         "runsEmpty": "Bu bulgu için henüz herhangi bir düzeltme yapılmadı.",
