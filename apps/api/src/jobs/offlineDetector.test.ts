@@ -274,6 +274,52 @@ describe('transitionDeviceOffline (#6503 — WS close/error handlers)', () => {
     await expect(transitionDeviceOffline('agent-parked', ['online'])).resolves.toEqual({ transitioned: true });
   });
 
+  it('#13656 W2a: with observedLastSeenAt, transitions only while lastSeenAt still equals it (a later online write wins)', async () => {
+    const deviceId = '00000000-0000-4000-8000-000000000004';
+    const orgId = '10000000-0000-4000-8000-000000000004';
+    const readBeforeRelease = new Date('2026-09-16T10:00:00.000Z');
+    const device = {
+      id: deviceId, orgId, status: 'online', lastSeenAt: new Date('2026-09-16T10:00:05.000Z'),
+      hostname: 'host-4', siteId: null, isEphemeral: false,
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: () => ({ where: () => ({ limit: vi.fn(async () => [device]) }) }),
+    } as never);
+    const updateCallsBefore = vi.mocked(db.update).mock.calls.length;
+
+    // Another socket's online write moved lastSeenAt after the close read it.
+    await expect(transitionDeviceOffline('agent-moved', ['online'], { observedLastSeenAt: readBeforeRelease }))
+      .resolves.toEqual({ transitioned: false });
+    expect(vi.mocked(db.update).mock.calls.length).toBe(updateCallsBefore);
+    expect(persistOfflineTransition).not.toHaveBeenCalled();
+
+    // Unchanged since the read: the transition applies.
+    vi.mocked(db.update).mockReturnValue({
+      set: () => ({ where: vi.fn(() => ({ returning: vi.fn(async () => [{ ...device, previousStatus: 'online' }]) })) }),
+    } as never);
+    await expect(transitionDeviceOffline('agent-moved', ['online'], { observedLastSeenAt: new Date(device.lastSeenAt) }))
+      .resolves.toEqual({ transitioned: true });
+  });
+
+  it('#13656 W2a: with seenAtOrBefore, a row seen after that instant is not transitioned', async () => {
+    const device = {
+      id: '00000000-0000-4000-8000-000000000005', orgId: '10000000-0000-4000-8000-000000000005', status: 'online',
+      lastSeenAt: new Date('2026-09-16T10:00:05.000Z'), hostname: 'host-5', siteId: null, isEphemeral: false,
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: () => ({ where: () => ({ limit: vi.fn(async () => [device]) }) }),
+    } as never);
+    vi.mocked(db.update).mockReturnValue({
+      set: () => ({ where: vi.fn(() => ({ returning: vi.fn(async () => [{ ...device, previousStatus: 'online' }]) })) }),
+    } as never);
+
+    await expect(transitionDeviceOffline('agent-fence', ['online'], { seenAtOrBefore: new Date('2026-09-16T10:00:04.999Z') }))
+      .resolves.toEqual({ transitioned: false });
+    expect(persistOfflineTransition).not.toHaveBeenCalled();
+    await expect(transitionDeviceOffline('agent-fence', ['online'], { seenAtOrBefore: new Date('2026-09-16T10:00:05.000Z') }))
+      .resolves.toEqual({ transitioned: true });
+  });
+
   it('does not transition or persist anything when the device is not in an allowed source status', async () => {
     const selectLimit = vi.fn(async () => []);
     vi.mocked(db.select).mockReturnValue({

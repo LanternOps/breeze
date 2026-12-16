@@ -322,21 +322,34 @@ vi.mock('../services/partnerTrust', () => ({
 // asserts on presence, sees harmless behaviour: renew writes, release clears
 // (so the close and error handlers still write the device offline).
 const { presenceRenewMock, presenceReleaseMock, presenceClearMock } = vi.hoisted(() => ({
-  presenceRenewMock: vi.fn(async (_agentId: string, _lease: { instanceId: string; connectionToken: string }): Promise<string> => 'written'),
+  // Like the real write: `created` on a connection's first write, `refreshed`
+  // after (a `created` on a pong means the lease had lapsed: an online repair).
+  presenceRenewMock: vi.fn(async (_agentId: string, lease: { instanceId: string; connectionToken: string }): Promise<string> => {
+    const seen = (globalThis as { __presenceTokensWritten?: Set<string> }).__presenceTokensWritten ??= new Set<string>();
+    if (seen.has(lease.connectionToken)) return 'refreshed';
+    seen.add(lease.connectionToken);
+    return 'created';
+  }),
   // The holder's release; distinct from the bare fenced clear, so a lifecycle
   // path that bypassed the holder (and its call order) would be seen.
   presenceReleaseMock: vi.fn(async (_agentId: string, _connectionToken: string): Promise<string> => 'cleared'),
   presenceClearMock: vi.fn(async (_agentId: string, _connectionToken: string): Promise<string> => 'cleared'),
 }));
+let presenceEpochSeq = 0;
 vi.mock('../services/agentPresence', () => ({
   clearAgentPresence: presenceClearMock,
   readAgentPresence: vi.fn(async () => null),
-  createAgentPresenceHolder: vi.fn((agentId: string, instanceId: string, connectionToken: string) => {
+  // Strictly increasing, like the real accept-time epoch.
+  nextAgentPresenceEpoch: vi.fn(() => {
+    presenceEpochSeq += 1;
+    return presenceEpochSeq;
+  }),
+  createAgentPresenceHolder: vi.fn((agentId: string, instanceId: string, connectionToken: string, epoch: number) => {
     let released = false;
     return {
       agentId,
       connectionToken,
-      epoch: 1,
+      epoch,
       renew: () => (released ? Promise.resolve('released') : presenceRenewMock(agentId, { instanceId, connectionToken })),
       release: () => {
         released = true;
@@ -513,6 +526,7 @@ import {
   createAgentWsHandlers,
   createAgentWsRoutes,
   getAgentPresenceEpoch,
+  AGENT_PRESENCE_OPEN_WAIT_MS,
   AGENT_LEASE_SUPERSEDED_CLOSE_CODE,
   AGENT_LEASE_SUPERSEDED_CLOSE_REASON,
   validateAgentToken,
@@ -1882,7 +1896,7 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
 
     await handlers.onClose({}, ws as any);
 
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(noteTunnelAgentDisconnected).toHaveBeenCalledWith('agent-123');
   });
 
@@ -1909,7 +1923,7 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
 
     await handlers.onClose({}, ws as any);
 
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(vi.mocked(publishEvent).mock.calls.filter(([type]) => type === 'device.offline')).toEqual([]);
   });
 
@@ -1960,7 +1974,7 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
     // flush the microtask queue so its awaited select + transitionDeviceOffline call land.
     await new Promise((r) => setImmediate(r));
 
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
   });
 
   it('never calls transitionDeviceOffline on a WS error while the device is updating (#6503)', async () => {
@@ -5016,14 +5030,53 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
   async function closeWithOnlineDevice(handlers: ReturnType<typeof createAgentWsHandlers>, ws: ReturnType<typeof wsMock>) {
     transitionDeviceOfflineMock.mockClear();
+    releaseOfflineWriteMock.mockClear();
     vi.mocked(db.select).mockReturnValue(selectAgentDevice([
-      { id: 'device-x', siteId: 'site-1', status: 'online', hostname: 'host-1' },
+      { id: 'device-x', siteId: 'site-1', status: 'online', hostname: 'host-1', lastSeenAt: new Date('2026-12-16T00:00:00.000Z') },
     ]) as any);
     await handlers.onClose({}, ws as any);
   }
 
-  it('onOpen renews a presence lease bound to this instance with a fresh token', async () => {
-    const handlers = createAgentWsHandlers('agent-p1', agent('agent-p1'));
+  /** Device rows as the close section's pre-read sees them. */
+  const SEEN_AT = new Date('2026-12-16T00:00:00.000Z');
+
+  /** Records the order of lease writes, releases, DB statements and offline transitions. */
+  function recordOrder(): string[] {
+    const events: string[] = [];
+    presenceRenewMock.mockImplementation(async (_agentId, lease) => {
+      events.push(`renew:${lease.connectionToken.slice(0, 4)}`);
+      const seen = (globalThis as { __presenceTokensWritten?: Set<string> }).__presenceTokensWritten ??= new Set<string>();
+      if (seen.has(lease.connectionToken)) return 'refreshed';
+      seen.add(lease.connectionToken);
+      return 'created';
+    });
+    presenceReleaseMock.mockImplementation(async (_agentId, token) => {
+      events.push(`release:${token.slice(0, 4)}`);
+      return 'cleared';
+    });
+    vi.mocked(db.update).mockImplementation((() => {
+      events.push('db.update');
+      return updateResult();
+    }) as any);
+    vi.mocked(db.select).mockImplementation((() => {
+      events.push('db.select');
+      return selectAgentDevice([{ status: 'online', lastSeenAt: SEEN_AT }]);
+    }) as any);
+    transitionDeviceOfflineMock.mockImplementation(async () => {
+      events.push('transition');
+      return { transitioned: true };
+    });
+    return events;
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  it('onOpen renews a presence lease bound to this instance with a fresh token, at the epoch fixed at accept', async () => {
+    const handlers = createAgentWsHandlers('agent-p1', agent('agent-p1'), undefined, 4242);
 
     await handlers.onOpen({}, wsMock() as any);
 
@@ -5033,7 +5086,39 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(lease.instanceId).toBe(INSTANCE_ID);
     expect(typeof lease.connectionToken).toBe('string');
     expect(lease.connectionToken.length).toBeGreaterThan(0);
-    expect(getAgentPresenceEpoch('agent-p1')).toBe(1);
+    expect(getAgentPresenceEpoch('agent-p1')).toBe(4242);
+  });
+
+  it('finding 4: the upgrade route fixes the presence epoch before validation, and the socket uses it', async () => {
+    const events: string[] = [];
+    const { nextAgentPresenceEpoch } = await import('../services/agentPresence');
+    vi.mocked(nextAgentPresenceEpoch).mockImplementation(() => {
+      events.push('epoch');
+      return 99;
+    });
+    vi.mocked(db.select).mockImplementation((() => {
+      events.push('db.select');
+      return selectAgentDevice([]);
+    }) as any);
+    let factory: ((c: unknown) => ReturnType<typeof createAgentWsHandlers>) | undefined;
+    const app = createAgentWsRoutes(((f: typeof factory) => {
+      factory = f;
+      return vi.fn(async () => new Response('ws', { status: 101 }));
+    }) as any);
+
+    await app.request('/agent-route-epoch/ws', { headers: { Authorization: 'Bearer brz_route_epoch' } });
+
+    // Taken before validation's first read: a stalled validation keeps the rank.
+    expect(events[0]).toBe('epoch');
+    expect(events).toContain('db.select');
+    // The upgrade handler builds the socket with the epoch the request carried.
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+    const handlers = factory!({
+      req: { param: () => 'agent-route-epoch' },
+      get: (k: string) => (k === 'agentWsPresenceEpoch' ? 1234 : k === 'agentDb' ? agent('agent-route-epoch') : undefined),
+    });
+    await handlers.onOpen({}, wsMock() as any);
+    expect(getAgentPresenceEpoch('agent-route-epoch')).toBe(1234);
   });
 
   it("a pong renews the presence lease with this connection's token", async () => {
@@ -5048,14 +5133,16 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(presenceRenewMock).toHaveBeenLastCalledWith('agent-p2', { instanceId: INSTANCE_ID, connectionToken: token });
   });
 
-  it('a heartbeat also renews the presence lease', async () => {
+  it('finding 8: a heartbeat renews the presence lease (a second renew after the one at open)', async () => {
     const handlers = createAgentWsHandlers('agent-p2b', agent('agent-p2b'));
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
     const token = connectionTokenFromRenewCall();
+    expect(presenceRenewMock).toHaveBeenCalledTimes(1);
 
     await handlers.onMessage({ data: JSON.stringify({ type: 'heartbeat' }) } as any, ws as any);
 
+    expect(presenceRenewMock).toHaveBeenCalledTimes(2);
     expect(presenceRenewMock).toHaveBeenLastCalledWith('agent-p2b', { instanceId: INSTANCE_ID, connectionToken: token });
   });
 
@@ -5090,7 +5177,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(await supersededCloses()).toBe(before + 1);
   });
 
-  it('a lease already superseded at open closes the new socket the same way', async () => {
+  it('a lease already superseded at open closes the new socket, never writes online and never installs', async () => {
     presenceRenewMock.mockResolvedValueOnce('superseded');
     const handlers = createAgentWsHandlers('agent-p3o', agent('agent-p3o'));
     const ws = wsMock();
@@ -5099,33 +5186,199 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     await flush();
 
     expect(ws.close).toHaveBeenCalledWith(4042, 'superseded');
+    expect(db.update).not.toHaveBeenCalled();
+    expect(isAgentConnected('agent-p3o')).toBe(false);
   });
 
-  it('does NOT renew when the pong arrives on a socket superseded in this process', async () => {
-    const handlers = createAgentWsHandlers('agent-p4', agent('agent-p4'));
+  it('finding 3: onOpen writes the lease, then the device online, then installs the socket', async () => {
+    const events = recordOrder();
+    const handlers = createAgentWsHandlers('agent-order', agent('agent-order'));
+    const ws = wsMock();
+    vi.mocked(db.update).mockImplementation((() => {
+      events.push(`db.update(connected=${isAgentConnected('agent-order')})`);
+      return updateResult();
+    }) as any);
+
+    await handlers.onOpen({}, ws as any);
+
+    const renewAt = events.findIndex((e) => e.startsWith('renew:'));
+    const onlineAt = events.indexOf('db.update(connected=false)');
+    expect(renewAt).toBeGreaterThanOrEqual(0);
+    expect(onlineAt).toBeGreaterThan(renewAt);
+    expect(isAgentConnected('agent-order')).toBe(true);
+  });
+
+  it('a first lease write that fails leaves an online repair owed: the next write that lands re-asserts online', async () => {
+    presenceRenewMock.mockResolvedValueOnce('error');
+    const handlers = createAgentWsHandlers('agent-repair', agent('agent-repair'));
+    const ws = wsMock();
+    await handlers.onOpen({}, ws as any);
+    expect(db.update).toHaveBeenCalledTimes(1); // the online write at open
+    presenceRenewMock.mockResolvedValueOnce('refreshed');
+
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    await flush();
+
+    expect(db.update).toHaveBeenCalledTimes(2); // the repair
+    // Paid once: the next refresh owes nothing.
+    presenceRenewMock.mockResolvedValueOnce('refreshed');
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    expect(db.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('a pong that re-creates a lapsed lease re-asserts online; a plain refresh does not', async () => {
+    const handlers = createAgentWsHandlers('agent-lapse', agent('agent-lapse'));
+    const ws = wsMock();
+    await handlers.onOpen({}, ws as any);
+    presenceRenewMock.mockResolvedValueOnce('refreshed');
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    expect(db.update).toHaveBeenCalledTimes(1);
+
+    presenceRenewMock.mockResolvedValueOnce('created');
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    await flush();
+
+    expect(db.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('a renew whose reply is lost (error) owes a repair even when the lease was written', async () => {
+    const handlers = createAgentWsHandlers('agent-lost', agent('agent-lost'));
+    const ws = wsMock();
+    await handlers.onOpen({}, ws as any);
+    presenceRenewMock.mockResolvedValueOnce('error');
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    presenceRenewMock.mockResolvedValueOnce('refreshed');
+
+    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws as any);
+    await flush();
+    await flush();
+
+    expect(db.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('a first write that does not answer within the bounded wait: online is written, then repaired when the write lands', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const slow = deferred<string>();
+      presenceRenewMock.mockReturnValueOnce(slow.promise);
+      const handlers = createAgentWsHandlers('agent-slow', agent('agent-slow'));
+      const ws = wsMock();
+      const opening = handlers.onOpen({}, ws as any);
+      await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_OPEN_WAIT_MS);
+      await opening;
+      expect(isAgentConnected('agent-slow')).toBe(true);
+      expect(db.update).toHaveBeenCalledTimes(1);
+
+      slow.resolve('created');
+      await flush();
+      await flush();
+
+      expect(db.update).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does NOT renew when the pong arrives on a socket replaced in this process', async () => {
     const ws1 = wsMock();
     const ws2 = wsMock();
-    await handlers.onOpen({}, ws1 as any);
-    await handlers.onOpen({}, ws2 as any); // supersedes ws1
+    const first = createAgentWsHandlers('agent-p4', agent('agent-p4'));
+    await first.onOpen({}, ws1 as any);
+    await createAgentWsHandlers('agent-p4', agent('agent-p4')).onOpen({}, ws2 as any);
     vi.mocked(presenceRenewMock).mockClear();
 
-    await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws1 as any);
+    await first.onMessage({ data: JSON.stringify({ type: 'pong' }) } as any, ws1 as any);
     await flush();
 
     expect(presenceRenewMock).not.toHaveBeenCalled();
   });
 
-  it('onClose releases the lease for the current socket and writes offline when it was this socket\'s', async () => {
+  it('finding 5: replacing a local socket releases its holder (latched) before the open section ends', async () => {
+    const events = recordOrder();
+    const ws1 = wsMock();
+    const ws2 = wsMock();
+    await createAgentWsHandlers('agent-repl', agent('agent-repl')).onOpen({}, ws1 as any);
+    const oldToken = connectionTokenFromRenewCall(0).slice(0, 4);
+
+    await createAgentWsHandlers('agent-repl', agent('agent-repl')).onOpen({}, ws2 as any);
+
+    expect(ws1.close).toHaveBeenCalledWith(4002, 'Superseded by newer connection');
+    expect(events).toContain(`release:${oldToken}`);
+    expect(isAgentConnected('agent-repl')).toBe(true);
+  });
+
+  it('finding 4: an older socket that finishes opening after a newer one on this process closes itself and never replaces it', async () => {
+    const newer = wsMock();
+    const older = wsMock();
+    const olderHandlers = createAgentWsHandlers('agent-late', agent('agent-late'), undefined, 10);
+    await createAgentWsHandlers('agent-late', agent('agent-late'), undefined, 20).onOpen({}, newer as any);
+
+    await olderHandlers.onOpen({}, older as any);
+
+    expect(older.close).toHaveBeenCalledWith(4042, 'superseded');
+    expect(newer.close).not.toHaveBeenCalled();
+    expect(getAgentPresenceEpoch('agent-late')).toBe(20);
+  });
+
+  it('a socket closed while its first lease write is in flight never writes online and never installs', async () => {
+    const slow = deferred<string>();
+    presenceRenewMock.mockReturnValueOnce(slow.promise);
+    const handlers = createAgentWsHandlers('agent-early', agent('agent-early'));
+    const ws = wsMock();
+    const opening = handlers.onOpen({}, ws as any);
+    await flush();
+    await handlers.onClose({}, ws as any);
+
+    slow.resolve('created');
+    await opening;
+
+    expect(db.update).not.toHaveBeenCalled();
+    expect(isAgentConnected('agent-early')).toBe(false);
+  });
+
+  it('a socket closed while its online write is in flight runs the close section after it (pre-read, release, CAS)', async () => {
+    const events = recordOrder();
+    const online = deferred<unknown[]>();
+    vi.mocked(db.update).mockImplementationOnce((() => {
+      events.push('db.update');
+      const returning = vi.fn().mockReturnValue(online.promise);
+      return { set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) }) };
+    }) as any);
+    const handlers = createAgentWsHandlers('agent-mid', agent('agent-mid'));
+    const ws = wsMock();
+    const opening = handlers.onOpen({}, ws as any);
+    for (let i = 0; i < 4; i += 1) await flush();
+    expect(events).toContain('db.update');
+    await handlers.onClose({}, ws as any);
+
+    online.resolve([]);
+    await opening;
+
+    expect(isAgentConnected('agent-mid')).toBe(false);
+    const tail = events.slice(events.indexOf('db.update') + 1);
+    expect(tail.filter((e) => e === 'db.select' || e.startsWith('release:') || e === 'transition'))
+      .toEqual(expect.arrayContaining(['db.select', 'transition']));
+    expect(tail.indexOf('db.select')).toBeLessThan(tail.indexOf('transition'));
+  });
+
+  it('finding 3: onClose reads lastSeenAt, then releases the lease, then CASes offline on what it read', async () => {
     const handlers = createAgentWsHandlers('agent-p5', agent('agent-p5'));
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
     const token = connectionTokenFromRenewCall();
+    const events = recordOrder();
 
-    await closeWithOnlineDevice(handlers, ws);
+    await handlers.onClose({}, ws as any);
 
+    expect(events).toEqual(['db.select', `release:${token.slice(0, 4)}`, 'transition']);
     expect(presenceReleaseMock).toHaveBeenCalledWith('agent-p5', token);
     expect(clearAgentPresence).not.toHaveBeenCalled(); // through the holder, never around it
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5', ['online'], { observedLastSeenAt: SEEN_AT });
     expect(isAgentConnected('agent-p5')).toBe(false);
   });
 
@@ -5137,11 +5390,11 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
     await closeWithOnlineDevice(handlers, ws);
 
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5a', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p5a', ['online'], expect.any(Object));
   });
 
-  it.each(['not_owner', 'error'] as const)(
-    'onClose does not write offline when the release answers %s (a newer socket holds the lease, or Redis could not say)',
+  it.each(['not_owner', 'displaced', 'error'] as const)(
+    'onClose does not write offline when the release answers %s (another connection may hold the agent, or Redis could not say)',
     async (answer) => {
       const handlers = createAgentWsHandlers(`agent-p5-${answer}`, agent(`agent-p5-${answer}`));
       const ws = wsMock();
@@ -5152,25 +5405,52 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
       expect(presenceReleaseMock).toHaveBeenCalledTimes(1);
       expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
-      expect(beginOfflineTransitionMock).not.toHaveBeenCalled();
+      expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1); // the admission slot is returned
       // Local state still goes: this process no longer holds a socket.
       expect(isAgentConnected(`agent-p5-${answer}`)).toBe(false);
       expect(noteTunnelAgentDisconnected).toHaveBeenCalledWith(`agent-p5-${answer}`);
     },
   );
 
-  it("onClose of a superseded (orphan) socket does NOT release the live socket's lease or write offline", async () => {
-    const handlers = createAgentWsHandlers('agent-p6', agent('agent-p6'));
+  it('a close waits for another socket\'s open section in flight on this process (the lifecycle lock)', async () => {
+    const first = wsMock();
+    const firstHandlers = createAgentWsHandlers('agent-lock', agent('agent-lock'));
+    await firstHandlers.onOpen({}, first as any);
+    const slow = deferred<string>();
+    presenceRenewMock.mockReturnValueOnce(slow.promise);
+    const second = wsMock();
+    const opening = createAgentWsHandlers('agent-lock', agent('agent-lock')).onOpen({}, second as any);
+    await flush();
+    vi.mocked(db.select).mockClear();
+
+    const closing = firstHandlers.onClose({}, first as any);
+    for (let i = 0; i < 4; i += 1) await flush();
+    expect(db.select).not.toHaveBeenCalled(); // the close section has not started
+
+    slow.resolve('created');
+    await opening;
+    await closing;
+    expect(db.select).toHaveBeenCalled();
+  });
+
+  it("onClose of a replaced (orphan) socket releases only its own lease and never writes offline", async () => {
     const ws1 = wsMock();
     const ws2 = wsMock();
-    await handlers.onOpen({}, ws1 as any);
-    await handlers.onOpen({}, ws2 as any); // supersedes ws1
+    const first = createAgentWsHandlers('agent-p6', agent('agent-p6'));
+    await first.onOpen({}, ws1 as any);
+    const orphanToken = connectionTokenFromRenewCall(0);
+    await createAgentWsHandlers('agent-p6', agent('agent-p6')).onOpen({}, ws2 as any);
+    const liveToken = connectionTokenFromRenewCall(1);
+    presenceReleaseMock.mockClear();
 
-    await closeWithOnlineDevice(handlers, ws1); // orphan's late close
+    await closeWithOnlineDevice(first, ws1); // orphan's late close
+    await flush();
 
-    expect(presenceReleaseMock).not.toHaveBeenCalled();
+    expect(presenceReleaseMock).toHaveBeenCalledWith('agent-p6', orphanToken);
+    expect(presenceReleaseMock).not.toHaveBeenCalledWith('agent-p6', liveToken);
     expect(clearAgentPresence).not.toHaveBeenCalled();
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
+    expect(isAgentConnected('agent-p6')).toBe(true);
   });
 
   it('onError releases the lease for the current socket and writes offline when it was this socket\'s', async () => {
@@ -5178,50 +5458,51 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
     const token = connectionTokenFromRenewCall();
-    transitionDeviceOfflineMock.mockClear();
-    vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ status: 'online' }]) as any);
+    const events = recordOrder();
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     handlers.onError({}, ws as any);
-    await new Promise((r) => setImmediate(r));
+    for (let i = 0; i < 3; i += 1) await new Promise((r) => setImmediate(r));
     spy.mockRestore();
 
-    expect(presenceReleaseMock).toHaveBeenCalledWith('agent-p7', token);
+    expect(events).toEqual(['db.select', `release:${token.slice(0, 4)}`, 'transition']);
     expect(clearAgentPresence).not.toHaveBeenCalled();
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p7', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-p7', ['online'], { observedLastSeenAt: SEEN_AT });
   });
 
-  it.each(['not_owner', 'error'] as const)('onError does not write offline when the release answers %s', async (answer) => {
+  it.each(['not_owner', 'displaced', 'error'] as const)('onError does not write offline when the release answers %s', async (answer) => {
     const handlers = createAgentWsHandlers(`agent-p7n-${answer}`, agent(`agent-p7n-${answer}`));
     const ws = wsMock();
     await handlers.onOpen({}, ws as any);
     presenceReleaseMock.mockResolvedValueOnce(answer);
     transitionDeviceOfflineMock.mockClear();
-    vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ status: 'online' }]) as any);
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ status: 'online', lastSeenAt: SEEN_AT }]) as any);
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     handlers.onError({}, ws as any);
-    await new Promise((r) => setImmediate(r));
+    for (let i = 0; i < 3; i += 1) await new Promise((r) => setImmediate(r));
     spy.mockRestore();
 
+    expect(presenceReleaseMock).toHaveBeenCalledTimes(1);
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
   });
 
-  it("onError of a superseded (orphan) socket neither releases the live lease nor writes offline", async () => {
-    const handlers = createAgentWsHandlers('agent-p7o', agent('agent-p7o'));
+  it("onError of a replaced (orphan) socket releases only its own lease and never writes offline", async () => {
     const ws1 = wsMock();
     const ws2 = wsMock();
-    await handlers.onOpen({}, ws1 as any);
-    await handlers.onOpen({}, ws2 as any);
+    const first = createAgentWsHandlers('agent-p7o', agent('agent-p7o'));
+    await first.onOpen({}, ws1 as any);
+    const orphanToken = connectionTokenFromRenewCall(0);
+    await createAgentWsHandlers('agent-p7o', agent('agent-p7o')).onOpen({}, ws2 as any);
+    presenceReleaseMock.mockClear();
     transitionDeviceOfflineMock.mockClear();
-    vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ status: 'online' }]) as any);
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    handlers.onError({}, ws1 as any);
+    first.onError({}, ws1 as any);
     await new Promise((r) => setImmediate(r));
     spy.mockRestore();
 
-    expect(presenceReleaseMock).not.toHaveBeenCalled();
+    expect(presenceReleaseMock.mock.calls.every(([, token]) => token === orphanToken)).toBe(true);
     expect(clearAgentPresence).not.toHaveBeenCalled();
     expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
     expect(isAgentConnected('agent-p7o')).toBe(true);
@@ -5237,6 +5518,7 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
 
     expect(sendCommandToAgent('agent-p-evict', { id: 'cmd-evict', type: 'network_ping', payload: {} } as any)).toBe(false);
     spy.mockRestore();
+    await flush();
     await flush();
 
     expect(isAgentConnected('agent-p-evict')).toBe(false);
@@ -9033,9 +9315,9 @@ describe('#6836 — onClose survives a markOffline context-prologue failure', ()
     vi.mocked(withDbAccessContext).mockImplementation((async (_ctx: any, fn: any) => fn()) as never);
   });
 
-  it('resolves (does not reject) and reports the failure, leaving the row for the offline detector', async () => {
+  it('resolves (does not reject), reports the failure, and falls back to an offline write fenced by the close time', async () => {
     const markOfflineFailure = new Error(
-      'RLS GUC prologue for withDbAccessContext(agentWs.onClose.markOffline) did not complete within 15000ms',
+      'RLS GUC prologue for withDbAccessContext(agentWs.onClose.readStatus) did not complete within 15000ms',
     );
 
     // onOpen must succeed normally so the connection is registered as
@@ -9055,7 +9337,7 @@ describe('#6836 — onClose survives a markOffline context-prologue failure', ()
 
     // Now make only the onClose markOffline context prologue reject.
     vi.mocked(withDbAccessContext).mockImplementation((async (ctx: any, fn: any) => {
-      if (ctx?.label === 'agentWs.onClose.markOffline') throw markOfflineFailure;
+      if (ctx?.label === 'agentWs.onClose.readStatus') throw markOfflineFailure;
       return fn();
     }) as never);
     transitionDeviceOfflineMock.mockClear();
@@ -9064,9 +9346,10 @@ describe('#6836 — onClose survives a markOffline context-prologue failure', ()
     // drops as a process-level unhandled rejection.
     await expect(handlers.onClose({}, ws as never)).resolves.toBeUndefined();
 
-    // The offline detector remains the fallback — no transition attempted
-    // here since the context never opened to run the body.
-    expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
+    // #13656 W2a: the status read happens before the presence release; when
+    // it fails, the transition still runs, fenced by the time the close
+    // started (no lastSeenAt was observed), instead of the bare fallback.
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-6836', ['online'], { seenAtOrBefore: expect.any(Date) });
 
     // The failure is reported, not swallowed.
     expect(captureException).toHaveBeenCalledWith(markOfflineFailure);
@@ -9868,7 +10151,7 @@ describe('W08 admission integration', () => {
       return { transitioned: true };
     });
     await openThenClose(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
   });
 
@@ -9903,7 +10186,7 @@ describe('W08 admission integration', () => {
 
   it('onError flips offline at once when admission admits the write, and returns the write slot after it', async () => {
     await openThenError(createAgentWsHandlers('agent-123', preValidatedAgent), wsMock());
-    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online']);
+    expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(releaseOfflineWriteMock).toHaveBeenCalledTimes(1);
   });
 

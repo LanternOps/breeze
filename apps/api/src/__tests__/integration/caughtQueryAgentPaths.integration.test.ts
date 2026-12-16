@@ -333,7 +333,8 @@ describe('agent socket catches inside the message transaction (real PostgreSQL)'
   runDb('onClose: a failed status read falls back to offline and reports once, not again at commit', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
-    faults.selectWithField = 'hostname';
+    // #13656 W2a: the close section's read (status, lastSeenAt) before the release.
+    faults.selectWithField = 'lastSeenAt';
     await socket.handlers.onClose({}, socket.ws);
     faults.selectWithField = null;
     expect(faults.selectHits).toBe(1);
@@ -352,7 +353,8 @@ describe('agent socket catches inside the message transaction (real PostgreSQL)'
     await new Promise((resolve) => setTimeout(resolve, 50));
     faults.selectWithField = null;
     expect(faults.selectHits).toBeGreaterThan(0);
-    expect(vi.mocked(captureException)).not.toHaveBeenCalled();
+    // Reported once, as onClose's (#13656 W2a: one close section), never again at commit.
+    expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 });
 

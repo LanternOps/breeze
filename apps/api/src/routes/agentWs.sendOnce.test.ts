@@ -231,7 +231,7 @@ const ROWS: OnceRow[] = [
 ];
 
 describe('sendCommandToAgentOnce', () => {
-  it.each(ROWS.map((r) => [r.row, r] as const))('%s', (_name, r) => {
+  it.each(ROWS.map((r) => [r.row, r] as const))('%s', async (_name, r) => {
     const { agentId, ws, bind, clock } = r.arrange();
     const cmd = command(r.type);
     expect(sendCommandToAgentOnce(binding(agentId, bind), cmd, clock ?? clockNow())).toEqual(r.outcome);
@@ -240,8 +240,11 @@ describe('sendCommandToAgentOnce', () => {
       if (r.write) expect(ws.send).toHaveBeenCalledWith(JSON.stringify(cmd));
     }
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
-    // An evicted socket's lease is cleared fenced by its own token (#13656 W2a).
-    if (ws && !r.connectedAfter) expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String));
+    // An evicted socket's lease is cleared fenced by its own token (#13656 W2a),
+    // under the agent's lifecycle lock (so a moment later).
+    if (ws && !r.connectedAfter) {
+      await vi.waitFor(() => expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String)));
+    }
   });
 
   it('throws in the worker role, like sendCommandToAgent, and writes nothing', () => {

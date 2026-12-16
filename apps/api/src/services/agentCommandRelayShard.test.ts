@@ -110,6 +110,29 @@ describe('shard owner key (the second-consumer guard)', () => {
     expect(redisMock.set).not.toHaveBeenCalled();
   });
 
+  it('a failed api-instances write still takes the owner key (acquire)', async () => {
+    redisMock.sadd.mockImplementation(async (key: string) => {
+      if (key === INSTANCE_INDEX_KEY) throw new Error('OOM');
+      return 1;
+    });
+    redisMock.set.mockResolvedValueOnce('OK');
+    await expect(acquireRelayShard('inst-1', 'tok-1')).resolves.toBe('acquired');
+    expect(redisMock.set).toHaveBeenCalledWith(
+      relayShardOwnerKey('inst-1'), 'tok-1', 'PX', RELAY_SHARD_OWNER_TTL_MS, 'NX',
+    );
+  });
+
+  it('a failed api-instances write does not change the refresh result', async () => {
+    redisMock.sadd.mockImplementation(async (key: string) => {
+      if (key === INSTANCE_INDEX_KEY) throw new Error('OOM');
+      return 1;
+    });
+    redisMock.eval.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+    await expect(refreshRelayShard('inst-1', 'tok-1')).resolves.toBe('refreshed');
+    await expect(refreshRelayShard('inst-1', 'tok-1')).resolves.toBe('reacquired');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('instance registry write failed'), 'OOM');
+  });
+
   it('acquire reports held when another consumer already owns the shard', async () => {
     redisMock.set.mockResolvedValueOnce(null);
     await expect(acquireRelayShard('inst-1', 'tok-2')).resolves.toBe('held');

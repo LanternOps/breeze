@@ -54,13 +54,19 @@ export const RELAY_DRAIN_MAX_ACKS = 1_000;
 export const RELAY_QUEUE_REGISTRY_KEY = 'agent-relay-queues';
 const SCAN_COUNT = 500;
 
-// Plain SADDs, not part of the owner-key scripts: the registries and an owner
+// A plain SADD, not part of the owner-key scripts: the registry and an owner
 // key live in different Redis Cluster slots, so one script cannot touch both.
-// The second adds the instance to the live-instance registry's discovery set
-// (instanceRegistry.ts), whose entry is this owner key (#13656 W2a).
 async function registerRelayQueue(instanceId: string): Promise<void> {
   await getRedis()?.sadd(RELAY_QUEUE_REGISTRY_KEY, agentCommandRelayQueueName(instanceId));
-  await registerInstance(instanceId);
+}
+
+// Best effort and independent of the shard: a failed write to the live-instance
+// registry's discovery set (instanceRegistry.ts, #13656 W2a) never changes what
+// an acquire or a refresh reports, and never keeps the owner key from being set.
+function registerInstanceBestEffort(instanceId: string): Promise<void> {
+  return registerInstance(instanceId).catch((err: unknown) => {
+    logRelayRedisFailure('instance registry write', err);
+  });
 }
 
 export type RelayShardAcquireResult = 'acquired' | 'held' | 'unavailable';
@@ -79,7 +85,10 @@ export async function acquireRelayShard(instanceId: string, token: string): Prom
     // the queue findable. A name registered for a shard someone else holds is
     // harmless: the sweep skips live shards.
     await registerRelayQueue(instanceId);
+    // Not awaited before the SET: its failure must not suppress the owner key.
+    const instanceWrite = registerInstanceBestEffort(instanceId);
     const res = await redis.set(relayShardOwnerKey(instanceId), token, 'PX', RELAY_SHARD_OWNER_TTL_MS, 'NX');
+    await instanceWrite;
     return res === 'OK' ? 'acquired' : 'held';
   } catch (err) {
     logRelayRedisFailure('relay shard owner key acquire', err);
@@ -114,6 +123,7 @@ export async function refreshRelayShard(instanceId: string, token: string): Prom
     await registerRelayQueue(instanceId).catch((err: unknown) => {
       logRelayRedisFailure('relay queue registry write', err);
     });
+    await registerInstanceBestEffort(instanceId);
     return res === 1 ? 'refreshed' : 'reacquired';
   } catch (err) {
     // Logged here, rate-limited: a refresh that keeps failing lets the key

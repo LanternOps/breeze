@@ -543,9 +543,27 @@ export async function processMarkOffline(data: MarkOfflineJobData): Promise<{
  * own scope (`processDetectOffline` only ever selects `online`/`updating`)
  * rather than the old WS-only carve-out.
  */
+export interface TransitionDeviceOfflineOptions {
+  /**
+   * #13656 W2a: the lastSeenAt the caller read before deciding (the WS close
+   * reads it before releasing its presence lease). The transition applies only
+   * while lastSeenAt still equals it (ms precision), so an online write that
+   * landed after that read (another socket for the agent) is never overwritten.
+   */
+  observedLastSeenAt?: Date | null;
+  /**
+   * #13656 W2a: the WS close's fallback when it could not read lastSeenAt:
+   * transition only a row whose lastSeenAt is not after this instant (the
+   * close's start), so an online write that came after it is never
+   * overwritten.
+   */
+  seenAtOrBefore?: Date;
+}
+
 export async function transitionDeviceOffline(
   agentId: string,
   fromStatuses: readonly ('online' | 'updating')[] = ['online'],
+  options: TransitionDeviceOfflineOptions = {},
 ): Promise<{ transitioned: boolean }> {
   // The SELECT, the CAS UPDATE, and persistOfflineTransition's
   // offline_transition_effects INSERT all share this one system-scoped
@@ -558,6 +576,13 @@ export async function transitionDeviceOffline(
       .where(and(eq(devices.agentId, agentId), inArray(devices.status, fromStatuses)))
       .limit(1);
     if (!current) return { transitioned: false, effectIds: [] as string[] };
+    if (options.observedLastSeenAt !== undefined
+      && (current.lastSeenAt?.getTime() ?? null) !== (options.observedLastSeenAt?.getTime() ?? null)) {
+      return { transitioned: false, effectIds: [] as string[] };
+    }
+    if (options.seenAtOrBefore && current.lastSeenAt && current.lastSeenAt.getTime() > options.seenAtOrBefore.getTime()) {
+      return { transitioned: false, effectIds: [] as string[] };
+    }
 
     const observedLastSeenAt = canonicalTimestamp(current.lastSeenAt?.toISOString() || '', 'observedLastSeenAt');
     const transitionId = offlineTransitionId(current.orgId, current.id, observedLastSeenAt);

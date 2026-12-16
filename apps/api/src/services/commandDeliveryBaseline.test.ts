@@ -979,7 +979,7 @@ const SEND_ROWS: SendRow[] = [
 ];
 
 describe('baseline 3: sendCommandToAgent, one row per branch', () => {
-  it.each(SEND_ROWS.map((r) => [r.row, r] as const))('%s', (_name, r) => {
+  it.each(SEND_ROWS.map((r) => [r.row, r] as const))('%s', async (_name, r) => {
     const { agentId, ws } = r.arrange();
     const cmd = command(`cmd-${agentId}`, r.type ?? 'script');
 
@@ -999,8 +999,9 @@ describe('baseline 3: sendCommandToAgent, one row per branch', () => {
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
     expect(vi.mocked(evaluateCapability).mock.calls.length > 0).toBe(r.shadowEvaluated === true);
     if (ws && !r.connectedAfter) {
-      // Fenced by the evicted connection's own token (#13656 W2a).
-      expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String));
+      // Fenced by the evicted connection's own token (#13656 W2a), under the
+      // agent's lifecycle lock (so a moment later).
+      await vi.waitFor(() => expect(clearAgentPresence).toHaveBeenCalledWith(agentId, expect.any(String)));
     }
   });
 });

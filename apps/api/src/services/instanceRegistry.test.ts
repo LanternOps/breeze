@@ -13,7 +13,7 @@ import { getRedis } from './redis';
 import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
 import { RELAY_SHARD_OWNER_TTL_MS, RELAY_SHARD_REFRESH_INTERVAL_MS } from './agentCommandRelayShard';
-import { relayShardOwnerKey } from './agentCommandRelay';
+import { agentCommandRelayQueueName, relayShardOwnerKey } from './agentCommandRelay';
 import {
   INSTANCE_INDEX_KEY,
   INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS,
@@ -26,6 +26,7 @@ import {
   parseInstanceRecord,
   readInstanceLiveness,
   registerInstance,
+  instanceIdFromRelayQueueName,
 } from './instanceRegistry';
 
 const record = (role: string) => JSON.stringify({ v: 1, token: 't', instanceId: 'x', role, version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null });
@@ -38,6 +39,8 @@ async function gaugeValue(): Promise<number | undefined> {
 describe('instanceRegistry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    redisMock.smembers.mockReset();
+    redisMock.smembers.mockResolvedValue([]);
     vi.mocked(getRedis).mockReturnValue(redisMock as never);
   });
 
@@ -90,6 +93,45 @@ describe('instanceRegistry', () => {
     expect(redisMock.srem).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'b');
   });
 
+  // Old-format processes (the previous release) register only in
+  // agent-relay-queues and hold a bare-token owner key.
+  const setsByKey = (sets: Record<string, string[]>) =>
+    redisMock.smembers.mockImplementation(async (key?: string) => sets[key as string] ?? []);
+
+  it('an old-format process registered only in agent-relay-queues is listed with unknown role', async () => {
+    setsByKey({ 'api-instances': ['new'], 'agent-relay-queues': ['agent-command-relay-old', 'agent-command-relay-new'] });
+    redisMock.mget.mockResolvedValueOnce([record('api'), 'bare-token-uuid']);
+    const live = await listLiveInstances();
+    expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:new', 'agent-relay-shard:old');
+    expect(live).toEqual([
+      { instanceId: 'new', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null },
+      { instanceId: 'old', role: null, version: null, startedAt: null, slot: null },
+    ]);
+  });
+
+  it('the legacy shared queue name is not an instance', async () => {
+    setsByKey({ 'agent-relay-queues': ['agent-command-relay', 'agent-command-relay-', 'something-else', 'agent-command-relay-old'] });
+    redisMock.mget.mockResolvedValueOnce(['bare-token-uuid']);
+    const live = await listLiveInstances();
+    expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:old');
+    expect(live.map((i) => i.instanceId)).toEqual(['old']);
+  });
+
+  it('an expired old-format entry is not pruned from agent-relay-queues', async () => {
+    setsByKey({ 'api-instances': ['gone-new'], 'agent-relay-queues': ['agent-command-relay-gone-old'] });
+    redisMock.mget.mockResolvedValueOnce([null, null]);
+    await expect(listLiveInstances()).resolves.toEqual([]);
+    expect(redisMock.srem).toHaveBeenCalledTimes(1);
+    expect(redisMock.srem).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'gone-new');
+    expect(redisMock.srem).not.toHaveBeenCalledWith('agent-relay-queues', expect.anything());
+  });
+
+  it('the local queue-name parser inverts agentCommandRelayQueueName', () => {
+    const id = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+    expect(instanceIdFromRelayQueueName(agentCommandRelayQueueName(id))).toBe(id);
+    expect(instanceIdFromRelayQueueName('agent-command-relay')).toBeNull();
+  });
+
   it('a failed prune does not fail the listing', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     redisMock.smembers.mockResolvedValueOnce(['a', 'b']);
@@ -134,4 +176,5 @@ describe('instanceRegistry', () => {
     redisMock.smembers.mockReset();
     redisMock.mget.mockReset();
   });
+
 });

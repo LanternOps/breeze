@@ -141,12 +141,13 @@ describe('agent command relay — real Redis (wave 3.5b, #4084)', () => {
 
     // Another connection with an epoch no newer than the holder's must NOT
     // extend the shrunk TTL (fencing survives refresh too). The held lease
-    // has no epoch (an old writer), so it counts as 0.
-    expect(await writeAgentPresenceFenced(id, { instanceId: 'inst-b', connectionToken: 'wrong-token', epoch: 0 })).toBe('superseded');
+    // has no epoch (an old writer), so it counts as 0; on an equal epoch the
+    // larger token ranks higher ('another-token' < 'tok-a').
+    expect(await writeAgentPresenceFenced(id, { instanceId: 'inst-b', connectionToken: 'another-token', epoch: 0 })).toBe('superseded');
     expect(await redis!.pttl(key)).toBeLessThanOrEqual(3_000);
 
     // The holder's own token refreshes — and actually extends the lease back out.
-    expect(await writeAgentPresenceFenced(id, { instanceId: 'inst-a', connectionToken: 'tok-a', epoch: 1 })).toBe('written');
+    expect(await writeAgentPresenceFenced(id, { instanceId: 'inst-a', connectionToken: 'tok-a', epoch: 1 })).toBe('refreshed');
     const pttl = await redis!.pttl(key);
     expect(pttl).toBeGreaterThan(AGENT_PRESENCE_TTL_MS - 5_000);
     expect(pttl).toBeLessThanOrEqual(AGENT_PRESENCE_TTL_MS);

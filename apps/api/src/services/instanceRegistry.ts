@@ -19,8 +19,12 @@
  * (agentPresence.ts).
  *
  * Discovery: acquiring and refreshing a shard adds the instance id to the set
- * `api-instances`. A listing reads the set, then the owner keys; a member
- * whose key is gone is not live and is taken out of the set.
+ * `api-instances`. A process of the previous release never does; it is only in
+ * `agent-relay-queues`, as the queue name `agent-command-relay-<instanceId>`
+ * (the pre-#4134 shared queue is the bare name and is not an instance). A
+ * listing reads the union of both sets, then the owner keys. An
+ * `api-instances` member whose key is gone is not live and is taken out of
+ * that set; `agent-relay-queues` is never written here (the relay sweep owns it).
  *
  * LEAF: imports Redis, env and metrics only, so agentCommandRelay.ts and the
  * shard module can both import it.
@@ -48,6 +52,22 @@ export const UNSUPPORTED_TOPOLOGY_GRACE_MS = 40_000;
 
 /** Captured once per process. */
 const PROCESS_STARTED_AT = new Date().toISOString();
+
+/**
+ * Relay queue names are `agent-command-relay-<instanceId>`
+ * (agentCommandRelayQueueName in agentCommandRelay.ts, which this leaf module
+ * cannot import; a test pins the two together).
+ */
+const RELAY_QUEUE_NAME_PREFIX = 'agent-command-relay-';
+/** The set of relay queue names the relay sweep owns (agentCommandRelayShard.ts). */
+const RELAY_QUEUE_SET_KEY = 'agent-relay-queues';
+
+/** The instance id behind a relay queue name; `null` for the legacy shared queue or anything else. */
+export function instanceIdFromRelayQueueName(queueName: string): string | null {
+  if (!queueName.startsWith(RELAY_QUEUE_NAME_PREFIX)) return null;
+  const id = queueName.slice(RELAY_QUEUE_NAME_PREFIX.length);
+  return id.length > 0 ? id : null;
+}
 
 export function instanceOwnerKey(instanceId: string): string {
   return `agent-relay-shard:${instanceId}`;
@@ -123,7 +143,17 @@ export async function readInstanceLiveness(instanceId: string): Promise<boolean 
 export async function listLiveInstances(): Promise<InstanceRecord[]> {
   const redis = getRedis();
   if (!redis) throw new Error('[instanceRegistry] Redis unavailable: cannot list instances');
-  const ids = (await redis.smembers(INSTANCE_INDEX_KEY)).sort();
+  const [indexed, queueNames] = await Promise.all([
+    redis.smembers(INSTANCE_INDEX_KEY),
+    redis.smembers(RELAY_QUEUE_SET_KEY),
+  ]);
+  const indexedIds = new Set(indexed);
+  const idSet = new Set(indexed);
+  for (const name of queueNames) {
+    const id = instanceIdFromRelayQueueName(name);
+    if (id) idSet.add(id);
+  }
+  const ids = [...idSet].sort();
   if (ids.length === 0) return [];
   const raws = await redis.mget(...ids.map(instanceOwnerKey));
   const live: InstanceRecord[] = [];
@@ -131,7 +161,7 @@ export async function listLiveInstances(): Promise<InstanceRecord[]> {
   ids.forEach((id, i) => {
     const raw = raws[i];
     if (typeof raw === 'string') live.push(parseInstanceRecord(id, raw));
-    else gone.push(id);
+    else if (indexedIds.has(id)) gone.push(id);
   });
   // A live instance pruned here by a race with its own lapse re-adds itself
   // on its next refresh. A failed prune is retried by the next listing.
