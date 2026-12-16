@@ -4,6 +4,7 @@ import type { FilterCondition, FilterFieldDefinition, FilterOperator, FilterValu
 import { FieldSelector } from './FieldSelector';
 import { OperatorSelector } from './OperatorSelector';
 import { ValueInput } from './ValueInput';
+import { todayLocalDate } from '../../lib/filterDateTime';
 import { useTranslation } from 'react-i18next';
 
 interface ConditionRowProps {
@@ -43,10 +44,9 @@ export function ConditionRow({
 
   // A value is kept across operators that take the same shape of value
   // (equals → contains); otherwise it starts over at the new operator's
-  // default (getDefaultValue). The value input does not always show that
-  // default as held: a date or date-time default is the current instant in
-  // UTC, and the input shows its first characters as local time, so the time
-  // shown differs from the time held by the user's UTC offset.
+  // default (getDefaultValue). A date-time default is the current instant,
+  // held as UTC and shown by the value input as the user's local time; a date
+  // default is today's local date, shown and held as that day.
   const handleOperatorChange = (operator: FilterOperator) => {
     const shape = valueShape(operator);
     const keep = shape === valueShape(value.operator) || !selectedField || selectedField.key === 'software.version';
@@ -133,6 +133,7 @@ function getDefaultValue(type: string, operator: FilterOperator, enumValues?: st
     case 'boolean':
       return true;
     case 'date':
+      return todayLocalDate();
     case 'datetime':
       return new Date().toISOString();
     case 'enum':

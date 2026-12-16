@@ -25,6 +25,7 @@ import type {
 import { operatorLabel } from './filterFields';
 import { defaultFilterValue } from './defaultFilterValue';
 import { ValueInput } from '../filters/ValueInput';
+import { formatHeldDateTime } from '../../lib/filterDateTime';
 import { X, Search } from 'lucide-react';
 
 const NO_VALUE_OPERATORS: FilterOperator[] = ['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'];
@@ -444,7 +445,10 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
     const named = lookupTable?.find(o => o.id === raw)?.name;
     // A yes/no value can arrive as the text 'true' / 'false' (an older link).
     const yesNo = field.type === 'boolean' && (raw === 'true' || raw === 'false') ? raw === 'true' : c.value;
-    v = named ?? (typeof yesNo === 'boolean' ? (yesNo ? 'Yes' : 'No') : valueLabel(raw));
+    v = named ?? (typeof yesNo === 'boolean' ? (yesNo ? 'Yes' : 'No')
+      // A date-time reads as the local time the value input shows.
+      : field.type === 'datetime' ? formatHeldDateTime(c.value)
+      : valueLabel(raw));
   }
   // "Software installed: any of 7-Zip" reads as a sentence; "Software installed has any of 7-Zip" did not.
   if (field.key.startsWith('software.') && (c.operator === 'hasAny' || c.operator === 'hasAll')) {

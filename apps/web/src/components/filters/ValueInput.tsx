@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { X, Plus } from 'lucide-react';
 import type { FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { dateInputValue, dateTimeInputValue, heldDateTimeFromInput } from '../../lib/filterDateTime';
 
 interface ValueInputProps {
   value: FilterValue;
@@ -157,20 +158,16 @@ export function ValueInput({
     );
   }
 
-  // Date/datetime input
+  // Date/datetime input. A date-time is shown in the user's zone and held as
+  // UTC (lib/filterDateTime); a date is a calendar day, with no zone shift.
   if (field?.type === 'date' || field?.type === 'datetime') {
-    const dateValue = value instanceof Date
-      ? value.toISOString().slice(0, field.type === 'date' ? 10 : 16)
-      : typeof value === 'string'
-        ? value.slice(0, field.type === 'date' ? 10 : 16)
-        : '';
-
+    const isDate = field.type === 'date';
     return (
       <input
-        type={field.type === 'date' ? 'date' : 'datetime-local'}
+        type={isDate ? 'date' : 'datetime-local'}
         data-testid="value-date-input"
-        value={dateValue}
-        onChange={(e) => onChange(e.target.value)}
+        value={isDate ? dateInputValue(value) : dateTimeInputValue(value)}
+        onChange={(e) => onChange(isDate ? e.target.value : heldDateTimeFromInput(e.target.value))}
         className={`w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
       />
     );
