@@ -1594,7 +1594,7 @@ func (p *WriteProvider) CheckSeedDigests(ctx context.Context, keys []string, exp
 	return p.checkDigests(ctx, keys, expected, true)
 }
 
-func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string), omitFailed bool) (map[string]bool, error) {
+func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string), seedLookahead bool) (map[string]bool, error) {
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	results := make(map[string]bool, len(keys))
@@ -1615,14 +1615,14 @@ func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expecte
 			batch := keys[:n]
 			keys = keys[n:]
 			wg.Go(func() {
-				matches, err := p.headBatch(ctx, batch, expected)
+				matches, err := p.headBatch(ctx, headBody{Keys: batch, seedLookahead: seedLookahead}, expected)
 				mu.Lock()
 				defer mu.Unlock()
 				if first == nil && (seedLimit(err) || errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
 					first = err
 					stop()
 				}
-				if err != nil && omitFailed {
+				if err != nil && seedLookahead {
 					for _, k := range batch {
 						delete(results, k)
 					}
@@ -1641,13 +1641,14 @@ func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expecte
 	return results, ctx.Err()
 }
 
-func (p *WriteProvider) headBatch(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+func (p *WriteProvider) headBatch(ctx context.Context, body headBody, expected func(string) (int64, string, string)) (map[string]bool, error) {
 	var wire struct {
 		Objects, Denied []json.RawMessage
 	}
-	if err := p.call(ctx, "objects:head", headBody{Keys: keys}, &wire); err != nil {
+	if err := p.call(ctx, "objects:head", body, &wire); err != nil {
 		return nil, err
 	}
+	keys := body.Keys
 	matches := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		matches[key] = false
@@ -1772,7 +1773,7 @@ func (p *WriteProvider) probeTier(ctx context.Context, tier string, multi bool) 
 			return false, nil
 		}
 		// A transient HEAD failure must not be cached as lack of support.
-		matches, err := p.headBatch(ctx, []string{key}, func(string) (int64, string, string) {
+		matches, err := p.headBatch(ctx, headBody{Keys: []string{key}}, func(string) (int64, string, string) {
 			return int64(len(data)), tier, sum
 		})
 		_ = p.deleteContext(ctx, key)
