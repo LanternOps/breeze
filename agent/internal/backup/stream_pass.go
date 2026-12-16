@@ -409,7 +409,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 				// A seed receipt can outlive the series. Keep its capture
 				// metadata out of an ordinary manifest.
 				receipt := *line
-				receipt.SeedRoot, receipt.CapturedLive = "", false
+				receipt.stripSeedMetadata()
 				d.journal = &receipt
 			}
 		default:

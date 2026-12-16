@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -67,9 +68,30 @@ func TestCheckpointOrdinaryReplay(t *testing.T) {
 		return buf.String()
 	}
 	defer func() { j.Abandon() }()
+	plain := entry
 	want := render(entry)
 	entry.CapturedLive, entry.SeedRoot = true, "path_0"
 	if got := render(entry); got != want {
 		t.Fatalf("seed journal changed ordinary manifest: %s vs %s", got, want)
+	}
+
+	j.Abandon()
+	replay, resumed, err := openSnapshotJournalAt(j.path, j.header.Identity, journalMaxAge)
+	if err != nil || !resumed {
+		t.Fatalf("resume=%v err=%v", resumed, err)
+	}
+	provider := &digestIssuer{fakeIssuer: newFakeIssuer(j.snapshotID), t: t, match: true}
+	files := []backupFile{{sourcePath: src, snapshotPath: "path_0/file", size: entry.Size, modTime: entry.ModTime}}
+	snap, err := createSnapshotWithProgress(t.Context(), provider, files, nil, replay, nil, nil)
+	if err != nil || len(snap.Files) != 1 || uploadedSource(provider.fakeIssuer, "file") {
+		t.Fatal("expected in-memory resume", err)
+	}
+	got, err := json.Marshal(snap.Files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := json.Marshal(plain)
+	if err != nil || !bytes.Equal(got, expected) {
+		t.Fatalf("in-memory replay changed ordinary entry: %s vs %s (%v)", got, expected, err)
 	}
 }

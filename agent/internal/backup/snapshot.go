@@ -435,6 +435,10 @@ type SnapshotFile struct {
 // HasContent reports whether the entry has an uploaded object at BackupPath.
 func (f SnapshotFile) HasContent() bool { return f.Kind == "" }
 
+func (f *SnapshotFile) stripSeedMetadata() {
+	f.SeedRoot, f.CapturedLive = "", false
+}
+
 // snapshotNeedsFidelityFormat reports whether files contains any
 // content-less entry, ownership, or a captured security descriptor — see
 // manifestFormatFidelity.
@@ -1165,6 +1169,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			if !reuse {
 				continue
 			}
+			entry.stripSeedMetadata()
 			resumedFiles[key] = entry
 			resumedBytes += entry.Size
 			keyClaims.claim(entry.BackupPath)

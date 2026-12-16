@@ -8,6 +8,25 @@ import (
 )
 
 func TestSeedLaterRunBase(t *testing.T) {
+	t.Run("missing-part/series=false", func(t *testing.T) {
+		m, p, _ := checkpointManager(t)
+		v := committedVector(t, "one")
+		id := v.snapshotID()
+		p.backing.files = v.store()
+		delete(p.backing.files, v.Parts[0].Key)
+		att := attestationOfStored(t, p.backing, id)
+		m.config.BaseSnapshotID = &id
+		m.config.BaseAttestation = att
+		b := m.config.Seed.Block
+		b.SeriesID = nil
+		b.BaseSnapshotID = &id
+		b.BaseManifestSHA256 = &att.ManifestSHA256
+		_, err := m.RunBackupContext(t.Context(), nil)
+		if err == nil || !strings.Contains(err.Error(), "base_unavailable") || p.puts.Load() != 0 || manifestPublished(p.fakeIssuer, brokeredIssuedID) {
+			t.Fatal("expected base_unavailable before uploads", err)
+		}
+	})
+
 	for _, series := range []bool{false, true} {
 		for _, problem := range []string{"missing", "layout", "checkpoint-layout", "digest", "id", "valid"} {
 			t.Run(fmt.Sprintf("%s/series=%t", problem, series), func(t *testing.T) {
