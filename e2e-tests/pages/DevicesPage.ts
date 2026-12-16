@@ -39,7 +39,7 @@ export class DevicesPage extends BasePage {
   moveSiteSelect = () => this.page.getByTestId('change-site-bulk-select');
   moveSiteSubmit = () => this.page.getByTestId('change-site-submit');
 
-  // The new list (preview `device_list_v2`, testId `devices-list-v2`; shared core in components/shared/list).
+  // The new list (the default since #13852 W3a4; testId `devices-list-v2`; shared core in components/shared/list).
   listTable = () => this.page.getByTestId('devices-list-v2-table');
   listRows = () => this.page.locator('[data-testid^="devices-list-v2-table-row-"]');
   listSearch = () => this.page.getByTestId('device-filter-search');
@@ -80,8 +80,25 @@ export class DevicesPage extends BasePage {
     return { shown: parseInt(m[1]!.replace(/,/g, ''), 10), total: parseInt(m[2]!.replace(/,/g, ''), 10) };
   }
 
-  async gotoAgents() {
-    await this.page.goto('/devices#deviceClass=agent');
+  /** One row of the new list, by device id. */
+  listRow = (id: string) => this.page.getByTestId(`devices-list-v2-table-row-${id}`);
+
+  /** Total parsed from the pager range ("{from}–{to} of {total}"); throws when the pager shows no range. */
+  async listTotal(): Promise<number> {
+    const text = (await this.listPagerRange().textContent()) ?? '';
+    const m = /of\s+(\d[\d,.\s]*\d|\d)\s*$/.exec(text.trim());
+    if (!m) throw new Error(`devices-list-v2-pager-range text not parseable: "${text}"`);
+    return parseInt(m[1]!.replace(/[^\d]/g, ''), 10);
+  }
+
+  // The old list stays reachable for one release at `#list=classic` (#13852 W3a4); W3b removes it.
+  async gotoClassicAgents() {
+    await this.page.goto('/devices#list=classic&deviceClass=agent');
+    await waitForAppReady(this.page, 'devices-heading');
+  }
+
+  async gotoClassic() {
+    await this.page.goto('/devices#list=classic');
     await waitForAppReady(this.page, 'devices-heading');
   }
 

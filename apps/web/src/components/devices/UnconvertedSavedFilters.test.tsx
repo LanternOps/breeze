@@ -6,7 +6,7 @@ import { i18n } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { showToast } from '../shared/Toast';
-import { decodeFilterFromHash } from './filterUrl';
+import { parseListHash } from '../shared/list/useListHashState';
 import { UnconvertedSavedFilters, UNCONVERTED_REASONS } from './UnconvertedSavedFilters';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({ ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn() }));
@@ -91,8 +91,8 @@ describe('UnconvertedSavedFilters', () => {
     render(<UnconvertedSavedFilters />);
     const link = await screen.findByTestId('unconverted-saved-filter-open-filter-1');
     const href = link.getAttribute('href')!;
-    expect(href.startsWith('/devices#filtersV2=')).toBe(true);
-    expect(decodeFilterFromHash(href.slice('/devices'.length))).toEqual(rule);
+    expect(href.startsWith('/devices#filters=')).toBe(true);
+    expect(parseListHash(href.slice('/devices'.length)).filter).toEqual(rule);
   });
 
   it('offers no editor link for a rule that is not a condition group', async () => {

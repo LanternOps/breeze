@@ -62,7 +62,8 @@ import {
   type DeviceMatchingHandler,
   type DeviceRowsHandler,
 } from './list/DeviceListView';
-import { useDeviceListPreview } from './list/useDeviceListPreview';
+import { useClassicDeviceList } from './list/classicList';
+import { ActionMenu } from '../shared/ActionMenu';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import ProgressBar from '../shared/ProgressBar';
@@ -285,7 +286,33 @@ function AddAssetMenu({
   );
 }
 
+/**
+ * The Devices page. The new list (`DeviceListView`, one page at a time from
+ * POST /devices/query) is the default since #13852 W3a4; `#list=classic`
+ * shows the old list for one release (W3b removes it). Switching remounts the
+ * page, so neither list inherits the other's state.
+ */
 export default function DevicesPage() {
+  const mode = useClassicDeviceList();
+  // The server render knows no hash: nothing is drawn or read until it is read.
+  if (mode.classic === null) return null;
+  return (
+    <DevicesPageContent
+      key={mode.classic ? 'classic' : 'new'}
+      classic={mode.classic}
+      onShowClassic={mode.showClassic}
+      onShowNew={mode.showNew}
+    />
+  );
+}
+
+interface DevicesPageContentProps {
+  classic: boolean;
+  onShowClassic: () => void;
+  onShowNew: () => void;
+}
+
+function DevicesPageContent({ classic, onShowClassic, onShowNew }: DevicesPageContentProps) {
   const { t } = useTranslation('devices');
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
@@ -340,13 +367,10 @@ export default function DevicesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
-  // device_list_v2 (#13852 W2c): a partner with the preview gets the new list,
-  // which reads one page at a time from POST /devices/query; everyone else
-  // keeps this page's list. The old list's reads wait for the answer, so a
-  // previewing partner never pays for the whole-fleet read. The grid view
-  // draws the new list's page as cards.
-  const listV2Flag = useDeviceListPreview();
-  const listV2Mode = listV2Flag.available;
+  // The new list (#13852) reads one page at a time from POST /devices/query;
+  // the old list (`#list=classic`, one release) reads the whole fleet. The grid
+  // view draws the new list's page as cards.
+  const listV2Mode = !classic;
   const listV2ModeRef = useRef(listV2Mode);
   listV2ModeRef.current = listV2Mode;
   // Bumped to make the new list read again (header Refresh, after an action).
@@ -494,7 +518,7 @@ export default function DevicesPage() {
     refetch: refetchAdvancedFilterIds,
     // device_list_v2: the new list filters on the server, and nothing is resolved
     // before the preview answers (a filtered link would otherwise resolve first).
-  } = useAdvancedFilterIds(listV2Mode || !listV2Flag.settled ? null : advancedFilter, orgScopeKey);
+  } = useAdvancedFilterIds(listV2Mode ? null : advancedFilter, orgScopeKey);
   const advancedFilterBlocked = advancedFilterLoading || advancedFilterState === 'error' || advancedFilterError;
 
   // #1459 — distinct software names for the filter picker, fetched server-side
@@ -1098,13 +1122,11 @@ export default function DevicesPage() {
     // OrgLoadFailedState instead of a misleading fleet-wide list. Both clear
     // via orgScopeKey, which re-runs this effect.
     if (orgScopeResolving || orgContextFailed) return;
-    // device_list_v2: nothing is read until the preview answers (see listV2Flag).
-    if (!listV2Flag.settled) return;
     const controller = new AbortController();
     if (listV2Mode) void fetchListV2Support(controller.signal);
     else fetchDevices(controller.signal);
     return () => controller.abort();
-  }, [fetchDevices, fetchListV2Support, orgScopeResolving, orgContextFailed, orgScopeKey, listV2Flag.settled, listV2Mode]);
+  }, [fetchDevices, fetchListV2Support, orgScopeResolving, orgContextFailed, orgScopeKey, listV2Mode]);
 
   // A newly visible optional column needs a background reload if the displayed
   // rows lack its details. Waiting for the first walk keeps the initial load
@@ -2819,6 +2841,27 @@ export default function DevicesPage() {
                 window.location.hash = 'add-network-asset';
                 setShowAddNetworkAsset(true);
               }}
+            />
+            <ActionMenu
+              label={t('devicesPage.moreActions')}
+              testId="devices-page-more"
+              triggerClassName="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted"
+              items={[
+                classic
+                  ? {
+                      id: 'new-list',
+                      label: t('devicesPage.listMode.useNew'),
+                      onSelect: onShowNew,
+                      testId: 'devices-page-use-new-list',
+                    }
+                  : {
+                      id: 'classic-list',
+                      label: t('devicesPage.listMode.useClassic'),
+                      description: t('devicesPage.listMode.useClassicDescription'),
+                      onSelect: onShowClassic,
+                      testId: 'devices-page-use-classic-list',
+                    },
+              ]}
             />
           </div>
         )}
