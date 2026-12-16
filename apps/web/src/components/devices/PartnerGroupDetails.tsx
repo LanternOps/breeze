@@ -35,10 +35,10 @@ export function partnerGroupMembersHashPrefix(groupId: string): string {
 
 /**
  * A partner group's members, behind a Show members toggle on its Device Groups
- * card. Nothing is read until the toggle opens it. With the `device_list_v2`
- * preview on, the shared device list fixed to the group (`scope.groupIds`, so
- * the members are limited to the caller's organizations and sites like any
- * list read); otherwise the table below.
+ * card. Nothing is read until the toggle opens it. The members are the shared
+ * device list fixed to the group (`scope.groupIds`, so they are limited to the
+ * caller's organizations and sites like any list read). The table below is
+ * unreachable now and goes in W3b (#13852).
  */
 export function PartnerGroupMembers({ groupId }: { groupId: string }) {
   const { t } = useTranslation('devices');
@@ -83,7 +83,7 @@ function PartnerGroupMemberList({ groupId }: { groupId: string }) {
   );
 }
 
-/** The member table while the `device_list_v2` preview is off; goes with the old Devices list. */
+/** The old member table; unreachable now, goes in W3b (#13852). */
 function LegacyPartnerGroupMembers({ groupId }: { groupId: string }) {
   const { t } = useTranslation('devices');
   const organizations = useOrgStore((s) => s.organizations);

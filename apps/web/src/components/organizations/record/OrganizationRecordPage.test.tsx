@@ -7,6 +7,7 @@ import '@/lib/i18n';
 import OrganizationRecordPage from './OrganizationRecordPage';
 import { registerOrgIdProvider, useAuthStore, type Permission } from '@/stores/auth';
 import { useOrgStore, type Organization } from '@/stores/orgStore';
+import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 
 const RECORD_ORG = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
@@ -341,11 +342,28 @@ describe('OrganizationRecordPage — happy path', () => {
   });
 
   it('#devices renders OrgDevicesTab, pinned to the record org', async () => {
+    // A cache filled by an earlier test would leave nothing to read.
+    useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle', byOrg: {} });
     window.location.hash = '#devices';
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     await waitFor(() => expect(screen.getByTestId('org-devices-tab')).toBeTruthy());
-    await waitFor(() => expect(requestedUrls.some((u) => u.includes('/devices') && u.includes(`orgId=${RECORD_ORG}`))).toBe(true));
-    for (const url of requestedUrls) expect(url).not.toContain(OTHER_ORG);
+    // The shared device list (#13852 W3a4) pins the record org in its query scope.
+    const queryScopes = () =>
+      (fetchSpy.mock.calls as Array<[RequestInfo | URL, RequestInit | undefined]>)
+        .filter(([input]) => String(input).includes('/devices/query'))
+        .map(([, init]) => JSON.parse(String(init?.body ?? '{}')).scope);
+    await waitFor(() => expect(queryScopes().length).toBeGreaterThan(0));
+    for (const scope of queryScopes()) expect(scope).toEqual({ orgIds: [RECORD_ORG] });
+    // The filter toolbar's option lists (custom fields, device groups, saved
+    // filters) are read in the record's org too (#14214).
+    const TOOLBAR_OPTION_READS = ['/custom-fields?', '/device-groups?', '/filters?'];
+    await waitFor(() => {
+      for (const path of TOOLBAR_OPTION_READS) {
+        expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
+      }
+    });
+    // No read in this tab carries the switcher's org.
+    expect(requestedUrls.filter((url) => url.includes(OTHER_ORG))).toEqual([]);
   });
 
   it('#activity renders OrgActivityTab, pinned to the record org', async () => {

@@ -127,7 +127,7 @@ const CACHES: Record<string, Classification> = {
   'apps/api/src/services/requestTransport.ts#cachedPortalRelaySources': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/corsPolicy.ts#cachedResolver': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/promptHostConfig.ts#cache': { kind: 'process-local', reason: ENV },
-  'apps/api/src/services/oemUpdates/policySideStore.ts#fingerprintMemo': { kind: 'process-local', reason: 'hash of env + in-code manifest, recomputed when its input changes' },
+  'apps/api/src/services/oemUpdates/policySideGates.ts#fingerprintMemo': { kind: 'process-local', reason: 'hash of env + in-code manifest, recomputed when its input changes' },
   'apps/api/src/services/aiModels/transport.ts#carriageCache': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/jwt.ts#cachedKeyring': { kind: 'process-local', reason: ENV },
   'apps/api/src/services/jwt.ts#cachedKeyringRaw': { kind: 'process-local', reason: ENV },

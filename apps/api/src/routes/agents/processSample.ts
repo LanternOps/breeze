@@ -7,6 +7,7 @@ import { deviceProcessSamples } from '../../db/schema';
 import { type AgentAuthContext } from '../../middleware/agentAuth';
 import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
+import { recordMetricRowsWritten } from '../../services/metricsStore';
 import { processSampleSchema } from './schemas';
 
 const PROCESS_SAMPLE_MAX_BODY_BYTES = 256 * 1024;
@@ -53,6 +54,7 @@ processSampleRoutes.post(
         topProcesses: data.processes
       });
     });
+    recordMetricRowsWritten('device_process_samples', 1);
 
     return c.json({ success: true }, 201);
   }

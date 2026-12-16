@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Ana Bilgisayar Adı",
+        "agentId": "Ajan Kimliği",
         "os": "İşletim Sistemi",
         "quarantinedAt": "Karantinaya Alındı",
         "reason": "Sebep",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",
         "descriptionSuffix": "Bu, cihazın kullanımdan kalıcı olarak çıkarılmasına ve sertifikasının iptal edilmesine neden olacaktır. Temsilci raporlamayı durduracak ve cihaz artık yönetilmeyecek.",
         "cancel": "İptal",
-        "denying": "Reddediliyor...",
         "confirm": "Reddet ve Hizmetten Çıkarma"
       }
     },
@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Ekran seçici (görüntüleyici)",
         "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
-      },
-      "device_list_v2": {
-        "name": "Yeni cihaz listesi",
-        "description": "Sunucuda filtreleyen, sıralayan ve sayfalayan Cihazlar sayfası listesi."
       }
     }
   }

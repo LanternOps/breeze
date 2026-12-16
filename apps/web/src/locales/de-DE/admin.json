@@ -210,6 +210,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "Agent-ID",
         "os": "Betriebssystem",
         "quarantinedAt": "Unter Quarantäne gestellt am",
         "reason": "Begründung",
@@ -227,7 +228,6 @@
         "descriptionPrefix": "Soll dieses Gerät wirklich abgelehnt werden:",
         "descriptionSuffix": "Dadurch wird das Gerät dauerhaft außer Betrieb genommen und sein Zertifikat widerrufen. Der Agent sendet keine Daten mehr und das Gerät wird nicht länger verwaltet.",
         "cancel": "Abbrechen",
-        "denying": "Wird abgelehnt...",
         "confirm": "Ablehnen und außer Betrieb nehmen"
       }
     },
@@ -1536,10 +1536,6 @@
       "remote_multi_monitor": {
         "name": "Bildschirmauswahl (Viewer)",
         "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
-      },
-      "device_list_v2": {
-        "name": "Neue Geräteliste",
-        "description": "Die Liste der Geräteseite, die auf dem Server filtert, sortiert und blättert."
       }
     }
   }

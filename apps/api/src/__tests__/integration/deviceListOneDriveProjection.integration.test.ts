@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
 import type { DeviceListOneDriveProjection } from '@breeze/shared';
-import { devices, onedriveDeviceState, organizationUsers } from '../../db/schema';
+import { devices, onedriveDeviceState, organizationUsers, securityStatus } from '../../db/schema';
 import { onedriveRoutes } from '../../routes/onedrive';
 import { createAccessToken } from '../../services/jwt';
 import { assignUserToOrganization, assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
@@ -314,6 +314,43 @@ describe('POST /devices/query: onedrive projection', () => {
     expect(JSON.stringify(bad.body)).toContain('INVALID_LIST_QUERY');
     const badArgs = await query(partner, { include: [{ name: 'onedrive', args: { orgId: f.p1.orgB } }] });
     expect(badArgs.status).toBe(400);
+  });
+
+  runDb('folder and list conditions beside other conditions, in AND and OR, and beside another projection\'s', async () => {
+    const f = await seedTwoPartners();
+    const [a, b, c, none, moved] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-mix-a', osType: 'windows' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-mix-b', osType: 'macos' },
+      { orgId: f.p1.orgB, siteId: f.p1.siteB1, hostname: 'od-mix-c', osType: 'windows' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'od-mix-none', osType: 'linux' },
+      { orgId: f.p1.orgB, siteId: f.p1.siteB1, hostname: 'od-mix-moved', osType: 'windows' },
+    ]);
+    await report(a!, f.p1.orgA, { signedIn: true, kfm: { Desktop: 'redirected' }, mounted: ['x'] });
+    await report(b!, f.p1.orgA, { signedIn: false, kfm: { Desktop: 'not_redirected' }, mounted: ['x', 'y'] });
+    await report(c!, f.p1.orgB, { signedIn: true, kfm: {}, drift: [{}] });
+    await report(moved!, f.p1.orgB, { orgId: f.p1.orgA, kfm: { Desktop: 'redirected' }, mounted: ['x', 'y'], drift: [{}] });
+    await getTestDb().insert(securityStatus).values({
+      deviceId: c!, orgId: f.p1.orgB, provider: 'other', encryptionStatus: 'encrypted', encryptionDetails: { source: 'bitlocker' }, localAdminSummary: { accounts: [{}, {}] },
+    });
+    const partner = await partnerCaller(f.p1.id);
+    const is = (field: string, value: unknown, operator = 'equals') => ({ field, operator, value });
+    const or = (...conditions: unknown[]) => ({ operator: 'OR', conditions });
+    const both = [...include, { name: 'securityStatus' }];
+    const cases: Array<[unknown, Array<string | undefined>]> = [
+      [where(is('onedrive.kfmProtected', true), is('osType', 'windows')), [a]],
+      [where(is('onedrive.kfmProtected', false), is('onedrive.mountedCount', 2), is('onedrive.signedIn', false)), [b]],
+      [or(is('onedrive.kfmProtected', true), is('osType', 'linux')), [a, none]],
+      [or(is('onedrive.mountedCount', 2), is('onedrive.driftCount', 1)), [b, c]],
+      [where(is('osType', 'linux', 'notEquals'), or(is('onedrive.reported', false), is('onedrive.kfmFolders', 1))), [a, b, moved]],
+      [where(where(is('onedrive.kfmFolders', 1), is('hostname', 'od-mix', 'startsWith')), is('onedrive.kfmRedirected', 0)), [b]],
+      // A device with no report has the report defaults (no accounts, method none) and no OneDrive value.
+      [where(is('onedrive.kfmFolders', 0, 'greaterThanOrEquals'), is('securityStatus.adminAccounts', 0)), [a, b]],
+      [or(is('onedrive.kfmProtected', true), is('securityStatus.encryptionMethod', 'bitlocker'), is('osType', 'linux')), [a, c, none]],
+    ];
+    for (const [filter, expected] of cases) {
+      const got = await ok(partner, { include: both, filter });
+      expect({ filter, ids: [...got.ids].sort(), total: got.total }).toEqual({ filter, ids: [...expected].sort(), total: expected.length });
+    }
   });
 
   runDb('scope applies: sites, an empty allowlist, another partner, and the list\'s exclusions', async () => {

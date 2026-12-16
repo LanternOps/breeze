@@ -6,7 +6,10 @@ import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
-import { decodeFilterFromHash } from './filterUrl';
+import { parseListHash } from '../shared/list/useListHashState';
+
+// Review links write the new list's keys (#13852 W3a4).
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 import { referencedGroupId } from './deviceGroupMenuData';
 import { readAdmissionStateFromHash } from './admissions/admissionHash';
 

@@ -8,7 +8,7 @@ import { expect } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { getTestDb } from './setup';
-import { withDbAccessContext, type DbAccessContext } from '../../db';
+import { withDbAccessContext } from '../../db';
 import { devices, patches, users } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { patchRoutes } from '../../routes/patches';
@@ -28,16 +28,6 @@ export function buildUserApp(): Hono {
   app.route('/devices', deviceViewRoutes);
   app.route('/update-rings', updateRingRoutes);
   return app;
-}
-
-function agentContext(orgId: string): DbAccessContext {
-  return {
-    scope: 'organization',
-    orgId,
-    accessibleOrgIds: [orgId],
-    accessiblePartnerIds: [],
-    currentPartnerId: null,
-  };
 }
 
 let agentSeq = 0;
@@ -74,17 +64,17 @@ export async function reportTo(
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('agent', { orgId, agentId, role: 'agent' } as never);
+    // As agentAuthMiddleware leaves it for a self-managed route (#13958): the
+    // agent context is set and no transaction is open.
+    c.set('agent', { orgId, agentId, partnerId: null, role: 'agent' } as never);
     await next();
   });
   app.route('/agents', agentPatchRoutes);
-  const res = await withDbAccessContext(agentContext(orgId), async () =>
-    app.request(`/agents/${agentId}${path}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
-  );
+  const res = await app.request(`/agents/${agentId}${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 

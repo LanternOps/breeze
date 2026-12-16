@@ -231,6 +231,9 @@ func (r *streamRun) adopt(ctx context.Context, p providers.BackupProvider, prefi
 		index.reader = strings.NewReader("null")
 		index.length = 4
 	} else if err = index.eachFile(func(_ int, f SnapshotFile) error {
+		if r.consume == nil && !r.spilled {
+			snap.Files = append(snap.Files, f)
+		}
 		if f.HasContent() && isReferenceEntry(f, snap.ID) {
 			r.result.references++
 			r.result.referencedBytes += f.Size
@@ -239,7 +242,9 @@ func (r *streamRun) adopt(ctx context.Context, p providers.BackupProvider, prefi
 	}); err != nil {
 		return nil, digest, err
 	}
-	snap.Files = nil
+	if r.consume != nil || r.spilled {
+		snap.Files = nil
+	}
 	r.result.index = index
 	return snap, digest, nil
 }

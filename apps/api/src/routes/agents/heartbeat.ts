@@ -115,6 +115,7 @@ import {
   type ManifestTrustKey,
   type ManifestKeyDelegation,
 } from '../../services/manifestSigning';
+import { recordMetricRowsWritten } from '../../services/metricsStore';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { normalizeReportedScriptSecretEnvVersion } from '../../services/scriptSecretDelivery';
 import { redactSecretsDeep } from '../../services/secretRedaction';
@@ -885,6 +886,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     : false;
   let ipHistoryInsertedRows = 0;
   let ipHistoryDeviceId: string | null = null;
+  // Set by the device_metrics insert, counted once its transaction has committed.
+  let metricsRowStored = false;
 
   // #8318 §6.4: what the scoped block hands back when this beat turns out to
   // be a stale caller (see `ownDeviceRowChangedHands` below). The rejection is
@@ -2131,6 +2134,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
         // migration; null (not {}) when an old agent doesn't send them.
         customMetrics: data.agentRuntime ? { agentRuntime: data.agentRuntime } : null
       });
+    metricsRowStored = true;
   } else if (data.agentRuntime) {
     // #2389 — the gauges ride the device_metrics insert, and that table's OS
     // columns are NOT NULL, so a heartbeat whose OS metrics collection failed
@@ -2820,6 +2824,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   };
     },
   );
+
+  if (metricsRowStored) recordMetricRowsWritten('device_metrics', 1);
 
   // Charge the address rows the org transaction inserted, now that it is
   // released (never throws; see ingestQuota.ts).

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeFilterFromHash } from '../devices/filterUrl';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
+import { parseListHash } from '../shared/list/useListHashState';
 import { topLevelNav, navSections } from '../layout/Sidebar';
 import { canOpenDestination, pickNavGate, type NavViewer } from '../../lib/navVisibility';
 import {
@@ -68,12 +67,15 @@ describe('devices hrefs', () => {
   const decode = (key: MetricKey) => {
     const href = metricHref(key, { devices: stats })!;
     const hash = href.slice(href.indexOf('#'));
-    return { href, hash, filter: decodeFilterFromHash(hash), cls: readDeviceClassFromHash(hash) };
+    // The new list's keys (C8); the old ones are not written.
+    expect(href).not.toMatch(/filtersV2=|deviceClass=/);
+    const parsed = parseListHash(hash);
+    return { href, hash, filter: parsed.filter, cls: parsed.cls };
   };
 
   it('Total devices → agent class, no status filter', () => {
     const { href, filter, cls } = decode('kpi.totalDevices');
-    expect(href).toBe('/devices#deviceClass=agent');
+    expect(href).toBe('/devices#class=agent');
     expect(filter).toBeNull();
     expect(cls).toBe('agent');
   });
@@ -108,7 +110,7 @@ describe('devices hrefs', () => {
 
   it('card titles are section links', () => {
     expect(DASHBOARD_METRICS['fleet.title'].kind).toBe('section');
-    expect(metricHref('fleet.title', { devices: stats })).toBe('/devices#deviceClass=agent');
+    expect(metricHref('fleet.title', { devices: stats })).toBe('/devices#class=agent');
   });
 });
 
