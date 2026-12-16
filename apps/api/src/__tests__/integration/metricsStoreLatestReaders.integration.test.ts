@@ -85,6 +85,8 @@ async function fixture() {
 }
 
 describe('device list, sort and filter: newest sample in the raw retention window', () => {
+  afterEach(() => { delete process.env.DEVICE_METRICS_RETENTION_DAYS; });
+
   type Fixture = Awaited<ReturnType<typeof fixture>>;
   const overNinety = async (f: Fixture) => (await f.inOrg(() => evaluateFilter(
     { operator: 'AND', conditions: [{ field: 'metrics.cpuPercent', operator: 'greaterThan', value: 90 }] },
@@ -115,6 +117,17 @@ describe('device list, sort and filter: newest sample in the raw retention windo
     expect(await overNinety(f)).toEqual([stale]);
     expect(await listCpu(f)).toEqual(new Map([[stale, 91], [busy, 40]]));
     expect(await queryByCpu(f)).toEqual([[stale, 91], [busy, 40]]);
+  });
+
+  it('follows a configured retention', async () => {
+    const f = await fixture();
+    const device = await f.device('short-retention');
+    await f.sample(device, ago(2 * DAY), 95);
+    expect(await overNinety(f)).toEqual([device]);
+
+    process.env.DEVICE_METRICS_RETENTION_DAYS = '1';
+    expect(await overNinety(f)).toEqual([]);
+    expect((await listCpu(f)).get(device)).toBeUndefined();
   });
 
   describe('a sample past the retention window, or dated more than a day ahead, is not a latest sample', () => {
@@ -173,6 +186,27 @@ describe('diagnose and alert evaluation: the last 24 hours', () => {
     await f.sample(device, ago(23 * HOUR), 42);
     expect((await f.inOrg(() => getLatestMetric(device)))?.cpuPercent).toBe(42);
     expect(await f.inOrg(() => getRecentMetrics(device, 60))).toEqual([]);
+  });
+});
+
+describe('device detail: the last 24 hours', () => {
+  it('returns at most 288 samples, newest first, none older than a day', async () => {
+    const f = await fixture();
+    const device = await f.device('detailed');
+    await f.sample(device, ago(25 * HOUR), 25);
+    await f.sample(device, ago(23 * HOUR), 23);
+    const cpus = async () => {
+      const res = await f.client.get(`/devices/${device}`);
+      expect(res.status).toBe(200);
+      return (await res.json() as { recentMetrics: Array<{ cpuPercent: number }> }).recentMetrics.map((m) => m.cpuPercent);
+    };
+    expect(await cpus()).toEqual([23]);
+
+    await getTestDb().insert(deviceMetrics).values(Array.from({ length: 300 }, (_, i) => ({
+      deviceId: device, orgId: f.org.id, timestamp: ago((i + 1) * 60_000), cpuPercent: i % 100, ramPercent: 1,
+      ramUsedMb: 1, diskPercent: 1, diskUsedGb: 1,
+    })));
+    expect(await cpus()).toEqual(Array.from({ length: 288 }, (_, i) => i % 100));
   });
 });
 

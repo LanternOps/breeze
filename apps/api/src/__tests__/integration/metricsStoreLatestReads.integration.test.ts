@@ -142,6 +142,20 @@ describe('sampleAverages and sampleSummaryByDevice', () => {
     expect(await averages({ orgIds: [orgA], deviceIds: [a1] }, at(0), at(2))).toBe(10.5);
     expect(await summary({ orgIds: [orgA], deviceIds: [a1] }, at(1), at(2))).toEqual([['a1', 11, 11]]);
   });
+
+  it('each column carries its own metric, and the devices come by hostname', async () => {
+    const first = (await createDevice({ orgId: orgA, siteId: siteA1, hostname: 'a0' })).id;
+    await seedSample(first, orgA, at(1), 40);
+    const range = { from: at(0), to: at(3) };
+
+    const rows = await system(() => sampleSummaryByDevice({ orgIds: [orgA] }, range));
+    expect(rows.map((row) => row.hostname)).toEqual(['a0', 'a1', 'a2']);
+    expect(rows[1]).toEqual({
+      deviceId: a1, hostname: 'a1', avgCpu: 11, maxCpu: 12, avgRam: 12, maxRam: 13, avgDisk: 13, maxDisk: 14,
+    });
+    expect(await system(() => sampleAverages({ orgIds: [orgA], deviceIds: [a1] }, range)))
+      .toEqual({ avgCpu: 11, avgRam: 12, avgDisk: 13 });
+  });
 });
 
 describe('process samples', () => {
@@ -160,6 +174,8 @@ describe('process samples', () => {
     expect(await system(() => hasProcessSample(device()))).toBe(true);
     expect(await system(() => hasProcessSample({ deviceId: a2, orgId: orgA }))).toBe(false);
     expect(await system(() => hasProcessSample({ deviceId: a1, orgId: orgB }))).toBe(false);
+    await seedProcess(b1, orgB, at(5 * 24), 'far-ahead');
+    expect(await system(() => hasProcessSample({ deviceId: b1, orgId: orgB }))).toBe(false);
 
     const range = { from: at(0), to: at(2) };
     expect(await system(() => processSampleTimes(device(), range))).toEqual([at(0), at(1)]);

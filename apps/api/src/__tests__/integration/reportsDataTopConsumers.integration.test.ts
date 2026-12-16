@@ -68,6 +68,23 @@ describe('report top consumers (#14219)', () => {
     }
   });
 
+  it('lists the ten highest for each metric, each in its own order', async () => {
+    const f = await fixture();
+    for (let i = 1; i <= 12; i++) {
+      const device = await f.device(`h${i}`);
+      // CPU rises with i, RAM falls, disk is highest in the middle of the fleet.
+      await f.seed([{ ...sample(device, f.orgId, ago(i * MINUTE), i), ramPercent: 50 - i, diskPercent: 80 - Math.abs(6.25 - i) }]);
+    }
+
+    const { topCpu, topRam, topDisk } = await f.read();
+    const names = (list: TopRow[]) => list.map((row) => row.hostname);
+
+    expect(names(topCpu)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((i) => `h${i}`));
+    expect(names(topRam)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => `h${i}`));
+    expect(names(topDisk)).toEqual([6, 7, 5, 8, 4, 9, 3, 10, 2, 11].map((i) => `h${i}`));
+    expect(topRam[0]!.value).toBe(49);
+  });
+
   it('with no range covers the last 30 days, in the ranking and in the averages', async () => {
     const f = await fixture();
     const current = await f.device('current');
