@@ -127,6 +127,7 @@ export function toDeviceListQuery(
   const fields: NonNullable<DeviceListQuery['fields']> = [];
   if (state.columns?.includes('diskUsage')) fields.push('disks');
   if (state.columns?.includes('warranty')) fields.push('warranty');
+  if (state.columns?.some((id) => id.startsWith('custom.'))) fields.push('customFields');
   if (fields.length) query.fields = fields;
 
   return query;

@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEVICE_LIST_COLUMN_IDS, type DeviceListColumnId, type DeviceSummary } from '@breeze/shared';
-import { DEVICE_STATUS_EXPORT_LABELS, devicesToCsv, exportableColumns, UNKNOWN_ORG_LABEL, UNKNOWN_SITE_LABEL } from './export';
+import { DEVICE_STATUS_EXPORT_LABELS, deviceListExportBodySchema, devicesToCsv, exportableColumns, UNKNOWN_ORG_LABEL, UNKNOWN_SITE_LABEL } from './export';
 
 const base: Omit<DeviceSummary, 'rowId' | 'id' | 'class' | 'hostname' | 'status'> = {
   orgId: '00000000-0000-4000-8000-0000000000a1', orgName: 'Org A',
@@ -93,7 +93,7 @@ const EXPECTED = [
     '', '', '', '', '', '', '', '', '',
     '', '', '', '', 'OpenVPN', '', '', '', '', '', '', ''],
   ['srv-03', 'Agent', '', 'Org A', 'HQ', 'Linux', 'Ubuntu 22.04.4 LTS', '', '', 'Server', 'Yes',
-    'Online', '', '0', '100', '', '', '', '', '', '',
+    'Online', '', '', '100', '', '', '', '', '', '',
     '', '', '', '', '', '', '', '', '',
     '', '', '0', '', '', '', '', '', '2026-12-31T00:00:00.000Z', '', '', ''],
   ['printer-3f', 'Network', 'Printer', 'Org A', 'HQ', '', '', '', '', '', '',
@@ -105,6 +105,45 @@ const EXPECTED = [
     '', '', '', '', '', '', '', '', '',
     '2026-10-10T10:10:10.000Z', '', '', '', '', 'M-77', '', '', '', 'T-9', 'Closet', ''],
 ].map((cells) => cells.map((cell) => `"${cell}"`).join(',')).join('\n');
+
+const Q = { scope: {}, class: 'agent', page: 1, pageSize: 50 };
+
+describe('custom-field columns and unknown metrics (#14305, #14306)', () => {
+  it('writes a requested custom-field column after the catalog columns, blank when the device has no value', () => {
+    const [frontDesk, mac] = FLEET;
+    const csv = devicesToCsv(exportableColumns(['status', 'custom.qa_tag', 'custom.seats']), [
+      { ...frontDesk!, customFields: { qa_tag: 'TAG-001', seats: 4, retired: false } },
+      { ...mac!, customFields: {} },
+      row(7, 'agent', { hostname: 'no-key', status: 'online' }),
+    ]);
+    expect(csv).toBe([
+      '"Device","Status","qa_tag","seats"',
+      '"Front Desk","Online","TAG-001","4"',
+      '"mac-02","Offline","",""',
+      '"no-key","Online","",""',
+    ].join('\n'));
+  });
+
+  it('writes a boolean custom field as Yes/No', () => {
+    const csv = devicesToCsv(exportableColumns(['custom.retired']), [row(8, 'agent', { hostname: 'b', status: 'online', customFields: { retired: false } })]);
+    expect(csv).toBe('"Device","retired"\n"b","No"');
+  });
+
+  it('writes an online agent with no CPU or RAM sample as empty cells, not 0', () => {
+    const csv = devicesToCsv(exportableColumns(['cpu', 'ram']), [row(9, 'agent', { hostname: 'n', status: 'online', cpuPercent: null, ramPercent: null })]);
+    expect(csv).toBe('"Device","CPU %","RAM %"\n"n","",""');
+  });
+
+  it('keeps a real 0 sample as 0', () => {
+    const csv = devicesToCsv(exportableColumns(['cpu']), [row(10, 'agent', { hostname: 'z', status: 'online', cpuPercent: 0 })]);
+    expect(csv).toBe('"Device","CPU %"\n"z","0"');
+  });
+
+  it('refuses a malformed custom column id', () => {
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: ['custom.Bad Key'] }).success).toBe(false);
+    expect(deviceListExportBodySchema.safeParse({ query: Q, columns: ['custom.qa_tag'] }).success).toBe(true);
+  });
+});
 
 describe("device list CSV matches today's Devices export", () => {
   it('writes the same file for the fixture fleet', () => {

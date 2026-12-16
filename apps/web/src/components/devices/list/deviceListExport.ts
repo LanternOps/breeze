@@ -17,9 +17,9 @@ export const DEVICE_LIST_EXPORT_MAX_ROWS = 10_000;
 const NOT_EXPORTED: ReadonlySet<string> = new Set(['diskUsage']);
 const COLUMN_IDS: ReadonlySet<string> = new Set(DEVICE_LIST_COLUMN_IDS);
 
-/** The visible columns the export writes, in order (custom-field columns are not in the list row). */
+/** The visible columns the export writes, in order (custom-field columns included; the server reads their values). */
 export function exportColumns(visible: readonly string[]): string[] {
-  return visible.filter((id) => COLUMN_IDS.has(id) && !NOT_EXPORTED.has(id));
+  return visible.filter((id) => (COLUMN_IDS.has(id) && !NOT_EXPORTED.has(id)) || id.startsWith('custom.'));
 }
 
 /** One of the page's own columns, written from a projection value (#14311). */

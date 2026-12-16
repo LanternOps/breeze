@@ -81,6 +81,9 @@ export const DEVICE_LIST_EXPORT_DEADLINE_MS = 15_000;
 /** The most row ids an ids-mode selection may name. */
 export const DEVICE_LIST_EXPORT_MAX_ROW_IDS = 10_000;
 
+/** A custom-field column: `custom.` and the field key (the key shape `filterFieldCatalog` accepts). */
+const CUSTOM_COLUMN_PATTERN = /^custom\.[a-z][a-z0-9_]*$/;
+
 const ROW_ID_PATTERN = /^(agent|network|manual):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 /** The most page-specific columns one export names. */
@@ -100,9 +103,9 @@ export const deviceListExportBodySchema = z
   .object({
     query: deviceListQuerySchema,
     columns: z
-      .array(z.enum(DEVICE_LIST_COLUMN_IDS))
+      .array(z.union([z.enum(DEVICE_LIST_COLUMN_IDS), z.string().regex(CUSTOM_COLUMN_PATTERN)]))
       .min(1)
-      .max(DEVICE_LIST_COLUMN_IDS.length)
+      .max(DEVICE_LIST_COLUMN_IDS.length + 100) // the catalog plus custom-field columns
       .superRefine((columns, ctx) => {
         const seen = new Set<string>();
         columns.forEach((column, index) => {
@@ -130,6 +133,11 @@ const NOT_EXPORTABLE = {
 } as const satisfies Partial<Record<DeviceListColumnId, string>>;
 
 export type ExportableColumn = Exclude<DeviceListColumnId, keyof typeof NOT_EXPORTABLE>;
+/** A custom-field column id, `custom.<fieldKey>`. */
+export type CustomExportColumn = `custom.${string}`;
+export type ExportColumn = ExportableColumn | CustomExportColumn;
+
+const isCustomColumn = (column: string): column is CustomExportColumn => column.startsWith('custom.');
 
 type Cell = string | number | null;
 
@@ -160,9 +168,9 @@ function record(value: unknown): Record<string, unknown> | null {
 
 const yesNo = (value: boolean | null): Cell => (value === null ? null : value ? 'Yes' : 'No');
 
-/** A percent as the list holds it: one decimal, 0 to 100, 0 when there is no sample. */
-function listPercent(value: number | null): number {
-  if (value === null || !Number.isFinite(value)) return 0;
+/** A percent as the list holds it: one decimal, 0 to 100; blank when there is no sample. */
+function listPercent(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
   return Math.min(100, Math.max(0, Number(value.toFixed(1))));
 }
 
@@ -267,14 +275,24 @@ function isExportable(column: DeviceListColumnId): column is ExportableColumn {
   return !Object.prototype.hasOwnProperty.call(NOT_EXPORTABLE, column);
 }
 
+/** A custom-field cell: the value as the list shows it (booleans Yes/No), blank with none. */
+function customFieldCell(row: DeviceSummary, column: CustomExportColumn): Cell {
+  const value = row.customFields?.[column.slice('custom.'.length)];
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return typeof value === 'string' || typeof value === 'number' ? value : null;
+}
+
+const columnHeader = (column: ExportColumn): string =>
+  isCustomColumn(column) ? column.slice('custom.'.length) : deviceListExportHeader(column);
+
 /**
  * The file's columns: the Device column first (always, as today's export
  * writes it), then the requested columns in request order; or the 400 for the
  * first requested column the server cannot write.
  */
-export function exportableColumns(columns: readonly DeviceListColumnId[]): ExportableColumn[] {
+export function exportableColumns(columns: readonly (DeviceListColumnId | CustomExportColumn)[]): ExportColumn[] {
   const requested = columns.map((column, index) => {
-    if (!isExportable(column)) {
+    if (!isCustomColumn(column) && !isExportable(column)) {
       throw invalidListQuery(`Column ${column} cannot be exported: ${NOT_EXPORTABLE[column]}`, ['columns', index]);
     }
     return column;
@@ -336,16 +354,16 @@ export function rowIdConditions(rowIds: readonly string[]): Record<DeviceRowClas
 
 /** The CSV text: the header labels, then one line per row. */
 export function devicesToCsv(
-  columns: readonly ExportableColumn[],
+  columns: readonly ExportColumn[],
   rows: readonly DeviceSummary[],
   ctx: ExportCellContext = {},
   projectionColumns: readonly ExportProjectionColumn[] = [],
 ): string {
   return [
-    csvRow([...columns.map(deviceListExportHeader), ...projectionColumns.map((column) => column.header)]),
+    csvRow([...columns.map(columnHeader), ...projectionColumns.map((column) => column.header)]),
     ...rows.map((row) =>
       csvRow([
-        ...columns.map((column) => COLUMN_VALUE[column](row, ctx)),
+        ...columns.map((column) => (isCustomColumn(column) ? customFieldCell(row, column) : COLUMN_VALUE[column](row, ctx))),
         ...projectionColumns.map((column) => projectionValue(row, column)),
       ])),
   ].join('\n');
@@ -369,7 +387,10 @@ export async function runDeviceListExport(
   let compiled = projectionColumns.length > 0 ? prepared : withoutProjectionValues(prepared);
   if (body.rowIds) compiled = narrowBranches(compiled, rowIdConditions(body.rowIds));
 
-  const fields: DeviceListField[] = columns.includes('warranty') ? ['warranty'] : [];
+  const fields: DeviceListField[] = [
+    ...(columns.includes('warranty') ? (['warranty'] as const) : []),
+    ...(columns.some(isCustomColumn) ? (['customFields'] as const) : []),
+  ];
   const rows = await readDeviceListRows(compiled, { fields }, { limit: DEVICE_LIST_EXPORT_MAX_ROWS + 1, offset: 0 }, deadline, clock, DEVICE_LIST_EXPORT_STATEMENT_MS);
   if (rows.length > DEVICE_LIST_EXPORT_MAX_ROWS) return { kind: 'tooLarge', maxRows: DEVICE_LIST_EXPORT_MAX_ROWS };
 

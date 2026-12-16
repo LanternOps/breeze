@@ -128,6 +128,7 @@ describe('toDeviceListQuery', () => {
   it('asks for optional fields from the visible columns', () => {
     expect(toDeviceListQuery(state({ columns: ['diskUsage'] }), ALL).fields).toEqual(['disks']);
     expect(toDeviceListQuery(state({ columns: ['warranty'] }), ALL).fields).toEqual(['warranty']);
+    expect(toDeviceListQuery(state({ columns: ['hostname', 'custom.qa_tag', 'custom.seats'] }), ALL).fields).toEqual(['customFields']);
     expect(toDeviceListQuery(state({ columns: ['diskUsage', 'warranty'] }), ALL).fields).toEqual(['disks', 'warranty']);
     expect('fields' in toDeviceListQuery(state({ columns: ['hostname'] }), ALL)).toBe(false);
   });
