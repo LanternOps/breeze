@@ -9,6 +9,8 @@ import {
   index,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { ONEDRIVE_STATE_COUNT_SQL } from './onedriveStateBounds';
 import { organizations } from './orgs';
 import { configPolicyFeatureLinks } from './configurationPolicies';
 import { devices } from './devices';
@@ -68,6 +70,17 @@ export const onedriveDeviceState = pgTable('onedrive_device_state', {
   driftEntries: jsonb('drift_entries').notNull().default([]),
   lastReportedAt: timestamp('last_reported_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  // Exact counts of the folder map and the lists, computed by Postgres when the
+  // row is written: NULL when the value is JSON null (stored by the heartbeat
+  // for a field over its bound: unknown), 0 for any other wrong JSON type
+  // (onedriveStateBounds.ts). The four JSON columns above hold JSON null then.
+  // A callback, so the SQL is built only when DDL is (never at import): test files
+  // that mock drizzle-orm with a partial `sql` can still import the schema.
+  kfmFolderCount: integer('kfm_folder_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_folder_count)),
+  kfmRedirectedCount: integer('kfm_redirected_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.kfm_redirected_count)),
+  mountedLibraryCount: integer('mounted_library_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.mounted_library_count)),
+  entitledLibraryCount: integer('entitled_library_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.entitled_library_count)),
+  driftEntryCount: integer('drift_entry_count').generatedAlwaysAs(() => sql.raw(ONEDRIVE_STATE_COUNT_SQL.drift_entry_count)),
 }, (t) => ({
   orgIdx: index('onedrive_device_state_org_idx').on(t.orgId),
 }));
