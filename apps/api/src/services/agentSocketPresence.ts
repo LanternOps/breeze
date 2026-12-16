@@ -6,8 +6,9 @@
  * Nothing here is shared between sockets and nothing is locked: a socket whose
  * database or Redis call hangs delays only itself.
  *
- * Why a close never writes a live device offline. X closes while S, accepted
- * later on any process, is live. X reads the device row with its version, then
+ * Why a close never writes a live device offline. X closes while S, the newest
+ * socket accepted for the agent on any process, is live. (An agent dials one
+ * socket at a time, so an older one is a leftover.) X reads the device row with its version, then
  * asks Redis to release its lease, then writes offline only if the row still
  * has that version.
  *   - S's lease landed before that release: Redis answers `superseded`, and X
@@ -20,8 +21,9 @@
  * S's lease lost when X asks). Then the device can go offline, and S's next
  * confirmed renewal repairs it: the lease has another `since` than the one the
  * last online write was sent under.
- * An older socket that is still alive when a newer one closes is covered by the
- * same rule: the release deleted its lease, so its next pong creates one.
+ * When the newest socket itself closes, the device goes offline at once. Should
+ * an older socket be alive after all, the same rule covers it: the release
+ * deleted its lease, so its next pong creates one and repairs the status.
  */
 import {
   releaseAgentPresence,
@@ -44,7 +46,7 @@ export type AgentSocketCloseKind = 'close' | 'error';
 export interface AgentSocketPresenceEffects {
   /** This socket is open and is the one installed for the agent in this process. */
   isLive(): boolean;
-  /** A newer socket holds the lease: close this one (4042). */
+  /** A newer socket holds the lease: close this one (4042). It is not live from here on. */
   closeSuperseded(): void;
   /**
    * Write the device online. `open`: any status becomes online. `repair`:

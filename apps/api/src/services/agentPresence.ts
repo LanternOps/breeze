@@ -15,7 +15,9 @@ import { getRedis } from './redis';
 // or takes longer than AGENT_PRESENCE_EPOCH_WAIT_MS the socket connects
 // without an epoch, and its first lease write derives one: Redis TIME minus
 // the socket's age on this process's monotonic clock. No process's wall clock
-// is ever compared with another's.
+// is ever compared with another's. A derived epoch is as late as that write was
+// delayed, so an older socket can then outrank a newer one; the newer one
+// closes, and its next dial wins.
 //
 // Two rules, both one server-side compare (Lua):
 //   - write:   take or refresh the lease unless a newer socket holds it;

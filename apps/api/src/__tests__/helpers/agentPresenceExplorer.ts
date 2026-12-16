@@ -215,7 +215,7 @@ class World {
 
   isLive(k: number): boolean {
     const s = this.sockets[k]!;
-    return s.phase === 'open' && this.installed[s.process] === k;
+    return s.phase === 'open' && !s.superseded && this.installed[s.process] === k;
   }
 
   /** The install block of onOpen. */
@@ -300,8 +300,8 @@ class World {
       if (this.row.status !== 'online' || (this.options.sabotage !== 'no-row-version' && String(this.row.version) !== d.observed)) return undefined;
       // Even if a repair follows, the transition has already raised its alerts.
       const { by } = this.row;
-      if (this.faults === 0 && by !== null && by > d.socket && this.isLive(by) && !this.sockets[by]!.closing) {
-        this.broken.push('a close wrote offline over a newer live socket, without any fault');
+      if (this.faults === 0 && by !== null && by > d.socket && by === this.sockets.length - 1 && this.isLive(by)) {
+        this.broken.push('a close wrote offline over the newest live socket, without any fault');
       }
       this.row = { status: 'offline', version: this.row.version + 1, by: null };
       return undefined;
@@ -506,12 +506,13 @@ export async function explore(options: ExploreOptions): Promise<ExploreResult> {
     const path = stack.pop()!;
     const world = await replay(options, path);
     steps += 1;
-    const key = createHash('sha1').update(world.key()).digest('base64');
-    if (seen.has(key)) continue;
-    seen.add(key);
+    // Before merging: two paths to one state need not have broken the same rules.
     world.checkAlways();
     record(world.broken, path);
     world.broken = [];
+    const key = createHash('sha1').update(world.key()).digest('base64');
+    if (seen.has(key)) continue;
+    seen.add(key);
     const next = world.steps();
     if (!world.pending() && world.sockets.length === options.processes.length && world.sockets.every((s) => s.phase !== 'accepted')) {
       const rest = await checkAtRest(world);

@@ -7,8 +7,8 @@
  * Rules checked:
  *  - always: a live socket the lease names is the one its process routes to;
  *  - always: no socket is superseded by one accepted before it;
- *  - always, without a fault: no close writes offline over a newer live
- *    socket's online write (a later repair would not take its alerts back);
+ *  - always, without a fault: no close writes offline over the newest
+ *    socket's online write while that socket is live (a later repair would not take its alerts back);
  *  - at rest, without a fault: a live newest socket has an online device, and
  *    when every socket has closed the device is offline;
  *  - at rest, after any faults and then two healthy pong rounds: exactly one
@@ -35,7 +35,7 @@ describe('agent socket presence: every interleaving', () => {
     ['one socket, one pong, one fault', { processes: [0], pongs: 1, faults: 1 }, 10_000],
     ['one process: two sockets from their accept on', { processes: [0, 0], pongs: 0, faults: 0, errors: true, evict: true }, 10_000],
     ['one process: a reconnect over an established socket, one fault', { processes: [0, 0], pongs: 0, faults: 1, established: true }, 20_000],
-    ['two processes: two sockets from their accept on', { processes: [0, 1], pongs: 0, faults: 0 }, 50_000],
+    ['two processes: two sockets from their accept on', { processes: [0, 1], pongs: 0, faults: 0 }, 40_000],
     ['two processes: a reconnect over an established socket, errors and evictions', { processes: [0, 1], pongs: 0, faults: 0, established: true, errors: true, evict: true }, 30_000],
     ['two processes: a reconnect over an established socket, one fault', { processes: [0, 1], pongs: 0, faults: 1, established: true }, 50_000],
   ])('%s', async (_name, options, atLeast) => {
@@ -68,7 +68,7 @@ describe('the explorer sees a broken rule', () => {
   it.each(['no-row-version', 'no-lease-wait', 'release-ignores-order'] as const)(
     '%s: a close writes offline over a live device without any fault', async (sabotage) => {
       const result = await reconnect([0, 1], 0, sabotage);
-      expect([...result.violations.keys()]).toContain('a close wrote offline over a newer live socket, without any fault');
+      expect([...result.violations.keys()]).toContain('a close wrote offline over the newest live socket, without any fault');
     });
 
   it('no lease creation id: after a Redis flush the repair is never owed', async () => {

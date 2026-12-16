@@ -3363,12 +3363,13 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
   // This socket's presence lease (wave 3.5b, #4084) and the device status that
   // goes with it (#13656 W2a): services/agentSocketPresence.ts.
   let openedWs: WSContext | null = null;
-  // Set first thing by onClose and onError: from then on this socket is never
-  // installed and starts no online write.
+  // Set first thing by onClose, onError and a superseded close: from then on
+  // this socket is never installed and starts no online write.
   let socketClosed = false;
   const isLiveSocket = (): boolean =>
     !socketClosed && openedWs !== null && activeConnections.get(agentId)?.ws === openedWs;
   const closeSuperseded = (ws: WSContext): void => {
+    socketClosed = true;
     console.warn(`[AgentWs] Agent ${agentId}: a newer connection holds the agent; closing this one`);
     recordAgentWsCredentialClose('superseded');
     try {
@@ -3677,6 +3678,8 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
       // and executeCommand's direct per-command push while the socket is
       // live.
       await markedOnline;
+      // Closed or replaced meanwhile: nothing below is true of this socket.
+      if (!isLiveSocket()) return;
 
       // Publish device.online event for real-time UI updates
       if (agentDb) {
@@ -3764,9 +3767,9 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
         capabilities: [...AGENT_WS_CAPABILITIES],
       }));
 
-      // Replaced or closed while onOpen was still running: no ping loop. Its
-      // interval would act on the newer socket's ping state, whose pongs renew
-      // the lease (#13656 W2a).
+      // Asked again after the reads above. No ping loop either: its interval
+      // would act on the newer socket's ping state, whose pongs renew the lease
+      // (#13656 W2a).
       if (!isLiveSocket()) return;
 
       // Start server-side ping/pong for stale connection detection

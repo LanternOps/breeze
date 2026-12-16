@@ -5233,6 +5233,30 @@ describe('presence lifecycle (wave 3.5b #4084, #13656 W2a)', () => {
     expect(await supersededCloses()).toBe(before + 1);
   });
 
+  it.each([
+    ['superseded by its first lease answer', async (_handlers: ReturnType<typeof createAgentWsHandlers>, _ws: ReturnType<typeof wsMock>) => {}, 'superseded'],
+    ['closed while it waits for its first lease answer', async (handlers: ReturnType<typeof createAgentWsHandlers>, ws: ReturnType<typeof wsMock>) => {
+      void handlers.onClose({}, ws as any);
+    }, 'created'],
+  ] as const)('a socket %s writes nothing online and announces nothing', async (name, act, result) => {
+    const id = `agent-open-${result}`;
+    const answer = deferred<any>();
+    presenceRenewMock.mockReturnValueOnce(answer.promise);
+    vi.mocked(db.select).mockReturnValue(selectAgentDevice([{ id: 'd', siteId: 's', hostname: 'h', agentVersion: '1', status: 'online' }]) as any);
+    const handlers = createAgentWsHandlers(id, agent(id));
+    const ws = wsMock();
+    const opening = handlers.onOpen({}, ws as any);
+    await settle();
+    vi.mocked(publishEvent).mockClear();
+    await act(handlers, ws);
+    answer.resolve({ result, since: 9_004 });
+    await opening;
+    await settle();
+    expect(db.update, name).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+
   /** Every `set()` of a devices UPDATE. */
   function recordSets(): Array<Record<string, unknown>> {
     const sets: Array<Record<string, unknown>> = [];
