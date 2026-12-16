@@ -67,10 +67,15 @@ const ALL = DEVICES + SMALL;
 const PAGE_SIZE = 10;
 const TABLE = 'onedrive_device_state';
 
+/** The state row's device key: unique, on `device_id` alone (`expectDeviceKey`). */
+const DEVICE_KEY = 'onedrive_device_state_pkey';
+
 interface PlanNode {
   'Node Type': string;
   'Relation Name'?: string;
   'Function Name'?: string;
+  'Index Name'?: string;
+  'Index Cond'?: string;
   'Actual Rows'?: number;
   'Actual Loops'?: number;
   'Rows Removed by Filter'?: number;
@@ -83,12 +88,38 @@ interface PlanNode {
 
 const nodesOf = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodesOf)];
 
-/** Rows the plan's scans of `table` read: returned or filtered out, over all loops. */
+/** A scan that looks up one device's row by the unique device key: each loop reads at most one row. */
+const probesDeviceKey = (node: PlanNode): boolean => node['Node Type'] === 'Index Scan'
+  && node['Index Name'] === DEVICE_KEY && /^\(device_id = [\w.]+\)$/.test(node['Index Cond'] ?? '');
+
+/**
+ * Rows the plan's scans of `table` read: returned or filtered out, over all loops.
+ *
+ * EXPLAIN reports each figure per loop, rounded: Postgres 16 prints `Actual
+ * Rows` and the removed rows as whole numbers, Postgres 18 prints `Actual Rows`
+ * to two decimals and the removed rows still whole. A device-key lookup that
+ * finds a matching row in half its loops and filters the other half reads one
+ * row per loop; 16 shows that as 0 + 1, 18 as 0.5 + 1. Such a lookup reads at
+ * most one row per loop, so its figure counts as at most 1: a second read of a
+ * device's row is a second loop (or a second scan) and still counts.
+ */
 function rowsRead(plan: PlanNode, table: string): number {
   return Math.round(nodesOf(plan)
     .filter((node) => node['Relation Name'] === table && node['Node Type'] !== 'Bitmap Index Scan')
-    .reduce((sum, node) => sum + ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)
-      + (node['Rows Removed by Index Recheck'] ?? 0)) * (node['Actual Loops'] ?? 0), 0));
+    .reduce((sum, node) => {
+      const perLoop = (node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0) + (node['Rows Removed by Index Recheck'] ?? 0);
+      return sum + (probesDeviceKey(node) ? Math.min(perLoop, 1) : perLoop) * (node['Actual Loops'] ?? 0);
+    }, 0));
+}
+
+/** `index` is unique, whole-table, on `device_id` alone: what `rowsRead` relies on for a device-key lookup. */
+async function expectDeviceKey(index: string): Promise<void> {
+  const rows = await getTestDb().execute(sql`
+    SELECT i.indisunique AS "unique", i.indpred IS NULL AS "whole",
+           (SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_attribute a
+             WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)) AS "columns"
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = ${index}`);
+  expect(Array.from(rows)).toEqual([{ unique: true, whole: true, columns: ['device_id'] }]);
 }
 
 /** How many times the plan scanned `table`. */
@@ -154,6 +185,7 @@ async function seed(): Promise<TwoPartners> {
     FROM (SELECT id, org_id, row_number() OVER (ORDER BY hostname) AS n FROM devices
            WHERE org_id IN (${f.p1.orgA}::uuid, ${f.p1.orgB}::uuid)) d`);
   for (const table of ['devices', TABLE, 'organizations']) await admin.execute(sql.raw(`ANALYZE public.${table}`));
+  await expectDeviceKey(DEVICE_KEY);
   return f;
 }
 
@@ -474,13 +506,18 @@ describe('POST /devices/query: the work of a onedrive sort and a onedrive filter
   }, 180_000);
 
   // Control: on a statement that tests the same 20 conditions as separate reads,
-  // the scan counter reports that work, far above the bounds used here.
+  // the scan and row counters report that work, far above the bounds used here.
+  // `OFFSET 0` keeps each condition its own subquery, read per device: without
+  // it Postgres 18 turns the 20 lookups of the same unique key into one read of
+  // the row (it removes the self-joins), and the statement would not do the
+  // per-condition work this control is for.
   runDb('the counters report per-condition reads', async () => {
     const f = await seed();
-    const reads = Array.from({ length: 20 }, (_, i) => sql`EXISTS (SELECT 1 FROM onedrive_device_state ods WHERE ods.device_id = d.id AND ods.mounted_library_count <> ${1_000_000 + i})`);
+    const reads = Array.from({ length: 20 }, (_, i) => sql`EXISTS (SELECT 1 FROM onedrive_device_state ods WHERE ods.device_id = d.id AND ods.mounted_library_count <> ${1_000_000 + i} OFFSET 0)`);
     const { plans } = await withDbAccessContext(partner(f).context, () => plansOf(() => db.execute(sql`
       SELECT count(*) AS control FROM devices d WHERE ${sql.join(reads, sql` AND `)}`), /AS control/));
     expect(plans).toHaveLength(1);
     expect(scansOf(plans[0]!, TABLE)).toBeGreaterThanOrEqual(2 * ALL);
+    expect(rowsRead(plans[0]!, TABLE)).toBeGreaterThanOrEqual(2 * ALL);
   }, 120_000);
 });
