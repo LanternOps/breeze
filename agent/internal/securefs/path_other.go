@@ -285,3 +285,7 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	defer func() { _ = dir.Close() }()
 	return sec.Apply(dir.Fd())
 }
+
+func openRegularAt(*os.File, string, bool) (*os.File, error) {
+	return nil, fmt.Errorf("rooted regular file open is unsupported on this platform")
+}

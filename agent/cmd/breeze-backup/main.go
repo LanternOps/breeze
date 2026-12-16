@@ -1194,6 +1194,8 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 		// Forwarded so the server records backup_jobs.snapshot_id mid-run
 		// (#3006). Empty on pre-snapshot keepalives.
 		SnapshotID: p.SnapshotID,
+		SeedPhase:  p.SeedPhase, SeedFilesInventoried: p.SeedFilesInventoried,
+		SeedBytesInventoried: p.SeedBytesInventoried, SeedInventoryComplete: p.SeedInventoryComplete,
 	}
 }
 
